@@ -80,6 +80,8 @@ h3 { font-size: calc(var(--fs) * 1.07); }
 .switcher-btn:hover { border-color: var(--side-icon); }
 .switcher-btn .ico { color: var(--side-muted); }
 .side nav .group { color: var(--side-muted); }
+.side nav button.group-toggle { color: var(--side-muted); }
+.side nav button.group-toggle:hover { color: var(--side-text); }
 .side nav a { color: var(--side-text); }
 .side nav a .ico { color: var(--side-icon); }
 .side nav a:hover { background: var(--side-hover); }
@@ -165,9 +167,12 @@ h3 { font-size: calc(var(--fs) * 1.07); }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav a:not(.on)::after { display: none; }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav a[data-dept].on { box-shadow: none; }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .nav-hidden > a::after { display: none; }
-  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .group { font-size: 0; line-height: 0; padding: 0; margin: 9px 14px; height: 1px; background: var(--side-line); }
-  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .group::before { display: none !important; }
-  :root:is([data-sidebar='rail'], [data-size='medium']):not([data-dept-mode='off']) .side nav .group[data-dept] { background: color-mix(in srgb, var(--ds) 55%, var(--side-line)); }
+  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .group,
+  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav button.group-toggle { font-size: 0; line-height: 0; padding: 0; margin: 9px 14px; height: 1px; background: var(--side-line); pointer-events: none; }
+  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .group::before,
+  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav button.group-toggle::before { display: none !important; }
+  :root:is([data-sidebar='rail'], [data-size='medium']):not([data-dept-mode='off']) .side nav .group[data-dept],
+  :root:is([data-sidebar='rail'], [data-size='medium']):not([data-dept-mode='off']) .side nav button.group-toggle[data-dept] { background: color-mix(in srgb, var(--ds) 55%, var(--side-line)); }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .nav-item > .nav-sub { display: none; }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side-more { margin: auto 10px 4px; }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side-showall { justify-content: center; padding: 8px 0; }

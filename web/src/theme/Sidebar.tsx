@@ -95,6 +95,55 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
   const rail = (look.prefs.sidebar === 'rail' || medium) && wide;
   const [tip, setTip] = useState<Tip | null>(null);
   const [fly, setFly] = useState<{ route: string; label: string; x: number; y: number } | null>(null);
+  // Artemis Fusion: collapsible nav groups (persisted). Default-open: Prospect, Suppliers, GTM, CRM.
+  const NAV_GROUP_STORE = 'pghl.navGroupCollapsed';
+  const DEFAULT_OPEN_GROUPS = new Set(['Prospect & Enrich', 'Find Suppliers', 'GTM Engineering', 'CRM & Sales']);
+  const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>(() => {
+    try {
+      const raw = localStorage.getItem(NAV_GROUP_STORE);
+      return raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
+    } catch {
+      return {};
+    }
+  });
+  const isGroupCollapsed = (key: string) => {
+    if (!key) return false;
+    if (key in groupCollapsed) return !!groupCollapsed[key];
+    return !DEFAULT_OPEN_GROUPS.has(key);
+  };
+  const toggleGroup = (key: string) => {
+    if (!key) return;
+    setGroupCollapsed((prev) => {
+      const currently = key in prev ? !!prev[key] : !DEFAULT_OPEN_GROUPS.has(key);
+      const next = { ...prev, [key]: !currently };
+      try {
+        localStorage.setItem(NAV_GROUP_STORE, JSON.stringify(next));
+      } catch {
+        /* ignore quota */
+      }
+      return next;
+    });
+  };
+  // Keep the section that owns the active route expanded.
+  useEffect(() => {
+    let g = '';
+    for (const n of entries) {
+      if (n[0] === 'group') g = n[1] || '';
+      else if (n[0] === cur && g && isGroupCollapsed(g)) {
+        setGroupCollapsed((prev) => {
+          const next = { ...prev, [g]: false };
+          try {
+            localStorage.setItem(NAV_GROUP_STORE, JSON.stringify(next));
+          } catch {
+            /* ignore */
+          }
+          return next;
+        });
+        break;
+      }
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- only react to route changes
+  }, [cur, entries]);
   const presence = usePresence();
   const around = presence.live && presence.prefs.menu ? peersByRoute(presence.peers) : null;
   const dots = (r: string, label: string) => {
@@ -242,47 +291,65 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
             <div className="group">{t('Sub-Account')}</div>
           </>
         )}
-        {items.map((n, i) => {
-          if (n[0] === 'group') {
+        {(() => {
+          let activeGroup = '';
+          return items.map((n, i) => {
+            if (n[0] === 'group') {
+              activeGroup = n[1] || '';
+              const key = activeGroup;
+              const collapsed = !rail && !!key && isGroupCollapsed(key);
+              if (!key) {
+                return <div key={`g${i}`} className="group" />;
+              }
+              return (
+                <button
+                  key={`g${i}`}
+                  type="button"
+                  className={`group group-toggle${collapsed ? ' is-collapsed' : ''}`}
+                  data-dept={deptOfGroup(i)}
+                  aria-expanded={!collapsed}
+                  onClick={() => toggleGroup(key)}
+                >
+                  <span className="group-label">{key}</span>
+                  {!rail && <span className="group-chevron" aria-hidden>{collapsed ? '▸' : '▾'}</span>}
+                </button>
+              );
+            }
+            const [r, icon, label] = n as NavItem;
+            if (!rail && activeGroup && isGroupCollapsed(activeGroup) && r !== cur) return null;
+            const Children = childrenOf[r];
+            const isHidden = hidden.includes(r);
             return (
-              <div key={`g${i}`} className="group" data-dept={n[1] ? deptOfGroup(i) : undefined}>
-                {n[1]}
-              </div>
-            );
-          }
-          const [r, icon, label] = n as NavItem;
-          const Children = childrenOf[r];
-          const isHidden = hidden.includes(r);
-          return (
-            <span
-              key={r}
-              className={`nav-item${isHidden ? ' nav-hidden' : ''}`}
-              onPointerEnter={() => preload(r)}
-              onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFly(null)}
-              onPointerLeave={() => setFly(null)}
-            >
-              <NavLink to={r} className={cur === r ? 'on' : ''} tour={`nav-${r}`} dept={DEPT_OF_ROUTE[r]} label={rail ? label : undefined} {...(Children ? flyFor(r, label) : tipFor(label))}>
-                <Icon name={icon} size={18} />
-                <span className="nav-label">{label}</span>
-                {AREA_BADGE[r] && !rail && <small className="nav-beta">{t(AREA_BADGE[r])}</small>}
-                {r === 'team-chat' && <ChatBadge />}
-                {dots(r, label)}
-              </NavLink>
-              {dotsKey(r, label)}
-              {Children && !rail && <Later>{<Children cur={route} />}</Later>}
-              {Children && rail && fly?.route === r && (
-                <div className="rail-flyout" style={{ left: fly.x - 14, top: fly.y }}>
-                  <div className="rail-flyout-box">
-                    <div className="rail-flyout-title">{label}</div>
-                    <Later>
-                      <Children cur={route} />
-                    </Later>
+              <span
+                key={r}
+                className={`nav-item${isHidden ? ' nav-hidden' : ''}`}
+                onPointerEnter={() => preload(r)}
+                onBlur={(e) => !e.currentTarget.contains(e.relatedTarget as Node | null) && setFly(null)}
+                onPointerLeave={() => setFly(null)}
+              >
+                <NavLink to={r} className={cur === r ? 'on' : ''} tour={`nav-${r}`} dept={DEPT_OF_ROUTE[r]} label={rail ? label : undefined} {...(Children ? flyFor(r, label) : tipFor(label))}>
+                  <Icon name={icon} size={18} />
+                  <span className="nav-label">{label}</span>
+                  {AREA_BADGE[r] && !rail && <small className="nav-beta">{t(AREA_BADGE[r])}</small>}
+                  {r === 'team-chat' && <ChatBadge />}
+                  {dots(r, label)}
+                </NavLink>
+                {dotsKey(r, label)}
+                {Children && !rail && <Later>{<Children cur={route} />}</Later>}
+                {Children && rail && fly?.route === r && (
+                  <div className="rail-flyout" style={{ left: fly.x - 14, top: fly.y }}>
+                    <div className="rail-flyout-box">
+                      <div className="rail-flyout-title">{label}</div>
+                      <Later>
+                        <Children cur={route} />
+                      </Later>
+                    </div>
                   </div>
-                </div>
-              )}
-            </span>
-          );
-        })}
+                )}
+              </span>
+            );
+          });
+        })()}
       </nav>
       {split.simple && (
         <div className="side-more side-simple" data-tour="nav-more-box">
