@@ -110,6 +110,7 @@ import { LoginPage, SecurityGate } from './pages/Login';
 const { OAuthConsent } = lazyPages(() => import('./pages/OAuthConsent'), 'OAuthConsent');
 const { AgentButton, AgentPanel } = lazyPages(() => import('./agent/Panel'), 'AgentButton', 'AgentPanel');
 const { AgentsPage } = lazyPages(() => import('./agent/AgentsPage'), 'AgentsPage');
+const { IntelligencePage } = lazyPages(() => import('./pages/Intelligence'), 'IntelligencePage');
 const { FeedbackButton, FeedbackPage } = lazyPages(() => import('./pages/Feedback'), 'FeedbackButton', 'FeedbackPage');
 const { WishesPage } = lazyPages(() => import('./pages/Wishes'), 'WishesPage');
 const { Wiki } = lazyPages(() => import('./pages/Wiki'), 'Wiki');
@@ -197,6 +198,9 @@ const NAV: (['group', string] | NavItem)[] = [
   ['inventory', 'warehouse', 'Lager & Einkauf', 'inventory'],
   // 'hr' = Personal for HR staff (area granted explicitly) and "Mein Bereich" for every employee/manager (see can()).
   ['personal', 'hr', 'Personal', 'hr'],
+  ['group', 'Intelligence'],
+  // Artemis Fusion: Treg connectivity (Apps → Direkt-Verbindungen → Treg).
+  ['intelligence', 'sparkles', 'Intelligence', '*'],
   ['group', ''],
   ['agents', 'bot', 'KI-Agenten', '*'],
   // The labels are literals (the menu tests parse this list); tests/werkstatt.test.ts keeps them equal to NAMES.
@@ -221,7 +225,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   'ki-studio': [KiStudio], 'ai-studio': [AiStudio], attribution: [Attribution], ads: [AdsManager], 'lead-scoring': [LeadScoring], funnels: [Funnels], forms: [Forms], courses: [Courses],
   community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], dunning: [Dunning], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
-  agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
+  agents: [AgentsPage], intelligence: [IntelligencePage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
 };
 const preloadRoute = (route: string) => preload(...(ROUTE_PAGES[route] ?? []));
 
@@ -407,6 +411,8 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <UmzugAssistent />;
     case 'agents':
       return <AgentsPage tab={id} />;
+    case 'intelligence':
+      return <IntelligencePage />;
     case 'settings':
       return <Settings tab={id} />;
     case 'academy':

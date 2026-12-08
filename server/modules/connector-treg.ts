@@ -1,0 +1,136 @@
+import type { App, Module } from '../core/app.js';
+import { HttpError } from '../core/http.js';
+import { connectorFetch, readJson, registerConnector, type ConnectorConfig } from '../services/connectors.js';
+
+/**
+ * Artemis Fusion: native Treg connector (Apps → Direkt-Verbindungen).
+ * Talks to a self-hosted or hosted Treg base URL. Secrets stay sealed in connector_settings.
+ * Paid provider execution remains gated by env ALLOW_PAID_PROVIDER_CALLS (Fusion policy).
+ */
+
+function base(cfg: ConnectorConfig): string {
+  return (cfg.base_url || '').replace(/\/$/, '');
+}
+
+function headers(cfg: ConnectorConfig): Record<string, string> {
+  const h: Record<string, string> = { accept: 'application/json' };
+  if (cfg.token) {
+    if (cfg.token.includes('=')) h.cookie = cfg.token;
+    else h.authorization = `Bearer ${cfg.token}`;
+  }
+  return h;
+}
+
+async function tregGet(app: App, cfg: ConnectorConfig, path: string) {
+  const url = `${base(cfg)}${path.startsWith('/') ? path : `/${path}`}`;
+  const res = await connectorFetch(app)(url, {
+    method: 'GET',
+    headers: headers(cfg),
+    timeoutMs: 10_000,
+    maxBytes: 2 * 1024 * 1024,
+  });
+  return readJson(res, 'Treg');
+}
+
+async function test(app: App, cfg: ConnectorConfig): Promise<string> {
+  if (!base(cfg)) throw new Error('Treg-Basis-URL fehlt');
+  const meta = await tregGet(app, cfg, '/meta');
+  const platforms = await tregGet(app, cfg, '/catalog/platforms');
+  const n = Array.isArray(platforms)
+    ? platforms.length
+    : platforms && typeof platforms === 'object' && 'platforms' in (platforms as object)
+      ? (platforms as { platforms: unknown[] }).platforms?.length
+      : undefined;
+  const label = meta && typeof meta === 'object' && 'name' in (meta as object)
+    ? String((meta as { name: unknown }).name)
+    : 'treg';
+  return `Verbunden mit ${label}${n !== undefined ? ` · ${n} Plattform-Einträge (Katalog)` : ''}`;
+}
+
+function cfgOrThrow(app: App, locationId: string): ConnectorConfig {
+  const cfg: ConnectorConfig | null = app.services.connectorConfig?.(locationId, 'treg') ?? null;
+  if (!cfg?.base_url) {
+    throw new HttpError(400, 'Treg ist nicht eingerichtet (Apps → Direkt-Verbindungen → Treg).');
+  }
+  return cfg;
+}
+
+export const connectorTregModule: Module = {
+  name: 'connector-treg',
+  register(app) {
+    registerConnector(app, {
+      key: 'treg',
+      name: 'Treg (Intelligence)',
+      category: 'Intelligence',
+      icon: 'sparkles',
+      description:
+        'Artemis Fusion intelligence: provider catalogue, enrichment and search via a self-hosted or hosted Treg instance. Does not fabricate balances or paid results.',
+      credentials:
+        'Treg base URL (e.g. http://127.0.0.1:18790) and optional API token or session cookie under Apps → Direkt-Verbindungen.',
+      docs: 'docs/connectors.md',
+      fields: [
+        {
+          key: 'base_url',
+          label: 'Treg base URL',
+          required: true,
+          placeholder: 'http://127.0.0.1:18790',
+          help: 'Self-hosted evaluation or hosted Treg API origin (no trailing path).',
+          max: 500,
+        },
+        {
+          key: 'token',
+          label: 'API token or session cookie (optional)',
+          secret: true,
+          required: false,
+          placeholder: 'Bearer token or cookie=…',
+          help: 'Server-side only. Leave empty for public catalogue endpoints when the instance allows it.',
+        },
+      ],
+      test,
+      guide: [
+        'Start local Treg (scripts/local/start-treg.sh) or set the hosted API URL.',
+        'Open Apps → Direkt-Verbindungen → Treg, enter the base URL, save, then Verbindung testen.',
+        'Paid provider calls stay off until ALLOW_PAID_PROVIDER_CALLS is explicitly enabled.',
+      ],
+      steps: ['Treg-Katalog suchen'],
+      actions: {
+        treg_catalog_search: async (a, cfg, _run, step) => {
+          const q = String(step.query ?? step.q ?? 'enrich').slice(0, 200);
+          const body = await tregGet(a, cfg, `/catalog/search?q=${encodeURIComponent(q)}`);
+          const count = Array.isArray(body)
+            ? body.length
+            : body && typeof body === 'object'
+              ? Object.keys(body as object).length
+              : 0;
+          return `Treg Katalogsuche „${q}“: ${count} Ergebnis-Feld(er)`;
+        },
+      },
+    });
+
+    // Location-scoped read APIs for the Intelligence UI (credentials never returned).
+    app.router.get('/api/treg/health', 'location', async (ctx) => {
+      const cfg = cfgOrThrow(app, ctx.locationId);
+      try {
+        const detail = await test(app, cfg);
+        return { status: 'connected', detail, base_url: base(cfg) };
+      } catch (e) {
+        return {
+          status: 'degraded',
+          detail: e instanceof Error ? e.message : String(e),
+          base_url: base(cfg),
+        };
+      }
+    });
+
+    app.router.get('/api/treg/catalog/platforms', 'location', async (ctx) => {
+      const cfg = cfgOrThrow(app, ctx.locationId);
+      return tregGet(app, cfg, '/catalog/platforms');
+    });
+
+    app.router.get('/api/treg/catalog/search', 'location', async (ctx) => {
+      const cfg = cfgOrThrow(app, ctx.locationId);
+      const q = String(ctx.query.get('q') || 'enrich').slice(0, 200);
+      return tregGet(app, cfg, `/catalog/search?q=${encodeURIComponent(q)}`);
+    });
+  },
+};

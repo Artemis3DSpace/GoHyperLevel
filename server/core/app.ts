@@ -24,6 +24,7 @@ import { openSettings, sealSettings } from './secrets.js';
 import { serveStatic } from './static.js';
 import { sha256 } from './util.js';
 import { errorText } from '../i18n/errors-en.js';
+import { ensureLocalGuestSession } from '../services/local-guest.js';
 
 export interface Config {
   port: number;
@@ -46,6 +47,11 @@ export interface Config {
   demoMode?: boolean;
   /** Hosted cloud service (PGHL_CLOUD_MODE=1): self-serve signup, billing and tenants – see docs/cloud.md. Off for self-hosters. */
   cloudMode?: boolean;
+  /**
+   * Local Artemis Fusion evaluation only (PGHL_LOCAL_GUEST_ACCESS=1): auto-session for demo@example.com
+   * when bind + baseUrl + client are loopback. Must stay false/unset on Railway.
+   */
+  localGuestAccess?: boolean;
   /** Key for secrets at rest (hex, 32 bytes; data.key or PGHL_DATA_KEY). Without it a key derived from `secret` is used. */
   dataKey?: string;
   /** Earlier data keys, so values sealed before a rotation still open (data.key.previous / PGHL_DATA_KEY_PREVIOUS). */
@@ -447,6 +453,9 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
       outCookies.push(`${name}=${encodeURIComponent(value)}; Path=/; SameSite=Lax${httpOnly}${secure}${age}`);
     },
   };
+
+  // Local Fusion evaluation: plant demo admin session before auth when guest flag + loopback hold.
+  ensureLocalGuestSession(app, ctx);
 
   // Who is asking is known from the headers alone: a request without a valid login is refused before
   // its body is read (nobody can make the server buffer 12 MB without credentials).

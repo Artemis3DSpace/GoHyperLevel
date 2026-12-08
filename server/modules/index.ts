@@ -195,6 +195,7 @@ import { connectorsModule } from './connectors.js';
 import { connectorChatModule } from './connector-chat.js';
 import { connectorNotionModule } from './connector-notion.js';
 import { connectorSheetsModule } from './connector-sheets.js';
+import { connectorTregModule } from './connector-treg.js';
 import { channelsModule } from './channels.js';
 import { telegramModule } from './telegram.js';
 import { discordModule } from './discord.js';
@@ -511,6 +512,8 @@ export const MODULES: Module[] = [
   connectorChatModule,
   connectorNotionModule,
   connectorSheetsModule,
+  // Artemis Fusion: Treg intelligence connector (self-hosted / hosted).
+  connectorTregModule,
   // More channels: shared tables first, then Telegram, Discord, Slack (team), email/SMS APIs, push to contacts.
   channelsModule,
   telegramModule,

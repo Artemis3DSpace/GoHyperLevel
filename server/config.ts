@@ -40,6 +40,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     secret,
     demoMode: env.PGHL_DEMO_MODE === '1',
     cloudMode: env.PGHL_CLOUD_MODE === '1',
+    /** Local Artemis Fusion evaluation only. Never set on Railway. Requires loopback bind + baseUrl. */
+    localGuestAccess: env.PGHL_LOCAL_GUEST_ACCESS === '1',
     dataKey,
     previousDataKeys,
   };
