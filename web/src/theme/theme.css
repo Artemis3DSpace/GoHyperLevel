@@ -167,8 +167,15 @@ h3 { font-size: calc(var(--fs) * 1.07); }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav a:not(.on)::after { display: none; }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav a[data-dept].on { box-shadow: none; }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .nav-hidden > a::after { display: none; }
-  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .group,
-  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav button.group-toggle { font-size: 0; line-height: 0; padding: 0; margin: 9px 14px; height: 1px; background: var(--side-line); pointer-events: none; }
+  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .group { font-size: 0; line-height: 0; padding: 0; margin: 9px 14px; height: 1px; background: var(--side-line); }
+  /* Collapsible Fusion groups stay clickable in rail/medium (chevron-only affordance). */
+  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav button.group-toggle {
+    font-size: 0; line-height: 0; padding: 0; margin: 6px 8px; min-height: 18px; height: 18px;
+    background: var(--side-line); justify-content: center;
+  }
+  :root:is([data-sidebar='rail'], [data-size='medium']) .side nav button.group-toggle .group-chevron {
+    font-size: 10px; line-height: 18px; opacity: .9;
+  }
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav .group::before,
   :root:is([data-sidebar='rail'], [data-size='medium']) .side nav button.group-toggle::before { display: none !important; }
   :root:is([data-sidebar='rail'], [data-size='medium']):not([data-dept-mode='off']) .side nav .group[data-dept],

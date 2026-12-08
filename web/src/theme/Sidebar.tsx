@@ -297,7 +297,7 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
             if (n[0] === 'group') {
               activeGroup = n[1] || '';
               const key = activeGroup;
-              const collapsed = !rail && !!key && isGroupCollapsed(key);
+              const collapsed = !!key && isGroupCollapsed(key);
               if (!key) {
                 return <div key={`g${i}`} className="group" />;
               }
@@ -308,15 +308,16 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
                   className={`group group-toggle${collapsed ? ' is-collapsed' : ''}`}
                   data-dept={deptOfGroup(i)}
                   aria-expanded={!collapsed}
+                  aria-label={key}
                   onClick={() => toggleGroup(key)}
                 >
                   <span className="group-label">{key}</span>
-                  {!rail && <span className="group-chevron" aria-hidden>{collapsed ? '▸' : '▾'}</span>}
+                  <span className="group-chevron" aria-hidden>{collapsed ? '▸' : '▾'}</span>
                 </button>
               );
             }
             const [r, icon, label] = n as NavItem;
-            if (!rail && activeGroup && isGroupCollapsed(activeGroup) && r !== cur) return null;
+            if (activeGroup && isGroupCollapsed(activeGroup) && r !== cur) return null;
             const Children = childrenOf[r];
             const isHidden = hidden.includes(r);
             return (
