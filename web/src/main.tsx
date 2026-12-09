@@ -78,7 +78,7 @@ import { DEFAULT_BRANDING, SessionCtx, applyBranding, can, takeLocParam, type Br
 import { Menu, Search as SearchIcon } from 'lucide-react';
 import { Icon, type IconName } from './icons';
 import { CommandPalette } from './nav';
-import { InstallHint, registerPwa } from './pwa';
+import { registerPwa } from './pwa';
 // iPhone, iPad and foldables (docs/ios-web-app.md): bottom bar, number on the app icon, viewport/keyboard handling; the rest is a lazy chunk.
 import './ios/ios.css';
 import { useAppBadge } from './ios/badge';
@@ -614,7 +614,6 @@ createRoot(document.getElementById('root')!).render(
     </Suspense>
     <Toasts />
     <ConfirmHost />
-    <InstallHint />
     <MountFlag />
   </RootBoundary>,
 );
