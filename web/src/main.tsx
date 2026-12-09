@@ -110,8 +110,6 @@ import { LoginPage, SecurityGate } from './pages/Login';
 const { OAuthConsent } = lazyPages(() => import('./pages/OAuthConsent'), 'OAuthConsent');
 const { AgentButton, AgentPanel } = lazyPages(() => import('./agent/Panel'), 'AgentButton', 'AgentPanel');
 const { AgentsPage } = lazyPages(() => import('./agent/AgentsPage'), 'AgentsPage');
-const { IntelligencePage } = lazyPages(() => import('./pages/Intelligence'), 'IntelligencePage');
-const { TregSurfacePage } = lazyPages(() => import('./pages/TregSurface'), 'TregSurfacePage');
 const { FeedbackButton, FeedbackPage } = lazyPages(() => import('./pages/Feedback'), 'FeedbackButton', 'FeedbackPage');
 const { WishesPage } = lazyPages(() => import('./pages/Wishes'), 'WishesPage');
 const { Wiki } = lazyPages(() => import('./pages/Wiki'), 'Wiki');
@@ -135,46 +133,33 @@ const { WerkstattPage } = lazyPages(() => import('./werkstatt/Werkstatt'), 'Werk
 // The Canvas (editor + renderer, its own CSS) is a chunk of its own, loaded only when someone opens it.
 const { CanvasPage } = lazyPages(() => import('./canvas/CanvasPage').then((m) => ({ CanvasPage: m.default })), 'CanvasPage');
 
-/** [route, icon, label, permission] or a group heading. Labels are shell-catalog message ids (fallback = literal). */
+/** [route, icon, label, permission] or a group heading. The German labels are the message ids of the menu (shell catalog). */
 type NavItem = [string, IconName, string, string];
-/**
- * Artemis Fusion navigation hierarchy (collapsible groups in Sidebar).
- * Only real GoHL modules + live Treg surfaces appear in the menu.
- * Apollo/Thomasnet/Clay discovery pages are tracked in docs until native UI is built from captures — no placeholder routes.
- */
 const NAV: (['group', string] | NavItem)[] = [
   ['dashboard', 'dashboard', 'Dashboard', 'dashboard'],
-
-  ['group', 'GTM Engineering'],
-  ['enrich-arena', 'sparkles', 'Enrich Arena', '*'],
-  ['web-arena', 'website', 'Web Arena', '*'],
-  ['data-providers', 'apps', 'Data Providers', '*'],
-
-  ['group', 'CRM & Sales'],
+  ['boards', 'boards', 'Boards', 'dashboard'],
+  ['workspace', 'workspace', 'Arbeitsfläche', 'dashboard'],
+  ['reports', 'reports', 'Berichte', 'dashboard'],
+  ['project', 'project', 'Projekt', 'dashboard'],
+  ['conversations', 'conversations', 'Konversationen', 'conversations'],
+  ['calls', 'phone', 'Anrufe', 'conversations'],
+  ['calendars', 'calendars', 'Kalender', 'calendars'],
   ['contacts', 'contacts', 'Kontakte', 'contacts'],
   ['companies', 'company', 'Firmen', 'contacts'],
   ['objects', 'objects', 'Objekte', 'contacts'],
   ['opportunities', 'opportunities', 'Opportunities', 'opportunities'],
   ['sales', 'trophy', 'Vertrieb', 'opportunities'],
-  ['lead-scoring', 'gauge', 'Lead-Scoring', 'contacts'],
-
-  ['group', 'Engage'],
-  ['conversations', 'conversations', 'Konversationen', 'conversations'],
-  ['calls', 'phone', 'Anrufe', 'conversations'],
-  ['calendars', 'calendars', 'Kalender', 'calendars'],
   ['tasks', 'tasks', 'Aufgaben', 'tasks'],
-
-  ['group', 'Workspace'],
-  ['boards', 'boards', 'Boards', 'dashboard'],
-  ['workspace', 'workspace', 'Arbeitsfläche', 'dashboard'],
-  ['project', 'project', 'Projekt', 'dashboard'],
   ['pm', 'gantt', 'Projektplanung', 'tasks'],
   ['time', 'schedule', 'Zeiterfassung', 'tasks'],
   ['canvas', 'canvas', 'Canvas', 'canvas'],
   ['wiki', 'wiki', 'Wiki', 'wiki'],
   ['office', 'office', 'Office', 'office'],
   ['team-chat', 'teamchat', 'Team-Chat', 'teamchat'],
-
+  ['group', 'Service'],
+  ['tickets', 'ticket', 'Tickets', 'helpdesk'],
+  ['help-center', 'kb', 'Wissensdatenbank', 'helpdesk'],
+  ['surveys', 'survey', 'Umfragen', 'helpdesk'],
   ['group', 'Marketing'],
   ['campaigns', 'campaigns', 'Kampagnen', 'campaigns'],
   ['workflows', 'workflows', 'Automationen', 'workflows'],
@@ -183,30 +168,18 @@ const NAV: (['group', string] | NavItem)[] = [
   ['ki-studio', 'sparkles', 'KI-Studio', 'social'],
   ['attribution', 'attribution', 'Attribution', 'dashboard'],
   ['ads', 'ads', 'Anzeigen', 'campaigns'],
+  ['lead-scoring', 'gauge', 'Lead-Scoring', 'contacts'],
   ['webinars', 'webinar', 'Webinare', 'funnels'],
   ['comment-dm', 'instagram', 'Kommentar-zu-DM', 'social'],
-
-  ['group', 'Analytics'],
-  ['reports', 'reports', 'Berichte', 'dashboard'],
-  ['calc', 'calculator', 'Gewinnrechner', 'payments'],
-  ['profit', 'trendUp', 'Rentabilität', 'payments'],
-
-  ['group', 'Pages & Content'],
+  ['group', 'Seiten'],
   ['funnels', 'funnels', 'Funnels & Websites', 'funnels'],
-  // Distinct from Marketing → KI-Studio (social). Beta pill: areas/info.ts AREA_BADGE.
+  // Beta pill: areas/info.ts AREA_BADGE. Einfach-Modus: under "Mehr" until used (areas-model.ts promotes it).
   ['ai-studio', 'sparkles', 'AI Studio', 'funnels'],
   ['forms', 'forms', 'Formulare & Umfragen', 'forms'],
   ['courses', 'courses', 'Kurse', 'courses'],
   ['quizzes', 'award', 'Quiz & Zertifikate', 'courses'],
   ['community', 'community', 'Community', 'courses'],
-
-  ['group', 'Service'],
-  ['tickets', 'ticket', 'Tickets', 'helpdesk'],
-  ['help-center', 'kb', 'Wissensdatenbank', 'helpdesk'],
-  ['surveys', 'survey', 'Umfragen', 'helpdesk'],
-  ['reviews', 'reviews', 'Bewertungen', 'reviews'],
-
-  ['group', 'Revenue'],
+  ['group', 'Umsatz'],
   ['invoices', 'invoices', 'Rechnungen & Angebote', 'payments'],
   ['contracts', 'contracts', 'Verträge', 'payments'],
   ['products', 'products', 'Produkte', 'payments'],
@@ -216,22 +189,20 @@ const NAV: (['group', string] | NavItem)[] = [
   ['dunning', 'push', 'Mahnwesen', 'payments'],
   ['sepa', 'bank', 'SEPA', 'payments'],
   ['affiliates', 'affiliates', 'Affiliates', 'payments'],
-
-  ['group', 'Back Office'],
+  ['calc', 'calculator', 'Gewinnrechner', 'payments'],
+  ['profit', 'trendUp', 'Rentabilität', 'payments'],
+  ['reviews', 'reviews', 'Bewertungen', 'reviews'],
+  ['group', 'Back-Office'],
   ['accounting', 'ledger', 'Buchhaltung', 'accounting'],
   ['inventory', 'warehouse', 'Lager & Einkauf', 'inventory'],
   // 'hr' = Personal for HR staff (area granted explicitly) and "Mein Bereich" for every employee/manager (see can()).
   ['personal', 'hr', 'Personal', 'hr'],
-
-  ['group', 'Intelligence & Agents'],
-  ['intelligence', 'sparkles', 'Intelligence', '*'],
+  ['group', ''],
   ['agents', 'bot', 'KI-Agenten', '*'],
   // The labels are literals (the menu tests parse this list); tests/werkstatt.test.ts keeps them equal to NAMES.
   ['werkstatt', 'hammer', 'Werkstatt', '*'],
   ['marktplatz', 'store', 'Marktplatz', '*'],
   ['apps', 'apps', 'Apps', 'settings'],
-
-  ['group', 'Administration'],
   ['umzug', 'umzug', 'Umzug', 'settings'],
   ['academy', 'academy', 'Akademie', '*'],
   ['trash', 'trash', 'Papierkorb', '*'],
@@ -250,8 +221,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   'ki-studio': [KiStudio], 'ai-studio': [AiStudio], attribution: [Attribution], ads: [AdsManager], 'lead-scoring': [LeadScoring], funnels: [Funnels], forms: [Forms], courses: [Courses],
   community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], dunning: [Dunning], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
-  agents: [AgentsPage], intelligence: [IntelligencePage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
-  'enrich-arena': [TregSurfacePage], 'web-arena': [TregSurfacePage], 'data-providers': [TregSurfacePage],
+  agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
 };
 const preloadRoute = (route: string) => preload(...(ROUTE_PAGES[route] ?? []));
 
@@ -437,12 +407,6 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <UmzugAssistent />;
     case 'agents':
       return <AgentsPage tab={id} />;
-    case 'intelligence':
-      return <IntelligencePage />;
-    case 'enrich-arena':
-    case 'web-arena':
-    case 'data-providers':
-      return <TregSurfacePage kind={page} />;
     case 'settings':
       return <Settings tab={id} />;
     case 'academy':

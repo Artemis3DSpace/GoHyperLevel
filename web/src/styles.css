@@ -98,13 +98,6 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .side select { margin: 0 12px 10px; width: calc(100% - 24px); background: #1e293b; color: #fff; border-color: #334155; }
 .side nav { display: flex; flex-direction: column; padding: 4px 8px 16px; gap: 1px; }
 .side nav .group { font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #64748b; padding: 12px 10px 4px; }
-.side nav button.group-toggle {
-  font: inherit; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; color: #64748b;
-  padding: 12px 10px 4px; margin: 0; background: transparent; border: 0; width: 100%;
-  display: flex; align-items: center; justify-content: space-between; gap: 8px; cursor: pointer; text-align: left;
-}
-.side nav button.group-toggle:hover { color: #94a3b8; }
-.side nav button.group-toggle .group-chevron { font-size: 10px; opacity: .8; flex: none; }
 .side nav a { color: var(--side-text); padding: 7px 10px; border-radius: 8px; display: flex; gap: 11px; align-items: center; text-decoration: none; }
 .side nav a .ico { color: #7c8aa5; transition: color .15s; }
 .side nav a:hover { background: #1e293b; }
