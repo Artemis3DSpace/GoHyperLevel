@@ -28,6 +28,13 @@ export type Locale = keyof typeof LOCALES;
 export const SOURCE_LOCALE = 'de' satisfies Locale;
 
 /**
+ * Artemis Fusion: lock the customer UI to English until multilingual work is explicitly authorised.
+ * German remains the in-code source locale (message ids); catalogs for `en` still load. UI switchers hide
+ * when this is set.
+ */
+export const UI_LOCALE_LOCK: Locale | null = 'en';
+
+/**
  * Namespaces: the texts of a group of files (paths relative to web/src). `complete: true` means every text in those files
  * is translated into every language – `npm run i18n:check` fails on a missing one. `server: true` holds messages the
  * server sends (its error texts), which the check finds in server/ instead of web/src.

@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocale, setLocale, useT } from '../i18n';
+import { useT } from '../i18n';
 import { navigate, useFocusLayer } from '../ui';
 import { update, useLook } from '../theme/store';
 import { DEFAULT_GOAL, isSimple } from '../../../server/services/areas-model';
@@ -24,7 +24,6 @@ const readLast = (): string[] => {
 export function QuickMenu({ onClose, anchor }: { onClose: () => void; anchor?: DOMRect }) {
   const t = useT('simple');
   const look = useLook();
-  const locale = useLocale();
   const box = useRef<HTMLDivElement>(null);
   useFocusLayer(box, onClose, { first: true });
   useEffect(() => {
@@ -70,13 +69,7 @@ export function QuickMenu({ onClose, anchor }: { onClose: () => void; anchor?: D
           {seg(t('System'), look.prefs.mode !== 'light' && look.prefs.mode !== 'dark', () => void update({ mode: 'system' }), look.locks.theme)}
         </div>
       </div>
-      <div className="qm-row">
-        <span className="qm-label">{t('Sprache')}</span>
-        <div className="qm-segs" role="group">
-          {seg('Deutsch', locale === 'de', () => void setLocale('de'))}
-          {seg('English', locale === 'en', () => void setLocale('en'))}
-        </div>
-      </div>
+      {/* Artemis Fusion: language switch hidden while UI_LOCALE_LOCK=en */}
       <div className="qm-links">
         <button type="button" className="btn secondary" onClick={() => go('settings/appearance')}>{t('Design anpassen …')}</button>
         <button type="button" className="btn secondary" onClick={() => go('academy')}>{t('Academy starten')}</button>

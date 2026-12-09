@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Icon } from '../icons';
 import { Field, Select } from '../ui';
-import { isLocale, localeNames, useLocale, useT, type Locale } from './index';
+import { isLocale, localeNames, UI_LOCALE_LOCK, useLocale, useT, type Locale } from './index';
 import { chooseLocale } from './session';
 import './i18n.css';
 
@@ -23,6 +23,8 @@ export function LanguageMenu({ className = 'side-iconbtn', tip }: { className?: 
     window.addEventListener('keydown', esc);
     return () => (document.removeEventListener('mousedown', off), window.removeEventListener('keydown', esc));
   }, [pos]);
+  // Artemis Fusion: hide the switch while UI is locked to English.
+  if (UI_LOCALE_LOCK) return null;
   const current = localeNames().find((l) => l.id === locale)?.name ?? locale;
   const label = t('Sprache: {name}', { name: current });
   const pick = async (l: Locale) => {
@@ -67,6 +69,7 @@ export function LanguageMenu({ className = 'side-iconbtn', tip }: { className?: 
 /** Login, setup and consent screens: the languages side by side – a bilingual name, so it is found whatever is on screen. */
 export function LanguageLinks() {
   const locale = useLocale();
+  if (UI_LOCALE_LOCK) return null;
   return (
     <nav className="lang-links" aria-label="Sprache · Language" /* i18n-ignore (bilingual on purpose) */>
       {localeNames().map(({ id, name }) => (
@@ -82,6 +85,15 @@ export function LanguageLinks() {
 export function LanguageField() {
   const t = useT('core');
   const locale = useLocale();
+  if (UI_LOCALE_LOCK) {
+    return (
+      <Field label={t('Sprache')} tour="account-language" hint="Artemis Fusion is English-only for now. Multilingual UI will return later.">
+        <p className="muted" style={{ margin: 0 }}>
+          English
+        </p>
+      </Field>
+    );
+  }
   return (
     <Field label={t('Sprache')} tour="account-language" hint={t('Gilt für dich auf allen Geräten. Bereiche, die noch nicht übersetzt sind, bleiben vorerst Deutsch.')}>
       <Select value={locale} onChange={(v) => isLocale(v) && void chooseLocale(v, true)} options={localeNames().map((l) => [l.id, l.name] as [string, string])} />

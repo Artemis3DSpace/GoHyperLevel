@@ -1,5 +1,7 @@
 import { use, useSyncExternalStore } from 'react';
-import { CATALOGS, LOCALES, SOURCE_LOCALE, type Catalog, type Locale, type Namespace, type PluralForms } from './registry';
+import { CATALOGS, LOCALES, SOURCE_LOCALE, UI_LOCALE_LOCK, type Catalog, type Locale, type Namespace, type PluralForms } from './registry';
+
+export { UI_LOCALE_LOCK };
 
 /**
  * The language layer of the app – no library, about 1.5 KB gzip in the first download (docs/translating.md):
@@ -27,9 +29,13 @@ export interface TFn {
 const STORAGE_KEY = 'pghl.lang';
 const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
 export const isLocale = (v: unknown): v is Locale => typeof v === 'string' && has(LOCALES, v);
-export const localeNames = () => (Object.keys(LOCALES) as Locale[]).map((id) => ({ id, name: LOCALES[id].name }));
+/** Locales offered in UI switchers — empty / English-only when `UI_LOCALE_LOCK` is set. */
+export const localeNames = () => {
+  const ids = (Object.keys(LOCALES) as Locale[]).filter((id) => !UI_LOCALE_LOCK || id === UI_LOCALE_LOCK);
+  return ids.map((id) => ({ id, name: LOCALES[id].name }));
+};
 
-let current: Locale = SOURCE_LOCALE;
+let current: Locale = UI_LOCALE_LOCK ?? SOURCE_LOCALE;
 const catalogs = new Map<string, Catalog>();
 const pending = new Map<string, Promise<void>>();
 /** A load React's use() reads synchronously once it is done (React looks at `status`). */
@@ -82,22 +88,24 @@ export const useLocale = () => useSyncExternalStore(subscribe, getLocale, getLoc
  */
 export async function setLocale(l: Locale, { remember = true, also = [] }: { remember?: boolean; also?: Namespace[] } = {}): Promise<void> {
   if (!isLocale(l)) return;
-  await preloadLocale(l, [...used, ...also]);
+  const next = UI_LOCALE_LOCK ?? l;
+  await preloadLocale(next, [...used, ...also]);
   if (remember) {
     try {
-      localStorage.setItem(STORAGE_KEY, l);
+      localStorage.setItem(STORAGE_KEY, next);
     } catch {
       /* private mode */
     }
   }
-  if (l === current) return;
-  current = l;
-  if (typeof document !== 'undefined') document.documentElement.lang = l;
+  if (next === current) return;
+  current = next;
+  if (typeof document !== 'undefined') document.documentElement.lang = next;
   listeners.forEach((fn) => fn());
 }
 
 /** The language chosen on this device before (login screen, profile), if any. */
 export function storedLocale(): Locale | null {
+  if (UI_LOCALE_LOCK) return UI_LOCALE_LOCK;
   try {
     const v = localStorage.getItem(STORAGE_KEY);
     return isLocale(v) ? v : null;
@@ -108,6 +116,7 @@ export function storedLocale(): Locale | null {
 
 /** First supported language in a list like navigator.languages / Accept-Language order; German when none matches. */
 export function pickLocale(tags: readonly string[] | undefined): Locale {
+  if (UI_LOCALE_LOCK) return UI_LOCALE_LOCK;
   for (const tag of tags ?? []) {
     const base = String(tag).trim().toLowerCase().split(/[-_]/)[0];
     if (isLocale(base)) return base;
