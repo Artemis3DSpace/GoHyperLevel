@@ -29,7 +29,7 @@ interface Props {
 
 const KIND_ICON = { section: 'layers', row: 'columns', col: 'column1' } as const;
 /** German labels (message ids of the sites catalog), shown through t(). */
-const DEVICE = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Handy' } as const;
+const DEVICE = { desktop: 'Desktop', tablet: 'Tablet', phone: 'Phone' } as const;
 
 // The pieces are module-level components (not defined inside Tree): a component that is re-created on every render would be
 // unmounted when the drag starts, and the browser would cancel the drag.
@@ -72,7 +72,7 @@ function Level({ list, c }: { list: Block[]; c: Container }) {
           <Zone c={c} index={i + 1} />
         </Fragment>
       ))}
-      {!list.length && <p className="tl-empty muted small">{c.kind === 'col' ? t('Leer – Block hierher ziehen oder links anklicken') : t('Leer')}</p>}
+      {!list.length && <p className="tl-empty muted small">{c.kind === 'col' ? t('Empty – drag a block here or click one on the left') : t('Blank')}</p>}
     </div>
   );
 }
@@ -88,8 +88,8 @@ function NodeView({ n, i, count }: { n: Block; c: Container; i: number; count: n
   const kids = inner ? childrenOf(p.blocks, inner) : [];
   const hidden = n.hide && Object.keys(n.hide).length ? Object.keys(n.hide).map((k) => t(DEVICE[k as keyof typeof DEVICE])).join(', ') : '';
   const onlyCol = kind === 'col' && count <= 1;
-  const title = kind === 'block' ? (spec ? t(spec.label) : n.type) : kind === 'section' ? t('Abschnitt') : kind === 'row' ? t('Zeile') : t('Spalte');
-  const detail = kind === 'block' ? labelOf(n) : kind === 'section' ? n.name || '' : kind === 'row' ? t('{n} Sp.', { n: (n.cols ?? []).length }) : `${n.span ?? ''}/12`;
+  const title = kind === 'block' ? (spec ? t(spec.label) : n.type) : kind === 'section' ? t('Section') : kind === 'row' ? t('Row') : t('Column');
+  const detail = kind === 'block' ? labelOf(n) : kind === 'section' ? n.name || '' : kind === 'row' ? t('{n} cols.', { n: (n.cols ?? []).length }) : `${n.span ?? ''}/12`;
   return (
     <div className={`tn k-${kind}`} role="treeitem" aria-selected={sel} aria-expanded={inner ? open : undefined}>
       <div
@@ -105,7 +105,7 @@ function NodeView({ n, i, count }: { n: Block; c: Container; i: number; count: n
         onClick={(e) => (e.stopPropagation(), p.onSelect(n.id))}
       >
         {inner ? (
-          <button className="tn-toggle" onClick={(e) => (e.stopPropagation(), toggle(n.id))} aria-label={open ? t('Zuklappen') : t('Aufklappen')}>
+          <button className="tn-toggle" onClick={(e) => (e.stopPropagation(), toggle(n.id))} aria-label={open ? t('Collapse') : t('Expand')}>
             {open ? '▾' : '▸'}
           </button>
         ) : (
@@ -118,25 +118,25 @@ function NodeView({ n, i, count }: { n: Block; c: Container; i: number; count: n
         <button className="tn-label" onClick={(e) => (e.stopPropagation(), p.onSelect(n.id))}>
           <b>{title}</b> <span className="muted small">{detail}</span>
           {hidden && (
-            <span className="tn-hide small" title={t('Ausgeblendet auf: {devices}', { devices: hidden })}>
+            <span className="tn-hide small" title={t('Hidden on: {devices}', { devices: hidden })}>
               {' '}
-              {t('· aus:')} {hidden}
+              {t('· off:')} {hidden}
             </span>
           )}
         </button>
         <span className="tn-act">
-          <button className="icon-btn" disabled={i === 0} onClick={(e) => (e.stopPropagation(), p.onNudge(n.id, -1))} aria-label={t('{item} nach oben', { item: title })}>
+          <button className="icon-btn" disabled={i === 0} onClick={(e) => (e.stopPropagation(), p.onNudge(n.id, -1))} aria-label={t('Move {item} up', { item: title })}>
             ↑
           </button>
-          <button className="icon-btn" disabled={i === count - 1} onClick={(e) => (e.stopPropagation(), p.onNudge(n.id, 1))} aria-label={t('{item} nach unten', { item: title })}>
+          <button className="icon-btn" disabled={i === count - 1} onClick={(e) => (e.stopPropagation(), p.onNudge(n.id, 1))} aria-label={t('Move {item} down', { item: title })}>
             ↓
           </button>
           {kind !== 'col' && (
-            <button className="icon-btn" onClick={(e) => (e.stopPropagation(), p.onDuplicate(n.id))} aria-label={t('{item} duplizieren', { item: title })}>
+            <button className="icon-btn" onClick={(e) => (e.stopPropagation(), p.onDuplicate(n.id))} aria-label={t('Duplicate {item}', { item: title })}>
               <Icon name="copy" />
             </button>
           )}
-          <button className="icon-btn" disabled={onlyCol} onClick={(e) => (e.stopPropagation(), p.onDelete(n.id))} aria-label={t('{item} entfernen', { item: title })}>
+          <button className="icon-btn" disabled={onlyCol} onClick={(e) => (e.stopPropagation(), p.onDelete(n.id))} aria-label={t('Remove {item}', { item: title })}>
             ✕
           </button>
         </span>
@@ -159,7 +159,7 @@ export function Tree(p: Props) {
     });
   return (
     <TreeCtx.Provider value={{ p, closed, toggle }}>
-      <div className={`tree${p.drag ? ' dragging' : ''}`} data-tour="site-tree" role="tree" aria-label={t('Seitenstruktur')}>
+      <div className={`tree${p.drag ? ' dragging' : ''}`} data-tour="site-tree" role="tree" aria-label={t('Page structure')}>
         <Level list={p.blocks} c={{ kind: 'root' }} />
       </div>
     </TreeCtx.Provider>

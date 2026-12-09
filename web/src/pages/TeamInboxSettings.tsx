@@ -16,18 +16,18 @@ import { SortableGrid } from '../sortable/Sortable';
  */
 
 const DAYS: [string, string][] = [
-  ['mon', 'Montag'],
-  ['tue', 'Dienstag'],
-  ['wed', 'Mittwoch'],
-  ['thu', 'Donnerstag'],
-  ['fri', 'Freitag'],
-  ['sat', 'Samstag'],
-  ['sun', 'Sonntag'],
+  ['mon', 'Monday'],
+  ['tue', 'Tuesday'],
+  ['wed', 'Wednesday'],
+  ['thu', 'Thursday'],
+  ['fri', 'Friday'],
+  ['sat', 'Saturday'],
+  ['sun', 'Sunday'],
 ];
 const CHANNELS: [string, string][] = [
-  ['email', 'E-Mail'],
+  ['email', 'Email'],
   ['sms', 'SMS'],
-  ['chat', 'Website-Chat'],
+  ['chat', 'Website chat'],
   ['whatsapp', 'WhatsApp'],
   ['messenger', 'Messenger'],
   ['instagram', 'Instagram'],
@@ -42,7 +42,7 @@ const localInput = (d: Date) => new Date(d.getTime() - d.getTimezoneOffset() * 6
 
 export function TeamInboxModal({ tab, onClose }: { tab?: string; onClose: () => void }) {
   return (
-    <Modal title="Team-Posteingang" wide onClose={onClose}>
+    <Modal title="Team inbox" wide onClose={onClose}>
       <TeamInboxSettings tab={tab} embedded />
     </Modal>
   );
@@ -53,8 +53,8 @@ export function TeamInboxSettings({ tab: initial, embedded }: { tab?: string; em
   const admin = can(session, 'settings');
   const tabs: [string, string][] = [
     ...(admin ? ([['assign', 'Zuweisung'], ['sla', 'Antwortfristen'], ['hours', 'Zeiten & Aufräumen']] as [string, string][]) : []),
-    ['people', 'Verfügbarkeit'],
-    ...(can(session, 'reports') ? ([['stats', 'Auswertung']] as [string, string][]) : []),
+    ['people', 'Availability'],
+    ...(can(session, 'reports') ? ([['stats', 'Analytics']] as [string, string][]) : []),
   ];
   const [tab, setTab] = useState(tabs.some(([k]) => k === initial) ? initial! : tabs[0][0]);
   return (
@@ -90,7 +90,7 @@ function Rules({ tab }: { tab: string }) {
   };
   const a = draft.assignment;
   const save = async () => {
-    const r = await act(() => api.put('/api/inbox/settings', draft), 'Gespeichert');
+    const r = await act(() => api.put('/api/inbox/settings', draft), 'Saved');
     if (r) loaded.setData(r), setDirty(false);
   };
   return (
@@ -99,10 +99,10 @@ function Rules({ tab }: { tab: string }) {
         <>
           <div className="grid2">
             <Field label="Neue Konversationen zuweisen" hint="Von Hand: niemand bekommt sie automatisch. Reihum: der Reihe nach. Geringste Auslastung: wer am wenigsten offene hat." tour="inbox-mode">
-              <Select value={a.mode} onChange={(v) => edit((d) => (d.assignment.mode = v))} options={[['manual', 'Von Hand'], ['round_robin', 'Reihum (Round Robin)'], ['least_busy', 'Geringste Auslastung']]} />
+              <Select value={a.mode} onChange={(v) => edit((d) => (d.assignment.mode = v))} options={[['manual', 'By hand.'], ['round_robin', 'Reihum (Round Robin)'], ['least_busy', 'Geringste Auslastung']]} />
             </Field>
             <Field label="Wer ist im Topf?" hint={loaded.data.pool_preview?.length ? `Aktuell ${loaded.data.pool_preview.length} Person${loaded.data.pool_preview.length === 1 ? '' : 'en'}` : undefined}>
-              <Select value={a.pool} onChange={(v) => edit((d) => (d.assignment.pool = v))} options={[['all', 'Alle mit Zugriff auf Konversationen'], ['team', 'Ein Team'], ['users', 'Bestimmte Personen']]} />
+              <Select value={a.pool} onChange={(v) => edit((d) => (d.assignment.pool = v))} options={[['all', 'Alle mit Zugriff auf Konversationen'], ['team', 'One team '], ['users', 'Bestimmte Personen']]} />
             </Field>
           </div>
           {a.pool === 'team' && (
@@ -119,9 +119,9 @@ function Rules({ tab }: { tab: string }) {
           )}
           <MoreFields id="inbox-assign-options" values={[!a.respect_availability, !a.prefer_contact_owner, !a.reassign_when_away, !a.assign_on_reply]}>
           <div className="tx-checks">
-            <Check checked={a.respect_availability} onChange={(v) => edit((d) => (d.assignment.respect_availability = v))} label="Abwesende und pausierte Personen überspringen" />
+            <Check checked={a.respect_availability} onChange={(v) => edit((d) => (d.assignment.respect_availability = v))} label="Abwesende and pausierte Personen überspringen" />
             <Check checked={a.prefer_contact_owner} onChange={(v) => edit((d) => (d.assignment.prefer_contact_owner = v))} label="Zuständige Person des Kontakts zuerst" />
-            <Check checked={a.reassign_when_away} onChange={(v) => edit((d) => (d.assignment.reassign_when_away = v))} label="Ist die zuständige Person abwesend, geht die nächste Nachricht an jemand anderen" />
+            <Check checked={a.reassign_when_away} onChange={(v) => edit((d) => (d.assignment.reassign_when_away = v))} label="is the zuständige Person abwesend, geht the nächste Nachricht to jemand anderen" />
             <Check checked={a.assign_on_reply} onChange={(v) => edit((d) => (d.assignment.assign_on_reply = v))} label="Wer eine nicht zugewiesene Konversation beantwortet, bekommt sie" />
           </div>
           </MoreFields>
@@ -132,21 +132,21 @@ function Rules({ tab }: { tab: string }) {
             <div key={r.id || i} className={`tx-rule${r.enabled ? '' : ' off'}`} data-tour="inbox-rule">
               <div className="tx-rule-head">
                 <Input value={r.name} aria-label="Name der Regel" onChange={(v) => edit((d) => (d.assignment.rules[i].name = v))} />
-                <Check checked={r.enabled} onChange={(v) => edit((d) => (d.assignment.rules[i].enabled = v))} label="Aktiv" />
+                <Check checked={r.enabled} onChange={(v) => edit((d) => (d.assignment.rules[i].enabled = v))} label="Active" />
                 <button type="button" className="tx-btn" aria-label="Regel nach oben" disabled={i === 0} onClick={() => edit((d) => d.assignment.rules.splice(i - 1, 0, ...d.assignment.rules.splice(i, 1)))}>
                   <Icon name="up" size={16} />
                 </button>
                 <button type="button" className="tx-btn" aria-label="Regel nach unten" disabled={i === a.rules.length - 1} onClick={() => edit((d) => d.assignment.rules.splice(i + 1, 0, ...d.assignment.rules.splice(i, 1)))}>
                   <Icon name="down" size={16} />
                 </button>
-                <button type="button" className="tx-btn danger" aria-label="Regel löschen" onClick={() => confirmAsk(`Regel „${r.name}“ löschen?`) && edit((d) => d.assignment.rules.splice(i, 1))}>
+                <button type="button" className="tx-btn danger" aria-label="Regel delete" onClick={() => confirmAsk(`Regel „${r.name}“ löschen?`) && edit((d) => d.assignment.rules.splice(i, 1))}>
                   <Icon name="trash" size={16} />
                 </button>
               </div>
               <div className="tx-rule-body">
                 <div>
                   <div className="tx-label">Kanäle (leer = alle)</div>
-                  <div className="tx-chips" role="group" aria-label="Kanäle">
+                  <div className="tx-chips" role="group" aria-label="Channels">
                     {CHANNELS.map(([k, l]) => (
                       <button key={k} type="button" className={`tx-toggle${r.channels.includes(k) ? ' on' : ''}`} aria-pressed={r.channels.includes(k)} onClick={() => edit((d) => (d.assignment.rules[i].channels = r.channels.includes(k) ? r.channels.filter((x: string) => x !== k) : [...r.channels, k]))}>
                         {l}
@@ -158,16 +158,16 @@ function Rules({ tab }: { tab: string }) {
                   <TagInput value={r.tags} onChange={(v) => edit((d) => (d.assignment.rules[i].tags = v))} suggestions={tags} />
                 </Field>
                 <div className="grid3">
-                  <Field label="Zuweisen an">
-                    <Select value={r.target.type} onChange={(v) => edit((d) => (d.assignment.rules[i].target = { type: v, id: '' }))} options={[['user', 'Eine Person'], ['team', 'Ein Team'], ['pool', 'Den Topf (reihum)']]} />
+                  <Field label="Assign to">
+                    <Select value={r.target.type} onChange={(v) => edit((d) => (d.assignment.rules[i].target = { type: v, id: '' }))} options={[['user', '1 person'], ['team', 'One team '], ['pool', 'Den Topf (reihum)']]} />
                   </Field>
                   {r.target.type !== 'pool' && (
                     <Field label={r.target.type === 'user' ? 'Person' : 'Team'}>
-                      <Select value={r.target.id} onChange={(v) => edit((d) => (d.assignment.rules[i].target.id = v))} placeholder="– wählen –" options={(r.target.type === 'user' ? people : teams).map((x) => [x.id, x.name])} />
+                      <Select value={r.target.id} onChange={(v) => edit((d) => (d.assignment.rules[i].target.id = v))} placeholder="– choose –" options={(r.target.type === 'user' ? people : teams).map((x) => [x.id, x.name])} />
                     </Field>
                   )}
-                  <Field label="Priorität setzen">
-                    <Select value={r.priority} onChange={(v) => edit((d) => (d.assignment.rules[i].priority = v))} options={[['', 'Unverändert'], ['low', 'Niedrig'], ['normal', 'Normal'], ['high', 'Hoch'], ['urgent', 'Dringend']]} />
+                  <Field label="Set priority">
+                    <Select value={r.priority} onChange={(v) => edit((d) => (d.assignment.rules[i].priority = v))} options={[['', 'Unchanged'], ['low', 'Low'], ['normal', 'Normal'], ['high', 'Up'], ['urgent', 'Urgent']]} />
                   </Field>
                 </div>
               </div>
@@ -176,9 +176,9 @@ function Rules({ tab }: { tab: string }) {
           <button type="button" className="tx-btn" onClick={() => edit((d) => d.assignment.rules.push({ id: '', name: `Regel ${a.rules.length + 1}`, enabled: true, channels: [], tags: [], target: { type: 'pool', id: '' }, priority: '' }))}>
             + Regel hinzufügen
           </button>
-          <MoreFields id="inbox-notifications" label="Benachrichtigungen" values={[draft.notifications.assign_email, draft.notifications.mention_email]}>
+          <MoreFields id="inbox-notifications" label="Notifications" values={[draft.notifications.assign_email, draft.notifications.mention_email]}>
           <div className="tx-checks">
-            <Check checked={draft.notifications.assign_push} onChange={(v) => edit((d) => (d.notifications.assign_push = v))} label="Zuweisung per Push und in der App melden" />
+            <Check checked={draft.notifications.assign_push} onChange={(v) => edit((d) => (d.notifications.assign_push = v))} label="Zuweisung per Push and in the App melden" />
             <Check checked={draft.notifications.assign_email} onChange={(v) => edit((d) => (d.notifications.assign_email = v))} label="Zuweisung zusätzlich per E-Mail" />
             <Check checked={draft.notifications.mention_email} onChange={(v) => edit((d) => (d.notifications.mention_email = v))} label="Erwähnungen in Notizen zusätzlich per E-Mail" />
           </div>
@@ -190,7 +190,7 @@ function Rules({ tab }: { tab: string }) {
           <Check checked={draft.sla.enabled} onChange={(v) => edit((d) => (d.sla.enabled = v))} label="Antwortfristen überwachen" tour="inbox-sla-on" />
           <p className="muted small">Die Frist startet, wenn ein Kontakt schreibt, und endet mit der ersten menschlichen Antwort.</p>
           <div className={`grid2${draft.sla.enabled ? '' : ' tx-dim'}`}>
-            <Field label="Erste Antwort (Minuten)" hint={fmtMin(draft.sla.first_response_min)}>
+            <Field label="First response (minutes)" hint={fmtMin(draft.sla.first_response_min)}>
               <Input type="number" min={1} value={draft.sla.first_response_min} onChange={(v) => edit((d) => (d.sla.first_response_min = Number(v)))} />
             </Field>
             <Field label="Weitere Antworten (Minuten)" hint={fmtMin(draft.sla.next_response_min)}>
@@ -205,7 +205,7 @@ function Rules({ tab }: { tab: string }) {
           </div>
           <div className="tx-checks">
             <Check checked={draft.sla.business_hours} onChange={(v) => edit((d) => (d.sla.business_hours = v))} label="Nur Geschäftszeiten zählen (Tab „Zeiten & Aufräumen“)" />
-            <Check checked={draft.sla.notify_assignee} onChange={(v) => edit((d) => (d.sla.notify_assignee = v))} label="Zuständige Person bei Warnung und Überfälligkeit benachrichtigen" />
+            <Check checked={draft.sla.notify_assignee} onChange={(v) => edit((d) => (d.sla.notify_assignee = v))} label="Zuständige Person for Warnung and Überfälligkeit benachrichtigen" />
             <Check checked={draft.sla.notify_email} onChange={(v) => edit((d) => (d.sla.notify_email = v))} label="Zusätzlich per E-Mail" />
           </div>
           <p className="muted small">Verpasste Fristen starten außerdem den Workflow-Auslöser „Antwortfrist im Posteingang überschritten“.</p>
@@ -283,7 +283,7 @@ function People() {
   const list = useLoad(() => api.get<any[]>('/api/team-people'), []);
   const [edit, setEdit] = useState('');
   const mayEditOthers = can(session, 'settings');
-  const state = (p: any) => (p.paused ? ['yellow', 'Pausiert'] : p.away_now ? ['red', p.back_on ? `Abwesend bis ${when(p.back_on)}` : 'Abwesend'] : ['green', 'Erreichbar']) as [any, string];
+  const state = (p: any) => (p.paused ? ['yellow', 'Paused'] : p.away_now ? ['red', p.back_on ? `Abwesend bis ${when(p.back_on)}` : 'Abwesend'] : ['green', 'Erreichbar']) as [any, string];
   return (
     <>
       <p className="muted small">Pausierte oder abwesende Personen bekommen keine neuen Konversationen und keine Round-Robin-Termine. Genehmigte Urlaube aus dem Personal-Bereich zählen automatisch.</p>
@@ -355,7 +355,7 @@ function Availability({ userId, onChanged }: { userId: string; onChanged: () => 
   const hoursOn = !!hours;
   return (
     <div data-tour="inbox-availability-panel">
-      <Check checked={data.paused} onChange={(v) => put({ paused: v }, v ? 'Pausiert – keine neuen Zuweisungen' : 'Wieder erreichbar')} label="Pausiert: keine neuen Konversationen und Termine" />
+      <Check checked={data.paused} onChange={(v) => put({ paused: v }, v ? 'Pausiert – keine neuen Zuweisungen' : 'Wieder erreichbar')} label="Pausiert: no neuen Konversationen and Termine" />
       <div className="tx-label">Abwesenheit</div>
       {data.away.length === 0 && <p className="muted small">Keine Abwesenheit eingetragen.</p>}
       {data.away.map((a: any) => (
@@ -402,7 +402,7 @@ function Availability({ userId, onChanged }: { userId: string; onChanged: () => 
         </label>
         <label>
           <span className="small muted">Notiz (optional)</span>
-          <input value={note} maxLength={200} placeholder="z. B. Urlaub" onChange={(e) => setNote(e.target.value)} />
+          <input value={note} maxLength={200} placeholder="e.g. Holiday" onChange={(e) => setNote(e.target.value)} />
         </label>
         <button type="button" className="tx-btn primary" disabled={!from || !to || new Date(to) <= new Date(from)} onClick={() => addAway(new Date(from), new Date(to))}>
           Eintragen
@@ -463,7 +463,7 @@ function Stats() {
           Zeitraum
         </label>
         <select id="tx-range" value={range} onChange={(e) => setRange(e.target.value)}>
-          {[['last_7_days', 'Letzte 7 Tage'], ['last_30_days', 'Letzte 30 Tage'], ['last_90_days', 'Letzte 90 Tage'], ['this_month', 'Dieser Monat'], ['last_month', 'Letzter Monat'], ['all', 'Gesamter Zeitraum']].map(([k, l]) => (
+          {[['last_7_days', 'Last 7 days'], ['last_30_days', 'Last 30 days'], ['last_90_days', 'Last 90 days'], ['this_month', 'This month'], ['last_month', 'Last month'], ['all', 'All time']].map(([k, l]) => (
             <option key={k} value={k}>
               {l}
             </option>

@@ -70,9 +70,9 @@ export async function seedSeries(k: Kit, calendarId: string) {
 export async function seedInboxExtras(k: Kit) {
   const db = k.app.db;
   const lines: [string, string][] = [
-    ['Hallo! Ist morgen Vormittag noch etwas frei?', 'Ja, 10:30 Uhr ginge – soll ich den Termin eintragen?'],
-    ['Danke für die schnelle Antwort 🙌', ''],
-    ['Kann ich auch per Rechnung zahlen?', 'Klar, die Rechnung kommt per E-Mail – 14 Tage Zahlungsziel.'],
+    ['Hallo! Ist tomorrow Vormittag noch etwas frei?', 'Ja, 10:30 Uhr ginge – soll ich den Termin eintragen?'],
+    ['Danke fuer die schnelle Antwort 🙌', ''],
+    ['Kann ich auch per Rechnung zahlen?', 'Klar, die Rechnung kommt per Email – 14 Tage Zahlungsziel.'],
   ];
   for (const [i, [text, answer]] of lines.entries()) {
     const c = k.contact(i * 4 + 3);
@@ -86,7 +86,7 @@ export async function seedInboxExtras(k: Kit) {
     });
   }
   const convs = db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? ORDER BY last_message_at DESC LIMIT 3', k.L);
-  const notes = ['Interne Notiz: Kunde bevorzugt Rückrufe am Vormittag.', 'Angebot ist raus – in drei Tagen nachfassen.', 'Bitte Rechnung mit Bestellnummer neu ausstellen.'];
+  const notes = ['Interne Notiz: Kunde bevorzugt Callbacke am Vormittag.', 'Quote sent – follow up in three days.', 'Please reissue the invoice with the order number.'];
   for (const [i, c] of convs.entries()) await k.call('POST', `/api/inbox/conversations/${c.id}/notes`, { body: notes[i % notes.length] });
 }
 
@@ -98,13 +98,13 @@ export async function seedWorkflowCanvas(k: Kit, workflowId: string) {
   const paused = steps.length > 2 ? 1 : steps.length - 1;
   await k.call('PATCH', `/api/workflows/${workflowId}`, {
     steps: steps.map((s, i) => (i === paused ? { ...s, disabled: true } : s)),
-    settings: { ...(wf.settings ?? {}), layout: { v: 1, notes: [{ id: 'demo-hinweis', x: 360, y: 40, w: 240, h: 120, text: `Demo: Schritt ${paused + 1} ist pausiert – der Workflow überspringt ihn und macht mit dem nächsten weiter.`, color: 'yellow' }] } },
+    settings: { ...(wf.settings ?? {}), layout: { v: 1, notes: [{ id: 'demo-hinweis', x: 360, y: 40, w: 240, h: 120, text: `Demo: Schritt ${paused + 1} ist pausiert – der Workflow ueberspringt ihn und macht mit dem naechsten weiter.`, color: 'yellow' }] } },
   });
 }
 
 /** Reviews from other platforms (an import source per portal, as for platforms without an API). */
 export async function seedReviewPlatforms(k: Kit) {
-  const texts = ['Sehr freundlich und zuverlässig – klare Empfehlung.', 'Schnelle Antwort, faire Preise.', 'Termin hat gepasst, alles sauber erledigt.', 'Gute Beratung, nur die Wartezeit war etwas lang.', 'Top! Gerne wieder.', 'Hat alles bestens geklappt.'];
+  const texts = ['Sehr freundlich und zuverlaessig – klare Referral.', 'Fast reply, fair prices.', 'Appointment worked, everything done cleanly.', 'Good advice, only the wait was a bit long.', 'Great! Happy to come again.', 'Everything went perfectly.'];
   for (const [pi, platform] of k.plan.platforms.entries()) {
     const src = await k.call('POST', '/api/review-sources', { source: 'import', platform_label: platform, label: platform, profile_url: `https://bewertungen.example.org/${k.plan.key}/${pi}` });
     if (!src?.id) continue;
@@ -123,10 +123,10 @@ export async function seedCallScript(k: Kit) {
   await k.call('POST', '/api/call-scripts', {
     name: k.plan.script,
     steps: [
-      { id: 'start', title: 'Begrüßung', text: `Hallo, hier ist {{user.name}} von ${k.plan.name}. Sie hatten bei uns angefragt – passt es gerade für fünf Minuten?`, options: [{ label: 'Ja', next: 'bedarf' }, { label: 'Später', next: 'rueckruf' }] },
-      { id: 'bedarf', title: 'Bedarf klären', text: 'Worum geht es genau, bis wann soll es fertig sein und gibt es schon ein Budget?', options: [{ label: 'Passt zu uns', next: 'termin' }, { label: 'Passt nicht', next: '' }] },
-      { id: 'termin', title: 'Termin vereinbaren', text: 'Dann schlage ich einen Termin vor – vormittags oder nachmittags?', options: [] },
-      { id: 'rueckruf', title: 'Rückruf', text: 'Wann darf ich Sie zurückrufen? Ich trage es mir als Aufgabe ein.', options: [] },
+      { id: 'start', title: 'Begruessung', text: `Hallo, hier ist {{user.name}} von ${k.plan.name}. Sie hatten bei uns angefragt – passt es gerade fuer fuenf Minuten?`, options: [{ label: 'Ja', next: 'bedarf' }, { label: 'Spaeter', next: 'rueckruf' }] },
+      { id: 'bedarf', title: 'Clarify needs', text: 'What exactly is it about, when should it be done, and is there already a budget?', options: [{ label: 'Fits us', next: 'termin' }, { label: 'Does not fit', next: '' }] },
+      { id: 'termin', title: 'Book appointment', text: 'Then I will suggest an appointment – morning or afternoon?', options: [] },
+      { id: 'rueckruf', title: 'Callback', text: 'When may I call you back? I will add it as a task.', options: [] },
     ],
   });
 }
@@ -151,7 +151,7 @@ export async function seedProject(k: Kit) {
 /** Office documents (generated locally – no document engine needed for the list). */
 export async function seedOffice(k: Kit) {
   for (const [kind, name, content] of k.plan.office ?? []) {
-    if (kind === 'docx') await k.call('POST', '/api/office/files', { kind, name, text: typeof content === 'string' ? `${content}\n\n${k.plan.name} – erfundenes Demo-Dokument, frei bearbeitbar.` : `${name}\n\n${k.plan.name}\n\nDieses Dokument ist erfunden und gehört zur Demo. Es darf frei bearbeitet werden.` });
+    if (kind === 'docx') await k.call('POST', '/api/office/files', { kind, name, text: typeof content === 'string' ? `${content}\n\n${k.plan.name} – fictional demo document, freely editable.` : `${name}\n\n${k.plan.name}\n\nThis document is fictional and part of the demo. It may be freely edited.` });
     else
       await k.call('POST', '/api/office/files', {
         kind,
@@ -231,7 +231,7 @@ export async function seedStore(k: Kit, products: any[]) {
         goods_cents: goods, shipping_cents: shipping, tax_cents: Math.round((goods + shipping) * 0.065), total_cents: goods + shipping, gift_cents: 0,
         refunded_cents: status === 'refunded' ? goods + shipping : 0, currency: 'EUR', status, fulfilment,
         carrier: ['shipped', 'delivered'].includes(fulfilment) ? 'dhl' : '', tracking_number: ['shipped', 'delivered'].includes(fulfilment) ? `00340434${String(161094 + i * 37).padStart(10, '0')}` : '',
-        provider: status === 'pending' ? '' : 'demo', note: i === 4 ? 'Bitte als Geschenk verpacken.' : '', meta: { demo: true },
+        provider: status === 'pending' ? '' : 'demo', note: i === 4 ? 'Please als Geschenk verpacken.' : '', meta: { demo: true },
         created_at: created, paid_at: status === 'pending' ? null : created, shipped_at: ['shipped', 'delivered'].includes(fulfilment) ? created : null, delivered_at: fulfilment === 'delivered' ? created : null, updated_at: created,
       });
     }
@@ -242,13 +242,13 @@ export async function seedStore(k: Kit, products: any[]) {
 
 /** Online coach: a community with posts and an affiliate programme (the courses come from demo-seed-depth.ts). */
 export async function seedCreator(k: Kit) {
-  const group = await k.call('POST', '/api/community/groups', { name: 'FitWerk Community', description: 'Austausch, Fragen und Erfolge der Teilnehmer.' });
+  const group = await k.call('POST', '/api/community/groups', { name: 'FitWerk Community', description: 'Discussion, questions and member wins.' });
   if (group?.id)
     for (const [title, body, pinned] of [
-      ['Willkommen in der Community!', 'Stell dich gern kurz vor: Wer bist du und was ist dein Ziel für die nächsten 30 Tage?', true],
+      ['Welcome to the community!', 'Please introduce yourself briefly: who are you and what is your goal for the next 30 days?', true],
       ['Live-Q&A am Donnerstag', 'Donnerstag um 19 Uhr beantworten wir eure Fragen live.', false],
-      ['Rezept der Woche: Overnight Oats', 'Haferflocken, Joghurt, Beeren – abends vorbereiten, morgens genießen.', false],
-      ['Tag 12 geschafft 💪', 'Heute zum ersten Mal 20 Liegestütze am Stück. Danke für die Motivation hier!', false],
+      ['Rezept der Woche: Overnight Oats', 'Haferflocken, Joghurt, Beeren – abends vorbereiten, tomorrows geniessen.', false],
+      ['Tag 12 geschafft 💪', 'Heute zum ersten Mal 20 Liegestuetze am Stueck. Danke fuer die Motivation hier!', false],
       ['Frage: Training bei Muskelkater?', 'Lieber Pause oder locker weitermachen? Wie handhabt ihr das?', false],
     ] as const)
       await k.call('POST', `/api/community/groups/${group.id}/posts`, { title, body, pinned });
@@ -256,7 +256,7 @@ export async function seedCreator(k: Kit) {
   if (program?.id)
     for (const [name, mail] of [
       ['Lisa Bewegt (Instagram)', 'lisa.bewegt@example.net'],
-      ['Podcast „Gesund & Glücklich“', 'redaktion@gesund-gluecklich.example'],
+      ['Podcast „Gesund & Gluecklich“', 'redaktion@gesund-gluecklich.example'],
     ])
       await k.call('POST', '/api/affiliates', { program_id: program.id, name, email: mail, status: 'active' });
 }
@@ -268,13 +268,13 @@ export async function seedAgencyObjects(k: Kit) {
     plural: 'Projekte',
     description: 'Kundenprojekte der Agentur',
     properties: [
-      { label: 'Status', type: 'select', options: ['Angebot', 'Läuft', 'Fertig'] },
+      { label: 'Status', type: 'select', options: ['Angebot', 'Laeuft', 'Fertig'] },
       { label: 'Budget', type: 'number' },
     ],
   });
   if (projects?.key)
     for (const [i, [name, status, budget]] of ([
-      ['Relaunch Bäckerei Morgenrot', 'Läuft', 6800],
+      ['Relaunch Baeckerei Morgenrot', 'Laeuft', 6800],
       ['Shop Holzwerk Brandt', 'Angebot', 12500],
       ['SEO Kanzlei Seidel', 'Fertig', 4200],
     ] as const).entries())
@@ -283,8 +283,8 @@ export async function seedAgencyObjects(k: Kit) {
     name: 'Lead-Score',
     rules: [
       { kind: 'property', field: 'tag', op: 'has', value: 'VIP', points: 40 },
-      { kind: 'property', field: 'tag', op: 'has', value: 'Interessent', points: 20 },
-      { kind: 'property', field: 'source', op: 'equals', value: 'Empfehlung', points: 20 },
+      { kind: 'property', field: 'tag', op: 'has', value: 'Lead', points: 20 },
+      { kind: 'property', field: 'source', op: 'equals', value: 'Referral', points: 20 },
       { kind: 'event', event: 'form.submitted', points: 10, max_points: 30 },
       { kind: 'event', event: 'appointment.booked', points: 25 },
     ],

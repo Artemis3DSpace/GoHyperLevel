@@ -54,16 +54,16 @@ export function StartSpinner() {
   };
   return (
     <>
-      <div className="spinner" aria-label={t('Lädt')} />
+      <div className="spinner" aria-label={t('Loading')} />
       {slow && (
         <div className="empty" role="status">
-          <p>{t('Das dauert länger als gewöhnlich – vielleicht ist die Verbindung schlecht.')}</p>
+          <p>{t('This is taking longer than usual – the connection may be poor.')}</p>
           <button className="btn" onClick={() => location.reload()}>
-            {t('Neu laden')}
+            {t('Reload')}
           </button>{' '}
           {window.__pghlBoot && (
             <button className="btn secondary" disabled={busy} onClick={clear}>
-              {t('Offline-Daten löschen')}
+              {t('Clear offline data')}
             </button>
           )}
         </div>
@@ -86,10 +86,10 @@ function BootFallback({ error }: { error: Error }) {
   if (boot) return <div ref={host} />;
   return (
     <div className="empty" role="alert">
-      <h1>{t('Die App konnte nicht starten')}</h1>
+      <h1>{t('The app could not start')}</h1>
       <p>{text}</p>
       <button className="btn" onClick={() => location.reload()}>
-        {t('Neu laden')}
+        {t('Reload')}
       </button>
     </div>
   );

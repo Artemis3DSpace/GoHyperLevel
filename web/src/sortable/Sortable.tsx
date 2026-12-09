@@ -113,11 +113,11 @@ export function useSortable({ id, keys, disabled, keepDom }: SortableOptions): S
         saveOrder(live.current.id, o, live.current.natural);
         setPreview(null);
       },
-      announce: (n, total) => announceText(tr('core')('Verschoben auf Position {n} von {total}', { n, total })),
+      announce: (n, total) => announceText(tr('core')('Moved to position {n} of {total}', { n, total })),
       resolve: (c) => resolveItems(c, new Set(live.current.natural), domKeys.current),
       disabled: () => live.current.disabled,
     });
-  ctl.current.setHint(t('Pfeiltasten wechseln die Kachel, Alt+Umschalt+Pfeiltasten verschieben sie.'));
+  ctl.current.setHint(t('Arrow keys switch tiles, Alt+Shift+arrow keys move this one.'));
   const ref = useCallback((el: HTMLElement | null) => {
     box.current = el;
     ctl.current!.attach(el);
@@ -170,7 +170,7 @@ function cssOrder(container: HTMLElement, order: string[], domKeys: (string | nu
 const tiles = (container: HTMLElement) => (Array.from(container.children) as HTMLElement[]).filter((el) => !el.hasAttribute('data-sort-reset'));
 
 /**
- * "Reihenfolge zurücksetzen" – only shown once the person arranged the grid themselves. SortableGrid renders it as the
+ * "Reset order" – only shown once the person arranged the grid themselves. SortableGrid renders it as the
  * grid's last row (full width, after every tile even while previewing), so the layout around the grid never changes.
  */
 export function SortReset({ sortable, className }: { sortable: Pick<Sortable, 'changed' | 'reset'>; className?: string }) {
@@ -179,7 +179,7 @@ export function SortReset({ sortable, className }: { sortable: Pick<Sortable, 'c
   return (
     <p className={`sortable-reset${className ? ` ${className}` : ''}`} data-sort-reset="">
       <button type="button" className="linkish" onClick={sortable.reset}>
-        {t('Reihenfolge zurücksetzen')}
+        {t('Reset order')}
       </button>
     </p>
   );
@@ -199,7 +199,7 @@ type GridProps = Omit<HTMLAttributes<HTMLElement>, 'children' | 'id'> & {
   pinned?: string[];
   as?: 'div' | 'ul' | 'ol' | 'section';
   disabled?: boolean;
-  /** No "Reihenfolge zurücksetzen" in the grid (the page offers it elsewhere). */
+  /** No "Reset order" in the grid (the page offers it elsewhere). */
   noReset?: boolean;
   [data: `data-${string}`]: string | undefined;
 };

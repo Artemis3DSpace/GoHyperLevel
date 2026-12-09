@@ -45,13 +45,13 @@ export function SpaceDialog({ space, onSaved, onDeleted, onClose }: { space?: Sp
   const save = async () => {
     setBusy(true);
     const body = { name, icon, description, team_access: access };
-    const r = await act(() => (space ? api.patch(`/api/wiki/spaces/${space.id}`, body) : api.post('/api/wiki/spaces', body)), space ? t('Gespeichert') : t('Bereich angelegt'));
+    const r = await act(() => (space ? api.patch(`/api/wiki/spaces/${space.id}`, body) : api.post('/api/wiki/spaces', body)), space ? t('Saved') : t('Space created'));
     setBusy(false);
     if (r) onSaved(r);
   };
   return (
     <Dialog
-      title={space ? t('Bereich bearbeiten') : t('Neuer Bereich')}
+      title={space ? t('Edit space') : t('New space')}
       onClose={onClose}
       footer={
         <>
@@ -60,46 +60,46 @@ export function SpaceDialog({ space, onSaved, onDeleted, onClose }: { space?: Sp
               className="btn danger small"
               style={{ marginRight: 'auto' }}
               onClick={async () => {
-                if (!confirmAsk(t.plural(space.page_count, { other: 'Bereich „{name}“ mit allen {n} Seiten endgültig löschen? Das lässt sich nicht rückgängig machen.' }, { name: space.name }))) return;
-                if (await act(() => api.del(`/api/wiki/spaces/${space.id}`), t('Bereich gelöscht'))) onDeleted();
+                if (!confirmAsk(t.plural(space.page_count, { other: 'Delete space “{name}” with all {n} pages permanently? This cannot be undone.' }, { name: space.name }))) return;
+                if (await act(() => api.del(`/api/wiki/spaces/${space.id}`), t('Space deleted'))) onDeleted();
               }}
             >
-              {t('Bereich löschen')}
+              {t('Delete space')}
             </button>
           )}
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" disabled={busy || !name.trim()} onClick={save}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         </>
       }
     >
       <Field label="Name">
-        <Input value={name} onChange={setName} maxLength={80} placeholder={t('z. B. Team-Wiki, Onboarding, Prozesse')} />
+        <Input value={name} onChange={setName} maxLength={80} placeholder={t('e.g. Team wiki, onboarding, processes')} />
       </Field>
-      <Field label={t('Symbol')}>
+      <Field label={t('Icon')}>
         <Input value={icon} onChange={setIcon} maxLength={8} placeholder={t('Emoji')} style={{ width: 110 }} />
         <div className="wkp-emoji-row">
           {ICON_CHOICES.slice(0, 12).map((e) => (
-            <button key={e} type="button" onClick={() => setIcon(e)} aria-label={t('Symbol {icon}', { icon: e })}>
+            <button key={e} type="button" onClick={() => setIcon(e)} aria-label={t('Icon {icon}', { icon: e })}>
               {e}
             </button>
           ))}
         </div>
       </Field>
-      <Field label={t('Beschreibung')}>
-        <Input value={description} onChange={setDescription} maxLength={300} placeholder={t('Wofür ist dieser Bereich?')} />
+      <Field label={t('Description')}>
+        <Input value={description} onChange={setDescription} maxLength={300} placeholder={t('What is this space for?')} />
       </Field>
-      <Field label={t('Wer darf was?')} hint={t('Die Agentur und du als Besitzer:in dürfen immer alles. Die Einstellung gilt für die übrigen Teammitglieder dieses Sub-Accounts.')}>
+      <Field label={t('Who may do what?')} hint={t('The agency and you as the owner may always do everything. The setting applies to the other team members of this sub-account.')}>
         <Select
           value={access}
           onChange={setAccess}
           options={[
-            ['edit', t('Das Team darf lesen und bearbeiten')],
-            ['view', t('Das Team darf nur lesen')],
-            ['none', t('Privat: nur Besitzer:in und Agentur')],
+            ['edit', t('The team may read and edit')],
+            ['view', t('The team may only read')],
+            ['none', t('Private: only the owner and the agency')],
           ]}
         />
       </Field>
@@ -125,23 +125,23 @@ export function TemplatesDialog({ spaces, spaceId, parentId, onCreated, onClose 
     if (r) onCreated(r);
   };
   return (
-    <Dialog title={t('Neue Seite')} onClose={onClose} wide>
+    <Dialog title={t('New page')} onClose={onClose} wide>
       {!editable.length ? (
-        <Empty>{t('Du hast noch keinen Bereich, in dem du schreiben darfst. Lege zuerst einen Bereich an.')}</Empty>
+        <Empty>{t('You have no space yet where you may write. Create a space first.')}</Empty>
       ) : (
         <>
           <div className="ck-row wrap" style={{ marginBottom: 12 }}>
             <div className="tabs" style={{ margin: 0, flex: 1, minWidth: 220 }}>
               <button className={tab === 'tpl' ? 'on' : ''} onClick={() => setTab('tpl')}>
-                {t('Aus Vorlage')}
+                {t('From template')}
               </button>
               <button className={tab === 'ai' ? 'on' : ''} onClick={() => setTab('ai')} data-tour="wiki-ai-create">
-                {t('✨ Mit KI schreiben')}
+                {t('✨ Write with AI')}
               </button>
             </div>
             {editable.length > 1 && (
               <label className="ck-row small">
-                <span className="muted">{t('Bereich')}</span>
+                <span className="muted">{t('Scope')}</span>
                 <Select value={space} onChange={setSpace} options={editable.map((s) => [s.id, `${s.icon} ${s.name}`.trim()] as [string, string])} />
               </label>
             )}
@@ -156,18 +156,18 @@ export function TemplatesDialog({ spaces, spaceId, parentId, onCreated, onClose 
                     <span className="big">{tpl.icon || '📄'}</span>
                     <b>{tpl.name}</b>
                     <span className="muted small">{tpl.description}</span>
-                    {tpl.pages > 1 && <span className="muted small">{tpl.pages} {t('Seiten')}</span>}
+                    {tpl.pages > 1 && <span className="muted small">{tpl.pages} {t('Pages')}</span>}
                   </button>
                 ))}
               </div>
             )
           ) : (
             <>
-              <Field label={t('Worum soll es gehen?')} hint={t('Die KI schreibt einen Entwurf, den du danach wie jede Seite bearbeitest. Sie erfindet keine Fakten – prüfe den Text.')}>
-                <Textarea value={prompt} onChange={setPrompt} rows={4} maxLength={2000} placeholder={t('z. B. Checkliste für das Onboarding neuer Kunden mit Zugängen, Kickoff-Termin und Erstberatung')} />
+              <Field label={t('What should it be about?')} hint={t('The AI writes a draft that you then edit like any page. It does not invent facts – check the text.')}>
+                <Textarea value={prompt} onChange={setPrompt} rows={4} maxLength={2000} placeholder={t('e.g. a checklist for onboarding new clients with access, kick-off meeting and first consultation')} />
               </Field>
               <button className="btn" disabled={busy || prompt.trim().length < 5} onClick={() => make(() => api.post('/api/wiki/ai/create', { prompt, space_id: space, parent_id: parent }))}>
-                {busy ? t('Schreibt …') : t('Seite erstellen')}
+                {busy ? t('Writing …') : t('Create page')}
               </button>
             </>
           )}
@@ -192,11 +192,11 @@ export function ImportDialog({ spaces, spaceId, parentId, onDone, onClose }: { s
     const out: { name: string; content: string }[] = [];
     for (const f of [...(list ?? [])].slice(0, 50)) {
       if (!/\.(md|markdown|txt|html?)$/i.test(f.name)) {
-        toastError(new Error(t('„{name}“: Erlaubt sind .md, .markdown, .txt und .html.', { name: f.name })));
+        toastError(new Error(t('“{name}”: .md, .markdown, .txt and .html are allowed.', { name: f.name })));
         continue;
       }
       if (f.size > 1_000_000) {
-        toastError(new Error(t('„{name}“ ist größer als 1 MB.', { name: f.name })));
+        toastError(new Error(t('“{name}” is larger than 1 MB.', { name: f.name })));
         continue;
       }
       out.push({ name: f.name, content: await readAsText(f) });
@@ -209,34 +209,34 @@ export function ImportDialog({ spaces, spaceId, parentId, onDone, onClose }: { s
     const r = await act(() => api.post('/api/wiki/import', { space_id: space, parent_id: space === spaceId ? (parentId ?? undefined) : undefined, files: payload }));
     setBusy(false);
     if (r) {
-      toast(t.plural(r.imported, { one: '{n} Seite importiert', other: '{n} Seiten importiert' }));
+      toast(t.plural(r.imported, { one: '{n} Seite importiert', other: '{n} pages imported' }));
       onDone(r);
     }
   };
   return (
     <Dialog
-      title={t('Markdown importieren')}
+      title={t('Import Markdown')}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" disabled={busy || !space || (!files.length && !paste.trim())} onClick={run}>
-            {busy ? t('Importiert …') : t('Importieren')}
+            {busy ? t('Importing …') : t('Import')}
           </button>
         </>
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Jede Datei wird eine Seite. Die erste Überschrift („# Titel“) wird zum Seitentitel, HTML-Dateien werden in Markdown umgewandelt. Bilder und Skripte aus fremden Quellen werden nicht übernommen.')}
+        {t('Each file becomes a page. The first heading (“# Title”) becomes the page title, HTML files are converted to Markdown. Images and scripts from external sources are not taken over.')}
       </p>
       {editable.length > 1 && (
-        <Field label={t('Bereich')}>
+        <Field label={t('Scope')}>
           <Select value={space} onChange={setSpace} options={editable.map((s) => [s.id, `${s.icon} ${s.name}`.trim()] as [string, string])} />
         </Field>
       )}
-      <Field label={t('Dateien')}>
+      <Field label={t('Files')}>
         <input type="file" multiple accept=".md,.markdown,.txt,.html,.htm,text/markdown,text/plain,text/html" onChange={(e) => void pick(e.target.files).then(() => (e.target.value = ''))} />
       </Field>
       {files.length > 0 && (
@@ -245,21 +245,21 @@ export function ImportDialog({ spaces, spaceId, parentId, onDone, onClose }: { s
             <div key={`${f.name}${i}`}>
               <span className="ck-grow">{f.name}</span>
               <span className="muted small">{sizeLabel(f.content.length)}</span>
-              <button className="icon-btn" aria-label={t('{name} entfernen', { name: f.name })} onClick={() => setFiles(files.filter((_, n) => n !== i))}>
+              <button className="icon-btn" aria-label={t('Remove {name}', { name: f.name })} onClick={() => setFiles(files.filter((_, n) => n !== i))}>
                 ✕
               </button>
             </div>
           ))}
           <div className="muted small">
-            {files.length} {t('Dateien ·')} {sizeLabel(total)}
+            {files.length} {t('Files ·')} {sizeLabel(total)}
           </div>
         </div>
       )}
-      <Field label={t('… oder Markdown einfügen')}>
-        <Textarea value={paste} onChange={setPaste} rows={5} className="mono" placeholder={t('# Titel\n\nText …')} />
+      <Field label={t('… or paste Markdown')}>
+        <Textarea value={paste} onChange={setPaste} rows={5} className="mono" placeholder={t('# Title\n\nText …')} />
       </Field>
       {paste.trim() && (
-        <Field label={t('Titel (falls der Text keine Überschrift hat)')}>
+        <Field label={t('Title (if the text has no heading)')}>
           <Input value={title} onChange={setTitle} maxLength={200} />
         </Field>
       )}
@@ -278,7 +278,7 @@ export function ShareDialog({ page, onChanged, onClose }: { page: { id: string; 
   const active = shares.data?.filter((s) => !s.revoked_at) ?? [];
   const create = async () => {
     setBusy(true);
-    const r = await act(() => api.post(`/api/wiki/pages/${page.id}/shares`, { label }), t('Link erstellt'));
+    const r = await act(() => api.post(`/api/wiki/pages/${page.id}/shares`, { label }), t('Link created'));
     setBusy(false);
     if (r) {
       setLabel('');
@@ -288,7 +288,7 @@ export function ShareDialog({ page, onChanged, onClose }: { page: { id: string; 
   };
   const publish = async (on: boolean) => {
     setBusy(true);
-    const r = await act(() => (on ? api.post(`/api/wiki/pages/${page.id}/publish`, {}) : api.del(`/api/wiki/pages/${page.id}/publish`)), on ? t('Im Help Center veröffentlicht') : t('Veröffentlichung zurückgezogen'));
+    const r = await act(() => (on ? api.post(`/api/wiki/pages/${page.id}/publish`, {}) : api.del(`/api/wiki/pages/${page.id}/publish`)), on ? t('Published in the help center') : t('Publication withdrawn'));
     setBusy(false);
     if (r) {
       void pub.reload();
@@ -296,23 +296,23 @@ export function ShareDialog({ page, onChanged, onClose }: { page: { id: string; 
     }
   };
   return (
-    <Dialog title={t('Teilen und veröffentlichen')} onClose={onClose} wide>
+    <Dialog title={t('Share and publish')} onClose={onClose} wide>
       <h3 style={{ marginBottom: 4 }}>
-        <Link2 size={16} /> {t('Öffentlicher Link (nur lesen)')}
+        <Link2 size={16} /> {t('Public link (read only)')}
       </h3>
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Jede Person mit dem Link kann die Seite lesen – ohne Anmeldung, ohne bearbeiten zu können. Karten, @Erwähnungen und interne Verweise werden dort nicht angezeigt. Ein Link lässt sich jederzeit widerrufen.')}
+        {t('Anyone with the link can read the page – without signing in and without being able to edit. Cards, @mentions and internal links are not shown there. A link can be revoked at any time.')}
       </p>
       {shares.loading ? (
         <Spinner />
       ) : (
         <div className="ck-list" style={{ marginBottom: 10 }} data-tour="wiki-share-list">
-          {!shares.data?.length && <div className="muted">{t('Noch kein Link.')}</div>}
+          {!shares.data?.length && <div className="muted">{t('No link yet.')}</div>}
           {shares.data?.map((s) => (
             <div key={s.id} style={s.revoked_at ? { opacity: 0.55 } : undefined}>
               <div className="ck-grow">
-                <b>{s.label || t('Link')}</b> <span className="muted small">· {d(s.created_at)} · {s.views} {t('Aufrufe')}{s.last_used_at ? t(' · zuletzt {time}', { time: ago(s.last_used_at) }) : ''}</span>
-                {s.url ? <div className="mono" style={{ overflowWrap: 'anywhere' }}>{s.url}</div> : <div className="muted small">{t('widerrufen')}</div>}
+                <b>{s.label || t('Link')}</b> <span className="muted small">· {d(s.created_at)} · {s.views} {t('Views')}{s.last_used_at ? t(' · last {time}', { time: ago(s.last_used_at) }) : ''}</span>
+                {s.url ? <div className="mono" style={{ overflowWrap: 'anywhere' }}>{s.url}</div> : <div className="muted small">{t('revoked')}</div>}
               </div>
               {s.url && (
                 <>
@@ -320,14 +320,14 @@ export function ShareDialog({ page, onChanged, onClose }: { page: { id: string; 
                   <button
                     className="btn small secondary"
                     onClick={async () => {
-                      if (!confirmAsk(t('Diesen Link widerrufen? Er funktioniert danach nicht mehr.'))) return;
-                      if (await act(() => api.del(`/api/wiki/pages/${page.id}/shares/${s.id}`), t('Link widerrufen'))) {
+                      if (!confirmAsk(t('Revoke this link? It stops working afterwards.'))) return;
+                      if (await act(() => api.del(`/api/wiki/pages/${page.id}/shares/${s.id}`), t('Link revoked'))) {
                         void shares.reload();
                         onChanged();
                       }
                     }}
                   >
-                    {t('Widerrufen')}
+                    {t('Revoke')}
                   </button>
                 </>
               )}
@@ -336,17 +336,17 @@ export function ShareDialog({ page, onChanged, onClose }: { page: { id: string; 
         </div>
       )}
       <div className="ck-row wrap">
-        <Input value={label} onChange={setLabel} maxLength={120} placeholder={t('Bezeichnung (optional), z. B. „Kunde Müller“')} style={{ flex: 1, minWidth: 200 }} />
+        <Input value={label} onChange={setLabel} maxLength={120} placeholder={t('Label (optional), e.g. “Client Miller”')} style={{ flex: 1, minWidth: 200 }} />
         <button className="btn" disabled={busy || active.length >= 10} onClick={create}>
-          {t('Link erstellen')}
+          {t('Create link')}
         </button>
       </div>
       <hr />
       <h3 style={{ marginBottom: 4 }}>
-        <Globe size={16} /> {t('Im Help Center veröffentlichen')}
+        <Globe size={16} /> {t('Publish in the help center')}
       </h3>
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Aus der Seite wird ein Artikel der Wissensdatenbank (öffentlich, mit eigener Adresse). Der Artikel ist eine Kopie – spätere Änderungen an der Seite erscheinen dort erst, wenn du erneut veröffentlichst.')}
+        {t('The page becomes a knowledge base article (public, with its own address). The article is a copy – later changes to the page only appear there when you publish again.')}
       </p>
       {pub.loading ? (
         <Spinner />
@@ -354,24 +354,24 @@ export function ShareDialog({ page, onChanged, onClose }: { page: { id: string; 
         <p className="muted">{pub.data.unavailable}</p>
       ) : pub.data?.published ? (
         <div className="ck-row wrap">
-          <span className="badge green">{t('Veröffentlicht')}</span>
-          {pub.data.outdated && <span className="badge yellow">{t('Seite wurde seitdem geändert')}</span>}
+          <span className="badge green">{t('Published')}</span>
+          {pub.data.outdated && <span className="badge yellow">{t('The page has changed since')}</span>}
           {pub.data.url && (
             <a href={pub.data.url} target="_blank" rel="noopener noreferrer">
-              <ExternalLink size={13} /> {t('Artikel öffnen')}
+              <ExternalLink size={13} /> {t('Open article')}
             </a>
           )}
           <span className="ck-grow" />
           <button className="btn small" disabled={busy} onClick={() => publish(true)}>
-            {t('Aktualisieren')}
+            {t('Update')}
           </button>
           <button className="btn small secondary" disabled={busy} onClick={() => publish(false)}>
-            {t('Zurückziehen')}
+            {t('Unpublish')}
           </button>
         </div>
       ) : (
         <button className="btn" disabled={busy} onClick={() => publish(true)} data-tour="wiki-publish">
-          {t('Veröffentlichen')}
+          {t('Publish')}
         </button>
       )}
     </Dialog>
@@ -402,7 +402,7 @@ function foldDiff(lines: { t: 'same' | 'add' | 'del'; text: string }[]) {
 }
 
 // German labels (message ids of the collab catalog), shown through t()
-const VIA: Record<string, string> = { ai: 'KI', import: 'Import', toggle: 'Checkliste', restore: 'Wiederherstellung', mcp: 'KI-App', api: 'API' };
+const VIA: Record<string, string> = { ai: 'AI', import: 'Import', toggle: 'Checklist', restore: 'Restore', mcp: 'AI app', api: 'API' };
 
 export function VersionsDialog({ page, store, canEdit, onRestored, onClose }: { page: { id: string; title: string }; store: CardStore; canEdit: boolean; onRestored: (p: any) => void; onClose: () => void }) {
   const t = useT('collab');
@@ -418,26 +418,26 @@ export function VersionsDialog({ page, store, canEdit, onRestored, onClose }: { 
   const folded = useMemo(() => (ver.data?.diff ? foldDiff(ver.data.diff) : []), [ver.data]);
   return (
     <Dialog
-      title={t('Verlauf: {title}', { title: page.title })}
+      title={t('History: {title}', { title: page.title })}
       onClose={onClose}
       wide
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Schließen')}
+            {t('Close')}
           </button>
           {canEdit && (
             <button
               className="btn"
               disabled={!sel || !!current || ver.loading}
               onClick={async () => {
-                if (!confirmAsk(t('Diese Fassung ({date}) wiederherstellen? Der heutige Stand bleibt im Verlauf erhalten.', { date: dt(ver.data?.created_at) }))) return;
-                const r = await act(() => api.post(`/api/wiki/pages/${page.id}/versions/${sel}/restore`, {}), t('Fassung wiederhergestellt'));
+                if (!confirmAsk(t('Restore this version ({date})? The current state stays in the history.', { date: dt(ver.data?.created_at) }))) return;
+                const r = await act(() => api.post(`/api/wiki/pages/${page.id}/versions/${sel}/restore`, {}), t('Version restored'));
                 if (r) onRestored(r);
               }}
               data-tour="wiki-restore"
             >
-              {t('Diese Fassung wiederherstellen')}
+              {t('Restore this version')}
             </button>
           )}
         </>
@@ -447,12 +447,12 @@ export function VersionsDialog({ page, store, canEdit, onRestored, onClose }: { 
         <Spinner />
       ) : (
         <div className="wkv" data-tour="wiki-versions">
-          <div className="wkv-list" role="listbox" aria-label={t('Fassungen')}>
+          <div className="wkv-list" role="listbox" aria-label={t('Versions')}>
             {list.data?.map((v) => (
               <button key={v.id} className={v.id === sel ? 'on' : ''} onClick={() => setSel(v.id)} role="option" aria-selected={v.id === sel}>
-                <b>{dt(v.saved_at)}</b> {v.current && <span className="badge blue">{t('aktuell')}</span>}
+                <b>{dt(v.saved_at)}</b> {v.current && <span className="badge blue">{t('current')}</span>}
                 <div className="muted small">
-                  {v.author_name || t('Unbekannt')}
+                  {v.author_name || t('Unknown')}
                   {VIA[v.via] ? ` · ${t(VIA[v.via])}` : ''}
                   {v.note ? ` · ${v.note}` : ''}
                 </div>
@@ -466,16 +466,16 @@ export function VersionsDialog({ page, store, canEdit, onRestored, onClose }: { 
               <>
                 <div className="tabs" style={{ marginBottom: 10 }}>
                   <button className={tab === 'diff' ? 'on' : ''} onClick={() => setTab('diff')}>
-                    {t('Unterschied zum aktuellen Stand')}
+                    {t('Difference to the current state')}
                   </button>
                   <button className={tab === 'view' ? 'on' : ''} onClick={() => setTab('view')}>
-                    {t('Diese Fassung')}
+                    {t('This version')}
                   </button>
                 </div>
                 <h3 style={{ marginTop: 0 }}>{ver.data.title}</h3>
                 {tab === 'diff' ? (
                   current ? (
-                    <p className="muted">{t('Das ist der aktuelle Stand.')}</p>
+                    <p className="muted">{t('This is the current state.')}</p>
                   ) : folded.length ? (
                     <div className="wkv-diff">
                       {folded.map((l, i) => (
@@ -486,7 +486,7 @@ export function VersionsDialog({ page, store, canEdit, onRestored, onClose }: { 
                       ))}
                     </div>
                   ) : (
-                    <p className="muted">{t('Kein Unterschied im Text.')}</p>
+                    <p className="muted">{t('No difference in the text.')}</p>
                   )
                 ) : (
                   <Prose html={ver.data.html} store={store} />
@@ -529,27 +529,27 @@ export function MoveDialog({ page, spaces, pages, onMoved, onClose }: { page: { 
   }, [pages, space, page.id]);
   const move = async () => {
     setBusy(true);
-    const r = await act(() => api.post(`/api/wiki/pages/${page.id}/move`, { space_id: space, parent_id: parent }), t('Verschoben'));
+    const r = await act(() => api.post(`/api/wiki/pages/${page.id}/move`, { space_id: space, parent_id: parent }), t('Moved'));
     setBusy(false);
     if (r) onMoved();
   };
   return (
     <Dialog
-      title={t('„{title}“ verschieben', { title: page.title })}
+      title={t('Move “{title}”', { title: page.title })}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" disabled={busy || !space} onClick={move}>
-            {t('Hierher verschieben')}
+            {t('Move here')}
           </button>
         </>
       }
     >
       {editable.length > 1 && (
-        <Field label={t('Bereich')}>
+        <Field label={t('Scope')}>
           <Select
             value={space}
             onChange={(v) => {
@@ -560,9 +560,9 @@ export function MoveDialog({ page, spaces, pages, onMoved, onClose }: { page: { 
           />
         </Field>
       )}
-      <div className="wkp-move" role="listbox" aria-label={t('Ziel')}>
+      <div className="wkp-move" role="listbox" aria-label={t('Goal')}>
         <button className={parent === null ? 'on' : ''} onClick={() => setParent(null)} role="option" aria-selected={parent === null}>
-          {t('An oberster Ebene des Bereichs')}
+          {t('At the top level of the space')}
         </button>
         {rows.map(({ p, depth }) => (
           <button key={p.id} className={parent === p.id ? 'on' : ''} disabled={blocked.has(p.id)} style={{ paddingLeft: 10 + depth * 16 }} onClick={() => setParent(p.id)} role="option" aria-selected={parent === p.id}>
@@ -580,14 +580,14 @@ export function TrashDialog({ onChanged, onClose }: { onChanged: () => void; onC
   const t = useT('collab');
   const list = useLoad<any[]>(() => api.get('/api/wiki/trash'));
   return (
-    <Dialog title={t('Papierkorb')} onClose={onClose}>
+    <Dialog title={t('Trash')} onClose={onClose}>
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Gelöschte Seiten bleiben 30 Tage im Papierkorb. Unterseiten kommen mit ihrer Seite zurück.')}
+        {t('Deleted pages stay in the trash for 30 days. Subpages come back with their page.')}
       </p>
       {list.loading ? (
         <Spinner />
       ) : !list.data?.length ? (
-        <Empty>{t('Der Papierkorb ist leer.')}</Empty>
+        <Empty>{t('The trash is empty.')}</Empty>
       ) : (
         <div className="ck-list">
           {list.data.map((p) => (
@@ -596,28 +596,28 @@ export function TrashDialog({ onChanged, onClose }: { onChanged: () => void; onC
               <div className="ck-grow">
                 <b>{p.title}</b>
                 <div className="muted small">
-                  {p.space_name} {t('· gelöscht')} {ago(p.trashed_at)}
-                  {p.pages > 1 ? t.plural(p.pages - 1, { other: ' · mit {n} Unterseiten' }) : ''}
+                  {p.space_name} {t('· deleted')} {ago(p.trashed_at)}
+                  {p.pages > 1 ? t.plural(p.pages - 1, { other: ' · with {n} subpages' }) : ''}
                 </div>
               </div>
               <button
                 className="btn small secondary"
                 onClick={async () => {
-                  if (await act(() => api.post(`/api/wiki/pages/${p.id}/restore`, {}), t('Wiederhergestellt'))) {
+                  if (await act(() => api.post(`/api/wiki/pages/${p.id}/restore`, {}), t('Restored'))) {
                     void list.reload();
                     onChanged();
                   }
                 }}
               >
-                {t('Wiederherstellen')}
+                {t('Restore')}
               </button>
               <button
                 className="icon-btn"
-                title={t('Endgültig löschen')}
-                aria-label={t('{title} endgültig löschen', { title: p.title })}
+                title={t('Delete permanently')}
+                aria-label={t('Delete {title} permanently', { title: p.title })}
                 onClick={async () => {
-                  if (!confirmAsk(t('„{title}“ endgültig löschen?', { title: p.title }))) return;
-                  if (await act(() => api.del(`/api/wiki/pages/${p.id}?purge=1`), t('Endgültig gelöscht'))) void list.reload();
+                  if (!confirmAsk(t('Delete “{title}” permanently?', { title: p.title }))) return;
+                  if (await act(() => api.del(`/api/wiki/pages/${p.id}?purge=1`), t('Deleted permanently'))) void list.reload();
                 }}
               >
                 <Trash2 size={15} />
@@ -637,15 +637,15 @@ export function IconDialog({ value, onPick, onClose }: { value: string; onPick: 
   const [v, setV] = useState(value);
   return (
     <Dialog
-      title={t('Symbol der Seite')}
+      title={t('Page icon')}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={() => onPick('')}>
-            {t('Kein Symbol')}
+            {t('No icon')}
           </button>
           <button className="btn" onClick={() => onPick(v)}>
-            {t('Übernehmen')}
+            {t('Apply')}
           </button>
         </>
       }
@@ -655,7 +655,7 @@ export function IconDialog({ value, onPick, onClose }: { value: string; onPick: 
       </Field>
       <div className="wkp-emoji-row">
         {ICON_CHOICES.map((e) => (
-          <button key={e} type="button" onClick={() => onPick(e)} aria-label={t('Symbol {icon}', { icon: e })}>
+          <button key={e} type="button" onClick={() => onPick(e)} aria-label={t('Icon {icon}', { icon: e })}>
             {e}
           </button>
         ))}
@@ -668,18 +668,18 @@ export function IconDialog({ value, onPick, onClose }: { value: string; onPick: 
 
 // German labels (message ids of the collab catalog), shown through t()
 const AI_ACTIONS: [string, string, string][] = [
-  ['summarize', 'Zusammenfassen', 'Kurzfassung mit den wichtigsten Punkten'],
-  ['rewrite', 'Umschreiben', 'klarer, kürzer, freundlicher – oder wie du es beschreibst'],
-  ['continue', 'Weiterschreiben', 'schreibt die Seite sinnvoll weiter'],
-  ['translate', 'Übersetzen', 'in eine andere Sprache, Formatierung bleibt'],
-  ['tasks', 'Aufgaben finden', 'macht aus dem Text eine Checkliste'],
+  ['summarize', 'Summarise', 'short version with the key points'],
+  ['rewrite', 'Rewrite', 'clearer, shorter, friendlier – or as you describe it'],
+  ['continue', 'Continue', 'continues the page sensibly'],
+  ['translate', 'Translate', 'into another language, formatting stays'],
+  ['tasks', 'Find tasks', 'turns the text into a checklist'],
 ];
 
 export function AiDialog({ pageId, selection, onInsert, onReplace, onClose }: { pageId: string; selection: string; onInsert: (text: string) => void; onReplace: (text: string, selection: boolean) => void; onClose: () => void }) {
   const t = useT('collab');
   const [action, setAction] = useState('summarize');
   const [instruction, setInstruction] = useState('');
-  const [language, setLanguage] = useState(() => t('Englisch'));
+  const [language, setLanguage] = useState(() => t('English'));
   const [busy, setBusy] = useState(false);
   const [res, setRes] = useState<{ text: string; selection: boolean } | null>(null);
   const run = async () => {
@@ -695,9 +695,9 @@ export function AiDialog({ pageId, selection, onInsert, onReplace, onClose }: { 
     }
   };
   return (
-    <Dialog title={t('KI-Schreibhilfe')} onClose={onClose} wide>
+    <Dialog title={t('AI writing help')} onClose={onClose} wide>
       <p className="muted small" style={{ marginTop: 0 }}>
-        {selection ? t.plural(selection.length, { other: 'Gilt für deine Auswahl ({n} Zeichen).' }) : t('Gilt für die ganze Seite.')} {t('Die KI macht einen Vorschlag – er wird erst übernommen, wenn du es willst. Prüfe den Text, bevor du ihn nutzt.')}
+        {selection ? t.plural(selection.length, { other: 'Applies to your selection ({n} characters).' }) : t('Applies to the whole page.')} {t('The AI makes a suggestion – it is only applied when you want it. Check the text before you use it.')}
       </p>
       <div className="ck-pick-tabs">
         {AI_ACTIONS.map(([k, l]) => (
@@ -707,34 +707,34 @@ export function AiDialog({ pageId, selection, onInsert, onReplace, onClose }: { 
         ))}
       </div>
       {action === 'translate' ? (
-        <Field label={t('Sprache')}>
+        <Field label={t('Language')}>
           <Input value={language} onChange={setLanguage} maxLength={40} />
         </Field>
       ) : (
-        <Field label={action === 'rewrite' ? t('Wie soll es klingen?') : t('Zusätzliche Hinweise (optional)')}>
-          <Input value={instruction} onChange={setInstruction} maxLength={500} placeholder={action === 'rewrite' ? t('z. B. förmlicher, für Einsteiger') : ''} />
+        <Field label={action === 'rewrite' ? t('How should it sound?') : t('Additional instructions (optional)')}>
+          <Input value={instruction} onChange={setInstruction} maxLength={500} placeholder={action === 'rewrite' ? t('e.g. more formal, for beginners') : ''} />
         </Field>
       )}
       <button className="btn" disabled={busy} onClick={run}>
-        {busy ? t('Schreibt …') : t('Vorschlag erstellen')}
+        {busy ? t('Writing …') : t('Create suggestion')}
       </button>
       {res && (
         <div style={{ marginTop: 14 }}>
-          <h3>{t('Vorschlag')}</h3>
+          <h3>{t('Proposal')}</h3>
           <pre className="mono" style={{ whiteSpace: 'pre-wrap', border: '1px solid var(--line)', borderRadius: 10, padding: 12, maxHeight: 280, overflow: 'auto', background: 'var(--bg)' }}>
             {res.text}
           </pre>
           <div className="ck-row wrap">
             <button className="btn" onClick={() => onInsert(res.text)}>
-              {t('Unten einfügen')}
+              {t('Insert below')}
             </button>
             {(selection || action === 'rewrite' || action === 'translate') && (
               <button className="btn secondary" onClick={() => onReplace(res.text, res.selection)}>
-                {res.selection ? t('Auswahl ersetzen') : t('Seite ersetzen')}
+                {res.selection ? t('Replace selection') : t('Replace page')}
               </button>
             )}
             <button className="btn ghost" onClick={() => setRes(null)}>
-              {t('Verwerfen')}
+              {t('Discard')}
             </button>
           </div>
         </div>
@@ -791,14 +791,14 @@ export function CommentsPanel({ pageId, me, owner, canResolve, people, store, fo
       <Avatar name={c.author_name} size={isReply ? 24 : 28} agent={c.via === 'mcp' || c.via === 'agent'} />
       <div className="wkc-body">
         <div className="wkc-head">
-          <b>{c.author_name || t('Unbekannt')}</b>
+          <b>{c.author_name || t('Unknown')}</b>
           <span className="muted small">{ago(c.created_at)}</span>
-          {c.resolved_at && <span className="badge green">{t('erledigt')}</span>}
+          {c.resolved_at && <span className="badge green">{t('done')}</span>}
         </div>
         {c.quote && <div className="wkc-quote">{c.quote}</div>}
         {edit?.id === c.id ? (
           <div>
-            <AutoTextarea value={edit.text} onChange={(v) => setEdit({ id: c.id, text: v })} people={people} rows={3} ariaLabel={t('Kommentar bearbeiten')} />
+            <AutoTextarea value={edit.text} onChange={(v) => setEdit({ id: c.id, text: v })} people={people} rows={3} ariaLabel={t('Edit comment')} />
             <div className="ck-row" style={{ marginTop: 6 }}>
               <button
                 className="btn small"
@@ -809,10 +809,10 @@ export function CommentsPanel({ pageId, me, owner, canResolve, people, store, fo
                   }
                 }}
               >
-                {t('Speichern')}
+                {t('Save')}
               </button>
               <button className="btn small ghost" onClick={() => setEdit(null)}>
-                {t('Abbrechen')}
+                {t('Cancel')}
               </button>
             </div>
           </div>
@@ -821,25 +821,25 @@ export function CommentsPanel({ pageId, me, owner, canResolve, people, store, fo
         )}
         {!edit && (
           <div className="wkc-acts">
-            {!isReply && <button onClick={() => setReply(c.id)}>{t('Antworten')}</button>}
+            {!isReply && <button onClick={() => setReply(c.id)}>{t('Reply')}</button>}
             {!isReply && (canResolve || c.author_id === me) && (
               <button
                 onClick={async () => {
                   if (await act(() => api.patch(`/api/wiki/pages/${pageId}/comments/${c.id}`, { resolved: !c.resolved_at }))) void list.reload();
                 }}
               >
-                {c.resolved_at ? t('Wieder öffnen') : t('Erledigt')}
+                {c.resolved_at ? t('Reopen') : t('Done')}
               </button>
             )}
-            {c.author_id === me && <button onClick={() => setEdit({ id: c.id, text: c.body })}>{t('Bearbeiten')}</button>}
+            {c.author_id === me && <button onClick={() => setEdit({ id: c.id, text: c.body })}>{t('Edit')}</button>}
             {(c.author_id === me || owner) && (
               <button
                 onClick={async () => {
-                  if (!confirmAsk(t('Kommentar löschen?'))) return;
+                  if (!confirmAsk(t('Delete the comment?'))) return;
                   if (await act(() => api.del(`/api/wiki/pages/${pageId}/comments/${c.id}`))) void list.reload();
                 }}
               >
-                {t('Löschen')}
+                {t('Delete')}
               </button>
             )}
           </div>
@@ -848,16 +848,16 @@ export function CommentsPanel({ pageId, me, owner, canResolve, people, store, fo
     </div>
   );
   return (
-    <aside className="wkp-panel" role="complementary" aria-label={t('Kommentare')} data-tour="wiki-comments">
+    <aside className="wkp-panel" role="complementary" aria-label={t('Comments')} data-tour="wiki-comments">
       <div className="wkp-panel-head">
-        <h3>{t('Kommentare')}</h3>
-        <button className="icon-btn" onClick={onClose} aria-label={t('Schließen')}>
+        <h3>{t('Comments')}</h3>
+        <button className="icon-btn" onClick={onClose} aria-label={t('Close')}>
           ✕
         </button>
       </div>
       <div className="wkp-panel-body">
         {list.loading && <Spinner />}
-        {!list.loading && !roots.length && <p className="muted">{resolvedCount ? t('Alle Kommentare sind erledigt.') : t('Noch keine Kommentare. Mit @ erwähnst du jemanden – die Person bekommt eine Benachrichtigung.')}</p>}
+        {!list.loading && !roots.length && <p className="muted">{resolvedCount ? t('All comments are resolved.') : t('No comments yet. Use @ to mention someone – they get a notification.')}</p>}
         {roots.map((c) => (
           <div key={c.id}>
             {one(c)}
@@ -865,15 +865,15 @@ export function CommentsPanel({ pageId, me, owner, canResolve, people, store, fo
           </div>
         ))}
         {resolvedCount > 0 && (
-          <CheckBox checked={showDone} onChange={setShowDone} label={t('Erledigte anzeigen ({n})', { n: resolvedCount })} />
+          <CheckBox checked={showDone} onChange={setShowDone} label={t('Show resolved ({n})', { n: resolvedCount })} />
         )}
       </div>
       {(
         <div className="wkp-panel-foot">
           {reply && (
             <div className="muted small" style={{ marginBottom: 4 }}>
-              {t('Antwort auf')} {all.find((c) => c.id === reply)?.author_name}{' '}
-              <button className="icon-btn" aria-label={t('Antwort abbrechen')} onClick={() => setReply(null)}>
+              {t('Reply to')} {all.find((c) => c.id === reply)?.author_name}{' '}
+              <button className="icon-btn" aria-label={t('Cancel reply')} onClick={() => setReply(null)}>
                 ✕
               </button>
             </div>
@@ -884,16 +884,16 @@ export function CommentsPanel({ pageId, me, owner, canResolve, people, store, fo
             people={people}
             up
             rows={3}
-            placeholder={t('Kommentar schreiben … @ erwähnt eine Person')}
-            ariaLabel={t('Neuer Kommentar')}
+            placeholder={t('Write a comment … @ mentions someone')}
+            ariaLabel={t('New comment')}
             onKey={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) return e.preventDefault(), void send(), true;
             }}
           />
           <div className="ck-row" style={{ marginTop: 6 }}>
-            <span className="muted small ck-grow">{t('Strg+Enter sendet')}</span>
+            <span className="muted small ck-grow">{t('Ctrl+Enter sends')}</span>
             <button className="btn small" disabled={busy || !text.trim()} onClick={send}>
-              <Check size={14} /> {t('Kommentieren')}
+              <Check size={14} /> {t('Comment')}
             </button>
           </div>
         </div>

@@ -5,8 +5,8 @@ import { OFFICE_KINDS, type OfficeKind, type OfficeStatus } from './office-kit';
 
 /** Small pieces shared by the Office list and the file view: labels, icons, who has a file open, the setup note. */
 
-export const kindLabels = (t: TFn): Record<OfficeKind, string> => ({ docx: t('Dokumente'), xlsx: t('Tabellen'), pptx: t('Präsentationen'), pdf: t('PDF') });
-export const kindOne = (t: TFn): Record<OfficeKind, string> => ({ docx: t('Dokument'), xlsx: t('Tabelle'), pptx: t('Präsentation'), pdf: t('PDF') });
+export const kindLabels = (t: TFn): Record<OfficeKind, string> => ({ docx: t('Documents'), xlsx: t('Spreadsheets'), pptx: t('Presentations'), pdf: t('PDF') });
+export const kindOne = (t: TFn): Record<OfficeKind, string> => ({ docx: t('Document'), xlsx: t('Table'), pptx: t('Presentation'), pdf: t('PDF') });
 
 export function KindIcon({ kind, size = 18 }: { kind: OfficeKind; size?: number }) {
   const Ico = { docx: FileText, xlsx: FileSpreadsheet, pptx: Presentation, pdf: FileType }[kind] ?? FileText;
@@ -41,10 +41,10 @@ export function SetupNote({ status }: { status: OfficeStatus }) {
     <div className="of-note" role="note" data-tour="office-setup">
       {editors < 4 && (
         <p>
-          <strong>{editors === 0 ? t('Editor nicht installiert') : t('Nicht alle Editoren installiert')}</strong> – {t('Dateien lassen sich trotzdem anlegen, hochladen, herunterladen und vom KI-Agenten bearbeiten. Für das Bearbeiten im Browser legt die Agentur die Editoren auf dem Server ab (PGHL_OFFICE_DIR, siehe docs/office.md).')}
+          <strong>{editors === 0 ? t('Editor not installed') : t('Not all editors installed')}</strong> – {t('You can still create, upload and download files and let the AI agent edit them. To edit in the browser, the agency puts the editors on the server (PGHL_OFFICE_DIR, see docs/office.md).')}
         </p>
       )}
-      {engines < 4 && <p className="muted small">{t('Ohne Office-Engine (PGHL_OFFICE_BIN_DIR) liest der KI-Agent nur den reinen Text und kann nicht bearbeiten oder als PDF exportieren.')}</p>}
+      {engines < 4 && <p className="muted small">{t('Without the Office engine (PGHL_OFFICE_BIN_DIR) the AI agent only reads plain text and cannot edit or export to PDF.')}</p>}
     </div>
   );
 }

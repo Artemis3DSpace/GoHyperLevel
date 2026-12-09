@@ -43,7 +43,7 @@ function VoteButton({ w, onChange, big }: { w: Pick<Wish, 'id' | 'votes' | 'my_v
       disabled={busy || (closed && !w.my_vote)}
       aria-pressed={w.my_vote}
       aria-label={w.my_vote ? `Stimme zurücknehmen (${w.votes} Stimmen)` : `Dafür stimmen (${w.votes} Stimmen)`}
-      title={w.my_vote ? 'Stimme zurücknehmen' : 'Dafür stimmen'}
+      title={w.my_vote ? 'Stimme zurücknehmen' : 'Like'}
       onClick={async (e) => {
         e.preventDefault();
         e.stopPropagation();
@@ -55,7 +55,7 @@ function VoteButton({ w, onChange, big }: { w: Pick<Wish, 'id' | 'votes' | 'my_v
     >
       <Icon name="up" size={big ? 18 : 15} />
       <strong>{w.votes}</strong>
-      {big && <span>{w.my_vote ? 'Abgestimmt' : 'Dafür stimmen'}</span>}
+      {big && <span>{w.my_vote ? 'Abgestimmt' : 'Like'}</span>}
     </button>
   );
 }
@@ -114,15 +114,15 @@ function WishList() {
   return (
     <>
       <div className="wish-filters" data-tour="wish-filters">
-        <Input value={q} onChange={setQ} placeholder="Wünsche durchsuchen…" aria-label="Suchen" />
-        <Select value={area} onChange={setArea} placeholder="Alle Bereiche" options={me?.areas ?? []} />
+        <Input value={q} onChange={setQ} placeholder="Wünsche durchsuchen…" aria-label="Search" />
+        <Select value={area} onChange={setArea} placeholder="All areas" options={me?.areas ?? []} />
         <Select value={status} onChange={setStatus} placeholder="Jeder Status" options={me?.board ?? []} />
         <Select
           value={sort}
           onChange={setSort}
           options={[
             ['votes', 'Meiste Stimmen'],
-            ['new', 'Neueste'],
+            ['new', 'Newest'],
             ['status', 'Nach Status'],
           ]}
         />
@@ -145,7 +145,7 @@ function WishList() {
             </button>
           }
         >
-          {qd || area || status || mine ? 'Keine Wünsche passen zum Filter.' : 'Noch keine Wünsche – sei die oder der Erste!'}
+          {qd || area || status || mine ? 'No Wünsche passen to Filter.' : 'still no Wünsche – sei the or the Erste!'}
         </Empty>
       )}
     </>
@@ -305,14 +305,14 @@ export function WishDetail({ id }: { id: string }) {
         <Thread items={data.thread.filter((e: any) => e.type !== 'status')} />
         {!data.duplicate_of && (
           <div style={{ marginTop: 12 }}>
-            <Textarea value={text} onChange={setText} rows={2} placeholder="Wofür brauchst du das? Ergänzungen helfen bei der Planung." />
+            <Textarea value={text} onChange={setText} rows={2} placeholder="Wofür brauchst du the? Ergänzungen helfen for the Planung." />
             <div className="actions" style={{ justifyContent: 'flex-end', marginTop: 8 }}>
               <button
                 className="btn"
                 disabled={busy || !text.trim()}
                 onClick={async () => {
                   setBusy(true);
-                  const r = await act(() => api.post(`/api/feedback/wishes/${id}/comments`, { body: text }), 'Kommentar gespeichert');
+                  const r = await act(() => api.post(`/api/feedback/wishes/${id}/comments`, { body: text }), 'Comment saved');
                   setBusy(false);
                   if (r) (setText(''), setData(r));
                 }}
@@ -336,7 +336,7 @@ export function WishesPage() {
   if (!['list', 'roadmap', 'changelog'].includes(sub)) return <WishDetail id={sub} />;
   return (
     <>
-      <PageHead title="Wunschliste" sub={`Was soll ${session.branding.name} als Nächstes können? Stimme für Wünsche ab oder schlag selbst etwas vor.`}>
+      <PageHead title="Wish list" sub={`Was soll ${session.branding.name} als Nächstes können? Stimme für Wünsche ab oder schlag selbst etwas vor.`}>
         <button className="btn secondary" onClick={() => navigate('feedback')}>
           <Icon name="inbox" size={14} /> Meine Meldungen
         </button>
@@ -346,9 +346,9 @@ export function WishesPage() {
       </PageHead>
       <Tabs
         tabs={[
-          ['list', 'Alle Wünsche'],
+          ['list', 'All requests'],
           ['roadmap', 'Roadmap'],
-          ['changelog', me?.changelog_new ? `Was ist neu (${me.changelog_new})` : 'Was ist neu'],
+          ['changelog', me?.changelog_new ? `Was ist neu (${me.changelog_new})` : 'What\'s new'],
         ]}
         value={sub}
         onChange={(t) => navigate(t === 'list' ? 'wishes' : `wishes/${t}`)}

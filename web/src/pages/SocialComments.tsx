@@ -30,37 +30,37 @@ export function CommentActions({ message, onChanged }: { message: any; onChanged
         {c.hidden && (
           <>
             {' · '}
-            <Badge tone="yellow">{t('ausgeblendet')}</Badge>
+            <Badge tone="yellow">{t('hidden')}</Badge>
           </>
         )}
         {c.permalink && (
           <>
             {' · '}
             <a href={c.permalink} target="_blank" rel="noopener noreferrer">
-              {t('Beitrag öffnen')}
+              {t('Open post')}
             </a>
           </>
         )}
       </div>
       {c.reply ? (
         <div className="muted small">
-          <Icon name="send" size={12} /> {t('Öffentlich beantwortet {when}', { when: dt(c.replied_at) })}
+          <Icon name="send" size={12} /> {t('Replied publicly {when}', { when: dt(c.replied_at) })}
         </div>
       ) : open ? (
         <div style={{ marginTop: 6 }}>
-          <Textarea value={text} onChange={setText} rows={3} maxLength={c.limit} aria-label={t('Öffentliche Antwort')} placeholder={t('Öffentliche Antwort unter dem Kommentar …')} />
+          <Textarea value={text} onChange={setText} rows={3} maxLength={c.limit} aria-label={t('Public reply')} placeholder={t('Public reply under the comment …')} />
           <div className="actions">
             <button
               className="btn small"
               disabled={!text.trim() || !!busy}
               onClick={async () => {
-                if (await run('reply', () => api.post(`/api/social-comments/${c.id}/reply`, { text }), t('Antwort veröffentlicht'))) (setOpen(false), onChanged());
+                if (await run('reply', () => api.post(`/api/social-comments/${c.id}/reply`, { text }), t('Reply published'))) (setOpen(false), onChanged());
               }}
             >
-              {busy === 'reply' ? t('Sende…') : t('Öffentlich antworten')}
+              {busy === 'reply' ? t('Sending…') : t('Reply publicly')}
             </button>
             <button className="btn small secondary" onClick={() => setOpen(false)}>
-              {t('Abbrechen')}
+              {t('Cancel')}
             </button>
             <small className="muted">
               {text.length} / {c.limit}
@@ -71,7 +71,7 @@ export function CommentActions({ message, onChanged }: { message: any; onChanged
       <div className="actions" style={{ marginTop: 4, flexWrap: 'wrap' }}>
         {!c.reply && !open && (
           <button className="btn small secondary" onClick={() => setOpen(true)}>
-            {t('Antworten')}
+            {t('Reply')}
           </button>
         )}
         {!c.reply && (
@@ -83,12 +83,12 @@ export function CommentActions({ message, onChanged }: { message: any; onChanged
               if (r) (setText(r.text), setOpen(true));
             }}
           >
-            <Icon name="sparkles" size={14} /> {busy === 'ai' ? t('Schreibe…') : t('KI-Vorschlag')}
+            <Icon name="sparkles" size={14} /> {busy === 'ai' ? t('Writing…') : t('AI suggestion')}
           </button>
         )}
         {c.can_hide && (
-          <button className="btn small secondary" disabled={!!busy} onClick={async () => (await run('hide', () => api.post(`/api/social-comments/${c.id}/hide`, { hidden: !c.hidden }), c.hidden ? t('Wieder sichtbar') : t('Ausgeblendet'))) && onChanged()}>
-            <Icon name={c.hidden ? 'eye' : 'eyeOff'} size={14} /> {c.hidden ? t('Einblenden') : t('Ausblenden')}
+          <button className="btn small secondary" disabled={!!busy} onClick={async () => (await run('hide', () => api.post(`/api/social-comments/${c.id}/hide`, { hidden: !c.hidden }), c.hidden ? t('Visible again') : t('Hidden'))) && onChanged()}>
+            <Icon name={c.hidden ? 'eye' : 'eyeOff'} size={14} /> {c.hidden ? t('Show') : t('Hide')}
           </button>
         )}
       </div>
@@ -103,30 +103,30 @@ export function SocialCommentsSettings() {
   if (!s.data) return null;
   const d = s.data;
   const save = async (patch: Record<string, unknown>) => {
-    const r = await act(() => api.put('/api/social-comments/settings', patch), t('Gespeichert'));
+    const r = await act(() => api.put('/api/social-comments/settings', patch), t('Saved'));
     if (r) s.setData(r);
   };
   const src = d.sources;
   return (
     <div className="card" data-tour="social-comments-settings">
       <h2>
-        <Icon name="quote" size={18} /> {t('Kommentare im Posteingang')}
+        <Icon name="quote" size={18} /> {t('Comments in the inbox')}
       </h2>
-      <p className="muted small">{t('Kommentare unter euren Beiträgen landen als Kanal „Kommentare“ in Konversationen – mit öffentlicher Antwort, Ausblenden und KI-Vorschlag.')}</p>
-      <Check checked={d.meta} onChange={(v) => save({ meta: v })} label={t('Facebook und Instagram (Meta-Webhook: Seite „feed“, Instagram „comments“)')} />
+      <p className="muted small">{t('Comments under your posts land in Conversations as the channel “Comments” – with a public reply, hide and an AI suggestion.')}</p>
+      <Check checked={d.meta} onChange={(v) => save({ meta: v })} label={t('Facebook and Instagram (Meta webhook: page “feed”, Instagram “comments”)')} />
       <div className="muted small" style={{ marginLeft: 26 }}>
-        {src.facebook.available || src.instagram.available ? [...src.facebook.accounts, ...src.instagram.accounts].join(' · ') : t('Erst oben eine Seite verbinden.')}
+        {src.facebook.available || src.instagram.available ? [...src.facebook.accounts, ...src.instagram.accounts].join(' · ') : t('Connect a page above first.')}
       </div>
-      <Check checked={d.youtube} onChange={(v) => save({ youtube: v })} label={t('YouTube (über eine Nango-Verbindung, alle 15 Minuten)')} />
-      {!src.youtube.available && <div className="muted small" style={{ marginLeft: 26 }}>{t('Keine aktive YouTube-Verbindung unter Apps → Nango.')}</div>}
-      <Check checked={d.linkedin} onChange={(v) => save({ linkedin: v, linkedin_org: org ?? d.linkedin_org })} label={t('LinkedIn-Unternehmensseite (über Nango, alle 15 Minuten)')} />
+      <Check checked={d.youtube} onChange={(v) => save({ youtube: v })} label={t('YouTube (through a Nango connection, every 15 minutes)')} />
+      {!src.youtube.available && <div className="muted small" style={{ marginLeft: 26 }}>{t('No active YouTube connection under Apps → Nango.')}</div>}
+      <Check checked={d.linkedin} onChange={(v) => save({ linkedin: v, linkedin_org: org ?? d.linkedin_org })} label={t('LinkedIn company page (through Nango, every 15 minutes)')} />
       <div style={{ marginLeft: 26, maxWidth: 360 }}>
-        <Input value={org ?? d.linkedin_org} onChange={setOrg} onBlur={() => org !== null && org !== d.linkedin_org && save({ linkedin_org: org })} placeholder={t('Organisations-ID, z. B. 12345678')} aria-label={t('LinkedIn-Organisation')} />
-        {!src.linkedin.available && <div className="muted small">{t('Keine aktive LinkedIn-Verbindung unter Apps → Nango.')}</div>}
+        <Input value={org ?? d.linkedin_org} onChange={setOrg} onBlur={() => org !== null && org !== d.linkedin_org && save({ linkedin_org: org })} placeholder={t('Organisation ID, e.g. 12345678')} aria-label={t('LinkedIn organisation')} />
+        {!src.linkedin.available && <div className="muted small">{t('No active LinkedIn connection under Apps → Nango.')}</div>}
       </div>
       {(d.last_poll_at || d.last_error) && (
         <p className="muted small">
-          {d.last_poll_at && t('Zuletzt abgerufen {when}', { when: dt(d.last_poll_at) })}
+          {d.last_poll_at && t('Last fetched {when}', { when: dt(d.last_poll_at) })}
           {d.last_error && <span style={{ color: 'var(--red)' }}> · {d.last_error}</span>}
         </p>
       )}

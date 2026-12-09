@@ -8,13 +8,13 @@ import { Callout, Item, Panel, StatusBadge, lessonOptions, openAuthed } from './
 
 const RESULT: [string, string, 'green' | 'yellow' | 'red'][] = [
   ['passed', 'Bestanden', 'green'],
-  ['revision', 'Bitte überarbeiten', 'yellow'],
+  ['revision', 'Please überarbeiten', 'yellow'],
   ['failed', 'Nicht bestanden', 'red'],
 ];
 const KIND: [string, string][] = [
-  ['both', 'Text und/oder Datei'],
-  ['text', 'Nur Text'],
-  ['file', 'Nur Datei'],
+  ['both', 'Text and/or file'],
+  ['text', 'Plain Text'],
+  ['file', 'File Only'],
 ];
 
 function AssignmentDialog({ assignment, onClose, onSaved }: { assignment?: any; onClose: () => void; onSaved: () => void }) {
@@ -27,7 +27,7 @@ function AssignmentDialog({ assignment, onClose, onSaved }: { assignment?: any; 
   const [kind, setKind] = useState(assignment?.kind ?? 'both');
   const [passRequired, setPassRequired] = useState(assignment ? !!assignment.pass_required : true);
   const [gate, setGate] = useState(assignment ? !!assignment.gate : true);
-  const problem = !assignment && !lessonId ? 'Bitte Kurs und Lektion wählen.' : '';
+  const problem = !assignment && !lessonId ? 'Please select a course and lesson.' : '';
   const save = async () => {
     const body = { title, instructions, kind, pass_required: passRequired, gate, ...(assignment ? {} : { course_id: courseId, lesson_id: lessonId }) };
     if (await act(() => (assignment ? api.put(`/api/assignments/${assignment.id}`, body) : api.post('/api/assignments', body)), 'Aufgabe gespeichert')) {
@@ -37,7 +37,7 @@ function AssignmentDialog({ assignment, onClose, onSaved }: { assignment?: any; 
   };
   return (
     <Modal
-      title={assignment ? `Aufgabe: ${assignment.title}` : 'Neue Aufgabe'}
+      title={assignment ? `Aufgabe: ${assignment.title}` : 'New task'}
       onClose={onClose}
       footer={
         <>
@@ -53,24 +53,24 @@ function AssignmentDialog({ assignment, onClose, onSaved }: { assignment?: any; 
       {!assignment && (
         <div className="cr-form-row">
           <Field label="Kurs *">
-            <Select value={courseId} onChange={(v) => (setCourseId(v), setLessonId(''))} options={(courses.data ?? []).map((c) => [c.id, c.title] as [string, string])} placeholder="Kurs wählen …" />
+            <Select value={courseId} onChange={(v) => (setCourseId(v), setLessonId(''))} options={(courses.data ?? []).map((c) => [c.id, c.title] as [string, string])} placeholder="Select Course" />
           </Field>
           <Field label="Lektion *" hint="Die Aufgabe ersetzt den Inhalt dieser Lektion.">
-            <Select value={lessonId} onChange={setLessonId} options={lessonOptions(course.data?.modules)} placeholder={courseId ? 'Lektion wählen …' : 'Erst Kurs wählen'} />
+            <Select value={lessonId} onChange={setLessonId} options={lessonOptions(course.data?.modules)} placeholder={courseId ? 'Select lesson …' : 'Select a course first'} />
           </Field>
         </div>
       )}
-      <Field label="Titel">
+      <Field label="Title">
         <Input value={title} onChange={setTitle} maxLength={160} placeholder="Praxisaufgabe: Dein Konzept" />
       </Field>
-      <Field label="Anleitung" hint="Markdown ist erlaubt: **fett**, Listen, Links.">
+      <Field label="Guide" hint="Markdown ist erlaubt: **fett**, Listen, Links.">
         <Textarea value={instructions} onChange={setInstructions} rows={7} maxLength={10000} />
       </Field>
       <Field label="Abgabe">
         <Select value={kind} onChange={setKind} options={KIND} />
       </Field>
       <Check checked={passRequired} onChange={setPassRequired} label="Die Lektion gilt erst als abgeschlossen, wenn die Abgabe bestanden ist" />
-      <Check checked={gate} onChange={setGate} label="Die nächste Lektion bleibt gesperrt, bis die Aufgabe bestanden ist" />
+      <Check checked={gate} onChange={setGate} label="the nächste Lektion bleibt gesperrt, until the Aufgabe bestanden is" />
     </Modal>
   );
 }
@@ -87,7 +87,7 @@ function ReviewBox({ s, onDone }: { s: any; onDone: () => void }) {
   };
   return (
     <div style={{ marginTop: 10 }} data-tour="review-box">
-      <Field label="Rückmeldung an die Person (optional)">
+      <Field label="Rückmeldung to the Person (optional)">
         <Textarea value={feedback} onChange={setFeedback} rows={3} maxLength={5000} />
       </Field>
       <div className="actions">
@@ -115,7 +115,7 @@ function SubmissionsDialog({ assignment, onClose, onChanged }: { assignment: any
               {s.text && <p className="cr-pre" style={{ marginTop: 8 }}>{s.text}</p>}
               {s.has_file && (
                 <button className="btn small secondary" onClick={() => openAuthed(`/api/assignments/submissions/${s.id}/file`, s.file_name || 'abgabe')}>
-                  <Icon name="download" /> {s.file_name || 'Datei'} herunterladen
+                  <Icon name="download" /> {s.file_name || 'File'} herunterladen
                 </button>
               )}
               {s.feedback && <div className="cr-sub">Rückmeldung: {s.feedback}</div>}
@@ -144,12 +144,12 @@ export function AssignmentsTab() {
   const [subs, setSubs] = useState<any>(null);
   const remove = async (a: any) => {
     if (!confirmAsk(`Die Aufgabe „${a.title}“ mit allen Abgaben löschen?`)) return;
-    if (await act(() => api.del(`/api/assignments/${a.id}`), 'Aufgabe gelöscht')) list.reload();
+    if (await act(() => api.del(`/api/assignments/${a.id}`), 'Aufgabe deleted')) list.reload();
   };
   return (
     <Panel
-      title="Aufgaben"
-      sub="Teilnehmende geben Text oder eine Datei ab; du prüfst und gibst Rückmeldung."
+      title="Tasks"
+      sub="Teilnehmende geben Text or a file ab; du prüfst and gibst Rückmeldung."
       wide
       tour="assignment-list"
       actions={
@@ -194,7 +194,7 @@ export function AssignmentsTab() {
               <strong>{a.title}</strong>
               <div className="cr-sub">
                 {a.course_title} › {a.lesson_title} · {KIND.find((k) => k[0] === a.kind)?.[1]}
-                {a.gate ? ' · sperrt die nächste Lektion' : ''}
+                {a.gate ? ' · sperrt the nächste Lektion' : ''}
               </div>
               <div className="cr-sub">
                 {a.stats.passed} bestanden · {a.stats.waiting} warten auf Prüfung
@@ -269,7 +269,7 @@ export function ReviewsTab({ data, loading, reload }: { data: any; loading: bool
           <Empty>Keine Kurzantwort wartet auf dich.</Empty>
         )}
       </Panel>
-      <Panel title="Abgaben zu Aufgaben" sub="Prüfe die Abgabe und gib Rückmeldung.">
+      <Panel title="Abgaben zu Aufgaben" sub="Prüfe the Abgabe and gib Rückmeldung.">
         {subs.length ? (
           <div className="cr-list">
             {subs.map((s) => (

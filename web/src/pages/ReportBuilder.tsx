@@ -60,8 +60,8 @@ function FilterRow({ src, f, scope, ranges, onChange, onRemove }: { src: SourceM
     input =
       f.op === 'between' ? (
         <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-          <Input type="number" value={(f.value as any)?.[0] ?? ''} onChange={(v) => onChange({ ...f, value: [v, (f.value as any)?.[1] ?? ''] })} aria-label={t('von')} />
-          <Input type="number" value={(f.value as any)?.[1] ?? ''} onChange={(v) => onChange({ ...f, value: [(f.value as any)?.[0] ?? '', v] })} aria-label={t('bis')} />
+          <Input type="number" value={(f.value as any)?.[0] ?? ''} onChange={(v) => onChange({ ...f, value: [v, (f.value as any)?.[1] ?? ''] })} aria-label={t('from')} />
+          <Input type="number" value={(f.value as any)?.[1] ?? ''} onChange={(v) => onChange({ ...f, value: [(f.value as any)?.[0] ?? '', v] })} aria-label={t('to')} />
         </div>
       ) : (
         <Input type="number" value={String(f.value ?? '')} onChange={(v) => onChange({ ...f, value: v })} />
@@ -72,17 +72,17 @@ function FilterRow({ src, f, scope, ranges, onChange, onRemove }: { src: SourceM
         {list.map((v) => (
           <span key={v} className="tag">
             {options.find((o) => o[0] === v)?.[1] ?? v}
-            <button type="button" aria-label={t('entfernen')} onClick={() => onChange({ ...f, value: list.filter((x) => x !== v) })}>
+            <button type="button" aria-label={t('remove')} onClick={() => onChange({ ...f, value: list.filter((x) => x !== v) })}>
               ×
             </button>
           </span>
         ))}
-        <Select value="" placeholder={t('+ Wert')} onChange={(v) => v && onChange({ ...f, value: [...list, v] })} options={options.filter((o) => !list.includes(o[0]))} />
+        <Select value="" placeholder={t('+ Value')} onChange={(v) => v && onChange({ ...f, value: [...list, v] })} options={options.filter((o) => !list.includes(o[0]))} />
       </div>
     );
   } else if (options.length && f.op !== 'contains' && f.op !== 'not_contains' && f.op !== 'starts_with') {
-    input = <Select value={String(f.value ?? '')} placeholder={t('Wert wählen')} onChange={(v) => onChange({ ...f, value: v })} options={options} />;
-  } else input = <Input value={String(f.value ?? '')} onChange={(v) => onChange({ ...f, value: v })} placeholder={t('Wert')} />;
+    input = <Select value={String(f.value ?? '')} placeholder={t('Choose a value')} onChange={(v) => onChange({ ...f, value: v })} options={options} />;
+  } else input = <Input value={String(f.value ?? '')} onChange={(v) => onChange({ ...f, value: v })} placeholder={t('Value')} />;
   return (
     <div className="rpt-filter">
       <div className="row" style={{ gap: 6, flexWrap: 'nowrap', alignItems: 'center' }}>
@@ -94,7 +94,7 @@ function FilterRow({ src, f, scope, ranges, onChange, onRemove }: { src: SourceM
           }}
           options={src.fields.map((x) => [x.key, x.label])}
         />
-        <button className="icon-btn" onClick={onRemove} aria-label={t('Filter entfernen')}>
+        <button className="icon-btn" onClick={onRemove} aria-label={t('Remove filter')}>
           ✕
         </button>
       </div>
@@ -119,7 +119,7 @@ function GroupRow({ src, value, onChange, onRemove, exclude }: { src: SourceMeta
           <Select value={bucket || 'month'} onChange={(b) => onChange(`${key}:${b}`)} options={BUCKETS.map(([k, l]) => [k, t(l)] as [string, string])} />
         </div>
       )}
-      <button className="icon-btn" onClick={onRemove} aria-label={t('Gruppierung entfernen')}>
+      <button className="icon-btn" onClick={onRemove} aria-label={t('Remove grouping')}>
         ✕
       </button>
     </div>
@@ -132,17 +132,17 @@ function SaveModal({ initial, onClose, onSave }: { initial: { name: string; desc
   const [v, setV] = useState(initial);
   return (
     <Modal
-      title={initial.isNew ? t('Bericht speichern') : t('Bericht aktualisieren')}
+      title={initial.isNew ? t('Save report') : t('Update report')}
       onClose={onClose}
       footer={
         <>
           {!initial.isNew && (
             <button className="btn secondary" onClick={() => onSave({ ...v, copy: true })}>
-              {t('Als Kopie speichern')}
+              {t('Save as copy')}
             </button>
           )}
           <button className="btn" disabled={!v.name.trim()} onClick={() => onSave({ ...v, copy: false })}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         </>
       }
@@ -150,10 +150,10 @@ function SaveModal({ initial, onClose, onSave }: { initial: { name: string; desc
       <Field label="Name">
         <Input value={v.name} onChange={(name) => setV({ ...v, name })} autoFocus />
       </Field>
-      <Field label={t('Beschreibung')}>
+      <Field label={t('Description')}>
         <Textarea value={v.description} onChange={(description) => setV({ ...v, description })} rows={2} />
       </Field>
-      <Field label={t('Sichtbar für')}>
+      <Field label={t('Visible to')}>
         <Select value={v.visibility} onChange={(visibility) => setV({ ...v, visibility })} options={VISIBILITY.map(([k, l]) => [k, t(l)] as [string, string])} />
       </Field>
     </Modal>
@@ -178,16 +178,16 @@ function AddToDashboard({ cfg, title, onClose, preset }: { cfg: Config; title: s
     if (!dash) return;
     if (target !== 'new') dash = await api.get(`/api/reports/dashboards/${dash.id}`);
     const widgets = [...dash.widgets, { title, config: cfg, x: 0, y: nextSlot(dash.widgets), ...size }];
-    const r = await act(() => api.patch(`/api/reports/dashboards/${dash.id}`, { widgets }), t('Zum Dashboard hinzugefügt'));
+    const r = await act(() => api.patch(`/api/reports/dashboards/${dash.id}`, { widgets }), t('Added to the dashboard'));
     if (r) navigate(`reports/d/${dash.id}`);
   };
   return (
     <Modal
-      title={t('Zum Dashboard hinzufügen')}
+      title={t('Add to dashboard')}
       onClose={onClose}
       footer={
         <button className="btn" onClick={add} disabled={!list}>
-          {t('Hinzufügen')}
+          {t('Add')}
         </button>
       }
     >
@@ -196,10 +196,10 @@ function AddToDashboard({ cfg, title, onClose, preset }: { cfg: Config; title: s
       ) : (
         <>
           <Field label="Dashboard">
-            <Select value={target} onChange={setTarget} options={[...list.map((d) => [d.id, d.name] as [string, string]), ['new', t('+ Neues Dashboard')]]} />
+            <Select value={target} onChange={setTarget} options={[...list.map((d) => [d.id, d.name] as [string, string]), ['new', t('+ New dashboard')]]} />
           </Field>
           {target === 'new' && (
-            <Field label={t('Name des neuen Dashboards')}>
+            <Field label={t('Name of the new dashboard')}>
               <Input value={name} onChange={setName} />
             </Field>
           )}
@@ -219,7 +219,7 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
   const dashParam = params.get('dashboard') ?? undefined;
   const widgetParam = params.get('widget') ?? undefined;
   const [cfg, setCfg] = useState<Config | null>(null);
-  const [title, setTitle] = useState(t('Neuer Bericht'));
+  const [title, setTitle] = useState(t('New report'));
   const [scope, setScope] = useState('location');
   const [saved, setSaved] = useState<any>(null);
   const [result, setResult] = useState<ReportResult | null>(null);
@@ -278,7 +278,7 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
     return () => clearTimeout(timer);
   }, [JSON.stringify(cfg?.query), scope]);
 
-  if (!cfg || !src) return meta.sources.length ? <Spinner /> : <p className="muted">{t('Keine Datenquellen verfügbar.')}</p>;
+  if (!cfg || !src) return meta.sources.length ? <Spinner /> : <p className="muted">{t('No data sources available.')}</p>;
   const q = cfg.query;
   const setQ = (patch: Partial<Config['query']>) => setCfg({ ...cfg, query: { ...q, ...patch } });
   const groupable = src.fields.filter((f) => f.groupable);
@@ -287,7 +287,7 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
 
   const save = async (v: { name: string; description: string; visibility: string; copy: boolean }) => {
     const body = { name: v.name, description: v.description, visibility: v.visibility, config: { ...cfg, title: undefined } };
-    const r = saved && !v.copy && saved.can_edit !== false ? await act(() => api.patch(`/api/reports/library/${saved.id}`, body), t('Bericht gespeichert')) : await act(() => api.post('/api/reports/library', body), t('Bericht gespeichert'));
+    const r = saved && !v.copy && saved.can_edit !== false ? await act(() => api.patch(`/api/reports/library/${saved.id}`, body), t('Report saved')) : await act(() => api.post('/api/reports/library', body), t('Report saved'));
     if (r) {
       setSaved({ ...r, can_edit: true });
       setTitle(r.name);
@@ -298,14 +298,14 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
   const updateWidget = async () => {
     const d = await api.get(`/api/reports/dashboards/${dashParam}`);
     const widgets = d.widgets.map((w: any) => (w.id === widgetParam ? { ...w, title, config: cfg, report_id: undefined } : w));
-    const r = await act(() => api.patch(`/api/reports/dashboards/${dashParam}`, { widgets }), t('Widget aktualisiert'));
+    const r = await act(() => api.patch(`/api/reports/dashboards/${dashParam}`, { widgets }), t('Widget updated'));
     if (r) navigate(`reports/d/${dashParam}`);
   };
 
   return (
     <div className="rpt-builder">
       <aside className="card rpt-config" data-tour="report-config">
-        <Field label={t('Datenquelle')}>
+        <Field label={t('Data source')}>
           <Select
             value={src.key}
             onChange={(k) => {
@@ -317,8 +317,8 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
           {src.description && <small className="muted">{src.description}</small>}
         </Field>
         <div className="field">
-          <span>{t('Darstellung')}</span>
-          <div className="rpt-viz" role="radiogroup" aria-label={t('Darstellung')}>
+          <span>{t('Appearance')}</span>
+          <div className="rpt-viz" role="radiogroup" aria-label={t('Appearance')}>
             {VIZ_LIST.map(([v, label, icon]) => (
               <button key={v} type="button" role="radio" aria-checked={cfg.viz === v} className={cfg.viz === v ? 'on' : ''} onClick={() => setCfg(applyViz(src, cfg, v))} title={t(label)}>
                 <Icon name={icon} size={18} />
@@ -328,7 +328,7 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
           </div>
         </div>
         <div className="field">
-          <span>{t('Kennzahlen')}</span>
+          <span>{t('Measures')}</span>
           {q.measures.map((m, i) => (
             <div key={m + i} className="row" style={{ gap: 6, flexWrap: 'nowrap', alignItems: 'center', marginBottom: 6 }}>
               <div className="grow">
@@ -344,33 +344,33 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
                   ))}
                 </select>
               </div>
-              <button className="icon-btn" disabled={q.measures.length < 2} onClick={() => setQ({ measures: q.measures.filter((_, j) => j !== i) })} aria-label={t('Kennzahl entfernen')}>
+              <button className="icon-btn" disabled={q.measures.length < 2} onClick={() => setQ({ measures: q.measures.filter((_, j) => j !== i) })} aria-label={t('Remove measure')}>
                 ✕
               </button>
             </div>
           ))}
           {q.measures.length < 6 && (
             <button className="btn small secondary" onClick={() => setQ({ measures: [...q.measures, measureOptions(src)[0].items.find(([k]) => !q.measures.includes(k))?.[0] ?? 'count'] })}>
-              {t('+ Kennzahl')}
+              {t('+ Measure')}
             </button>
           )}
-          {single && q.measures.length > 1 && <small className="muted">{t('Das Diagramm zeigt die erste Kennzahl, die Tabelle alle.')}</small>}
+          {single && q.measures.length > 1 && <small className="muted">{t('The chart shows the first measure, the table all of them.')}</small>}
         </div>
         {cfg.viz !== 'kpi' && (
           <div className="field">
-            <span>{t('Gruppieren nach')}</span>
+            <span>{t('Group by')}</span>
             {q.group_by.map((g, i) => (
               <GroupRow key={i} src={src} value={g} exclude={q.group_by[1 - i]?.split(':')[0]} onChange={(v) => setQ({ group_by: q.group_by.map((x, j) => (j === i ? v : x)) })} onRemove={() => setQ({ group_by: q.group_by.filter((_, j) => j !== i) })} />
             ))}
             {q.group_by.length < 2 && groupable.length > 0 && (
               <button className="btn small secondary" onClick={() => setQ({ group_by: [...q.group_by, groupable.find((f) => !q.group_by.some((g) => g.startsWith(f.key)))?.key ?? groupable[0].key].map((g) => (fieldOf(src, g)?.type === 'date' && !g.includes(':') ? `${g}:month` : g)) })}>
-                {t('+ Gruppierung')}
+                {t('+ Grouping')}
               </button>
             )}
           </div>
         )}
         <div className="field">
-          <span>{t('Filter')}</span>
+          <span>{t('Filters')}</span>
           {q.filters.map((f, i) => (
             <FilterRow key={i} src={src} f={f} scope={scope} ranges={meta.ranges} onChange={(nf) => setQ({ filters: q.filters.map((x, j) => (j === i ? nf : x)) })} onRemove={() => setQ({ filters: q.filters.filter((_, j) => j !== i) })} />
           ))}
@@ -379,19 +379,19 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
           </button>
         </div>
         <div className="field">
-          <span>{t('Zeitraum')}</span>
+          <span>{t('Period')}</span>
           <Select value={q.date_field || src.dateField} onChange={(v) => setQ({ date_field: v })} options={dateFields.map((f) => [f.key, f.label])} />
           <RangePicker value={q.range} onChange={(range) => setQ({ range })} ranges={meta.ranges} />
-          <Check checked={!!q.compare} onChange={(compare) => setQ({ compare })} label={t('Mit Vorperiode vergleichen')} />
-          <Check checked={!!cfg.fixed_range} onChange={(fixed_range) => setCfg({ ...cfg, fixed_range })} label={t('Zeitraum im Dashboard beibehalten')} />
+          <Check checked={!!q.compare} onChange={(compare) => setQ({ compare })} label={t('Compare with the previous period')} />
+          <Check checked={!!cfg.fixed_range} onChange={(fixed_range) => setCfg({ ...cfg, fixed_range })} label={t('Keep this period on the dashboard')} />
         </div>
         {meta.canAgency && (
-          <Field label={t('Sub-Accounts')}>
-            <Select value={scope} onChange={setScope} options={[['location', t('Nur dieser Sub-Account')], ['all', t('Alle meine Sub-Accounts (Agentur)')]]} />
+          <Field label={t('Sub-accounts')}>
+            <Select value={scope} onChange={setScope} options={[['location', t('This sub-account only')], ['all', t('All my sub-accounts (agency)')]]} />
           </Field>
         )}
         {cfg.viz !== 'kpi' && q.group_by.length > 0 && (
-          <Field label={t('Höchstens (Top N)')} hint={t('leer = alle')}>
+          <Field label={t('At most (top N)')} hint={t('empty = all')}>
             <Input type="number" min={1} max={1000} value={q.limit ?? ''} onChange={(v) => setQ({ limit: v ? Number(v) : undefined })} />
           </Field>
         )}
@@ -399,34 +399,34 @@ export function ReportBuilder({ meta, reportId }: { meta: Meta; reportId?: strin
 
       <section className="rpt-preview" data-tour="report-preview">
         <div className="rpt-preview-head">
-          <input className="rpt-title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label={t('Titel des Berichts')} />
+          <input className="rpt-title" value={title} onChange={(e) => setTitle(e.target.value)} aria-label={t('Report title')} />
           <div className="actions">
-            <button className="btn secondary small" onClick={() => setTable(!table)} title={table ? t('Diagramm zeigen') : t('Tabelle zeigen')}>
-              <Icon name={table ? 'vizBar' : 'vizTable'} /> {table ? t('Diagramm') : t('Tabelle')}
+            <button className="btn secondary small" onClick={() => setTable(!table)} title={table ? t('Show chart') : t('Show table')}>
+              <Icon name={table ? 'vizBar' : 'vizTable'} /> {table ? t('Chart') : t('Table')}
             </button>
-            <button className="btn secondary small" onClick={() => act(() => downloadCsv(title, q, scope), t('CSV erstellt'))}>
+            <button className="btn secondary small" onClick={() => act(() => downloadCsv(title, q, scope), t('CSV created'))}>
               <Icon name="csv" /> CSV
             </button>
             {dashParam && widgetParam ? (
               <button className="btn small" onClick={updateWidget}>
-                {t('Widget aktualisieren')}
+                {t('Update widget')}
               </button>
             ) : (
               <button className="btn secondary small" onClick={() => setModal('dash')}>
-                <Icon name="grid" /> {t('Zum Dashboard')}
+                <Icon name="grid" /> {t('Go to dashboard')}
               </button>
             )}
             <button className="btn small" onClick={() => setModal('save')}>
-              <Icon name="bookmark" /> {saved ? t('Speichern') : t('In Bibliothek speichern')}
+              <Icon name="bookmark" /> {saved ? t('Save') : t('Save to library')}
             </button>
           </div>
         </div>
         <div className={`card rpt-preview-card${busy && result ? ' loading' : ''}`}>
-          {saved && saved.can_edit === false && <p className="muted small">{t('Geteilter Bericht – Änderungen bitte als Kopie speichern.')}</p>}
+          {saved && saved.can_edit === false && <p className="muted small">{t('Shared report – please save changes as a copy.')}</p>}
           <div className="rpt-preview-meta muted small">
             {src.label} · {q.measures.map((m) => measureLabel(src, m)).join(', ')}
             {shown && ` · ${shown.range.label} (${shown.range.dates})`}
-            {shown?.previous && t(' · Vorperiode {dates}', { dates: shown.previous.dates })}
+            {shown?.previous && t(' · previous period {dates}', { dates: shown.previous.dates })}
           </div>
           {error ? <p className="rpt-error">{error}</p> : shown ? <ReportView r={shown} viz={cfg.viz} height={cfg.viz === 'kpi' ? 160 : 380} table={table} /> : <Spinner />}
         </div>

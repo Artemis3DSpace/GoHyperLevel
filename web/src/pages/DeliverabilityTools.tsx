@@ -17,27 +17,27 @@ export function HygieneBox() {
   const d = h.data;
   const m = months || String(d.sunset_months);
   const suppress = async (ids?: string[]) => {
-    const r = await act(() => api.post('/api/deliverability/hygiene/suppress', ids ? { contact_ids: ids } : {}), t('Auf „Nicht stören“ gesetzt'));
+    const r = await act(() => api.post('/api/deliverability/hygiene/suppress', ids ? { contact_ids: ids } : {}), t('Set to “Do not disturb”'));
     if (r) h.reload();
   };
   const sunset = async () => {
-    const r = await act(() => api.post('/api/deliverability/hygiene/sunset', { months: Number(m), ...(tag ? { tag: 'inaktiv' } : {}) }));
+    const r = await act(() => api.post('/api/deliverability/hygiene/sunset', { months: Number(m), ...(tag ? { tag: 'inactive' } : {}) }));
     if (r) {
-      toast(r.tagged ? t('Sunset-Segment: {n} Kontakte, {tagged} markiert', { n: de(r.count), tagged: de(r.tagged) }) : t('Sunset-Segment: {n} Kontakte', { n: de(r.count) }));
+      toast(r.tagged ? t('Sunset segment: {n} contacts, {tagged} tagged', { n: de(r.count), tagged: de(r.tagged) }) : t('Sunset segment: {n} contacts', { n: de(r.count) }));
       h.reload();
     }
   };
   return (
     <div className="card mk-card" data-tour="mk-hygiene">
-      <h2>{t('Listenhygiene')}</h2>
-      <p className="muted small mk-lead">{t('Adressen, die dauernd nicht ankommen oder nie gelesen werden, kosten Reputation. Sie früh auszusortieren schützt die Zustellung der anderen.')}</p>
+      <h2>{t('List hygiene')}</h2>
+      <p className="muted small mk-lead">{t('Addresses that never get delivered or are never read cost reputation. Sorting them out early protects delivery to everyone else.')}</p>
 
-      <h3 style={{ margin: '8px 0 4px' }}>{t('Wiederholte Soft Bounces')}</h3>
+      <h3 style={{ margin: '8px 0 4px' }}>{t('Repeated soft bounces')}</h3>
       <p className="muted small" style={{ margin: '0 0 6px' }}>
-        {t('Ein Soft Bounce ist ein vorübergehender Zustellfehler (Postfach voll, Server nicht erreichbar).')}{' '}
+        {t('A soft bounce is a temporary delivery error (mailbox full, server unreachable).')}{' '}
         {d.auto_suppress
-          ? t('Ab {n} Fehlern in Folge wird die Adresse auf „Nicht stören“ gesetzt – das passiert automatisch jede Stunde.', { n: d.soft_bounce_limit })
-          : t('Ab {n} Fehlern in Folge wird die Adresse auf „Nicht stören“ gesetzt – automatisch ist ausgeschaltet, du entscheidest hier.', { n: d.soft_bounce_limit })}
+          ? t('From {n} errors in a row the address is set to “Do not disturb” – this happens automatically every hour.', { n: d.soft_bounce_limit })
+          : t('From {n} errors in a row the address is set to “Do not disturb” – the automatic run is off, you decide here.', { n: d.soft_bounce_limit })}
       </p>
       {d.suspect_count > 0 ? (
         <>
@@ -50,11 +50,11 @@ export function HygieneBox() {
                       <strong>{s.name || s.email}</strong>
                       <div className="muted small">{s.email}</div>
                     </td>
-                    <td>{t.plural(s.count, { other: '{n} Fehler' })}</td>
+                    <td>{t.plural(s.count, { other: '{n} errors' })}</td>
                     <td className="muted">{dt(s.last_at)}</td>
                     <td style={{ textAlign: 'right' }}>
                       <button className="btn small secondary" style={{ minHeight: 44 }} onClick={() => suppress([s.contact_id])}>
-                        {t('Ausschließen')}
+                        {t('Exclude')}
                       </button>
                     </td>
                   </tr>
@@ -62,35 +62,35 @@ export function HygieneBox() {
               </tbody>
             </table>
           </div>
-          <button className="btn" style={{ marginTop: 8 }} onClick={() => confirmAsk(t.plural(d.suspect_count, { other: '{n} Adressen auf „Nicht stören“ setzen?' })) && suppress()}>
-            {t('Alle {n} ausschließen', { n: d.suspect_count })}
+          <button className="btn" style={{ marginTop: 8 }} onClick={() => confirmAsk(t.plural(d.suspect_count, { other: 'Set {n} addresses to “Do not disturb”?' })) && suppress()}>
+            {t('Exclude all {n}', { n: d.suspect_count })}
           </button>
         </>
       ) : (
-        <p className="mk-note ok">{t('Keine Adresse mit wiederholten Zustellfehlern.')}</p>
+        <p className="mk-note ok">{t('No address with repeated delivery errors.')}</p>
       )}
-      <p className="muted small">{t('Insgesamt {n} Kontakte haben „Nicht stören“ und bekommen keine Kampagnen.', { n: de(d.dnd) })}</p>
+      <p className="muted small">{t('In total, {n} contacts have “Do not disturb” and get no campaigns.', { n: de(d.dnd) })}</p>
 
-      <h3 style={{ margin: '14px 0 4px' }}>{t('Inaktive Kontakte (Sunset)')}</h3>
+      <h3 style={{ margin: '14px 0 4px' }}>{t('Inactive contacts (sunset)')}</h3>
       <p className="muted small" style={{ margin: '0 0 6px' }}>
-        {t('Wer seit Monaten Mails bekommt, aber nie öffnet oder klickt, belastet die Statistik. Das Sunset-Segment sammelt diese Kontakte. Schreibe ihnen zuerst eine Reaktivierungs-Mail und nimm danach die auf, die nicht reagieren.')}
+        {t('Contacts who have received emails for months but never open or click drag down the statistics. The sunset segment collects them. Send them a re-engagement email first, then add those who do not react.')}
       </p>
       <div className="mk-check-row">
         <div>
-          <Field label={t('Monate ohne Öffnung oder Klick')}>
+          <Field label={t('Months without an open or click')}>
             <Input type="number" min={1} max={36} value={m} onChange={setMonths} style={{ width: 120 }} />
           </Field>
         </div>
-        <Check checked={tag} onChange={setTag} label={t('Kontakte zusätzlich mit „inaktiv“ markieren')} />
+        <Check checked={tag} onChange={setTag} label={t('Also tag the contacts with “inaktiv”')} />
         <button className="btn secondary" style={{ marginBottom: 12 }} onClick={sunset} data-tour="mk-sunset">
-          {d.sunset_segment ? t('Segment aktualisieren') : t('Segment anlegen')}
+          {d.sunset_segment ? t('Update segment') : t('Create segment')}
         </button>
       </div>
       {d.sunset_segment && (
         <p className="small">
-          <Badge tone="blue">{t('Segment „Sunset“')}</Badge> {d.sunset_segment.count === null ? '' : `${t('{n} Kontakte', { n: de(d.sunset_segment.count) })} `}
+          <Badge tone="blue">{t('Segment “Sunset”')}</Badge> {d.sunset_segment.count === null ? '' : `${t('{n} contacts', { n: de(d.sunset_segment.count) })} `}
           <a href="#" onClick={(e) => (e.preventDefault(), navigate('campaigns/segments'))}>
-            {t('In den Segmenten ansehen')}
+            {t('View in segments')}
           </a>
         </p>
       )}
@@ -99,7 +99,7 @@ export function HygieneBox() {
 }
 
 // the labels come from the server (verdict_label); these are for reading the code
-const VERDICT: Record<string, ['green' | 'yellow' | 'red', string]> = { ok: ['green', 'in Ordnung'], risky: ['yellow', 'riskant'], invalid: ['red', 'ungültig'] };
+const VERDICT: Record<string, ['green' | 'yellow' | 'red', string]> = { ok: ['green', 'OK'], risky: ['yellow', 'risky'], invalid: ['red', 'invalid'] };
 
 export function AddressCheck() {
   const t = useT('campaigns');
@@ -120,7 +120,7 @@ export function AddressCheck() {
   };
   const scan = async () => {
     setBusy(true);
-    const r = await act(() => api.post('/api/email-validation/scan', {}), t('Adressen geprüft'));
+    const r = await act(() => api.post('/api/email-validation/scan', {}), t('Addresses checked'));
     setBusy(false);
     if (r) {
       sum.reload();
@@ -129,40 +129,40 @@ export function AddressCheck() {
   };
   const tagThem = async (verdict: 'invalid' | 'risky') => {
     const r = await act(() => api.post('/api/email-validation/tag', { verdict }));
-    if (r) toast(t('{n} Kontakte mit „{tag}“ markiert', { n: de(r.tagged), tag: r.tag }));
+    if (r) toast(t('{n} contacts tagged “{tag}”', { n: de(r.tagged), tag: r.tag }));
   };
   return (
     <div className="card mk-card" data-tour="mk-validate">
-      <h2>{t('Adressprüfung')}</h2>
-      <p className="muted small mk-lead">{t('Prüft Schreibweise, ob die Domain Mails empfangen kann (MX), Wegwerf-Adressen und Funktionsadressen wie info@. Neue Kontakte werden im Hintergrund geprüft; Kampagnen lassen ungültige Adressen aus.')}</p>
+      <h2>{t('Address check')}</h2>
+      <p className="muted small mk-lead">{t('Checks the spelling, whether the domain can receive email (MX), disposable addresses and role addresses like info@. New contacts are checked in the background; campaigns leave out invalid addresses.')}</p>
       {s ? (
         <SortableGrid id="deliverability.hygiene" className="mk-kpis">
-          <Kpi label={t('Geprüft')} value={`${de(s.checked)} / ${de(s.total)}`} />
-          <Kpi label={t('In Ordnung')} value={de(s.ok)} tone="ok" />
-          <Kpi label={t('Riskant')} value={de(s.risky)} tone={s.risky ? 'warn' : ''} sub={t('Wegwerf {disposable} · Funktion {role}', { disposable: de(s.disposable), role: de(s.role) })} />
-          <Kpi label={t('Ungültig')} value={de(s.invalid)} tone={s.invalid ? 'critical' : ''} />
-          <Kpi label={t('Noch offen')} value={de(s.unchecked)} />
+          <Kpi label={t('Checked')} value={`${de(s.checked)} / ${de(s.total)}`} />
+          <Kpi label={t('OK')} value={de(s.ok)} tone="ok" />
+          <Kpi label={t('Risky')} value={de(s.risky)} tone={s.risky ? 'warn' : ''} sub={t('Disposable {disposable} · role {role}', { disposable: de(s.disposable), role: de(s.role) })} />
+          <Kpi label={t('Invalid')} value={de(s.invalid)} tone={s.invalid ? 'critical' : ''} />
+          <Kpi label={t('Not yet checked')} value={de(s.unchecked)} />
         </SortableGrid>
       ) : (
         <Spinner />
       )}
       <div className="mk-actions">
         <button className="btn secondary" disabled={busy} onClick={scan}>
-          {t('Nächste Adressen jetzt prüfen')}
+          {t('Check the next addresses now')}
         </button>
         <button className="btn secondary" disabled={!s?.invalid} onClick={() => tagThem('invalid')}>
-          {t('Ungültige markieren')}
+          {t('Tag invalid ones')}
         </button>
         <button className="btn secondary" disabled={!s?.risky && !s?.invalid} onClick={() => tagThem('risky')}>
-          {t('Ungültige und riskante markieren')}
+          {t('Tag invalid and risky ones')}
         </button>
       </div>
-      <div className="mk-sub" role="group" aria-label={t('Liste wählen')} style={{ marginTop: 10 }}>
+      <div className="mk-sub" role="group" aria-label={t('Choose list')} style={{ marginTop: 10 }}>
         <button type="button" className={which === 'invalid' ? 'on' : ''} onClick={() => setWhich('invalid')}>
-          {t('Ungültige Adressen')}
+          {t('Invalid addresses')}
         </button>
         <button type="button" className={which === 'risky' ? 'on' : ''} onClick={() => setWhich('risky')}>
-          {t('Riskante Adressen')}
+          {t('Risky addresses')}
         </button>
       </div>
       {issues.data?.length ? (
@@ -184,18 +184,18 @@ export function AddressCheck() {
           </table>
         </div>
       ) : (
-        <p className="muted small">{which === 'invalid' ? t('Keine ungültigen Adressen gefunden.') : t('Keine riskanten Adressen gefunden.')}</p>
+        <p className="muted small">{which === 'invalid' ? t('No invalid addresses found.') : t('No risky addresses found.')}</p>
       )}
 
-      <h3 style={{ margin: '14px 0 4px' }}>{t('Adressen von Hand prüfen')}</h3>
+      <h3 style={{ margin: '14px 0 4px' }}>{t('Check addresses by hand')}</h3>
       <div className="mk-check-row">
         <div className="grow">
-          <Field label={t('Eine oder mehrere Adressen (bis 200, durch Zeilenumbruch oder Komma getrennt)')}>
-            <Textarea value={text} onChange={setText} rows={3} placeholder={t('max@beispiel.de')} />
+          <Field label={t('One or more addresses (up to 200, separated by line breaks or commas)')}>
+            <Textarea value={text} onChange={setText} rows={3} placeholder={t('max@example.com')} />
           </Field>
         </div>
         <button className="btn" style={{ marginBottom: 12 }} disabled={busy || !text.trim()} onClick={check} data-tour="mk-validate-run">
-          {t('Prüfen')}
+          {t('Check')}
         </button>
       </div>
       {res && (
@@ -210,8 +210,8 @@ export function AddressCheck() {
                   {x.text}
                 </div>
               ))}
-              {r.suggestion && <div className="small">{t('Meintest du')} <strong>{r.suggestion}</strong>?</div>}
-              {r.mx === null && r.verdict !== 'invalid' && <div className="small muted">{t('Die Domain wurde nicht in DNS nachgeschlagen.')}</div>}
+              {r.suggestion && <div className="small">{t('Did you mean')} <strong>{r.suggestion}</strong>?</div>}
+              {r.mx === null && r.verdict !== 'invalid' && <div className="small muted">{t('The domain was not looked up in DNS.')}</div>}
             </div>
           ))}
         </div>
@@ -228,7 +228,7 @@ export function SettingsBox() {
   if (!cur) return <div className="card mk-card">{st.error ? <p className="muted">{st.error}</p> : <Spinner />}</div>;
   const set = (group: string, patch: Record<string, any>) => setDraft({ ...cur, [group]: { ...cur[group], ...patch } });
   const save = async () => {
-    const r = await act(() => api.put('/api/deliverability/settings', cur), t('Einstellungen gespeichert'));
+    const r = await act(() => api.put('/api/deliverability/settings', cur), t('Settings saved'));
     if (r) {
       setDraft(null);
       st.reload();
@@ -237,38 +237,38 @@ export function SettingsBox() {
   const num = (v: string, min: number, max: number, def: number) => Math.min(max, Math.max(min, Math.round(Number(v)) || def));
   return (
     <div className="card mk-card" data-tour="mk-settings">
-      <h2>{t('Einstellungen')}</h2>
+      <h2>{t('Settings')}</h2>
       <div className="grid2">
         <div>
           <h3 style={{ margin: '4px 0' }}>{t('Hygiene')}</h3>
-          <Field label={t('Soft Bounces bis zum Ausschluss (2–10)')}>
+          <Field label={t('Soft bounces until excluded (2–10)')}>
             <Input type="number" min={2} max={10} value={cur.hygiene.soft_bounce_limit} onChange={(v) => set('hygiene', { soft_bounce_limit: num(v, 2, 10, 3) })} />
           </Field>
-          <Check checked={cur.hygiene.auto_suppress} onChange={(v) => set('hygiene', { auto_suppress: v })} label={t('Automatisch auf „Nicht stören“ setzen (stündlich)')} />
-          <Field label={t('Monate bis ein Kontakt als inaktiv gilt (1–36)')}>
+          <Check checked={cur.hygiene.auto_suppress} onChange={(v) => set('hygiene', { auto_suppress: v })} label={t('Set to “Do not disturb” automatically (hourly)')} />
+          <Field label={t('Months until a contact counts as inactive (1–36)')}>
             <Input type="number" min={1} max={36} value={cur.hygiene.sunset_months} onChange={(v) => set('hygiene', { sunset_months: num(v, 1, 36, 6) })} />
           </Field>
         </div>
         <div>
-          <h3 style={{ margin: '4px 0' }}>{t('Adressprüfung')}</h3>
-          <Check checked={cur.validation.auto} onChange={(v) => set('validation', { auto: v })} label={t('Neue Adressen im Hintergrund prüfen')} />
-          <Check checked={cur.validation.mx} onChange={(v) => set('validation', { mx: v })} label={t('Domain per DNS nachschlagen (MX)')} />
-          <Check checked={cur.validation.exclude_invalid} onChange={(v) => set('validation', { exclude_invalid: v })} label={t('Kampagnen lassen ungültige Adressen aus')} />
-          <Check checked={cur.validation.exclude_disposable} onChange={(v) => set('validation', { exclude_disposable: v })} label={t('… auch Wegwerf-Adressen')} />
-          <Check checked={cur.validation.exclude_role} onChange={(v) => set('validation', { exclude_role: v })} label={t('… auch Funktionsadressen (info@, support@ …)')} />
+          <h3 style={{ margin: '4px 0' }}>{t('Address check')}</h3>
+          <Check checked={cur.validation.auto} onChange={(v) => set('validation', { auto: v })} label={t('Check new addresses in the background')} />
+          <Check checked={cur.validation.mx} onChange={(v) => set('validation', { mx: v })} label={t('Look up the domain in DNS (MX)')} />
+          <Check checked={cur.validation.exclude_invalid} onChange={(v) => set('validation', { exclude_invalid: v })} label={t('Campaigns leave out invalid addresses')} />
+          <Check checked={cur.validation.exclude_disposable} onChange={(v) => set('validation', { exclude_disposable: v })} label={t('… and disposable addresses')} />
+          <Check checked={cur.validation.exclude_role} onChange={(v) => set('validation', { exclude_role: v })} label={t('… and role addresses (info@, support@ …)')} />
         </div>
       </div>
       <div className="grid2">
-        <Field label={t('Standard-Sendestunde, wenn es noch keine Öffnungsdaten gibt')} hint={t('Für „zur besten Zeit je Kontakt“ in Kampagnen')}>
+        <Field label={t('Default sending hour when there is no open data yet')} hint={t('For “at the best time per contact” in campaigns')}>
           <Select value={String(cur.sto.default_hour)} onChange={(v) => set('sto', { default_hour: Number(v) })} options={Array.from({ length: 24 }, (_, h) => [String(h), hourLabel(h)] as [string, string])} />
         </Field>
         <div>
-          <Check checked={cur.abandoned.create_contacts} onChange={(v) => set('abandoned', { create_contacts: v })} label={t('Warenkorbabbruch: auch unbekannte E-Mail-Adressen als Kontakt anlegen')} />
-          <p className="muted small" style={{ margin: 0 }}>{t('Aus: nur bekannte Kontakte werden erinnert.')}</p>
+          <Check checked={cur.abandoned.create_contacts} onChange={(v) => set('abandoned', { create_contacts: v })} label={t('Abandoned cart: also create unknown email addresses as contacts')} />
+          <p className="muted small" style={{ margin: 0 }}>{t('Off: only known contacts get a reminder.')}</p>
         </div>
       </div>
       <button className="btn" disabled={!draft} onClick={save}>
-        {t('Speichern')}
+        {t('Save')}
       </button>
     </div>
   );

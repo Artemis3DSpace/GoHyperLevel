@@ -95,14 +95,14 @@ interface Example {
   installed: string | null;
 }
 
-export const STATUS_LABEL: Record<string, string> = { active: 'aktiv', killed: 'automatisch abgeschaltet', in_core: NAMES.inCore, off: 'aus' };
-const SOURCE_LABEL: Record<string, string> = { ai: 'KI', change: 'Änderung', example: 'Beispiel', import: 'Import', manual: 'von Hand' };
+export const STATUS_LABEL: Record<string, string> = { active: 'active', killed: 'automatisch abgeschaltet', in_core: NAMES.inCore, off: 'off' };
+const SOURCE_LABEL: Record<string, string> = { ai: 'AI', change: 'Change', example: 'Example', import: 'Import', manual: 'by hand' };
 
 export function entrySummary(e: Entries | null): string[] {
   if (!e) return [];
   const out: string[] = [];
   if (e.page) out.push(`Seite „${e.page.title}“`);
-  for (const p of e.panels ?? []) out.push(`Panel „${p.title}“ (${p.on === 'contact' ? 'Kontakt' : 'Deal'})`);
+  for (const p of e.panels ?? []) out.push(`Panel „${p.title}“ (${p.on === 'contact' ? 'Contact' : 'Deal'})`);
   for (const w of e.widgets ?? []) out.push(`Widget „${w.title}“`);
   for (const a of e.actions ?? []) out.push(`Automations-Schritt „${a.label}“`);
   for (const j of e.jobs ?? []) out.push(`Job „${j.label}“`);
@@ -226,7 +226,7 @@ export function PluginsTab({ me }: { me?: WerkstattMe }) {
           </div>
         ))}
       </div>
-      {example && <ConsentModal title={`„${example.name}“ einrichten`} intro={example.wish} scopes={example.scopes} confirm="Einrichten" busy={busy} onConfirm={() => install(example)} onClose={() => setExample(undefined)} />}
+      {example && <ConsentModal title={`„${example.name}“ einrichten`} intro={example.wish} scopes={example.scopes} confirm="Set up" busy={busy} onConfirm={() => install(example)} onClose={() => setExample(undefined)} />}
       {importing && <ImportModal onClose={() => setImporting(false)} onDone={(id) => (setImporting(false), void refreshPlugins(), navigate(`werkstatt/plugins/${id}`))} />}
     </>
   );
@@ -257,7 +257,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
   };
   const check = async () => {
     const bundle = parse();
-    if (!bundle) return void act(async () => Promise.reject(new Error('Das ist kein gültiges JSON.')));
+    if (!bundle) return void act(async () => Promise.reject(new Error('the is kein gültiges JSON.')));
     setBusy(true);
     const r = await act(() => api.post<Preview>('/api/plugins/import/preview', { bundle }));
     setBusy(false);
@@ -298,7 +298,7 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
         <>
           <p className="muted small">Ein Plugin-Paket (.gohigh-plugin.json) von einer anderen Installation. Es wird vor dem Einrichten genauso geprüft wie ein selbst gebautes.</p>
           <input type="file" accept=".json,application/json" onChange={(e) => e.target.files?.[0]?.text().then(setText)} />
-          <Field label="oder hier einfügen">
+          <Field label="or here einfügen">
             <Textarea value={text} onChange={setText} rows={8} placeholder='{ "format": "gohigh-plugin", … }' />
           </Field>
         </>
@@ -310,11 +310,11 @@ function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: (id: st
           <p className="muted">{pv.description}</p>
           <p className="muted small">{entrySummary(pv.entries).join(' · ')}</p>
           <SignatureNotice sig={pv.signature} proRequired={pv.pro_required} />
-          {pv.signature.state !== 'signed' && pv.signature.state !== 'invalid' && <Check checked={unverified} onChange={setUnverified} label="Ich weiß, dass dieses Paket ungeprüft ist, und installiere es auf eigene Verantwortung." />}
+          {pv.signature.state !== 'signed' && pv.signature.state !== 'invalid' && <Check checked={unverified} onChange={setUnverified} label="Ich weiß, dass dieses Paket ungeprüft is, and installiere es on eigene Verantwortung." />}
           {!pv.intact && <div className="card notice-card">Die Prüfsumme des Pakets stimmt nicht – der Inhalt wurde seit dem Export verändert. Prüfe, woher es kommt.</div>}
           <h4>Das Plugin darf</h4>
           <ScopeList scopes={pv.scopes} />
-          <Check checked={ok} onChange={setOk} label="Ich habe die Berechtigungen gelesen und stimme zu." />
+          <Check checked={ok} onChange={setOk} label="Ich habe the Berechtigungen gelesen and stimme to." />
         </>
       )}
     </Modal>
@@ -372,15 +372,15 @@ export function PluginDetail({ id }: { id: string }) {
           </button>
         )}
         {p.active_here && (
-          <button className="btn secondary" onClick={() => done(() => api.post(`/api/plugins/${p.id}/toggle`, { enabled: !p.enabled_here }), p.enabled_here ? 'Ausgeschaltet' : 'Eingeschaltet')}>
-            <Icon name="power" size={14} /> {p.enabled_here ? 'Ausschalten' : 'Einschalten'}
+          <button className="btn secondary" onClick={() => done(() => api.post(`/api/plugins/${p.id}/toggle`, { enabled: !p.enabled_here }), p.enabled_here ? 'Off' : 'On')}>
+            <Icon name="power" size={14} /> {p.enabled_here ? 'Turn off' : 'Einschalten'}
           </button>
         )}
       </PageHead>
       <div className="wk-badges" style={{ marginBottom: 12 }}>
         <ScopeBadge scope={p.scope} />
         <Badge tone={p.status === 'active' ? 'green' : p.status === 'killed' ? 'red' : 'purple'}>{STATUS_LABEL[p.status] ?? p.status}</Badge>
-        <span className="muted small">Version {p.version} · {p.origin === 'ai' ? 'von der KI gebaut' : p.origin === 'example' ? 'Beispiel' : p.origin === 'import' ? 'importiert' : 'von Hand'}</span>
+        <span className="muted small">Version {p.version} · {p.origin === 'ai' ? 'von der KI gebaut' : p.origin === 'example' ? 'Example' : p.origin === 'import' ? 'importiert' : 'by hand'}</span>
         {p.core_status && <Badge tone="purple">Kernfeature: {p.core_status === 'shipped' ? NAMES.inCore : 'vorgeschlagen'}</Badge>}
         {p.owner && <span className="muted small">von {p.owner.user} ({p.owner.location})</span>}
       </div>
@@ -425,7 +425,7 @@ export function PluginDetail({ id }: { id: string }) {
           <p className="muted small">Privat → Sub-Account → Agentur-weit → {NAMES.marktplatz}. Jede Stufe macht das Plugin für mehr Menschen verfügbar; es läuft immer mit den Rechten der jeweiligen Person.</p>
           <div className="actions">
             {manage && p.scope === 'private' && p.status === 'active' && (
-              <button className="btn secondary small" onClick={() => confirmAsk(`„${p.name}“ für alle Personen dieses Sub-Accounts freigeben?`) && done(() => api.post(`/api/plugins/${p.id}/scope`, { scope: 'location' }), 'Für den Sub-Account freigegeben')}>
+              <button className="btn secondary small" onClick={() => confirmAsk(`„${p.name}“ für alle Personen dieses Sub-Accounts freigeben?`) && done(() => api.post(`/api/plugins/${p.id}/scope`, { scope: 'location' }), 'for the Sub-Account freigegeben')}>
                 Für den Sub-Account freigeben
               </button>
             )}
@@ -475,7 +475,7 @@ export function PluginDetail({ id }: { id: string }) {
             <Stat label="Installationen" value={h.installs} />
             <Stat label="Nutzung (30 Tage)" value={h.usage_30d} sub={`${h.usage_7d} in 7 Tagen`} />
             <Stat label="Fehler (7 Tage)" value={h.errors_7d} sub={`${h.errors_24h} in 24 Std.`} />
-            <Stat label="Stimmen" value={h.votes} sub={h.rating !== null ? `Bewertung ${h.rating}/5 (${h.reviews})` : 'noch keine Bewertung'} />
+            <Stat label="Votes" value={h.votes} sub={h.rating !== null ? `Bewertung ${h.rating}/5 (${h.reviews})` : 'noch keine Bewertung'} />
             <Stat label="Antwortzeit (24 Std.)" value={h.avg_ms_24h ? `${h.avg_ms_24h} ms` : '–'} sub={h.error_rate_24h ? `${Math.round(h.error_rate_24h * 100)} % Fehler` : 'keine Fehler'} />
           </SortableGrid>
           {h.last_error && (
@@ -492,9 +492,9 @@ export function PluginDetail({ id }: { id: string }) {
                     {p.runs.map((x, i) => (
                       <tr key={i}>
                         <td>{dt(x.created_at)}</td>
-                        <td>{x.kind === 'job' ? 'Job' : 'Aktion'} {x.entry_id}</td>
+                        <td>{x.kind === 'job' ? 'Job' : 'Action'} {x.entry_id}</td>
                         <td>
-                          <Badge tone={x.status === 'ok' ? 'green' : 'red'}>{x.status === 'ok' ? 'ok' : 'Fehler'}</Badge>
+                          <Badge tone={x.status === 'ok' ? 'green' : 'red'}>{x.status === 'ok' ? 'ok' : 'Error'}</Badge>
                         </td>
                         <td className="muted small">{x.detail}</td>
                         <td className="muted small">{x.ms} ms</td>
@@ -570,7 +570,7 @@ export function PluginDetail({ id }: { id: string }) {
           <ul className="wk-entries">
             {p.installs.map((i) => (
               <li key={i.id}>
-                {i.location} · {i.private ? 'nur für die Autorin bzw. den Autor' : 'ganzer Sub-Account'} {!i.enabled && <Badge tone="gray">aus</Badge>}
+                {i.location} · {i.private ? 'nur for the Autorin or. the Autor' : 'whole sub-account'} {!i.enabled && <Badge tone="gray">aus</Badge>}
               </li>
             ))}
           </ul>
@@ -587,7 +587,7 @@ export function PluginDetail({ id }: { id: string }) {
           </button>
         )}
         {manage && (
-          <button className="btn danger small" onClick={() => confirmAsk(`„${p.name}“ mit allen Versionen endgültig löschen?`) && act(() => api.del(`/api/plugins/${p.id}`), 'Gelöscht').then((x) => x && (void refreshPlugins(), navigate('werkstatt/plugins')))}>
+          <button className="btn danger small" onClick={() => confirmAsk(`„${p.name}“ mit allen Versionen endgültig löschen?`) && act(() => api.del(`/api/plugins/${p.id}`), 'Deleted').then((x) => x && (void refreshPlugins(), navigate('werkstatt/plugins')))}>
             Löschen
           </button>
         )}
@@ -607,7 +607,7 @@ export function PluginDetail({ id }: { id: string }) {
       {roll && (
         <ConsentModal
           title={`Zu Version ${roll.version} wechseln`}
-          intro="Diese Version fragt zusätzliche Berechtigungen an."
+          intro="Diese Version fragt zusätzliche Berechtigungen to."
           scopes={scopeInfos(roll.scopes)}
           confirm="Version aktivieren"
           onConfirm={() => (void activate(roll), setRoll(undefined))}
@@ -644,8 +644,8 @@ function ChangeModal({ p, onClose }: { p: PluginFull; onClose: () => void }) {
       }
     >
       <p className="muted small">Beschreibe, was anders sein soll. Es entsteht eine neue Version; die bisherige bleibt in der Versionsliste und lässt sich jederzeit wieder aktivieren.</p>
-      <Field label="Was soll sich ändern?">
-        <Textarea value={text} onChange={setText} rows={5} placeholder="z. B. Zeige die Geburtstage der nächsten 30 Tage statt 14." />
+      <Field label="What should change?">
+        <Textarea value={text} onChange={setText} rows={5} placeholder="z. B. Zeige the Geburtstage the nächsten 30 days statt 14." />
       </Field>
       {est.data && (
         <p className="muted small">

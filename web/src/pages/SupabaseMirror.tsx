@@ -12,7 +12,7 @@ export function SupabaseMirror() {
   if (!s.data) return <Spinner />;
   const v = s.data;
   const st = v.state ?? {};
-  const save = async (patch: any) => (await act(() => api.patch('/api/agency/supabase', patch), 'Gespeichert')) && (setKey(''), setUrl(null), s.reload());
+  const save = async (patch: any) => (await act(() => api.patch('/api/agency/supabase', patch), 'Saved')) && (setKey(''), setUrl(null), s.reload());
   return (
     <div className="card" data-tour="supabase">
       <h2>Supabase-Spiegel <SignupLink id="supabase" /></h2>
@@ -23,7 +23,7 @@ export function SupabaseMirror() {
         <Field label="Supabase-Adresse">
           <Input value={url ?? v.url} onChange={setUrl} placeholder="https://db.deine-domain.de" />
         </Field>
-        <Field label="Service-Role-Key" hint="Supabase → Einstellungen → API (bleibt verschlüsselt hier)">
+        <Field label="Service-Role-Key" hint="Supabase → Settings → API (bleibt verschlüsselt here)">
           <Input type="password" value={key} onChange={setKey} placeholder={v.key_set ? '•••••••• (gespeichert)' : ''} autoComplete="off" />
         </Field>
       </div>
@@ -36,7 +36,7 @@ export function SupabaseMirror() {
           Jetzt komplett abgleichen
         </button>
         <button className="btn ghost" onClick={() => setShowSql(!showSql)}>
-          {showSql ? 'SQL ausblenden' : 'SQL für die Tabellen'}
+          {showSql ? 'SQL ausblenden' : 'SQL for the Tabellen'}
         </button>
       </p>
       {st.last_run && (

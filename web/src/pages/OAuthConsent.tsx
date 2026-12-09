@@ -62,7 +62,7 @@ export function OAuthConsent() {
             </h1>
             <p className="muted">
               <strong>{d.client.name}</strong> möchte über den MCP-Server auf {brand} zugreifen – z. B. Kontakte, Deals, Aufgaben und den Posteingang lesen
-              {access === 'write' ? ' und ändern' : ''}. Jede Änderung steht im Protokoll.
+              {access === 'write' ? ' and ändern' : ''}. Jede Änderung steht im Protokoll.
             </p>
             <div className={`consent-target${d.redirect.known ? '' : ' warn'}`}>
               <span className="muted small">Antwort geht an</span>
@@ -72,7 +72,7 @@ export function OAuthConsent() {
             {d.locations.length || d.can_agency ? (
               <>
                 <div className="consent-label">Zugriff auf</div>
-                <div className="consent-choices" role="radiogroup" aria-label="Zugriff auf">
+                <div className="consent-choices" role="radiogroup" aria-label="Access to">
                   {d.can_agency && (
                     <label className={`consent-choice${target === 'agency' ? ' on' : ''}`}>
                       <input type="radio" name="target" checked={target === 'agency'} onChange={() => setTarget('agency')} />

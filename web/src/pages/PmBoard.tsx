@@ -58,10 +58,10 @@ export function PmBoard({ project, tasks, filters, meta, reload, openTask }: { p
     <div className="pm-boardview" data-tour="pm-board">
       <div className="pm-board-opts">
         <label className="check">
-          <input type="checkbox" checked={withSubs} onChange={(e) => setWithSubs(e.target.checked)} /> {t('Unteraufgaben als Karten zeigen')}
+          <input type="checkbox" checked={withSubs} onChange={(e) => setWithSubs(e.target.checked)} /> {t('Show subtasks as cards')}
         </label>
-        {isFiltered(filters) && <span className="muted small">{t('Filter aktiv')}</span>}
-        <span className="muted small pm-hint">{t('Karten ziehen zum Verschieben · Alt + ← / → verschiebt eine fokussierte Karte')}</span>
+        {isFiltered(filters) && <span className="muted small">{t('Filter active')}</span>}
+        <span className="muted small pm-hint">{t('Drag cards to move them · Alt + ← / → moves a focused card')}</span>
       </div>
       <div className="pm-board">
         {project.statuses.map((s) => {
@@ -74,7 +74,7 @@ export function PmBoard({ project, tasks, filters, meta, reload, openTask }: { p
             <section
               key={s.id}
               className={`pm-col${here >= 0 ? ' over' : ''}`}
-              aria-label={t.plural(list.length, { other: '{name}, {n} Aufgaben' }, { name: s.name })}
+              aria-label={t.plural(list.length, { other: '{name}, {n} tasks' }, { name: s.name })}
               onDragOver={(e) => {
                 if (!drag) return;
                 e.preventDefault();
@@ -95,7 +95,7 @@ export function PmBoard({ project, tasks, filters, meta, reload, openTask }: { p
                 <span className="muted small">{list.length}</span>
                 {minutes > 0 && <span className="muted small">· {fmtMinutes(minutes)}</span>}
                 <span className="grow" />
-                <button type="button" className="icon-btn" aria-label={t('Aufgabe in „{name}“ hinzufügen', { name: s.name })} onClick={() => setAdding(adding === s.id ? null : s.id)}>
+                <button type="button" className="icon-btn" aria-label={t('Add a task to “{name}”', { name: s.name })} onClick={() => setAdding(adding === s.id ? null : s.id)}>
                   +
                 </button>
               </header>
@@ -103,7 +103,7 @@ export function PmBoard({ project, tasks, filters, meta, reload, openTask }: { p
                 {adding === s.id && (
                   <QuickAdd
                     small
-                    placeholder={t('Titel der Aufgabe')}
+                    placeholder={t('Task title')}
                     onAdd={async (title) => {
                       if (await taskApi.create({ title, project_id: project.id, status_id: s.id })) await reload();
                     }}
@@ -140,7 +140,7 @@ export function PmBoard({ project, tasks, filters, meta, reload, openTask }: { p
                       >
                         {tk.milestone && <Icon name="flag" size={12} />} {tk.title}
                       </button>
-                      <MoveMenu what={t('Aufgabe „{title}“', { title: tk.title })} current={tk.status_id ?? project.statuses[0]?.id} targets={project.statuses.map((st) => ({ id: st.id, label: st.name }))} onMove={async (status) => ((await taskApi.move(tk.id, { status_id: status })) ? reload() : undefined)} />
+                      <MoveMenu what={t('Task “{title}”', { title: tk.title })} current={tk.status_id ?? project.statuses[0]?.id} targets={project.statuses.map((st) => ({ id: st.id, label: st.name }))} onMove={async (status) => ((await taskApi.move(tk.id, { status_id: status })) ? reload() : undefined)} />
                       {tk.tags.length > 0 && (
                         <div className="pm-chips">
                           {tk.tags.slice(0, 3).map((tag) => (
@@ -154,17 +154,17 @@ export function PmBoard({ project, tasks, filters, meta, reload, openTask }: { p
                         <DueChip task={tk} tz={tz} today={today} />
                         <PriorityFlag value={tk.priority} />
                         {tk.subtasks.total > 0 && (
-                          <span className="pm-mini" title={t('Unteraufgaben')}>
+                          <span className="pm-mini" title={t('Subtasks')}>
                             <Icon name="layers" size={11} /> {tk.subtasks.done}/{tk.subtasks.total}
                           </span>
                         )}
                         {tk.checklists.length > 0 && (
-                          <span className="pm-mini" title={t('Checkliste')}>
+                          <span className="pm-mini" title={t('Checklist')}>
                             <Icon name="features" size={11} /> {tk.checklists.reduce((n, c) => n + c.items.filter((x) => x.done).length, 0)}/{tk.checklists.reduce((n, c) => n + c.items.length, 0)}
                           </span>
                         )}
                         {tk.blocked && (
-                          <span className="pm-mini warn" title={t('Wartet auf eine andere Aufgabe')}>
+                          <span className="pm-mini warn" title={t('Waiting for another task')}>
                             <Icon name="lock" size={11} />
                           </span>
                         )}
@@ -176,7 +176,7 @@ export function PmBoard({ project, tasks, filters, meta, reload, openTask }: { p
                   );
                 })}
                 {here >= 0 && here === others.length && <div className="pm-drop" aria-hidden="true" />}
-                {!list.length && here < 0 && adding !== s.id && <div className="pm-col-empty muted small">{t('Keine Aufgaben')}</div>}
+                {!list.length && here < 0 && adding !== s.id && <div className="pm-col-empty muted small">{t('No tasks')}</div>}
               </div>
             </section>
           );

@@ -5,7 +5,7 @@ import { intlLocale, tr } from '../i18n';
 /** Texts of the core catalog (always loaded). */
 const tc = tr('core');
 
-/** Pie or donut: at most 6 slices + "Andere", 2px surface gap, legend with share. */
+/** Pie or donut: at most 6 slices + "Other", 2px surface gap, legend with share. */
 export function PieChart({ r, height, donut }: { r: ReportResult; height: number; donut?: boolean }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<number | null>(null);
@@ -49,7 +49,7 @@ export function PieChart({ r, height, donut }: { r: ReportResult; height: number
                 {fmt(total, format)}
               </text>
               <text x={R} y={R + 12} textAnchor="middle" className="viz-tick">
-                {tc('Gesamt')}
+                {tc('Total')}
               </text>
             </>
           )}
@@ -84,14 +84,14 @@ export function Funnel({ r, height }: { r: ReportResult; height: number }) {
   return (
     <div ref={ref} className="viz" style={{ height }}>
       {width > 0 && (
-        <svg width={width} height={steps.length * rowH} role="img" aria-label={tc('Trichter {label}', { label: r.measures[0].label })}>
+        <svg width={width} height={steps.length * rowH} role="img" aria-label={tc('Funnel {label}', { label: r.measures[0].label })}>
           {steps.map((s, i) => {
             const w = Math.max(2, (s.v / max) * pw);
             const conv = i > 0 && steps[i - 1].v ? (s.v / steps[i - 1].v) * 100 : null;
             const y = i * rowH;
             return (
               <g key={i}>
-                <title>{`${s.label}: ${fmt(s.v, format)}${conv !== null ? tc(' ({pct} der vorigen Phase)', { pct: fmt(conv, 'percent') }) : ''}`}</title>
+                <title>{`${s.label}: ${fmt(s.v, format)}${conv !== null ? tc(' ({pct} of the previous stage)', { pct: fmt(conv, 'percent') }) : ''}`}</title>
                 <text x={labelW - 10} y={y + rowH / 2} dy="0.32em" textAnchor="end" className="viz-cat">
                   {clip(s.label, Math.floor((labelW - 10) / 6.6))}
                 </text>
@@ -114,7 +114,7 @@ export function Heatmap({ r, height }: { r: ReportResult; height: number }) {
   const [ref, width] = useWidth<HTMLDivElement>();
   const [hover, setHover] = useState<{ i: number; j: number } | null>(null);
   const format = r.measures[0].format;
-  if (r.dims.length < 2) return <NoData>{tc('Für eine Heatmap zwei Gruppierungen wählen (z. B. Wochentag und Stunde).')}</NoData>;
+  if (r.dims.length < 2) return <NoData>{tc('For a heatmap, choose two groupings (e.g. weekday and hour).')}</NoData>;
   const rowsK = r.axis && r.dims[0].type === 'date' ? r.axis : r.dims[0].values.map((v) => ({ k: String(v.k), l: v.l }));
   const cols = r.dims[1].bucket === 'hour' ? Array.from({ length: 24 }, (_, i) => ({ k: String(i).padStart(2, '0'), l: String(i) })) : r.dims[1].values.map((v) => ({ k: String(v.k), l: v.l }));
   const val = new Map(r.rows.map((x) => [`${x.k[0]}|${x.k[1]}`, x.v[0] ?? 0]));
@@ -172,7 +172,7 @@ export function Kpi({ r }: { r: ReportResult }) {
   let change: { text: string; up: boolean } | null = null;
   if (r.totals.p && cur !== null && cur !== undefined && prev !== null && prev !== undefined) {
     // The arrow carries the direction, the number stays unsigned (▼ 20,5 %, not ▼ -20,5 %).
-    if (m.format === 'percent') change = { text: tc('{n} Pkt.', { n: Math.abs(cur - prev).toLocaleString(intlLocale(), { maximumFractionDigits: 1 }) }), up: cur >= prev };
+    if (m.format === 'percent') change = { text: tc('{n} pts', { n: Math.abs(cur - prev).toLocaleString(intlLocale(), { maximumFractionDigits: 1 }) }), up: cur >= prev };
     else {
       const d = delta(cur, prev);
       if (d !== null) change = { text: percentText(Math.abs(d).toLocaleString(intlLocale(), { maximumFractionDigits: 1 })), up: d >= 0 };
@@ -189,7 +189,7 @@ export function Kpi({ r }: { r: ReportResult }) {
               {change.up ? '▲' : '▼'} {change.text}
             </span>
           )}{' '}
-          <span className="muted">{tc('Vorperiode: {value}', { value: fmt(prev ?? null, m.format) })}</span>
+          <span className="muted">{tc('Previous period: {value}', { value: fmt(prev ?? null, m.format) })}</span>
         </div>
       )}
       {r.measures.length > 1 && (

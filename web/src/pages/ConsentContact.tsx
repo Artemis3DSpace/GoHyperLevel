@@ -5,17 +5,17 @@ import { Badge, Check, Copy, Empty, Field, Input, Modal, Select, Spinner, Textar
 /** The consent tab of a contact: status per channel and purpose, the history with its proof, and the actions (record, withdraw, ask again, export). */
 
 const STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray']> = {
-  confirmed: ['Bestätigt', 'green'],
+  confirmed: ['Confirmed', 'green'],
   pending: ['Bestätigung offen', 'yellow'],
-  revoked: ['Widerrufen', 'red'],
-  unknown: ['Unbekannt', 'gray'],
+  revoked: ['Revoke', 'red'],
+  unknown: ['Unknown', 'gray'],
 };
-const ACTION: Record<string, string> = { granted: 'Einwilligung erteilt', confirmed: 'Bestätigt (Double-Opt-in)', revoked: 'Widerrufen', declined: 'Abgelehnt', expired: 'Bestätigung abgelaufen', reset: 'Zurückgesetzt', legacy: 'Altbestand (ohne Nachweis)' };
-const SOURCE: Record<string, string> = { form: 'Formular', funnel: 'Funnel', webinar: 'Webinar', community: 'Community', import: 'Import', api: 'API', manual: 'Manuell', unsubscribe: 'Abmeldelink', preferences: 'Einstellungsseite', doi: 'Bestätigungslink', checkout: 'Bestellung', cmp: 'Cookie-Banner', system: 'System' };
-const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Werbung & Angebote', webinar: 'Webinar-Hinweise', community: 'Community', transactional: 'Service & Vertrag', statistics: 'Statistik', external_media: 'Externe Medien', '*': 'alle Zwecke' };
+const ACTION: Record<string, string> = { granted: 'Einwilligung erteilt', confirmed: 'Bestätigt (Double-Opt-in)', revoked: 'Revoke', declined: 'Rejected', expired: 'Bestätigung abgelaufen', reset: 'Reset', legacy: 'Altbestand (ohne Nachweis)' };
+const SOURCE: Record<string, string> = { form: 'Form', funnel: 'Funnel', webinar: 'Webinar', community: 'Community', import: 'Import', api: 'API', manual: 'Manual', unsubscribe: 'Abmeldelink', preferences: 'Einstellungsseite', doi: 'Bestätigungslink', checkout: 'Order', cmp: 'Cookie-Banner', system: 'System' };
+const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Advertising & offers', webinar: 'Webinar-Hinweise', community: 'Community', transactional: 'Service & Vertrag', statistics: 'Statistics', external_media: 'Externe Medien', '*': 'alle Zwecke' };
 const CHANNEL_PURPOSES: Record<string, string[]> = { email: ['newsletter', 'marketing', 'webinar', 'community'], sms: ['marketing', 'webinar'], whatsapp: ['marketing', 'webinar'], phone: ['marketing'], tracking: ['statistics', 'marketing', 'external_media'] };
-const CHANNELS: [string, string][] = [['email', 'E-Mail'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp'], ['phone', 'Telefon']];
-const CHANNEL: Record<string, string> = { email: 'E-Mail', sms: 'SMS', whatsapp: 'WhatsApp', phone: 'Telefon', tracking: 'Tracking' };
+const CHANNELS: [string, string][] = [['email', 'Email'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp'], ['phone', 'Phone']];
+const CHANNEL: Record<string, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp', phone: 'Phone', tracking: 'Tracking' };
 
 export function StatusBadge({ status }: { status: string }) {
   const [label, tone] = STATUS[status] ?? STATUS.unknown;
@@ -32,7 +32,7 @@ function RecordDialog({ contact, onClose, onDone, mode }: { contact: any; onClos
   const options = CHANNEL_PURPOSES[channel];
   const give = mode === 'granted';
   const submit = async () => {
-    const r = await act(() => api.post(`/api/contacts/${contact.id}/consent`, { action: mode, channel, purposes, note, text: text || undefined, proof_url: proof || undefined, doi: give ? doi : undefined }), give ? (doi ? 'Bestätigungs-Mail wird gesendet' : 'Einwilligung gespeichert') : 'Widerruf gespeichert');
+    const r = await act(() => api.post(`/api/contacts/${contact.id}/consent`, { action: mode, channel, purposes, note, text: text || undefined, proof_url: proof || undefined, doi: give ? doi : undefined }), give ? (doi ? 'Confirmation email will be sent' : 'Einwilligung gespeichert') : 'Widerruf gespeichert');
     if (r) onDone();
   };
   return (
@@ -45,14 +45,14 @@ function RecordDialog({ contact, onClose, onDone, mode }: { contact: any; onClos
             Abbrechen
           </button>
           <button className="btn" onClick={submit} disabled={give ? !doi && !note.trim() && !text.trim() : false} data-tour="consent-record-save">
-            {give ? (doi ? 'Bestätigungs-Mail senden' : 'Speichern') : 'Widerruf speichern'}
+            {give ? (doi ? 'Bestätigungs-Mail senden' : 'Save') : 'Widerruf speichern'}
           </button>
         </>
       }
     >
       <div className="grid2">
-        <Field label="Kanal">
-          <Select value={channel} onChange={(v) => (setChannel(v), setPurposes([]))} options={give ? CHANNELS.map(([k, l]) => [k, l]) : [['all', 'Alle Kanäle'], ...CHANNELS]} />
+        <Field label="Channel">
+          <Select value={channel} onChange={(v) => (setChannel(v), setPurposes([]))} options={give ? CHANNELS.map(([k, l]) => [k, l]) : [['all', 'All channels'], ...CHANNELS]} />
         </Field>
         <Field label="Zweck" hint={give ? undefined : 'Nichts angehakt = alle Zwecke'}>
           <div>
@@ -64,19 +64,19 @@ function RecordDialog({ contact, onClose, onDone, mode }: { contact: any; onClos
       </div>
       {give && (
         <>
-          <Field label="Nachweis" hint="Wie und wann hat die Person zugestimmt? Ohne Nachweis ist eine Einwilligung vor Gericht wertlos.">
+          <Field label="Nachweis" hint="Wie and when has the Person zugestimmt? without Nachweis is a Einwilligung vor Gericht wertlos.">
             <Textarea value={note} onChange={setNote} placeholder="z. B. Am 12.03.2026 am Telefon ausdrücklich zugestimmt, Gespräch notiert von …" />
           </Field>
           <Field label="Wortlaut der Einwilligung (optional)">
-            <Textarea value={text} onChange={setText} placeholder="Ich möchte den Newsletter per E-Mail erhalten." />
+            <Textarea value={text} onChange={setText} placeholder="Ich möchte the Newsletter per E-Mail erhalten." />
           </Field>
           <Field label="Nachweis-Link (optional)">
             <Input value={proof} onChange={setProof} placeholder="https://…" />
           </Field>
-          {channel === 'email' && <Check checked={doi} onChange={setDoi} label="Stattdessen per Double-Opt-in anfragen (die Person bekommt eine Bestätigungs-Mail; erst ihr Klick zählt)" />}
+          {channel === 'email' && <Check checked={doi} onChange={setDoi} label="Stattdessen per Double-Opt-in anfragen (the Person bekommt a Bestätigungs-Mail; only ihr click zählt)" />}
         </>
       )}
-      {!give && <Field label="Notiz (optional)"><Textarea value={note} onChange={setNote} placeholder="z. B. Per E-Mail widerrufen am …" /></Field>}
+      {!give && <Field label="Note (optional)"><Textarea value={note} onChange={setNote} placeholder="z. B. Per E-Mail widerrufen am …" /></Field>}
     </Modal>
   );
 }
@@ -92,7 +92,7 @@ export function ContactConsent({ contactId }: { contactId: string }) {
     <div data-tour="contact-consent">
       <div className="row" style={{ marginBottom: 10 }}>
         <div className="grow muted small">
-          Versandregel: {data.policy === 'confirmed' ? 'nur bestätigte Einwilligungen' : 'Bestätigte und Altbestand ohne Nachweis'}.
+          Versandregel: {data.policy === 'confirmed' ? 'nur bestätigte Einwilligungen' : 'Bestätigte and Altbestand without Nachweis'}.
           {email.status === 'unknown' && email.legacy && <> Zu diesem Kontakt gibt es keinen Nachweis (Quelle: {data.contact.source || 'unbekannt'}).</>}
         </div>
         <div className="actions">
@@ -154,7 +154,7 @@ export function ContactConsent({ contactId }: { contactId: string }) {
       ))}
       {email.status !== 'confirmed' && email.status !== 'pending' && data.contact.email && (
         <p className="small" style={{ marginTop: 10 }}>
-          <a href="#" onClick={async (e) => (e.preventDefault(), (await act(() => api.post(`${base}/doi`, { purposes: ['newsletter'] }), 'Bestätigungs-Mail wird gesendet')) && reload())}>
+          <a href="#" onClick={async (e) => (e.preventDefault(), (await act(() => api.post(`${base}/doi`, { purposes: ['newsletter'] }), 'Confirmation email will be sent')) && reload())}>
             Per Double-Opt-in um Einwilligung bitten
           </a>{' '}
           <span className="muted">– nur sinnvoll, wenn die Person vorher danach gefragt hat oder zugestimmt hat, ihre Zustimmung zu bestätigen.</span>
@@ -210,7 +210,7 @@ export function ContactConsent({ contactId }: { contactId: string }) {
           ))}
         </ul>
       )}
-      {modal && <RecordDialog contact={data.contact} mode={modal} onClose={() => setModal(null)} onDone={() => (setModal(null), reload(), toast('Aktualisiert'))} />}
+      {modal && <RecordDialog contact={data.contact} mode={modal} onClose={() => setModal(null)} onDone={() => (setModal(null), reload(), toast('Updated'))} />}
     </div>
   );
 }

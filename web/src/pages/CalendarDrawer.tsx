@@ -12,21 +12,21 @@ import '../areas/easy-core.css';
  */
 
 export const STATUS: Record<string, [string, 'blue' | 'green' | 'yellow' | 'red' | 'gray']> = {
-  confirmed: ['bestätigt', 'blue'],
-  showed: ['erschienen', 'green'],
-  noshow: ['nicht erschienen', 'yellow'],
-  cancelled: ['abgesagt', 'red'],
-  blocked: ['blockiert', 'gray'],
+  confirmed: ['confirmed', 'blue'],
+  showed: ['showed', 'green'],
+  noshow: ['no-show', 'yellow'],
+  cancelled: ['cancelled', 'red'],
+  blocked: ['blocked', 'gray'],
 };
 export const ISSUE_KIND: Record<Issue['kind'], string> = {
-  appointment: 'Überschneidet sich mit einem anderen Termin',
-  blocked: 'Liegt in einer blockierten Zeit',
-  buffer: 'Zu nah an einem anderen Termin (Puffer)',
-  person: 'Die Person hat zu der Zeit einen anderen Termin',
-  busy: 'Im verbundenen Kalender belegt (Google/Outlook/iCal)',
-  hours: 'Außerhalb der Buchungszeiten',
-  limit: 'Tages- oder Wochenlimit erreicht',
-  absence: 'Die Person ist abwesend',
+  appointment: 'Overlaps another appointment',
+  blocked: 'Falls in a blocked time',
+  buffer: 'Too close to another appointment (buffer)',
+  person: 'The person has another appointment at that time',
+  busy: 'Busy in the connected calendar (Google/Outlook/iCal)',
+  hours: 'Outside the bookable hours',
+  limit: 'Daily or weekly limit reached',
+  absence: 'The person is away',
 };
 export type Scope = 'single' | 'following' | 'all';
 
@@ -62,7 +62,7 @@ export function ConflictDialog({ issues, title, confirm, onCancel, onConfirm }: 
       footer={
         <>
           <button className="btn secondary" onClick={onCancel}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" onClick={onConfirm}>
             {confirm}
@@ -70,7 +70,7 @@ export function ConflictDialog({ issues, title, confirm, onCancel, onConfirm }: 
         </>
       }
     >
-      <p>{t('Die Zeit ist nicht frei:')}</p>
+      <p>{t('The time is not free:')}</p>
       <IssueList issues={issues} />
     </Modal>
   );
@@ -80,23 +80,23 @@ export function ScopeDialog({ title, allowWide = true, onCancel, onPick }: { tit
   const t = useT('calview');
   return (
     <Modal title={title} onClose={onCancel}>
-      <p className="muted">{t('Dieser Termin gehört zu einer Serie.')}</p>
+      <p className="muted">{t('This appointment is part of a series.')}</p>
       <div className="cv-scope">
         <button className="btn secondary" onClick={() => onPick('single')}>
-          {t('Nur dieser Termin')}
+          {t('Only this appointment')}
         </button>
         {allowWide && (
           <button className="btn secondary" onClick={() => onPick('following')}>
-            {t('Dieser und alle folgenden')}
+            {t('This and all following')}
           </button>
         )}
         {allowWide && (
           <button className="btn secondary" onClick={() => onPick('all')}>
-            {t('Alle Termine der Serie')}
+            {t('All appointments of the series')}
           </button>
         )}
       </div>
-      {!allowWide && <p className="muted small">{t('Den Wochentag einer ganzen Serie änderst du unter „Serie bearbeiten“.')}</p>}
+      {!allowWide && <p className="muted small">{t('Change the weekday of a whole series under “Edit series”.')}</p>}
     </Modal>
   );
 }
@@ -114,7 +114,7 @@ export interface Repeat {
 }
 export const NO_REPEAT: Repeat = { freq: 'none', interval: 1, weekdays: [], end: 'never', count: 10, until: '' };
 const DAY_ORDER = [1, 2, 3, 4, 5, 6, 0];
-const DAY_SHORT: Record<number, string> = { 1: 'Mo', 2: 'Di', 3: 'Mi', 4: 'Do', 5: 'Fr', 6: 'Sa', 0: 'So' };
+const DAY_SHORT: Record<number, string> = { 1: 'Mon', 2: 'Tue', 3: 'Wed', 4: 'Thu', 5: 'Fri', 6: 'Sat', 0: 'Sun' };
 
 export function repeatBody(r: Repeat) {
   if (r.freq === 'none') return null;
@@ -135,30 +135,30 @@ export function repeatOf(rule: any): Repeat {
 export function RepeatFields({ value, onChange, firstDay }: { value: Repeat; onChange: (r: Repeat) => void; firstDay: string }) {
   const t = useT('calview');
   const set = (p: Partial<Repeat>) => onChange({ ...value, ...p });
-  const unit = value.freq === 'daily' ? t('Tage') : value.freq === 'weekly' ? t('Wochen') : t('Monate');
+  const unit = value.freq === 'daily' ? t('Days') : value.freq === 'weekly' ? t('weeks') : t('months');
   return (
     <div className="cv-repeat">
       <div className="grid2">
-        <Field label={t('Wiederholen')}>
+        <Field label={t('Redo')}>
           <Select
             value={value.freq}
             onChange={(v) => set({ freq: v as Repeat['freq'], weekdays: v === 'weekly' && !value.weekdays.length ? [(weekdayOf(firstDay) + 1) % 7] : value.weekdays })}
             options={[
-              ['none', t('Nicht wiederholen')],
-              ['daily', t('Täglich')],
-              ['weekly', t('Wöchentlich')],
-              ['monthly', t('Monatlich')],
+              ['none', t('Does not repeat')],
+              ['daily', t('Daily')],
+              ['weekly', t('Weekly')],
+              ['monthly', t('Monthly')],
             ]}
           />
         </Field>
         {value.freq !== 'none' && (
-          <Field label={t('Alle')} hint={unit}>
+          <Field label={t('All')} hint={unit}>
             <Input type="number" min={1} max={52} value={value.interval} onChange={(v) => set({ interval: Number(v) || 1 })} />
           </Field>
         )}
       </div>
       {value.freq === 'weekly' && (
-        <div className="cv-days" role="group" aria-label={t('Wochentage')}>
+        <div className="cv-days" role="group" aria-label={t('Weekdays')}>
           {DAY_ORDER.map((d) => (
             <button
               key={d}
@@ -174,24 +174,24 @@ export function RepeatFields({ value, onChange, firstDay }: { value: Repeat; onC
       )}
       {value.freq !== 'none' && (
         <div className="grid2">
-          <Field label={t('Endet')}>
+          <Field label={t('Ends')}>
             <Select
               value={value.end}
               onChange={(v) => set({ end: v as Repeat['end'], until: v === 'date' && !value.until ? addDays(firstDay, 56) : value.until })}
               options={[
-                ['never', t('Nie (90 Tage im Voraus angelegt)')],
-                ['count', t('Nach Anzahl Terminen')],
-                ['date', t('Am Datum')],
+                ['never', t('Never (created 90 days ahead)')],
+                ['count', t('After a number of appointments')],
+                ['date', t('On a date')],
               ]}
             />
           </Field>
           {value.end === 'count' && (
-            <Field label={t('Anzahl Termine')}>
+            <Field label={t('Number of appointments')}>
               <Input type="number" min={1} max={500} value={value.count} onChange={(v) => set({ count: Number(v) || 1 })} />
             </Field>
           )}
           {value.end === 'date' && (
-            <Field label={t('Letzter Tag')}>
+            <Field label={t('Last day')}>
               <Input type="date" value={value.until} onChange={(v) => set({ until: v })} />
             </Field>
           )}
@@ -265,9 +265,9 @@ export function BookDialog({ slot, calendars, tz, onClose, onDone }: { slot: Slo
   }, [JSON.stringify(rule), f.calendar_id, f.day, f.from, f.to, f.blocked]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const save = async (force = false) => {
-    if (!valid) return toastError(new Error(t('Bitte Beginn und Ende angeben')));
+    if (!valid) return toastError(new Error(t('Please enter start and end')));
     const who = f.blocked ? {} : contact ? { contact_id: contact.id } : fresh.email || fresh.phone ? { contact: fresh } : null;
-    if (!who) return toastError(new Error(t('Bitte einen Kontakt wählen oder anlegen')));
+    if (!who) return toastError(new Error(t('Please pick or create a contact')));
     setBusy(true);
     try {
       if (rule) {
@@ -278,12 +278,12 @@ export function BookDialog({ slot, calendars, tz, onClose, onDone }: { slot: Slo
           duration: minutes,
           recurrence: rule,
           notes: f.notes,
-          title: f.blocked ? f.title || t('Blockiert') : undefined,
+          title: f.blocked ? f.title || t('Blocked') : undefined,
           blocked: f.blocked,
           force,
           ...who,
         });
-        toast(t('Serie angelegt'));
+        toast(t('Series created'));
       } else {
         await api.post('/api/calendar-view/book', {
           calendar_id: f.calendar_id,
@@ -291,11 +291,11 @@ export function BookDialog({ slot, calendars, tz, onClose, onDone }: { slot: Slo
           end: endIso(),
           notes: f.notes,
           blocked: f.blocked,
-          title: f.blocked ? f.title || t('Blockiert') : undefined,
+          title: f.blocked ? f.title || t('Blocked') : undefined,
           force,
           ...who,
         });
-        toast(f.blocked ? t('Zeit blockiert') : t('Termin eingetragen'));
+        toast(f.blocked ? t('Time blocked') : t('Appointment added'));
       }
       onDone();
     } catch (e) {
@@ -313,52 +313,52 @@ export function BookDialog({ slot, calendars, tz, onClose, onDone }: { slot: Slo
   };
 
   if (issues)
-    return <ConflictDialog issues={issues} title={t('Trotzdem eintragen?')} confirm={t('Trotzdem eintragen')} onCancel={() => setIssues(null)} onConfirm={() => (setIssues(null), void save(true))} />;
+    return <ConflictDialog issues={issues} title={t('Add anyway?')} confirm={t('Add anyway')} onCancel={() => setIssues(null)} onConfirm={() => (setIssues(null), void save(true))} />;
   return (
     <Modal
-      title={f.blocked ? t('Zeit blockieren') : t('Termin eintragen')}
+      title={f.blocked ? t('Block time') : t('Add appointment')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={busy} onClick={() => save()}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <div className="grid2">
-        <Field label={t('Kalender')}>
+        <Field label={t('Calendar')}>
           <Select value={f.calendar_id} onChange={(v) => setF({ ...f, calendar_id: v })} options={calendars.map((c) => [c.id, c.name])} />
         </Field>
-        <Field label={t('Datum')}>
+        <Field label={t('Date')}>
           <Input type="date" value={f.day} onChange={(v) => v && setF({ ...f, day: v })} />
         </Field>
-        <Field label={t('Beginn')}>
+        <Field label={t('Start')}>
           <Input type="time" value={f.from} step={300} onChange={(v) => setF({ ...f, from: v })} />
         </Field>
-        <Field label={t('Ende')}>
+        <Field label={t('End')}>
           <Input type="time" value={f.to} step={300} onChange={(v) => setF({ ...f, to: v })} />
         </Field>
       </div>
-      <p className="muted small">{t('Zeiten in der Zeitzone des Sub-Accounts: {tz}', { tz })}</p>
-      <Check checked={f.blocked} onChange={(v) => setF({ ...f, blocked: v })} label={t('Zeit blockieren (kein Kontakt)')} />
+      <p className="muted small">{t('Times in the sub-account\'s time zone: {tz}', { tz })}</p>
+      <Check checked={f.blocked} onChange={(v) => setF({ ...f, blocked: v })} label={t('Block time (no contact)')} />
       {f.blocked ? (
-        <Field label={t('Titel')}>
-          <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} placeholder={t('z. B. Urlaub')} />
+        <Field label={t('Title')}>
+          <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} placeholder={t('e.g. Holiday')} />
         </Field>
       ) : contact ? (
         <div className="cv-picked">
           <strong>{[contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.email}</strong>
           <span className="muted small">{contact.email || contact.phone}</span>
           <button type="button" className="btn small ghost" onClick={() => setContact(null)}>
-            {t('Ändern')}
+            {t('Change')}
           </button>
         </div>
       ) : (
         <>
-          <Field label={t('Kontakt suchen')}>
-            <Input value={q} onChange={setQ} placeholder={t('Name, E-Mail oder Telefon')} />
+          <Field label={t('Find contact')}>
+            <Input value={q} onChange={setQ} placeholder={t('Name, e-mail or phone')} />
           </Field>
           {found.length > 0 && (
-            <div className="cv-found" role="listbox" aria-label={t('Treffer')}>
+            <div className="cv-found" role="listbox" aria-label={t('Matches')}>
               {found.map((c) => (
                 <button key={c.id} type="button" role="option" aria-selected={false} onClick={() => (setContact(c), setQ(''))}>
                   {[c.first_name, c.last_name].filter(Boolean).join(' ') || c.email} <span className="muted small">{c.email || c.phone}</span>
@@ -366,30 +366,30 @@ export function BookDialog({ slot, calendars, tz, onClose, onDone }: { slot: Slo
               ))}
             </div>
           )}
-          {!simple && <p className="muted small">{t('Oder neuer Kontakt:')}</p>}
+          {!simple && <p className="muted small">{t('Or a new contact:')}</p>}
           {/* Einfach-Modus: search first; a new contact behind one toggle */}
-          <MoreFields id="book-new-contact" label={t('Neuen Kontakt anlegen')} values={Object.values(fresh)}>
+          <MoreFields id="book-new-contact" label={t('Create a new contact')} values={Object.values(fresh)}>
           <div className="grid2">
-            <Field label={t('Vorname')}>
+            <Field label={t('First name')}>
               <Input value={fresh.first_name} onChange={(v) => setFresh({ ...fresh, first_name: v })} />
             </Field>
-            <Field label={t('Nachname')}>
+            <Field label={t('Last name')}>
               <Input value={fresh.last_name} onChange={(v) => setFresh({ ...fresh, last_name: v })} />
             </Field>
-            <Field label={t('E-Mail')}>
+            <Field label={t('Email')}>
               <Input type="email" value={fresh.email} onChange={(v) => setFresh({ ...fresh, email: v })} />
             </Field>
-            <Field label={t('Telefon')}>
+            <Field label={t('Phone')}>
               <Input type="tel" value={fresh.phone} onChange={(v) => setFresh({ ...fresh, phone: v })} />
             </Field>
           </div>
           </MoreFields>
         </>
       )}
-      {/* Einfach-Modus: note and repetition behind "Weitere Felder" */}
+      {/* Einfach-Modus: note and repetition behind "More fields" */}
       <MoreFields id="book-more" values={[f.notes, repeat.freq === 'none' ? '' : repeat.freq]}>
       {!f.blocked && (
-        <Field label={t('Notiz')}>
+        <Field label={t('Note')}>
           <Textarea value={f.notes} onChange={(v) => setF({ ...f, notes: v })} rows={2} />
         </Field>
       )}
@@ -397,8 +397,8 @@ export function BookDialog({ slot, calendars, tz, onClose, onDone }: { slot: Slo
       </MoreFields>
       {preview && (
         <p className={`small ${preview.conflicts ? 'cv-warn' : 'muted'}`}>
-          {preview.description} – {t.plural(preview.count, { one: '{n} Termin wird angelegt', other: '{n} Termine werden angelegt' })}
-          {preview.conflicts ? ` · ${t.plural(preview.conflicts, { one: '{n} überschneidet sich', other: '{n} überschneiden sich' })}` : ''}
+          {preview.description} – {t.plural(preview.count, { one: '{n} Termin wird angelegt', other: '{n} appointments will be created' })}
+          {preview.conflicts ? ` · ${t.plural(preview.conflicts, { one: '{n} überschneidet sich', other: '{n} overlap' })}` : ''}
         </p>
       )}
     </Modal>
@@ -416,44 +416,44 @@ export function SeriesDialog({ series, appt, tz, onClose, onDone }: { series: an
   const [scope, setScope] = useState<Scope>('following');
   const save = async () => {
     const rule = repeatBody(repeat);
-    if (!rule) return toastError(new Error(t('Eine Serie braucht eine Wiederholung – zum Beenden die Serie absagen')));
+    if (!rule) return toastError(new Error(t('A series needs a repetition – cancel the series to end it')));
     const r = await act(
       () => api.patch(`/api/appointment-series/${series.id}`, { scope, appointment_id: appt.id, start_time: time, duration, recurrence: scope === 'single' ? undefined : rule, notes }),
-      t('Serie gespeichert'),
+      t('Series saved'),
     );
     if (r) onDone();
   };
   return (
     <Modal
-      title={t('Serie bearbeiten')}
+      title={t('Edit series')}
       onClose={onClose}
       footer={
         <button className="btn" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <p className="muted small">{series.description}</p>
       <div className="grid2">
-        <Field label={t('Uhrzeit')}>
+        <Field label={t('Time')}>
           <Input type="time" value={time} step={300} onChange={setTime} />
         </Field>
-        <Field label={t('Dauer (Min.)')}>
+        <Field label={t('Duration (min.)')}>
           <Input type="number" min={5} max={1440} value={duration} onChange={(v) => setDuration(Number(v) || 30)} />
         </Field>
       </div>
       {scope !== 'single' && <RepeatFields value={repeat} onChange={setRepeat} firstDay={wall(appt.start_at, tz).ymd} />}
-      <Field label={t('Notiz')}>
+      <Field label={t('Note')}>
         <Textarea value={notes} onChange={setNotes} rows={2} />
       </Field>
-      <Field label={t('Ändern für')}>
+      <Field label={t('Change for')}>
         <Select
           value={scope}
           onChange={(v) => setScope(v as Scope)}
           options={[
-            ['single', t('Nur diesen Termin')],
-            ['following', t('Diesen und alle folgenden')],
-            ['all', t('Alle Termine der Serie')],
+            ['single', t('This appointment only')],
+            ['following', t('This and all following')],
+            ['all', t('All appointments of the series')],
           ]}
         />
       </Field>
@@ -477,49 +477,49 @@ export function ApptDrawer({ id, tz, onClose, onChanged, teamCancel }: { id: str
   const setStatus = async (status: string) => {
     if (status === a.status) return;
     if (status === 'cancelled') return a.series_id ? setAskScope(true) : setCancel({ reason: '' });
-    if (await act(() => api.patch(`/api/appointments/${a.id}`, { status }), t('Status gespeichert'))) changed();
+    if (await act(() => api.patch(`/api/appointments/${a.id}`, { status }), t('Status saved'))) changed();
   };
   const doCancel = async () => {
     if (!cancel) return;
     const r = a.series_id
-      ? await act(() => api.post(`/api/appointment-series/${a.series_id}/cancel`, { scope: cancel.scope ?? 'single', appointment_id: a.id, reason: cancel.reason }), t('Abgesagt'))
+      ? await act(() => api.post(`/api/appointment-series/${a.series_id}/cancel`, { scope: cancel.scope ?? 'single', appointment_id: a.id, reason: cancel.reason }), t('Cancelled'))
       : teamCancel && a.status === 'confirmed'
-        ? await act(() => api.post(`/api/team-calendars/appointments/${a.id}/cancel`, { reason: cancel.reason }), t('Abgesagt'))
-        : await act(() => api.patch(`/api/appointments/${a.id}`, { status: 'cancelled' }), t('Abgesagt'));
+        ? await act(() => api.post(`/api/team-calendars/appointments/${a.id}/cancel`, { reason: cancel.reason }), t('Cancelled'))
+        : await act(() => api.patch(`/api/appointments/${a.id}`, { status: 'cancelled' }), t('Cancelled'));
     setCancel(null);
     if (r) changed();
   };
   const invoice = async () => {
-    const r = await act(() => api.post<any>(`/api/calendar-view/appointments/${a.id}/invoice`), t('Rechnungsentwurf angelegt'));
+    const r = await act(() => api.post<any>(`/api/calendar-view/appointments/${a.id}/invoice`), t('Draft invoice created'));
     if (r) navigate(`invoices/${r.invoice_id}`);
   };
   const copy = (text: string) =>
     navigator.clipboard?.writeText(text).then(
-      () => toast(t('Link kopiert')),
+      () => toast(t('Link copied')),
       () => toast(text),
     );
 
-  if (askScope) return <ScopeDialog title={t('Termin absagen')} onCancel={() => setAskScope(false)} onPick={(scope) => (setAskScope(false), setCancel({ scope, reason: '' }))} />;
+  if (askScope) return <ScopeDialog title={t('Cancel appointment')} onCancel={() => setAskScope(false)} onPick={(scope) => (setAskScope(false), setCancel({ scope, reason: '' }))} />;
   if (editSeries && data?.series)
     return <SeriesDialog series={data.series} appt={{ ...a, people: [] }} tz={tz} onClose={() => setEditSeries(false)} onDone={() => (setEditSeries(false), changed())} />;
   if (cancel)
     return (
       <Modal
-        title={t('Termin absagen')}
+        title={t('Cancel appointment')}
         onClose={() => setCancel(null)}
         footer={
           <>
             <button className="btn secondary" onClick={() => setCancel(null)}>
-              {t('Zurück')}
+              {t('Back')}
             </button>
             <button className="btn danger" onClick={doCancel}>
-              {cancel.scope === 'all' ? t('Serie absagen') : cancel.scope === 'following' ? t('Diesen und folgende absagen') : t('Termin absagen')}
+              {cancel.scope === 'all' ? t('Cancel series') : cancel.scope === 'following' ? t('Cancel this and following') : t('Cancel appointment')}
             </button>
           </>
         }
       >
-        <p className="muted small">{t('Der Kontakt bekommt eine E-Mail, die Zeit wird wieder frei.')}</p>
-        <Field label={t('Grund (optional)')}>
+        <p className="muted small">{t('The contact gets an e-mail and the time is free again.')}</p>
+        <Field label={t('Reason (optional)')}>
           <Textarea value={cancel.reason} onChange={(v) => setCancel({ ...cancel, reason: v })} rows={3} />
         </Field>
       </Modal>
@@ -531,7 +531,7 @@ export function ApptDrawer({ id, tz, onClose, onChanged, teamCancel }: { id: str
   const c = data?.contact;
   const name = c ? [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email : a?.title;
   return (
-    <Modal title={name || t('Termin')} onClose={onClose} className="drawer cv-drawer">
+    <Modal title={name || t('Appointment')} onClose={onClose} className="drawer cv-drawer">
       {!data ? (
         d.error ? (
           <p className="cv-warn">{d.error}</p>
@@ -545,36 +545,36 @@ export function ApptDrawer({ id, tz, onClose, onChanged, teamCancel }: { id: str
             <div>
               <strong>{data.calendar.name}</strong>
               <div className="muted small">
-                {when} <span title={t('Zeitzone')}>({tz})</span>
+                {when} <span title={t('Time zone')}>({tz})</span>
               </div>
             </div>
             <Badge tone={STATUS[a.status]?.[1] ?? 'gray'}>{t(STATUS[a.status]?.[0] ?? a.status)}</Badge>
           </div>
           {data.people.length > 0 && (
             <p className="small">
-              {t('Mit')}: {data.people.map((p: any) => p.name).join(', ')}
+              {t('With')}: {data.people.map((p: any) => p.name).join(', ')}
             </p>
           )}
           {data.series && (
             <div className="cv-dsec">
               <h4>
-                ↻ {t('Serie')}
-                {a.series_exception ? <span className="muted small"> · {t('einzeln geändert')}</span> : null}
+                ↻ {t('Series')}
+                {a.series_exception ? <span className="muted small"> · {t('changed on its own')}</span> : null}
               </h4>
               <p className="small">{data.series.description}</p>
               {data.series.status !== 'cancelled' && (
                 <button className="btn small secondary" onClick={() => setEditSeries(true)}>
-                  {t('Serie bearbeiten')}
+                  {t('Edit series')}
                 </button>
               )}
             </div>
           )}
           {c && (
             <div className="cv-dsec">
-              <h4>{t('Kontakt')}</h4>
+              <h4>{t('Contact')}</h4>
               <p>
                 <Link to={`contacts/${c.id}`}>{name}</Link>
-                {c.dnd ? <Badge tone="yellow">{t('Nicht stören')}</Badge> : null}
+                {c.dnd ? <Badge tone="yellow">{t('Do not disturb')}</Badge> : null}
               </p>
               {c.email && (
                 <p className="small">
@@ -588,7 +588,7 @@ export function ApptDrawer({ id, tz, onClose, onChanged, teamCancel }: { id: str
               )}
               {data.conversation_id && (
                 <p className="small">
-                  <Link to={`conversations/${data.conversation_id}`}>{t('Konversation öffnen')}</Link>
+                  <Link to={`conversations/${data.conversation_id}`}>{t('Open conversation')}</Link>
                 </p>
               )}
             </div>
@@ -613,63 +613,63 @@ export function ApptDrawer({ id, tz, onClose, onChanged, teamCancel }: { id: str
             </div>
           )}
           <div className="cv-dsec">
-            <h4>{t('Notizen')}</h4>
+            <h4>{t('Notes')}</h4>
             <Textarea value={notes ?? a.notes ?? ''} onChange={setNotes} rows={4} />
             {notes !== null && notes !== a.notes && (
-              <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/appointments/${a.id}`, { notes }), t('Notiz gespeichert'))) && (setNotes(null), changed())}>
-                {t('Notiz speichern')}
+              <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/appointments/${a.id}`, { notes }), t('Note saved'))) && (setNotes(null), changed())}>
+                {t('Save note')}
               </button>
             )}
           </div>
           {/* no payment, no invoice and nothing to invoice: no section saying so */}
           {a.status !== 'blocked' && (data.payment || data.invoice || data.can_invoice) && (
             <div className="cv-dsec">
-              <h4>{t('Zahlung')}</h4>
+              <h4>{t('Payment')}</h4>
               {data.payment ? (
                 <p className="small">
                   {t(
                     (
                       {
-                        paid: 'Bezahlt',
-                        waived: 'Ohne Zahlung gebucht',
-                        refunded: 'Erstattet',
-                        refund_pending: 'Erstattung offen',
-                        pending: 'Zahlung ausstehend',
+                        paid: 'Paid',
+                        waived: 'Booked without payment',
+                        refunded: 'Refunded',
+                        refund_pending: 'Refund pending',
+                        pending: 'Payment pending',
                       } as Record<string, string>
-                    )[data.payment.status] ?? 'Zahlung',
+                    )[data.payment.status] ?? 'Payment',
                   )}
                   {data.payment.amount_cents ? ` · ${money(data.payment.due_cents ?? data.payment.amount_cents, data.payment.currency)}` : ''}
                 </p>
               ) : null}
               {data.invoice ? (
                 <p className="small">
-                  <Link to={`invoices/${data.invoice.id}`}>{t('Rechnung {number}', { number: data.invoice.number })}</Link> · {money(data.invoice.total_cents, data.invoice.currency)} ·{' '}
-                  {t(({ draft: 'Entwurf', sent: 'versendet', paid: 'bezahlt', void: 'storniert', overdue: 'überfällig' } as Record<string, string>)[data.invoice.status] ?? data.invoice.status)}
+                  <Link to={`invoices/${data.invoice.id}`}>{t('Invoice {number}', { number: data.invoice.number })}</Link> · {money(data.invoice.total_cents, data.invoice.currency)} ·{' '}
+                  {t(({ draft: 'Draft', sent: 'sent', paid: 'paid', void: 'cancelled', overdue: 'overdue' } as Record<string, string>)[data.invoice.status] ?? data.invoice.status)}
                 </p>
               ) : data.can_invoice ? (
                 <button className="btn small secondary" onClick={invoice}>
-                  {t('Rechnung anlegen')}
+                  {t('Create invoice')}
                 </button>
               ) : null}
             </div>
           )}
           {a.status === 'confirmed' && a.contact_id && (
             <div className="cv-dsec">
-              <h4>{t('Links für den Kontakt')}</h4>
+              <h4>{t('Links for the contact')}</h4>
               <div className="cv-links">
                 <button className="btn small ghost" onClick={() => copy(data.links.reschedule_url)}>
-                  {t('Link zum Verschieben kopieren')}
+                  {t('Copy reschedule link')}
                 </button>
                 <button className="btn small ghost" onClick={() => copy(data.links.cancel_url)}>
-                  {t('Link zum Absagen kopieren')}
+                  {t('Copy cancel link')}
                 </button>
               </div>
             </div>
           )}
           {a.status === 'blocked' && (
             <div className="cv-dsec">
-              <button className="btn small danger" onClick={async () => (await act(() => api.del(`/api/appointments/${a.id}`), t('Zeit freigegeben'))) && (onChanged(), onClose())}>
-                {t('Zeit freigeben')}
+              <button className="btn small danger" onClick={async () => (await act(() => api.del(`/api/appointments/${a.id}`), t('Time released'))) && (onChanged(), onClose())}>
+                {t('Release time')}
               </button>
             </div>
           )}

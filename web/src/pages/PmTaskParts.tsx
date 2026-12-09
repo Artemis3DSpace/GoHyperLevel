@@ -26,7 +26,7 @@ export function ChecklistsPanel({ value, onSave }: { value: Checklist[]; onSave:
   if (!lists.length) return null;
   return (
     <section className="pm-sec" data-tour="pm-checklists">
-      <h4>{t('Checklisten')}</h4>
+      <h4>{t('Checklists')}</h4>
       {lists.map((l, i) => {
         const done = l.items.filter((x) => x.done).length;
         return (
@@ -35,14 +35,14 @@ export function ChecklistsPanel({ value, onSave }: { value: Checklist[]; onSave:
               <input
                 className="pm-plain"
                 value={l.title}
-                aria-label={t('Titel der Checkliste')}
+                aria-label={t('Checklist title')}
                 onChange={(e) => setLists(edit(i, { title: e.target.value }))}
                 onBlur={() => commit(lists)}
               />
               <span className="muted small">
                 {done}/{l.items.length}
               </span>
-              <button type="button" className="icon-btn" aria-label={t('Checkliste löschen')} onClick={() => confirmAsk(t('Checkliste löschen?')) && commit(lists.filter((_, k) => k !== i))}>
+              <button type="button" className="icon-btn" aria-label={t('Delete checklist')} onClick={() => confirmAsk(t('Delete the checklist?')) && commit(lists.filter((_, k) => k !== i))}>
                 ✕
               </button>
             </div>
@@ -57,16 +57,16 @@ export function ChecklistsPanel({ value, onSave }: { value: Checklist[]; onSave:
                 <input
                   className={`pm-plain${it.done ? ' done' : ''}`}
                   value={it.text}
-                  aria-label={t('Punkt')}
+                  aria-label={t('Item')}
                   onChange={(e) => setLists(edit(i, { items: l.items.map((x, k) => (k === j ? { ...x, text: e.target.value } : x)) }))}
                   onBlur={() => commit(lists)}
                 />
-                <button type="button" className="icon-btn" aria-label={t('Punkt entfernen')} onClick={() => commit(edit(i, { items: l.items.filter((_, k) => k !== j) }))}>
+                <button type="button" className="icon-btn" aria-label={t('Remove item')} onClick={() => commit(edit(i, { items: l.items.filter((_, k) => k !== j) }))}>
                   ✕
                 </button>
               </div>
             ))}
-            <AddLine placeholder={t('Punkt hinzufügen…')} onAdd={(text) => commit(edit(i, { items: [...l.items, { id: uid(), text, done: false }] }))} />
+            <AddLine placeholder={t('Add an item…')} onAdd={(text) => commit(edit(i, { items: [...l.items, { id: uid(), text, done: false }] }))} />
           </div>
         );
       })}
@@ -92,7 +92,7 @@ function AddLine({ placeholder, onAdd }: { placeholder: string; onAdd: (text: st
 
 export const newChecklist = (): Checklist => {
   const t = tr('pm');
-  return { id: uid(), title: t('Checkliste'), items: [] };
+  return { id: uid(), title: t('Checklist'), items: [] };
 };
 
 // --- dependencies -----------------------------------------------------------------------------------------------
@@ -132,7 +132,7 @@ export function DependenciesPanel({ task, deps, meta, tz, onChange, openTask }: 
       </button>
       <DueChip task={{ due_at: d.due_at, start_at: d.start_at, done: d.done, milestone: false }} tz={tz} today={today} />
       <select
-        aria-label={t('Art der Abhängigkeit')}
+        aria-label={t('Dependency type')}
         value={d.type}
         onChange={async (e) => {
           await act(() => api.patch(`/api/pm/dependencies/${d.id}`, { type: e.target.value }));
@@ -149,18 +149,18 @@ export function DependenciesPanel({ task, deps, meta, tz, onChange, openTask }: 
         type="number"
         className="pm-lag"
         value={d.lag}
-        aria-label={t('Versatz in Tagen')}
-        title={t('Versatz in Tagen (negativ = Überlappung)')}
+        aria-label={t('Lag in days')}
+        title={t('Lag in days (negative = overlap)')}
         onChange={async (e) => {
           await act(() => api.patch(`/api/pm/dependencies/${d.id}`, { lag: Number(e.target.value) || 0 }));
           onChange();
         }}
       />
-      <span className="muted small">{t('Tage')}</span>
+      <span className="muted small">{t('Days')}</span>
       <button
         type="button"
         className="icon-btn"
-        aria-label={mine ? t('Abhängigkeit lösen') : t('Abhängigkeit lösen')}
+        aria-label={mine ? t('Remove dependency') : t('Remove dependency')}
         onClick={async () => {
           await act(() => api.del(`/api/pm/dependencies/${d.id}`));
           onChange();
@@ -172,21 +172,21 @@ export function DependenciesPanel({ task, deps, meta, tz, onChange, openTask }: 
   );
   return (
     <section className="pm-sec" data-tour="pm-deps">
-      <h4>{t('Abhängigkeiten')}</h4>
-      {deps.blocked_by.length > 0 && <div className="pm-sub">{t('Wartet auf')}</div>}
+      <h4>{t('Dependencies')}</h4>
+      {deps.blocked_by.length > 0 && <div className="pm-sub">{t('Waiting for')}</div>}
       {deps.blocked_by.map((d) => row(d, true))}
-      {deps.blocking.length > 0 && <div className="pm-sub">{t('Blockiert')}</div>}
+      {deps.blocking.length > 0 && <div className="pm-sub">{t('Blocked')}</div>}
       {deps.blocking.map((d) => row(d, false))}
       <div className="pm-dep-add">
-        <input type="search" value={q} placeholder={t('Aufgabe suchen, auf die diese wartet…')} aria-label={t('Vorgänger suchen')} onChange={(e) => setQ(e.target.value)} />
-        <select value={type} onChange={(e) => setType(e.target.value)} aria-label={t('Art')}>
+        <input type="search" value={q} placeholder={t('Search for a task this one waits for…')} aria-label={t('Search predecessors')} onChange={(e) => setQ(e.target.value)} />
+        <select value={type} onChange={(e) => setType(e.target.value)} aria-label={t('Type')}>
           {meta.dependency_types.map((tk) => (
             <option key={tk.type} value={tk.type}>
               {tk.label}
             </option>
           ))}
         </select>
-        <input type="number" className="pm-lag" value={lag} onChange={(e) => setLag(e.target.value)} aria-label={t('Versatz in Tagen')} title={t('Versatz in Tagen')} />
+        <input type="number" className="pm-lag" value={lag} onChange={(e) => setLag(e.target.value)} aria-label={t('Lag in days')} title={t('Lag in days')} />
       </div>
       {q.trim() && (hits.data?.tasks ?? []).filter((tk) => !taken.has(tk.id)).length > 0 && (
         <div className="pm-hits">
@@ -197,7 +197,7 @@ export function DependenciesPanel({ task, deps, meta, tz, onChange, openTask }: 
                 type="button"
                 key={tk.id}
                 onClick={async () => {
-                  const r = await act(() => api.post(`/api/pm/tasks/${task.id}/dependencies`, { depends_on: tk.id, type, lag: Number(lag) || 0 }), t('Abhängigkeit angelegt'));
+                  const r = await act(() => api.post(`/api/pm/tasks/${task.id}/dependencies`, { depends_on: tk.id, type, lag: Number(lag) || 0 }), t('Dependency created'));
                   if (r) (setQ(''), onChange());
                 }}
               >
@@ -206,7 +206,7 @@ export function DependenciesPanel({ task, deps, meta, tz, onChange, openTask }: 
             ))}
         </div>
       )}
-      {!deps.blocked_by.length && !deps.blocking.length && !q && <p className="muted small">{t('Keine Abhängigkeiten. „')}{label('FS')}{t('“ heißt: diese Aufgabe beginnt erst, wenn die andere fertig ist.')}</p>}
+      {!deps.blocked_by.length && !deps.blocking.length && !q && <p className="muted small">{t('No dependencies. “')}{label('FS')}{t('” means: this task only starts when the other one is finished.')}</p>}
     </section>
   );
 }
@@ -233,20 +233,20 @@ export function AttachmentsPanel({ task, items, maxBytes, onChange }: { task: Ta
   const file = useRef<HTMLInputElement>(null);
   const loc = currentLocation();
   const upload = async (f: File) => {
-    if (f.size > maxBytes) return toast(t('Datei ist zu groß (höchstens {size})', { size: size(maxBytes) })), undefined;
+    if (f.size > maxBytes) return toast(t('The file is too large (at most {size})', { size: size(maxBytes) })), undefined;
     const data = await new Promise<string>((res, rej) => {
       const r = new FileReader();
       r.onload = () => res(String(r.result));
-      r.onerror = () => rej(new Error(t('Datei konnte nicht gelesen werden')));
+      r.onerror = () => rej(new Error(t('The file could not be read')));
       r.readAsDataURL(f);
     }).catch((e) => (toast(String(e.message)), ''));
     if (!data) return;
-    const r = await act(() => api.post(`/api/pm/tasks/${task.id}/attachments/file`, { name: f.name, mime: f.type, data }), t('Datei angehängt'));
+    const r = await act(() => api.post(`/api/pm/tasks/${task.id}/attachments/file`, { name: f.name, mime: f.type, data }), t('File attached'));
     if (r) onChange();
   };
   return (
     <section className="pm-sec" data-tour="pm-attachments">
-      <h4>{t('Anhänge')}</h4>
+      <h4>{t('Attachments')}</h4>
       {items.map((a) => (
         <div key={a.id} className="pm-attach">
           <Icon name={a.kind === 'link' ? 'link' : 'file'} size={14} />
@@ -258,7 +258,7 @@ export function AttachmentsPanel({ task, items, maxBytes, onChange }: { task: Ta
           <button
             type="button"
             className="icon-btn"
-            aria-label={t('{name} entfernen', { name: a.name })}
+            aria-label={t('Remove {name}', { name: a.name })}
             onClick={async () => {
               await act(() => api.del(`/api/pm/attachments/${a.id}`));
               onChange();
@@ -270,7 +270,7 @@ export function AttachmentsPanel({ task, items, maxBytes, onChange }: { task: Ta
       ))}
       <div className="pm-attach-add">
         <button type="button" className="btn small secondary" onClick={() => file.current?.click()}>
-          <Icon name="upload" size={13} /> {t('Datei hochladen')}
+          <Icon name="upload" size={13} /> {t('Upload file')}
         </button>
         <input
           ref={file}
@@ -289,17 +289,17 @@ export function AttachmentsPanel({ task, items, maxBytes, onChange }: { task: Ta
       {adding && (
         <div className="pm-link-form">
           <input type="url" value={url} placeholder="https://…" aria-label={t('Link')} onChange={(e) => setUrl(e.target.value)} />
-          <input value={name} placeholder={t('Name (optional)')} aria-label={t('Name des Links')} onChange={(e) => setName(e.target.value)} />
+          <input value={name} placeholder={t('Name (optional)')} aria-label={t('Link name')} onChange={(e) => setName(e.target.value)} />
           <button
             type="button"
             className="btn small"
             disabled={!url.trim()}
             onClick={async () => {
-              const r = await act(() => api.post(`/api/pm/tasks/${task.id}/attachments`, { url: url.trim(), name: name.trim() }), t('Link angehängt'));
+              const r = await act(() => api.post(`/api/pm/tasks/${task.id}/attachments`, { url: url.trim(), name: name.trim() }), t('Link attached'));
               if (r) (setUrl(''), setName(''), setAdding(false), onChange());
             }}
           >
-            {t('Anhängen')}
+            {t('Attach')}
           </button>
         </div>
       )}
@@ -388,7 +388,7 @@ function MentionBox({ team, value, onChange, onSubmit, placeholder, onPick }: { 
         }}
       />
       {hits.length > 0 && (
-        <div className="pm-mention-list" role="listbox" aria-label={t('Personen erwähnen')}>
+        <div className="pm-mention-list" role="listbox" aria-label={t('Mention people')}>
           {hits.map((p, i) => (
             <button type="button" role="option" aria-selected={i === sel} key={p.id} className={i === sel ? 'on' : ''} onMouseDown={(e) => (e.preventDefault(), pick(p))}>
               <Avatar person={p} size={20} /> {p.name}
@@ -421,29 +421,29 @@ export function CommentsPanel({ task, comments, team, me, manager, onChange }: {
           <div className="grow">
             <div className="pm-comment-head">
               <strong>{c.author_name}</strong> <span className="muted small" title={dt(c.created_at)}>{ago(c.created_at)}</span>
-              {c.edited_at && <span className="muted small">{t('(bearbeitet)')}</span>}
+              {c.edited_at && <span className="muted small">{t('(edited)')}</span>}
               {(c.user_id === me || manager) && !editing && (
                 <span className="pm-comment-actions">
                   <button type="button" className="btn small ghost" onClick={() => setEditing({ id: c.id, body: c.body })}>
-                    {t('Bearbeiten')}
+                    {t('Edit')}
                   </button>
                   <button
                     type="button"
                     className="btn small ghost"
                     onClick={async () => {
-                      if (!confirmAsk(t('Kommentar löschen?'))) return;
+                      if (!confirmAsk(t('Delete the comment?'))) return;
                       await act(() => api.del(`/api/pm/comments/${c.id}`));
                       onChange();
                     }}
                   >
-                    {t('Löschen')}
+                    {t('Delete')}
                   </button>
                 </span>
               )}
             </div>
             {editing?.id === c.id ? (
               <div>
-                <MentionBox team={team} value={editing.body} onChange={(v) => setEditing({ id: c.id, body: v })} onSubmit={() => undefined} placeholder={t('Kommentar bearbeiten')} onPick={() => undefined} />
+                <MentionBox team={team} value={editing.body} onChange={(v) => setEditing({ id: c.id, body: v })} onSubmit={() => undefined} placeholder={t('Edit comment')} onPick={() => undefined} />
                 <div className="actions">
                   <button
                     type="button"
@@ -453,10 +453,10 @@ export function CommentsPanel({ task, comments, team, me, manager, onChange }: {
                       if (r) (setEditing(null), onChange());
                     }}
                   >
-                    {t('Speichern')}
+                    {t('Save')}
                   </button>
                   <button type="button" className="btn small secondary" onClick={() => setEditing(null)}>
-                    {t('Abbrechen')}
+                    {t('Cancel')}
                   </button>
                 </div>
               </div>
@@ -468,14 +468,14 @@ export function CommentsPanel({ task, comments, team, me, manager, onChange }: {
           </div>
         </div>
       ))}
-      {!comments.length && <p className="muted small">{t('Noch keine Kommentare. Mit @ erwähnst du Kolleginnen und Kollegen – sie bekommen eine Benachrichtigung.')}</p>}
+      {!comments.length && <p className="muted small">{t('No comments yet. Use @ to mention colleagues – they get a notification.')}</p>}
       <div className="pm-comment-new">
-        <MentionBox team={team} value={text} onChange={setText} onSubmit={send} placeholder={t('Kommentar schreiben… @ erwähnt jemanden')} onPick={(p) => setPicked((x) => [...new Set([...x, p.id])])} />
+        <MentionBox team={team} value={text} onChange={setText} onSubmit={send} placeholder={t('Write a comment… @ mentions someone')} onPick={(p) => setPicked((x) => [...new Set([...x, p.id])])} />
         <div className="actions">
           <button type="button" className="btn small" disabled={!text.trim() || busy} onClick={send}>
-            {t('Kommentieren')}
+            {t('Comment')}
           </button>
-          <span className="muted small">{t('Strg + Enter sendet')}</span>
+          <span className="muted small">{t('Ctrl + Enter sends')}</span>
         </div>
       </div>
     </div>
@@ -495,57 +495,57 @@ export interface Activity {
 const dayText = (iso: string | null | undefined, tz: string) => {
   const d = dayOf(iso ?? null, tz);
   const t = tr('pm');
-  return d ? fmtShort(d) : t('leer');
+  return d ? fmtShort(d) : t('empty');
 };
 
 export function describeActivity(a: Activity, tz: string): string {
   const t = tr('pm');
   const d = a.data ?? {};
-  const val = (v: unknown) => (Array.isArray(v) ? v.join(', ') || t('niemand') : v === null || v === undefined || v === '' ? t('leer') : String(v));
+  const val = (v: unknown) => (Array.isArray(v) ? v.join(', ') || t('nobody') : v === null || v === undefined || v === '' ? t('empty') : String(v));
   switch (a.kind) {
     case 'created':
-      return t('hat die Aufgabe angelegt');
+      return t('created the task');
     case 'title':
-      return t('hat den Titel geändert: „{from}“ → „{to}“', { from: val(d.from), to: val(d.to) });
+      return t('changed the title: “{from}” → “{to}”', { from: val(d.from), to: val(d.to) });
     case 'status':
-      return t('hat den Status geändert: {from} → {to}', { from: val(d.from), to: val(d.to) });
+      return t('changed the status: {from} → {to}', { from: val(d.from), to: val(d.to) });
     case 'completed':
-      return t('hat die Aufgabe erledigt ({status})', { status: val(d.to) });
+      return t('completed the task ({status})', { status: val(d.to) });
     case 'priority':
-      return t('hat die Priorität geändert: {from} → {to}', { from: val(d.from), to: val(d.to) });
+      return t('changed the priority: {from} → {to}', { from: val(d.from), to: val(d.to) });
     case 'start_at':
-      return t('hat den Start geändert: {from} → {to}', { from: dayText(d.from, tz), to: dayText(d.to, tz) });
+      return t('changed the start: {from} → {to}', { from: dayText(d.from, tz), to: dayText(d.to, tz) });
     case 'due_at':
-      return t('hat die Fälligkeit geändert: {from} → {to}', { from: dayText(d.from, tz), to: dayText(d.to, tz) });
+      return t('changed the due date: {from} → {to}', { from: dayText(d.from, tz), to: dayText(d.to, tz) });
     case 'dates': {
       const f = d.from ?? [];
       const to = d.to ?? [];
-      return t('hat den Zeitraum geändert: {from} → {to}', { from: `${dayText(f[0], tz)} – ${dayText(f[1], tz)}`, to: `${dayText(to[0], tz)} – ${dayText(to[1], tz)}` }) + (d.cause ? t(' (wegen „{cause}“)', { cause: d.cause }) : '');
+      return t('changed the period: {from} → {to}', { from: `${dayText(f[0], tz)} – ${dayText(f[1], tz)}`, to: `${dayText(to[0], tz)} – ${dayText(to[1], tz)}` }) + (d.cause ? t(' (because of “{cause}”)', { cause: d.cause }) : '');
     }
     case 'assignees':
-      return t('hat die Zuständigen geändert: {from} → {to}', { from: val(d.from), to: val(d.to) });
+      return t('changed the assignees: {from} → {to}', { from: val(d.from), to: val(d.to) });
     case 'project':
-      return t('hat die Aufgabe verschoben: {from} → {to}', { from: val(d.from), to: val(d.to) });
+      return t('moved the task: {from} → {to}', { from: val(d.from), to: val(d.to) });
     case 'recurrence':
-      return t('hat die Wiederholung geändert: {from} → {to}', { from: val(d.from), to: val(d.to) });
+      return t('changed the recurrence: {from} → {to}', { from: val(d.from), to: val(d.to) });
     case 'recurred':
-      return t('hat die nächste Wiederholung angelegt');
+      return t('created the next occurrence');
     case 'comment':
-      return t('hat kommentiert');
+      return t('commented');
     case 'attachment':
-      return t('hat „{name}“ angehängt', { name: val(d.name) });
+      return t('attached “{name}”', { name: val(d.name) });
     case 'dependency':
-      return t('hat eine Abhängigkeit zu „{name}“ angelegt', { name: val(d.on) });
+      return t('added a dependency on “{name}”', { name: val(d.on) });
     case 'billed':
-      return t('Zeit wurde abgerechnet (Rechnung {number})', { number: val(d.invoice) });
+      return t('Time was billed (invoice {number})', { number: val(d.invoice) });
     default:
-      return t('hat „{kind}“ geändert', { kind: a.kind });
+      return t('changed “{kind}”', { kind: a.kind });
   }
 }
 
 export function ActivityList({ items, tz }: { items: Activity[]; tz: string }) {
   const t = useT('pm');
-  if (!items.length) return <p className="muted small">{t('Noch keine Aktivität.')}</p>;
+  if (!items.length) return <p className="muted small">{t('No activity yet.')}</p>;
   return (
     <ul className="pm-activity">
       {items.map((a) => (
@@ -596,7 +596,7 @@ export function TimePanel({ task, billable, tz, onChange }: { task: Task; billab
               if (r) refresh();
             }}
           >
-            <Icon name="end" size={13} /> {t('Timer stoppen')}
+            <Icon name="end" size={13} /> {t('Stop timer')}
           </button>
         ) : (
           <button
@@ -607,48 +607,48 @@ export function TimePanel({ task, billable, tz, onChange }: { task: Task; billab
               if (r) refresh();
             }}
           >
-            <Icon name="play" size={13} /> {t('Timer starten')}
+            <Icon name="play" size={13} /> {t('Start timer')}
           </button>
         )}
-        <span className="muted small">{t('Gesamt erfasst:')} {fmtHM(task.logged_seconds)} {t('Std.')}</span>
+        <span className="muted small">{t('Total logged:')} {fmtHM(task.logged_seconds)} {t('h')}</span>
       </div>
       <div className="pm-time-form">
-        <input type="date" value={day} max={todayIn(tz)} onChange={(e) => setDay(e.target.value)} aria-label={t('Datum')} />
-        <input value={dur} placeholder={t('Dauer, z. B. 1:30 oder 45m')} aria-label={t('Dauer')} onChange={(e) => setDur(e.target.value)} />
-        <input value={note} placeholder={t('Notiz (optional)')} aria-label={t('Notiz')} onChange={(e) => setNote(e.target.value)} />
+        <input type="date" value={day} max={todayIn(tz)} onChange={(e) => setDay(e.target.value)} aria-label={t('Date')} />
+        <input value={dur} placeholder={t('Duration, e.g. 1:30 or 45m')} aria-label={t('Duration')} onChange={(e) => setDur(e.target.value)} />
+        <input value={note} placeholder={t('Note (optional)')} aria-label={t('Note')} onChange={(e) => setNote(e.target.value)} />
         <label className="check">
-          <input type="checkbox" checked={bill} onChange={(e) => setBill(e.target.checked)} /> {t('abrechenbar')}
+          <input type="checkbox" checked={bill} onChange={(e) => setBill(e.target.checked)} /> {t('billable')}
         </label>
         <button
           type="button"
           className="btn small"
           disabled={!minutes}
           onClick={async () => {
-            const r = await act(() => api.post('/api/pm/time', { task_id: task.id, date: day, minutes, note, billable: bill }), t('Zeit eingetragen'));
+            const r = await act(() => api.post('/api/pm/time', { task_id: task.id, date: day, minutes, note, billable: bill }), t('Time logged'));
             if (r) (setDur(''), setNote(''), refresh());
           }}
         >
-          {t('Eintragen')}
+          {t('Log')}
         </button>
       </div>
       {entries.map((e) => (
         <div key={e.id} className="pm-entry">
           <span className="pm-entry-day">{fmtShort(e.day)}</span>
-          <strong>{e.running ? t('läuft …') : t('{h} Std.', { h: fmtHM(e.seconds) })}</strong>
+          <strong>{e.running ? t('running …') : t('{h} h', { h: fmtHM(e.seconds) })}</strong>
           <span className="grow muted small">
             {e.user_name}
             {e.note ? ` · ${e.note}` : ''}
           </span>
-          {!e.billable && <span className="badge gray">{t('nicht abrechenbar')}</span>}
+          {!e.billable && <span className="badge gray">{t('not billable')}</span>}
           {e.invoice_number && <span className="badge green">{e.invoice_number}</span>}
-          {e.approval !== 'open' && !e.invoice_number && <span className="badge blue">{e.approval === 'submitted' ? t('abgegeben') : e.approval === 'approved' ? t('freigegeben') : t('abgelehnt')}</span>}
+          {e.approval !== 'open' && !e.invoice_number && <span className="badge blue">{e.approval === 'submitted' ? t('submitted') : e.approval === 'approved' ? t('approved') : t('rejected')}</span>}
           {!e.running && !e.invoice_number && (
             <button
               type="button"
               className="icon-btn"
-              aria-label={t('Eintrag löschen')}
+              aria-label={t('Delete entry')}
               onClick={async () => {
-                if (!confirmAsk(t('Zeiteintrag löschen?'))) return;
+                if (!confirmAsk(t('Delete the time entry?'))) return;
                 await act(() => api.del(`/api/pm/time/${e.id}`));
                 refresh();
               }}
@@ -658,7 +658,7 @@ export function TimePanel({ task, billable, tz, onChange }: { task: Task; billab
           )}
         </div>
       ))}
-      {!entries.length && !list.loading && <p className="muted small">{t('Noch keine Zeit erfasst.')}</p>}
+      {!entries.length && !list.loading && <p className="muted small">{t('No time logged yet.')}</p>}
     </div>
   );
 }
@@ -666,8 +666,8 @@ export function TimePanel({ task, billable, tz, onChange }: { task: Task; billab
 // --- recurrence ---------------------------------------------------------------------------------------------------------
 
 // German labels (message ids of the pm catalog), shown through t()
-const WEEKDAYS: [number, string][] = [[1, 'Mo'], [2, 'Di'], [3, 'Mi'], [4, 'Do'], [5, 'Fr'], [6, 'Sa'], [0, 'So']];
-const DAY_SHORT = ['So', 'Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa'];
+const WEEKDAYS: [number, string][] = [[1, 'Mon'], [2, 'Tue'], [3, 'Wed'], [4, 'Thu'], [5, 'Fri'], [6, 'Sat'], [0, 'Sun']];
+const DAY_SHORT = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 /** A rule in words, in the UI language – the same text as describeRecurrence() of server/services/pm-recur.ts in German. */
 function recurText(rule: Recurrence): string {
@@ -676,23 +676,23 @@ function recurText(rule: Recurrence): string {
   let s = '';
   switch (rule.freq) {
     case 'daily':
-      s = t.plural(n, { one: 'Täglich', other: 'Alle {n} Tage' });
+      s = t.plural(n, { one: 'Daily', other: 'Every {n} days' });
       break;
     case 'weekly':
-      s = t.plural(n, { one: 'Wöchentlich', other: 'Alle {n} Wochen' });
+      s = t.plural(n, { one: 'Weekly', other: 'Every {n} weeks' });
       if (rule.weekdays?.length) s += ` (${rule.weekdays.map((w) => t(DAY_SHORT[w] ?? '')).join(', ')})`;
       break;
     case 'monthly':
-      s = t.plural(n, { one: 'Monatlich', other: 'Alle {n} Monate' });
-      if (rule.day_of_month) s += t(' am {day}.', { day: rule.day_of_month });
+      s = t.plural(n, { one: 'Monthly', other: 'Every {n} months' });
+      if (rule.day_of_month) s += t(' on day {day}', { day: rule.day_of_month });
       break;
     case 'yearly':
-      s = t.plural(n, { one: 'Jährlich', other: 'Alle {n} Jahre' });
+      s = t.plural(n, { one: 'Yearly', other: 'Every {n} years' });
       break;
   }
-  if (rule.mode === 'completion') s += t(', ab Erledigung');
+  if (rule.mode === 'completion') s += t(', from completion');
   if (rule.end.type === 'count') s += `, ${rule.end.count}×`;
-  if (rule.end.type === 'date') s += t(', bis {date}', { date: fmtFull(rule.end.date) });
+  if (rule.end.type === 'date') s += t(', until {date}', { date: fmtFull(rule.end.date) });
   return s;
 }
 
@@ -701,27 +701,27 @@ export function RecurrenceEditor({ value, onChange }: { value: Recurrence | null
   const base: Recurrence = value ?? { freq: 'weekly', interval: 1, mode: 'due', end: { type: 'never' } };
   const set = (patch: Partial<Recurrence>) => onChange({ ...base, ...patch });
   return (
-    <Pop label={t('Wiederholung')} width={300} className="pm-recur-btn" button={value ? <span>{recurText(value)}</span> : <span className="muted">{t('Keine')}</span>}>
+    <Pop label={t('Recurrence')} width={300} className="pm-recur-btn" button={value ? <span>{recurText(value)}</span> : <span className="muted">{t('None')}</span>}>
       {(close) => (
         <div className="pm-recur">
           <label className="field">
-            <span>{t('Wiederholen')}</span>
+            <span>{t('Redo')}</span>
             <select value={value?.freq ?? ''} onChange={(e) => (e.target.value ? set({ freq: e.target.value as Recurrence['freq'] }) : onChange(null))}>
-              <option value="">{t('Nie')}</option>
-              <option value="daily">{t('Täglich')}</option>
-              <option value="weekly">{t('Wöchentlich')}</option>
-              <option value="monthly">{t('Monatlich')}</option>
-              <option value="yearly">{t('Jährlich')}</option>
+              <option value="">{t('Never')}</option>
+              <option value="daily">{t('Daily')}</option>
+              <option value="weekly">{t('Weekly')}</option>
+              <option value="monthly">{t('Monthly')}</option>
+              <option value="yearly">{t('Yearly')}</option>
             </select>
           </label>
           {value && (
             <>
               <label className="field">
-                <span>{t('Alle')}</span>
+                <span>{t('All')}</span>
                 <input type="number" min={1} max={99} value={value.interval} onChange={(e) => set({ interval: Math.max(1, Number(e.target.value) || 1) })} />
               </label>
               {value.freq === 'weekly' && (
-                <div className="pm-weekdays" role="group" aria-label={t('Wochentage')}>
+                <div className="pm-weekdays" role="group" aria-label={t('Weekdays')}>
                   {WEEKDAYS.map(([n, l]) => {
                     const on = (value.weekdays ?? []).includes(n);
                     return (
@@ -733,26 +733,26 @@ export function RecurrenceEditor({ value, onChange }: { value: Recurrence | null
                 </div>
               )}
               <label className="field">
-                <span>{t('Zählt ab')}</span>
+                <span>{t('Counts from')}</span>
                 <select value={value.mode} onChange={(e) => set({ mode: e.target.value as Recurrence['mode'] })}>
-                  <option value="due">{t('Fälligkeit (fester Rhythmus)')}</option>
-                  <option value="completion">{t('Erledigung')}</option>
+                  <option value="due">{t('Due date (fixed rhythm)')}</option>
+                  <option value="completion">{t('Completion')}</option>
                 </select>
               </label>
               <label className="field">
-                <span>{t('Ende')}</span>
+                <span>{t('End')}</span>
                 <select value={value.end.type} onChange={(e) => set({ end: e.target.value === 'count' ? { type: 'count', count: 5 } : e.target.value === 'date' ? { type: 'date', date: '' } : { type: 'never' } })}>
-                  <option value="never">{t('Nie')}</option>
-                  <option value="count">{t('Nach Anzahl')}</option>
-                  <option value="date">{t('An einem Datum')}</option>
+                  <option value="never">{t('Never')}</option>
+                  <option value="count">{t('After a number')}</option>
+                  <option value="date">{t('On a date')}</option>
                 </select>
               </label>
-              {value.end.type === 'count' && <input type="number" min={1} value={value.end.count} aria-label={t('Anzahl')} onChange={(e) => set({ end: { type: 'count', count: Math.max(1, Number(e.target.value) || 1) } })} />}
-              {value.end.type === 'date' && <input type="date" value={value.end.date} aria-label={t('Enddatum')} onChange={(e) => set({ end: { type: 'date', date: e.target.value } })} />}
+              {value.end.type === 'count' && <input type="number" min={1} value={value.end.count} aria-label={t('Quantity')} onChange={(e) => set({ end: { type: 'count', count: Math.max(1, Number(e.target.value) || 1) } })} />}
+              {value.end.type === 'date' && <input type="date" value={value.end.date} aria-label={t('End date')} onChange={(e) => set({ end: { type: 'date', date: e.target.value } })} />}
             </>
           )}
           <button type="button" className="btn small" onClick={close}>
-            {t('Fertig')}
+            {t('Done')}
           </button>
         </div>
       )}

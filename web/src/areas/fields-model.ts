@@ -1,12 +1,12 @@
 /**
  * Rules of the Einfach-Modus for forms and tables (pure – shared by web/src/areas/fields.tsx and the tests).
  *
- * In Einfach-Modus a form shows only what most people fill in; the rest sits behind one "Weitere Felder" toggle
+ * In Einfach-Modus a form shows only what most people fill in; the rest sits behind one "More fields" toggle
  * (MoreFields), a table only its essential columns (useSimpleColumns). Nothing is ever lost: a section that already holds
  * a value opens by itself, a toggle someone opened stays open (per form, in this browser), and Profi shows everything.
  */
 
-/** Should a "Weitere Felder" section start open? */
+/** Should a "More fields" section start open? */
 export function moreFieldsOpen(opts: { simple: boolean; stored?: boolean | null; hasValue?: boolean }): boolean {
   if (!opts.simple) return true;
   if (opts.hasValue) return true;

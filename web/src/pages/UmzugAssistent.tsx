@@ -34,10 +34,10 @@ interface Preview {
 }
 
 const STEPS: [Step, string][] = [
-  ['source', 'Quelle'],
-  ['connect', 'Verbinden'],
-  ['preview', 'Vorschau'],
-  ['run', 'Umzug'],
+  ['source', 'Source'],
+  ['connect', 'Connect'],
+  ['preview', 'Preview'],
+  ['run', 'Switch over'],
 ];
 
 export function UmzugAssistent({ embedded }: { embedded?: boolean }) {
@@ -54,7 +54,7 @@ export function UmzugAssistent({ embedded }: { embedded?: boolean }) {
       )}
       {session.locations.length > 1 && (
         <div className="card um-target" data-tour="um-target">
-          <Field label="Ziel: in diesen Sub-Account importieren" hint="Jeder Sub-Account bekommt seine eigenen Verbindungen und Umzüge.">
+          <Field label="Ziel: in diesen Sub-Account importieren" hint="Every Sub-Account bekommt seine eigenen Verbindungen and Umzüge.">
             <Select value={target} onChange={setTarget} options={session.locations.map((l) => [l.id, l.name] as [string, string])} />
           </Field>
         </div>
@@ -300,20 +300,20 @@ function Wizard({ target, targetName }: { target: string; targetName: string }) 
 
           <div className="card" data-tour="um-options">
             <h3>Einstellungen</h3>
-            <Field label="Gibt es den Kontakt schon (gleiche E-Mail oder Telefonnummer)?">
+            <Field label="Gibt es the Kontakt already (gleiche E-Mail or Telefonnummer)?">
               <Select
                 value={options.merge}
                 onChange={(merge) => setOptions({ ...options, merge })}
                 options={[
                   ['fill', 'Nur leere Felder auffüllen (empfohlen)'],
-                  ['overwrite', 'Vorhandene Werte überschreiben'],
+                  ['overwrite', 'Vorhandene values überschreiben'],
                 ]}
               />
             </Field>
-            <Field label="Alle übernommenen Kontakte zusätzlich taggen (optional)" hint="Zum Beispiel „Umzug Mailchimp“ – so findest du sie später wieder.">
+            <Field label="Alle übernommenen Kontakte zusätzlich taggen (optional)" hint="to Beispiel „Umzug Mailchimp“ – so findest du sie später wieder.">
               <Input value={options.tag} maxLength={80} onChange={(tag) => setOptions({ ...options, tag })} />
             </Field>
-            {mode === 'file' && <Check checked={options.keep_files} onChange={(keep_files) => setOptions({ ...options, keep_files })} label="Hochgeladene Dateien nach dem Import behalten (sie enthalten Personendaten, Standard: löschen)" />}
+            {mode === 'file' && <Check checked={options.keep_files} onChange={(keep_files) => setOptions({ ...options, keep_files })} label="Hochgeladene Dateien after the Import behalten (sie enthalten Personendaten, Standard: delete)" />}
           </div>
 
           <div className="um-actions um-sticky">
@@ -367,7 +367,7 @@ function Wizard({ target, targetName }: { target: string; targetName: string }) 
           </p>
           <p>Es kommt mit: {parts.map((p) => PART_NAMES[p] ?? p).join(', ')}.</p>
           <p className="muted small">
-            Der Umzug läuft im Hintergrund, du kannst ihn pausieren und später fortsetzen. Schon vorhandene Kontakte werden {options.merge === 'fill' ? 'nur ergänzt' : 'überschrieben'}. Automationen kommen immer als Entwurf. Du kannst den ganzen Umzug danach rückgängig machen.
+            Der Umzug läuft im Hintergrund, du kannst ihn pausieren und später fortsetzen. Schon vorhandene Kontakte werden {options.merge === 'fill' ? 'Only supplemented' : 'überschrieben'}. Automationen kommen immer als Entwurf. Du kannst den ganzen Umzug danach rückgängig machen.
           </p>
         </Modal>
       )}

@@ -60,9 +60,9 @@ export function DraftOffer({ onTake }: { onTake: () => void }) {
   return (
     <div className="row small msg-draft-offer" role="status" style={{ alignItems: 'center', gap: 8 }}>
       <Icon name="bot" size={14} />
-      <span className="grow">{t('Neuer Entwurf verfügbar')} –</span>
+      <span className="grow">{t('New draft available')} –</span>
       <button type="button" className="btn small" onClick={onTake}>
-        {t('übernehmen')}
+        {t('use it')}
       </button>
     </div>
   );
@@ -73,19 +73,19 @@ export function DraftNote({ draft, available, onDiscarded }: { draft: ComposerDr
   const t = useT('inbox');
   const label = draft.channel === 'whatsapp' ? 'WhatsApp' : 'SMS';
   const discard = async () => {
-    if (!confirmAsk(t('Entwurf verwerfen?'))) return;
-    if (await act(() => api.del(`/api/messages/${draft.id}`), t('Entwurf verworfen'))) onDiscarded();
+    if (!confirmAsk(t('Discard the draft?'))) return;
+    if (await act(() => api.del(`/api/messages/${draft.id}`), t('Draft discarded'))) onDiscarded();
   };
   return (
     <div className="row small msg-draft-note" role="status" style={{ alignItems: 'center', gap: 8 }}>
       <Icon name="bot" size={14} />
       <span className="grow">
         {available
-          ? t('{channel}-Entwurf von {source} – prüfen, bei Bedarf ändern und senden.', { channel: label, source: draft.source || t('KI-Agent') })
-          : t('{channel}-Entwurf von {source} – {channel} ist hier nicht eingerichtet, der Text steht im Verlauf.', { channel: label, source: draft.source || t('KI-Agent') })}
+          ? t('{channel} draft by {source} – check it, edit if needed and send.', { channel: label, source: draft.source || t('AI agent') })
+          : t('{channel} draft by {source} – {channel} is not set up here, the text is in the thread.', { channel: label, source: draft.source || t('AI agent') })}
       </span>
       <button type="button" className="btn small secondary" onClick={discard}>
-        {t('Verwerfen')}
+        {t('Discard')}
       </button>
     </div>
   );
@@ -96,9 +96,9 @@ export function DraftBubbleActions({ m, onChanged }: { m: any; onChanged: () => 
   const t = useT('inbox');
   return (
     <div className="actions" style={{ marginTop: 6, alignItems: 'center' }}>
-      <span className="muted small">{t('Steht unten im Eingabefeld zum Senden.')}</span>{' '}
-      <button className="btn small secondary" onClick={async () => confirmAsk(t('Entwurf verwerfen?')) && (await act(() => api.del(`/api/messages/${m.id}`))) && onChanged()}>
-        {t('Verwerfen')}
+      <span className="muted small">{t('Ready to send in the composer below.')}</span>{' '}
+      <button className="btn small secondary" onClick={async () => confirmAsk(t('Discard the draft?')) && (await act(() => api.del(`/api/messages/${m.id}`))) && onChanged()}>
+        {t('Discard')}
       </button>
     </div>
   );

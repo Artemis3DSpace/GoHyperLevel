@@ -24,9 +24,9 @@ import '../areas/shell.css';
 
 /**
  * The sidebar of the app shell: logo (wide logo or square mark, light/dark variants by the sidebar's own
- * tone), project switcher, menu with department colours, hidden entries ("Alle Bereiche anzeigen"), and the
+ * tone), project switcher, menu with department colours, hidden entries ("Show all areas"), and the
  * narrow "rail" mode – icons only with tooltips, sub-menus as flyouts, Ctrl/⌘+B to switch, remembered per user.
- * Below 600 px (phones, a foldable folded, iPad Slide Over) the menu is a drawer behind the bottom bar's "Mehr"; from 600 px to
+ * Below 600 px (phones, a foldable folded, iPad Slide Over) the menu is a drawer behind the bottom bar's "More"; from 600 px to
  * 1023 px (iPad portrait, Split View, a foldable unfolded) the rail stays on screen whatever the preference; from 1024 px the full
  * sidebar or the rail the person chose (web/src/ios/platform.ts, docs/ios-web-app.md).
  */
@@ -34,10 +34,10 @@ import '../areas/shell.css';
 type NavItem = [string, IconName, string, string];
 export type NavEntry = ['group', string] | NavItem;
 
-// Live-Zusammenarbeit: colleagues' avatars next to the entry they are on ("Team im Menü zeigen", presence/Presence.tsx),
+// Live-Zusammenarbeit: colleagues' avatars next to the entry they are on ("Show the team in the menu", presence/Presence.tsx),
 // and for the keyboard a button right after the link that opens the same details.
 const { NavDots, NavPeopleKey } = lazyPages(() => import('../presence/Presence'), 'NavDots', 'NavPeopleKey');
-// Einfach-Modus: everything that is not in the menu, searchable, with "Anheften" – a chunk of its own (web/src/areas/MorePanel.tsx).
+// Einfach-Modus: everything that is not in the menu, searchable, with "Pin" – a chunk of its own (web/src/areas/MorePanel.tsx).
 const { MorePanel } = lazyPages(() => import('../areas/MorePanel'), 'MorePanel');
 
 const WIDE = '(min-width: 600px)';
@@ -140,9 +140,9 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
   // Menu: entries the person may use, minus the hidden ones (unless "show all"), headings only above a visible entry.
   const hidden = look.prefs.hidden;
   const isShown = (r: string) => look.showAll || !hidden.includes(r) || r === cur;
-  // Einfach-Modus (goals chosen): only the core and pinned entries in the list – the rest under "Mehr", Einstellungen pinned at
+  // Einfach-Modus (goals chosen): only the core and pinned entries in the list – the rest under "More", Einstellungen pinned at
   // the bottom (web/src/areas/adaptive.ts). The list only changes when the person pins or unpins; an open page from "Mehr" shows
-  // in a fixed slot above the "Mehr" button (`here`) with a pin, so nothing in the list jumps.
+  // in a fixed slot above the "More" button (`here`) with a pin, so nothing in the list jumps.
   const split = useNavSplit(entries.filter((n) => n[0] !== 'group' && isShown(n[0])).map((n) => n[0]), cur);
   const [more, setMore] = useState(false);
   useEffect(() => setMore(false), [cur]);
@@ -180,12 +180,12 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
     leftDemo();
     location.href = BASE;
   };
-  const toggleLabel = rail ? t('Seitenleiste erweitern (Strg B)') : t('Seitenleiste verkleinern (Strg B)');
+  const toggleLabel = rail ? t('Expand sidebar (Ctrl B)') : t('Collapse sidebar (Ctrl B)');
   const initial = (session.user.name || '?').slice(0, 1).toUpperCase();
 
   return (
     // On phones the open menu is a drawer over the page: a dialog that keeps the keyboard until it closes (main.tsx).
-    <aside id="side-nav" className={`side${open ? ' open' : ''}`} role={open ? 'dialog' : undefined} aria-modal={open || undefined} aria-label={open ? t('Menü') : undefined} data-tour="sidebar" onScroll={() => (setTip(null), setFly(null))}>
+    <aside id="side-nav" className={`side${open ? ' open' : ''}`} role={open ? 'dialog' : undefined} aria-modal={open || undefined} aria-label={open ? t('Menu') : undefined} data-tour="sidebar" onScroll={() => (setTip(null), setFly(null))}>
       <div className="brand" data-tour="brand">
         {rail ? (
           mark || wideLogo ? (
@@ -213,7 +213,7 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
       <nav>
         {favs.length > 0 && (
           <div className="nav-favs" data-tour="nav-favs">
-            <div className="group">{t('Favoriten')}</div>
+            <div className="group">{t('Favourites')}</div>
             {favs.map((f) => (
               <span key={`fav-${f.path}`} className="nav-item nav-fav">
                 <NavLink to={f.path} className={here === f.path ? 'on' : ''} dept={DEPT_OF_ROUTE[rootOf(f.path)]} label={rail ? f.label : undefined} {...tipFor(f.label)}>
@@ -221,7 +221,7 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
                   <span className="nav-label">{f.label}</span>
                 </NavLink>
                 {!rail && (
-                  <button type="button" className="side-iconbtn nav-fav-x" onClick={() => toggleFav(session.user.id, f)} aria-label={t('{name} aus den Favoriten nehmen', { name: f.label })} title={t('Aus den Favoriten nehmen')}>
+                  <button type="button" className="side-iconbtn nav-fav-x" onClick={() => toggleFav(session.user.id, f)} aria-label={t('Remove {name} from favourites', { name: f.label })} title={t('Remove from favourites')}>
                     ×
                   </button>
                 )}
@@ -232,14 +232,14 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
         {session.user.role === 'admin' && (
           <>
             <span className="nav-item">
-              <NavLink to="agency" className={cur === 'agency' ? 'on' : ''} tour="nav-agency" dept="agency" label={rail ? t('Agentur') : undefined} {...tipFor(t('Agentur'))}>
+              <NavLink to="agency" className={cur === 'agency' ? 'on' : ''} tour="nav-agency" dept="agency" label={rail ? t('Agency') : undefined} {...tipFor(t('Agency'))}>
                 <Icon name="agency" size={18} />
-                <span className="nav-label">{t('Agentur')}</span>
-                {dots('agency', t('Agentur'))}
+                <span className="nav-label">{t('Agency')}</span>
+                {dots('agency', t('Agency'))}
               </NavLink>
-              {dotsKey('agency', t('Agentur'))}
+              {dotsKey('agency', t('Agency'))}
             </span>
-            <div className="group">{t('Sub-Account')}</div>
+            <div className="group">{t('Sub-account')}</div>
           </>
         )}
         {items.map((n, i) => {
@@ -293,24 +293,24 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
                 {!rail && <span className="nav-label">{hereItem[2]}</span>}
               </NavLink>
               {!rail && (
-                <button type="button" className="side-iconbtn side-herepin" onClick={() => void setPinned(hereItem[0], true, look.prefs)} aria-label={t('{name} ins Menü heften', { name: hereItem[2] })} title={t('Ins Menü heften')}>
+                <button type="button" className="side-iconbtn side-herepin" onClick={() => void setPinned(hereItem[0], true, look.prefs)} aria-label={t('Pin {name} to the menu', { name: hereItem[2] })} title={t('Pin to the menu')}>
                   <Icon name="pin" size={15} />
                 </button>
               )}
             </span>
           )}
-          <button className={`side-showall side-morebtn${more || hereItem ? ' on' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-haspopup="dialog" data-tour="nav-more" aria-label={t('Mehr: alle Bereiche ({n})', { n: moreCount })} {...tipFor(t('Mehr: alle Bereiche ({n})', { n: moreCount }))}>
+          <button className={`side-showall side-morebtn${more || hereItem ? ' on' : ''}`} onClick={() => setMore(!more)} aria-expanded={more} aria-haspopup="dialog" data-tour="nav-more" aria-label={t('More: all areas ({n})', { n: moreCount })} {...tipFor(t('More: all areas ({n})', { n: moreCount }))}>
             <Icon name="grid" size={16} />
             {!rail && (
               <span>
-                {t('Mehr')} <small className="side-morecount">{moreCount}</small>
+                {t('More')} <small className="side-morecount">{moreCount}</small>
               </span>
             )}
           </button>
           {entries.some((n) => n[0] === 'settings') && (
-            <NavLink to="settings" className={`side-showall side-settings${cur === 'settings' ? ' on' : ''}`} tour="nav-settings" label={rail ? t('Einstellungen') : undefined} {...tipFor(t('Einstellungen'))}>
+            <NavLink to="settings" className={`side-showall side-settings${cur === 'settings' ? ' on' : ''}`} tour="nav-settings" label={rail ? t('Settings') : undefined} {...tipFor(t('Settings'))}>
               <Icon name="settings" size={16} />
-              {!rail && <span>{t('Einstellungen')}</span>}
+              {!rail && <span>{t('Settings')}</span>}
             </NavLink>
           )}
           {more && (
@@ -325,12 +325,12 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
           <button
             className="side-showall"
             onClick={() => setShowAll(!look.showAll)}
-            aria-label={look.showAll ? t('Ausgeblendete Bereiche wieder verbergen') : t('Alle Bereiche anzeigen')}
+            aria-label={look.showAll ? t('Hide the hidden areas again') : t('Show all areas')}
             data-tour="nav-show-all"
-            {...tipFor(look.showAll ? t('Ausgeblendete verbergen') : t('Alle Bereiche anzeigen ({n} ausgeblendet)', { n: hiddenCount }))}
+            {...tipFor(look.showAll ? t('Hide hidden ones') : t('Show all areas ({n} hidden)', { n: hiddenCount }))}
           >
             <Icon name={look.showAll ? 'eyeOff' : 'opened'} size={16} />
-            {!rail && <span>{look.showAll ? t('Ausgeblendete verbergen') : t('Alle Bereiche anzeigen ({n})', { n: hiddenCount })}</span>}
+            {!rail && <span>{look.showAll ? t('Hide hidden ones') : t('Show all areas ({n})', { n: hiddenCount })}</span>}
           </button>
         </div>
       ) : null}
@@ -340,11 +340,11 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
             <span className="side-avatar" title={session.user.name} {...tipFor(session.user.name)}>
               {initial}
             </span>
-            <button className="side-iconbtn" onClick={() => navigate('settings/appearance')} aria-label={t('Darstellung')} {...tipFor(t('Darstellung'))}>
+            <button className="side-iconbtn" onClick={() => navigate('settings/appearance')} aria-label={t('Appearance')} {...tipFor(t('Appearance'))}>
               <Icon name="palette" size={17} />
             </button>
             <LanguageMenu tip={tipFor} />
-            <button className="side-iconbtn" onClick={() => void logout()} aria-label={t('Abmelden')} {...tipFor(t('Abmelden'))}>
+            <button className="side-iconbtn" onClick={() => void logout()} aria-label={t('Sign out')} {...tipFor(t('Sign out'))}>
               <Icon name="logout" size={17} />
             </button>
           </>
@@ -355,7 +355,7 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
                 {session.user.name}
               </span>
               <LanguageMenu />
-              <button className="side-iconbtn" onClick={() => navigate('settings/appearance')} aria-label={t('Darstellung anpassen')} title={t('Darstellung anpassen')} data-tour="nav-appearance">
+              <button className="side-iconbtn" onClick={() => navigate('settings/appearance')} aria-label={t('Customise appearance')} title={t('Customise appearance')} data-tour="nav-appearance">
                 <Icon name="palette" size={17} />
               </button>
             </div>
@@ -366,7 +366,7 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
                 void logout();
               }}
             >
-              {t('Abmelden')}
+              {t('Sign out')}
             </a>
             <br />
             <VersionTag />

@@ -11,31 +11,31 @@ export function SystemMailsCard() {
   if (!list.data) return null;
   const save = async () => {
     if (!edit) return;
-    if (await act(() => api.put(`/api/agency/system-mails/${edit.key}`, { subject: edit.subject, body: edit.body }), t('Gespeichert'))) {
+    if (await act(() => api.put(`/api/agency/system-mails/${edit.key}`, { subject: edit.subject, body: edit.body }), t('Saved'))) {
       setEdit(null);
       list.reload();
     }
   };
   return (
     <div className="card" data-tour="system-mails">
-      <h2 style={{ marginTop: 0 }}>{t('Texte der System-Mails')}</h2>
-      <p className="muted small">{t('Einladung, Anmelde-Link und Willkommens-Mail in deinen eigenen Worten. Ohne eigene Fassung gilt der Standardtext.')}</p>
+      <h2 style={{ marginTop: 0 }}>{t('System mail texts')}</h2>
+      <p className="muted small">{t('Invitation, sign-in link and welcome mail in your own words. Without your version the standard text is used.')}</p>
       <table className="t">
         <tbody>
           {list.data.map((m) => (
             <tr key={m.key}>
               <td>
-                {t(m.label)} {m.custom ? <Badge tone="blue">{t('eigener Text')}</Badge> : <Badge>{t('Standard')}</Badge>}
+                {t(m.label)} {m.custom ? <Badge tone="blue">{t('own text')}</Badge> : <Badge>{t('Default')}</Badge>}
                 {m.updated_at && <div className="muted small">{dt(m.updated_at)}</div>}
               </td>
               <td style={{ textAlign: 'right' }}>
                 <div className="actions" style={{ justifyContent: 'flex-end' }}>
                   <button className="btn small secondary" onClick={() => setEdit({ ...m, subject: m.subject || m.default_subject, body: m.body || m.default_body })}>
-                    {t('Anpassen')}
+                    {t('Customise')}
                   </button>
                   {m.custom && (
-                    <button className="btn small secondary" onClick={async () => confirmAsk(t('Wieder den Standardtext verwenden?')) && (await act(() => api.del(`/api/agency/system-mails/${m.key}`))) && list.reload()}>
-                      {t('Standard')}
+                    <button className="btn small secondary" onClick={async () => confirmAsk(t('Use the standard text again?')) && (await act(() => api.del(`/api/agency/system-mails/${m.key}`))) && list.reload()}>
+                      {t('Default')}
                     </button>
                   )}
                 </div>
@@ -51,14 +51,14 @@ export function SystemMailsCard() {
           wide
           footer={
             <button className="btn" disabled={!edit.subject.trim() || !edit.body.includes('{{link}}')} onClick={save}>
-              {t('Speichern')}
+              {t('Save')}
             </button>
           }
         >
-          <Field label={t('Betreff')}>
+          <Field label={t('Subject')}>
             <Input value={edit.subject} onChange={(v) => setEdit({ ...edit, subject: v })} />
           </Field>
-          <Field label={t('Text')} hint={t('Platzhalter: {list} – {{link}} muss im Text stehen.', { list: edit.vars.map((v: string) => `{{${v}}}`).join(', ') })}>
+          <Field label={t('Text')} hint={t('Placeholders: {list} – {{link}} must be in the text.', { list: edit.vars.map((v: string) => `{{${v}}}`).join(', ') })}>
             <Textarea rows={10} value={edit.body} onChange={(v) => setEdit({ ...edit, body: v })} />
           </Field>
         </Modal>

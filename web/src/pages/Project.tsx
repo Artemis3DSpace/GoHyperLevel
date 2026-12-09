@@ -9,12 +9,12 @@ import { Slot } from '../slots';
 import { SortableGrid } from '../sortable/Sortable';
 
 export const STATUS: Record<string, [string, any]> = {
-  idee: ['Idee', 'gray'],
-  entwicklung: ['In Entwicklung', 'yellow'],
+  idee: ['Idea', 'gray'],
+  entwicklung: ['In development', 'yellow'],
   beta: ['Beta', 'purple'],
   live: ['Live', 'green'],
-  pausiert: ['Pausiert', 'gray'],
-  archiviert: ['Archiviert', 'gray'],
+  pausiert: ['Paused', 'gray'],
+  archiviert: ['Archived', 'gray'],
 };
 
 export function UptimeDot({ uptime }: { uptime: any }) {
@@ -37,7 +37,7 @@ function ListEditor({ items, onChange, fields }: { items: any[]; onChange: (v: a
           {fields.map(([k, ph]) => (
             <Input key={k} value={typeof it === 'string' ? it : it[k]} onChange={(v) => onChange(items.map((x, j) => (j === i ? (fields.length === 1 && typeof x === 'string' ? v : { ...x, [k]: v }) : x)))} placeholder={ph} />
           ))}
-          <button className="btn small ghost" aria-label="Entfernen" onClick={() => onChange(items.filter((_, j) => j !== i))}>
+          <button className="btn small ghost" aria-label="Remove" onClick={() => onChange(items.filter((_, j) => j !== i))}>
             ✕
           </button>
         </div>
@@ -61,7 +61,7 @@ export function Project() {
   const loc = session.locations.find((l) => l.id === session.locationId);
   return (
     <>
-      <PageHead title={loc?.name ?? 'Projekt'} sub={v.tagline || 'Projekt-Steckbrief'}>
+      <PageHead title={loc?.name ?? 'Project'} sub={v.tagline || 'Projekt-Steckbrief'}>
         <Badge tone={STATUS[v.status]?.[1]}>{STATUS[v.status]?.[0] ?? v.status}</Badge>
         <ClaudeButton sessions={p.data.claude_sessions} />
         <CodexButton sessions={p.data.codex_sessions} />
@@ -71,14 +71,14 @@ export function Project() {
           </a>
         )}
         {edit && (
-          <button className="btn" data-tour="project-save" onClick={async () => (await act(() => api.put('/api/project', v), 'Gespeichert')) && (p.reload(), void refreshProjects(session))}>
+          <button className="btn" data-tour="project-save" onClick={async () => (await act(() => api.put('/api/project', v), 'Saved')) && (p.reload(), void refreshProjects(session))}>
             Speichern
           </button>
         )}
       </PageHead>
       <SortableGrid id="project.stats" className="stats" data-tour="project-stats">
-        <Stat key="contacts" label="Kontakte" value={s.contacts} />
-        <Stat key="deals" label="Offene Deals" value={s.open_opportunities} sub={euro(s.open_value)} />
+        <Stat key="contacts" label="Contacts" value={s.contacts} />
+        <Stat key="deals" label="Open deals" value={s.open_opportunities} sub={euro(s.open_value)} />
         <Stat key="tasks" label="Aufgaben offen" value={s.open_tasks} sub={s.overdue_tasks ? `${s.overdue_tasks} überfällig` : undefined} />
         <Stat key="inbox" label="Ungelesen / Entwürfe" value={`${s.unread} / ${s.drafts}`} />
         <Stat key="website" tour="project-uptime" label="Website" value={<UptimeDot uptime={p.data.uptime} />} sub={s.last_activity ? `Aktiv ${ago(s.last_activity)}` : undefined} />
@@ -89,23 +89,23 @@ export function Project() {
             <Field label="Status" tour="project-status">
               <Select value={v.status} onChange={(x) => set({ status: x })} options={Object.entries(STATUS).map(([k, [l]]) => [k, l])} />
             </Field>
-            <Field label="Kategorie">
+            <Field label="Category">
               <Input value={v.category} onChange={(x) => set({ category: x })} placeholder="z. B. App, Spiel, Marktplatz" />
             </Field>
           </div>
-          <Field label="Kurzbeschreibung">
+          <Field label="Summary">
             <Input value={v.tagline} onChange={(x) => set({ tagline: x })} />
           </Field>
-          <Field label="Website" hint="Wird alle 10 Minuten auf Erreichbarkeit geprüft." tour="project-website">
+          <Field label="Website" hint="is alle 10 Minuten on Erreichbarkeit geprüft." tour="project-website">
             <Input value={v.website} onChange={(x) => set({ website: x })} placeholder="https://…" />
           </Field>
-          <Field label="Beschreibung">
+          <Field label="Description">
             <Textarea value={v.description} onChange={(x) => set({ description: x })} rows={5} />
           </Field>
-          <Field label="Ziele" tour="project-goals">
+          <Field label="Goals" tour="project-goals">
             <Textarea value={v.goals} onChange={(x) => set({ goals: x })} rows={4} placeholder="Was soll bis wann erreicht sein?" />
           </Field>
-          <Field label="Notizen">
+          <Field label="Notes">
             <Textarea value={v.notes} onChange={(x) => set({ notes: x })} rows={6} />
           </Field>
         </div>
@@ -114,7 +114,7 @@ export function Project() {
           <Slot name="project.files" />
           <div className="card" data-tour="project-kpis">
             <h2>Kennzahlen</h2>
-            <ListEditor items={v.kpis} onChange={(kpis) => set({ kpis })} fields={[['label', 'Kennzahl'], ['value', 'Ist'], ['target', 'Ziel']]} />
+            <ListEditor items={v.kpis} onChange={(kpis) => set({ kpis })} fields={[['label', 'Number'], ['value', 'Actual'], ['target', 'Goal']]} />
           </div>
           <div className="card">
             <h2>Links</h2>
@@ -160,12 +160,12 @@ export function ProjectsOverview() {
   const [filter, setFilter] = useState('');
   if (!list.data) return <Spinner />;
   // Archived projects only show up when asked for.
-  const shown = list.data.filter((l) => (filter ? l.profile.status === filter : l.profile.status !== 'archiviert')).sort((a, b) => (b.profile.priority ?? 0) - (a.profile.priority ?? 0) || a.name.localeCompare(b.name));
+  const shown = list.data.filter((l) => (filter ? l.profile.status === filter : l.profile.status !== 'archived')).sort((a, b) => (b.profile.priority ?? 0) - (a.profile.priority ?? 0) || a.name.localeCompare(b.name));
   if (!list.data.length) return <Empty>Noch keine Projekte.</Empty>;
   return (
     <>
       <div className="row" style={{ marginBottom: 12, maxWidth: 360 }}>
-        <Select value={filter} onChange={setFilter} placeholder="Alle Status" options={Object.entries(STATUS).map(([k, [l]]) => [k, l])} />
+        <Select value={filter} onChange={setFilter} placeholder="All statuses" options={Object.entries(STATUS).map(([k, [l]]) => [k, l])} />
       </div>
       {/* in the order the person dragged them into (web/src/sortable); new projects join at the end, a status filter keeps the rest's order */}
       <SortableGrid id="agency.projects" className="proj-grid" data-tour="agency-projects">
@@ -208,7 +208,7 @@ export function ProjectsOverview() {
                 <span>Post & Entwürfe</span>
               </div>
             </div>
-            <div className="muted small">{l.stats.contacts} Kontakte · {l.stats.last_activity ? `aktiv ${ago(l.stats.last_activity)}` : 'noch keine Aktivität'}</div>
+            <div className="muted small">{l.stats.contacts} Kontakte · {l.stats.last_activity ? `aktiv ${ago(l.stats.last_activity)}` : 'still no Aktivität'}</div>
           </div>
         ))}
       </SortableGrid>

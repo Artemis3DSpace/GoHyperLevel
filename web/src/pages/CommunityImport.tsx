@@ -9,20 +9,20 @@ import { readCsvFile } from '../csv-file';
  * move posts in as Markdown files, and take members and posts out again. Server side: modules/community-import.ts.
  */
 
-const FIELD_LABEL: Record<string, string> = { email: 'E-Mail', name: 'Name', first_name: 'Vorname', last_name: 'Nachname', joined: 'Mitglied seit', tier: 'Stufe', points: 'Punkte', tags: 'Tags', phone: 'Telefon' };
-const STATE: Record<string, [string, 'green' | 'blue' | 'red' | 'gray']> = { new: ['Neu', 'green'], contact_exists: ['Kontakt bekannt', 'blue'], member_exists: ['Schon dabei', 'gray'], invalid: ['Ungültig', 'red'], duplicate: ['Doppelt', 'gray'] };
+const FIELD_LABEL: Record<string, string> = { email: 'Email', name: 'Name', first_name: 'First name', last_name: 'Last name', joined: 'Mitglied seit', tier: 'Stage', points: 'Points', tags: 'Tags', phone: 'Phone' };
+const STATE: Record<string, [string, 'green' | 'blue' | 'red' | 'gray']> = { new: ['New', 'green'], contact_exists: ['Kontakt bekannt', 'blue'], member_exists: ['Schon dabei', 'gray'], invalid: ['Invalid', 'red'], duplicate: ['Doppelt', 'gray'] };
 
 export function ImportModal({ group, onClose, onDone }: { group: any; onClose: () => void; onDone: () => void }) {
   const [tab, setTab] = useState('members');
   return (
-    <Modal title="Importieren und Exportieren" onClose={onClose} wide>
+    <Modal title="import and Exportieren" onClose={onClose} wide>
       <div className="cma" data-tour="community-import">
         <Sub
           value={tab}
           onChange={setTab}
           tabs={[
             ['members', 'Mitglieder importieren'],
-            ['posts', 'Beiträge importieren'],
+            ['posts', 'Importing posts...'],
             ['export', 'Exportieren'],
             ['skool', 'Umzug von Skool'],
           ]}
@@ -82,14 +82,14 @@ function Members({ group, onDone }: { group: any; onDone: () => void }) {
           <br />
           <span className="muted small">Spalten wie Name oder Vorname/Nachname, E-Mail, Mitglied seit, Stufe – die Namen erkennen wir selbst (auch englische, auch Skool-Export).</span>
         </p>
-        <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => onFile(e.target)} aria-label="CSV-Datei wählen" />
+        <input type="file" accept=".csv,text/csv,text/plain" onChange={(e) => onFile(e.target)} aria-label="Choose CSV file" />
       </div>
-      <Field label="… oder hier einfügen">
+      <Field label="… or paste it here">
         <Textarea rows={4} value={csv} onChange={(v) => (setCsv(v), setPlan(null))} placeholder={'Name,Email,Joined\nAnna Muster,anna@example.de,2023-03-14'} />
       </Field>
       <div className="cma-actions" style={{ marginTop: 0 }}>
         <button className="btn" disabled={!csv.trim() || busy} onClick={check}>
-          {busy ? 'Prüfe …' : 'Prüfen (nichts wird gespeichert)'}
+          {busy ? 'Checking …' : 'Check (nothing will be saved)'}
         </button>
         {plan && (
           <div style={{ width: 230 }}>
@@ -173,11 +173,11 @@ function Members({ group, onDone }: { group: any; onDone: () => void }) {
           </div>
           {plan.truncated || plan.items.length > 60 ? <p className="muted small">Gezeigt werden die ersten 60 von {plan.counts.total} Zeilen – Probleme stehen zuerst.</p> : null}
           <h4 style={{ margin: '4px 0 0' }}>Optionen</h4>
-          <Check checked={opt.import_points} onChange={(v) => setOpt({ ...opt, import_points: v })} label="Punkte aus der Datei als Startguthaben übernehmen" />
+          <Check checked={opt.import_points} onChange={(v) => setOpt({ ...opt, import_points: v })} label="Punkte from the file as Startguthaben übernehmen" />
           <Check checked={opt.grant_tier_access} onChange={(v) => setOpt({ ...opt, grant_tier_access: v })} label="Kurse der Stufe freischalten" />
           <Check checked={opt.send_mail} onChange={(v) => setOpt({ ...opt, send_mail: v })} label="Jedem eine E-Mail mit dem Link zur Community senden" />
-          <Check checked={opt.trigger_workflows} onChange={(v) => setOpt({ ...opt, trigger_workflows: v })} label="Workflows für neue Kontakte starten (sonst bleibt der Import still)" />
-          <Check checked={opt.confirm_rights} onChange={(v) => setOpt({ ...opt, confirm_rights: v })} label="Ich darf diese Personen kontaktieren und speichern (z. B. weil sie meiner Community selbst beigetreten sind)." />
+          <Check checked={opt.trigger_workflows} onChange={(v) => setOpt({ ...opt, trigger_workflows: v })} label="Workflows for new Kontakte starten (otherwise bleibt the Import still)" />
+          <Check checked={opt.confirm_rights} onChange={(v) => setOpt({ ...opt, confirm_rights: v })} label="Ich darf diese Personen kontaktieren and speichern (z. B. weil sie meiner Community selbst beigetreten are)." />
           <div className="cma-actions">
             <button className="btn" disabled={!opt.confirm_rights || busy || (plan.counts.new + plan.counts.contact_exists === 0)} onClick={go}>
               {busy ? 'Importiere …' : `${plan.counts.new + plan.counts.contact_exists} Personen importieren`}
@@ -211,14 +211,14 @@ function Posts({ group, onDone }: { group: any; onDone: () => void }) {
       <div className="cma-drop">
         <input type="file" accept=".md,.markdown,.txt,text/markdown,text/plain" multiple onChange={(e) => onFiles(e.target)} aria-label="Markdown-Dateien wählen" />
         <p className="muted small" style={{ marginBottom: 0 }}>
-          {files.length ? `${files.length} Dateien gewählt` : 'Bis zu 500 Dateien, je höchstens 120 KB'}
+          {files.length ? `${files.length} Dateien gewählt` : 'until to 500 Dateien, je höchstens 120 KB'}
         </p>
       </div>
       <div className="cma-two">
         <Field label="Standard-Kanal">
           <Select value={channel} onChange={(v) => (setChannel(v), setPlan(null))} placeholder="Erster freier Kanal" options={(group.channels ?? []).map((c: any) => [c.id, c.name])} />
         </Field>
-        <Check checked={keep} onChange={(v) => (setKeep(v), setPlan(null))} label="Datum aus der Datei übernehmen" />
+        <Check checked={keep} onChange={(v) => (setKeep(v), setPlan(null))} label="date from the file übernehmen" />
       </div>
       <div className="cma-actions" style={{ marginTop: 0 }}>
         <button className="btn" disabled={!files.length} onClick={async () => setPlan(await act(() => api.post<any>(`/api/community/groups/${group.id}/import/posts/preview`, body())))}>

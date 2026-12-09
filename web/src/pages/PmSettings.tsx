@@ -10,13 +10,13 @@ import { useT } from '../i18n';
 
 const COLORS = ['#94a3b8', '#2563eb', '#7c3aed', '#db2777', '#ea580c', '#ca8a04', '#059669', '#0891b2', '#dc2626', '#475569'];
 // German labels (message ids of the pm catalog), shown through t()
-const CATEGORY: Record<string, string> = { todo: 'Zu erledigen', active: 'In Arbeit', done: 'Erledigt' };
+const CATEGORY: Record<string, string> = { todo: 'To do', active: 'In progress', done: 'Done' };
 
 export function PmSettings({ project, reload }: { project: ProjectDetail; reload: () => Promise<unknown> }) {
   const t = useT('pm');
   const meta = usePmMeta();
   const session = useSession();
-  if (!meta) return <div className="pm-loading">{t('Lädt…')}</div>;
+  if (!meta) return <div className="pm-loading">{t('Loading…')}</div>;
   return (
     <div className="pm-settings" data-tour="pm-settings">
       <General project={project} meta={meta} reload={reload} />
@@ -67,14 +67,14 @@ function General({ project, meta, reload }: { project: ProjectDetail; meta: Meta
   const set = (patch: Partial<ReturnType<typeof init>>) => setF({ ...f, ...patch });
   const linked = !!(f.contact || f.company || f.deal);
   return (
-    <Card title={t('Allgemein')} tour="pm-set-general">
+    <Card title={t('General')} tour="pm-set-general">
       <div className="grid2">
         <Field label="Name">
           <input value={f.name} onChange={(e) => set({ name: e.target.value })} />
         </Field>
-        <Field label={t('Verantwortlich')}>
+        <Field label={t('Owner')}>
           <select value={f.owner_id} onChange={(e) => set({ owner_id: e.target.value })}>
-            <option value="">{t('Niemand')}</option>
+            <option value="">{t('Nobody')}</option>
             {meta.team.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -83,12 +83,12 @@ function General({ project, meta, reload }: { project: ProjectDetail; meta: Meta
           </select>
         </Field>
       </div>
-      <Field label={t('Beschreibung')}>
+      <Field label={t('Description')}>
         <Textarea value={f.description} onChange={(v) => set({ description: v })} />
       </Field>
       <div className="grid3">
-        <Field label={t('Farbe')}>
-          <div className="pm-colors" role="radiogroup" aria-label={t('Projektfarbe')}>
+        <Field label={t('Colour')}>
+          <div className="pm-colors" role="radiogroup" aria-label={t('Project colour')}>
             {COLORS.map((c) => (
               <button type="button" key={c} role="radio" aria-checked={f.color === c} aria-label={c} className={f.color === c ? 'on' : ''} style={{ background: c }} onClick={() => set({ color: c })} />
             ))}
@@ -96,49 +96,49 @@ function General({ project, meta, reload }: { project: ProjectDetail; meta: Meta
         </Field>
         <Field label="Status">
           <select value={f.status} onChange={(e) => set({ status: e.target.value as ProjectDetail['status'] })}>
-            <option value="active">{t('Aktiv')}</option>
-            <option value="paused">{t('Pausiert')}</option>
-            <option value="done">{t('Abgeschlossen')}</option>
-            {!project.is_default && <option value="archived">{t('Archiviert')}</option>}
+            <option value="active">{t('Active')}</option>
+            <option value="paused">{t('Paused')}</option>
+            <option value="done">{t('Completed')}</option>
+            {!project.is_default && <option value="archived">{t('Archived')}</option>}
           </select>
         </Field>
-        <Field label={t('Stundensatz (€)')} hint={t('Gilt für Zeiten dieses Projekts, wenn keine Person einen eigenen Satz hat')}>
-          <input value={f.rate} inputMode="decimal" placeholder={t('z. B. 95')} onChange={(e) => set({ rate: e.target.value })} />
+        <Field label={t('Hourly rate (€)')} hint={t('Applies to time in this project when no person has a rate of their own')}>
+          <input value={f.rate} inputMode="decimal" placeholder={t('e.g. 95')} onChange={(e) => set({ rate: e.target.value })} />
         </Field>
       </div>
       <div className="grid2">
-        <Field label={t('Start')}>
+        <Field label={t('Home')}>
           <input type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
         </Field>
-        <Field label={t('Ziel-Termin')}>
+        <Field label={t('Target date')}>
           <input type="date" value={f.due} min={f.start || undefined} onChange={(e) => set({ due: e.target.value })} />
         </Field>
       </div>
-      <h3 className="pm-h3">{t('Kunde')}</h3>
-      <p className="muted small">{t('Das Projekt gehört zu einem Kontakt, einer Firma oder einem Deal – so erscheint es bei ihnen und im Kundenportal.')}</p>
+      <h3 className="pm-h3">{t('Customer')}</h3>
+      <p className="muted small">{t('The project belongs to a contact, a company or a deal – so it shows up with them and in the client portal.')}</p>
       <div className="grid3">
-        <Field label={t('Kontakt')}>
-          <LinkPicker type="contact" label={t('Kontakt')} value={f.contact} onChange={(v) => set({ contact: v })} />
+        <Field label={t('Contact')}>
+          <LinkPicker type="contact" label={t('Contact')} value={f.contact} onChange={(v) => set({ contact: v })} />
         </Field>
-        <Field label={t('Firma')}>
-          <LinkPicker type="company" label={t('Firma')} value={f.company} onChange={(v) => set({ company: v })} />
+        <Field label={t('Company')}>
+          <LinkPicker type="company" label={t('Company')} value={f.company} onChange={(v) => set({ company: v })} />
         </Field>
         <Field label={t('Deal')}>
           <LinkPicker type="opportunity" label={t('Deal')} value={f.deal} onChange={(v) => set({ deal: v })} />
         </Field>
       </div>
       <label className="check">
-        <input type="checkbox" checked={f.skip_weekends} onChange={(e) => set({ skip_weekends: e.target.checked })} /> {t('Nur Werktage planen (Wochenenden zählen nicht beim Verschieben und im Gantt)')}
+        <input type="checkbox" checked={f.skip_weekends} onChange={(e) => set({ skip_weekends: e.target.checked })} /> {t('Plan working days only (weekends do not count when moving and in the Gantt)')}
       </label>
       <label className="check">
-        <input type="checkbox" checked={f.billable} onChange={(e) => set({ billable: e.target.checked })} /> {t('Zeiten dieses Projekts sind standardmäßig abrechenbar')}
+        <input type="checkbox" checked={f.billable} onChange={(e) => set({ billable: e.target.checked })} /> {t('Time in this project is billable by default')}
       </label>
       <label className="check" data-tour="pm-portal-toggle">
-        <input type="checkbox" checked={f.portal} onChange={(e) => set({ portal: e.target.checked })} /> {t('Im Kundenportal freigeben (nur lesen: Board, Fortschritt, Meilensteine)')}
+        <input type="checkbox" checked={f.portal} onChange={(e) => set({ portal: e.target.checked })} /> {t('Share in the client portal (read-only: board, progress, milestones)')}
       </label>
       {f.portal && (
         <p className={`pm-note${linked ? '' : ' warn'}`} role="status">
-          {linked ? t('Der verknüpfte Kunde sieht dieses Projekt im Mitgliederbereich unter „Meine Projekte“. Interne Aufgaben (in der Aufgabe als „Nur intern“ markiert), Kommentare, Zeiten und Stundensätze bleiben verborgen.') : t('Niemand sieht das Projekt, solange kein Kontakt, keine Firma und kein Deal verknüpft ist.')}
+          {linked ? t('The linked client sees this project in the members’ area under “My projects”. Internal tasks (marked “Internal only” in the task), comments, time and hourly rates stay hidden.') : t('Nobody sees the project as long as no contact, company or deal is linked.')}
         </p>
       )}
       <div className="actions">
@@ -148,7 +148,7 @@ function General({ project, meta, reload }: { project: ProjectDetail; meta: Meta
           disabled={!f.name.trim()}
           onClick={async () => {
             const cents = f.rate.trim() ? eurosToCents(f.rate) : null;
-            if (f.rate.trim() && cents === null) return toast(t('Stundensatz bitte als Zahl angeben'));
+            if (f.rate.trim() && cents === null) return toast(t('Please enter the hourly rate as a number'));
             const r = await act(
               () =>
                 api.patch(`/api/pm/projects/${project.id}`, {
@@ -167,12 +167,12 @@ function General({ project, meta, reload }: { project: ProjectDetail; meta: Meta
                   company_id: f.company?.id ?? null,
                   opportunity_id: f.deal?.id ?? null,
                 }),
-              t('Gespeichert'),
+              t('Saved'),
             );
             if (r) await reload();
           }}
         >
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </div>
     </Card>
@@ -195,33 +195,33 @@ function Statuses({ project, reload }: { project: ProjectDetail; reload: () => P
     await done(await act(() => api.put(`/api/pm/projects/${project.id}/statuses/order`, { ids })));
   };
   return (
-    <Card title="Status" hint={t('Jedes Projekt hat eigene Status – die Spalten im Board. Die Kategorie sagt, ob eine Aufgabe als offen, in Arbeit oder erledigt zählt.')} tour="pm-set-statuses">
+    <Card title="Status" hint={t('Each project has its own statuses – the columns of the board. The category says whether a task counts as open, in progress or done.')} tour="pm-set-statuses">
       {list.map((s, i) => (
         <div key={s.id} className="pm-set-row">
-          <input type="color" value={s.color} aria-label={t('Farbe von {name}', { name: s.name })} onChange={async (e) => done(await act(() => api.patch(`/api/pm/statuses/${s.id}`, { color: e.target.value })))} />
-          <NameInput value={s.name} label={t('Name des Status')} onSave={async (v) => done(await act(() => api.patch(`/api/pm/statuses/${s.id}`, { name: v })))} />
-          <select value={s.category} aria-label={t('Kategorie von {name}', { name: s.name })} onChange={async (e) => done(await act(() => api.patch(`/api/pm/statuses/${s.id}`, { category: e.target.value })))}>
+          <input type="color" value={s.color} aria-label={t('Colour of {name}', { name: s.name })} onChange={async (e) => done(await act(() => api.patch(`/api/pm/statuses/${s.id}`, { color: e.target.value })))} />
+          <NameInput value={s.name} label={t('Status name')} onSave={async (v) => done(await act(() => api.patch(`/api/pm/statuses/${s.id}`, { name: v })))} />
+          <select value={s.category} aria-label={t('Category of {name}', { name: s.name })} onChange={async (e) => done(await act(() => api.patch(`/api/pm/statuses/${s.id}`, { category: e.target.value })))}>
             {Object.entries(CATEGORY).map(([k, l]) => (
               <option key={k} value={k}>
                 {t(l)}
               </option>
             ))}
           </select>
-          <button type="button" className="icon-btn" disabled={i === 0} aria-label={t('Nach oben')} onClick={() => swap(i, -1)}>
+          <button type="button" className="icon-btn" disabled={i === 0} aria-label={t('Move up')} onClick={() => swap(i, -1)}>
             ↑
           </button>
-          <button type="button" className="icon-btn" disabled={i === list.length - 1} aria-label={t('Nach unten')} onClick={() => swap(i, 1)}>
+          <button type="button" className="icon-btn" disabled={i === list.length - 1} aria-label={t('Move down')} onClick={() => swap(i, 1)}>
             ↓
           </button>
-          <button type="button" className="icon-btn" aria-label={t('{name} löschen', { name: s.name })} onClick={() => setDel({ s, to: list.find((x) => x.id !== s.id)?.id ?? '' })}>
+          <button type="button" className="icon-btn" aria-label={t('Delete {name}', { name: s.name })} onClick={() => setDel({ s, to: list.find((x) => x.id !== s.id)?.id ?? '' })}>
             ✕
           </button>
         </div>
       ))}
       <div className="pm-set-row add">
-        <input type="color" value={color} aria-label={t('Farbe')} onChange={(e) => setColor(e.target.value)} />
-        <input value={name} placeholder={t('Neuer Status, z. B. „Wartet auf Kunde“')} aria-label={t('Name des neuen Status')} onChange={(e) => setName(e.target.value)} />
-        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t('Kategorie')}>
+        <input type="color" value={color} aria-label={t('Colour')} onChange={(e) => setColor(e.target.value)} />
+        <input value={name} placeholder={t('New status, e.g. “Waiting for client”')} aria-label={t('Name of the new status')} onChange={(e) => setName(e.target.value)} />
+        <select value={category} onChange={(e) => setCategory(e.target.value)} aria-label={t('Category')}>
           {Object.entries(CATEGORY).map(([k, l]) => (
             <option key={k} value={k}>
               {t(l)}
@@ -237,13 +237,13 @@ function Statuses({ project, reload }: { project: ProjectDetail; reload: () => P
             if (r) (setName(''), await reload());
           }}
         >
-          {t('Hinzufügen')}
+          {t('Add')}
         </button>
       </div>
       {del && (
-        <Modal title={t('Status „{name}“ löschen', { name: del.s.name })} onClose={() => setDel(null)}>
-          <p>{t('Aufgaben in diesem Status wandern in den Status:')}</p>
-          <select value={del.to} onChange={(e) => setDel({ ...del, to: e.target.value })} aria-label={t('Zielstatus')}>
+        <Modal title={t('Delete status “{name}”', { name: del.s.name })} onClose={() => setDel(null)}>
+          <p>{t('Tasks in this status move to the status:')}</p>
+          <select value={del.to} onChange={(e) => setDel({ ...del, to: e.target.value })} aria-label={t('Target status')}>
             {list
               .filter((x) => x.id !== del.s.id)
               .map((x) => (
@@ -257,14 +257,14 @@ function Statuses({ project, reload }: { project: ProjectDetail; reload: () => P
               type="button"
               className="btn danger"
               onClick={async () => {
-                const r = await act(() => api.del(`/api/pm/statuses/${del.s.id}?move_to=${del.to}`), t('Status gelöscht'));
+                const r = await act(() => api.del(`/api/pm/statuses/${del.s.id}?move_to=${del.to}`), t('Status deleted'));
                 if (r) (setDel(null), await reload());
               }}
             >
-              {t('Löschen')}
+              {t('Delete')}
             </button>
             <button type="button" className="btn secondary" onClick={() => setDel(null)}>
-              {t('Abbrechen')}
+              {t('Cancel')}
             </button>
           </div>
         </Modal>
@@ -292,23 +292,23 @@ function Sections({ project, reload }: { project: ProjectDetail; reload: () => P
     await done(await act(() => api.put(`/api/pm/projects/${project.id}/sections/order`, { ids })));
   };
   return (
-    <Card title={t('Abschnitte')} hint={t('Abschnitte gliedern die Liste und das Gantt-Diagramm, z. B. nach Phasen: Konzept, Umsetzung, Abnahme.')} tour="pm-set-sections">
+    <Card title={t('Sections')} hint={t('Sections structure the list and the Gantt chart, e.g. by phase: concept, implementation, acceptance.')} tour="pm-set-sections">
       {list.map((s, i) => (
         <div key={s.id} className="pm-set-row">
-          <NameInput value={s.name} label={t('Name des Abschnitts')} onSave={async (v) => done(await act(() => api.patch(`/api/pm/sections/${s.id}`, { name: v })))} />
-          <button type="button" className="icon-btn" disabled={i === 0} aria-label={t('Nach oben')} onClick={() => swap(i, -1)}>
+          <NameInput value={s.name} label={t('Section name')} onSave={async (v) => done(await act(() => api.patch(`/api/pm/sections/${s.id}`, { name: v })))} />
+          <button type="button" className="icon-btn" disabled={i === 0} aria-label={t('Move up')} onClick={() => swap(i, -1)}>
             ↑
           </button>
-          <button type="button" className="icon-btn" disabled={i === list.length - 1} aria-label={t('Nach unten')} onClick={() => swap(i, 1)}>
+          <button type="button" className="icon-btn" disabled={i === list.length - 1} aria-label={t('Move down')} onClick={() => swap(i, 1)}>
             ↓
           </button>
-          <button type="button" className="icon-btn" aria-label={t('{name} löschen', { name: s.name })} onClick={async () => confirmAsk(t('Abschnitt „{name}“ löschen? Die Aufgaben bleiben erhalten.', { name: s.name })) && done(await act(() => api.del(`/api/pm/sections/${s.id}`), t('Abschnitt gelöscht')))}>
+          <button type="button" className="icon-btn" aria-label={t('Delete {name}', { name: s.name })} onClick={async () => confirmAsk(t('Delete section “{name}”? The tasks are kept.', { name: s.name })) && done(await act(() => api.del(`/api/pm/sections/${s.id}`), t('Section deleted')))}>
             ✕
           </button>
         </div>
       ))}
       <div className="pm-set-row add">
-        <input value={name} placeholder={t('Neuer Abschnitt')} aria-label={t('Name des neuen Abschnitts')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && (document.getElementById('pm-add-section') as HTMLButtonElement | null)?.click()} />
+        <input value={name} placeholder={t('New section')} aria-label={t('Name of the new section')} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && (document.getElementById('pm-add-section') as HTMLButtonElement | null)?.click()} />
         <button
           id="pm-add-section"
           type="button"
@@ -319,7 +319,7 @@ function Sections({ project, reload }: { project: ProjectDetail; reload: () => P
             if (r) (setName(''), await reload());
           }}
         >
-          {t('Hinzufügen')}
+          {t('Add')}
         </button>
       </div>
     </Card>
@@ -336,32 +336,32 @@ function Fields({ project, reload }: { project: ProjectDetail; reload: () => Pro
   const [scope, setScope] = useState<'project' | 'all'>('project');
   const done = async (r: unknown) => r && (await reload());
   return (
-    <Card title={t('Eigene Felder')} hint={t('Zusätzliche Angaben an jeder Aufgabe, z. B. „Kundenfreigabe“ (Häkchen) oder „Budget“ (Zahl).')} tour="pm-set-fields">
+    <Card title={t('Custom fields')} hint={t('Extra details on every task, e.g. “Client approval” (checkbox) or “Budget” (number).')} tour="pm-set-fields">
       {project.fields.map((f) => (
         <div key={f.id} className="pm-set-row">
           <strong className="grow">{f.label}</strong>
           <span className="muted small">
-            {{ text: t('Text'), number: t('Zahl'), date: t('Datum'), select: t('Auswahl: {options}', { options: f.options.join(', ') }), checkbox: t('Häkchen'), url: t('Link') }[f.type]} · {f.project_id ? t('nur dieses Projekt') : t('alle Projekte')}
+            {{ text: t('Text'), number: t('Number'), date: t('Date'), select: t('Choice: {options}', { options: f.options.join(', ') }), checkbox: t('Checkbox'), url: t('Link') }[f.type]} · {f.project_id ? t('this project only') : t('all projects')}
           </span>
-          <button type="button" className="icon-btn" aria-label={t('{name} löschen', { name: f.label })} onClick={async () => confirmAsk(t('Feld „{name}“ samt Werten löschen?', { name: f.label })) && done(await act(() => api.del(`/api/pm/custom-fields/${f.id}`), t('Feld gelöscht')))}>
+          <button type="button" className="icon-btn" aria-label={t('Delete {name}', { name: f.label })} onClick={async () => confirmAsk(t('Delete field “{name}” with its values?', { name: f.label })) && done(await act(() => api.del(`/api/pm/custom-fields/${f.id}`), t('Field deleted')))}>
             ✕
           </button>
         </div>
       ))}
       <div className="pm-set-row add wrap">
-        <input value={label} placeholder={t('Name des Felds')} aria-label={t('Name des Felds')} onChange={(e) => setLabel(e.target.value)} />
-        <select value={type} onChange={(e) => setType(e.target.value as FieldDef['type'])} aria-label={t('Art des Felds')}>
+        <input value={label} placeholder={t('Field name')} aria-label={t('Field name')} onChange={(e) => setLabel(e.target.value)} />
+        <select value={type} onChange={(e) => setType(e.target.value as FieldDef['type'])} aria-label={t('Field type')}>
           <option value="text">{t('Text')}</option>
-          <option value="number">{t('Zahl')}</option>
-          <option value="date">{t('Datum')}</option>
-          <option value="select">{t('Auswahl')}</option>
-          <option value="checkbox">{t('Häkchen')}</option>
+          <option value="number">{t('Number')}</option>
+          <option value="date">{t('Date')}</option>
+          <option value="select">{t('Choice')}</option>
+          <option value="checkbox">{t('Checkbox')}</option>
           <option value="url">{t('Link')}</option>
         </select>
-        {type === 'select' && <input value={options} placeholder={t('Optionen, mit Komma getrennt')} aria-label={t('Optionen')} onChange={(e) => setOptions(e.target.value)} />}
-        <select value={scope} onChange={(e) => setScope(e.target.value as 'project' | 'all')} aria-label={t('Gilt für')}>
-          <option value="project">{t('Nur dieses Projekt')}</option>
-          <option value="all">{t('Alle Projekte')}</option>
+        {type === 'select' && <input value={options} placeholder={t('Options, separated by commas')} aria-label={t('Options')} onChange={(e) => setOptions(e.target.value)} />}
+        <select value={scope} onChange={(e) => setScope(e.target.value as 'project' | 'all')} aria-label={t('Applies to')}>
+          <option value="project">{t('This project only')}</option>
+          <option value="all">{t('All projects')}</option>
         </select>
         <button
           type="button"
@@ -372,7 +372,7 @@ function Fields({ project, reload }: { project: ProjectDetail; reload: () => Pro
             if (r) (setLabel(''), setOptions(''), await reload());
           }}
         >
-          {t('Hinzufügen')}
+          {t('Add')}
         </button>
       </div>
     </Card>
@@ -405,77 +405,77 @@ function Automations({ project, meta }: { project: ProjectDetail; meta: Meta }) 
   const templates = useLoad(() => api.get<{ tasks: TaskTemplate[] }>('/api/pm/templates'), []);
   const [editing, setEditing] = useState<Partial<Rule> | null>(null);
   const status = (id?: string) => project.statuses.find((s) => s.id === id)?.name ?? '?';
-  const person = (id: string) => (id === 'creator' ? t('den Ersteller') : meta.team.find((p) => p.id === id)?.name ?? '?');
+  const person = (id: string) => (id === 'creator' ? t('the creator') : meta.team.find((p) => p.id === id)?.name ?? '?');
   const sentence = (r: Rule) => {
     const c = r.conditions;
     const cond = [
-      c.to_category && t('neuer Status ist „{status}“', { status: t(CATEGORY[c.to_category] ?? '') }),
-      c.status_id && t('Status „{status}“', { status: status(c.status_id) }),
-      c.tag && t('Tag „{tag}“', { tag: c.tag }),
-      c.priority_min !== undefined && t('Priorität ab „{priority}“', { priority: prioLabel(c.priority_min) }),
-      c.assignee && t('zugewiesen an {person}', { person: person(c.assignee) }),
-      c.title_contains && t('Titel enthält „{text}“', { text: c.title_contains }),
+      c.to_category && t('new status is “{status}”', { status: t(CATEGORY[c.to_category] ?? '') }),
+      c.status_id && t('status “{status}”', { status: status(c.status_id) }),
+      c.tag && t('tag “{tag}”', { tag: c.tag }),
+      c.priority_min !== undefined && t('priority from “{priority}”', { priority: prioLabel(c.priority_min) }),
+      c.assignee && t('assigned to {person}', { person: person(c.assignee) }),
+      c.title_contains && t('title contains “{text}”', { text: c.title_contains }),
     ].filter(Boolean);
     const acts = r.actions.map((a) => {
       switch (a.type) {
         case 'create_task':
-          return t('Aufgabe „{name}“ anlegen', { name: a.template_id ? (templates.data?.tasks.find((tpl) => tpl.id === a.template_id)?.name ?? t('Vorlage')) : a.title });
+          return t('create task “{name}”', { name: a.template_id ? (templates.data?.tasks.find((tpl) => tpl.id === a.template_id)?.name ?? t('Template')) : a.title });
         case 'move_status':
-          return t('Status auf „{status}“ setzen', { status: a.status_id ? status(a.status_id) : (a.status ?? t(CATEGORY[a.category] ?? '')) });
+          return t('set status to “{status}”', { status: a.status_id ? status(a.status_id) : (a.status ?? t(CATEGORY[a.category] ?? '')) });
         case 'assign':
-          return a.mode === 'set' ? t('{person} zuweisen', { person: person(a.user_id) }) : t('{person} hinzufügen', { person: person(a.user_id) });
+          return a.mode === 'set' ? t('assign {person}', { person: person(a.user_id) }) : t('add {person}', { person: person(a.user_id) });
         case 'set_priority':
-          return t('Priorität „{priority}“', { priority: prioLabel(a.priority) });
+          return t('priority “{priority}”', { priority: prioLabel(a.priority) });
         case 'add_tag':
-          return t('Tag „{tag}“ hinzufügen', { tag: a.tag });
+          return t('add tag “{tag}”', { tag: a.tag });
         default:
-          return t('benachrichtigen');
+          return t('notify');
       }
     });
     const trigger = meta.automation.triggers[r.trigger];
-    return t('Wenn {trigger}{conditions}: {actions}', { trigger: trigger ? t(trigger).toLowerCase() : r.trigger, conditions: cond.length ? ` (${cond.join(', ')})` : '', actions: acts.join(' → ') });
+    return t('When {trigger}{conditions}: {actions}', { trigger: trigger ? t(trigger).toLowerCase() : r.trigger, conditions: cond.length ? ` (${cond.join(', ')})` : '', actions: acts.join(' → ') });
   };
   return (
-    <Card title={t('Automationen')} hint={t('Wenn etwas an einer Aufgabe passiert, erledigt die Planung den nächsten Schritt von selbst.')} tour="pm-set-automations">
+    <Card title={t('Automations')} hint={t('When something happens to a task, the planner takes the next step by itself.')} tour="pm-set-automations">
       {(rules.data ?? []).map((r) => (
         <div key={r.id} className="pm-rule">
           <label className="check">
             <input
               type="checkbox"
               checked={r.enabled}
-              aria-label={t('{name} aktiv', { name: r.name })}
+              aria-label={t('{name} active', { name: r.name })}
               onChange={async (e) => {
                 if (await act(() => api.patch(`/api/pm/automations/${r.id}`, { enabled: e.target.checked }))) await rules.reload();
               }}
             />
           </label>
           <div className="grow">
-            <strong>{r.name}</strong> {!r.project_id && <span className="badge gray">{t('alle Projekte')}</span>}
+            <strong>{r.name}</strong> {!r.project_id && <span className="badge gray">{t('all projects')}</span>}
             <div className="muted small">{sentence(r)}</div>
             <div className="muted small">
-              {r.runs}{t('× ausgeführt')}{r.last_error ? '' : ''}
-              {r.last_error && <span className="pm-bad"> {t('· letzter Fehler:')} {r.last_error}</span>}
+              {r.runs}{t('× run')}{r.last_error ? '' : ''}
+              {r.last_error && <span className="pm-bad"> {t('· last error:')} {r.last_error}</span>}
             </div>
           </div>
           <button type="button" className="btn small secondary" onClick={() => setEditing(r)}>
-            {t('Bearbeiten')}
+            {t('Edit')}
           </button>
           <button
             type="button"
             className="icon-btn"
-            aria-label={t('{name} löschen', { name: r.name })}
+            aria-label={t('Delete {name}', { name: r.name })}
             onClick={async () => {
-              if (confirmAsk(t('Automation „{name}“ löschen?', { name: r.name })) && (await act(() => api.del(`/api/pm/automations/${r.id}`), t('Gelöscht')))) await rules.reload();
+              if (confirmAsk(t('Delete automation “{name}”?', { name: r.name })) && (await act(() => api.del(`/api/pm/automations/${r.id}`), t('Deleted')))) await rules.reload();
             }}
           >
             ✕
           </button>
         </div>
       ))}
-      {!rules.data?.length && <p className="muted small">{t('Noch keine Automationen. Beispiel: „Wenn eine Aufgabe erledigt ist → Folgeaufgabe ‚Rechnung schreiben‘ anlegen“.')}</p>}
+      {!rules.data?.length && <p className="muted small">{t('No automations yet. Example: “When a task is done → create the follow-up task ‘Write invoice’”.')}</p>}
       <div className="actions">
         <button type="button" className="btn small" onClick={() => setEditing({ name: '', trigger: 'task.completed', conditions: {}, actions: [{ type: 'move_status', category: 'done' }], project_id: project.id })}>
-          {t('+ Neue Automation')}
+          {t('+ New automation')}
         </button>
       </div>
       {editing && (
@@ -506,12 +506,12 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
   const newAction = (type: string): Record<string, any> => ({ create_task: { type, title: '' }, move_status: { type, category: 'done' }, assign: { type, mode: 'add', user_id: meta.team[0]?.id ?? '' }, set_priority: { type, priority: 3 }, add_tag: { type, tag: '' }, notify: { type, who: 'assignees', message: '' } })[type] ?? { type };
   const team: Person[] = meta.team;
   return (
-    <Modal title={r.id ? t('Automation bearbeiten') : t('Neue Automation')} onClose={onClose} wide>
+    <Modal title={r.id ? t('Edit automation') : t('New automation')} onClose={onClose} wide>
       <Field label="Name">
-        <input value={r.name ?? ''} placeholder={t('z. B. Nach Erledigung abrechnen')} onChange={(e) => setR({ ...r, name: e.target.value })} />
+        <input value={r.name ?? ''} placeholder={t('e.g. Bill after completion')} onChange={(e) => setR({ ...r, name: e.target.value })} />
       </Field>
       <div className="grid2">
-        <Field label={t('Wenn …')}>
+        <Field label={t('When …')}>
           <select value={r.trigger} onChange={(e) => setR({ ...r, trigger: e.target.value })}>
             {Object.entries(meta.automation.triggers).map(([k, l]) => (
               <option key={k} value={k}>
@@ -520,18 +520,18 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
             ))}
           </select>
         </Field>
-        <Field label={t('Gilt für')}>
+        <Field label={t('Applies to')}>
           <select value={r.project_id ?? ''} onChange={(e) => setR({ ...r, project_id: e.target.value || null })}>
-            <option value={project.id}>{t('Dieses Projekt')}</option>
-            <option value="">{t('Alle Projekte')}</option>
+            <option value={project.id}>{t('This project')}</option>
+            <option value="">{t('All projects')}</option>
           </select>
         </Field>
       </div>
-      <h3 className="pm-h3">{t('Nur wenn (optional)')}</h3>
+      <h3 className="pm-h3">{t('Only if (optional)')}</h3>
       <div className="grid3">
-        <Field label={t('Neuer Status')}>
+        <Field label={t('New status')}>
           <select value={cond.status_id ?? ''} onChange={(e) => setCond({ status_id: e.target.value })}>
-            <option value="">{t('egal')}</option>
+            <option value="">{t('any')}</option>
             {project.statuses.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -539,9 +539,9 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
             ))}
           </select>
         </Field>
-        <Field label={t('Kategorie')}>
+        <Field label={t('Category')}>
           <select value={cond.to_category ?? ''} onChange={(e) => setCond({ to_category: e.target.value })}>
-            <option value="">{t('egal')}</option>
+            <option value="">{t('any')}</option>
             {Object.entries(CATEGORY).map(([k, l]) => (
               <option key={k} value={k}>
                 {t(l)}
@@ -549,12 +549,12 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
             ))}
           </select>
         </Field>
-        <Field label="Tag">
+        <Field label="Day">
           <input value={cond.tag ?? ''} onChange={(e) => setCond({ tag: e.target.value })} />
         </Field>
-        <Field label={t('Priorität mindestens')}>
+        <Field label={t('Priority at least')}>
           <select value={cond.priority_min ?? ''} onChange={(e) => setCond({ priority_min: e.target.value === '' ? '' : Number(e.target.value) })}>
-            <option value="">{t('egal')}</option>
+            <option value="">{t('any')}</option>
             {[1, 2, 3, 4].map((p) => (
               <option key={p} value={p}>
                 {prioLabel(p)}
@@ -562,9 +562,9 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
             ))}
           </select>
         </Field>
-        <Field label={t('Zugewiesen an')}>
+        <Field label={t('Assigned to')}>
           <select value={cond.assignee ?? ''} onChange={(e) => setCond({ assignee: e.target.value })}>
-            <option value="">{t('egal')}</option>
+            <option value="">{t('any')}</option>
             {team.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -572,30 +572,30 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
             ))}
           </select>
         </Field>
-        <Field label={t('Titel enthält')}>
+        <Field label={t('Title contains')}>
           <input value={cond.title_contains ?? ''} onChange={(e) => setCond({ title_contains: e.target.value })} />
         </Field>
       </div>
-      <h3 className="pm-h3">{t('Dann …')}</h3>
+      <h3 className="pm-h3">{t('Then …')}</h3>
       {actions.map((a, i) => (
         <div key={i} className="pm-action">
           <div className="pm-action-head">
-            <select value={a.type} aria-label={t('Aktion {n}', { n: i + 1 })} onChange={(e) => setR({ ...r, actions: actions.map((x, k) => (k === i ? newAction(e.target.value) : x)) })}>
+            <select value={a.type} aria-label={t('Action {n}', { n: i + 1 })} onChange={(e) => setR({ ...r, actions: actions.map((x, k) => (k === i ? newAction(e.target.value) : x)) })}>
               {Object.entries(meta.automation.actions).map(([k, l]) => (
                 <option key={k} value={k}>
                   {t(l)}
                 </option>
               ))}
             </select>
-            <button type="button" className="icon-btn" aria-label={t('Aktion entfernen')} disabled={actions.length < 2} onClick={() => setR({ ...r, actions: actions.filter((_, k) => k !== i) })}>
+            <button type="button" className="icon-btn" aria-label={t('Remove action')} disabled={actions.length < 2} onClick={() => setR({ ...r, actions: actions.filter((_, k) => k !== i) })}>
               ✕
             </button>
           </div>
           {a.type === 'create_task' && (
             <div className="grid2">
-              <Field label={t('Vorlage')}>
+              <Field label={t('Template')}>
                 <select value={a.template_id ?? ''} onChange={(e) => setAction(i, { template_id: e.target.value || undefined })}>
-                  <option value="">{t('Eigene Aufgabe …')}</option>
+                  <option value="">{t('Custom task …')}</option>
                   {templates.map((tpl) => (
                     <option key={tpl.id} value={tpl.id}>
                       {tpl.name}
@@ -604,18 +604,18 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
                 </select>
               </Field>
               {!a.template_id && (
-                <Field label={t('Titel')} hint={t('{{title}} = Titel der auslösenden Aufgabe')}>
+                <Field label={t('Title')} hint={t('{{title}} = title of the triggering task')}>
                   <input value={a.title ?? ''} onChange={(e) => setAction(i, { title: e.target.value })} />
                 </Field>
               )}
-              <Field label={t('Fällig in (Tagen)')}>
+              <Field label={t('Due in (days)')}>
                 <input type="number" min={0} value={a.due_in_days ?? ''} onChange={(e) => setAction(i, { due_in_days: e.target.value === '' ? undefined : Number(e.target.value) })} />
               </Field>
-              <Field label={t('Zuweisen an')}>
+              <Field label={t('Assign to')}>
                 <select value={a.assignee ?? ''} onChange={(e) => setAction(i, { assignee: e.target.value || undefined })}>
-                  <option value="">{t('Niemand')}</option>
-                  <option value="same">{t('Dieselben wie die auslösende Aufgabe')}</option>
-                  <option value="creator">{t('Ersteller der Aufgabe')}</option>
+                  <option value="">{t('Nobody')}</option>
+                  <option value="same">{t('The same as the triggering task')}</option>
+                  <option value="creator">{t('Creator of the task')}</option>
                   {team.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -633,7 +633,7 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
               >
                 {Object.entries(CATEGORY).map(([k, l]) => (
                   <option key={k} value={`cat:${k}`}>
-                    {t('Irgendein Status „{status}“', { status: t(l) })}
+                    {t('Any status “{status}”', { status: t(l) })}
                   </option>
                 ))}
                 {project.statuses.map((s) => (
@@ -648,7 +648,7 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
             <div className="grid2">
               <Field label={t('Person')}>
                 <select value={a.user_id} onChange={(e) => setAction(i, { user_id: e.target.value })}>
-                  <option value="creator">{t('Ersteller der Aufgabe')}</option>
+                  <option value="creator">{t('Creator of the task')}</option>
                   {team.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -656,16 +656,16 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
                   ))}
                 </select>
               </Field>
-              <Field label={t('Wie')}>
+              <Field label={t('How')}>
                 <select value={a.mode} onChange={(e) => setAction(i, { mode: e.target.value })}>
-                  <option value="add">{t('Zusätzlich zuweisen')}</option>
-                  <option value="set">{t('Als einzige Person zuweisen')}</option>
+                  <option value="add">{t('Assign in addition')}</option>
+                  <option value="set">{t('Assign as the only person')}</option>
                 </select>
               </Field>
             </div>
           )}
           {a.type === 'set_priority' && (
-            <Field label={t('Priorität')}>
+            <Field label={t('Priority')}>
               <select value={a.priority} onChange={(e) => setAction(i, { priority: Number(e.target.value) })}>
                 {[4, 3, 2, 1, 0].map((p) => (
                   <option key={p} value={p}>
@@ -676,16 +676,16 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
             </Field>
           )}
           {a.type === 'add_tag' && (
-            <Field label="Tag">
+            <Field label="Day">
               <input value={a.tag ?? ''} onChange={(e) => setAction(i, { tag: e.target.value })} />
             </Field>
           )}
           {a.type === 'notify' && (
             <div className="grid2">
-              <Field label={t('Wer')}>
+              <Field label={t('Who')}>
                 <select value={a.who} onChange={(e) => setAction(i, { who: e.target.value })}>
-                  <option value="assignees">{t('Zuständige')}</option>
-                  <option value="watchers">{t('Beobachter')}</option>
+                  <option value="assignees">{t('Assignees')}</option>
+                  <option value="watchers">{t('Watchers')}</option>
                   {team.map((p) => (
                     <option key={p.id} value={p.id}>
                       {p.name}
@@ -702,11 +702,11 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
       ))}
       <div className="actions">
         <button type="button" className="btn small secondary" disabled={actions.length >= 10} onClick={() => setR({ ...r, actions: [...actions, newAction('add_tag')] })}>
-          {t('+ Weitere Aktion')}
+          {t('+ Another action')}
         </button>
         <span className="grow" />
         <button type="button" className="btn secondary" onClick={onClose}>
-          {t('Abbrechen')}
+          {t('Cancel')}
         </button>
         <button
           type="button"
@@ -714,11 +714,11 @@ function RuleEditor({ rule, project, meta, templates, onClose, onSaved }: { rule
           disabled={!r.name?.trim()}
           onClick={async () => {
             const body = { name: r.name, trigger: r.trigger, project_id: r.project_id ?? null, conditions: r.conditions ?? {}, actions: r.actions };
-            const out = await act(() => (r.id ? api.patch(`/api/pm/automations/${r.id}`, body) : api.post('/api/pm/automations', body)), t('Gespeichert'));
+            const out = await act(() => (r.id ? api.patch(`/api/pm/automations/${r.id}`, body) : api.post('/api/pm/automations', body)), t('Saved'));
             if (out) onSaved();
           }}
         >
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </div>
     </Modal>
@@ -733,56 +733,56 @@ function Templates({ project }: { project: ProjectDetail }) {
   const [name, setName] = useState('');
   const [adding, setAdding] = useState(false);
   return (
-    <Card title={t('Vorlagen')} hint={t('Projekte und Aufgaben, die du immer wieder brauchst – mit Struktur, Terminen relativ zum Start und Abhängigkeiten.')} tour="pm-set-templates">
-      <h3 className="pm-h3">{t('Dieses Projekt als Vorlage speichern')}</h3>
+    <Card title={t('Templates')} hint={t('Projects and tasks you need again and again – with structure, dates relative to the start and dependencies.')} tour="pm-set-templates">
+      <h3 className="pm-h3">{t('Save this project as a template')}</h3>
       <div className="pm-set-row add">
-        <input value={name} placeholder={project.name} aria-label={t('Name der Vorlage')} onChange={(e) => setName(e.target.value)} />
+        <input value={name} placeholder={project.name} aria-label={t('Template name')} onChange={(e) => setName(e.target.value)} />
         <button
           type="button"
           className="btn small"
           onClick={async () => {
-            const r = await act(() => api.post(`/api/pm/projects/${project.id}/save-template`, { name: name.trim() || project.name }), t('Vorlage gespeichert'));
+            const r = await act(() => api.post(`/api/pm/projects/${project.id}/save-template`, { name: name.trim() || project.name }), t('Template saved'));
             if (r) (setName(''), await tpls.reload());
           }}
         >
-          {t('Als Vorlage speichern')}
+          {t('Save as template')}
         </button>
       </div>
-      <h3 className="pm-h3">{t('Projektvorlagen')}</h3>
+      <h3 className="pm-h3">{t('Project templates')}</h3>
       {(tpls.data?.projects ?? []).map((p) => (
         <div key={p.id} className="pm-set-row">
           <div className="grow">
-            <strong>{p.name}</strong> {p.builtin && <span className="badge blue">{t('mitgeliefert')}</span>}
-            <div className="muted small">{p.description || t.plural(p.tasks, { other: '{n} Aufgaben' })}</div>
+            <strong>{p.name}</strong> {p.builtin && <span className="badge blue">{t('built-in')}</span>}
+            <div className="muted small">{p.description || t.plural(p.tasks, { other: '{n} tasks' })}</div>
           </div>
-          <span className="muted small">{p.tasks} {t('Aufgaben')}</span>
+          <span className="muted small">{p.tasks} {t('Tasks')}</span>
           {!p.builtin && (
-            <button type="button" className="icon-btn" aria-label={t('{name} löschen', { name: p.name })} onClick={async () => confirmAsk(t('Vorlage „{name}“ löschen?', { name: p.name })) && (await act(() => api.del(`/api/pm/templates/${p.id}`), t('Gelöscht'))) && (await tpls.reload())}>
+            <button type="button" className="icon-btn" aria-label={t('Delete {name}', { name: p.name })} onClick={async () => confirmAsk(t('Delete template “{name}”?', { name: p.name })) && (await act(() => api.del(`/api/pm/templates/${p.id}`), t('Deleted'))) && (await tpls.reload())}>
               ✕
             </button>
           )}
         </div>
       ))}
-      <h3 className="pm-h3">{t('Aufgabenvorlagen')}</h3>
+      <h3 className="pm-h3">{t('Task templates')}</h3>
       {(tpls.data?.tasks ?? []).map((x) => (
         <div key={x.id} className="pm-set-row">
           <div className="grow">
             <strong>{x.name}</strong>
             <div className="muted small">
               {x.data.title}
-              {x.data.due_in_days !== undefined ? t.plural(x.data.due_in_days, { other: ' · fällig in {n} Tagen' }) : ''}
-              {x.data.subtasks?.length ? t.plural(x.data.subtasks.length, { other: ' · {n} Unteraufgaben' }) : ''}
+              {x.data.due_in_days !== undefined ? t.plural(x.data.due_in_days, { other: ' · due in {n} days' }) : ''}
+              {x.data.subtasks?.length ? t.plural(x.data.subtasks.length, { other: ' · {n} subtasks' }) : ''}
             </div>
           </div>
-          <button type="button" className="icon-btn" aria-label={t('{name} löschen', { name: x.name })} onClick={async () => confirmAsk(t('Vorlage „{name}“ löschen?', { name: x.name })) && (await act(() => api.del(`/api/pm/templates/${x.id}`), t('Gelöscht'))) && (await tpls.reload())}>
+          <button type="button" className="icon-btn" aria-label={t('Delete {name}', { name: x.name })} onClick={async () => confirmAsk(t('Delete template “{name}”?', { name: x.name })) && (await act(() => api.del(`/api/pm/templates/${x.id}`), t('Deleted'))) && (await tpls.reload())}>
             ✕
           </button>
         </div>
       ))}
-      {!tpls.data?.tasks.length && <p className="muted small">{t('Noch keine Aufgabenvorlagen – in einer Aufgabe auf „Als Vorlage“ klicken oder hier eine anlegen.')}</p>}
+      {!tpls.data?.tasks.length && <p className="muted small">{t('No task templates yet – click “As template” in a task or create one here.')}</p>}
       <div className="actions">
         <button type="button" className="btn small secondary" onClick={() => setAdding(true)}>
-          {t('+ Aufgabenvorlage')}
+          {t('+ Task template')}
         </button>
       </div>
       {adding && <TaskTemplateModal onClose={() => setAdding(false)} onSaved={() => (setAdding(false), void tpls.reload())} />}
@@ -796,23 +796,23 @@ function TaskTemplateModal({ onClose, onSaved }: { onClose: () => void; onSaved:
   const set = (p: Partial<typeof f>) => setF({ ...f, ...p });
   const lines = (s: string) => s.split('\n').map((x) => x.trim()).filter(Boolean);
   return (
-    <Modal title={t('Neue Aufgabenvorlage')} onClose={onClose}>
-      <Field label={t('Name der Vorlage')}>
+    <Modal title={t('New task template')} onClose={onClose}>
+      <Field label={t('Template name')}>
         <input value={f.name} onChange={(e) => set({ name: e.target.value })} />
       </Field>
-      <Field label={t('Titel der Aufgabe')} hint={t('{{title}} = Titel der auslösenden Aufgabe (in Automationen)')}>
+      <Field label={t('Task title')} hint={t('{{title}} = title of the triggering task (in automations)')}>
         <input value={f.title} onChange={(e) => set({ title: e.target.value })} />
       </Field>
-      <Field label={t('Beschreibung')}>
+      <Field label={t('Description')}>
         <Textarea value={f.description} onChange={(v) => set({ description: v })} />
       </Field>
-      <Field label={t('Fällig in (Tagen)')}>
+      <Field label={t('Due in (days)')}>
         <input type="number" min={0} value={f.due} onChange={(e) => set({ due: e.target.value })} />
       </Field>
-      <Field label={t('Unteraufgaben (eine pro Zeile)')}>
+      <Field label={t('Subtasks (one per line)')}>
         <Textarea value={f.subtasks} onChange={(v) => set({ subtasks: v })} />
       </Field>
-      <Field label={t('Checkliste (eine Zeile pro Punkt)')}>
+      <Field label={t('Checklist (one line per item)')}>
         <Textarea value={f.checklist} onChange={(v) => set({ checklist: v })} />
       </Field>
       <div className="actions">
@@ -821,15 +821,15 @@ function TaskTemplateModal({ onClose, onSaved }: { onClose: () => void; onSaved:
           className="btn"
           disabled={!f.title.trim()}
           onClick={async () => {
-            const data = { title: f.title.trim(), description: f.description, due_in_days: f.due === '' ? undefined : Number(f.due), subtasks: lines(f.subtasks), checklist: lines(f.checklist).length ? [{ title: t('Checkliste'), items: lines(f.checklist) }] : [] };
-            const r = await act(() => api.post('/api/pm/templates', { name: f.name.trim() || f.title.trim(), data }), t('Vorlage gespeichert'));
+            const data = { title: f.title.trim(), description: f.description, due_in_days: f.due === '' ? undefined : Number(f.due), subtasks: lines(f.subtasks), checklist: lines(f.checklist).length ? [{ title: t('Checklist'), items: lines(f.checklist) }] : [] };
+            const r = await act(() => api.post('/api/pm/templates', { name: f.name.trim() || f.title.trim(), data }), t('Template saved'));
             if (r) onSaved();
           }}
         >
-          {t('Speichern')}
+          {t('Save')}
         </button>
         <button type="button" className="btn secondary" onClick={onClose}>
-          {t('Abbrechen')}
+          {t('Cancel')}
         </button>
       </div>
     </Modal>
@@ -844,7 +844,7 @@ function Rates({ project, meta }: { project: ProjectDetail; meta: Meta }) {
   const mine = (uid: string) => rates.data?.rates.find((r) => r.project_id === project.id && r.user_id === uid);
   const global = (uid: string) => rates.data?.rates.find((r) => !r.project_id && r.user_id === uid);
   return (
-    <Card title={t('Stundensätze in diesem Projekt')} hint={t('Reihenfolge: Satz der Person im Projekt → Satz des Projekts → Satz der Person → Standardsatz unter Zeiterfassung.')} tour="pm-set-rates">
+    <Card title={t('Hourly rates in this project')} hint={t('Order: the person’s rate in the project → the project’s rate → the person’s rate → the default rate under Time tracking.')} tour="pm-set-rates">
       {rates.error ? (
         <p className="muted small">{rates.error}</p>
       ) : (
@@ -853,17 +853,17 @@ function Rates({ project, meta }: { project: ProjectDetail; meta: Meta }) {
             <span className="grow">{p.name}</span>
             <RateInput
               value={mine(p.id)?.rate_cents}
-              placeholder={centsToEuros(project.hourly_rate_cents ?? global(p.id)?.rate_cents ?? rates.data?.default_rate_cents) || t('kein Satz')}
+              placeholder={centsToEuros(project.hourly_rate_cents ?? global(p.id)?.rate_cents ?? rates.data?.default_rate_cents) || t('no rate')}
               disabled={!meta.me.manager}
               onSave={async (cents) => {
-                if (await act(() => api.put('/api/pm/billing/rates', { user_id: p.id, project_id: project.id, rate_cents: cents }), t('Gespeichert'))) await rates.reload();
+                if (await act(() => api.put('/api/pm/billing/rates', { user_id: p.id, project_id: project.id, rate_cents: cents }), t('Saved'))) await rates.reload();
               }}
             />
-            <span className="muted small">{t('€ / Std.')}</span>
+            <span className="muted small">{t('€ / h')}</span>
           </div>
         ))
       )}
-      {!meta.me.manager && <p className="muted small">{t('Sätze ändert die Leitung.')}</p>}
+      {!meta.me.manager && <p className="muted small">{t('Managers change the rates.')}</p>}
     </Card>
   );
 }
@@ -879,12 +879,12 @@ function RateInput({ value, placeholder, onSave, disabled }: { value: number | u
       disabled={disabled}
       placeholder={placeholder}
       inputMode="decimal"
-      aria-label={t('Stundensatz in Euro')}
+      aria-label={t('Hourly rate in euros')}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => {
         if (v === centsToEuros(value)) return;
         const cents = v.trim() ? eurosToCents(v) : null;
-        if (v.trim() && cents === null) return toast(t('Stundensatz bitte als Zahl angeben'));
+        if (v.trim() && cents === null) return toast(t('Please enter the hourly rate as a number'));
         onSave(cents);
       }}
     />
@@ -897,20 +897,20 @@ function Danger({ project }: { project: ProjectDetail }) {
   const t = useT('pm');
   const [copy, setCopy] = useState<{ name: string; tasks: boolean } | null>(null);
   return (
-    <Card title={t('Projekt verwalten')}>
+    <Card title={t('Manage project')}>
       <div className="actions">
-        <button type="button" className="btn secondary" onClick={() => setCopy({ name: t('{name} (Kopie)', { name: project.name }), tasks: true })}>
-          <Icon name="copy" size={14} /> {t('Duplizieren')}
+        <button type="button" className="btn secondary" onClick={() => setCopy({ name: t('{name} (copy)', { name: project.name }), tasks: true })}>
+          <Icon name="copy" size={14} /> {t('Duplicate')}
         </button>
         {!project.is_default && project.status !== 'archived' && (
           <button
             type="button"
             className="btn secondary"
             onClick={async () => {
-              if (await act(() => api.patch(`/api/pm/projects/${project.id}`, { status: 'archived' }), t('Archiviert'))) navigate('pm');
+              if (await act(() => api.patch(`/api/pm/projects/${project.id}`, { status: 'archived' }), t('Archived'))) navigate('pm');
             }}
           >
-            {t('Archivieren')}
+            {t('Archive')}
           </button>
         )}
         {!project.is_default && (
@@ -918,23 +918,23 @@ function Danger({ project }: { project: ProjectDetail }) {
             type="button"
             className="btn danger"
             onClick={async () => {
-              if (!confirmAsk(t('Projekt „{name}“ löschen?\n\nOK = Aufgaben nach „Allgemein“ verschieben.\nAbbrechen = nichts tun.', { name: project.name }))) return;
-              const withTasks = confirmAsk(t('Aufgaben ebenfalls löschen?\n\nOK = Projekt UND alle Aufgaben löschen.\nAbbrechen = Aufgaben nach „Allgemein“ verschieben.'));
-              if (await act(() => api.del(`/api/pm/projects/${project.id}${withTasks ? '?tasks=delete' : ''}`), t('Projekt gelöscht'))) navigate('pm');
+              if (!confirmAsk(t('Delete project “{name}”?\n\nOK = move the tasks to “General”.\nCancel = do nothing.', { name: project.name }))) return;
+              const withTasks = confirmAsk(t('Delete the tasks as well?\n\nOK = delete the project AND all its tasks.\nCancel = move the tasks to “General”.'));
+              if (await act(() => api.del(`/api/pm/projects/${project.id}${withTasks ? '?tasks=delete' : ''}`), t('Project deleted'))) navigate('pm');
             }}
           >
-            <Icon name="trash" size={14} /> {t('Löschen')}
+            <Icon name="trash" size={14} /> {t('Delete')}
           </button>
         )}
       </div>
-      {project.is_default && <p className="muted small">{t('„Allgemein“ nimmt alle Aufgaben ohne Projekt auf und lässt sich weder löschen noch archivieren.')}</p>}
+      {project.is_default && <p className="muted small">{t('“General” holds all tasks without a project and can be neither deleted nor archived.')}</p>}
       {copy && (
-        <Modal title={t('Projekt duplizieren')} onClose={() => setCopy(null)}>
-          <Field label={t('Name der Kopie')}>
+        <Modal title={t('Duplicate project')} onClose={() => setCopy(null)}>
+          <Field label={t('Name of the copy')}>
             <input value={copy.name} onChange={(e) => setCopy({ ...copy, name: e.target.value })} />
           </Field>
           <label className="check">
-            <input type="checkbox" checked={copy.tasks} onChange={(e) => setCopy({ ...copy, tasks: e.target.checked })} /> {t('Aufgaben mit Unteraufgaben, Abhängigkeiten und Abschnitten kopieren')}
+            <input type="checkbox" checked={copy.tasks} onChange={(e) => setCopy({ ...copy, tasks: e.target.checked })} /> {t('Copy tasks with subtasks, dependencies and sections')}
           </label>
           <div className="actions" style={{ marginTop: 12 }}>
             <button
@@ -942,14 +942,14 @@ function Danger({ project }: { project: ProjectDetail }) {
               className="btn"
               disabled={!copy.name.trim()}
               onClick={async () => {
-                const r = await act(() => api.post<{ id: string }>(`/api/pm/projects/${project.id}/duplicate`, { name: copy.name.trim(), with_tasks: copy.tasks }), t('Projekt dupliziert'));
+                const r = await act(() => api.post<{ id: string }>(`/api/pm/projects/${project.id}/duplicate`, { name: copy.name.trim(), with_tasks: copy.tasks }), t('Project duplicated'));
                 if (r) (setCopy(null), navigate(`pm/${r.id}`));
               }}
             >
-              {t('Duplizieren')}
+              {t('Duplicate')}
             </button>
             <button type="button" className="btn secondary" onClick={() => setCopy(null)}>
-              {t('Abbrechen')}
+              {t('Cancel')}
             </button>
           </div>
         </Modal>

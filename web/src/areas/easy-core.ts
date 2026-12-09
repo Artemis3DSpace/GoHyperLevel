@@ -37,7 +37,7 @@ const CARD_AREAS: Record<DashCard, string[]> = { leads: ['contacts'], next: ['ca
 export interface DashLayout {
   stats: DashStat[];
   cards: DashCard[];
-  /** Behind "Mehr anzeigen" (Einfach-Modus only; always empty in Profi). */
+  /** Behind "Show more" (Einfach-Modus only; always empty in Profi). */
   moreStats: DashStat[];
   moreCards: DashCard[];
   /** Plugin widgets go with the rest behind the fold-out in Einfach-Modus. */
@@ -66,7 +66,7 @@ export function dashboardLayout(simple: boolean, visible: (area: string) => bool
 
 // --- tables --------------------------------------------------------------------------------------------------------------------
 
-/** Contacts list: column keys in display order and the essential ones (the rest via the "Spalten" picker). */
+/** Contacts list: column keys in display order and the essential ones (the rest via the "Columns" picker). */
 export const CONTACT_COLUMNS = ['name', 'email', 'phone', 'tags', 'score', 'source', 'health', 'created'] as const;
 export const CONTACT_ESSENTIAL = ['name', 'email', 'phone', 'tags'] as const;
 
@@ -75,7 +75,7 @@ export const COMPANY_COLUMNS = { pro: ['name', 'industry', 'lifecycle_stage', 'c
 export const DEAL_COLUMNS = { pro: ['name', 'contact_name', 'pipeline_id', 'stage_id', 'status', 'value', 'assigned_to', 'expected_close_date', 'updated_at'], simple: ['name', 'contact_name', 'stage_id', 'value', 'expected_close_date'] };
 export const defaultColumns = (set: { pro: string[]; simple: string[] }, simple: boolean): string[] => [...(simple ? set.simple : set.pro)];
 
-/** Custom object records: the primary property plus the next few (5 in Profi with "Geändert", 3 in Einfach-Modus). */
+/** Custom object records: the primary property plus the next few (5 in Profi with "Changed", 3 in Einfach-Modus). */
 export function recordColumns(primary: string, others: readonly string[], simple: boolean): string[] {
   const rest = others.filter((k) => k !== primary);
   return simple ? [primary, ...rest.slice(0, 3)] : [primary, ...rest.slice(0, 5), 'updated_at'];
@@ -83,11 +83,11 @@ export function recordColumns(primary: string, others: readonly string[], simple
 
 // --- forms ---------------------------------------------------------------------------------------------------------------------
 
-/** How many fields a create/edit form shows at first glance in Einfach-Modus before "Weitere Felder". */
+/** How many fields a create/edit form shows at first glance in Einfach-Modus before "More fields". */
 export const FIRST_GLANCE = 6;
 
 /**
- * Splits a form's fields into those shown at first glance and those behind "Weitere Felder": required fields and the
+ * Splits a form's fields into those shown at first glance and those behind "More fields": required fields and the
  * primary one always stay visible, then the others in their order until `max` is reached. Order within each part is kept.
  */
 export function splitFields<T extends { key: string; required?: boolean }>(fields: readonly T[], opts: { primary?: string; max?: number } = {}): { main: T[]; more: T[] } {

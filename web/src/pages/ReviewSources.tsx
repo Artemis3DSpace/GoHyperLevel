@@ -5,7 +5,7 @@ import { useT } from '../i18n';
 import { Badge, Check, CodeBox, Empty, Field, Input, Modal, Select, Spinner, Textarea, act, confirmAsk, toast, useLoad } from '../ui';
 
 /**
- * Bewertungen → "Weitere Plattformen" (modules/review-sources.ts): connect Facebook, Trustpilot, ProvenExpert, Yelp, Tripadvisor or an
+ * Bewertungen → "More platforms" (modules/review-sources.ts): connect Facebook, Trustpilot, ProvenExpert, Yelp, Tripadvisor or an
  * import source (CSV, RSS, web hook), see every platform's rating, and work through the reviews – AI draft, reply through the API
  * where the platform allows it, otherwise a link to reply on the platform. Rendered through the slot "reviews.panel".
  */
@@ -24,27 +24,27 @@ function ConnectModal({ adapters, pages, onClose, onDone }: { adapters: any[]; p
     const r = await act(() => api.post('/api/review-sources', { source, ...f }));
     setBusy(false);
     if (!r) return;
-    toast(r.sync?.error ? t('Verbunden – erster Abruf: {error}', { error: r.sync.error }) : t('Verbunden'));
+    toast(r.sync?.error ? t('Connected – first fetch: {error}', { error: r.sync.error }) : t('Connected'));
     onDone();
   };
   return (
     <Modal
-      title={t('Plattform verbinden')}
+      title={t('Connect platform')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={busy} onClick={save}>
-          {busy ? t('Verbinde…') : t('Verbinden')}
+          {busy ? t('Connecting…') : t('Connect')}
         </button>
       }
     >
-      <Field label={t('Plattform')}>
+      <Field label={t('Platform')}>
         <Select value={source} onChange={(v) => (setSource(v), setF({}))} options={adapters.map((x) => [x.id, t(x.label)] as [string, string])} />
       </Field>
       {a && <p className="muted small">{t(a.hint)}</p>}
       {a?.fields.map((fl: any) =>
         source === 'facebook' && fl.key === 'page_id' ? (
-          <Field key={fl.key} label={t(fl.label)} hint={pages.length ? undefined : t('Erst unter Einstellungen → Kanäle eine Facebook-Seite verbinden.')}>
-            <Select value={f.page_id ?? ''} onChange={(v) => setF({ ...f, page_id: v })} placeholder={t('Seite wählen…')} options={pages.map((p: any) => [p.page_id, p.page_name || p.page_id] as [string, string])} />
+          <Field key={fl.key} label={t(fl.label)} hint={pages.length ? undefined : t('Connect a Facebook page under Settings → Channels first.')}>
+            <Select value={f.page_id ?? ''} onChange={(v) => setF({ ...f, page_id: v })} placeholder={t('Choose page…')} options={pages.map((p: any) => [p.page_id, p.page_name || p.page_id] as [string, string])} />
           </Field>
         ) : (
           <Field key={fl.key} label={`${t(fl.label)}${fl.required ? ' *' : ''}`} hint={fl.help ? t(fl.help) : undefined}>
@@ -62,30 +62,30 @@ function ImportModal({ conn, onClose, onDone }: { conn: any; onClose: () => void
   const [announce, setAnnounce] = useState(false);
   return (
     <Modal
-      title={t('Bewertungen importieren – {platform}', { platform: conn.label })}
+      title={t('Import reviews – {platform}', { platform: conn.label })}
       onClose={onClose}
       footer={
-        <button className="btn" disabled={!csv.trim()} onClick={async () => (await act(() => api.post(`/api/review-sources/${conn.id}/import`, { csv, announce }), t('Importiert'))) && onDone()}>
-          {t('Importieren')}
+        <button className="btn" disabled={!csv.trim()} onClick={async () => (await act(() => api.post(`/api/review-sources/${conn.id}/import`, { csv, announce }), t('Imported'))) && onDone()}>
+          {t('Import')}
         </button>
       }
     >
-      <p className="muted small">{t('CSV mit Kopfzeile: author, rating, text, date, link, id (auch deutsch: Name, Sterne, Kommentar, Datum).')}</p>
+      <p className="muted small">{t('CSV with a header row: author, rating, text, date, link, id (German headers work too: Name, Sterne, Kommentar, Datum).')}</p>
       <input
         type="file"
         accept=".csv,text/csv"
-        aria-label={t('CSV-Datei wählen')}
+        aria-label={t('Choose CSV file')}
         onChange={async (e) => {
           const file = e.target.files?.[0];
           if (file) setCsv(await file.text());
         }}
       />
-      <Field label={t('… oder hier einfügen')}>
+      <Field label={t('… or paste it here')}>
         <Textarea value={csv} onChange={setCsv} rows={6} />
       </Field>
-      <Check checked={announce} onChange={setAnnounce} label={t('Neue Bewertungen melden (Auslöser „Bewertung erhalten“)')} />
+      <Check checked={announce} onChange={setAnnounce} label={t('Announce new reviews (trigger “Review received”)')} />
       {conn.hook_url && (
-        <Field label={t('Web-Hook für automatische Lieferungen (POST, JSON)')}>
+        <Field label={t('Web hook for automatic deliveries (POST, JSON)')}>
           <CodeBox text={conn.hook_url} />
         </Field>
       )}
@@ -106,7 +106,7 @@ function ReviewItem({ r, onChanged }: { r: any; onChanged: (x: any) => void }) {
   };
   const reply = async () => {
     setBusy('reply');
-    const res = await act(() => api.post(`/api/review-items/${r.id}/reply`, { text: draft }), t('Antwort veröffentlicht'));
+    const res = await act(() => api.post(`/api/review-items/${r.id}/reply`, { text: draft }), t('Reply published'));
     setBusy('');
     if (res) (onChanged(res), setOpen(false));
   };
@@ -114,12 +114,12 @@ function ReviewItem({ r, onChanged }: { r: any; onChanged: (x: any) => void }) {
     <div className="review-item card" style={{ padding: 14, marginBottom: 10 }}>
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
         <span>
-          <Badge tone="blue">{r.platform}</Badge> <span className="g-stars" aria-label={r.rating ? t('{n} von 5 Sternen', { n: r.rating }) : undefined}>{stars(r.rating)}</span> <strong>{r.author}</strong>
+          <Badge tone="blue">{r.platform}</Badge> <span className="g-stars" aria-label={r.rating ? t('{n} of 5 stars', { n: r.rating }) : undefined}>{stars(r.rating)}</span> <strong>{r.author}</strong>
         </span>
         <span className="muted small">{dt(r.published_at || r.first_seen_at)}</span>
       </div>
       {r.title && <strong>{r.title}</strong>}
-      <p style={{ margin: '6px 0' }}>{r.text || <span className="muted">{t('(nur Sterne)')}</span>}</p>
+      <p style={{ margin: '6px 0' }}>{r.text || <span className="muted">{t('(stars only)')}</span>}</p>
       {r.reply_text && (
         <p className="muted small">
           <Icon name="send" size={12} /> {r.reply_text}
@@ -128,32 +128,32 @@ function ReviewItem({ r, onChanged }: { r: any; onChanged: (x: any) => void }) {
       <div className="actions" style={{ flexWrap: 'wrap' }}>
         {!r.reply_text && (
           <button className="btn small secondary ai-btn" disabled={!!busy} onClick={suggest}>
-            <Icon name="sparkles" size={14} /> {busy === 'ai' ? t('Schreibe…') : t('KI-Antwort vorschlagen')}
+            <Icon name="sparkles" size={14} /> {busy === 'ai' ? t('Writing…') : t('Suggest AI reply')}
           </button>
         )}
         {!r.reply_text && !open && (
           <button className="btn small secondary" onClick={() => setOpen(true)}>
-            {t('Antworten')}
+            {t('Reply')}
           </button>
         )}
         {r.link && (
           <a className="btn small secondary" href={r.link} target="_blank" rel="noopener noreferrer">
-            <Icon name="external" size={14} /> {t('Ansehen')}
+            <Icon name="external" size={14} /> {t('View')}
           </a>
         )}
       </div>
       {open && !r.reply_text && (
         <div style={{ marginTop: 8 }}>
-          <Textarea value={draft} onChange={setDraft} rows={4} aria-label={t('Antwort')} />
+          <Textarea value={draft} onChange={setDraft} rows={4} aria-label={t('Answer')} />
           <div className="actions">
             {r.can_reply ? (
               <button className="btn small" disabled={!draft.trim() || !!busy} onClick={reply}>
-                {t('Öffentlich antworten')}
+                {t('Reply publicly')}
               </button>
             ) : (
               <>
-                <button className="btn small secondary" disabled={!draft.trim()} onClick={async () => (await act(() => api.put(`/api/review-items/${r.id}/reply-draft`, { text: draft }), t('Entwurf gespeichert'))) && onChanged({ ...r, reply_draft: draft })}>
-                  {t('Entwurf speichern')}
+                <button className="btn small secondary" disabled={!draft.trim()} onClick={async () => (await act(() => api.put(`/api/review-items/${r.id}/reply-draft`, { text: draft }), t('Draft saved'))) && onChanged({ ...r, reply_draft: draft })}>
+                  {t('Save draft')}
                 </button>
                 {r.reply_link && (
                   <a
@@ -161,15 +161,15 @@ function ReviewItem({ r, onChanged }: { r: any; onChanged: (x: any) => void }) {
                     href={r.reply_link}
                     target="_blank"
                     rel="noopener noreferrer"
-                    onClick={() => void navigator.clipboard?.writeText(draft).then(() => toast(t('Text kopiert – auf der Plattform einfügen')), () => undefined)}
+                    onClick={() => void navigator.clipboard?.writeText(draft).then(() => toast(t('Text copied – paste it on the platform')), () => undefined)}
                   >
-                    <Icon name="external" size={14} /> {t('Auf {platform} antworten', { platform: r.platform })}
+                    <Icon name="external" size={14} /> {t('Reply on {platform}', { platform: r.platform })}
                   </a>
                 )}
               </>
             )}
           </div>
-          {!r.can_reply && <p className="muted small">{t('Diese Plattform erlaubt keine Antwort über ihre API – der Text wird kopiert, die Plattform öffnet sich.')}</p>}
+          {!r.can_reply && <p className="muted small">{t('This platform does not allow replies through its API – the text is copied and the platform opens.')}</p>}
         </div>
       )}
     </div>
@@ -191,17 +191,17 @@ export function ReviewSourcesPanel() {
     <div className="card review-sources" data-tour="review-sources">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>
-          <Icon name="reviews" size={18} /> {t('Weitere Plattformen')}
+          <Icon name="reviews" size={18} /> {t('More platforms')}
         </h2>
         <button className="btn small" onClick={() => setModal('connect')}>
-          + {t('Plattform verbinden')}
+          + {t('Connect platform')}
         </button>
       </div>
       {platforms.length > 0 && (
-        <div className="row" style={{ flexWrap: 'wrap', gap: 10, margin: '10px 0' }} aria-label={t('Bewertung je Plattform')}>
+        <div className="row" style={{ flexWrap: 'wrap', gap: 10, margin: '10px 0' }} aria-label={t('Rating per platform')}>
           {items.data.summary.overall && (
             <Badge tone="green">
-              {t('Gesamt')}: {de(items.data.summary.overall.rating)} ★ · {items.data.summary.overall.total}
+              {t('Total')}: {de(items.data.summary.overall.rating)} ★ · {items.data.summary.overall.total}
             </Badge>
           )}
           {platforms.map((p) => (
@@ -216,10 +216,10 @@ export function ReviewSourcesPanel() {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Plattform')}</th>
-                <th>{t('Bewertung')}</th>
-                <th>{t('Antworten')}</th>
-                <th>{t('Stand')}</th>
+                <th>{t('Platform')}</th>
+                <th>{t('Rating')}</th>
+                <th>{t('Reply')}</th>
+                <th>{t('Status')}</th>
                 <th />
               </tr>
             </thead>
@@ -228,10 +228,10 @@ export function ReviewSourcesPanel() {
                 <tr key={c.id}>
                   <td>
                     <strong>{c.label}</strong> {c.name && <span className="muted small">{c.name}</span>}
-                    {!c.enabled && <Badge>{t('aus')}</Badge>}
+                    {!c.enabled && <Badge>{t('off')}</Badge>}
                   </td>
                   <td>{c.rating != null ? `${de(c.rating)} ★ (${c.total ?? 0})` : '–'}</td>
-                  <td>{c.can_reply ? <Badge tone="green">{t('über die API')}</Badge> : <span className="muted small">{t('auf der Plattform')}</span>}</td>
+                  <td>{c.can_reply ? <Badge tone="green">{t('through the API')}</Badge> : <span className="muted small">{t('on the platform')}</span>}</td>
                   <td className="muted small">
                     {c.last_sync_at ? dt(c.last_sync_at) : '–'}
                     {c.last_error && <div style={{ color: 'var(--red)' }}>{c.last_error}</div>}
@@ -244,14 +244,14 @@ export function ReviewSourcesPanel() {
                         </button>
                       )}
                       {(c.kind === 'api' || c.config?.rss_url) && (
-                        <button className="btn small secondary" aria-label={t('{platform} jetzt abrufen', { platform: c.label })} onClick={async () => (await act(() => api.post(`/api/review-sources/${c.id}/sync`), t('Abgerufen'))) && reload()}>
+                        <button className="btn small secondary" aria-label={t('Fetch {platform} now', { platform: c.label })} onClick={async () => (await act(() => api.post(`/api/review-sources/${c.id}/sync`), t('Fetched'))) && reload()}>
                           <Icon name="refresh" size={14} />
                         </button>
                       )}
-                      <button className="btn small secondary" aria-label={c.enabled ? t('{platform} pausieren', { platform: c.label }) : t('{platform} einschalten', { platform: c.label })} onClick={async () => (await act(() => api.patch(`/api/review-sources/${c.id}`, { enabled: !c.enabled }))) && reload()}>
+                      <button className="btn small secondary" aria-label={c.enabled ? t('Pause {platform}', { platform: c.label }) : t('Switch {platform} on', { platform: c.label })} onClick={async () => (await act(() => api.patch(`/api/review-sources/${c.id}`, { enabled: !c.enabled }))) && reload()}>
                         <Icon name={c.enabled ? 'pause' : 'play'} size={14} />
                       </button>
-                      <button className="btn small secondary" aria-label={t('{platform} trennen', { platform: c.label })} onClick={async () => confirmAsk(t('{platform} trennen? Die gespeicherten Bewertungen werden gelöscht.', { platform: c.label })) && (await act(() => api.del(`/api/review-sources/${c.id}`))) && reload()}>
+                      <button className="btn small secondary" aria-label={t('Disconnect {platform}', { platform: c.label })} onClick={async () => confirmAsk(t('Disconnect {platform}? Its stored reviews are deleted.', { platform: c.label })) && (await act(() => api.del(`/api/review-sources/${c.id}`))) && reload()}>
                         <Icon name="trash" size={14} />
                       </button>
                     </div>
@@ -262,14 +262,14 @@ export function ReviewSourcesPanel() {
           </table>
         </div>
       ) : (
-        <p className="muted">{t('Trustpilot, Facebook, ProvenExpert, Yelp, Tripadvisor – oder Jameda, Kununu & Co. per Import: alle Bewertungen an einem Ort, mit KI-Antwortentwürfen.')}</p>
+        <p className="muted">{t('Trustpilot, Facebook, ProvenExpert, Yelp, Tripadvisor – or Jameda, Kununu & co. by import: every review in one place, with AI reply drafts.')}</p>
       )}
       {connections.length > 0 && (
         <>
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginTop: 12 }}>
-            <h3 style={{ margin: 0 }}>{t('Bewertungen')}</h3>
+            <h3 style={{ margin: 0 }}>{t('Reviews')}</h3>
             <span style={{ width: 220 }}>
-              <Select value={filter} onChange={setFilter} aria={t('Plattform filtern')} options={[['', t('Alle Plattformen')], ...connections.map((c: any) => [c.id, c.label] as [string, string])]} />
+              <Select value={filter} onChange={setFilter} aria={t('Filter by platform')} options={[['', t('All platforms')], ...connections.map((c: any) => [c.id, c.label] as [string, string])]} />
             </span>
           </div>
           {!items.data ? (
@@ -277,7 +277,7 @@ export function ReviewSourcesPanel() {
           ) : items.data.items.length ? (
             items.data.items.map((r: any) => <ReviewItem key={r.id} r={r} onChanged={(x) => items.setData({ ...items.data, items: items.data.items.map((y: any) => (y.id === x.id ? { ...y, ...x } : y)) })} />)
           ) : (
-            <Empty>{t('Noch keine Bewertungen gespeichert.')}</Empty>
+            <Empty>{t('No reviews stored yet.')}</Empty>
           )}
         </>
       )}

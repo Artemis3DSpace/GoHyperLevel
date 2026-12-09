@@ -83,7 +83,7 @@ function rng(seed: number) {
 }
 
 const DOMAINS = ['example.com', 'example.org', 'example.net'];
-const ascii = (s: string) => s.toLowerCase().replace(/ä/g, 'ae').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss').replace(/[^a-z0-9]+/g, '');
+const ascii = (s: string) => s.toLowerCase().replace(/ae/g, 'ae').replace(/oe/g, 'oe').replace(/ue/g, 'ue').replace(/ss/g, 'ss').replace(/[^a-z0-9]+/g, '');
 
 /** The demo admin and its sub-accounts; route failures are collected, never thrown. */
 export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<DemoSeedResult> {
@@ -163,7 +163,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
 
   // Agency branding for the demo (PGHL_DEMO_BRAND names a public demo, e.g. "HyperLevel" → "HyperLevel Demo"; it survives the nightly reset).
   const brand = String(process.env.PGHL_DEMO_BRAND ?? '').trim().slice(0, 60) || 'HyperLevel';
-  await run('', 'PATCH', '/api/agency/branding', { name: `${brand} Demo`, color: '#2563eb', login_title: `${brand} – Live-Demo`, login_text: 'Alles hier ist erfunden. Daten werden täglich zurückgesetzt.' });
+  await run('', 'PATCH', '/api/agency/branding', { name: `${brand} Demo`, color: '#2563eb', login_title: `${brand} – Live-Demo`, login_text: 'Alles hier ist erfunden. Daten werden taeglich zurueckgesetzt.' });
 
   for (const [pi, plan] of PLANS.entries()) {
     const loc = createLocation(app.db, plan.name, 'Europe/Berlin', { email: plan.email, address: plan.address, website: plan.website, phone: demoPhone(900 + pi * 10) });
@@ -223,11 +223,11 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
 
     // notes with titles, colours and pinning
     for (const [i, [title, body, color, pinned]] of ([
-      ['Wichtig', 'Möchte im Frühjahr starten, Budget ist freigegeben. Ruft am liebsten vormittags an.', 'yellow', true],
-      ['Empfehlung', 'Hat über eine Empfehlung von Kundin Hoffmann zu uns gefunden.', 'green', false],
-      ['Angebot', 'Wünscht ein schriftliches Angebot bis Freitag.', 'blue', true],
-      ['Erstgespräch', 'War beim Erstgespräch sehr gut vorbereitet – Unterlagen liegen im Ordner.', '', false],
-      ['Achtung', 'Zahlt Rechnungen oft spät – Vorkasse anbieten.', 'red', false],
+      ['Wichtig', 'Moechte im Fruehjahr starten, Budget ist freigegeben. Ruft am liebsten vormittags an.', 'yellow', true],
+      ['Referral', 'Hat ueber eine Referral von Kundin Hoffmann zu uns gefunden.', 'green', false],
+      ['Angebot', 'Wuenscht ein schriftliches Angebot bis Freitag.', 'blue', true],
+      ['Erstgespraech', 'War beim Erstgespraech sehr gut vorbereitet – Unterlagen liegen im Ordner.', '', false],
+      ['Achtung', 'Zahlt Rechnungen oft spaet – Vorkasse anbieten.', 'red', false],
     ] as const).entries())
       await call('POST', '/api/notes', { contact_id: contact(i * 3).id, title, body, color, pinned });
 
@@ -265,12 +265,12 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     // --- tasks -------------------------------------------------------------------------------
     const taskList: [string, number, boolean][] = [
       ['Angebot nachfassen', -2, false],
-      ['Rückruf: Fragen zum Vertrag', 0, false],
-      ['Unterlagen für Termin vorbereiten', 1, false],
-      ['Rechnung prüfen und freigeben', 3, false],
-      ['Feedback-Gespräch planen', 6, false],
+      ['Callback: Fragen zum Vertrag', 0, false],
+      ['Prepare documents for appointment', 1, false],
+      ['Review and approve invoice', 3, false],
+      ['Feedback-Gespraech planen', 6, false],
       ['Bewertung anfragen', 9, false],
-      ['Kundenliste aufräumen', -5, true],
+      ['Kundenliste aufraeumen', -5, true],
       ['Monatsbericht verschicken', -1, true],
     ];
     for (const [i, [title, due, done]] of taskList.entries()) {
@@ -292,7 +292,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
         const per = plan.perDay > 1 ? plan.perDay - ((d + 28) % 2) : (d + 28) % 3 === 2 ? 0 : 1;
         for (let j = 0; j < per; j++, n++) {
           const start = inDays(d, 8 + ((j * 2 + (d & 1)) % 9), j % 2 ? 30 : 0);
-          const a = await call('POST', '/api/appointments', { calendar_id: cals[n % cals.length].id, contact_id: contact(n + 1).id, start, notes: 'Demo-Termin', force: true });
+          const a = await call('POST', '/api/appointments', { calendar_id: cals[n % cals.length].id, contact_id: contact(n + 1).id, start, notes: 'Demo appointment', force: true });
           if (a?.id && d < 0) await call('PATCH', `/api/appointments/${a.id}`, { status: n % 9 === 4 ? 'noshow' : 'showed' });
         }
       }
@@ -307,7 +307,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
         f.fields = JSON.parse(f.fields);
         f.settings = JSON.parse(f.settings);
         f.settings.notify_team = false;
-        const msgs = ['Ich hätte gern ein Angebot.', 'Habt ihr nächste Woche einen Termin frei?', 'Wie läuft die Zusammenarbeit ab?', 'Bitte um Rückruf am Nachmittag.', 'Gibt es auch Pakete für Vereine?'];
+        const msgs = ['I would like a quote.', 'Do you have an appointment free next week?', 'How does working together work?', 'Please um Callback am Nachmittag.', 'Do you also have packages for clubs?'];
         for (let i = 0; i < 10; i++) {
           const first = FIRST[(i * 5 + 3 + pi) % FIRST.length];
           const last = LAST[(i * 3 + 17 + pi) % LAST.length];
@@ -323,7 +323,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     await call('POST', '/api/funnels', { name: plan.funnel });
     if (site?.id)
       for (const [title, intro] of plan.posts)
-        await call('POST', `/api/funnels/${site.id}/posts`, { title, content: `${intro}\n\n## Das Wichtigste in Kürze\n\n- Erfundener Demo-Beitrag\n- Wird täglich zurückgesetzt\n- Kann frei bearbeitet werden`, status: 'published', author: me.name, tags: ['Tipps'] });
+        await call('POST', `/api/funnels/${site.id}/posts`, { title, content: `${intro}\n\n## Das Wichtigste in Kuerze\n\n- Erfundener Demo-Beitrag\n- Wird taeglich zurueckgesetzt\n- Kann frei bearbeitet werden`, status: 'published', author: me.name, tags: ['Tipps'] });
 
     // --- landing pages, a booking page and a webinar funnel besides the website – all with visits ---
     await seedSites(k);
@@ -352,33 +352,33 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
 
     // --- inbox: inbound e-mail/SMS, replies (stored only), WhatsApp and internal notes ------------
     const threads: [string, 'email' | 'sms', string][] = [
-      ['Frage zum Angebot', 'email', 'Hallo, kurze Frage: Ist im Paket alles enthalten, was wir besprochen haben? Viele Grüße'],
-      ['Termin verschieben', 'sms', 'Hi, kann ich den Termin am Donnerstag auf 15 Uhr verschieben?'],
-      ['Danke!', 'email', 'Vielen Dank für die schnelle Hilfe gestern – alles funktioniert wieder.'],
-      ['Rechnung', 'email', 'Guten Tag, könnten Sie mir die Rechnung noch einmal als PDF schicken?'],
-      ['Rückruf', 'sms', 'Bitte um Rückruf, bin ab 14 Uhr erreichbar.'],
-      ['Neue Idee', 'email', 'Wir überlegen, das Angebot zu erweitern. Habt ihr dafür einen Vorschlag?'],
-      ['Parkplatz?', 'sms', 'Gibt es bei euch Parkplätze vor der Tür?'],
-      ['Preise für Gruppen', 'email', 'Guten Tag, wir sind eine Gruppe von zwölf Personen. Gibt es dafür ein Paket oder einen Rabatt?'],
-      ['Erinnerung Termin', 'sms', 'Danke für die Erinnerung, ich bin morgen pünktlich da.'],
-      ['Wie läuft der Ablauf?', 'email', 'Hallo, können Sie mir kurz erklären, wie die Zusammenarbeit abläuft und was ich vorbereiten muss?'],
+      ['Frage zum Angebot', 'email', 'Hallo, kurze Frage: Ist im Paket alles enthalten, was wir besprochen haben? Best regards'],
+      ['Reschedule appointment', 'sms', 'Hi, can I move Thursday’s appointment to 3pm?'],
+      ['Thanks!', 'email', 'Thank you fuer die schnelle Hilfe yesterday – alles funktioniert wieder.'],
+      ['Rechnung', 'email', 'Hello, koennten Sie mir die Rechnung noch einmal als PDF schicken?'],
+      ['Callback', 'sms', 'Please um Callback, bin ab 14 Uhr erreichbar.'],
+      ['Neue Idee', 'email', 'Wir ueberlegen, das Angebot zu erweitern. Habt ihr dafuer einen Vorschlag?'],
+      ['Parkplatz?', 'sms', 'Gibt es bei euch Parkplaetze vor der Tuer?'],
+      ['Preise fuer Gruppen', 'email', 'Hello, wir sind eine Gruppe von zwoelf Personen. Gibt es dafuer ein Paket oder einen Rabatt?'],
+      ['Appointment reminder', 'sms', 'Danke fuer die Erinnerung, ich bin tomorrow puenktlich da.'],
+      ['Wie laeuft der Ablauf?', 'email', 'Hello, can you briefly explain how collaboration works and what I should prepare?'],
       ['Feedback', 'email', 'Ich wollte Ihnen ein kurzes Feedback geben: alles hat bestens geklappt, wir empfehlen Sie weiter!'],
-      ['Öffnungszeiten über Feiertage', 'sms', 'Habt ihr über die Feiertage geöffnet?'],
+      ['Opening hours ueber Feiertage', 'sms', 'Habt ihr ueber die Feiertage geoeffnet?'],
       ['Unterlagen nachgereicht', 'email', 'Anbei die fehlenden Unterlagen – geben Sie bitte kurz Bescheid, ob alles angekommen ist.'],
-      ['Wechsel des Tarifs', 'email', 'Wir möchten gern auf das größere Paket wechseln. Was müssen wir dafür tun?'],
-      ['Zahlung erfolgt', 'email', 'Die Überweisung ist heute rausgegangen. Bitte kurz bestätigen, wenn sie da ist.'],
+      ['Wechsel des Tarifs', 'email', 'Wir moechten gern auf das groessere Paket wechseln. Was muessen wir dafuer tun?'],
+      ['Zahlung erfolgt', 'email', 'Die Ueberweisung ist today rausgegangen. Please kurz bestaetigen, wenn sie da ist.'],
     ];
     for (const [i, [subject, channel, body]] of threads.entries()) {
       const c = contact(i * 2 + 1);
       await step('inbound message', () => receiveMessage(app, L, { channel, from: channel === 'email' ? c.email : c.phone, subject, body, name: `${c.first_name} ${c.last_name}` }));
-      if (i % 2 === 0) await step('reply', () => sendToContact(app, L, { contactId: c.id, channel, subject: `Re: ${subject}`, body: `Hallo ${c.first_name},\n\ndanke für deine Nachricht – wir kümmern uns heute darum.\n\nViele Grüße\n${plan.name}`, userId: me.id }));
+      if (i % 2 === 0) await step('reply', () => sendToContact(app, L, { contactId: c.id, channel, subject: `Re: ${subject}`, body: `Hello ${c.first_name},\n\ndanke fuer deine Message – wir kuemmern uns today darum.\n\nBest regards\n${plan.name}`, userId: me.id }));
     }
     await seedInboxExtras(k);
 
     // --- campaigns & templates -------------------------------------------------------------------
     await seedCampaigns(k);
-    await call('POST', '/api/campaigns', { name: 'Winter-Aktion (Entwurf)', channel: 'email', subject: 'Unser Winter-Angebot', body: 'Hallo {{contact.first_name|du}},\n\nnur bis Ende Dezember …', filter: { tags: [tagNames[0]] } });
-    await call('POST', '/api/templates', { name: 'Terminbestätigung', channel: 'email', subject: 'Dein Termin bei {{location.name}}', body: 'Hallo {{contact.first_name}},\n\nwir freuen uns auf dich!' });
+    await call('POST', '/api/campaigns', { name: 'Winter-Aktion (Entwurf)', channel: 'email', subject: 'Unser Winter-Angebot', body: 'Hello {{contact.first_name|du}},\n\nnur bis Ende Dezember …', filter: { tags: [tagNames[0]] } });
+    await call('POST', '/api/templates', { name: 'Appointment confirmation', channel: 'email', subject: 'Your appointment at {{location.name}}', body: 'Hello {{contact.first_name}},\n\nwe look forward to seeing you!' });
 
     // --- workflows from the built-in recipes (one with a paused step on the canvas) ---------------
     const meta = await call('GET', '/api/workflows/meta');
@@ -396,7 +396,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
       const req = await call('POST', '/api/reviews/request', { contact_id: contact(i + 4).id, channel: 'email' });
       const tokenValue = req?.token ?? app.db.get('SELECT token FROM review_requests WHERE location_id = ? ORDER BY created_at DESC LIMIT 1', L)?.token;
       if (tokenValue && i < reviewCount - 1) {
-        const comments = ['Sehr freundlich und kompetent!', 'Schnell, zuverlässig, tolle Beratung.', 'Hat mir super geholfen.', 'Alles bestens, gerne wieder.', 'Etwas Wartezeit, sonst top.', 'Klare Empfehlung!', 'Immer wieder gern – das ganze Team ist klasse.', 'Fair, ehrlich und pünktlich.'];
+        const comments = ['Very friendly and competent!', 'Fast, reliable, great advice.', 'Helped me a lot.', 'All great, happy to return.', 'A bit of waiting, otherwise great.', 'Klare Referral!', 'Gladly again – the whole team is great.', 'Fair, honest and punctual.'];
         // mostly five stars, a few fours and one three: an average of about 4.7
         await run(L, 'POST', `/api/public/reviews/${tokenValue}`, { rating: i % 8 === 3 ? 4 : i % 17 === 9 ? 3 : 5, comment: comments[i % comments.length], public: true });
       }
@@ -406,25 +406,25 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
 
     // --- service: tickets & help center -------------------------------------------------------------
     const ticketSpecs: [string, string, string][] = [
-      ['Login funktioniert nicht', 'Seit heute Morgen komme ich nicht mehr in den Kundenbereich.', 'hoch'],
-      ['Rechnung doppelt erhalten', 'Ich habe die Rechnung vom letzten Monat zweimal bekommen.', 'normal'],
-      ['Frage zur Kündigungsfrist', 'Wie lange läuft mein Vertrag noch?', 'niedrig'],
-      ['Website lädt langsam', 'Die Startseite braucht seit gestern sehr lange.', 'dringend'],
+      ['Login not working', 'Seit today Morgen komme ich nicht mehr in den Kundenbereich.', 'hoch'],
+      ['Received invoice twice', 'I received last month’s invoice twice.', 'normal'],
+      ['Frage zur Kuendigungsfrist', 'Wie lange laeuft mein Vertrag noch?', 'niedrig'],
+      ['Website laedt langsam', 'Die Startseite braucht seit yesterday sehr lange.', 'dringend'],
     ];
     for (const [i, [subject, description, priority]] of ticketSpecs.slice(0, plan.tickets).entries()) await call('POST', '/api/tickets', { subject, description, contact_id: contact(i + 6).id, priority });
     await seedSupportHistory(k);
     if (!plan.hq) {
-      const kb = await call('POST', '/api/kb/categories', { name: 'Erste Schritte', description: 'Antworten auf die häufigsten Fragen.' });
+      const kb = await call('POST', '/api/kb/categories', { name: 'Erste Schritte', description: 'Antworten auf die haeufigsten Fragen.' });
       for (const [title, body] of [
-        ['So buchst du einen Termin', '## Termin buchen\n\n1. Öffne die Buchungsseite.\n2. Wähle einen freien Termin.\n3. Trag Name und E-Mail ein – fertig.'],
-        ['Rechnung herunterladen', 'Jede Rechnung hat einen Link zum Drucken oder Speichern als PDF.'],
-        ['Termin absagen oder verschieben', 'In der Bestätigungs-Mail findest du einen Link zum Absagen.'],
+        ['How to book an appointment', '## Termin buchen\n\n1. Oeffne die Booking page.\n2. Waehle einen freien Termin.\n3. Trag Name und Email ein – fertig.'],
+        ['Download invoice', 'Jede Rechnung hat einen Link zum Drucken oder storagen als PDF.'],
+        ['Cancel or reschedule appointment', 'In der Bestaetigungs-Mail findest du einen Link zum Absagen.'],
       ] as const)
         await call('POST', '/api/kb/articles', { title, body, category_id: kb?.id, status: 'published', tags: ['Hilfe'] });
     }
 
     // --- contracts ------------------------------------------------------------------------------------
-    await call('POST', '/api/contracts', { kind: 'template', title: 'Dienstleistungsvertrag', content: '# Dienstleistungsvertrag\n\nZwischen {{location.name}} und {{contact.first_name}} {{contact.last_name}}.\n\n## Leistung\nWie im Angebot beschrieben.\n\nOrt, Datum: ________________' });
+    await call('POST', '/api/contracts', { kind: 'template', title: 'Service agreement', content: '# Service agreement\n\nZwischen {{location.name}} und {{contact.first_name}} {{contact.last_name}}.\n\n## Leistung\nWie im Angebot beschrieben.\n\nOrt, Datum: ________________' });
 
     // --- per-business showcases -------------------------------------------------------------------------
     await seedCallScript(k);

@@ -7,9 +7,9 @@ import { Field, Input, Link, Modal, Spinner, act, useLoad } from '../ui';
 
 /** Three starting points: the prompt fills the chat of a new project. */
 export const EXAMPLES: { id: string; title: string; stack: 'react' | 'html'; prompt: string }[] = [
-  { id: 'landing', title: 'Landingpage', stack: 'html', prompt: 'Baue eine moderne Landingpage für ein Café mit Hero-Bereich, drei Angeboten, Öffnungszeiten, Kundenstimmen und einem Kontakt-Button.' },
-  { id: 'booking', title: 'Buchungs-Widget', stack: 'react', prompt: 'Baue ein Buchungs-Widget: Leistung wählen, Datum und freie Uhrzeit auswählen, Name und E-Mail eintragen, am Ende eine Zusammenfassung zur Bestätigung.' },
-  { id: 'calculator', title: 'Rechner-App', stack: 'react', prompt: 'Baue einen kleinen Preisrechner: Menge und Paket wählen, optional Express-Zuschlag, Rabatt ab 10 Stück, Netto, MwSt. und Brutto live anzeigen.' },
+  { id: 'landing', title: 'Landing page', stack: 'html', prompt: 'Build a modern landing page for a café with a hero section, three offers, opening hours, testimonials and a contact button.' },
+  { id: 'booking', title: 'Booking widget', stack: 'react', prompt: 'Build a booking widget: pick a service, choose a date and a free time slot, enter name and email, and finish with a summary to confirm.' },
+  { id: 'calculator', title: 'Calculator app', stack: 'react', prompt: 'Build a small price calculator: choose quantity and package, an optional express surcharge, a discount from 10 pieces, and show net, VAT and gross live.' },
 ];
 
 /** Shown instead of the chat's promise when no text connection is set up. */
@@ -17,10 +17,10 @@ export function ConnectKey() {
   const t = useT('aistudio');
   return (
     <div className="card studio-connect" data-tour="studio-connect">
-      <b>{t('Verbinde deinen Claude-, OpenAI- oder OpenRouter-Key')}</b>
-      <p className="muted small">{t('Das AI Studio arbeitet mit deinem eigenen KI-Anbieter: Du zahlst direkt dort, die Kosten jeder Anfrage siehst du hier.')}</p>
+      <b>{t('Connect your Claude, OpenAI or OpenRouter key')}</b>
+      <p className="muted small">{t('AI Studio works with your own AI provider: you pay them directly and see the cost of every request here.')}</p>
       <Link to="settings/ai-providers" className="btn primary">
-        {t('Zu den KI-Anbietern')}
+        {t('Go to AI providers')}
       </Link>
     </div>
   );
@@ -52,21 +52,21 @@ export function PublishDialog({ id, onClose }: { id: string; onClose: () => void
     if (await act(fn, ok)) st.reload();
     setBusy(false);
   };
-  const publish = () => run(() => api.post(`/api/ai-studio/projects/${id}/publish`, { slug: slug ?? s?.slug ?? '', ...(domain !== null ? { domain } : {}) }), s?.published ? t('Neu veröffentlicht') : t('Veröffentlicht'));
-  const unpublish = () => run(() => api.del(`/api/ai-studio/projects/${id}/publish`), t('Offline genommen'));
+  const publish = () => run(() => api.post(`/api/ai-studio/projects/${id}/publish`, { slug: slug ?? s?.slug ?? '', ...(domain !== null ? { domain } : {}) }), s?.published ? t('Republished') : t('Published'));
+  const unpublish = () => run(() => api.del(`/api/ai-studio/projects/${id}/publish`), t('Taken offline'));
   return (
     <Modal
-      title={t('Veröffentlichen')}
+      title={t('Publish')}
       onClose={onClose}
       footer={
         <>
           {s?.published && (
             <button className="danger" disabled={busy} onClick={unpublish}>
-              {t('Offline nehmen')}
+              {t('Take offline')}
             </button>
           )}
           <button className="primary" disabled={busy || !s} onClick={publish}>
-            {busy ? t('Arbeitet …') : s?.published ? t('Neu veröffentlichen') : t('Veröffentlichen')}
+            {busy ? t('Working …') : s?.published ? t('Republish') : t('Publish')}
           </button>
         </>
       }
@@ -77,19 +77,19 @@ export function PublishDialog({ id, onClose }: { id: string; onClose: () => void
         <>
           {s.published && (
             <p data-tour="studio-public-url">
-              {t('Öffentlich unter')}{' '}
+              {t('Public at')}{' '}
               <a href={s.url} target="_blank" rel="noopener noreferrer">
                 {s.url}
               </a>
             </p>
           )}
-          <Field label={t('Adresse')} hint={t('Die App liegt unter /apps/<adresse>/ – statische Dateien, ohne Cookies, mit strenger Sicherheitsrichtlinie.')}>
-            <Input value={slug ?? s.slug ?? ''} onChange={setSlug} placeholder={t('automatisch aus dem Namen')} />
+          <Field label={t('Address')} hint={t('The app lives at /apps/<address>/ – static files, no cookies, a strict security policy.')}>
+            <Input value={slug ?? s.slug ?? ''} onChange={setSlug} placeholder={t('automatic from the name')} />
           </Field>
-          <Field label={t('Eigene Domain (optional)')} hint={t('DNS der Domain auf diesen Server zeigen lassen; das Zertifikat kommt automatisch, wenn Caddy mit On-Demand-TLS läuft.')}>
+          <Field label={t('Custom domain (optional)')} hint={t('Point the domain’s DNS to this server; the certificate is issued automatically when Caddy runs with on-demand TLS.')}>
             <Input value={domain ?? s.domain ?? ''} onChange={setDomain} placeholder="app.example.com" />
           </Field>
-          <p className="muted small">{t('Veröffentlichen baut das Projekt neu und ersetzt die öffentliche Fassung. Änderungen danach sind erst nach erneutem Veröffentlichen sichtbar.')}</p>
+          <p className="muted small">{t('Publishing rebuilds the project and replaces the public version. Later changes show only after you publish again.')}</p>
         </>
       )}
     </Modal>

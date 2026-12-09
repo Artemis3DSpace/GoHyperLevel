@@ -4,7 +4,7 @@ import { Icon } from '../icons';
 import { Check, Field, Input, Modal, Select, Spinner, Textarea, act, useLoad } from '../ui';
 import type { BoardFull, TemplateItem, TemplateReview } from './types';
 
-const CATEGORIES: [string, string][] = [['vertrieb', 'Vertrieb'], ['service', 'Service'], ['projekte', 'Projekte'], ['marketing', 'Marketing'], ['agentur', 'Agentur'], ['sonstiges', 'Sonstiges']];
+const CATEGORIES: [string, string][] = [['vertrieb', 'Sales'], ['service', 'Service'], ['projekte', 'Projekte'], ['marketing', 'Marketing'], ['agentur', 'Agency'], ['sonstiges', 'Other']];
 
 export function ReviewList({ review }: { review: TemplateReview }) {
   return (
@@ -33,7 +33,7 @@ export function TemplateSave({ board, admin, onClose, onDone }: { board: BoardFu
   const blocked = review?.verdict === 'fail' || (market && (!approve || (review?.verdict === 'warn' && !read)));
   return (
     <Modal
-      title="Als Vorlage speichern"
+      title="Save as template"
       onClose={onClose}
       footer={
         <>
@@ -44,14 +44,14 @@ export function TemplateSave({ board, admin, onClose, onDone }: { board: BoardFu
             className="btn"
             disabled={!review || blocked || !name.trim()}
             onClick={async () => {
-              const r = await act(() => api.post<TemplateItem>('/api/board-templates', { board_id: board.id, name, description, category, scope, ...(market ? { approve: true, accept_warnings: read } : {}) }), market ? 'Im Marktplatz veröffentlicht' : 'Vorlage gespeichert');
+              const r = await act(() => api.post<TemplateItem>('/api/board-templates', { board_id: board.id, name, description, category, scope, ...(market ? { approve: true, accept_warnings: read } : {}) }), market ? 'in Marktplatz veröffentlicht' : 'Template saved');
               if (r) {
                 onDone(r);
                 onClose();
               }
             }}
           >
-            {market ? 'Veröffentlichen' : 'Speichern'}
+            {market ? 'Publish' : 'Save'}
           </button>
         </>
       }
@@ -60,10 +60,10 @@ export function TemplateSave({ board, admin, onClose, onDone }: { board: BoardFu
       <Field label="Name">
         <Input value={name} onChange={setName} maxLength={80} />
       </Field>
-      <Field label="Beschreibung">
-        <Textarea value={description} onChange={setDescription} maxLength={600} rows={3} placeholder="Wofür ist das Board gut?" />
+      <Field label="Description">
+        <Textarea value={description} onChange={setDescription} maxLength={600} rows={3} placeholder="Wofür is the Board gut?" />
       </Field>
-      <Field label="Kategorie">
+      <Field label="Category">
         <Select value={category} onChange={setCategory} options={CATEGORIES} />
       </Field>
       <div className="field">
@@ -72,7 +72,7 @@ export function TemplateSave({ board, admin, onClose, onDone }: { board: BoardFu
           <button type="button" role="radio" aria-checked={!market} className={`chip${!market ? ' on' : ''}`} onClick={() => setScope('location')}>
             Nur dieser Sub-Account
           </button>
-          <button type="button" role="radio" aria-checked={market} className={`chip${market ? ' on' : ''}`} onClick={() => setScope('marketplace')} disabled={!admin} title={admin ? '' : 'Das dürfen nur Admins'}>
+          <button type="button" role="radio" aria-checked={market} className={`chip${market ? ' on' : ''}`} onClick={() => setScope('marketplace')} disabled={!admin} title={admin ? '' : 'the dürfen nur Admins'}>
             Im Marktplatz veröffentlichen
           </button>
         </div>
@@ -89,7 +89,7 @@ export function TemplateSave({ board, admin, onClose, onDone }: { board: BoardFu
       {market && review && (
         <div className="bd-consent">
           {review.verdict === 'warn' && <Check checked={read} onChange={setRead} label="Ich habe die Hinweise gelesen." />}
-          <Check checked={approve} onChange={setApprove} label="Ich möchte diese Vorlage im Marktplatz veröffentlichen. Alle Sub-Accounts dieser Installation können sie dann installieren." />
+          <Check checked={approve} onChange={setApprove} label="Ich möchte diese Vorlage in Marktplatz veröffentlichen. Alle Sub-Accounts dieser Installation können sie then installieren." />
         </div>
       )}
     </Modal>

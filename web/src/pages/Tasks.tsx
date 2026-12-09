@@ -11,7 +11,7 @@ import { useT } from '../i18n';
 export function Tasks() {
   const t = useT('pm');
   const [status, setStatus] = useState('open');
-  // "Erledigt heute": what was ticked off today, one click away (and undoable from the toast).
+  // "Done today": what was ticked off today, one click away (and undoable from the toast).
   const list = useLoad(() => api.get<any[]>(status === 'today' ? '/api/undo/done-today' : `/api/tasks?status=${status}`), [status]);
   const [title, setTitle] = useState('');
   const [due, setDue] = useState('');
@@ -24,23 +24,23 @@ export function Tasks() {
   const cur = sel && (list.data?.find((tk) => tk.id === sel.id) ?? sel);
   const listPane = (
     <>
-      <PageHead title={t('Aufgaben')}>
+      <PageHead title={t('Tasks')}>
         <Link to="pm/my" className="btn secondary">
-          {t('Projektplanung öffnen')}
+          {t('Open project planning')}
         </Link>
       </PageHead>
       <div className="card row" style={{ marginBottom: 12 }} data-tour="tasks-new">
         <div className="grow" data-tour="tasks-title">
-          <Input value={title} onChange={setTitle} placeholder={t('Neue Aufgabe…')} />
+          <Input value={title} onChange={setTitle} placeholder={t('New task…')} />
         </div>
         <div style={{ width: 170 }}>
-          <Input type="date" value={due} onChange={setDue} aria-label={t('Fällig am')} />
+          <Input type="date" value={due} onChange={setDue} aria-label={t('Due on')} />
         </div>
         <button className="btn" data-tour="tasks-add" disabled={!title} onClick={() => act(() => api.post('/api/tasks', { title, due_at: due ? new Date(due).toISOString() : null })).then(() => (setTitle(''), setDue(''), list.reload()))}>
-          {t('Hinzufügen')}
+          {t('Add')}
         </button>
       </div>
-      <Tabs tabs={[['open', t('Offen')], ['today', t('Erledigt heute')], ['done', t('Erledigt')], ['all', t('Alle')]]} value={status} onChange={setStatus} />
+      <Tabs tabs={[['open', t('Open')], ['today', t('Done today')], ['done', t('Done')], ['all', t('All')]]} value={status} onChange={setStatus} />
       {list.loading && !list.data ? (
         <Spinner />
       ) : list.data?.length ? (
@@ -62,14 +62,14 @@ export function Tasks() {
               <button className="icon-btn" onClick={() => setSel(tk)} aria-label={t('Details')} aria-pressed={tk.id === cur?.id} data-tour="task-open">
                 ›
               </button>
-              <button className="icon-btn" onClick={() => act(() => api.del(`/api/tasks/${tk.id}`)).then(() => (tk.id === sel?.id && setSel(null), list.reload()))} aria-label={t('Löschen')}>
+              <button className="icon-btn" onClick={() => act(() => api.del(`/api/tasks/${tk.id}`)).then(() => (tk.id === sel?.id && setSel(null), list.reload()))} aria-label={t('Delete')}>
                 ✕
               </button>
             </div>
           ))}
         </div>
       ) : (
-        <Empty>{status === 'today' ? t('Heute ist noch nichts erledigt.') : t('Nichts zu tun – alles erledigt.')}</Empty>
+        <Empty>{status === 'today' ? t('Nothing done today yet.') : t('Nothing to do – all done.')}</Empty>
       )}
     </>
   );
@@ -78,7 +78,7 @@ export function Tasks() {
       open={!!cur}
       list={listPane}
       detail={cur && <TaskDetail task={cur} tz={tz} onChanged={(tk) => (setSel(tk), list.reload())} onGone={() => (setSel(null), list.reload())} onBack={() => setSel(null)} />}
-      empty={t('Tippe bei einer Aufgabe auf ›, um Details zu sehen.')}
+      empty={t('Tap › on a task to see its details.')}
     />
   );
 }

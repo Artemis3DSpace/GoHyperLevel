@@ -58,32 +58,32 @@ export function InboxFilters({ value, onChange, q, onOpen }: { value: InboxFilte
     <div data-tour="inbox-more-filters">
       <div className="inbox-filters">
         <button type="button" className={`btn small ${active ? '' : 'secondary'}`} aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Icon name="filter" size={14} /> {active ? t('Filter ({n})', { n: active }) : t('Filter')}
+          <Icon name="filter" size={14} /> {active ? t('Filters ({n})', { n: active }) : t('Filters')}
         </button>
         {term.length >= 2 && search !== term && (
-          <button type="button" className="btn small secondary" onClick={() => setSearch(term)} title={t('Sucht in Betreff und Text aller Nachrichten')}>
-            {t('„{q}“ in allen Nachrichten suchen', { q: term.slice(0, 30) })}
+          <button type="button" className="btn small secondary" onClick={() => setSearch(term)} title={t('Searches the subject and text of every message')}>
+            {t('Search all messages for “{q}”', { q: term.slice(0, 30) })}
           </button>
         )}
         {active > 0 && (
           <button type="button" className="btn small secondary" onClick={() => onChange(EMPTY)}>
-            {t('Filter zurücksetzen')}
+            {t('Reset filters')}
           </button>
         )}
       </div>
       {open && (
         <div className="inbox-filters">
-          <Select value={value.tag} onChange={(v) => set({ tag: v })} placeholder={t('Jeder Tag')} aria={t('Nach Tag filtern')} options={tags.map((x) => [x, x] as [string, string])} />
-          <Select value={value.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder={t('Jede Pipeline')} aria={t('Nach Pipeline filtern (offener Deal)')} options={(pipelines.data ?? []).map((p) => [p.id, p.name] as [string, string])} />
-          {pipe && <Select value={value.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('Jede Stufe')} aria={t('Nach Stufe filtern')} options={pipe.stages.map((s) => [s.id, s.name] as [string, string])} />}
-          <Select value={value.owner} onChange={(v) => set({ owner: v })} placeholder={t('Jeder Zuständige')} aria={t('Nach zuständiger Person des Kontakts filtern')} options={[['me', t('Meine Kontakte')], ['none', t('Ohne Zuständigen')], ...(users.data ?? []).map((u) => [u.id, u.name] as [string, string])]} />
+          <Select value={value.tag} onChange={(v) => set({ tag: v })} placeholder={t('Any tag')} aria={t('Filter by tag')} options={tags.map((x) => [x, x] as [string, string])} />
+          <Select value={value.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder={t('Any pipeline')} aria={t('Filter by pipeline (open deal)')} options={(pipelines.data ?? []).map((p) => [p.id, p.name] as [string, string])} />
+          {pipe && <Select value={value.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('Any stage')} aria={t('Filter by stage')} options={pipe.stages.map((s) => [s.id, s.name] as [string, string])} />}
+          <Select value={value.owner} onChange={(v) => set({ owner: v })} placeholder={t('Any owner')} aria={t('Filter by the contact\'s owner')} options={[['me', t('My contacts')], ['none', t('No owner')], ...(users.data ?? []).map((u) => [u.id, u.name] as [string, string])]} />
         </div>
       )}
       {search && (
         <div className="card" style={{ margin: '6px 0', padding: 8 }}>
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-            <strong className="small">{t('Treffer in Nachrichten für „{q}“', { q: search })}</strong>
-            <button type="button" className="icon-btn" aria-label={t('Nachrichtensuche schließen')} onClick={() => setSearch('')}>
+            <strong className="small">{t('Messages matching “{q}”', { q: search })}</strong>
+            <button type="button" className="icon-btn" aria-label={t('Close message search')} onClick={() => setSearch('')}>
               ✕
             </button>
           </div>
@@ -107,7 +107,7 @@ export function InboxFilters({ value, onChange, q, onOpen }: { value: InboxFilte
               ))}
             </ul>
           ) : (
-            <p className="muted small">{t('Keine Nachricht enthält diese Wörter.')}</p>
+            <p className="muted small">{t('No message contains these words.')}</p>
           )}
         </div>
       )}

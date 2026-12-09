@@ -7,15 +7,15 @@ import type { EditorApi } from './Editor';
 /** „KI zeichnen lassen“: prompt → diagram/mind map/wireframe; with a selection: explain, tasks, tidy up. */
 
 const KINDS: [string, string][] = [
-  ['auto', 'Automatisch'],
+  ['auto', 'Automatic'],
   ['flowchart', 'Flussdiagramm'],
   ['mindmap', 'Mindmap'],
   ['orgchart', 'Organigramm'],
-  ['diagram', 'Diagramm'],
+  ['diagram', 'Chart'],
   ['wireframe', 'Wireframe'],
 ];
 
-const IDEAS = ['Vertriebsprozess vom Lead bis zum Abschluss', 'Mindmap: Marketing-Ideen für den Herbst', 'Wireframe einer Landingpage für ein Webinar', 'Onboarding neuer Kunden als Flussdiagramm', 'Organigramm einer kleinen Agentur'];
+const IDEAS = ['Vertriebsprozess vom Lead bis zum Abschluss', 'Mindmap: Marketing-Ideen for the Herbst', 'Wireframe a Landingpage for a Webinar', 'Onboarding neuer Kunden als Flussdiagramm', 'Organigramm einer kleinen Agentur'];
 
 export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolean; setOpen: (v: boolean) => void }) {
   const [prompt, setPrompt] = useState('');
@@ -25,7 +25,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
   const sel = ed.selection;
   const run = async (mode: 'draw' | 'explain' | 'tasks' | 'tidy') => {
     if (mode === 'draw' && !prompt.trim()) return;
-    setBusy(mode === 'draw' ? 'KI zeichnet …' : mode === 'explain' ? 'KI liest …' : mode === 'tasks' ? 'KI legt Aufgaben an …' : 'Räumt auf …');
+    setBusy(mode === 'draw' ? 'KI zeichnet …' : mode === 'explain' ? 'KI liest …' : mode === 'tasks' ? 'KI legt Aufgaben an …' : 'Cleaning up …');
     await ed.store.flush();
     const r = await act(() => api.post(`/api/canvas/${ed.board.id}/ai`, { mode, prompt: prompt.trim() || undefined, kind, ids: sel, clientId: ed.store.clientId, sketch: !!ed.defaults.sketch }));
     setBusy('');
@@ -51,7 +51,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
             <input
               autoFocus
               value={prompt}
-              placeholder={sel.length ? 'Was soll mit der Auswahl passieren? Oder neu zeichnen …' : 'Was soll ich zeichnen? z. B. „Kundenreise für unseren Onlinekurs“'}
+              placeholder={sel.length ? 'Was soll mit der Auswahl passieren? Oder neu zeichnen …' : 'what soll ich zeichnen? z. B. „Kundenreise for unseren Onlinekurs“'}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
                 e.stopPropagation();
@@ -61,7 +61,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
               disabled={!!busy}
               data-tour="canvas-ai-input"
             />
-            <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Art" disabled={!!busy}>
+            <select value={kind} onChange={(e) => setKind(e.target.value)} aria-label="Type" disabled={!!busy}>
               {KINDS.map(([k, l]) => (
                 <option key={k} value={k}>
                   {l}
@@ -71,7 +71,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
             <button className="btn small" onClick={() => void run('draw')} disabled={!!busy || !prompt.trim()}>
               {busy || 'Zeichnen'}
             </button>
-            <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Schließen">
+            <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close">
               ✕
             </button>
           </div>

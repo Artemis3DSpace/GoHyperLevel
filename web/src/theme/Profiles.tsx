@@ -5,7 +5,7 @@ import { Modal } from '../ui';
 import { update, useLook } from './store';
 
 /**
- * Starter profiles ("Agentur", "Coach & Kurse", …): one click picks which areas of the menu stay visible.
+ * Starter profiles ("Agency", "Coach & Kurse", …): one click picks which areas of the menu stay visible.
  * A profile only fills the "hidden" list of Darstellung → Sichtbare Bereiche – permissions are not touched,
  * hidden pages stay reachable (Alle Bereiche anzeigen, direct address). Offered once to new accounts, in the
  * Akademie and on the Darstellung page.
@@ -52,7 +52,7 @@ export function ProfileGrid({ value, onPick, disabled }: { value: string; onPick
 /** Picks a profile with a preview, then applies it. Closing (✕, Esc) applies nothing. */
 export function ProfilePickerModal({ onClose, intro }: { onClose: () => void; intro?: string }) {
   const look = useLook();
-  // Starts on "Alles" (nothing hidden): a click on "Übernehmen" without choosing never hides anything.
+  // Starts on "Everything" (nothing hidden): a click on "Apply" without choosing never hides anything.
   const [pick, setPick] = useState<Profile>(PROFILES.find((p) => p.id === look.prefs.profile) ?? PROFILES[PROFILES.length - 1]);
   const locked = !!look.locks.modules;
   return (
@@ -80,7 +80,7 @@ export function ProfilePickerModal({ onClose, intro }: { onClose: () => void; in
       }
     >
       <p className="muted" style={{ marginTop: 0 }}>
-        {intro ?? 'Wähle ein Starter-Profil – der Rest des Menüs wird ausgeblendet. Das ist nur eine Ansicht: nichts wird gelöscht, die Rechte bleiben gleich, und über „Alle Bereiche anzeigen“ ist alles wieder da.'}
+        {intro ?? 'Wähle a Starter-Profil – the Rest des Menüs is ausgeblendet. the is nur a Ansicht: nichts is deleted, the Rechte bleiben gleich, and over „Alle Bereiche anzeigen“ is alles wieder da.'}
       </p>
       {locked && <p className="ap-lock">Von deiner Agentur festgelegt</p>}
       <ProfileGrid value={pick.id} onPick={setPick} disabled={locked} />
@@ -89,13 +89,13 @@ export function ProfilePickerModal({ onClose, intro }: { onClose: () => void; in
   );
 }
 
-/** First-run offer for a new account: shown once; ✕ / Esc / "Später" remember that it was offered. */
+/** First-run offer for a new account: shown once; ✕ / Esc / "Later" remember that it was offered. */
 export function ProfileOffer() {
   const [open, setOpen] = useState(true);
   if (!open) return null;
   return (
     <ProfilePickerModal
-      intro="Willkommen! Wähle, womit du arbeitest – wir blenden alles andere im Menü aus, damit du nicht lange suchst. Du kannst das jederzeit unter Einstellungen → Darstellung ändern."
+      intro="Willkommen! Wähle, womit du arbeitest – wir blenden alles andere in Menü from, damit du not lange suchst. Du kannst the jederzeit under Settings → Darstellung ändern."
       onClose={() => {
         setOpen(false);
         void update({ asked: true });

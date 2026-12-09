@@ -10,18 +10,18 @@ import { MoreFields } from '../areas/fields';
 /** Einstellungen → Service: SLAs, business hours, pipelines, teams & assignment, email → ticket, replies, CSAT, portal & help center, health score. */
 
 // German labels (message ids of the helpdesk catalog), shown through t()
-const DAYS: [string, string][] = [['mon', 'Montag'], ['tue', 'Dienstag'], ['wed', 'Mittwoch'], ['thu', 'Donnerstag'], ['fri', 'Freitag'], ['sat', 'Samstag'], ['sun', 'Sonntag']];
-const PRIOS: [string, string][] = [['dringend', 'Dringend'], ['hoch', 'Hoch'], ['normal', 'Normal'], ['niedrig', 'Niedrig']];
-const KINDS: [string, string][] = [['new', 'Neu'], ['open', 'Offen / in Arbeit'], ['waiting', 'Wartet'], ['resolved', 'Gelöst'], ['closed', 'Geschlossen']];
+const DAYS: [string, string][] = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
+const PRIOS: [string, string][] = [['dringend', 'Urgent'], ['hoch', 'Up'], ['normal', 'Normal'], ['niedrig', 'Low']];
+const KINDS: [string, string][] = [['new', 'New'], ['open', 'Open / in progress'], ['waiting', 'Waiting'], ['resolved', 'Resolved'], ['closed', 'Closed']];
 const SIGNALS: [string, string][] = [
-  ['open_tickets', 'Offene Tickets'],
-  ['overdue_tickets', 'Überfällige Tickets (SLA)'],
-  ['csat', 'Letzte Zufriedenheit (CSAT)'],
-  ['nps', 'Letzter NPS'],
-  ['activity', 'Tage seit letzter Aktivität'],
-  ['overdue_invoices', 'Überfällige Rechnungen'],
-  ['deals', 'Deal-Status'],
-  ['engagement', 'E-Mail-Öffnungen/Klicks'],
+  ['open_tickets', 'Open tickets'],
+  ['overdue_tickets', 'Overdue tickets (SLA)'],
+  ['csat', 'Last satisfaction (CSAT)'],
+  ['nps', 'Last NPS'],
+  ['activity', 'Days since last activity'],
+  ['overdue_invoices', 'Overdue invoices'],
+  ['deals', 'Deal status'],
+  ['engagement', 'Email opens/clicks'],
 ];
 
 /** Minutes ↔ "h" input in hours with decimals. */
@@ -42,7 +42,7 @@ function Pipelines() {
   const pipes = useLoad(() => api.get<any[]>('/api/helpdesk/pipelines'), []);
   const [edit, setEdit] = useState<any>(null);
   const save = async () => {
-    const r = await act(() => (edit.id ? api.patch(`/api/helpdesk/pipelines/${edit.id}`, edit) : api.post('/api/helpdesk/pipelines', edit)), t('Pipeline gespeichert'));
+    const r = await act(() => (edit.id ? api.patch(`/api/helpdesk/pipelines/${edit.id}`, edit) : api.post('/api/helpdesk/pipelines', edit)), t('Pipeline saved'));
     if (r) (setEdit(null), pipes.reload());
   };
   const move = (i: number, dir: number) => {
@@ -53,35 +53,35 @@ function Pipelines() {
   return (
     <div className="card" style={{ maxWidth: 820 }} data-tour="hd-pipelines">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>{t('Ticket-Pipelines')}</h2>
-        <button className="btn small secondary" onClick={() => setEdit({ name: t('Neue Pipeline'), stages: [{ name: t('Neu'), kind: 'new' }, { name: t('In Bearbeitung'), kind: 'open' }, { name: t('Wartet auf Kunde'), kind: 'waiting', pause_sla: true }, { name: t('Gelöst'), kind: 'resolved' }, { name: t('Geschlossen'), kind: 'closed' }] })}>
+        <h2>{t('Ticket pipelines')}</h2>
+        <button className="btn small secondary" onClick={() => setEdit({ name: t('New pipeline'), stages: [{ name: t('New'), kind: 'new' }, { name: t('In progress'), kind: 'open' }, { name: t('Waiting for customer'), kind: 'waiting', pause_sla: true }, { name: t('Resolved'), kind: 'resolved' }, { name: t('Closed'), kind: 'closed' }] })}>
           {t('+ Pipeline')}
         </button>
       </div>
-      <p className="muted">{t('Jede Stufe hat eine Bedeutung: offene Stufen laufen im SLA, „Wartet“ pausiert die Lösungszeit (wenn angehakt), „Gelöst“ schickt die Zufriedenheits-Umfrage.')}</p>
+      <p className="muted">{t('Each stage has a meaning: open stages run in the SLA, “Waiting” pauses the resolution time (if ticked), “Resolved” sends the satisfaction survey.')}</p>
       {(pipes.data ?? []).map((p) => (
         <div key={p.id} className="row pipe-row" style={{ alignItems: 'center' }}>
           <strong className="grow">{p.name}</strong>
           <span className="muted small grow">{p.stages.map((s: any) => s.name).join(' → ')}</span>
           <button className="btn small secondary" onClick={() => setEdit(structuredClone(p))}>
-            {t('Bearbeiten')}
+            {t('Edit')}
           </button>
         </div>
       ))}
       {edit && (
         <Modal
-          title={edit.id ? t('Pipeline bearbeiten') : t('Neue Pipeline')}
+          title={edit.id ? t('Edit pipeline') : t('New pipeline')}
           wide
           onClose={() => setEdit(null)}
           footer={
             <>
               {edit.id && (
-                <button className="btn danger" onClick={async () => confirmAsk(t('Pipeline löschen? (nur ohne Tickets möglich)')) && (await act(() => api.del(`/api/helpdesk/pipelines/${edit.id}`))) && (setEdit(null), pipes.reload())}>
-                  {t('Löschen')}
+                <button className="btn danger" onClick={async () => confirmAsk(t('Delete the pipeline? (only possible without tickets)')) && (await act(() => api.del(`/api/helpdesk/pipelines/${edit.id}`))) && (setEdit(null), pipes.reload())}>
+                  {t('Delete')}
                 </button>
               )}
               <button className="btn" onClick={save}>
-                {t('Speichern')}
+                {t('Save')}
               </button>
             </>
           }
@@ -89,7 +89,7 @@ function Pipelines() {
           <Field label="Name">
             <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
           </Field>
-          <Field label={t('Stufen')}>
+          <Field label={t('Tiers')}>
             {edit.stages.map((s: any, i: number) => (
               <div key={s.id ?? i} className="row stage-row" style={{ alignItems: 'center', marginBottom: 6 }}>
                 <div className="grow">
@@ -98,20 +98,20 @@ function Pipelines() {
                 <div style={{ width: 170 }}>
                   <Select value={s.kind} onChange={(v) => setEdit({ ...edit, stages: edit.stages.map((x: any, j: number) => (j === i ? { ...x, kind: v } : x)) })} options={KINDS.map(([k, l]) => [k, t(l)] as [string, string])} />
                 </div>
-                <Check checked={!!s.pause_sla} onChange={(v) => setEdit({ ...edit, stages: edit.stages.map((x: any, j: number) => (j === i ? { ...x, pause_sla: v } : x)) })} label={t('SLA pausieren')} />
-                <button className="icon-btn" disabled={!i} onClick={() => move(i, -1)} aria-label={t('Nach oben')}>
+                <Check checked={!!s.pause_sla} onChange={(v) => setEdit({ ...edit, stages: edit.stages.map((x: any, j: number) => (j === i ? { ...x, pause_sla: v } : x)) })} label={t('Pause SLA')} />
+                <button className="icon-btn" disabled={!i} onClick={() => move(i, -1)} aria-label={t('Move up')}>
                   ↑
                 </button>
-                <button className="icon-btn" disabled={i === edit.stages.length - 1} onClick={() => move(i, 1)} aria-label={t('Nach unten')}>
+                <button className="icon-btn" disabled={i === edit.stages.length - 1} onClick={() => move(i, 1)} aria-label={t('Move down')}>
                   ↓
                 </button>
-                <button className="icon-btn" disabled={edit.stages.length < 2} onClick={() => setEdit({ ...edit, stages: edit.stages.filter((_: any, j: number) => j !== i) })} aria-label={t('Stufe entfernen')}>
+                <button className="icon-btn" disabled={edit.stages.length < 2} onClick={() => setEdit({ ...edit, stages: edit.stages.filter((_: any, j: number) => j !== i) })} aria-label={t('Remove stage')}>
                   ✕
                 </button>
               </div>
             ))}
-            <button className="btn small secondary" onClick={() => setEdit({ ...edit, stages: [...edit.stages, { name: t('Neue Stufe'), kind: 'open' }] })}>
-              {t('+ Stufe')}
+            <button className="btn small secondary" onClick={() => setEdit({ ...edit, stages: [...edit.stages, { name: t('New stage'), kind: 'open' }] })}>
+              {t('+ Stage')}
             </button>
           </Field>
         </Modal>
@@ -127,13 +127,13 @@ function Teams() {
   const [edit, setEdit] = useState<any>(null);
   const agents = meta.data?.agents ?? [];
   const save = async () => {
-    const r = await act(() => (edit.id ? api.patch(`/api/helpdesk/teams/${edit.id}`, edit) : api.post('/api/helpdesk/teams', edit)), t('Team gespeichert'));
+    const r = await act(() => (edit.id ? api.patch(`/api/helpdesk/teams/${edit.id}`, edit) : api.post('/api/helpdesk/teams', edit)), t('Team saved'));
     if (r) (setEdit(null), teams.reload(), meta.reload());
   };
   return (
     <div className="card" data-tour="hd-teams">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>{t('Teams / Queues')}</h2>
+        <h2>{t('Teams / queues')}</h2>
         <button className="btn small secondary" onClick={() => setEdit({ name: '', members: [], round_robin: true })}>
           {t('+ Team')}
         </button>
@@ -142,42 +142,42 @@ function Teams() {
         (teams.data ?? []).map((tk) => (
           <div key={tk.id} className="row pipe-row" style={{ alignItems: 'center' }}>
             <strong className="grow">{tk.name}</strong>
-            <span className="muted small grow">{tk.members.map((m: string) => agents.find((a: any) => a.id === m)?.name ?? '?').join(', ') || t('keine Mitglieder')}</span>
-            {tk.round_robin ? <Badge tone="blue">{t('Round Robin')}</Badge> : <Badge>{t('manuell')}</Badge>}
+            <span className="muted small grow">{tk.members.map((m: string) => agents.find((a: any) => a.id === m)?.name ?? '?').join(', ') || t('no members')}</span>
+            {tk.round_robin ? <Badge tone="blue">{t('Round robin')}</Badge> : <Badge>{t('manual')}</Badge>}
             <button className="btn small secondary" onClick={() => setEdit({ ...tk, round_robin: !!tk.round_robin })}>
-              {t('Bearbeiten')}
+              {t('Edit')}
             </button>
           </div>
         ))
       ) : (
-        <p className="muted">{t('Noch keine Teams. Teams verteilen Tickets reihum (Round Robin) und dienen als Queue.')}</p>
+        <p className="muted">{t('No teams yet. Teams distribute tickets in turn (round robin) and serve as queues.')}</p>
       )}
       {edit && (
         <Modal
-          title={edit.id ? t('Team bearbeiten') : t('Neues Team')}
+          title={edit.id ? t('Edit team') : t('New team')}
           onClose={() => setEdit(null)}
           footer={
             <>
               {edit.id && (
-                <button className="btn danger" onClick={async () => confirmAsk(t('Team „{name}“ löschen?', { name: edit.name })) && (await act(() => api.del(`/api/helpdesk/teams/${edit.id}`))) && (setEdit(null), teams.reload())}>
-                  {t('Löschen')}
+                <button className="btn danger" onClick={async () => confirmAsk(t('Delete team “{name}”?', { name: edit.name })) && (await act(() => api.del(`/api/helpdesk/teams/${edit.id}`))) && (setEdit(null), teams.reload())}>
+                  {t('Delete')}
                 </button>
               )}
               <button className="btn" onClick={save}>
-                {t('Speichern')}
+                {t('Save')}
               </button>
             </>
           }
         >
           <Field label="Name">
-            <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} placeholder={t('z. B. 1st Level Support')} />
+            <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} placeholder={t('e.g. 1st level support')} />
           </Field>
-          <Field label={t('Mitglieder')}>
+          <Field label={t('Members')}>
             {agents.map((a: any) => (
               <Check key={a.id} checked={edit.members.includes(a.id)} onChange={(v) => setEdit({ ...edit, members: v ? [...edit.members, a.id] : edit.members.filter((x: string) => x !== a.id) })} label={`${a.name} (${a.email})`} />
             ))}
           </Field>
-          <Check checked={edit.round_robin} onChange={(v) => setEdit({ ...edit, round_robin: v })} label={t('Neue Tickets reihum zuweisen (Round Robin)')} />
+          <Check checked={edit.round_robin} onChange={(v) => setEdit({ ...edit, round_robin: v })} label={t('Assign new tickets in turn (round robin)')} />
         </Modal>
       )}
     </div>
@@ -189,15 +189,15 @@ function Canned() {
   const list = useLoad(() => api.get<any[]>('/api/helpdesk/canned'), []);
   const [edit, setEdit] = useState<any>(null);
   const save = async () => {
-    const r = await act(() => (edit.id ? api.patch(`/api/helpdesk/canned/${edit.id}`, edit) : api.post('/api/helpdesk/canned', edit)), t('Gespeichert'));
+    const r = await act(() => (edit.id ? api.patch(`/api/helpdesk/canned/${edit.id}`, edit) : api.post('/api/helpdesk/canned', edit)), t('Saved'));
     if (r) (setEdit(null), list.reload());
   };
   return (
     <div className="card" style={{ maxWidth: 820 }} data-tour="hd-canned">
       <div className="row" style={{ justifyContent: 'space-between' }}>
-        <h2>{t('Textbausteine')}</h2>
-        <button className="btn small secondary" onClick={() => setEdit({ name: '', shortcut: '', body: t('Hallo {{contact.first_name|}},\n\n…\n\nViele Grüße\n{{agent.name}}') })}>
-          {t('+ Textbaustein')}
+        <h2>{t('Canned replies')}</h2>
+        <button className="btn small secondary" onClick={() => setEdit({ name: '', shortcut: '', body: t('Hi {{contact.first_name|}},\n\n…\n\nBest regards\n{{agent.name}}') })}>
+          {t('+ Canned reply')}
         </button>
       </div>
       {(list.data ?? []).length ? (
@@ -208,26 +208,26 @@ function Canned() {
             </strong>
             <span className="muted small grow">{c.body.slice(0, 80)}</span>
             <button className="btn small secondary" onClick={() => setEdit(c)}>
-              {t('Bearbeiten')}
+              {t('Edit')}
             </button>
           </div>
         ))
       ) : (
-        <p className="muted">{t('Fertige Antworten für häufige Fragen – im Ticket mit einem Klick eingefügt.')}</p>
+        <p className="muted">{t('Ready-made answers to frequent questions – inserted into the ticket with one click.')}</p>
       )}
       {edit && (
         <Modal
-          title={edit.id ? t('Textbaustein bearbeiten') : t('Neuer Textbaustein')}
+          title={edit.id ? t('Edit canned reply') : t('New canned reply')}
           onClose={() => setEdit(null)}
           footer={
             <>
               {edit.id && (
-                <button className="btn danger" onClick={async () => confirmAsk(t('Textbaustein löschen?')) && (await act(() => api.del(`/api/helpdesk/canned/${edit.id}`))) && (setEdit(null), list.reload())}>
-                  {t('Löschen')}
+                <button className="btn danger" onClick={async () => confirmAsk(t('Delete the canned reply?')) && (await act(() => api.del(`/api/helpdesk/canned/${edit.id}`))) && (setEdit(null), list.reload())}>
+                  {t('Delete')}
                 </button>
               )}
               <button className="btn" onClick={save}>
-                {t('Speichern')}
+                {t('Save')}
               </button>
             </>
           }
@@ -236,11 +236,11 @@ function Canned() {
             <Field label="Name">
               <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
             </Field>
-            <Field label={t('Kürzel (optional)')}>
-              <Input value={edit.shortcut} onChange={(v) => setEdit({ ...edit, shortcut: v })} placeholder={t('danke')} />
+            <Field label={t('Shortcut (optional)')}>
+              <Input value={edit.shortcut} onChange={(v) => setEdit({ ...edit, shortcut: v })} placeholder={t('thanks')} />
             </Field>
           </div>
-          <Field label={t('Text')} hint={t('Platzhalter: {{contact.first_name}}, {{contact.name}}, {{ticket.number}}, {{ticket.subject}}, {{ticket.status}}, {{agent.name}}, {{location.name}} – Fallback mit {{contact.first_name|du}}')}>
+          <Field label={t('Text')} hint={t('Placeholders: {{contact.first_name}}, {{contact.name}}, {{ticket.number}}, {{ticket.subject}}, {{ticket.status}}, {{agent.name}}, {{location.name}} – fallback with {{contact.first_name|there}}')}>
             <Textarea value={edit.body} onChange={(v) => setEdit({ ...edit, body: v })} rows={8} />
           </Field>
         </Modal>
@@ -260,28 +260,28 @@ export function HelpdeskSettings() {
   if (!s || !loaded.data) return <Spinner />;
   const set = (k: string, patch: any) => setS({ ...s, [k]: { ...s[k], ...patch } });
   const save = async (body: any = s) => {
-    const r = await act(() => api.put('/api/helpdesk/settings', body), t('Gespeichert'));
+    const r = await act(() => api.put('/api/helpdesk/settings', body), t('Saved'));
     if (r) loaded.setData(r);
   };
   const teams = meta.data?.teams ?? [];
   const agents = meta.data?.agents ?? [];
   const saveBtn = (
     <button className="btn" onClick={() => save()}>
-      {t('Speichern')}
+      {t('Save')}
     </button>
   );
   return (
     <div className="helpdesk-settings">
       <Tabs
         tabs={[
-          ['sla', t('SLA & Zeiten')],
+          ['sla', t('SLA & hours')],
           ['pipelines', 'Pipelines'],
-          ['assign', t('Teams & Zuweisung')],
-          ['email', t('E-Mail → Ticket')],
-          ['replies', t('Antworten')],
-          ['csat', t('Zufriedenheit')],
-          ['portal', t('Portal & Hilfe-Center')],
-          ['health', t('Health-Score')],
+          ['assign', t('Teams & assignment')],
+          ['email', t('Email → ticket')],
+          ['replies', t('Reply')],
+          ['csat', t('Satisfaction')],
+          ['portal', t('Portal & help center')],
+          ['health', t('Health score')],
         ]}
         value={tab}
         onChange={setTab}
@@ -290,15 +290,15 @@ export function HelpdeskSettings() {
         {tab === 'sla' && (
           <>
             <div className="card" style={{ maxWidth: 820 }} data-tour="hd-sla">
-              <h2>{t('SLA-Ziele je Priorität')}</h2>
-              <Check checked={s.sla.enabled} onChange={(v) => set('sla', { enabled: v })} label={t('SLA-Zeiten für neue Tickets messen')} />
+              <h2>{t('SLA targets per priority')}</h2>
+              <Check checked={s.sla.enabled} onChange={(v) => set('sla', { enabled: v })} label={t('Measure SLA times for new tickets')} />
               <table className="t sla-table">
                 <thead>
                   <tr>
-                    <th>{t('Priorität')}</th>
-                    <th>{t('Erste Antwort (Std.)')}</th>
-                    <th>{t('Lösung (Std.)')}</th>
-                    <th>{t('Zählt')}</th>
+                    <th>{t('Priority')}</th>
+                    <th>{t('First response (h)')}</th>
+                    <th>{t('Resolution (h)')}</th>
+                    <th>{t('Counts')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -309,36 +309,36 @@ export function HelpdeskSettings() {
                       <tr key={p}>
                         <td>{l}</td>
                         <td>
-                          <HoursInput min={pol.first_response_min} onChange={(x) => setP({ first_response_min: x })} label={t('Erste Antwort {priority}', { priority: l })} />
+                          <HoursInput min={pol.first_response_min} onChange={(x) => setP({ first_response_min: x })} label={t('First response {priority}', { priority: l })} />
                         </td>
                         <td>
-                          <HoursInput min={pol.resolution_min} onChange={(x) => setP({ resolution_min: x })} label={t('Lösung {priority}', { priority: l })} />
+                          <HoursInput min={pol.resolution_min} onChange={(x) => setP({ resolution_min: x })} label={t('Resolution {priority}', { priority: l })} />
                         </td>
                         <td>
-                          <Select value={pol.business_hours ? '1' : '0'} onChange={(v) => setP({ business_hours: v === '1' })} options={[['1', t('Geschäftszeit')], ['0', t('Rund um die Uhr')]]} />
+                          <Select value={pol.business_hours ? '1' : '0'} onChange={(v) => setP({ business_hours: v === '1' })} options={[['1', t('Business hours')], ['0', t('Around the clock')]]} />
                         </td>
                       </tr>
                     );
                   })}
                 </tbody>
               </table>
-              <p className="muted small">{t('„Geschäftszeit“: Nachts, am Wochenende und an Feiertagen steht die Uhr still (Zeitzone')} {loaded.data.timezone}{t('). 8 Std. = ein Arbeitstag. 0 = kein Ziel.')}</p>
+              <p className="muted small">{t('“Business hours”: at night, at weekends and on holidays the clock stops (time zone')} {loaded.data.timezone}{t('). 8 h = one working day. 0 = no target.')}</p>
               <MoreFields id="hd-sla-escalation" values={[s.sla.breach_team_id, s.sla.raise_priority_on_breach]}>
               <div className="grid2">
-                <Field label={t('Warnung „läuft bald ab“ bei (% der Zeit)')}>
+                <Field label={t('Warning “due soon” at (% of the time)')}>
                   <Input type="number" value={s.sla.warn_percent} onChange={(v) => set('sla', { warn_percent: Number(v) })} />
                 </Field>
-                <Field label={t('Bei Überschreitung an Team geben')}>
-                  <Select value={s.sla.breach_team_id} onChange={(v) => set('sla', { breach_team_id: v })} placeholder={t('– nicht umverteilen –')} options={teams.map((tk: any) => [tk.id, tk.name])} />
+                <Field label={t('When breached, hand over to team')}>
+                  <Select value={s.sla.breach_team_id} onChange={(v) => set('sla', { breach_team_id: v })} placeholder={t('– do not reassign –')} options={teams.map((tk: any) => [tk.id, tk.name])} />
                 </Field>
               </div>
-              <Check checked={s.sla.notify_owner} onChange={(v) => set('sla', { notify_owner: v })} label={t('Bei Überschreitung Zuständige/n per E-Mail und Push benachrichtigen')} />
-              <Check checked={s.sla.raise_priority_on_breach} onChange={(v) => set('sla', { raise_priority_on_breach: v })} label={t('Bei Überschreitung Priorität eine Stufe erhöhen')} />
-              <p className="muted small">{t('Mehr Eskalation über Automationen: Auslöser „SLA läuft bald ab“ / „SLA überschritten“ mit „Ticket ändern“ und „Team benachrichtigen“.')}</p>
+              <Check checked={s.sla.notify_owner} onChange={(v) => set('sla', { notify_owner: v })} label={t('When breached, notify the assignee by email and push')} />
+              <Check checked={s.sla.raise_priority_on_breach} onChange={(v) => set('sla', { raise_priority_on_breach: v })} label={t('When breached, raise the priority by one level')} />
+              <p className="muted small">{t('More escalation via automations: triggers “SLA due soon” / “SLA breached” with “Change ticket” and “Notify team”.')}</p>
               </MoreFields>
             </div>
             <div className="card" style={{ maxWidth: 820 }} data-tour="hd-hours">
-              <h2>{t('Geschäftszeiten')}</h2>
+              <h2>{t('Business hours')}</h2>
               {DAYS.map(([k, de]) => [k, t(de)]).map(([k, l]) => {
                 const h = s.business_hours[k];
                 const setH = (patch: any) => setS({ ...s, business_hours: { ...s.business_hours, [k]: { ...h, ...patch } } });
@@ -350,25 +350,25 @@ export function HelpdeskSettings() {
                     {h.open ? (
                       <>
                         <div style={{ width: 120 }}>
-                          <Input type="time" value={h.from} onChange={(v) => setH({ from: v })} aria-label={t('{day} von', { day: l })} />
+                          <Input type="time" value={h.from} onChange={(v) => setH({ from: v })} aria-label={t('{day} from', { day: l })} />
                         </div>
-                        <span className="muted">{t('bis')}</span>
+                        <span className="muted">{t('to')}</span>
                         <div style={{ width: 120 }}>
-                          <Input type="time" value={h.to} onChange={(v) => setH({ to: v })} aria-label={t('{day} bis', { day: l })} />
+                          <Input type="time" value={h.to} onChange={(v) => setH({ to: v })} aria-label={t('{day} to', { day: l })} />
                         </div>
                       </>
                     ) : (
-                      <span className="muted">{t('geschlossen')}</span>
+                      <span className="muted">{t('closed')}</span>
                     )}
                   </div>
                 );
               })}
               <MoreFields id="hd-holidays" values={[s.holidays]}>
-                <Field label={t('Feiertage / Schließtage (JJJJ-MM-TT, Komma-getrennt)')}>
+                <Field label={t('Holidays / closing days (YYYY-MM-DD, comma-separated)')}>
                   <Input value={(s.holidays ?? []).join(', ')} onChange={(v) => setS({ ...s, holidays: v.split(',').map((x: string) => x.trim()).filter(Boolean) })} placeholder="2026-12-24, 2026-12-25, 2026-12-26" />
                 </Field>
               </MoreFields>
-              <Field label={t('Kategorien (Komma-getrennt)')}>
+              <Field label={t('Categories (comma-separated)')}>
                 <Input value={s.categories.join(', ')} onChange={(v) => setS({ ...s, categories: v.split(',').map((x: string) => x.trim()).filter(Boolean) })} />
               </Field>
               {saveBtn}
@@ -379,46 +379,46 @@ export function HelpdeskSettings() {
         {tab === 'assign' && (
           <div className="grid2" style={{ gap: 14, alignItems: 'start' }}>
             <div className="card" data-tour="hd-assign">
-              <h2>{t('Zuweisung neuer Tickets')}</h2>
-              <Field label={t('Regel')}>
+              <h2>{t('Assignment of new tickets')}</h2>
+              <Field label={t('Rule')}>
                 <Select
                   value={s.assignment.mode}
                   onChange={(v) => set('assignment', { mode: v })}
                   options={[
-                    ['manual', t('Manuell – niemand automatisch')],
-                    ['round_robin', t('Round Robin im Standard-Team')],
-                    ['category', t('Nach Kategorie, sonst Round Robin')],
+                    ['manual', t('Manual – nobody automatically')],
+                    ['round_robin', t('Round robin in the default team')],
+                    ['category', t('By category, otherwise round robin')],
                   ]}
                 />
               </Field>
               {s.assignment.mode !== 'manual' && (
-                <Field label={t('Standard-Team')}>
-                  <Select value={s.assignment.default_team_id} onChange={(v) => set('assignment', { default_team_id: v })} placeholder={t('– keins –')} options={teams.map((tk: any) => [tk.id, tk.name])} />
+                <Field label={t('Default team')}>
+                  <Select value={s.assignment.default_team_id} onChange={(v) => set('assignment', { default_team_id: v })} placeholder={t('– none –')} options={teams.map((tk: any) => [tk.id, tk.name])} />
                 </Field>
               )}
               {s.assignment.mode === 'category' && (
-                <Field label={t('Kategorie-Regeln')}>
+                <Field label={t('Category rules')}>
                   {s.assignment.rules.map((r: any, i: number) => {
                     const setR = (patch: any) => set('assignment', { rules: s.assignment.rules.map((x: any, j: number) => (j === i ? { ...x, ...patch } : x)) });
                     return (
                       <div key={i} className="row" style={{ alignItems: 'center', marginBottom: 6 }}>
                         <div className="grow">
-                          <Select value={r.category} onChange={(v) => setR({ category: v })} placeholder={t('Kategorie')} options={s.categories} />
+                          <Select value={r.category} onChange={(v) => setR({ category: v })} placeholder={t('Category')} options={s.categories} />
                         </div>
                         <div className="grow">
                           <Select value={r.team_id} onChange={(v) => setR({ team_id: v })} placeholder="Team" options={teams.map((tk: any) => [tk.id, tk.name])} />
                         </div>
                         <div className="grow">
-                          <Select value={r.user_id} onChange={(v) => setR({ user_id: v })} placeholder={t('oder Person')} options={agents.map((a: any) => [a.id, a.name])} />
+                          <Select value={r.user_id} onChange={(v) => setR({ user_id: v })} placeholder={t('or person')} options={agents.map((a: any) => [a.id, a.name])} />
                         </div>
-                        <button className="icon-btn" aria-label={t('Regel entfernen')} onClick={() => set('assignment', { rules: s.assignment.rules.filter((_: any, j: number) => j !== i) })}>
+                        <button className="icon-btn" aria-label={t('Remove rule')} onClick={() => set('assignment', { rules: s.assignment.rules.filter((_: any, j: number) => j !== i) })}>
                           ✕
                         </button>
                       </div>
                     );
                   })}
                   <button className="btn small secondary" onClick={() => set('assignment', { rules: [...s.assignment.rules, { category: '', team_id: '', user_id: '' }] })}>
-                    {t('+ Regel')}
+                    {t('+ Rule')}
                   </button>
                 </Field>
               )}
@@ -429,34 +429,34 @@ export function HelpdeskSettings() {
         )}
         {tab === 'email' && (
           <div className="card" style={{ maxWidth: 820 }} data-tour="hd-email">
-            <h2>{t('E-Mails automatisch als Ticket')}</h2>
-            <Field label={t('Support-Postfach')} hint={t('Leite deine Support-Adresse (z. B. support@firma.de) per Weiterleitung (Cloudflare Email Workers, ImprovMX, Mailgun …) an diese URL – jede Mail wird zum Ticket bzw. landet im offenen Ticket.')}>
+            <h2>{t('Emails as tickets automatically')}</h2>
+            <Field label={t('Support mailbox')} hint={t('Forward your support address (e.g. support@company.com) to this URL (Cloudflare Email Workers, ImprovMX, Mailgun …) – every email becomes a ticket or lands in the open ticket.')}>
               <CodeBox text={loaded.data.support_hook} />
             </Field>
-            <button className="btn small ghost" onClick={async () => confirmAsk(t('Neue URL erzeugen? Die alte funktioniert dann nicht mehr.')) && (await act(() => api.post('/api/helpdesk/settings/rotate-key').then((r) => loaded.setData(r)), t('Neue URL erzeugt')))}>
-              {t('Neue URL erzeugen')}
+            <button className="btn small ghost" onClick={async () => confirmAsk(t('Generate a new URL? The old one then stops working.')) && (await act(() => api.post('/api/helpdesk/settings/rotate-key').then((r) => loaded.setData(r)), t('New URL generated')))}>
+              {t('Generate new URL')}
             </button>
             <hr />
-            <Field label={t('Normale eingehende E-Mails (Einstellungen → E-Mail & SMS)')}>
+            <Field label={t('Normal incoming emails (Settings → Email & SMS)')}>
               <Select
                 value={s.email_to_ticket.mode}
                 onChange={(v) => set('email_to_ticket', { mode: v })}
                 options={[
-                  ['off', t('Nur in Konversationen, keine Tickets')],
-                  ['rules', t('Ticket, wenn eine Regel passt')],
-                  ['all', t('Jede eingehende E-Mail wird ein Ticket')],
+                  ['off', t('Only in conversations, no tickets')],
+                  ['rules', t('Ticket if a rule matches')],
+                  ['all', t('Every incoming email becomes a ticket')],
                 ]}
               />
             </Field>
             {s.email_to_ticket.mode === 'rules' && (
               <>
-                <Field label={t('An diese Adressen (Komma-getrennt)')}>
-                  <Input value={s.email_to_ticket.addresses.join(', ')} onChange={(v) => set('email_to_ticket', { addresses: v.split(',').map((x: string) => x.trim()).filter(Boolean) })} placeholder={t('support@firma.de, hilfe@firma.de')} />
+                <Field label={t('To these addresses (comma-separated)')}>
+                  <Input value={s.email_to_ticket.addresses.join(', ')} onChange={(v) => set('email_to_ticket', { addresses: v.split(',').map((x: string) => x.trim()).filter(Boolean) })} placeholder={t('support@company.com, help@company.com')} />
                 </Field>
-                <Field label={t('…oder Betreff enthält')}>
-                  <Input value={s.email_to_ticket.keywords.join(', ')} onChange={(v) => set('email_to_ticket', { keywords: v.split(',').map((x: string) => x.trim()).filter(Boolean) })} placeholder={t('hilfe, problem, reklamation')} />
+                <Field label={t('…or subject contains')}>
+                  <Input value={s.email_to_ticket.keywords.join(', ')} onChange={(v) => set('email_to_ticket', { keywords: v.split(',').map((x: string) => x.trim()).filter(Boolean) })} placeholder={t('help, problem, complaint')} />
                 </Field>
-                <Field label={t('…oder Absender-Domain')}>
+                <Field label={t('…or sender domain')}>
                   <Input value={s.email_to_ticket.domains.join(', ')} onChange={(v) => set('email_to_ticket', { domains: v.split(',').map((x: string) => x.trim()).filter(Boolean) })} placeholder="kunde.de" />
                 </Field>
               </>
@@ -464,31 +464,31 @@ export function HelpdeskSettings() {
             {s.email_to_ticket.mode !== 'off' && (
               <MoreFields id="hd-email-defaults" values={[s.email_to_ticket.category, s.email_to_ticket.include_imported, s.email_to_ticket.priority !== 'normal' && s.email_to_ticket.priority]}>
                 <div className="grid2">
-                  <Field label={t('Priorität neuer Tickets')}>
+                  <Field label={t('Priority of new tickets')}>
                     <Select value={s.email_to_ticket.priority} onChange={(v) => set('email_to_ticket', { priority: v })} options={PRIOS.map(([k, l]) => [k, t(l)] as [string, string])} />
                   </Field>
-                  <Field label={t('Kategorie')}>
+                  <Field label={t('Category')}>
                     <Select value={s.email_to_ticket.category} onChange={(v) => set('email_to_ticket', { category: v })} placeholder="–" options={s.categories} />
                   </Field>
                 </div>
-                <Check checked={s.email_to_ticket.include_imported} onChange={(v) => set('email_to_ticket', { include_imported: v })} label={t('Auch E-Mails aus der Postfach-Synchronisation (IMAP) prüfen – ab jetzt, keine alten Mails')} />
+                <Check checked={s.email_to_ticket.include_imported} onChange={(v) => set('email_to_ticket', { include_imported: v })} label={t('Also check emails from mailbox sync (IMAP) – from now on, no old emails')} />
               </MoreFields>
             )}
-            <p className="muted small">{t('Antworten mit „[Ticket #123]“ im Betreff und neue Nachrichten von Kontakten mit offenem Ticket landen immer im Ticket – auch per SMS, Chat und WhatsApp.')}</p>
+            <p className="muted small">{t('Replies with “[Ticket #123]” in the subject and new messages from contacts with an open ticket always land in the ticket – also via SMS, chat and WhatsApp.')}</p>
             {saveBtn}
           </div>
         )}
         {tab === 'replies' && (
           <>
             <div className="card" style={{ maxWidth: 820 }} data-tour="hd-ack">
-              <h2>{t('Eingangsbestätigung')}</h2>
-              <Check checked={s.auto_reply.enabled} onChange={(v) => set('auto_reply', { enabled: v })} label={t('Bei Tickets aus E-Mail, Formular und Kundenportal automatisch bestätigen')} />
+              <h2>{t('Acknowledgement')}</h2>
+              <Check checked={s.auto_reply.enabled} onChange={(v) => set('auto_reply', { enabled: v })} label={t('Confirm tickets from email, forms and the client portal automatically')} />
               {s.auto_reply.enabled && (
                 <>
-                  <Field label={t('Betreff')}>
+                  <Field label={t('Subject')}>
                     <Input value={s.auto_reply.subject} onChange={(v) => set('auto_reply', { subject: v })} />
                   </Field>
-                  <Field label={t('Text')} hint={t('Platzhalter wie bei Textbausteinen, z. B. {{ticket.number}}')}>
+                  <Field label={t('Text')} hint={t('Placeholders as in canned replies, e.g. {{ticket.number}}')}>
                     <Textarea value={s.auto_reply.body} onChange={(v) => set('auto_reply', { body: v })} rows={6} />
                   </Field>
                 </>
@@ -500,22 +500,22 @@ export function HelpdeskSettings() {
         )}
         {tab === 'csat' && (
           <div className="card" style={{ maxWidth: 820 }} data-tour="hd-csat">
-            <h2>{t('Zufriedenheits-Umfrage (CSAT)')}</h2>
-            <Check checked={s.csat.enabled} onChange={(v) => set('csat', { enabled: v })} label={t('Nach dem Lösen eines Tickets einen Bewertungs-Link senden (1–5 + Kommentar)')} />
+            <h2>{t('Satisfaction survey (CSAT)')}</h2>
+            <Check checked={s.csat.enabled} onChange={(v) => set('csat', { enabled: v })} label={t('Send a rating link after a ticket is resolved (1–5 + comment)')} />
             <MoreFields id="hd-csat-delivery" values={[s.csat.channel !== 'auto' && s.csat.channel]}>
               <div className="grid2">
-                <Field label={t('Kanal')}>
-                  <Select value={s.csat.channel} onChange={(v) => set('csat', { channel: v })} options={[['auto', t('Wie das Ticket (E-Mail, sonst SMS)')], ['email', t('E-Mail')], ['sms', 'SMS']]} />
+                <Field label={t('Channel')}>
+                  <Select value={s.csat.channel} onChange={(v) => set('csat', { channel: v })} options={[['auto', t('Like the ticket (email, otherwise SMS)')], ['email', t('Email')], ['sms', 'SMS']]} />
                 </Field>
-                <Field label={t('Verzögerung (Minuten)')}>
+                <Field label={t('Delay (minutes)')}>
                   <Input type="number" value={s.csat.delay_min} onChange={(v) => set('csat', { delay_min: Number(v) })} />
                 </Field>
               </div>
             </MoreFields>
-            <Field label={t('Betreff')}>
+            <Field label={t('Subject')}>
               <Input value={s.csat.subject} onChange={(v) => set('csat', { subject: v })} />
             </Field>
-            <Field label={t('Text')} hint="{{csat_link}} ist Pflicht – per E-Mail erscheinen dort fünf Smiley-Knöpfe. Der Link ist signiert und gilt nur für dieses Ticket.">
+            <Field label={t('Text')} hint="{{csat_link}} is Pflicht – per E-Mail erscheinen dort fünf Smiley-Knöpfe. the Link is signiert and gilt nur for dieses Ticket.">
               <Textarea value={s.csat.body} onChange={(v) => set('csat', { body: v })} rows={7} />
             </Field>
             {saveBtn}
@@ -524,15 +524,15 @@ export function HelpdeskSettings() {
         {tab === 'portal' && (
           <div className="grid2" style={{ gap: 14, alignItems: 'start' }}>
             <div className="card" data-tour="hd-portal">
-              <h2>{t('Kundenportal „Meine Anfragen“')}</h2>
-              <Check checked={s.portal.enabled} onChange={(v) => set('portal', { enabled: v })} label={t('Im Mitgliederbereich anzeigen (Liste, neue Anfrage, antworten, Status)')} />
-              <Check checked={s.portal.any_contact} onChange={(v) => set('portal', { any_contact: v })} label={t('Jeder Kontakt mit E-Mail darf sich anmelden (sonst nur mit Ticket oder Kurs)')} />
-              <p className="muted small">{t('Der Mitgliederbereich liegt unter /portal/… (Kurse → Mitgliederbereich). Interne Notizen sieht der Kunde nie.')}</p>
+              <h2>{t('Client portal “My requests”')}</h2>
+              <Check checked={s.portal.enabled} onChange={(v) => set('portal', { enabled: v })} label={t('Show in the members’ area (list, new request, reply, status)')} />
+              <Check checked={s.portal.any_contact} onChange={(v) => set('portal', { any_contact: v })} label={t('Every contact with an email may sign in (otherwise only with a ticket or course)')} />
+              <p className="muted small">{t('The members’ area is at /portal/… (Courses → Members’ area). The customer never sees internal notes.')}</p>
               {saveBtn}
             </div>
             <div className="card" data-tour="hd-helpcenter">
-              <h2>{t('Öffentliches Hilfe-Center')}</h2>
-              <Check checked={s.help_center.enabled} onChange={(v) => set('help_center', { enabled: v })} label={t('Hilfe-Center öffentlich schalten')} />
+              <h2>{t('Public help center')}</h2>
+              <Check checked={s.help_center.enabled} onChange={(v) => set('help_center', { enabled: v })} label={t('Make the help center public')} />
               {s.help_center.enabled && (
                 <p className="small">
                   <a href={loaded.data.help_center_url} target="_blank" rel="noopener">
@@ -541,28 +541,28 @@ export function HelpdeskSettings() {
                 </p>
               )}
               <div className="grid2">
-                <Field label={t('Adresse (/help/…)')}>
-                  <Input value={s.help_center.slug} onChange={(v) => set('help_center', { slug: v })} placeholder={t('firma')} />
+                <Field label={t('Address (/help/…)')}>
+                  <Input value={s.help_center.slug} onChange={(v) => set('help_center', { slug: v })} placeholder={t('company')} />
                 </Field>
-                <Field label={t('Titel')}>
-                  <Input value={s.help_center.title} onChange={(v) => set('help_center', { title: v })} placeholder={t('Firma Hilfe-Center')} />
+                <Field label={t('Title')}>
+                  <Input value={s.help_center.title} onChange={(v) => set('help_center', { title: v })} placeholder={t('Company help center')} />
                 </Field>
               </div>
               <MoreFields id="hd-helpcenter" values={[s.help_center.color, s.help_center.intro, s.help_center.contact_text, s.help_center.seo_title, s.help_center.seo_description, s.help_center.domain]}>
-              <Field label={t('Farbe')}>
-                <input type="color" value={s.help_center.color || '#2563eb'} onChange={(e) => set('help_center', { color: e.target.value })} aria-label={t('Farbe')} />
+              <Field label={t('Colour')}>
+                <input type="color" value={s.help_center.color || '#2563eb'} onChange={(e) => set('help_center', { color: e.target.value })} aria-label={t('Colour')} />
               </Field>
-              <Field label={t('Begrüßung')}>
+              <Field label={t('Greeting')}>
                 <Input value={s.help_center.intro} onChange={(v) => set('help_center', { intro: v })} />
               </Field>
-              <Field label={t('Hinweis unten („Nichts gefunden?“)')}>
-                <Input value={s.help_center.contact_text} onChange={(v) => set('help_center', { contact_text: v })} placeholder={t('Schreib uns – wir helfen gern weiter.')} />
+              <Field label={t('Note at the bottom (“Nothing found?”)')}>
+                <Input value={s.help_center.contact_text} onChange={(v) => set('help_center', { contact_text: v })} placeholder={t('Write to us – we are happy to help.')} />
               </Field>
-              <Field label={t('SEO-Titel / -Beschreibung')}>
-                <Input value={s.help_center.seo_title} onChange={(v) => set('help_center', { seo_title: v })} placeholder={t('Titel für Google')} />
+              <Field label={t('SEO title / description')}>
+                <Input value={s.help_center.seo_title} onChange={(v) => set('help_center', { seo_title: v })} placeholder={t('Title for Google')} />
               </Field>
-              <Textarea value={s.help_center.seo_description} onChange={(v) => set('help_center', { seo_description: v })} rows={2} placeholder={t('Beschreibung für Google')} />
-              <Field label={t('Eigene Domain (optional)')} hint={t('z. B. hilfe.firma.de – CNAME auf diesen Server. Auf verbundenen Website-Domains erscheint das Hilfe-Center automatisch unter /help.')}>
+              <Textarea value={s.help_center.seo_description} onChange={(v) => set('help_center', { seo_description: v })} rows={2} placeholder={t('Description for Google')} />
+              <Field label={t('Custom domain (optional)')} hint={t('e.g. help.company.com – CNAME to this server. On connected website domains the help center appears automatically under /help.')}>
                 <Input value={s.help_center.domain} onChange={(v) => set('help_center', { domain: v })} placeholder="hilfe.firma.de" />
               </Field>
               </MoreFields>
@@ -583,15 +583,15 @@ function HealthSettings({ s, setS, save }: { s: any; setS: (s: any) => void; sav
   const total = Object.values(h.weights as Record<string, number>).reduce((a, b) => a + Number(b || 0), 0) || 1;
   return (
     <div className="card" style={{ maxWidth: 820 }} data-tour="hd-health">
-      <h2>{t('Kunden-Health-Score')}</h2>
-      <Check checked={h.enabled} onChange={(v) => set({ enabled: v })} label={t('Health-Score berechnen (Spalte und Filter in Kontakte, Karte auf der Kontaktseite, Auslöser „Health-Score gesunken“)')} />
+      <h2>{t('Customer health score')}</h2>
+      <Check checked={h.enabled} onChange={(v) => set({ enabled: v })} label={t('Calculate the health score (column and filter in Contacts, card on the contact page, trigger “Health score dropped”)')} />
       <MoreFields id="hd-health-weights">
       <table className="t">
         <thead>
           <tr>
             <th>{t('Signal')}</th>
-            <th style={{ width: 120 }}>{t('Gewicht')}</th>
-            <th style={{ width: 80 }}>{t('Anteil')}</th>
+            <th style={{ width: 120 }}>{t('Weight')}</th>
+            <th style={{ width: 80 }}>{t('Share')}</th>
           </tr>
         </thead>
         <tbody>
@@ -599,38 +599,38 @@ function HealthSettings({ s, setS, save }: { s: any; setS: (s: any) => void; sav
             <tr key={k}>
               <td>{l}</td>
               <td>
-                <Input type="number" value={h.weights[k]} onChange={(v) => set({ weights: { ...h.weights, [k]: Number(v) } })} aria-label={t('Gewicht {signal}', { signal: l })} />
+                <Input type="number" value={h.weights[k]} onChange={(v) => set({ weights: { ...h.weights, [k]: Number(v) } })} aria-label={t('Weight {signal}', { signal: l })} />
               </td>
               <td className="muted">{Math.round((Number(h.weights[k] || 0) / total) * 100)} %</td>
             </tr>
           ))}
         </tbody>
       </table>
-      <p className="muted small">{t('Jedes Signal ergibt 0–100 Punkte (z. B. 0 offene Tickets = 100, je Ticket −25; CSAT 5 = 100, 1 = 0). Signale ohne Daten (noch kein NPS, keine E-Mails) zählen nicht mit.')}</p>
+      <p className="muted small">{t('Each signal gives 0–100 points (e.g. 0 open tickets = 100, −25 per ticket; CSAT 5 = 100, 1 = 0). Signals without data (no NPS yet, no emails) do not count.')}</p>
       <div className="grid3">
-        <Field label={t('Grün ab')}>
+        <Field label={t('Green from')}>
           <Input type="number" value={h.green} onChange={(v) => set({ green: Number(v) })} />
         </Field>
-        <Field label={t('Gelb ab (darunter rot)')}>
+        <Field label={t('Yellow from (below that red)')}>
           <Input type="number" value={h.yellow} onChange={(v) => set({ yellow: Number(v) })} />
         </Field>
-        <Field label={t('„Gesunken“ ab Abfall um')}>
+        <Field label={t('“Dropped” from a fall of')}>
           <Input type="number" value={h.drop_points} onChange={(v) => set({ drop_points: Number(v) })} />
         </Field>
       </div>
-      <Field label={t('Aktivität: 0 Punkte nach … Tagen ohne Aktivität')}>
+      <Field label={t('Activity: 0 points after … days without activity')}>
         <Input type="number" value={h.activity_days} onChange={(v) => set({ activity_days: Number(v) })} />
       </Field>
       </MoreFields>
       <div className="actions">
         <button className="btn" onClick={() => save()}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
         <button className="btn secondary" onClick={async () => {
           const r = await act(() => api.post('/api/health/recompute'));
-          if (r) toast(t.plural(r.count, { other: '{n} Kontakte neu berechnet' }));
+          if (r) toast(t.plural(r.count, { other: '{n} contacts recalculated' }));
         }}>
-          {t('Jetzt alle neu berechnen')}
+          {t('Recalculate all now')}
         </button>
       </div>
     </div>
@@ -648,49 +648,49 @@ export function TicketStep({ step, set }: { step: any; set: (p: any) => void }) 
   if (step.type === 'ticket_create')
     return (
       <>
-        <Field label={t('Betreff')}>
-          <Input value={step.subject} onChange={(v) => set({ subject: v })} placeholder={t('Rückfrage von {{contact.name}}')} />
+        <Field label={t('Subject')}>
+          <Input value={step.subject} onChange={(v) => set({ subject: v })} placeholder={t('Question from {{contact.name}}')} />
         </Field>
-        <Field label={t('Beschreibung')}>
+        <Field label={t('Description')}>
           <Textarea value={step.description} onChange={(v) => set({ description: v })} />
         </Field>
         <div className="grid2">
-          <Field label={t('Priorität')}>
+          <Field label={t('Priority')}>
             <Select value={step.priority ?? 'normal'} onChange={(v) => set({ priority: v })} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
           </Field>
-          <Field label={t('Kategorie')}>
+          <Field label={t('Category')}>
             <Select value={step.category} onChange={(v) => set({ category: v })} placeholder="–" options={m.categories} />
           </Field>
           <Field label="Team">
-            <Select value={step.team_id} onChange={(v) => set({ team_id: v })} placeholder={t('nach Regeln')} options={m.teams.map((tk: any) => [tk.id, tk.name])} />
+            <Select value={step.team_id} onChange={(v) => set({ team_id: v })} placeholder={t('by rules')} options={m.teams.map((tk: any) => [tk.id, tk.name])} />
           </Field>
-          <Field label={t('Zuständig')}>
-            <Select value={step.owner_id} onChange={(v) => set({ owner_id: v })} placeholder={t('nach Regeln')} options={m.agents.map((a: any) => [a.id, a.name])} />
+          <Field label={t('Owner')}>
+            <Select value={step.owner_id} onChange={(v) => set({ owner_id: v })} placeholder={t('by rules')} options={m.agents.map((a: any) => [a.id, a.name])} />
           </Field>
         </div>
       </>
     );
   return (
     <>
-      <p className="muted small">{t('Ändert das Ticket aus dem Auslöser (sonst das neueste offene Ticket des Kontakts).')}</p>
+      <p className="muted small">{t('Changes the ticket from the trigger (otherwise the newest open ticket of the contact).')}</p>
       <div className="grid2">
         <Field label="Status">
-          <Select value={step.status} onChange={(v) => set({ status: v })} placeholder={t('unverändert')} options={stages} />
+          <Select value={step.status} onChange={(v) => set({ status: v })} placeholder={t('unchanged')} options={stages} />
         </Field>
-        <Field label={t('Priorität')}>
-          <Select value={step.priority} onChange={(v) => set({ priority: v })} placeholder={t('unverändert')} options={[['raise', t('↑ eine Stufe höher')], ...m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])]} />
+        <Field label={t('Priority')}>
+          <Select value={step.priority} onChange={(v) => set({ priority: v })} placeholder={t('unchanged')} options={[['raise', t('↑ one level higher')], ...m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])]} />
         </Field>
         <Field label="Team">
-          <Select value={step.team_id} onChange={(v) => set({ team_id: v })} placeholder={t('unverändert')} options={[['__none', t('– kein Team –')], ...m.teams.map((tk: any) => [tk.id, tk.name])]} />
+          <Select value={step.team_id} onChange={(v) => set({ team_id: v })} placeholder={t('unchanged')} options={[['__none', t('– no team –')], ...m.teams.map((tk: any) => [tk.id, tk.name])]} />
         </Field>
-        <Field label={t('Zuständig')}>
-          <Select value={step.owner_id} onChange={(v) => set({ owner_id: v })} placeholder={t('unverändert')} options={[['round_robin', t('↻ Nächste/r im Team')], ['__none', t('– niemand –')], ...m.agents.map((a: any) => [a.id, a.name])]} />
+        <Field label={t('Owner')}>
+          <Select value={step.owner_id} onChange={(v) => set({ owner_id: v })} placeholder={t('unchanged')} options={[['round_robin', t('↻ Next in the team')], ['__none', t('– nobody –')], ...m.agents.map((a: any) => [a.id, a.name])]} />
         </Field>
       </div>
-      <Field label={t('Interne Notiz')}>
-        <Textarea value={step.note} onChange={(v) => set({ note: v })} placeholder={t('z. B. Automatisch eskaliert')} />
+      <Field label={t('Internal note')}>
+        <Textarea value={step.note} onChange={(v) => set({ note: v })} placeholder={t('e.g. Escalated automatically')} />
       </Field>
-      <Check checked={!!step.notify_owner} onChange={(v) => set({ notify_owner: v })} label={t('Zuständige/n per E-Mail und Push benachrichtigen')} />
+      <Check checked={!!step.notify_owner} onChange={(v) => set({ notify_owner: v })} label={t('Notify the assignee by email and push')} />
     </>
   );
 }
@@ -701,8 +701,8 @@ export function TicketTriggerFilter({ type, config, set }: { type: string; confi
   const m = meta.data;
   if (type === 'health_score.dropped')
     return (
-      <Field label={t('Nur wenn jetzt')}>
-        <Select value={config.band} onChange={(v) => set({ band: v })} placeholder={t('jede Farbe')} options={[['yellow', t('gelb')], ['red', t('rot')]]} />
+      <Field label={t('Only if now')}>
+        <Select value={config.band} onChange={(v) => set({ band: v })} placeholder={t('any colour')} options={[['yellow', t('yellow')], ['red', t('red')]]} />
       </Field>
     );
   if (!m) return null;
@@ -710,34 +710,34 @@ export function TicketTriggerFilter({ type, config, set }: { type: string; confi
   return (
     <>
       <div className="grid2">
-        <Field label={t('Priorität')}>
-          <Select value={config.priority} onChange={(v) => set({ priority: v })} placeholder={t('jede')} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
+        <Field label={t('Priority')}>
+          <Select value={config.priority} onChange={(v) => set({ priority: v })} placeholder={t('any')} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
         </Field>
-        <Field label={t('Kategorie')}>
-          <Select value={config.category} onChange={(v) => set({ category: v })} placeholder={t('jede')} options={m.categories} />
+        <Field label={t('Category')}>
+          <Select value={config.category} onChange={(v) => set({ category: v })} placeholder={t('any')} options={m.categories} />
         </Field>
         {m.pipelines.length > 1 && (
           <Field label="Pipeline">
-            <Select value={config.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder={t('jede')} options={m.pipelines.map((p: any) => [p.id, p.name])} />
+            <Select value={config.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder={t('any')} options={m.pipelines.map((p: any) => [p.id, p.name])} />
           </Field>
         )}
         {type === 'ticket.status_changed' && pipe && (
-          <Field label={t('Neuer Status')}>
-            <Select value={config.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('jeder')} options={pipe.stages.map((s: any) => [s.id, s.name])} />
+          <Field label={t('New status')}>
+            <Select value={config.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('any')} options={pipe.stages.map((s: any) => [s.id, s.name])} />
           </Field>
         )}
         {type === 'ticket.assigned' && (
-          <Field label={t('Zugewiesen an')}>
+          <Field label={t('Assigned to')}>
             <Select value={config.owner_id} onChange={(v) => set({ owner_id: v })} placeholder="jede/n" options={m.agents.map((a: any) => [a.id, a.name])} />
           </Field>
         )}
         {type.startsWith('sla.') && (
-          <Field label={t('Zeit')}>
-            <Select value={config.sla_kind} onChange={(v) => set({ sla_kind: v })} placeholder={t('erste Antwort oder Lösung')} options={[['first_response', t('Erste Antwort')], ['resolution', t('Lösung')]]} />
+          <Field label={t('Time')}>
+            <Select value={config.sla_kind} onChange={(v) => set({ sla_kind: v })} placeholder={t('first response or resolution')} options={[['first_response', t('First response')], ['resolution', t('Resolution')]]} />
           </Field>
         )}
       </div>
-      <p className="muted small">{t('Tipp: unter Einstellungen „Kontakt darf mehrmals hinein“ anhaken, damit jedes Ticket den Workflow startet.')}</p>
+      <p className="muted small">{t('Tip: under Settings tick “Contact may enter more than once” so that every ticket starts the workflow.')}</p>
     </>
   );
 }
@@ -748,21 +748,21 @@ export function FormTicketSetting({ s, setS }: { s: any; setS: (p: any) => void 
   const meta = useTicketMeta();
   return (
     <div className="form-ticket">
-      <Check checked={!!s.create_ticket} onChange={(v) => setS({ create_ticket: v })} label={t('Jede Einsendung als Ticket anlegen (Service)')} />
+      <Check checked={!!s.create_ticket} onChange={(v) => setS({ create_ticket: v })} label={t('Create a ticket for every submission (service)')} />
       {s.create_ticket && meta.data && (
         <div className="grid3">
-          <Field label={t('Priorität')}>
+          <Field label={t('Priority')}>
             <Select value={s.ticket_priority ?? 'normal'} onChange={(v) => setS({ ticket_priority: v })} options={meta.data.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
           </Field>
-          <Field label={t('Kategorie')}>
+          <Field label={t('Category')}>
             <Select value={s.ticket_category} onChange={(v) => setS({ ticket_category: v })} placeholder="–" options={meta.data.categories} />
           </Field>
           <Field label="Team">
-            <Select value={s.ticket_team_id} onChange={(v) => setS({ ticket_team_id: v })} placeholder={t('nach Regeln')} options={meta.data.teams.map((tk: any) => [tk.id, tk.name])} />
+            <Select value={s.ticket_team_id} onChange={(v) => setS({ ticket_team_id: v })} placeholder={t('by rules')} options={meta.data.teams.map((tk: any) => [tk.id, tk.name])} />
           </Field>
         </div>
       )}
-      {s.create_ticket && <p className="muted small">{t('Ein Feld „Betreff“ (oder „Anliegen“) wird zum Ticket-Betreff, alle Antworten zur Beschreibung. Das Formular braucht ein E-Mail- oder Telefon-Feld.')}</p>}
+      {s.create_ticket && <p className="muted small">{t('A field “Subject” (or “Request”) becomes the ticket subject, all answers the description. The form needs an email or phone field.')}</p>}
     </div>
   );
 }

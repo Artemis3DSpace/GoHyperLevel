@@ -13,35 +13,35 @@ import { useIntent } from '../onboarding/plan';
 
 // Typeform depth (field options, jumps, templates, design, scoring, analytics) loads when the editor needs it.
 const { FieldOptions, JumpsEditor, TemplateGallery } = lazyPages(() => import('./FormFields'), 'FieldOptions', 'JumpsEditor', 'TemplateGallery');
-// Company/deal/object mapping of a field (behind "Weitere Felder" in Einfach-Modus).
+// Company/deal/object mapping of a field (behind "More fields" in Einfach-Modus).
 const { FormMapPicker } = lazyPages(() => import('./FormMapping'), 'FormMapPicker');
 const { FlowPanel, ScoringPanel, DesignPanel, SecurityPanel, FormAnalytics, SubmissionExtras } = lazyPages(() => import('./FormDesign'), 'FlowPanel', 'ScoringPanel', 'DesignPanel', 'SecurityPanel', 'FormAnalytics', 'SubmissionExtras');
 
 // German labels (message ids of the forms catalog), shown through t()
 const TYPES: [string, string][] = [
   ['text', 'Text'],
-  ['email', 'E-Mail'],
-  ['phone', 'Telefon'],
-  ['textarea', 'Mehrzeilig'],
-  ['select', 'Auswahl (Dropdown)'],
-  ['radio', 'Auswahl (Radio)'],
-  ['checkbox', 'Checkbox(en)'],
-  ['date', 'Datum'],
-  ['number', 'Zahl'],
-  ['consent', 'Einwilligung (DSGVO)'],
-  ['file', 'Datei-Upload'],
-  ['hidden', 'Verstecktes Feld'],
-  ['heading', 'Überschrift'],
-  ['page_break', '— Seitenumbruch (Umfrage) —'],
-  ['rating', 'Bewertung (Sterne)'],
-  ['nps', 'Weiterempfehlung (NPS 0–10)'],
-  ['scale', 'Skala / Schieberegler'],
-  ['picture_choice', 'Bildauswahl'],
-  ['ranking', 'Rangfolge (sortieren)'],
-  ['date_range', 'Zeitraum (von – bis)'],
-  ['signature', 'Unterschrift'],
-  ['payment', 'Zahlung (Stripe)'],
-  ['calculator', 'Rechner (berechnetes Ergebnis)'],
+  ['email', 'Email'],
+  ['phone', 'Phone'],
+  ['textarea', 'Multi-line'],
+  ['select', 'Choice (dropdown)'],
+  ['radio', 'Choice (radio)'],
+  ['checkbox', 'Checkbox(es)'],
+  ['date', 'Date'],
+  ['number', 'Number'],
+  ['consent', 'Consent (GDPR)'],
+  ['file', 'File upload'],
+  ['hidden', 'Hidden field'],
+  ['heading', 'Heading'],
+  ['page_break', '— Page break (survey) —'],
+  ['rating', 'Rating (stars)'],
+  ['nps', 'Recommendation (NPS 0–10)'],
+  ['scale', 'Scale / slider'],
+  ['picture_choice', 'Picture choice'],
+  ['ranking', 'Ranking (sort)'],
+  ['date_range', 'Date range (from – to)'],
+  ['signature', 'Signature'],
+  ['payment', 'Payment (Stripe)'],
+  ['calculator', 'Calculator (computed result)'],
 ];
 const ONLY_NAMED = ['rating', 'nps', 'scale', 'signature', 'date_range', 'ranking', 'picture_choice', 'payment', 'calculator'];
 function Answer({ v }: { v: any }) {
@@ -52,7 +52,7 @@ function Answer({ v }: { v: any }) {
     <>
       {text.split('\n').map((u, i) => (
         <a key={i} href={u} target="_blank" rel="noreferrer" style={{ marginRight: 8 }}>
-          <Icon name="file" size={13} /> {t('Datei')} {i + 1}
+          <Icon name="file" size={13} /> {t('File')} {i + 1}
         </a>
       ))}
     </>
@@ -60,15 +60,15 @@ function Answer({ v }: { v: any }) {
 }
 
 const OPS: [string, string][] = [
-  ['eq', 'ist'],
-  ['neq', 'ist nicht'],
-  ['contains', 'enthält'],
-  ['gt', 'ist größer als'],
-  ['gte', 'ist mindestens'],
-  ['lt', 'ist kleiner als'],
-  ['lte', 'ist höchstens'],
-  ['filled', 'ist ausgefüllt'],
-  ['empty', 'ist leer'],
+  ['eq', 'is'],
+  ['neq', 'is not'],
+  ['contains', 'contains'],
+  ['gt', 'is greater than'],
+  ['gte', 'is at least'],
+  ['lt', 'is less than'],
+  ['lte', 'is at most'],
+  ['filled', 'is filled in'],
+  ['empty', 'is empty'],
 ];
 
 function ShowIf({ field, fields, onChange }: { field: any; fields: any[]; onChange: (v: any) => void }) {
@@ -80,12 +80,12 @@ function ShowIf({ field, fields, onChange }: { field: any; fields: any[]; onChan
     return (
       <p>
         <button className="btn small secondary" disabled={!others.length} onClick={() => onChange({ field: others[0]?.name, op: 'eq', value: others[0]?.options?.[0] ?? '' })}>
-          {t('+ Nur anzeigen, wenn…')}
+          {t('+ Only show if…')}
         </button>
       </p>
     );
   return (
-    <Field label={t('Nur anzeigen, wenn')}>
+    <Field label={t('Only show if')}>
       <div className="row" style={{ alignItems: 'center' }}>
         <Select value={c.field} onChange={(v) => onChange({ ...c, field: v })} options={others.map((x) => [x.name, x.label || x.name])} />
         <Select value={c.op} onChange={(v) => onChange({ ...c, op: v })} options={OPS.map(([k, l]) => [k, t(l)] as [string, string])} />
@@ -93,9 +93,9 @@ function ShowIf({ field, fields, onChange }: { field: any; fields: any[]; onChan
           (src?.options?.length ? (
             <Select value={c.value} onChange={(v) => onChange({ ...c, value: v })} options={src.options} />
           ) : (
-            <Input value={c.value} onChange={(v) => onChange({ ...c, value: v })} placeholder={t('Wert')} />
+            <Input value={c.value} onChange={(v) => onChange({ ...c, value: v })} placeholder={t('Value')} />
           ))}
-        <button className="btn small secondary" onClick={() => onChange(null)} title={t('Bedingung entfernen')}>
+        <button className="btn small secondary" onClick={() => onChange(null)} title={t('Remove condition')}>
           ✕
         </button>
       </div>
@@ -104,35 +104,35 @@ function ShowIf({ field, fields, onChange }: { field: any; fields: any[]; onChan
 }
 
 const MAP: [string, string][] = [
-  ['first_name', 'Kontakt: Vorname'],
-  ['last_name', 'Kontakt: Nachname'],
-  ['name', 'Kontakt: voller Name'],
-  ['email', 'Kontakt: E-Mail'],
-  ['phone', 'Kontakt: Telefon'],
-  ['company', 'Kontakt: Firma'],
-  ['address', 'Kontakt: Adresse'],
-  ['city', 'Kontakt: Ort'],
-  ['postal_code', 'Kontakt: PLZ'],
-  ['website', 'Kontakt: Webseite'],
+  ['first_name', 'Contact: first name'],
+  ['last_name', 'Contact: last name'],
+  ['name', 'Contact: full name'],
+  ['email', 'Contact: email'],
+  ['phone', 'Contact: phone'],
+  ['company', 'Contact: company'],
+  ['address', 'Contact: address'],
+  ['city', 'Contact: city'],
+  ['postal_code', 'Contact: postcode'],
+  ['website', 'Contact: website'],
 ];
 
 export function Forms() {
   const t = useT('forms');
   const forms = useLoad(() => api.get<any[]>('/api/forms'), []);
   const [modal, setModal] = useState(false);
-  // `?gallery=1` (welcome wizard, "Erste Schritte"): start from a template
+  // `?gallery=1` (welcome wizard, "First steps"): start from a template
   const galleryNow = useIntent('gallery');
   const [gallery, setGallery] = useState(galleryNow);
   const [n, setN] = useState('');
   const [kind, setKind] = useState('form');
   return (
     <>
-      <PageHead title={t('Formulare & Umfragen')} sub={t('Leads landen direkt im CRM und starten Workflows')}>
+      <PageHead title={t('Forms & surveys')} sub={t('Leads go straight into the CRM and start workflows')}>
         <button className="btn secondary" data-tour="forms-templates" onClick={() => setGallery(true)}>
-          {t('Vorlagen')}
+          {t('Templates')}
         </button>
         <button className="btn" data-tour="forms-new" onClick={() => setModal(true)}>
-          {t('+ Formular')}
+          {t('+ Form')}
         </button>
       </PageHead>
       {forms.loading && !forms.data ? (
@@ -143,10 +143,10 @@ export function Forms() {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>{t('Typ')}</th>
-                <th>{t('Felder')}</th>
-                <th>{t('Einsendungen')}</th>
-                <th>{t('Geändert')}</th>
+                <th>{t('Type')}</th>
+                <th>{t('Fields')}</th>
+                <th>{t('Submissions')}</th>
+                <th>{t('Changed')}</th>
                 <th></th>
               </tr>
             </thead>
@@ -156,13 +156,13 @@ export function Forms() {
                   <td>
                     <strong>{f.name}</strong>
                   </td>
-                  <td>{f.kind === 'survey' ? t('Umfrage') : t('Formular')}</td>
+                  <td>{f.kind === 'survey' ? t('Survey') : t('Form')}</td>
                   <td>{f.fields.length}</td>
                   <td>{f.submissions}</td>
                   <td className="muted">{dt(f.updated_at)}</td>
                   <td onClick={(e) => e.stopPropagation()}>
                     <a className="btn small secondary" href={f.url} target="_blank" rel="noreferrer">
-                      {t('Öffnen ↗')}
+                      {t('Open ↗')}
                     </a>
                   </td>
                 </tr>
@@ -171,7 +171,7 @@ export function Forms() {
           </table>
         </div>
       ) : (
-        <Empty learn action={<><button className="btn" onClick={() => setGallery(true)}>{t('Aus Vorlage starten')}</button> <button className="btn secondary" onClick={() => setModal(true)}>{t('Leeres Formular')}</button></>}>{t('Noch keine Formulare. Es gibt über zwanzig fertige Vorlagen – vom Kontaktformular über NPS-Umfrage und Quiz bis zur Angebotsanfrage.')}</Empty>
+        <Empty learn action={<><button className="btn" onClick={() => setGallery(true)}>{t('Start from a template')}</button> <button className="btn secondary" onClick={() => setModal(true)}>{t('Blank form')}</button></>}>{t('No forms yet. There are more than twenty ready-made templates – from a contact form to an NPS survey and a quiz to a quote request.')}</Empty>
       )}
       {gallery && (
         <PageSuspense>
@@ -180,25 +180,25 @@ export function Forms() {
       )}
       {modal && (
         <Modal
-          title={t('Neues Formular')}
+          title={t('New form')}
           onClose={() => setModal(false)}
           footer={
             <button
               className="btn"
               onClick={async () => {
-                const f = await act(() => api.post('/api/forms', { name: n || t('Kontaktformular'), kind }));
+                const f = await act(() => api.post('/api/forms', { name: n || t('Contact form'), kind }));
                 if (f) navigate(`forms/${f.id}`);
               }}
             >
-              {t('Anlegen')}
+              {t('Create')}
             </button>
           }
         >
           <Field label="Name" tour="form-name">
-            <Input value={n} onChange={setN} placeholder={t('Kontaktformular')} autoFocus />
+            <Input value={n} onChange={setN} placeholder={t('Contact form')} autoFocus />
           </Field>
-          <Field label={t('Typ')} tour="form-kind">
-            <Select value={kind} onChange={setKind} options={[['form', t('Formular')], ['survey', t('Umfrage (mehrstufig)')]]} />
+          <Field label={t('Type')} tour="form-kind">
+            <Select value={kind} onChange={setKind} options={[['form', t('Form')], ['survey', t('Survey (multi-step)')]]} />
           </Field>
         </Modal>
       )}
@@ -224,14 +224,14 @@ export function FormEditor({ id }: { id: string }) {
   const s = f.settings ?? {};
   const setS = (patch: any) => set({ settings: { ...s, ...patch } });
   const save = async () => {
-    const r = await act(() => api.patch(`/api/forms/${id}`, { name: f.name, fields: f.fields, settings: f.settings }), t('Gespeichert'));
+    const r = await act(() => api.patch(`/api/forms/${id}`, { name: f.name, fields: f.fields, settings: f.settings }), t('Saved'));
     if (r) {
       form.setData(r);
       setPreview(preview + 1);
     }
   };
   const field = f.fields[sel];
-  const mapOptions: [string, string][] = [...MAP.map(([k, l]) => [k, t(l)] as [string, string]), ...(fields.data ?? []).map((c: any) => [`custom.${c.key}`, t('Eigenes Feld: {label}', { label: c.label })] as [string, string])];
+  const mapOptions: [string, string][] = [...MAP.map(([k, l]) => [k, t(l)] as [string, string]), ...(fields.data ?? []).map((c: any) => [`custom.${c.key}`, t('Custom field: {label}', { label: c.label })] as [string, string])];
   const move = (i: number, dir: number) => {
     const a = [...f.fields];
     [a[i], a[i + dir]] = [a[i + dir], a[i]];
@@ -244,16 +244,16 @@ export function FormEditor({ id }: { id: string }) {
     <>
       <PageHead title={f.name}>
         <Link to="forms" className="btn secondary">
-          {t('← Formulare')}
+          {t('← Forms')}
         </Link>
-        <button className="btn danger" onClick={async () => confirmAsk(t('Formular löschen?')) && (await act(() => api.del(`/api/forms/${id}`))) && navigate('forms')}>
-          {t('Löschen')}
+        <button className="btn danger" onClick={async () => confirmAsk(t('Delete the form?')) && (await act(() => api.del(`/api/forms/${id}`))) && navigate('forms')}>
+          {t('Delete')}
         </button>
         <button className="btn" data-tour="form-save" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </PageHead>
-      <Tabs tabs={[['fields', t('Felder')], ['design', t('Design & Ablauf')], ['logic', t('Punkte & Ergebnis')], ['settings', t('Einstellungen')], ['analytics', t('Auswertung')], ['share', t('Teilen / Einbetten')], ['subs', t('Einsendungen ({n})', { n: subs.data?.length ?? 0 })]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['fields', t('Fields')], ['design', t('Design & flow')], ['logic', t('Points & result')], ['settings', t('Settings')], ['analytics', t('Analytics')], ['share', t('Share / embed')], ['subs', t('Submissions ({n})', { n: subs.data?.length ?? 0 })]]} value={tab} onChange={setTab} />
       {tab === 'fields' && (
         <div className="builder">
           <div>
@@ -261,46 +261,46 @@ export function FormEditor({ id }: { id: string }) {
               {f.fields.map((x: any, i: number) => (
                 <div key={x.id + i} className={`blk${i === sel ? ' on' : ''}`} {...pressable(() => setSel(i))}>
                   <span className="grow">
-                    {x.type === 'page_break' ? t('— Seitenumbruch —') : x.label || x.name} <span className="muted small">{t(TYPES.find((ty) => ty[0] === x.type)?.[1] ?? '')}</span>
+                    {x.type === 'page_break' ? t('— Page break —') : x.label || x.name} <span className="muted small">{t(TYPES.find((ty) => ty[0] === x.type)?.[1] ?? '')}</span>
                   </span>
-                  <button className="icon-btn" disabled={!i} onClick={(e) => (e.stopPropagation(), move(i, -1))} aria-label={t('Hoch')}>
+                  <button className="icon-btn" disabled={!i} onClick={(e) => (e.stopPropagation(), move(i, -1))} aria-label={t('Up')}>
                     ↑
                   </button>
-                  <button className="icon-btn" disabled={i === f.fields.length - 1} onClick={(e) => (e.stopPropagation(), move(i, 1))} aria-label={t('Runter')}>
+                  <button className="icon-btn" disabled={i === f.fields.length - 1} onClick={(e) => (e.stopPropagation(), move(i, 1))} aria-label={t('Down')}>
                     ↓
                   </button>
                 </div>
               ))}
             </div>
-            <button className="btn small secondary" data-tour="form-add-field" onClick={() => (set({ fields: [...f.fields, { id: `f${Date.now()}`, type: 'text', label: t('Neues Feld'), name: `feld_${f.fields.length + 1}` }] }), setSel(f.fields.length))}>
-              {t('+ Feld')}
+            <button className="btn small secondary" data-tour="form-add-field" onClick={() => (set({ fields: [...f.fields, { id: `f${Date.now()}`, type: 'text', label: t('New field'), name: `feld_${f.fields.length + 1}` }] }), setSel(f.fields.length))}>
+              {t('+ Field')}
             </button>
             {field && (
               <div className="card" style={{ marginTop: 12 }}>
-                <Field label={t('Typ')}>
+                <Field label={t('Type')}>
                   <Select value={field.type} onChange={(v) => setField(sel, { type: v })} options={TYPES.map(([k, l]) => [k, t(l)] as [string, string])} />
                 </Field>
                 {field.type !== 'page_break' && (
-                  <Field label={field.type === 'heading' ? t('Text') : t('Beschriftung')}>
+                  <Field label={field.type === 'heading' ? t('Text') : t('Label')}>
                     <Input value={field.label} onChange={(v) => setField(sel, { label: v })} />
                   </Field>
                 )}
                 {!['page_break', 'heading'].includes(field.type) && (
                   <>
-                    <Field label={t('Speichern in')} hint={t('Kontaktfeld, eigenes Feld – oder nur in der Einsendung')}>
-                      <Select value={mapOptions.some((m) => m[0] === field.name) ? field.name : ''} onChange={(v) => setField(sel, { name: v || `feld_${sel + 1}` })} placeholder={t('Nur Einsendung')} options={mapOptions} />
+                    <Field label={t('Save to')} hint={t('Contact field, custom field – or only in the submission')}>
+                      <Select value={mapOptions.some((m) => m[0] === field.name) ? field.name : ''} onChange={(v) => setField(sel, { name: v || `feld_${sel + 1}` })} placeholder={t('Submission only')} options={mapOptions} />
                     </Field>
                     {['select', 'radio', 'checkbox', 'ranking', 'picture_choice'].includes(field.type) && (
-                      <Field label={t('Optionen (eine pro Zeile)')}>
+                      <Field label={t('Options (one per line)')}>
                         <Textarea value={(field.options ?? []).join('\n')} onChange={(v) => setField(sel, { options: v.split('\n') })} />
                       </Field>
                     )}
                     {field.type === 'hidden' && (
-                      <Field label={t('Wert')}>
+                      <Field label={t('Value')}>
                         <Input value={field.value} onChange={(v) => setField(sel, { value: v })} />
                       </Field>
                     )}
-                    {!['calculator', 'payment'].includes(field.type) && <Check checked={!!field.required} onChange={(v) => setField(sel, { required: v })} label={t('Pflichtfeld')} />}
+                    {!['calculator', 'payment'].includes(field.type) && <Check checked={!!field.required} onChange={(v) => setField(sel, { required: v })} label={t('Required field')} />}
                     <PageSuspense key={field.id}>
                       <FieldOptions field={field} setField={(p) => setField(sel, p)} capabilities={f.capabilities} fields={f.fields} variables={s.variables} />
                     </PageSuspense>
@@ -310,12 +310,12 @@ export function FormEditor({ id }: { id: string }) {
                   // Einfach-Modus: placeholder, key, conditions and jumps of the field behind one toggle
                   <MoreFields key={field.id} id="form-field" values={[field.type !== 'hidden' && field.placeholder, field.show_if, field.jumps, s.mapping?.fields?.[field.id]]}>
                     {!['heading'].includes(field.type) && !mapOptions.some((m) => m[0] === field.name) && (
-                      <Field label={t('Feld-Schlüssel')}>
+                      <Field label={t('Field key')}>
                         <Input value={field.name} onChange={(v) => setField(sel, { name: v })} />
                       </Field>
                     )}
                     {!['heading', 'hidden'].includes(field.type) && !ONLY_NAMED.includes(field.type) && (
-                      <Field label={field.type === 'file' ? t('Erlaubte Dateitypen (leer = Bilder, PDF, Office, ZIP)') : t('Platzhalter')}>
+                      <Field label={field.type === 'file' ? t('Allowed file types (empty = images, PDF, Office, ZIP)') : t('Placeholder')}>
                         <Input value={field.placeholder} onChange={(v) => setField(sel, { placeholder: v })} />
                       </Field>
                     )}
@@ -331,14 +331,14 @@ export function FormEditor({ id }: { id: string }) {
                   </MoreFields>
                 )}
                 <button className="btn small danger" onClick={() => (set({ fields: f.fields.filter((_: any, j: number) => j !== sel) }), setSel(Math.max(0, sel - 1)))}>
-                  {t('Feld entfernen')}
+                  {t('Remove field')}
                 </button>
               </div>
             )}
           </div>
           <div>
-            <p className="muted small">{t('Vorschau (nach dem Speichern aktualisiert)')}</p>
-            <iframe key={preview} className="preview-frame" data-tour="form-preview" src={`/f/${id}`} title={t('Vorschau')} />
+            <p className="muted small">{t('Preview (updated after saving)')}</p>
+            <iframe key={preview} className="preview-frame" data-tour="form-preview" src={`/f/${id}`} title={t('Preview')} />
           </div>
         </div>
       )}
@@ -350,7 +350,7 @@ export function FormEditor({ id }: { id: string }) {
           </div>
           <div className="actions" style={{ marginTop: 12 }}>
             <button className="btn" onClick={save}>
-              {t('Speichern')}
+              {t('Save')}
             </button>
           </div>
         </PageSuspense>
@@ -361,7 +361,7 @@ export function FormEditor({ id }: { id: string }) {
             <ScoringPanel s={s} setS={setS} fields={f.fields} />
             <div className="actions" style={{ marginTop: 12 }}>
               <button className="btn" onClick={save}>
-                {t('Speichern')}
+                {t('Save')}
               </button>
             </div>
           </div>
@@ -374,46 +374,46 @@ export function FormEditor({ id }: { id: string }) {
       )}
       {tab === 'settings' && (
         <div className="card" style={{ maxWidth: 720 }}>
-          <Field label={t('Name (intern)')}>
+          <Field label={t('Name (internal)')}>
             <Input value={f.name} onChange={(v) => set({ name: v })} />
           </Field>
-          <Field label={t('Überschrift (öffentlich)')}>
+          <Field label={t('Heading (public)')}>
             <Input value={s.title} onChange={(v) => setS({ title: v })} />
           </Field>
-          <Field label={t('Danke-Text')}>
+          <Field label={t('Thank-you text')}>
             <Textarea value={s.thank_you} onChange={(v) => setS({ thank_you: v })} />
           </Field>
-          <Field label={t('Tags für neue Leads')}>
+          <Field label={t('Tags for new leads')}>
             <TagInput value={s.tags ?? []} onChange={(v) => setS({ tags: v })} suggestions={tags} />
           </Field>
-          <Check checked={s.notify_team !== false} onChange={(v) => setS({ notify_team: v })} label={t('Team bei jeder Einsendung per E-Mail benachrichtigen')} />
+          <Check checked={s.notify_team !== false} onChange={(v) => setS({ notify_team: v })} label={t('Notify the team by email on every submission')} />
           <MoreFields id="form-settings" values={[s.description, s.submit_text !== 'Absenden' && s.submit_text, s.color, s.redirect_url, s.pipeline_id, s.notify_email, s.consent, s.create_ticket]}>
-            <Field label={t('Beschreibung')}>
+            <Field label={t('Description')}>
               <Textarea value={s.description} onChange={(v) => setS({ description: v })} />
             </Field>
             <div className="grid2">
-              <Field label={t('Button-Text')}>
+              <Field label={t('Button text')}>
                 <Input value={s.submit_text} onChange={(v) => setS({ submit_text: v })} />
               </Field>
-              <Field label={t('Farbe')}>
+              <Field label={t('Colour')}>
                 <input type="color" value={s.color || '#2563eb'} onChange={(e) => setS({ color: e.target.value })} />
               </Field>
             </div>
-            <Field label={t('…oder weiterleiten zu')}>
+            <Field label={t('…or redirect to')}>
               <Input value={s.redirect_url} onChange={(v) => setS({ redirect_url: v })} placeholder="https://…" />
             </Field>
             <div className="grid2">
-              <Field label={t('Opportunity anlegen in')}>
-                <Select value={s.pipeline_id} onChange={(v) => setS({ pipeline_id: v, stage_id: '' })} placeholder={t('– keine –')} options={(pipelines.data ?? []).map((p) => [p.id, p.name])} />
+              <Field label={t('Create opportunity in')}>
+                <Select value={s.pipeline_id} onChange={(v) => setS({ pipeline_id: v, stage_id: '' })} placeholder={t('– none –')} options={(pipelines.data ?? []).map((p) => [p.id, p.name])} />
               </Field>
               {pipe && (
-                <Field label={t('Stufe')}>
+                <Field label={t('Stage')}>
                   <Select value={s.stage_id} onChange={(v) => setS({ stage_id: v })} options={pipe.stages.map((x: any) => [x.id, x.name])} />
                 </Field>
               )}
             </div>
             {s.notify_team !== false && (
-              <Field label={t('Benachrichtigung an (leer = Firmen-E-Mail)')}>
+              <Field label={t('Notify (empty = company email)')}>
                 <Input value={s.notify_email} onChange={(v) => setS({ notify_email: v })} />
               </Field>
             )}
@@ -421,33 +421,33 @@ export function FormEditor({ id }: { id: string }) {
             <FormTicketSetting s={s} setS={setS} />
           </MoreFields>
           <button className="btn" onClick={save}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         </div>
       )}
       {tab === 'settings' && (
         <div style={{ maxWidth: 720, marginTop: 14 }}>
-          <MoreFields id="form-security" label={t('Spam-Schutz')} values={[s.captcha?.enabled]}>
+          <MoreFields id="form-security" label={t('Spam protection')} values={[s.captcha?.enabled]}>
             <PageSuspense key="security">
               <SecurityPanel s={s} setS={setS} onKeys={() => void form.reload()} />
             </PageSuspense>
           </MoreFields>
           <div className="actions" style={{ marginTop: 12 }}>
             <button className="btn" onClick={save}>
-              {t('Speichern')}
+              {t('Save')}
             </button>
           </div>
         </div>
       )}
       {tab === 'share' && (
         <div className="card" style={{ maxWidth: 820 }} data-tour="form-share">
-          <Field label={t('Direkter Link')}>
+          <Field label={t('Direct link')}>
             <CodeBox text={f.url} />
           </Field>
-          <Field label={t('In jede Webseite einbetten (WordPress, Wix…)')} hint={t('Höhe passt sich automatisch an')}>
+          <Field label={t('Embed in any website (WordPress, Wix…)')} hint={t('The height adjusts automatically')}>
             <CodeBox text={f.embed} />
           </Field>
-          <p className="muted">{t('In eigenen Funnels: Block „Formular“ wählen. UTM-Parameter der Seite werden mitgespeichert.')}</p>
+          <p className="muted">{t('In your own funnels: choose the “Form” block. The page’s UTM parameters are saved too.')}</p>
         </div>
       )}
       {tab === 'subs' && (
@@ -455,10 +455,10 @@ export function FormEditor({ id }: { id: string }) {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Datum')}</th>
-                <th>{t('Kontakt')}</th>
-                <th>{t('Antworten')}</th>
-                <th>{t('Quelle')}</th>
+                <th>{t('Date')}</th>
+                <th>{t('Contact')}</th>
+                <th>{t('Reply')}</th>
+                <th>{t('Source')}</th>
               </tr>
             </thead>
             <tbody>
@@ -487,7 +487,7 @@ export function FormEditor({ id }: { id: string }) {
               ))}
             </tbody>
           </table>
-          {!subs.data?.length && <Empty>{t('Noch keine Einsendungen.')}</Empty>}
+          {!subs.data?.length && <Empty>{t('No submissions yet.')}</Empty>}
         </div>
       )}
     </>

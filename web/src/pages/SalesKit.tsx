@@ -73,7 +73,7 @@ export function rowNet(l: LineDraft): number {
 }
 
 /** Positions with product picker, quantity, price, discount, tax and (for quotes) the "optional" tick. */
-export function LinesEditor({ lines, onChange, products, currency = 'EUR', defaultTax = 19, optional = false, label = 'Position', tour }: { lines: LineDraft[]; onChange: (l: LineDraft[]) => void; products: any[]; currency?: string; defaultTax?: number; optional?: boolean; label?: string; tour?: string }) {
+export function LinesEditor({ lines, onChange, products, currency = 'EUR', defaultTax = 19, optional = false, label = 'Item', tour }: { lines: LineDraft[]; onChange: (l: LineDraft[]) => void; products: any[]; currency?: string; defaultTax?: number; optional?: boolean; label?: string; tour?: string }) {
   const set = (i: number, patch: Partial<LineDraft>) => onChange(lines.map((l, j) => (j === i ? { ...l, ...patch } : l)));
   const pick = (i: number, pid: string) => {
     const p = products.find((x) => x.id === pid);
@@ -119,7 +119,7 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
                   <option value="percent">%</option>
                   <option value="amount">{currency}</option>
                 </select>
-                {l.discount_type !== 'none' && <input aria-label="Rabatt" inputMode="decimal" value={l.discount_value} onChange={(e) => set(i, { discount_value: e.target.value })} />}
+                {l.discount_type !== 'none' && <input aria-label="Discount" inputMode="decimal" value={l.discount_value} onChange={(e) => set(i, { discount_value: e.target.value })} />}
               </span>
             </label>
             <label>
@@ -134,16 +134,16 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
           <div className="line-foot">
             {optional && (
               <>
-                <Check checked={!!l.optional} onChange={(v) => set(i, { optional: v })} label="Optional (der Kunde wählt)" />
+                <Check checked={!!l.optional} onChange={(v) => set(i, { optional: v })} label="Optional (the Kunde wählt)" />
                 {l.optional && <Check checked={l.selected !== false} onChange={(v) => set(i, { selected: v })} label="Vorangekreuzt" />}
               </>
             )}
-            <input className="line-desc" aria-label="Beschreibung" placeholder="Beschreibung (optional)" value={l.description} onChange={(e) => set(i, { description: e.target.value })} />
+            <input className="line-desc" aria-label="Description" placeholder="Description (optional)" value={l.description} onChange={(e) => set(i, { description: e.target.value })} />
             <span className="line-tools">
-              <button type="button" className="icon-btn" disabled={!i} onClick={() => move(i, -1)} aria-label="Nach oben">
+              <button type="button" className="icon-btn" disabled={!i} onClick={() => move(i, -1)} aria-label="Move up">
                 ↑
               </button>
-              <button type="button" className="icon-btn" disabled={i === lines.length - 1} onClick={() => move(i, 1)} aria-label="Nach unten">
+              <button type="button" className="icon-btn" disabled={i === lines.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
                 ↓
               </button>
               <button type="button" className="icon-btn" onClick={() => onChange(lines.filter((_, j) => j !== i))} aria-label={`${label} entfernen`}>

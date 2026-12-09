@@ -14,15 +14,15 @@ import { SortableGrid } from '../sortable/Sortable';
  */
 
 const LANGS: [string, string][] = [
-  ['de', 'Deutsch'],
-  ['en', 'Englisch'],
-  ['fr', 'Französisch'],
-  ['es', 'Spanisch'],
-  ['it', 'Italienisch'],
-  ['nl', 'Niederländisch'],
-  ['pl', 'Polnisch'],
-  ['pt', 'Portugiesisch'],
-  ['tr', 'Türkisch'],
+  ['de', 'German'],
+  ['en', 'English'],
+  ['fr', 'French'],
+  ['es', 'Spanish'],
+  ['it', 'Italian'],
+  ['nl', 'Dutch'],
+  ['pl', 'Polish'],
+  ['pt', 'Portuguese'],
+  ['tr', 'Turkish'],
 ];
 /** The language list plus a stored value it does not know (e.g. de-DE). */
 const langOptions = (v: string): [string, string][] => (LANGS.some(([k]) => k === v) ? LANGS : [[v, v], ...LANGS]);
@@ -61,9 +61,9 @@ function VoiceField({ value, onChange, connectionId, language, tour, hint }: { v
   };
   const id = useRef(`voices-${Math.random().toString(36).slice(2)}`).current;
   return (
-    <Field label="Stimme" tour={tour} hint={error || hint || 'Die Stimmen-ID des Anbieters. Leer = Standardstimme des Anbieters.'}>
+    <Field label="Voice" tour={tour} hint={error || hint || 'Die Stimmen-ID des Anbieters. Leer = Standardstimme des Anbieters.'}>
       <div className="row voice-pick">
-        <input list={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Standardstimme" aria-label="Stimme" />
+        <input list={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder="Standardstimme" aria-label="Voice" />
         <datalist id={id}>
           {(voices ?? []).map((v) => (
             <option key={v.id} value={v.id}>
@@ -99,7 +99,7 @@ function TtsTest({ s, d }: { s: any; d: any }) {
   };
   return (
     <div className="voice-test" data-tour="voice-test">
-      <Field label="Stimme testen" hint="Spricht diesen Text mit den Einstellungen oben (ungespeicherte Änderungen zählen schon).">
+      <Field label="Stimme testen" hint="Spricht diesen Text with the Settings oben (ungespeicherte Änderungen zählen already).">
         <Textarea value={text} onChange={setText} rows={2} maxLength={300} />
       </Field>
       <div className="row">
@@ -156,7 +156,7 @@ function MicTest({ s }: { s: any }) {
     <div className="voice-test" data-tour="voice-mic-test">
       <div className="row">
         <button type="button" className={`btn small${state === 'recording' ? ' danger' : ' secondary'}`} onClick={toggle} disabled={state === 'working'}>
-          <Icon name={state === 'recording' ? 'micOff' : 'mic'} size={14} /> {state === 'recording' ? 'Aufnahme beenden' : state === 'working' ? 'Erkenne …' : 'Mikrofon testen'}
+          <Icon name={state === 'recording' ? 'micOff' : 'mic'} size={14} /> {state === 'recording' ? 'Stop recording' : state === 'working' ? 'Erkenne …' : 'Mikrofon testen'}
         </button>
         {state === 'recording' && <span className="voice-rec small">● Aufnahme läuft – sprich einen Satz</span>}
         {result.text && (
@@ -244,7 +244,7 @@ export function VoiceSettingsPage() {
   const plan = d.phone.plan;
   const own = s.phone.engine === 'own';
   const save = async () => {
-    const r = await act(() => api.put('/api/voice/settings', s), 'Gespeichert');
+    const r = await act(() => api.put('/api/voice/settings', s), 'Saved');
     if (r) info.setData(r);
   };
   const noProviders = !tts.length && !stt.length;
@@ -272,10 +272,10 @@ export function VoiceSettingsPage() {
           {d.routed.tts ? <Badge tone="green">{d.routed.tts.label}</Badge> : <Badge>nicht verbunden</Badge>}
         </div>
         <div className="grid2">
-          <Field label="Anbieter" hint="Automatisch nimmt die Zuordnung „Sprachausgabe“ unter KI-Anbieter.">
+          <Field label="Provider" hint="Automatisch nimmt die Zuordnung „Sprachausgabe“ unter KI-Anbieter.">
             <ConnSelect value={s.tts.connection_id} onChange={(v) => set('tts', { connection_id: v })} list={tts} routed={d.routed.tts} />
           </Field>
-          <Field label="Sprache">
+          <Field label="Language">
             <Select value={s.tts.language} onChange={(v) => set('tts', { language: v })} options={langOptions(s.tts.language)} />
           </Field>
         </div>
@@ -285,7 +285,7 @@ export function VoiceSettingsPage() {
             <Field label="Modell (optional)" hint="Leer = Standard der Verbindung.">
               <Input value={s.tts.model} onChange={(v) => set('tts', { model: v })} placeholder="z. B. gpt-4o-mini-tts" />
             </Field>
-            <Field label={`Tempo: ${Number(s.tts.speed).toLocaleString('de-DE')}×`} hint="Nicht jeder Anbieter kann das Tempo ändern.">
+            <Field label={`Tempo: ${Number(s.tts.speed).toLocaleString('de-DE')}×`} hint="not jeder Anbieter can the Tempo ändern.">
               <input type="range" min={0.5} max={2} step={0.05} value={s.tts.speed} onChange={(e) => set('tts', { speed: Number(e.target.value) })} aria-label="Sprechtempo" />
             </Field>
           </div>
@@ -304,10 +304,10 @@ export function VoiceSettingsPage() {
           {d.routed.stt ? <Badge tone="green">{d.routed.stt.label}</Badge> : <Badge>nicht verbunden</Badge>}
         </div>
         <div className="grid2">
-          <Field label="Anbieter" hint="Automatisch nimmt die Zuordnung „Transkription“ unter KI-Anbieter.">
+          <Field label="Provider" hint="Automatisch nimmt die Zuordnung „Transkription“ unter KI-Anbieter.">
             <ConnSelect value={s.stt.connection_id} onChange={(v) => set('stt', { connection_id: v })} list={stt} routed={d.routed.stt} />
           </Field>
-          <Field label="Sprache">
+          <Field label="Language">
             <Select value={s.stt.language} onChange={(v) => set('stt', { language: v })} options={langOptions(s.stt.language)} />
           </Field>
         </div>
@@ -326,12 +326,12 @@ export function VoiceSettingsPage() {
           </h2>
           <Badge tone={plan.engine === 'own' && plan.transport !== 'twilio' ? 'green' : 'gray'}>{TRANSPORT_NAME[plan.transport]}</Badge>
         </div>
-        <Field label="Stimme und Zuhören am Telefon" tour="voice-phone-engine">
-          <Select value={s.phone.engine} onChange={(v) => set('phone', { engine: v })} options={[['twilio', 'Twilio (Standard) – deutsche Stimmen von Amazon Polly und Google'], ['own', 'Eigener Anbieter – deine Stimme und Spracherkennung']]} />
+        <Field label="Stimme and Zuhören am Telefon" tour="voice-phone-engine">
+          <Select value={s.phone.engine} onChange={(v) => set('phone', { engine: v })} options={[['twilio', 'Twilio (Standard) – deutsche Stimmen von Amazon Polly and Google'], ['own', 'Eigener Anbieter – deine Stimme and Spracherkennung']]} />
         </Field>
         {own && (
           <>
-            <Field label="Übertragung" hint="Live-Stream: Twilio öffnet eine WebSocket-Verbindung zu deinem Server (öffentliche https-Adresse nötig). Aufnahme-Runden: nach jedem Satz wird aufgenommen, erkannt und die Antwort abgespielt – ohne Unterbrechen.">
+            <Field label="Transmission" hint="Live-Stream: Twilio öffnet a WebSocket-Verbindung to your Server (öffentliche https-Adresse nötig). Aufnahme-Runden: after jedem Satz is aufgenommen, erkannt and the Antwort abgespielt – without Unterbrechen.">
               <Select value={s.phone.transport} onChange={(v) => set('phone', { transport: v })} options={TRANSPORTS} />
             </Field>
             <details className="voice-more">
@@ -348,19 +348,19 @@ export function VoiceSettingsPage() {
                 </Field>
                 <Field label="Modelle (optional)">
                   <div className="row">
-                    <Input value={s.phone.tts_model} onChange={(v) => set('phone', { tts_model: v })} placeholder="Stimme" />
+                    <Input value={s.phone.tts_model} onChange={(v) => set('phone', { tts_model: v })} placeholder="Voice" />
                     <Input value={s.phone.stt_model} onChange={(v) => set('phone', { stt_model: v })} placeholder="Erkennung" />
                   </div>
                 </Field>
               </div>
-              {tts.find((c) => c.id === phoneVoiceConn)?.provider === 'elevenlabs' && <Check checked={s.phone.tts_ws} onChange={(v) => set('phone', { tts_ws: v })} label="ElevenLabs über WebSocket sprechen (noch schnellerer Start)" />}
+              {tts.find((c) => c.id === phoneVoiceConn)?.provider === 'elevenlabs' && <Check checked={s.phone.tts_ws} onChange={(v) => set('phone', { tts_ws: v })} label="ElevenLabs over WebSocket sprechen (still schnellerer Start)" />}
             </details>
             <Field label={`Pause, bis der Agent antwortet: ${s.phone.endpoint_ms} ms`} hint="So lange muss der Anrufer still sein, damit der Agent annimmt, dass er fertig ist.">
               <input type="range" min={300} max={2500} step={100} value={s.phone.endpoint_ms} onChange={(e) => set('phone', { endpoint_ms: Number(e.target.value) })} aria-label="Pause bis zur Antwort" />
             </Field>
             <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
-              <Check checked={s.phone.barge_in} onChange={(v) => set('phone', { barge_in: v })} label="Anrufer dürfen den Agenten unterbrechen" />
-              <Check checked={s.phone.filler} onChange={(v) => set('phone', { filler: v })} label="„Einen Moment bitte“, wenn die Antwort länger dauert" />
+              <Check checked={s.phone.barge_in} onChange={(v) => set('phone', { barge_in: v })} label="Anrufer dürfen the Agenten unterbrechen" />
+              <Check checked={s.phone.filler} onChange={(v) => set('phone', { filler: v })} label="„Einen Moment please“, wenn the Antwort länger dauert" />
             </div>
           </>
         )}
@@ -396,8 +396,8 @@ export function VoiceSettingsPage() {
         </h2>
         <p className="muted small">Mikrofon-Taste im Agent-Fenster: aufnehmen, erkennen, Text prüfen und senden. Jede und jeder kann das für sich anders einstellen. Änderungen am CRM bestätigst du immer selbst – gesprochene Befehle bestätigen nichts.</p>
         <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
-          <Check checked={s.agent.read_aloud} onChange={(v) => set('agent', { read_aloud: v })} label="Antworten des Agenten vorlesen (Standard für alle)" />
-          <Check checked={s.agent.auto_send} onChange={(v) => set('agent', { auto_send: v })} label="Erkannten Text sofort senden, ohne ihn vorher zu prüfen" />
+          <Check checked={s.agent.read_aloud} onChange={(v) => set('agent', { read_aloud: v })} label="Antworten des Agenten vorlesen (Standard for alle)" />
+          <Check checked={s.agent.auto_send} onChange={(v) => set('agent', { auto_send: v })} label="Erkannten Text immediately senden, without ihn vorher to check" />
         </div>
       </div>
 
@@ -407,7 +407,7 @@ export function VoiceSettingsPage() {
         </h2>
         <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
           <Check checked={s.voicemail_transcribe} onChange={(v) => setS({ ...s, voicemail_transcribe: v })} label="Voicemails mit der eigenen Spracherkennung transkribieren" />
-          <Check checked={s.call_summary} onChange={(v) => setS({ ...s, call_summary: v })} label="Kurze Zusammenfassung mit nächstem Schritt dazuschreiben (nutzt den KI-Assistenten)" />
+          <Check checked={s.call_summary} onChange={(v) => setS({ ...s, call_summary: v })} label="Kurze Zusammenfassung with nächstem Schritt dazuschreiben (nutzt the KI-Assistenten)" />
         </div>
         <p className="muted small">Der Text erscheint am Anruf und im Posteingang. Die Transkription von Twilio (Einstellungen → Telefonie) dann bitte ausschalten.</p>
       </div>

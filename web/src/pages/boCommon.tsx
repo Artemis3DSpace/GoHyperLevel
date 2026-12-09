@@ -6,13 +6,13 @@ import { Input, toastError } from '../ui';
 /** Small pieces shared by the Back-Office pages (Buchhaltung, Lager, Personal). */
 
 export const DISCLAIMER =
-  'Buchhaltung light zur Vorbereitung für den Steuerberater – keine zertifizierte Buchhaltungssoftware, keine GoBD-Zertifizierung, keine Steuerberatung und keine Übermittlung an das Finanzamt (ELSTER). Bitte alle Auswertungen und Exporte mit dem Steuerberater abstimmen.';
+  'Light accounting to prepare for your tax adviser – not certified bookkeeping software, no GoBD certification, no tax advice and no submission to the tax office (ELSTER). Please review all reports and exports with your tax adviser.';
 
 export function Disclaimer({ text, compact }: { text?: string; compact?: boolean }) {
   return (
     <div className={`bo-note${compact ? ' compact' : ''}`} role="note" data-tour="acc-disclaimer">
       <Icon name="shield" size={16} />
-      <span>{compact ? 'Buchhaltung light – Vorbereitung für den Steuerberater. Keine zertifizierte Software, keine GoBD-Zertifizierung, kein ELSTER.' : text || DISCLAIMER}</span>
+      <span>{compact ? 'Buchhaltung light – preparation for the tax adviser. No zertifizierte Software, no GoBD-Zertifizierung, kein ELSTER.' : text || DISCLAIMER}</span>
     </div>
   );
 }
@@ -50,7 +50,7 @@ export const readDataUrl = (file: File): Promise<string> =>
   new Promise((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(new Error('Datei konnte nicht gelesen werden'));
+    r.onerror = () => reject(new Error('The file could not be read'));
     r.readAsDataURL(file);
   });
 
@@ -59,7 +59,7 @@ export function FileButton({ label, accept, multiple, onFile, tour, icon = 'uplo
   const [busy, setBusy] = useState(false);
   return (
     <label className={`btn${secondary ? ' secondary' : ''}${busy ? ' disabled' : ''}`} data-tour={tour} style={{ cursor: 'pointer' }}>
-      <Icon name={icon} /> {busy ? 'Lädt …' : label}
+      <Icon name={icon} /> {busy ? 'Loading …' : label}
       <input
         type="file"
         accept={accept}
@@ -110,7 +110,7 @@ export function ContactPick({ value, onChange, placeholder }: { value: { id: str
     );
   return (
     <div className="bo-pick-wrap">
-      <Input value={q} onChange={setQ} placeholder={placeholder ?? 'Kontakt suchen …'} />
+      <Input value={q} onChange={setQ} placeholder={placeholder ?? 'Search contacts …'} />
       {res.length > 0 && (
         <div className="bo-pick-results">
           {res.map((c) => (

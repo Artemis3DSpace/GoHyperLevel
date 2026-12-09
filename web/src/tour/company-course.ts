@@ -24,7 +24,7 @@ export function companyCourseMarkdown(brand = 'HyperLevel'): string {
     '',
     `> Am besten arbeitest du in deinem eigenen HQ-Sub-Account mit der Vorlage **„Software- & SaaS-Firma (HQ)“** (*Agentur → Snapshots → Vorlagen*). Das Betriebs-Handbuch für die Zeit danach – Routinen, Kennzahlen, wann einstellen, wann automatisieren – ist das [Company-Playbook](company-playbook.md).`,
     '',
-    '> **Hinweis:** Dieser Kurs ersetzt keine Beratung. Steuerfragen gehören zur Steuerberaterin oder zum Steuerberater, Rechtsfragen zur Anwältin oder zum Anwalt.',
+    '> **Hinweis:** Dieser Kurs ersetzt no Beratung. Steuerfragen gehören zur tax adviserin or to tax adviser, Rechtsfragen zur Anwältin or to Anwalt.',
     '',
     '**Inhalt**',
     '',
@@ -34,7 +34,7 @@ export function companyCourseMarkdown(brand = 'HyperLevel'): string {
     '',
   ];
   for (const t of COMPANY_TOURS) {
-    out.push(`## ${lessonHeading(t.chapter!, plain(t.title, brand))}`, '', `${plain(t.summary, brand)} *(ca. ${t.minutes} Minuten${t.admin ? ', nur für die Agentur' : ''})*`, '');
+    out.push(`## ${lessonHeading(t.chapter!, plain(t.title, brand))}`, '', `${plain(t.summary, brand)} *(ca. ${t.minutes} Minuten${t.admin ? 'For the Agency' : ''})*`, '');
     let place = '';
     t.steps.forEach((s, i) => {
       const here = s.route ? placeLabel(s.route) : '';
@@ -43,7 +43,7 @@ export function companyCourseMarkdown(brand = 'HyperLevel'): string {
       const extra = s.do ? ` – *So geht's:* ${plain(s.do, brand)}` : '';
       out.push(`${i + 1}. **${plain(s.title, brand)}**${where} – ${plain(s.text, brand)}${extra}`);
     });
-    out.push('', '**Das hast du gelernt:**', '');
+    out.push('', '**What you\'ve learned:**', '');
     for (const l of t.learned) out.push(`- ${plain(l, brand)}`);
     if (t.docs) out.push('', `Mehr dazu: [${t.docs.label}](${t.docs.file}.md${t.docs.anchor ? `#${t.docs.anchor}` : ''})`);
     out.push('', '---', '');

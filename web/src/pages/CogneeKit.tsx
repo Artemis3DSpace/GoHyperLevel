@@ -25,14 +25,14 @@ export function PostureBadge({ state }: { state?: string | null }) {
 }
 
 /**
- * "Daten in Cognee löschen": offered after a type or the whole sub-account was switched off (and on request). The deletion
+ * "Daten in Cognee delete": offered after a type or the whole sub-account was switched off (and on request). The deletion
  * is queued and sent to Cognee in the background; the dialog says what it removes.
  */
 export function PurgeDialog({ types, labels, url, onClose }: { types: string[]; labels: Record<string, string>; url: string; onClose: (done?: boolean) => void }) {
   const [busy, setBusy] = useState(false);
   return (
     <Modal
-      title="Daten in Cognee löschen?"
+      title="Daten in Cognee delete?"
       onClose={() => onClose()}
       footer={
         <>
@@ -47,7 +47,7 @@ export function PurgeDialog({ types, labels, url, onClose }: { types: string[]; 
               const r = await act(() => api.post<Json>(url, { types, confirm: true }));
               setBusy(false);
               if (r) {
-                toast(`Löschung angestoßen (${r.items} ${r.items === 1 ? 'Eintrag' : 'Einträge'})`);
+                toast(`Löschung angestoßen (${r.items} ${r.items === 1 ? 'Entry' : 'Entries'})`);
                 onClose(true);
               }
             }}

@@ -14,10 +14,10 @@ import { SortableGrid } from '../sortable/Sortable';
 
 type Tone = 'gray' | 'green' | 'red' | 'blue' | 'yellow' | 'purple';
 // German labels (message ids of the helpdesk catalog), shown through t()
-export const PRIORITY: Record<string, [string, Tone]> = { niedrig: ['Niedrig', 'gray'], normal: ['Normal', 'blue'], hoch: ['Hoch', 'yellow'], dringend: ['Dringend', 'red'] };
+export const PRIORITY: Record<string, [string, Tone]> = { niedrig: ['Low', 'gray'], normal: ['Normal', 'blue'], hoch: ['Up', 'yellow'], dringend: ['Urgent', 'red'] };
 const KIND_TONE: Record<string, Tone> = { new: 'blue', open: 'purple', waiting: 'yellow', resolved: 'green', closed: 'gray' };
 // German labels (message ids of the helpdesk catalog), shown through t()
-const CHANNELS: [string, string][] = [['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Live-Chat'], ['whatsapp', 'WhatsApp']];
+const CHANNELS: [string, string][] = [['email', 'Email'], ['sms', 'SMS'], ['chat', 'Live chat'], ['whatsapp', 'WhatsApp']];
 
 export function PriorityBadge({ p }: { p: string }) {
   const t = useT('helpdesk');
@@ -41,10 +41,10 @@ function useNow(ms = 30_000) {
 const dur = (ms: number) => {
   const t = tr('helpdesk');
   const m = Math.max(1, Math.round(Math.abs(ms) / 60000));
-  if (m < 60) return t('{n} Min.', { n: m });
+  if (m < 60) return t('{n} min', { n: m });
   const h = Math.round(m / 60);
-  if (h < 48) return t('{n} Std.', { n: h });
-  return t('{n} Tg.', { n: Math.round(h / 24) });
+  if (h < 48) return t('{n} h', { n: h });
+  return t('{n} d', { n: Math.round(h / 24) });
 };
 
 /** The timer that matters now: first answer (until answered), then resolution. */
@@ -52,20 +52,20 @@ export function slaInfo(tk: any, now: number): { label: string; tone: Tone; icon
   const t = tr('helpdesk');
   const done = tk.status_kind === 'resolved' || tk.status_kind === 'closed';
   if (done) {
-    if (tk.sla?.resolution === 'met') return { label: t('SLA eingehalten'), tone: 'green', icon: 'ok' };
-    if (tk.sla?.resolution === 'missed') return { label: t('SLA verfehlt'), tone: 'red', icon: 'fail' };
+    if (tk.sla?.resolution === 'met') return { label: t('SLA met'), tone: 'green', icon: 'ok' };
+    if (tk.sla?.resolution === 'missed') return { label: t('SLA missed'), tone: 'red', icon: 'fail' };
     return null;
   }
   let kind = '';
   let due = '';
   let warn = '';
-  if (!tk.first_response_at && tk.first_response_due_at) [kind, due, warn] = [t('Antwort'), tk.first_response_due_at, tk.first_response_warn_at];
-  else if (tk.sla_paused_at && tk.resolution_due_at && tk.resolution_due_at > tk.sla_paused_at) return { label: t('SLA pausiert'), tone: 'gray', icon: 'pause' };
-  else if (tk.resolution_due_at) [kind, due, warn] = [t('Lösung'), tk.resolution_due_at, tk.resolution_warn_at];
+  if (!tk.first_response_at && tk.first_response_due_at) [kind, due, warn] = [t('Answer'), tk.first_response_due_at, tk.first_response_warn_at];
+  else if (tk.sla_paused_at && tk.resolution_due_at && tk.resolution_due_at > tk.sla_paused_at) return { label: t('SLA paused'), tone: 'gray', icon: 'pause' };
+  else if (tk.resolution_due_at) [kind, due, warn] = [t('Resolution'), tk.resolution_due_at, tk.resolution_warn_at];
   if (!due) return null;
   const left = Date.parse(due) - now;
-  if (left <= 0) return { label: t('{kind} überfällig · {time}', { kind, time: dur(left) }), tone: 'red', icon: 'fail' };
-  if (warn && now >= Date.parse(warn)) return { label: t('{kind} läuft bald ab · {time}', { kind, time: dur(left) }), tone: 'yellow', icon: 'wait' };
+  if (left <= 0) return { label: t('{kind} overdue · {time}', { kind, time: dur(left) }), tone: 'red', icon: 'fail' };
+  if (warn && now >= Date.parse(warn)) return { label: t('{kind} due soon · {time}', { kind, time: dur(left) }), tone: 'yellow', icon: 'wait' };
   return { label: t('{kind} in {time}', { kind, time: dur(left) }), tone: 'gray', icon: 'pending' };
 }
 export function SlaChip({ t: tk }: { t: any }) {
@@ -74,7 +74,7 @@ export function SlaChip({ t: tk }: { t: any }) {
   const s = slaInfo(tk, now);
   if (!s) return null;
   return (
-    <span className={`sla-chip ${s.tone}`} title={t('Erste Antwort fällig: {first} · Lösung fällig: {resolution}', { first: dt(tk.first_response_due_at), resolution: dt(tk.resolution_due_at) })}>
+    <span className={`sla-chip ${s.tone}`} title={t('First response due: {first} · resolution due: {resolution}', { first: dt(tk.first_response_due_at), resolution: dt(tk.resolution_due_at) })}>
       <Icon name={s.icon} size={12} /> {s.label}
     </span>
   );
@@ -96,15 +96,15 @@ function ContactPicker({ value, label, onChange }: { value: string; label?: stri
   if (value)
     return (
       <div className="row" style={{ alignItems: 'center' }}>
-        <strong className="grow">{label || t('Kontakt gewählt')}</strong>
+        <strong className="grow">{label || t('Contact chosen')}</strong>
         <button type="button" className="btn small ghost" onClick={() => onChange('', '')}>
-          {t('ändern')}
+          {t('change')}
         </button>
       </div>
     );
   return (
     <div className="picker">
-      <Input value={q} onChange={setQ} placeholder={t('Name, E-Mail oder Telefon…')} />
+      <Input value={q} onChange={setQ} placeholder={t('Name, e-mail or phone…')} />
       {found.map((c) => (
         <button type="button" key={c.id} className="picker-row" onClick={() => (onChange(c.id, name(c)), setQ(''))}>
           {name(c)} <span className="muted small">{c.email || c.phone}</span>
@@ -117,50 +117,50 @@ function ContactPicker({ value, label, onChange }: { value: string; label?: stri
 export function NewTicket({ onClose, onSaved, initial = {} }: { onClose: () => void; onSaved: (tk: any) => void; initial?: Record<string, any> }) {
   const t = useT('helpdesk');
   const meta = useTicketMeta();
-  const [f, setF] = useState<any>({ priority: 'normal', source: 'manuell', ...initial });
+  const [f, setF] = useState<any>({ priority: 'normal', source: 'manual', ...initial });
   const m = meta.data;
   const pipe = m?.pipelines.find((p: any) => p.id === f.pipeline_id) ?? m?.pipelines[0];
   const save = async () => {
     const path = f.conversation_id ? '/api/tickets/from-conversation' : f.call_id ? '/api/tickets/from-call' : '/api/tickets';
-    const r = await act(() => api.post(path, { ...f, contact_label: undefined }), t('Ticket angelegt'));
+    const r = await act(() => api.post(path, { ...f, contact_label: undefined }), t('Ticket created'));
     if (r) onSaved(r);
   };
   return (
-    <Modal title={t('Neues Ticket')} onClose={onClose} wide footer={<button className="btn" onClick={save}>{t('Ticket anlegen')}</button>}>
+    <Modal title={t('New ticket')} onClose={onClose} wide footer={<button className="btn" onClick={save}>{t('Create ticket')}</button>}>
       {!m ? (
         <Spinner />
       ) : (
         <>
-          <Field label={t('Betreff')} tour="ticket-subject">
-            <Input value={f.subject} onChange={(v) => setF({ ...f, subject: v })} placeholder={f.conversation_id ? t('leer = Betreff der letzten Nachricht') : t('Worum geht es?')} autoFocus />
+          <Field label={t('Subject')} tour="ticket-subject">
+            <Input value={f.subject} onChange={(v) => setF({ ...f, subject: v })} placeholder={f.conversation_id ? t('empty = subject of the last message') : t('What is it about?')} autoFocus />
           </Field>
-          <Field label={t('Beschreibung')}>
-            <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={4} placeholder={f.conversation_id ? t('leer = letzte Nachricht des Kontakts') : ''} />
+          <Field label={t('Description')}>
+            <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={4} placeholder={f.conversation_id ? t('empty = the contact’s last message') : ''} />
           </Field>
           {!f.conversation_id && !f.call_id && (
-            <Field label={t('Kontakt')} tour="ticket-contact">
+            <Field label={t('Contact')} tour="ticket-contact">
               <ContactPicker value={f.contact_id} label={f.contact_label} onChange={(id, l) => setF({ ...f, contact_id: id, contact_label: l })} />
             </Field>
           )}
           <div className="grid2">
-            <Field label={t('Priorität')} tour="ticket-priority">
+            <Field label={t('Priority')} tour="ticket-priority">
               <Select value={f.priority} onChange={(v) => setF({ ...f, priority: v })} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
             </Field>
-            <Field label={t('Kategorie')}>
+            <Field label={t('Category')}>
               <Select value={f.category} onChange={(v) => setF({ ...f, category: v })} placeholder="–" options={m.categories} />
             </Field>
             <Field label="Team" tour="ticket-team">
-              <Select value={f.team_id} onChange={(v) => setF({ ...f, team_id: v })} placeholder={t('– automatisch –')} options={m.teams.map((tk: any) => [tk.id, tk.name])} />
+              <Select value={f.team_id} onChange={(v) => setF({ ...f, team_id: v })} placeholder={t('– automatic –')} options={m.teams.map((tk: any) => [tk.id, tk.name])} />
             </Field>
-            <Field label={t('Zuständig')}>
-              <Select value={f.owner_id} onChange={(v) => setF({ ...f, owner_id: v })} placeholder={t('– nach Regeln –')} options={m.agents.map((a: any) => [a.id, a.name])} />
+            <Field label={t('Owner')}>
+              <Select value={f.owner_id} onChange={(v) => setF({ ...f, owner_id: v })} placeholder={t('– by rules –')} options={m.agents.map((a: any) => [a.id, a.name])} />
             </Field>
             {!f.conversation_id && !f.call_id && (
-              <Field label={t('Quelle')}>
+              <Field label={t('Source')}>
                 <Select value={f.source} onChange={(v) => setF({ ...f, source: v })} options={m.sources} />
               </Field>
             )}
-            <Field label={t('Fällig am (optional)')}>
+            <Field label={t('Due on (optional)')}>
               <Input type="date" value={f.due_at?.slice(0, 10)} onChange={(v) => setF({ ...f, due_at: v })} />
             </Field>
             {m.pipelines.length > 1 && (
@@ -191,45 +191,45 @@ function BulkBar({ ids, meta, onDone }: { ids: string[]; meta: any; onDone: () =
   const t = useT('helpdesk');
   const [tag, setTag] = useState('');
   const run = async (action: string, value?: string) => {
-    if (action === 'delete' && !confirmAsk(t.plural(ids.length, { other: '{n} Tickets löschen?' }))) return;
-    if (action === 'merge' && !confirmAsk(t.plural(ids.length, { other: '{n} Tickets zu einem zusammenführen? Das erste gewählte bleibt.' }))) return;
+    if (action === 'delete' && !confirmAsk(t.plural(ids.length, { other: 'Delete {n} tickets?' }))) return;
+    if (action === 'merge' && !confirmAsk(t.plural(ids.length, { other: 'Merge {n} tickets into one? The first one chosen stays.' }))) return;
     const r = await act(() => api.post('/api/tickets/bulk', { ids, action, value }));
     if (r) {
-      toast(action === 'merge' ? t('Zusammengeführt') : t.plural(r.count, { other: '{n} Tickets geändert' }));
+      toast(action === 'merge' ? t('Merged') : t.plural(r.count, { other: '{n} tickets changed' }));
       onDone();
     }
   };
   const stages = meta.pipelines.flatMap((p: any) => p.stages.map((s: any) => [s.id, meta.pipelines.length > 1 ? `${p.name}: ${s.name}` : s.name]));
   return (
     <div className="card bulk-bar">
-      <strong>{ids.length} {t('ausgewählt')}</strong>
+      <strong>{ids.length} {t('selected')}</strong>
       <div style={{ width: 170 }}>
-        <Select value="" onChange={(v) => v && run('status', v)} placeholder={t('Status setzen…')} options={stages} />
+        <Select value="" onChange={(v) => v && run('status', v)} placeholder={t('Set status…')} options={stages} />
       </div>
       <div style={{ width: 150 }}>
-        <Select value="" onChange={(v) => v && run('priority', v)} placeholder={t('Priorität…')} options={meta.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
+        <Select value="" onChange={(v) => v && run('priority', v)} placeholder={t('Priority…')} options={meta.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
       </div>
       <div style={{ width: 170 }}>
-        <Select value="" onChange={(v) => v && run('owner', v === '__none' ? '' : v)} placeholder={t('Zuweisen…')} options={[['__none', t('– niemand –')], ...meta.agents.map((a: any) => [a.id, a.name])]} />
+        <Select value="" onChange={(v) => v && run('owner', v === '__none' ? '' : v)} placeholder={t('Assign…')} options={[['__none', t('– nobody –')], ...meta.agents.map((a: any) => [a.id, a.name])]} />
       </div>
       {meta.teams.length > 0 && (
         <div style={{ width: 150 }}>
-          <Select value="" onChange={(v) => v && run('team', v === '__none' ? '' : v)} placeholder={t('Team…')} options={[['__none', t('– kein Team –')], ...meta.teams.map((tk: any) => [tk.id, tk.name])]} />
+          <Select value="" onChange={(v) => v && run('team', v === '__none' ? '' : v)} placeholder={t('Team…')} options={[['__none', t('– no team –')], ...meta.teams.map((tk: any) => [tk.id, tk.name])]} />
         </div>
       )}
       <div style={{ width: 120 }}>
-        <Input value={tag} onChange={setTag} placeholder="Tag" />
+        <Input value={tag} onChange={setTag} placeholder="Day" />
       </div>
       <button className="btn small secondary" disabled={!tag} onClick={() => run('add_tag', tag)}>
         {t('+ Tag')}
       </button>
       {ids.length > 1 && (
         <button className="btn small secondary" onClick={() => run('merge', ids[0])}>
-          <Icon name="merge" size={14} /> {t('Zusammenführen')}
+          <Icon name="merge" size={14} /> {t('Merge')}
         </button>
       )}
       <button className="btn small danger" onClick={() => run('delete')}>
-        {t('Löschen')}
+        {t('Delete')}
       </button>
     </div>
   );
@@ -254,7 +254,7 @@ function TicketKanban({ tickets, pipeline, onMoved }: { tickets: any[]; pipeline
               <strong>{s.name}</strong>
               <div className="muted">
                 {items.length} {items.length === 1 ? t('Ticket') : 'Tickets'}
-                {s.pause_sla ? t(' · SLA pausiert') : ''}
+                {s.pause_sla ? t(' · SLA paused') : ''}
               </div>
             </div>
             <div className="kcol-body">
@@ -265,8 +265,8 @@ function TicketKanban({ tickets, pipeline, onMoved }: { tickets: any[]; pipeline
                     <PriorityBadge p={tk.priority} />
                   </div>
                   <div className="tcard-subject">{tk.subject}</div>
-                  <div className="muted small">{tk.contact_name || t('ohne Kontakt')}</div>
-                  <MoveMenu what={t('Ticket #{number} „{subject}“', { number: tk.number, subject: tk.subject })} current={tk.stage_id} targets={pipeline.stages.map((st: any) => ({ id: st.id, label: st.name }))} onMove={(stage) => drop(stage, tk.id)} />
+                  <div className="muted small">{tk.contact_name || t('no contact')}</div>
+                  <MoveMenu what={t('Ticket #{number} “{subject}”', { number: tk.number, subject: tk.subject })} current={tk.stage_id} targets={pipeline.stages.map((st: any) => ({ id: st.id, label: st.name }))} onMove={(stage) => drop(stage, tk.id)} />
                   <div className="row" style={{ justifyContent: 'space-between', marginTop: 6, gap: 6, alignItems: 'center' }}>
                     <SlaChip t={tk} />
                     {tk.owner_name && (
@@ -277,7 +277,7 @@ function TicketKanban({ tickets, pipeline, onMoved }: { tickets: any[]; pipeline
                   </div>
                 </div>
               ))}
-              {!items.length && <div className="muted small kempty">{t('Hierher ziehen')}</div>}
+              {!items.length && <div className="muted small kempty">{t('Drag here')}</div>}
             </div>
           </div>
         );
@@ -323,32 +323,32 @@ function TicketList() {
     <>
       <div className="row ticket-filters" data-tour="tickets-filters">
         <div className="grow">
-          <Input value={q} onChange={setQ} placeholder={t('Suchen: Betreff, Kontakt, #Nummer…')} />
+          <Input value={q} onChange={setQ} placeholder={t('Search: subject, contact, #number…')} />
         </div>
         {layout === 'list' && (
           <div style={{ width: 150 }}>
-            <Select value={f.state} onChange={(v) => set({ state: v })} aria="Status" options={[['open', t('Offen')], ['resolved', t('Gelöst')], ['closed', t('Geschlossen')], ['all', t('Alle')]]} />
+            <Select value={f.state} onChange={(v) => set({ state: v })} aria="Status" options={[['open', t('Open')], ['resolved', t('Resolved')], ['closed', t('Closed')], ['all', t('All')]]} />
           </div>
         )}
         <div style={{ width: 150 }}>
-          <Select value={f.priority} onChange={(v) => set({ priority: v })} placeholder={t('Jede Priorität')} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
+          <Select value={f.priority} onChange={(v) => set({ priority: v })} placeholder={t('Any priority')} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
         </div>
         <div style={{ width: 170 }}>
-          <Select value={f.owner} onChange={(v) => set({ owner: v })} placeholder={t('Alle Zuständigen')} options={[['me', t('Mir zugewiesen')], ['none', t('Nicht zugewiesen')], ...m.agents.map((a: any) => [a.id, a.name])]} />
+          <Select value={f.owner} onChange={(v) => set({ owner: v })} placeholder={t('All assignees')} options={[['me', t('Assigned to me')], ['none', t('Unassigned')], ...m.agents.map((a: any) => [a.id, a.name])]} />
         </div>
         {m.teams.length > 0 && (
           <div style={{ width: 150 }}>
-            <Select value={f.team_id} onChange={(v) => set({ team_id: v })} placeholder={t('Alle Teams')} options={[['none', t('Ohne Team')], ...m.teams.map((tk: any) => [tk.id, tk.name])]} />
+            <Select value={f.team_id} onChange={(v) => set({ team_id: v })} placeholder={t('All teams')} options={[['none', t('No team')], ...m.teams.map((tk: any) => [tk.id, tk.name])]} />
           </div>
         )}
         <div style={{ width: 150 }}>
-          <Select value={f.category} onChange={(v) => set({ category: v })} placeholder={t('Alle Kategorien')} options={m.categories} />
+          <Select value={f.category} onChange={(v) => set({ category: v })} placeholder={t('All categories')} options={m.categories} />
         </div>
         <div style={{ width: 160 }}>
-          <Select value={f.sla} onChange={(v) => set({ sla: v })} placeholder={t('SLA: alle')} options={[['at_risk', t('Gefährdet')], ['warning', t('Läuft bald ab')], ['breached', t('Überschritten')]]} />
+          <Select value={f.sla} onChange={(v) => set({ sla: v })} placeholder={t('SLA: all')} options={[['at_risk', t('At risk')], ['warning', t('Due soon')], ['breached', t('Missed')]]} />
         </div>
         <div style={{ width: 140 }}>
-          <Select value={f.source} onChange={(v) => set({ source: v })} placeholder={t('Jede Quelle')} options={m.sources} />
+          <Select value={f.source} onChange={(v) => set({ source: v })} placeholder={t('Any source')} options={m.sources} />
         </div>
         {(layout === 'kanban' || m.pipelines.length > 1) && m.pipelines.length > 1 && (
           <div style={{ width: 150 }}>
@@ -356,13 +356,13 @@ function TicketList() {
           </div>
         )}
         <div style={{ width: 175 }}>
-          <Select value={f.sort} onChange={(v) => set({ sort: v })} placeholder={t('Zuletzt geändert')} aria={t('Sortierung')} options={[['due', t('SLA zuerst')], ['priority', t('Priorität')], ['created', t('Neueste')], ['number', t('Nummer')]]} />
+          <Select value={f.sort} onChange={(v) => set({ sort: v })} placeholder={t('Last changed')} aria={t('Sorting')} options={[['due', t('SLA first')], ['priority', t('Priority')], ['created', t('Newest')], ['number', t('Number')]]} />
         </div>
       </div>
       <div className="row view-row" data-tour="tickets-views">
-        <div className="seg" role="group" aria-label={t('Ansicht')}>
+        <div className="seg" role="group" aria-label={t('View')}>
           <button className={layout === 'list' ? 'on' : ''} onClick={() => setLayout('list')}>
-            <Icon name="list" size={14} /> {t('Liste')}
+            <Icon name="list" size={14} /> {t('List')}
           </button>
           <button className={layout === 'kanban' ? 'on' : ''} onClick={() => setLayout('kanban')}>
             <Icon name="kanban" size={14} /> {t('Kanban')}
@@ -372,9 +372,9 @@ function TicketList() {
           <span key={v.id} className="view-chip">
             <button className="btn small secondary" onClick={() => (setQ(v.filters.q ?? ''), setF({ state: 'open', layout, ...v.filters }))}>
               <Icon name="bookmark" size={13} /> {v.name}
-              {!v.user_id && <span className="muted small"> {t('· geteilt')}</span>}
+              {!v.user_id && <span className="muted small"> {t('· shared')}</span>}
             </button>
-            <button className="icon-btn" aria-label={t('Ansicht {name} löschen', { name: v.name })} onClick={async () => confirmAsk(t('Ansicht „{name}“ löschen?', { name: v.name })) && (await act(() => api.del(`/api/helpdesk/views/${v.id}`))) && views.reload()}>
+            <button className="icon-btn" aria-label={t('Delete view {name}', { name: v.name })} onClick={async () => confirmAsk(t('Delete view “{name}”?', { name: v.name })) && (await act(() => api.del(`/api/helpdesk/views/${v.id}`))) && views.reload()}>
               ×
             </button>
           </span>
@@ -384,21 +384,21 @@ function TicketList() {
             <button
               className="btn small ghost"
               onClick={async () => {
-                const n = prompt(t('Name der Ansicht'));
+                const n = prompt(t('Name of the view'));
                 if (!n) return;
-                const shared = confirmAsk(t('Für das ganze Team sichtbar machen? (Abbrechen = nur für mich)'));
-                if (await act(() => api.post('/api/helpdesk/views', { name: n, shared, filters: { ...f, q } }), t('Ansicht gespeichert'))) views.reload();
+                const shared = confirmAsk(t('Make it visible to the whole team? (Cancel = only for me)'));
+                if (await act(() => api.post('/api/helpdesk/views', { name: n, shared, filters: { ...f, q } }), t('View saved'))) views.reload();
               }}
             >
-              {t('☆ Ansicht speichern')}
+              {t('☆ Save view')}
             </button>
             <button className="btn small ghost" onClick={() => (setQ(''), setF({ state: 'open', layout }))}>
-              {t('Filter zurücksetzen')}
+              {t('Reset filters')}
             </button>
           </>
         )}
         <span className="grow" />
-        <span className="muted small">{list.data ? t.plural(list.data.total, { other: '{n} Tickets' }) : ''}</span>
+        <span className="muted small">{list.data ? t.plural(list.data.total, { other: '{n} tickets' }) : ''}</span>
       </div>
       {sel.length > 0 && <BulkBar ids={sel} meta={m} onDone={() => (setSel([]), list.reload())} />}
       {list.loading && !list.data ? (
@@ -411,28 +411,28 @@ function TicketList() {
             <thead>
               <tr>
                 <th style={{ width: 30 }}>
-                  <input type="checkbox" aria-label={t('Alle wählen')} checked={sel.length === tickets.length} onChange={(e) => setSel(e.target.checked ? tickets.map((tk) => tk.id) : [])} />
+                  <input type="checkbox" aria-label={t('Select all')} checked={sel.length === tickets.length} onChange={(e) => setSel(e.target.checked ? tickets.map((tk) => tk.id) : [])} />
                 </th>
                 <th>{t('Ticket')}</th>
                 <th>Status</th>
-                <th>{t('Priorität')}</th>
-                <th>{t('Zuständig')}</th>
+                <th>{t('Priority')}</th>
+                <th>{t('Owner')}</th>
                 <th>{t('SLA')}</th>
-                <th>{t('Geändert')}</th>
+                <th>{t('Changed')}</th>
               </tr>
             </thead>
             <tbody>
               {tickets.map((tk) => (
                 <tr key={tk.id} className="click" {...pressable(() => navigate(`tickets/${tk.id}`))}>
                   <td onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" aria-label={t('Ticket {number} wählen', { number: tk.number })} checked={sel.includes(tk.id)} onChange={(e) => setSel(e.target.checked ? [...sel, tk.id] : sel.filter((x) => x !== tk.id))} />
+                    <input type="checkbox" aria-label={t('Select ticket {number}', { number: tk.number })} checked={sel.includes(tk.id)} onChange={(e) => setSel(e.target.checked ? [...sel, tk.id] : sel.filter((x) => x !== tk.id))} />
                   </td>
                   <td className="tcell">
                     <strong>
                       <span className="muted">#{tk.number}</span> {tk.subject}
                     </strong>
                     <div className="muted small">
-                      {tk.contact_name || t('ohne Kontakt')}
+                      {tk.contact_name || t('no contact')}
                       {tk.category ? ` · ${tk.category}` : ''}
                       {tk.source ? ` · ${tk.source}` : ''}
                       {tk.tags.slice(0, 3).map((x: string) => (
@@ -459,7 +459,7 @@ function TicketList() {
           </table>
         </div>
       ) : (
-        <Empty action={<button className="btn" onClick={() => setModal(true)}>{t('Erstes Ticket anlegen')}</button>}>{active ? t('Keine Tickets für diese Filter.') : t('Keine offenen Tickets – alles erledigt.')}</Empty>
+        <Empty action={<button className="btn" onClick={() => setModal(true)}>{t('Create the first ticket')}</button>}>{active ? t('No tickets for these filters.') : t('No open tickets – all done.')}</Empty>
       )}
       {modal && <NewTicket onClose={() => setModal(false)} onSaved={(tk) => navigate(`tickets/${tk.id}`)} />}
     </>
@@ -473,7 +473,7 @@ const percent = (n: number | string) => (getLocale() === SOURCE_LOCALE ? `${n} %
 const dec = (n: number | string) => (getLocale() === SOURCE_LOCALE ? String(n).replace('.', ',') : String(n));
 const fmtMin = (m: number | null) => {
   const t = tr('helpdesk');
-  return m === null || m === undefined ? '–' : m < 60 ? t('{n} Min.', { n: m }) : m < 48 * 60 ? t('{n} Std.', { n: dec((m / 60).toFixed(1)) }) : t('{n} Tg.', { n: dec((m / 1440).toFixed(1)) });
+  return m === null || m === undefined ? '–' : m < 60 ? t('{n} min', { n: m }) : m < 48 * 60 ? t('{n} h', { n: dec((m / 60).toFixed(1)) }) : t('{n} d', { n: dec((m / 1440).toFixed(1)) });
 };
 
 /** Backlog (line) and new vs. solved per day (bars) – one axis, counts only. */
@@ -504,12 +504,12 @@ function TrendChart({ trend }: { trend: { day: string; created: number; resolved
   return (
     <div className="hd-viz">
       <div className="hd-viz-legend">
-        <span><i className="sw line" /> {t('Offen (Backlog)')}</span>
-        <span><i className="sw s1" /> {t('Neu')}</span>
-        <span><i className="sw s2" /> {t('Gelöst')}</span>
+        <span><i className="sw line" /> {t('Open (backlog)')}</span>
+        <span><i className="sw s1" /> {t('New')}</span>
+        <span><i className="sw s2" /> {t('Resolved')}</span>
       </div>
       <div style={{ position: 'relative' }} ref={box}>
-        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ maxWidth: '100%' }} role="img" aria-label={t('Ticket-Verlauf: offen, neu und gelöst pro Tag')} onMouseLeave={() => setHover(null)}>
+        <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} style={{ maxWidth: '100%' }} role="img" aria-label={t('Ticket history: open, new and resolved per day')} onMouseLeave={() => setHover(null)}>
           {ticks.map((v) => (
             <g key={v}>
               <line x1={pad.l} x2={W - pad.r} y1={y(v)} y2={y(v)} className="hd-viz-grid" />
@@ -539,9 +539,9 @@ function TrendChart({ trend }: { trend: { day: string; created: number; resolved
         {h && hover !== null && (
           <div className="hd-viz-tip" style={{ left: `${((pad.l + step * hover + step / 2) / W) * 100}%` }}>
             <strong>{new Date(h.day).toLocaleDateString(intlLocale(), { weekday: 'short', day: '2-digit', month: '2-digit' })}</strong>
-            <div>{t('Offen:')} {h.backlog}</div>
-            <div>{t('Neu:')} {h.created}</div>
-            <div>{t('Gelöst:')} {h.resolved}</div>
+            <div>{t('Open:')} {h.backlog}</div>
+            <div>{t('New:')} {h.created}</div>
+            <div>{t('Resolved:')} {h.resolved}</div>
           </div>
         )}
       </div>
@@ -552,7 +552,7 @@ function TrendChart({ trend }: { trend: { day: string; created: number; resolved
 function Bars({ rows }: { rows: { label: string; n: number; extra?: ReactNode }[] }) {
   const t = useT('helpdesk');
   const max = Math.max(1, ...rows.map((r) => r.n));
-  if (!rows.length) return <p className="muted">{t('Keine offenen Tickets.')}</p>;
+  if (!rows.length) return <p className="muted">{t('No open tickets.')}</p>;
   return (
     <>
       {rows.map((r) => (
@@ -582,34 +582,34 @@ function HelpdeskDashboard() {
     <>
       <div className="row" style={{ justifyContent: 'flex-end', marginBottom: 10 }}>
         <div style={{ width: 180 }}>
-          <Select value={days} onChange={setDays} options={[['7', t('Letzte 7 Tage')], ['30', t('Letzte 30 Tage')], ['90', t('Letzte 90 Tage')]]} />
+          <Select value={days} onChange={setDays} options={[['7', t('Last 7 days')], ['30', t('Last 30 days')], ['90', t('Last 90 days')]]} />
         </div>
       </div>
       <SortableGrid id="tickets-stats" className="stats" data-tour="tickets-stats">
-        <Stat label={t('Offene Tickets')} value={data.open_total} sub={t('{n} nicht zugewiesen', { n: data.unassigned })} />
-        <Stat label={t('SLA überschritten')} value={<span style={{ color: data.breached_open ? 'var(--red)' : undefined }}>{data.breached_open}</span>} sub={t.plural(data.warning_open, { other: '{n} laufen bald ab' })} />
-        <Stat label={t('SLA-Quote erste Antwort')} value={pct(data.sla.first_response)} sub={t('{met} eingehalten · {missed} verfehlt', { met: data.sla.first_response.met, missed: data.sla.first_response.missed })} />
-        <Stat label={t('SLA-Quote Lösung')} value={pct(data.sla.resolution)} sub={t('{met} eingehalten · {missed} verfehlt', { met: data.sla.resolution.met, missed: data.sla.resolution.missed })} />
-        <Stat label={t('Ø erste Antwort')} value={fmtMin(data.avg_first_response_min)} sub={t.plural(data.created, { other: '{n} neue Tickets' })} />
-        <Stat label={t('Ø Lösungszeit')} value={fmtMin(data.avg_resolution_min)} sub={t('{n} gelöst', { n: data.resolved })} />
-        <Stat label={t('Zufriedenheit (CSAT)')} value={data.csat.avg !== null ? `${dec(data.csat.avg)} / 5` : '–'} sub={data.csat.count ? t.plural(data.csat.count, { other: '{pct} zufrieden · {n} Bewertungen' }, { pct: percent(data.csat.satisfied_pct) }) : t('noch keine Bewertungen')} />
-        <Stat label={t('NPS')} value={data.nps?.score ?? '–'} sub={data.nps?.count ? t('{promoters} Promotoren · {detractors} Kritiker', { promoters: data.nps.promoters, detractors: data.nps.detractors }) : t('noch keine Antworten')} />
+        <Stat label={t('Open tickets')} value={data.open_total} sub={t('{n} unassigned', { n: data.unassigned })} />
+        <Stat label={t('SLA breached')} value={<span style={{ color: data.breached_open ? 'var(--red)' : undefined }}>{data.breached_open}</span>} sub={t.plural(data.warning_open, { other: '{n} due soon' })} />
+        <Stat label={t('SLA rate first response')} value={pct(data.sla.first_response)} sub={t('{met} met · {missed} missed', { met: data.sla.first_response.met, missed: data.sla.first_response.missed })} />
+        <Stat label={t('SLA rate resolution')} value={pct(data.sla.resolution)} sub={t('{met} met · {missed} missed', { met: data.sla.resolution.met, missed: data.sla.resolution.missed })} />
+        <Stat label={t('Avg. first response')} value={fmtMin(data.avg_first_response_min)} sub={t.plural(data.created, { other: '{n} new tickets' })} />
+        <Stat label={t('Avg. resolution time')} value={fmtMin(data.avg_resolution_min)} sub={t('{n} resolved', { n: data.resolved })} />
+        <Stat label={t('Satisfaction (CSAT)')} value={data.csat.avg !== null ? `${dec(data.csat.avg)} / 5` : '–'} sub={data.csat.count ? t.plural(data.csat.count, { other: '{pct} satisfied · {n} ratings' }, { pct: percent(data.csat.satisfied_pct) }) : t('no ratings yet')} />
+        <Stat label={t('NPS')} value={data.nps?.score ?? '–'} sub={data.nps?.count ? t('{promoters} promoters · {detractors} detractors', { promoters: data.nps.promoters, detractors: data.nps.detractors }) : t('no answers yet')} />
       </SortableGrid>
       <div className="card" data-tour="tickets-trend">
-        <h2>{t('Verlauf')}</h2>
+        <h2>{t('History')}</h2>
         <TrendChart trend={data.trend} />
       </div>
       <SortableGrid id="tickets.charts" className="grid3 dash-grid">
         <div className="card">
-          <h2>{t('Offen nach Status')}</h2>
+          <h2>{t('Open by status')}</h2>
           <Bars rows={data.by_status.map((s: any) => ({ label: s.name, n: s.n }))} />
         </div>
         <div className="card">
-          <h2>{t('Offen nach Priorität')}</h2>
+          <h2>{t('Open by priority')}</h2>
           <Bars rows={Object.entries(data.by_priority).map(([p, n]) => ({ label: PRIORITY[p] ? t(PRIORITY[p][0]) : p, n: n as number }))} />
         </div>
         <div className="card">
-          <h2>{t('Offen nach Zuständigen')}</h2>
+          <h2>{t('Open by assignee')}</h2>
           <Bars rows={data.by_owner.map((o: any) => ({ label: o.owner_id ? o.name : t(o.name), n: o.n }))} />
         </div>
       </SortableGrid>
@@ -625,19 +625,19 @@ function Workload() {
   return (
     <>
       <SortableGrid id="tickets-workload" className="stats" data-tour="tickets-workload">
-        <Stat label={t('Nicht zugewiesen')} value={data.unassigned.open} sub={t('{urgent} hoch/dringend · {overdue} überfällig', { urgent: data.unassigned.urgent, overdue: data.unassigned.overdue })} />
+        <Stat label={t('Unassigned')} value={data.unassigned.open} sub={t('{urgent} high/urgent · {overdue} overdue', { urgent: data.unassigned.urgent, overdue: data.unassigned.overdue })} />
       </SortableGrid>
       <div className="table-wrap">
         <table className="t">
           <thead>
             <tr>
-              <th>{t('Mitarbeiter')}</th>
+              <th>{t('Member')}</th>
               <th>Teams</th>
-              <th style={{ width: '30%' }}>{t('Offen')}</th>
-              <th>{t('Wartet')}</th>
-              <th>{t('Hoch/dringend')}</th>
-              <th>{t('Überfällig')}</th>
-              <th>{t('Gelöst (7 Tage)')}</th>
+              <th style={{ width: '30%' }}>{t('Open')}</th>
+              <th>{t('Waiting')}</th>
+              <th>{t('High/urgent')}</th>
+              <th>{t('Overdue')}</th>
+              <th>{t('Resolved (7 days)')}</th>
             </tr>
           </thead>
           <tbody>
@@ -675,15 +675,15 @@ export function Tickets({ tab }: { tab?: string }) {
   const cur = tab === 'uebersicht' ? 'uebersicht' : tab === 'auslastung' ? 'auslastung' : 'liste';
   return (
     <>
-      <PageHead title="Tickets" sub={t('Kundenanfragen aus E-Mail, Chat, WhatsApp, Formularen, Telefon und dem Kundenportal')}>
+      <PageHead title="Tickets" sub={t('Customer requests from email, chat, WhatsApp, forms, phone and the client portal')}>
         <Link to="help-center" className="btn secondary">
-          <Icon name="kb" size={15} /> {t('Wissensdatenbank')}
+          <Icon name="kb" size={15} /> {t('Knowledge base')}
         </Link>
         <button className="btn" data-tour="tickets-new" onClick={() => setModal(true)}>
           {t('+ Ticket')}
         </button>
       </PageHead>
-      <Tabs tabs={[['liste', 'Tickets'], ['uebersicht', t('Übersicht')], ['auslastung', t('Auslastung')]]} value={cur} onChange={(v) => navigate(v === 'liste' ? 'tickets' : `tickets/${v}`)} />
+      <Tabs tabs={[['liste', 'Tickets'], ['uebersicht', t('Overview')], ['auslastung', t('Workload')]]} value={cur} onChange={(v) => navigate(v === 'liste' ? 'tickets' : `tickets/${v}`)} />
       <div style={{ marginTop: 14 }}>
         {cur === 'liste' && <TicketList />}
         {cur === 'uebersicht' && <HelpdeskDashboard />}
@@ -711,12 +711,12 @@ function eventLine(e: any, meta: any): string {
     case 'assigned': {
       const owner = meta?.agents.find((a: any) => a.id === d.owner_id)?.name;
       const team = meta?.teams.find((x: any) => x.id === d.team_id)?.name;
-      return `${d.owner_id ? t('Zugewiesen an {name}', { name: owner ?? t('Mitarbeiter') }) : t('Zuweisung entfernt')}${team ? t(' (Team {team})', { team }) : ''}${d.auto ? t(' · automatisch') : who}`;
+      return `${d.owner_id ? t('Assigned to {name}', { name: owner ?? t('Member') }) : t('Assignment removed')}${team ? t(' (team {team})', { team }) : ''}${d.auto ? t(' · automatically') : who}`;
     }
     case 'csat':
-      return t('Bewertung: {face} {score}/5 – {label}', { face: FACES[d.score - 1] ?? '', score: d.score, label: d.label ? t(d.label) : d.label }) + (e.body ? t(': „{comment}“', { comment: e.body }) : '');
+      return t('Rating: {face} {score}/5 – {label}', { face: FACES[d.score - 1] ?? '', score: d.score, label: d.label ? t(d.label) : d.label }) + (e.body ? t(': “{comment}”', { comment: e.body }) : '');
     case 'csat_sent':
-      return t('Zufriedenheits-Umfrage gesendet');
+      return t('Satisfaction survey sent');
     default:
       return `${e.body}${who}`;
   }
@@ -733,8 +733,8 @@ function Timeline({ data, meta }: { data: any; meta: any }) {
           return (
             <div key={e.id}>
               <div className="tl-sys">
-                <Icon name="ticket" size={13} /> {t('Ticket angelegt ·')} {tk.source}
-                {d.via && d.via !== 'user' ? ` (${d.via === 'email' ? t('E-Mail') : d.via === 'portal' ? t('Kundenportal') : d.via === 'form' ? t('Formular') : d.via === 'workflow' ? t('Workflow') : d.via.toUpperCase()})` : ''}
+                <Icon name="ticket" size={13} /> {t('Ticket created ·')} {tk.source}
+                {d.via && d.via !== 'user' ? ` (${d.via === 'email' ? t('Email') : d.via === 'portal' ? t('Client portal') : d.via === 'form' ? t('Form') : d.via === 'workflow' ? t('workflow') : d.via.toUpperCase()})` : ''}
                 {e.user_name ? ` · ${e.user_name}` : ''} · {dt(e.created_at)}
               </div>
               {e.body && !data.timeline.some((x: any) => x.type === 'customer_reply' && x.data?.origin) && <div className="bubble in">{e.body}</div>}
@@ -751,7 +751,7 @@ function Timeline({ data, meta }: { data: any; meta: any }) {
               )}
               {e.body}
               <div className="meta">
-                <Icon name={d.channel === 'portal' ? 'inbox' : channelIcon(e.channel ?? d.channel ?? 'email')} size={12} /> {d.user_name ?? name(data.contact)} · {d.channel === 'portal' || d.via === 'portal' ? t('Kundenportal · ') : ''}
+                <Icon name={d.channel === 'portal' ? 'inbox' : channelIcon(e.channel ?? d.channel ?? 'email')} size={12} /> {d.user_name ?? name(data.contact)} · {d.channel === 'portal' || d.via === 'portal' ? t('Client portal · ') : ''}
                 {dt(e.created_at)}
               </div>
             </div>
@@ -761,7 +761,7 @@ function Timeline({ data, meta }: { data: any; meta: any }) {
             <div key={e.id} className={`bubble out${d.status === 'failed' ? ' failed' : ''}`}>
               {e.body.replace(/<[^>]+>/g, '')}
               <div className="meta">
-                <Icon name={channelIcon(d.channel ?? 'email')} size={12} /> {e.type === 'auto_reply' ? t('Automatische Antwort') : e.user_name ?? 'Team'} · {dt(e.created_at)} · {d.status === 'failed' ? `${t('fehlgeschlagen')}${d.error ? `: ${d.error}` : ''}` : d.status === 'logged' ? t('gespeichert (kein Versand-Anbieter)') : t('gesendet')}
+                <Icon name={channelIcon(d.channel ?? 'email')} size={12} /> {e.type === 'auto_reply' ? t('Automatic reply') : e.user_name ?? 'Team'} · {dt(e.created_at)} · {d.status === 'failed' ? `${t('failed')}${d.error ? `: ${d.error}` : ''}` : d.status === 'logged' ? t('saved (no sending provider)') : t('sent')}
               </div>
             </div>
           );
@@ -769,7 +769,7 @@ function Timeline({ data, meta }: { data: any; meta: any }) {
           return (
             <div key={e.id} className="tl-note">
               <div className="muted small">
-                <Icon name="note" size={12} /> {t('Interne Notiz ·')} {e.user_name ?? t('Automation')} · {dt(e.created_at)}
+                <Icon name="note" size={12} /> {t('Internal note ·')} {e.user_name ?? t('Automation')} · {dt(e.created_at)}
               </div>
               <div style={{ whiteSpace: 'pre-wrap' }}>{e.body}</div>
             </div>
@@ -814,15 +814,15 @@ function ReplyBox({ data, meta, onDone }: { data: any; meta: any; onDone: () => 
     const r = await act(() => (mode === 'note' ? api.post(`/api/tickets/${tk.id}/notes`, { body }) : api.post(`/api/tickets/${tk.id}/reply`, { body, channel, status: after || undefined })));
     setBusy(false);
     if (!r) return;
-    if (mode === 'reply' && r.message?.status === 'failed') toast(t('Nicht gesendet: {error}', { error: r.message.error }));
-    else toast(mode === 'note' ? t('Notiz gespeichert') : r.message?.status === 'logged' ? t('Gespeichert (kein Versand-Anbieter eingerichtet)') : t('Gesendet'));
+    if (mode === 'reply' && r.message?.status === 'failed') toast(t('Not sent: {error}', { error: r.message.error }));
+    else toast(mode === 'note' ? t('Note saved') : r.message?.status === 'logged' ? t('Saved (no sending provider set up)') : t('Sent'));
     setBody('');
     onDone();
   };
   return (
     <div className={`card reply-box ${mode}`} data-tour="ticket-reply">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <Tabs tabs={[...(tk.contact_id ? ([['reply', t('Antworten')]] as [string, string][]) : []), ['note', t('Interne Notiz')]]} value={mode} onChange={(v) => setMode(v as any)} />
+        <Tabs tabs={[...(tk.contact_id ? ([['reply', t('Reply')]] as [string, string][]) : []), ['note', t('Internal note')]]} value={mode} onChange={(v) => setMode(v as any)} />
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
           {mode === 'reply' && (
             <div style={{ width: 130 }}>
@@ -833,7 +833,7 @@ function ReplyBox({ data, meta, onDone }: { data: any; meta: any; onDone: () => 
             <div style={{ width: 170 }}>
               <Select
                 value=""
-                placeholder={t('Textbaustein…')}
+                placeholder={t('Canned reply…')}
                 onChange={async (v) => {
                   if (!v) return;
                   const r = await act(() => api.post(`/api/helpdesk/canned/${v}/render`, { ticket_id: tk.id }));
@@ -845,15 +845,15 @@ function ReplyBox({ data, meta, onDone }: { data: any; meta: any; onDone: () => 
           )}
         </div>
       </div>
-      <Textarea value={body} onChange={setBody} rows={5} placeholder={mode === 'note' ? t('Nur für das Team sichtbar…') : t('Antwort an {name}…', { name: name(data.contact) })} />
+      <Textarea value={body} onChange={setBody} rows={5} placeholder={mode === 'note' ? t('Only visible to the team…') : t('Reply to {name}…', { name: name(data.contact) })} />
       {mode === 'reply' && (kb.data ?? []).length > 0 && (
         <div className="kb-suggest">
           <span className="muted small">
-            <Icon name="kb" size={12} /> {t('Passende Artikel:')}
+            <Icon name="kb" size={12} /> {t('Matching articles:')}
           </span>
           {(kb.data ?? []).map((a) => (
             <button key={a.id} type="button" className="kb-chip" title={a.excerpt} onClick={() => setBody((b) => `${b}${b && !b.endsWith('\n') ? '\n\n' : ''}${a.title}: ${a.url}`)}>
-              {a.title} {a.status !== 'published' && <span className="muted">{t('(Entwurf)')}</span>} +
+              {a.title} {a.status !== 'published' && <span className="muted">{t('(draft)')}</span>} +
             </button>
           ))}
         </div>
@@ -861,11 +861,11 @@ function ReplyBox({ data, meta, onDone }: { data: any; meta: any; onDone: () => 
       <div className="row" style={{ justifyContent: 'flex-end', alignItems: 'center', marginTop: 8 }}>
         {mode === 'reply' && pipe && (
           <div style={{ width: 230 }}>
-            <Select value={after} onChange={setAfter} placeholder={t('Status danach: wie bisher')} options={pipe.stages.filter((s: any) => s.id !== tk.stage_id).map((s: any) => [s.id, t('danach: {name}', { name: s.name })])} />
+            <Select value={after} onChange={setAfter} placeholder={t('Status afterwards: unchanged')} options={pipe.stages.filter((s: any) => s.id !== tk.stage_id).map((s: any) => [s.id, t('afterwards: {name}', { name: s.name })])} />
           </div>
         )}
         <button className="btn" disabled={!body.trim() || busy} onClick={send}>
-          <Icon name={mode === 'note' ? 'note' : 'send'} size={14} /> {mode === 'note' ? t('Notiz speichern') : t('Senden')}
+          <Icon name={mode === 'note' ? 'note' : 'send'} size={14} /> {mode === 'note' ? t('Save note') : t('Send')}
         </button>
       </div>
     </div>
@@ -880,16 +880,16 @@ function MergeModal({ ticket, onClose, onDone }: { ticket: any; onClose: () => v
   const others = (list.data?.tickets ?? []).filter((x: any) => x.id !== ticket.id && !x.merged_into);
   return (
     <Modal
-      title={t('In #{number} zusammenführen', { number: ticket.number })}
+      title={t('Merge into #{number}', { number: ticket.number })}
       onClose={onClose}
       footer={
-        <button className="btn" disabled={!sel.length} onClick={async () => (await act(() => api.post(`/api/tickets/${ticket.id}/merge`, { ids: sel }), t('Zusammengeführt'))) && onDone()}>
-          {sel.length} {t('zusammenführen')}
+        <button className="btn" disabled={!sel.length} onClick={async () => (await act(() => api.post(`/api/tickets/${ticket.id}/merge`, { ids: sel }), t('Merged'))) && onDone()}>
+          {sel.length} {t('merge')}
         </button>
       }
     >
-      <p className="muted">{t('Verlauf, Tags und Kontakt der gewählten Tickets wandern in dieses Ticket; die anderen werden geschlossen.')}</p>
-      <Input value={q} onChange={setQ} placeholder={t('Suchen (Betreff, Kontakt, #Nummer)…')} />
+      <p className="muted">{t('History, tags and contact of the chosen tickets move into this ticket; the others are closed.')}</p>
+      <Input value={q} onChange={setQ} placeholder={t('Search (subject, contact, #number)…')} />
       <div style={{ marginTop: 10 }}>
         {others.map((x: any) => (
           <Check
@@ -898,12 +898,12 @@ function MergeModal({ ticket, onClose, onDone }: { ticket: any; onClose: () => v
             onChange={(v) => setSel(v ? [...sel, x.id] : sel.filter((s) => s !== x.id))}
             label={
               <span>
-                #{x.number} {x.subject} <span className="muted small">· {x.contact_name || t('ohne Kontakt')} · {x.status}</span>
+                #{x.number} {x.subject} <span className="muted small">· {x.contact_name || t('no contact')} · {x.status}</span>
               </span>
             }
           />
         ))}
-        {!others.length && <p className="muted">{t('Keine passenden Tickets.')}</p>}
+        {!others.length && <p className="muted">{t('No matching tickets.')}</p>}
       </div>
     </Modal>
   );
@@ -919,7 +919,7 @@ export function TicketDetail({ id }: { id: string }) {
   const m = meta.data;
   const patch = async (p: any) => (await act(() => api.patch(`/api/tickets/${id}`, p))) && reload();
   const stages = useMemo(() => m?.pipelines.find((p: any) => p.id === data?.ticket.pipeline_id)?.stages ?? [], [m, data?.ticket.pipeline_id]);
-  if (error) return <Empty action={<Link to="tickets">{t('Zur Ticketliste')}</Link>}>{error}</Empty>;
+  if (error) return <Empty action={<Link to="tickets">{t('Go to the ticket list')}</Link>}>{error}</Empty>;
   if (!data || !m) return <Spinner />;
   const tk = data.ticket;
   const done = tk.status_kind === 'resolved' || tk.status_kind === 'closed';
@@ -932,26 +932,26 @@ export function TicketDetail({ id }: { id: string }) {
         title={`#${tk.number} ${tk.subject}`}
         sub={
           <span className="row" style={{ gap: 8, alignItems: 'center' }}>
-            <StatusBadge t={tk} /> <PriorityBadge p={tk.priority} /> <SlaChip t={tk} /> <span className="muted small">{t('angelegt')} {dt(tk.created_at)} · {tk.source}</span>
+            <StatusBadge t={tk} /> <PriorityBadge p={tk.priority} /> <SlaChip t={tk} /> <span className="muted small">{t('created')} {dt(tk.created_at)} · {tk.source}</span>
           </span>
         }
       >
         <CanvasPin kind="ticket" id={tk.id} name={`#${tk.number} ${tk.subject}`} />
         <button className="btn secondary" onClick={() => setEdit({ subject: tk.subject, description: tk.description })}>
-          <Icon name="edit" size={14} /> {t('Bearbeiten')}
+          <Icon name="edit" size={14} /> {t('Edit')}
         </button>
         <button className="btn secondary" data-tour="ticket-merge" onClick={() => setMerge(true)}>
-          <Icon name="merge" size={14} /> {t('Zusammenführen')}
+          <Icon name="merge" size={14} /> {t('Merge')}
         </button>
         {!done && (
           <button className="btn" data-tour="ticket-resolve" onClick={() => patch({ status: 'resolved' })}>
-            <Icon name="ok" size={14} /> {t('Als gelöst markieren')}
+            <Icon name="ok" size={14} /> {t('Mark as resolved')}
           </button>
         )}
       </PageHead>
       {data.merged_into && (
         <div className="card notice-card">
-          {t('Zusammengeführt in')} <Link to={`tickets/${data.merged_into.id}`}>#{data.merged_into.number} {data.merged_into.subject}</Link>
+          {t('Merged into')} <Link to={`tickets/${data.merged_into.id}`}>#{data.merged_into.number} {data.merged_into.subject}</Link>
         </div>
       )}
       <div className="ticket-layout">
@@ -964,30 +964,30 @@ export function TicketDetail({ id }: { id: string }) {
         </div>
         <aside className="ticket-side">
           <div className="card" data-tour="ticket-props">
-            <h2>{t('Eigenschaften')}</h2>
+            <h2>{t('Properties')}</h2>
             <Field label="Status">
               <Select value={tk.stage_id} onChange={(v) => patch({ status: v })} options={stages.map((s: any) => [s.id, s.name])} />
             </Field>
             <div className="grid2">
-              <Field label={t('Priorität')}>
+              <Field label={t('Priority')}>
                 <Select value={tk.priority} onChange={(v) => patch({ priority: v })} options={m.priorities.map(([k, l]: [string, string]) => [k, t(l)] as [string, string])} />
               </Field>
-              <Field label={t('Kategorie')}>
+              <Field label={t('Category')}>
                 <Select value={tk.category} onChange={(v) => patch({ category: v })} placeholder="–" options={[...new Set([...m.categories, ...(tk.category ? [tk.category] : [])])]} />
               </Field>
             </div>
-            <Field label={t('Zuständig')}>
-              <Select value={tk.owner_id} onChange={(v) => patch({ owner_id: v })} placeholder={t('– niemand –')} options={[...m.agents.map((a: any) => [a.id, a.name]), ...(tk.team_id ? [['round_robin', t('↻ Nächste/r im Team')]] : [])] as [string, string][]} />
+            <Field label={t('Owner')}>
+              <Select value={tk.owner_id} onChange={(v) => patch({ owner_id: v })} placeholder={t('– nobody –')} options={[...m.agents.map((a: any) => [a.id, a.name]), ...(tk.team_id ? [['round_robin', t('↻ Next in the team')]] : [])] as [string, string][]} />
             </Field>
             {m.teams.length > 0 && (
-              <Field label={t('Team / Queue')}>
-                <Select value={tk.team_id} onChange={(v) => patch({ team_id: v })} placeholder={t('– kein Team –')} options={m.teams.map((x: any) => [x.id, x.name])} />
+              <Field label={t('Team / queue')}>
+                <Select value={tk.team_id} onChange={(v) => patch({ team_id: v })} placeholder={t('– no team –')} options={m.teams.map((x: any) => [x.id, x.name])} />
               </Field>
             )}
             <Field label="Tags">
               <TagInput value={tk.tags} onChange={(v) => patch({ tags: v })} />
             </Field>
-            <Field label={t('Fällig am')}>
+            <Field label={t('Due on')}>
               <Input type="date" value={tk.due_at?.slice(0, 10)} onChange={(v) => patch({ due_at: v || null })} />
             </Field>
             {m.pipelines.length > 1 && (
@@ -997,7 +997,7 @@ export function TicketDetail({ id }: { id: string }) {
             )}
           </div>
           <div className="card">
-            <h2>{t('Kontakt')}</h2>
+            <h2>{t('Contact')}</h2>
             {data.contact ? (
               <>
                 <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1010,7 +1010,7 @@ export function TicketDetail({ id }: { id: string }) {
                 {tk.conversation_id && (
                   <p style={{ margin: '8px 0 0' }}>
                     <Link to={`conversations/${tk.conversation_id}`}>
-                      <Icon name="conversations" size={13} /> {t('Konversation öffnen')}
+                      <Icon name="conversations" size={13} /> {t('Open conversation')}
                     </Link>
                   </p>
                 )}
@@ -1023,70 +1023,70 @@ export function TicketDetail({ id }: { id: string }) {
             <h2>{t('SLA')}</h2>
             <div className="sla-rows">
               <div>
-                <span className="muted small">{t('Erste Antwort')}</span>
-                <div>{tk.first_response_at ? `${dt(tk.first_response_at)} ${tk.sla.first === 'met' ? '✓' : t('(verspätet)')}` : tk.first_response_due_at ? t('fällig {date}', { date: dt(tk.first_response_due_at) }) : '–'}</div>
+                <span className="muted small">{t('First response')}</span>
+                <div>{tk.first_response_at ? `${dt(tk.first_response_at)} ${tk.sla.first === 'met' ? '✓' : t('(late)')}` : tk.first_response_due_at ? t('due {date}', { date: dt(tk.first_response_due_at) }) : '–'}</div>
               </div>
               <div>
-                <span className="muted small">{t('Lösung')}</span>
-                <div>{tk.resolved_at ? `${dt(tk.resolved_at)} ${tk.sla.resolution === 'met' ? '✓' : t('(verspätet)')}` : tk.sla.resolution === 'paused' ? t('pausiert (wartet auf Kunde)') : tk.resolution_due_at ? t('fällig {date}', { date: dt(tk.resolution_due_at) }) : '–'}</div>
+                <span className="muted small">{t('Resolution')}</span>
+                <div>{tk.resolved_at ? `${dt(tk.resolved_at)} ${tk.sla.resolution === 'met' ? '✓' : t('(late)')}` : tk.sla.resolution === 'paused' ? t('paused (waiting for the customer)') : tk.resolution_due_at ? t('due {date}', { date: dt(tk.resolution_due_at) }) : '–'}</div>
               </div>
             </div>
           </div>
           <div className="card" data-tour="ticket-csat">
-            <h2>{t('Zufriedenheit')}</h2>
+            <h2>{t('Satisfaction')}</h2>
             {tk.csat_score ? (
               <p style={{ margin: 0 }}>
                 <span style={{ fontSize: 24 }}>{FACES[tk.csat_score - 1]}</span> <strong>{tk.csat_score}/5</strong>
                 {tk.csat_comment && <span className="muted"> – „{tk.csat_comment}“</span>}
               </p>
             ) : tk.csat_sent_at ? (
-              <p className="muted" style={{ margin: 0 }}>{t('Umfrage gesendet')} {dt(tk.csat_sent_at)} {t('– noch keine Antwort.')}</p>
+              <p className="muted" style={{ margin: 0 }}>{t('Survey sent')} {dt(tk.csat_sent_at)} {t('– no answer yet.')}</p>
             ) : (
-              <p className="muted" style={{ margin: 0 }}>{t('Wird nach dem Lösen automatisch gesendet.')}</p>
+              <p className="muted" style={{ margin: 0 }}>{t('Sent automatically after resolving.')}</p>
             )}
             {done && tk.contact_id && !tk.csat_score && (
-              <button className="btn small secondary" style={{ marginTop: 8 }} onClick={() => act(() => api.post(`/api/surveys/csat/${tk.id}/send`), t('Umfrage gesendet')).then(reload)}>
-                {tk.csat_sent_at ? t('Umfrage erneut senden') : t('Umfrage senden')}
+              <button className="btn small secondary" style={{ marginTop: 8 }} onClick={() => act(() => api.post(`/api/surveys/csat/${tk.id}/send`), t('Survey sent')).then(reload)}>
+                {tk.csat_sent_at ? t('Resend survey') : t('Send survey')}
               </button>
             )}
           </div>
           {data.others.length > 0 && (
             <div className="card">
-              <h2>{t('Weitere Tickets des Kontakts')}</h2>
+              <h2>{t('More tickets of the contact')}</h2>
               {data.others.map((o: any) => (
                 <div key={o.id} style={{ marginBottom: 6 }}>
                   <Link to={`tickets/${o.id}`}>
                     #{o.number} {o.subject}
                   </Link>{' '}
-                  <span className="muted small">{['resolved', 'closed'].includes(o.status_kind) ? t('erledigt') : t('offen')}</span>
+                  <span className="muted small">{['resolved', 'closed'].includes(o.status_kind) ? t('done') : t('open')}</span>
                 </div>
               ))}
             </div>
           )}
-          <button className="btn small danger" onClick={async () => confirmAsk(t('Ticket #{number} endgültig löschen?', { number: tk.number })) && (await act(() => api.del(`/api/tickets/${tk.id}`))) && navigate('tickets')}>
-            {t('Ticket löschen')}
+          <button className="btn small danger" onClick={async () => confirmAsk(t('Delete ticket #{number} permanently?', { number: tk.number })) && (await act(() => api.del(`/api/tickets/${tk.id}`))) && navigate('tickets')}>
+            {t('Delete ticket')}
           </button>
         </aside>
       </div>
       {edit && (
         <Modal
-          title={t('Ticket bearbeiten')}
+          title={t('Edit ticket')}
           onClose={() => setEdit(null)}
           footer={
             <button
               className="btn"
               onClick={async () => {
-                if (await act(() => api.patch(`/api/tickets/${id}`, edit), t('Gespeichert'))) (setEdit(null), reload());
+                if (await act(() => api.patch(`/api/tickets/${id}`, edit), t('Saved'))) (setEdit(null), reload());
               }}
             >
-              {t('Speichern')}
+              {t('Save')}
             </button>
           }
         >
-          <Field label={t('Betreff')}>
+          <Field label={t('Subject')}>
             <Input value={edit.subject} onChange={(v) => setEdit({ ...edit, subject: v })} />
           </Field>
-          <Field label={t('Beschreibung')}>
+          <Field label={t('Description')}>
             <Textarea value={edit.description} onChange={(v) => setEdit({ ...edit, description: v })} rows={6} />
           </Field>
         </Modal>
@@ -1098,7 +1098,7 @@ export function TicketDetail({ id }: { id: string }) {
 
 // --- entry points for other pages -----------------------------------------------------------------
 
-/** "Ticket erstellen" in Konversationen (links the thread). */
+/** "Create ticket" in Konversationen (links the thread). */
 export function TicketFromConversation({ conversationId, contact }: { conversationId: string; contact: any }) {
   // The button in the inbox is translated with it (inbox catalog); the ticket dialog is German in phase 1.
   const t = useT('inbox');
@@ -1113,7 +1113,7 @@ export function TicketFromConversation({ conversationId, contact }: { conversati
         </Link>
       ) : (
         <button className="btn small secondary" onClick={() => setOpen(true)}>
-          <Icon name="ticket" size={14} /> {t('Ticket erstellen')}
+          <Icon name="ticket" size={14} /> {t('Create ticket')}
         </button>
       )}
       {open && <NewTicket initial={{ conversation_id: conversationId }} onClose={() => setOpen(false)} onSaved={(t) => navigate(`tickets/${t.id}`)} />}
@@ -1121,13 +1121,13 @@ export function TicketFromConversation({ conversationId, contact }: { conversati
   );
 }
 
-/** From a call in "Anrufe". */
+/** From a call in "Calls". */
 export function TicketFromCall({ call }: { call: any }) {
   const t = useT('helpdesk');
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="icon-btn" title={t('Ticket aus diesem Anruf')} aria-label={t('Ticket aus diesem Anruf')} onClick={() => setOpen(true)}>
+      <button className="icon-btn" title={t('Ticket from this call')} aria-label={t('Ticket from this call')} onClick={() => setOpen(true)}>
         <Icon name="ticket" size={14} />
       </button>
       {open && <NewTicket initial={{ call_id: call.id, priority: call.missed ? 'hoch' : 'normal' }} onClose={() => setOpen(false)} onSaved={(tk) => navigate(`tickets/${tk.id}`)} />}

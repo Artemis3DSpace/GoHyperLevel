@@ -60,7 +60,7 @@ function BuyOffersFields({ product, data, setData }: { product: any; data: any; 
             <Field label="Text am Häkchen">
               <Input value={data.bump_title} onChange={(v) => set({ bump_title: v })} placeholder={`Ja, „${bump.name}“ für … dazunehmen (automatisch mit Preis)`} />
             </Field>
-            <Field label="Beschreibung (optional)">
+            <Field label="Description (optional)">
               <Input value={data.bump_text} onChange={(v) => set({ bump_text: v })} placeholder={bump.description || 'Warum sich das lohnt …'} />
             </Field>
           </div>
@@ -75,15 +75,15 @@ function BuyOffersFields({ product, data, setData }: { product: any; data: any; 
           <p className="muted small">Upsells gehen nur nach Einmalkäufen, nicht nach Abos.</p>
         ) : (
           <>
-            <Select value={data.upsell_product_id} onChange={(v) => set({ upsell_product_id: v })} placeholder="kein Upsell" options={opts} />
+            <Select value={data.upsell_product_id} onChange={(v) => set({ upsell_product_id: v })} placeholder="No upsell" options={opts} />
             {upsell && (
               <>
                 <div className="grid2">
-                  <Field label="Überschrift">
+                  <Field label="Heading">
                     <Input value={data.upsell_title} onChange={(v) => set({ upsell_title: v })} placeholder={upsell.name} />
                   </Field>
                   <Field label="Text (optional)">
-                    <Textarea value={data.upsell_text} onChange={(v) => set({ upsell_text: v })} rows={2} placeholder={upsell.description || 'Was der Käufer zusätzlich bekommt …'} />
+                    <Textarea value={data.upsell_text} onChange={(v) => set({ upsell_text: v })} rows={2} placeholder={upsell.description || 'what the Käufer zusätzlich bekommt …'} />
                   </Field>
                 </div>
                 <p className="muted small" style={{ marginTop: 0 }}>
@@ -138,7 +138,7 @@ function BuyOffersFields({ product, data, setData }: { product: any; data: any; 
                         <input type="checkbox" checked={c.active} onChange={(e) => couponAct(() => api.patch(`/api/buy-coupons/${c.id}`, { active: e.target.checked }))} aria-label={`${c.code} aktiv`} />
                       </td>
                       <td>
-                        <button className="icon-btn" aria-label={`${c.code} löschen`} title="Löschen" onClick={() => couponAct(() => api.del(`/api/buy-coupons/${c.id}`))}>
+                        <button className="icon-btn" aria-label={`${c.code} löschen`} title="Delete" onClick={() => couponAct(() => api.del(`/api/buy-coupons/${c.id}`))}>
                           <Icon name="trash" size={14} />
                         </button>
                       </td>
@@ -157,9 +157,9 @@ function BuyOffersFields({ product, data, setData }: { product: any; data: any; 
                   ['amount', product.currency === 'EUR' ? '€' : product.currency],
                 ]}
               />
-              <Input value={code.value} onChange={(v) => setCode({ ...code, value: v })} placeholder={code.kind === 'amount' ? 'Betrag' : 'Prozent'} inputMode="decimal" aria-label="Rabatt" />
+              <Input value={code.value} onChange={(v) => setCode({ ...code, value: v })} placeholder={code.kind === 'amount' ? 'Amount' : 'Percent'} inputMode="decimal" aria-label="Discount" />
               <Input value={code.max_uses} onChange={(v) => setCode({ ...code, max_uses: v.replace(/\D/g, '') })} placeholder="max. Einlösungen" inputMode="numeric" aria-label="Höchstens einlösbar" />
-              <Input type="date" value={code.expires_at} onChange={(v) => setCode({ ...code, expires_at: v })} aria-label="Gültig bis" />
+              <Input type="date" value={code.expires_at} onChange={(v) => setCode({ ...code, expires_at: v })} aria-label="Valid until" />
               <button className="btn small secondary" disabled={!code.code || !code.value} onClick={addCode}>
                 + Code
               </button>

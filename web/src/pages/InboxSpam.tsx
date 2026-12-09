@@ -12,8 +12,8 @@ import { act, Badge, Field, Modal, Select, Textarea, useLoad } from '../ui';
 
 const REASONS: [string, string][] = [
   ['spam', 'Spam'],
-  ['harassment', 'Belästigung'],
-  ['other', 'Sonstiges'],
+  ['harassment', 'Harassment'],
+  ['other', 'Other'],
 ];
 
 export function SpamButton({ contactId, onChanged }: { contactId: string; onChanged: () => void }) {
@@ -27,45 +27,45 @@ export function SpamButton({ contactId, onChanged }: { contactId: string; onChan
     return (
       <span className="row" style={{ gap: 6, alignItems: 'center' }} data-tour="inbox-blocked">
         <Badge tone="red">
-          <Icon name="shield" size={12} /> {t('Blockiert')}
-          {st.data.blocked_messages || st.data.blocked_calls ? ` · ${t('{m} Nachrichten, {c} Anrufe abgefangen', { m: st.data.blocked_messages ?? 0, c: st.data.blocked_calls ?? 0 })}` : ''}
+          <Icon name="shield" size={12} /> {t('Blocked')}
+          {st.data.blocked_messages || st.data.blocked_calls ? ` · ${t('{m} messages, {c} calls intercepted', { m: st.data.blocked_messages ?? 0, c: st.data.blocked_calls ?? 0 })}` : ''}
         </Badge>
-        <button className="btn small secondary" onClick={async () => (await act(() => api.del(`/api/blocked-contacts/${contactId}`), t('Blockierung aufgehoben'))) && (st.reload(), onChanged())}>
-          {t('Entsperren')}
+        <button className="btn small secondary" onClick={async () => (await act(() => api.del(`/api/blocked-contacts/${contactId}`), t('Unblocked'))) && (st.reload(), onChanged())}>
+          {t('Unblock')}
         </button>
       </span>
     );
   return (
     <>
-      <button className="btn small secondary" data-tour="inbox-spam" onClick={() => setOpen(true)} title={t('Als Spam markieren und Absender blockieren')}>
+      <button className="btn small secondary" data-tour="inbox-spam" onClick={() => setOpen(true)} title={t('Mark as spam and block the sender')}>
         <Icon name="shield" size={14} /> {t('Spam')}
       </button>
       {open && (
         <Modal
-          title={t('Als Spam markieren & blockieren')}
+          title={t('Mark as spam & block')}
           onClose={() => setOpen(false)}
           footer={
             <button
               className="btn danger"
               onClick={async () => {
-                if (!(await act(() => api.post('/api/blocked-contacts', { contact_id: contactId, reason, note }), t('Absender blockiert')))) return;
+                if (!(await act(() => api.post('/api/blocked-contacts', { contact_id: contactId, reason, note }), t('Sender blocked')))) return;
                 setOpen(false);
                 st.reload();
                 onChanged();
               }}
             >
-              {t('Blockieren')}
+              {t('Block')}
             </button>
           }
         >
-          <p style={{ marginTop: 0 }}>{t('Neue Nachrichten dieses Absenders werden still archiviert – ohne Benachrichtigung und ohne Workflow. Anrufe werden abgewiesen. Die Konversation verschwindet aus dem Posteingang (Filter „Spam“).')}</p>
-          <Field label={t('Grund')}>
+          <p style={{ marginTop: 0 }}>{t('New messages from this sender are archived silently – no notification, no workflow. Calls are rejected. The conversation leaves the inbox (filter “Spam”).')}</p>
+          <Field label={t('Reason')}>
             <Select value={reason} onChange={setReason} options={REASONS.map(([k, l]) => [k, t(l)] as [string, string])} />
           </Field>
-          <Field label={t('Notiz (optional)')}>
+          <Field label={t('Note (optional)')}>
             <Textarea value={note} onChange={setNote} rows={2} maxLength={500} />
           </Field>
-          <p className="muted small">{t('Rückgängig jederzeit mit „Entsperren“ in der Konversation.')}</p>
+          <p className="muted small">{t('Undo any time with “Unblock” in the conversation.')}</p>
         </Modal>
       )}
     </>

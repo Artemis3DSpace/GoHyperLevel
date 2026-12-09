@@ -57,36 +57,36 @@ export function CustomValuesSettings() {
     <div className="row" style={{ alignItems: 'flex-start' }}>
       <div className="card" style={{ flex: '2 1 520px' }} data-tour="settings-custom-values">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ margin: 0 }}>{t('Custom Values')}</h2>
+          <h2 style={{ margin: 0 }}>{t('Custom values')}</h2>
           <button className="btn" onClick={() => setEdit({ name: '', key: '', value: '', folder: folder, description: '', in_snapshot: false })}>
-            {t('+ Neuer Wert')}
+            {t('+ New value')}
           </button>
         </div>
-        <p className="muted small">{t('Globale Platzhalter dieses Sub-Accounts – z. B. Telefonnummer, Öffnungszeiten oder ein Rabattcode. Ändere den Wert hier, und er ändert sich in allen E-Mails, SMS, Workflows, Dokumenten und Seiten, die den Platzhalter nutzen.')}</p>
+        <p className="muted small">{t('Global placeholders of this sub-account – a phone number, opening hours or a discount code. Change the value here and it changes in every e-mail, SMS, workflow, document and page that uses the placeholder.')}</p>
         {data.data.pending > 0 && (
           <p className="notice small" role="status">
-            {t.plural(data.data.pending, { one: 'Ein Wert aus einem Snapshot wartet auf deinen Inhalt.', other: '{n} Werte aus einem Snapshot warten auf deinen Inhalt.' })}{' '}
+            {t.plural(data.data.pending, { one: 'Ein Wert aus einem Snapshot wartet auf deinen Inhalt.', other: '{n} values from a snapshot are waiting for your content.' })}{' '}
             <button className="btn small secondary" onClick={() => (setFolder(''), setQ(''))}>
-              {t('Alle zeigen')}
+              {t('Show all')}
             </button>
           </p>
         )}
         <div className="row" style={{ alignItems: 'center' }}>
           <div className="grow">
-            <Input value={q} onChange={setQ} placeholder={t('Suchen…')} aria-label={t('Suchen')} />
+            <Input value={q} onChange={setQ} placeholder={t('Search…')} aria-label={t('Search')} />
           </div>
           {data.data.folders.length > 0 && (
             <div style={{ width: 200 }}>
-              <Select value={folder} onChange={setFolder} aria={t('Ordner')} options={[['', t('Alle Ordner')], ...data.data.folders.map((f) => [f, f] as [string, string])]} />
+              <Select value={folder} onChange={setFolder} aria={t('Folder')} options={[['', t('All folders')], ...data.data.folders.map((f) => [f, f] as [string, string])]} />
             </div>
           )}
         </div>
         {!values.length ? (
-          <Empty action={<button className="btn" onClick={() => setEdit({ name: '', key: '', value: '', folder: '', description: '', in_snapshot: false })}>{t('Ersten Wert anlegen')}</button>}>{t('Noch keine Custom Values.')}</Empty>
+          <Empty action={<button className="btn" onClick={() => setEdit({ name: '', key: '', value: '', folder: '', description: '', in_snapshot: false })}>{t('Create the first value')}</button>}>{t('No custom values yet.')}</Empty>
         ) : (
           groups.map(([name, list]) => (
             <div key={name || '-'}>
-              {(data.data!.folders.length > 0 || name) && <h3 className="cv-folder">{name || t('Ohne Ordner')}</h3>}
+              {(data.data!.folders.length > 0 || name) && <h3 className="cv-folder">{name || t('No folder')}</h3>}
               <table className="t cv-table">
                 <tbody>
                   {list.map((v) => (
@@ -96,7 +96,7 @@ export function CustomValuesSettings() {
                         {v.needs_value && (
                           <>
                             {' '}
-                            <Badge tone="yellow">{t('Wert fehlt')}</Badge>
+                            <Badge tone="yellow">{t('Value missing')}</Badge>
                           </>
                         )}
                         {v.description && <div className="muted small">{v.description}</div>}
@@ -104,12 +104,12 @@ export function CustomValuesSettings() {
                       <td className="mono small">
                         {v.placeholder} <Copy text={v.placeholder} />
                       </td>
-                      <td className="cv-value">{v.value || <span className="muted">{t('(leer)')}</span>}</td>
+                      <td className="cv-value">{v.value || <span className="muted">{t('(empty)')}</span>}</td>
                       <td style={{ whiteSpace: 'nowrap' }}>
                         <button className="btn small secondary" onClick={() => setEdit(v)}>
-                          {t('Bearbeiten')}
+                          {t('Edit')}
                         </button>{' '}
-                        <button className="icon-btn" aria-label={t('Löschen')} onClick={() => confirmAsk(t('„{name}“ löschen? Texte mit dem Platzhalter zeigen danach nichts mehr an dieser Stelle.', { name: v.name })) && act(() => api.del(`/api/custom-values/${v.id}`)).then(data.reload)}>
+                        <button className="icon-btn" aria-label={t('Delete')} onClick={() => confirmAsk(t('Delete “{name}”? Texts with the placeholder will show nothing in its place afterwards.', { name: v.name })) && act(() => api.del(`/api/custom-values/${v.id}`)).then(data.reload)}>
                           ✕
                         </button>
                       </td>
@@ -137,40 +137,40 @@ function EditValue({ value, folders, onClose, onSaved }: { value: Partial<Value>
   const isNew = !value.id;
   const save = async () => {
     const body = { name: v.name, key: v.key, value: v.value ?? '', folder: v.folder ?? '', description: v.description ?? '', in_snapshot: !!v.in_snapshot };
-    const r = await act(() => (isNew ? api.post('/api/custom-values', body) : api.patch(`/api/custom-values/${value.id}`, body)), isNew ? t('Angelegt') : t('Gespeichert'));
+    const r = await act(() => (isNew ? api.post('/api/custom-values', body) : api.patch(`/api/custom-values/${value.id}`, body)), isNew ? t('Created') : t('Saved'));
     if (r) onSaved();
   };
   return (
     <Modal
-      title={isNew ? t('Neuer Custom Value') : t('Custom Value bearbeiten')}
+      title={isNew ? t('New custom value') : t('Edit custom value')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={!v.name?.trim()} onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <Field label={t('Name')}>
-        <Input value={v.name} autoFocus onChange={(name) => setV({ ...v, name, ...(keyTouched ? {} : { key: keyOf(name) }) })} placeholder={t('z. B. Telefon Hotline')} />
+        <Input value={v.name} autoFocus onChange={(name) => setV({ ...v, name, ...(keyTouched ? {} : { key: keyOf(name) }) })} placeholder={t('e.g. Phone hotline')} />
       </Field>
-      <Field label={t('Schlüssel')} hint={t('Im Text: {placeholder}', { placeholder: `{{custom_values.${v.key || '…'}}}` })}>
+      <Field label={t('Key')} hint={t('In a text: {placeholder}', { placeholder: `{{custom_values.${v.key || '…'}}}` })}>
         <Input className="mono" value={v.key} onChange={(key) => (setKeyTouched(true), setV({ ...v, key: key.toLowerCase().replace(/[^a-z0-9_]/g, '') }))} placeholder="telefon_hotline" />
       </Field>
-      <Field label={t('Wert')}>
+      <Field label={t('Value')}>
         <Textarea value={v.value} onChange={(value) => setV({ ...v, value })} rows={3} />
       </Field>
-      <Field label={t('Ordner (optional)')}>
-        <Input value={v.folder} onChange={(folder) => setV({ ...v, folder })} list="cv-folders" placeholder={t('z. B. Kontakt')} />
+      <Field label={t('Folder (optional)')}>
+        <Input value={v.folder} onChange={(folder) => setV({ ...v, folder })} list="cv-folders" placeholder={t('e.g. Contact')} />
         <datalist id="cv-folders">
           {folders.map((f) => (
             <option key={f} value={f} />
           ))}
         </datalist>
       </Field>
-      <Field label={t('Hinweis (optional)')} hint={t('Steht im Snapshot dabei, damit dein Kunde weiß, was hier hingehört.')}>
+      <Field label={t('Note (optional)')} hint={t('Travels with the snapshot so your client knows what belongs here.')}>
         <Input value={v.description} onChange={(description) => setV({ ...v, description })} />
       </Field>
-      <Check checked={!!v.in_snapshot} onChange={(in_snapshot) => setV({ ...v, in_snapshot })} label={t('Wert im Snapshot mitgeben (sonst nur der Platzhalter)')} />
+      <Check checked={!!v.in_snapshot} onChange={(in_snapshot) => setV({ ...v, in_snapshot })} label={t('Include the value in snapshots (otherwise only the placeholder)')} />
     </Modal>
   );
 }
@@ -181,11 +181,11 @@ function PreviewCard() {
   const [out, setOut] = useState('');
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>{t('Ausprobieren')}</h3>
-      <Textarea value={text} onChange={setText} rows={3} placeholder={`${t('Ruf uns an:')} {{custom_values.telefon_hotline}}`} aria-label={t('Text mit Platzhaltern')} />
+      <h3 style={{ marginTop: 0 }}>{t('Try it')}</h3>
+      <Textarea value={text} onChange={setText} rows={3} placeholder={`${t('Call us:')} {{custom_values.telefon_hotline}}`} aria-label={t('Text with placeholders')} />
       <div className="actions">
         <button className="btn small secondary" disabled={!text.trim()} onClick={async () => setOut((await act(() => api.post<{ text: string }>('/api/custom-values/preview', { text })))?.text ?? '')}>
-          {t('Vorschau')}
+          {t('Preview')}
         </button>
       </div>
       {out && <p className="cv-preview">{out}</p>}
@@ -202,22 +202,22 @@ function FormTargets({ values }: { values: Value[] }) {
   const fields = (form?.fields ?? []).filter((f: any) => !['file', 'signature', 'payment', 'heading', 'page_break'].includes(f.type));
   return (
     <div className="card">
-      <h3 style={{ marginTop: 0 }}>{t('Formular-Ziel „Custom Value setzen“')}</h3>
-      <p className="muted small">{t('Ein Formularfeld überschreibt beim Absenden einen Custom Value – z. B. ein internes Formular, mit dem das Team den Aktionscode der Woche setzt. Die Eingabe kommt von außen: nutze das nur für Formulare, die du kontrollierst.')}</p>
-      <Select value={n.form_id} onChange={(form_id) => setN({ ...n, form_id, field_id: '' })} placeholder={t('Formular wählen')} aria={t('Formular')} options={(forms.data ?? []).map((f) => [f.id, f.name] as [string, string])} />
-      {form && <Select value={n.field_id} onChange={(field_id) => setN({ ...n, field_id })} placeholder={t('Feld wählen')} aria={t('Feld')} options={fields.map((f: any) => [f.id, String(f.label || f.name)] as [string, string])} />}
-      <Select value={n.value_key} onChange={(value_key) => setN({ ...n, value_key })} placeholder={t('Custom Value wählen')} aria={t('Custom Value')} options={values.map((v) => [v.key, v.name] as [string, string])} />
+      <h3 style={{ marginTop: 0 }}>{t('Form target “Set custom value”')}</h3>
+      <p className="muted small">{t('A form field overwrites a custom value when the form is sent – for example an internal form the team uses to set the promo code of the week. The input comes from outside: only use this for forms you control.')}</p>
+      <Select value={n.form_id} onChange={(form_id) => setN({ ...n, form_id, field_id: '' })} placeholder={t('Choose a form')} aria={t('Form')} options={(forms.data ?? []).map((f) => [f.id, f.name] as [string, string])} />
+      {form && <Select value={n.field_id} onChange={(field_id) => setN({ ...n, field_id })} placeholder={t('Choose a field')} aria={t('Field')} options={fields.map((f: any) => [f.id, String(f.label || f.name)] as [string, string])} />}
+      <Select value={n.value_key} onChange={(value_key) => setN({ ...n, value_key })} placeholder={t('Choose a custom value')} aria={t('Custom value')} options={values.map((v) => [v.key, v.name] as [string, string])} />
       <div className="actions">
-        <button className="btn small" disabled={!n.form_id || !n.field_id || !n.value_key} onClick={() => act(() => api.post('/api/custom-values/form-targets', n), t('Ziel angelegt')).then((r) => r && (setN({ form_id: '', field_id: '', value_key: '' }), targets.reload()))}>
-          {t('Ziel anlegen')}
+        <button className="btn small" disabled={!n.form_id || !n.field_id || !n.value_key} onClick={() => act(() => api.post('/api/custom-values/form-targets', n), t('Target added')).then((r) => r && (setN({ form_id: '', field_id: '', value_key: '' }), targets.reload()))}>
+          {t('Add target')}
         </button>
       </div>
       {(targets.data ?? []).map((x) => (
         <div key={x.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'center', padding: '4px 0' }}>
           <span className="small">
-            {t('{form} → {field} setzt {key}', { form: x.form_name, field: x.field_label, key: `{{custom_values.${x.value_key}}}` })}
+            {t('{form} → {field} sets {key}', { form: x.form_name, field: x.field_label, key: `{{custom_values.${x.value_key}}}` })}
           </span>
-          <button className="icon-btn" aria-label={t('Ziel löschen')} onClick={() => act(() => api.del(`/api/custom-values/form-targets/${x.id}`)).then(targets.reload)}>
+          <button className="icon-btn" aria-label={t('Delete target')} onClick={() => act(() => api.del(`/api/custom-values/form-targets/${x.id}`)).then(targets.reload)}>
             ✕
           </button>
         </div>

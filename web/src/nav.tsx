@@ -23,9 +23,9 @@ export interface ProjectInfo {
   stats?: { contacts: number; open_opportunities: number; open_tasks: number; unread: number; drafts: number };
 }
 
-const STATUS_ORDER = ['live', 'beta', 'entwicklung', 'idee', 'pausiert', 'archiviert'];
+const STATUS_ORDER = ['live', 'beta', 'entwicklung', 'idee', 'paused', 'archived'];
 /** German labels (message ids of the shell catalog – translate with t(STATUS_LABEL[s]) where shown). */
-export const STATUS_LABEL: Record<string, string> = { idee: 'Idee', entwicklung: 'In Entwicklung', beta: 'Beta', live: 'Live', pausiert: 'Pausiert', archiviert: 'Archiviert' };
+export const STATUS_LABEL: Record<string, string> = { idee: 'Idea', entwicklung: 'In development', beta: 'Beta', live: 'Live', pausiert: 'Paused', archiviert: 'Archived' };
 
 // One shared copy of the project list; pages announce changes with `refreshProjects()`.
 let cache: ProjectInfo[] | null = null;
@@ -96,8 +96,8 @@ export function StatusDot({ status }: { status: string }) {
 }
 
 const SESSION_KIND = {
-  claude: { icon: 'claude', label: 'Claude', one: 'Claude-Sitzung öffnen', many: 'Claude-Sitzungen', cls: 'claude-btn' },
-  codex: { icon: 'codex', label: 'Codex', one: 'Codex-Aufgabe öffnen', many: 'Codex-Aufgaben', cls: 'claude-btn codex-btn' },
+  claude: { icon: 'claude', label: 'Claude', one: 'Open Claude session', many: 'Claude sessions', cls: 'claude-btn' },
+  codex: { icon: 'codex', label: 'Codex', one: 'Open Codex task', many: 'Codex tasks', cls: 'claude-btn codex-btn' },
 } as const;
 
 /** One-click jump into the project's Claude session(s). */
@@ -174,7 +174,7 @@ export function ProjectSwitcher() {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<{ top: number; left: number; width: number }>();
   const cur = projects.find((p) => p.id === session.locationId) ?? { id: session.locationId, name: session.locations.find((l) => l.id === session.locationId)?.name ?? '–', status: '', claude_sessions: [] };
-  const list = sortProjects(projects).filter((p) => (archived || p.status !== 'archiviert' || p.id === session.locationId) && matches(q, p.name, p.tagline));
+  const list = sortProjects(projects).filter((p) => (archived || p.status !== 'archived' || p.id === session.locationId) && matches(q, p.name, p.tagline));
   const btn = useRef<HTMLButtonElement>(null);
   // Closing with the keyboard (Esc, Enter on a project) gives the focus back to the switcher button.
   const close = (refocus = true) => (setShow(false), setQ(''), refocus && btn.current?.focus());
@@ -199,7 +199,7 @@ export function ProjectSwitcher() {
         }}
         aria-expanded={show}
         aria-haspopup="listbox"
-        aria-label={t('Projekt wechseln')}
+        aria-label={t('Switch project')}
         title={cur.name}
       >
         <StatusDot status={cur.status} />
@@ -212,8 +212,8 @@ export function ProjectSwitcher() {
             <SearchIcon size={15} className="ico" />
             <input
               autoFocus
-              placeholder={t('Projekt suchen…')}
-              aria-label={t('Projekt suchen…')}
+              placeholder={t('Search projects…')}
+              aria-label={t('Search projects…')}
               value={q}
               onChange={(e) => setQ(e.target.value)}
               onKeyDown={keys.onKeyDown}
@@ -223,7 +223,7 @@ export function ProjectSwitcher() {
               aria-activedescendant={list[keys.sel] ? `switcher-opt-${keys.sel}` : undefined}
             />
           </div>
-          <div className="switcher-list" id="switcher-list" role="listbox" aria-label={t('Projekt wechseln')}>
+          <div className="switcher-list" id="switcher-list" role="listbox" aria-label={t('Switch project')}>
             {list.map((p, i) => (
               <div key={p.id} id={`switcher-opt-${i}`} role="option" aria-selected={i === keys.sel} className={`switcher-row${i === keys.sel ? ' sel' : ''}${p.id === session.locationId ? ' cur' : ''}`} onMouseEnter={() => keys.setSel(i)} onClick={() => pick(i)}>
                 <StatusDot status={p.status} />
@@ -231,8 +231,8 @@ export function ProjectSwitcher() {
                   {p.name}
                   {p.stats && (
                     <small>
-                      {t('{deals} Deals · {tasks} Aufgaben', { deals: p.stats.open_opportunities, tasks: p.stats.open_tasks })}
-                      {p.stats.unread ? ` · ${t('{n} neu', { n: p.stats.unread })}` : ''}
+                      {t('{deals} deals · {tasks} tasks', { deals: p.stats.open_opportunities, tasks: p.stats.open_tasks })}
+                      {p.stats.unread ? ` · ${t('{n} new', { n: p.stats.unread })}` : ''}
                     </small>
                   )}
                 </span>
@@ -240,15 +240,15 @@ export function ProjectSwitcher() {
                 <CodexButton sessions={p.codex_sessions} compact />
               </div>
             ))}
-            {!list.length && <div className="muted small" style={{ padding: 10 }}>{t('Kein Projekt gefunden.')}</div>}
+            {!list.length && <div className="muted small" style={{ padding: 10 }}>{t('No project found.')}</div>}
           </div>
           {session.user.role === 'admin' && (
             <div className="switcher-foot">
               <label className="check small" style={{ margin: 0 }}>
-                <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> {t('Archivierte')}
+                <input type="checkbox" checked={archived} onChange={(e) => setArchived(e.target.checked)} /> {t('Archived')}
               </label>
               <a href="#" onClick={(e) => (e.preventDefault(), close(), navigate('agency/projects'))}>
-                {t('Alle Projekte →')}
+                {t('All projects →')}
               </a>
             </div>
           )}
@@ -326,7 +326,7 @@ const { PaletteDialog } = lazyPages(() => import('./nav-palette'), 'PaletteDialo
 /**
  * Ctrl/⌘+K – one place to get anywhere (favourites, recent pages, pages, settings, contacts and deals, projects, documents,
  * sessions, the assistant for everything else; see nav-palette.tsx). This part only catches the shortcut – on every page, also
- * in text fields – and the "Springen" button (`pghl:palette`), and remembers the pages someone opens for "Zuletzt".
+ * in text fields – and the "Jump" button (`pghl:palette`), and remembers the pages someone opens for "Last".
  */
 export function CommandPalette({ nav }: { nav: [string, IconName, string, string][] }) {
   const route = useRoute();
@@ -340,7 +340,7 @@ export function CommandPalette({ nav }: { nav: [string, IconName, string, string
     window.addEventListener('pghl:palette', onOpen);
     return () => (window.removeEventListener('keydown', onKey), window.removeEventListener('pghl:palette', onOpen));
   }, []);
-  // the pages someone opens, for "Zuletzt" (only areas of the menu, not every record)
+  // the pages someone opens, for "Last" (only areas of the menu, not every record)
   useEffect(() => void (route[0] && nav.some((n) => n[0] === route[0]) && rememberPage(route[0])), [route[0]]); // eslint-disable-line react-hooks/exhaustive-deps
   // fetched once the page is up and the browser is idle, so the first Ctrl+K opens without waiting
   useEffect(() => whenIdle(() => PaletteDialog.preload(), { delay: 8000 }), []);

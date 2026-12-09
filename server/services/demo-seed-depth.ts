@@ -41,7 +41,7 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
       course_id: course.id,
       lesson_id: lessons[Math.min(2, lessons.length - 1)].id,
       title: cp.quiz.title,
-      intro: 'Kurzer Check – du darfst es so oft versuchen, wie du möchtest.',
+      intro: 'Kurzer Check – du darfst es so oft versuchen, wie du moechtest.',
       pass_percent: 70,
       questions: cp.quiz.questions.map((q) => ({ kind: q.options.filter((o) => o[1]).length > 1 ? 'multiple' : 'single', text: q.text, points: 1, explanation: '', options: q.options.map(([text, correct]) => ({ text, correct })) })),
     });
@@ -101,7 +101,7 @@ export async function seedCourses(k: Kit) {
     if (c) made.push(c);
   }
   if (made.length < 2) return;
-  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: Komplettprogramm`, description: 'Alle Kurse in einer sinnvollen Reihenfolge – der nächste öffnet sich, wenn der vorige geschafft ist.', items: made.map((m) => m.id) });
+  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: Komplettprogramm`, description: 'Alle Kurse in einer sinnvollen Reihenfolge – der naechste oeffnet sich, wenn der vorige geschafft ist.', items: made.map((m) => m.id) });
   if (!path?.id) return;
   await k.call('PATCH', `/api/courses/paths/${path.id}`, { status: 'published' });
   for (let i = 0; i < 14; i++) await k.call('POST', `/api/courses/paths/${path.id}/members`, { contact_id: k.contact(i * 3).id });
@@ -190,8 +190,8 @@ export async function seedCampaigns(k: Kit) {
   const tags = k.plan.tags.map(([n]) => n);
   const specs: { name: string; subject: string; back: number; filter: Record<string, any>; open: number; click: number }[] = [
     { name: 'Newsletter Herbst', subject: `Neuigkeiten von ${k.plan.name}`, back: 6, filter: { tags: [tags.includes('Newsletter') ? 'Newsletter' : tags[2]] }, open: 0.46, click: 0.12 },
-    { name: 'Aktion zum Saisonstart', subject: 'Zum Start: unser Angebot für dich', back: 29, filter: { tags: [tags[0]] }, open: 0.41, click: 0.09 },
-    { name: 'Neukunden-Willkommen', subject: 'Schön, dass du da bist', back: 63, filter: { tags: [tags[1]] }, open: 0.58, click: 0.17 },
+    { name: 'Aktion zum Saisonstart', subject: 'Zum Start: unser Angebot fuer dich', back: 29, filter: { tags: [tags[0]] }, open: 0.41, click: 0.09 },
+    { name: 'Neukunden-Willkommen', subject: 'Schoen, dass du da bist', back: 63, filter: { tags: [tags[1]] }, open: 0.58, click: 0.17 },
     { name: 'Sommer-Update', subject: 'Das war los im Sommer', back: 125, filter: { tags: [tags[tags.length - 1]] }, open: 0.39, click: 0.08 },
   ];
   for (const sp of specs) {
@@ -199,7 +199,7 @@ export async function seedCampaigns(k: Kit) {
       name: sp.name,
       channel: 'email',
       subject: sp.subject,
-      body: `Hallo {{contact.first_name|du}},\n\nhier sind die Neuigkeiten von ${k.plan.name}: ein kurzer Überblick, was sich getan hat – und ein kleines Dankeschön für dich.\n\nBis bald!`,
+      body: `Hello {{contact.first_name|du}},\n\nhier sind die Neuigkeiten von ${k.plan.name}: ein kurzer Ueberblick, was sich getan hat – und ein kleines Dankeschoen fuer dich.\n\nBis bald!`,
       filter: sp.filter,
     });
     if (!c?.id) continue;
@@ -219,7 +219,7 @@ export async function seedCampaigns(k: Kit) {
       }),
     );
   }
-  const scheduled = await k.call('POST', '/api/campaigns', { name: 'Adventsaktion', channel: 'email', subject: 'Unser Advents-Angebot', body: 'Hallo {{contact.first_name|du}},\n\nnur bis Weihnachten: unser Advents-Angebot …', filter: { tags: [tags[0]] } });
+  const scheduled = await k.call('POST', '/api/campaigns', { name: 'Adventsaktion', channel: 'email', subject: 'Unser Advents-Angebot', body: 'Hello {{contact.first_name|du}},\n\nnur bis Weihnachten: unser Advents-Angebot …', filter: { tags: [tags[0]] } });
   if (scheduled?.id) await k.call('POST', `/api/campaigns/${scheduled.id}/send`, { scheduled_at: k.inDays(6, 9) });
 }
 
@@ -261,34 +261,34 @@ export async function seedWorkflowRuns(k: Kit) {
 // --- helpdesk: answered tickets with customer ratings ------------------------------------------------------------------------------
 
 const TICKETS: [subject: string, text: string, category: string][] = [
-  ['Frage zur Rechnung', 'Auf meiner letzten Rechnung steht ein Posten, den ich nicht zuordnen kann. Können Sie das erklären?', 'Abrechnung'],
-  ['Termin verschieben', 'Ich muss meinen Termin leider verschieben. Welche Zeiten haben Sie in der nächsten Woche frei?', 'Termine'],
+  ['Frage zur Rechnung', 'Auf meiner letzten Rechnung steht ein Posten, den ich nicht zuordnen kann. Koennen Sie das erklaeren?', 'Abrechnung'],
+  ['Reschedule appointment', 'Ich muss meinen Termin leider verschieben. Welche Zeiten haben Sie in der naechsten Woche frei?', 'Termine'],
   ['Zugang zum Kundenbereich', 'Ich komme nicht mehr in meinen Kundenbereich. Ein neues Passwort kam nicht an.', 'Zugang'],
-  ['Angebot anpassen', 'Könnten Sie das Angebot um einen zweiten Standort erweitern? Bitte mit neuem Gesamtpreis.', 'Vertrieb'],
-  ['Lieferung noch nicht angekommen', 'Meine Bestellung sollte laut Mail gestern kommen. Gibt es eine Sendungsnummer?', 'Versand'],
-  ['Kündigungsfrist', 'Wie lange läuft mein Vertrag noch und bis wann muss ich kündigen?', 'Vertrag'],
-  ['Bitte um Rückruf', 'Ich hätte gern einen Rückruf zu meiner Anfrage – am besten vormittags.', 'Allgemein'],
-  ['Dokument fehlt', 'In der E-Mail war der Anhang nicht dabei. Können Sie ihn nochmal schicken?', 'Dokumente'],
-  ['Wie funktioniert der Export?', 'Ich möchte meine Daten als Tabelle herunterladen. Wo finde ich das?', 'Bedienung'],
-  ['Lob und eine Frage', 'Vielen Dank für die tolle Betreuung! Eine Frage hätte ich noch zur Wartung.', 'Allgemein'],
+  ['Angebot anpassen', 'Koennten Sie das Angebot um einen zweiten Standort erweitern? Please mit neuem Gesamtpreis.', 'Vertrieb'],
+  ['Lieferung noch nicht angekommen', 'Meine Bestellung sollte laut Mail yesterday kommen. Gibt es eine Sendungsnummer?', 'Versand'],
+  ['Kuendigungsfrist', 'Wie lange laeuft mein Vertrag noch und bis wann muss ich kuendigen?', 'Vertrag'],
+  ['Please um Callback', 'Ich haette gern einen Callback zu meiner Anfrage – am besten vormittags.', 'Allgemein'],
+  ['Dokument fehlt', 'In der Email war der Anhang nicht dabei. Koennen Sie ihn nochmal schicken?', 'Dokumente'],
+  ['Wie funktioniert der Export?', 'Ich moechte meine Daten als Tabelle herunterladen. Wo finde ich das?', 'Bedienung'],
+  ['Lob und eine Frage', 'Thank you fuer die tolle Betreuung! Eine Frage haette ich noch zur Wartung.', 'Allgemein'],
 ];
 const SAAS_TICKETS: [string, string, string][] = [
-  ['Schichtplan lässt sich nicht veröffentlichen', 'Beim Veröffentlichen kommt eine Warnung wegen der Ruhezeiten. Wie finde ich die betroffene Schicht?', 'Bedienung'],
-  ['Tauschbörse zeigt keine Angebote', 'Mein Team sieht keine offenen Schichten in der Tauschbörse. Haben wir etwas falsch eingestellt?', 'Bedienung'],
-  ['Export für die Lohnabrechnung', 'Kann ich die Stunden pro Person im CSV-Format exportieren, mit Zuschlägen?', 'Export'],
-  ['Neuer Standort anlegen', 'Wir eröffnen eine zweite Filiale. Wie lege ich den Standort an und weise Mitarbeitende zu?', 'Einrichtung'],
+  ['Schichtplan laesst sich nicht veroeffentlichen', 'Beim Veroeffentlichen kommt eine Warnung wegen der Ruhezeiten. Wie finde ich die betroffene Schicht?', 'Bedienung'],
+  ['Tauschboerse zeigt keine Angebote', 'Mein Team sieht keine offenen Schichten in der Tauschboerse. Haben wir etwas falsch eingestellt?', 'Bedienung'],
+  ['Export fuer die Lohnabrechnung', 'Kann ich die Stunden pro Person im CSV-Format exportieren, mit Zuschlaegen?', 'Export'],
+  ['Neuer Standort anlegen', 'Wir eroeffnen eine zweite Filiale. Wie lege ich den Standort an und weise Mitarbeitende zu?', 'Einrichtung'],
   ['Rechnung zum Tarifwechsel', 'Wir wechseln von Team auf Business. Wann wird die Differenz berechnet?', 'Abrechnung'],
   ['Kalender-Abo aktualisiert nicht', 'Mein Handy-Kalender zeigt neue Schichten erst nach Stunden. Ist das normal?', 'Schnittstellen'],
   ['Mitarbeiter-Import per CSV', 'Der Import bricht bei Umlauten ab. Welche Kodierung erwartet ihr?', 'Einrichtung'],
-  ['Datenschutz: Auftragsverarbeitung', 'Wir brauchen den AVV für unseren Datenschutzbeauftragten. Wo bekomme ich ihn?', 'Datenschutz'],
-  ['Testphase verlängern', 'Wir sind noch nicht ganz durch mit dem Test. Ist eine Verlängerung um eine Woche möglich?', 'Vertrieb'],
-  ['Feature-Wunsch: Schichtgruppen', 'Wir würden gern Schichten für Gruppen planen (z. B. Küche, Service). Ist das geplant?', 'Feature-Wunsch'],
+  ['Datenschutz: Auftragsverarbeitung', 'Wir brauchen den AVV fuer unseren Datenschutzbeauftragten. Wo bekomme ich ihn?', 'Datenschutz'],
+  ['Trial verlaengern', 'Wir sind noch nicht ganz durch mit dem Test. Ist eine Verlaengerung um eine Woche moeglich?', 'Vertrieb'],
+  ['Feature request: Schichtgruppen', 'Wir wuerden gern Schichten fuer Gruppen planen (z. B. Kueche, Service). Ist das geplant?', 'Feature request'],
 ];
 const CSAT_COMMENTS: Record<number, string[]> = {
-  5: ['Schnell und freundlich geholfen, danke!', 'Super Support – Problem sofort gelöst.', 'Sehr kompetent, gern wieder.', ''],
-  4: ['Gut gelöst, die Antwort hätte etwas schneller kommen können.', 'Alles geklärt, danke.'],
+  5: ['Schnell und freundlich geholfen, danke!', 'Super Support – Problem sofort geloest.', 'Sehr kompetent, gern wieder.', ''],
+  4: ['Gut geloest, die Antwort haette etwas schneller kommen koennen.', 'Alles geklaert, danke.'],
   3: ['Es hat etwas gedauert, aber am Ende hat es geklappt.'],
-  2: ['Meine Frage wurde erst nach mehreren Nachrichten beantwortet.'],
+  2: ['Meine Frage wurde erst nach mehreren Messageen beantwortet.'],
 };
 
 /**
@@ -341,7 +341,7 @@ export async function seedSupportHistory(k: Kit) {
   // the few tickets the main seed made are the newest ones: answered and in progress, or just arrived
   for (const [i, t] of k.app.db.all<{ id: string }>('SELECT id FROM tickets WHERE location_id = ? ORDER BY created_at', k.L).entries()) {
     const answered = i % 2 === 0;
-    if (answered) await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Danke für deine Nachricht – ich kümmere mich darum und melde mich heute noch mit dem Ergebnis.', status: 'in_bearbeitung' });
+    if (answered) await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Danke fuer deine Message – ich kuemmere mich darum und melde mich today noch mit dem Ergebnis.', status: 'in_bearbeitung' });
     await k.step('ticket dates', () => dateTicket(k, t.id, answered ? 1 + (i % 3) : 0, answered ? 'answered' : 'open', false));
   }
   const pool = k.plan.key === 'saas' ? SAAS_TICKETS : TICKETS;
@@ -349,16 +349,16 @@ export async function seedSupportHistory(k: Kit) {
   for (let i = 0; i < n; i++) {
     const [subject, text, category] = pool[i % pool.length];
     const c = k.contact(i * 3 + 5);
-    const t = await k.call('POST', '/api/tickets', { subject, description: text, contact_id: c.id, priority: pickOf(k, ['normal', 'normal', 'normal', 'hoch', 'niedrig', 'dringend']), category, source: pickOf(k, ['E-Mail', 'E-Mail', 'E-Mail', 'Telefon']) });
+    const t = await k.call('POST', '/api/tickets', { subject, description: text, contact_id: c.id, priority: pickOf(k, ['normal', 'normal', 'normal', 'hoch', 'niedrig', 'dringend']), category, source: pickOf(k, ['Email', 'Email', 'Email', 'Phone']) });
     if (!t?.id) continue;
     const back = Math.floor(Math.pow(k.rand(), 1.4) * 88) + 1;
     const open = back <= 4 && i % 3 === 0;
     if (!open) {
-      await k.call('POST', `/api/tickets/${t.id}/reply`, { body: `Hallo ${c.first_name},
+      await k.call('POST', `/api/tickets/${t.id}/reply`, { body: `Hello ${c.first_name},
 
-danke für deine Nachricht! Ich habe mir das angesehen und kümmere mich darum – du bekommst gleich eine Rückmeldung.
+danke fuer deine Message! Ich habe mir das angesehen und kuemmere mich darum – du bekommst gleich eine Rueckmeldung.
 
-Viele Grüße
+Best regards
 ${k.plan.name}`, status: 'in_bearbeitung' });
       await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'So, erledigt: Alles ist umgesetzt. Melde dich gern, falls noch etwas hakt.', status: i % 4 === 0 ? 'geschlossen' : 'geloest' });
     }
@@ -369,22 +369,22 @@ ${k.plan.name}`, status: 'in_bearbeitung' });
 // --- knowledge: wiki, team chat, community ----------------------------------------------------------------------------------------------
 
 const WIKI: [title: string, body: string][] = [
-  ['Willkommen im Team-Handbuch', '# Willkommen\n\nHier steht alles, was neue Kolleginnen und Kollegen in der ersten Woche brauchen: Abläufe, Ansprechpartner und Checklisten.\n\n- Erfundener Demo-Inhalt\n- Du kannst alles frei bearbeiten'],
-  ['Erster Arbeitstag', '## Checkliste\n\n1. Zugang zu E-Mail und Postfach einrichten\n2. Team vorstellen\n3. Erste Aufgaben mit der Patin oder dem Paten durchgehen\n4. Feedback-Gespräch am Freitag'],
-  ['So gehen wir mit Anfragen um', '## Antwortzeiten\n\nJede Anfrage bekommt innerhalb eines Werktags eine Antwort. Dringende Fälle (Ausfall, Störung) rufen wir innerhalb von zwei Stunden zurück.\n\n## Ablauf\n\n1. Anfrage im Posteingang prüfen\n2. Kontakt anlegen oder ergänzen\n3. Angebot oder Termin anbieten'],
-  ['Preisliste und Angebote', '## Grundsätze\n\n- Angebote sind 30 Tage gültig.\n- Rabatte über 10 % nur nach Rücksprache.\n- Jede Rechnung nennt Leistungsdatum und Zahlungsziel.'],
-  ['Checkliste Monatsabschluss', '- Offene Rechnungen prüfen und nachfassen\n- Zahlungseingänge abgleichen\n- Bewertungen anfragen\n- Monatsbericht verschicken'],
+  ['Willkommen im Team-Handbuch', '# Willkommen\n\nHier steht alles, was neue Kolleginnen und Kollegen in der ersten Woche brauchen: Ablaeufe, Ansprechpartner und Checklisten.\n\n- Erfundener Demo-Inhalt\n- Du kannst alles frei bearbeiten'],
+  ['Erster Arbeitstag', '## Checkliste\n\n1. Zugang zu Email und Postfach einrichten\n2. Team vorstellen\n3. Erste Aufgaben mit der Patin oder dem Paten durchgehen\n4. Feedback-Gespraech am Freitag'],
+  ['So gehen wir mit Anfragen um', '## Antwortzeiten\n\nJede Anfrage bekommt innerhalb eines Werktags eine Antwort. Dringende Faelle (Ausfall, Stoerung) rufen wir innerhalb von zwei Stunden zurueck.\n\n## Ablauf\n\n1. Anfrage im Posteingang pruefen\n2. Kontakt anlegen oder ergaenzen\n3. Angebot oder Termin anbieten'],
+  ['Preisliste und Angebote', '## Grundsaetze\n\n- Angebote sind 30 Tage gueltig.\n- Rabatte ueber 10 % nur nach Ruecksprache.\n- Jede Rechnung nennt Leistungsdatum und Zahlungsziel.'],
+  ['Checkliste Monatsabschluss', '- Offene Rechnungen pruefen und nachfassen\n- Zahlungseingaenge abgleichen\n- Bewertungen anfragen\n- Monatsbericht verschicken'],
   ['Datenschutz im Alltag', '## Regeln\n\n- Kein Versand personenbezogener Daten per Messenger.\n- Bildschirm sperren beim Verlassen des Platzes.\n- Auskunftsanfragen sofort an die Leitung weitergeben.'],
 ];
 const CHAT: [channel: string, topic: string, messages: string[]][] = [
-  ['allgemein', 'Alles fürs ganze Team', ['Guten Morgen zusammen! ☕', 'Heute Nachmittag ist Teamrunde um 15 Uhr.', 'Neue Bewertung eingegangen – 5 Sterne 🎉', 'Bitte denkt an die Zeiterfassung vor dem Wochenende.', 'Danke an alle für den starken Monat!']],
-  ['vertrieb', 'Anfragen, Angebote, Abschlüsse', ['Angebot für den neuen Interessenten ist raus – Nachfassen am Donnerstag.', 'Zwei Termine für morgen sind bestätigt.', 'Das große Projekt ist gewonnen! 🚀', 'Wer kann nächste Woche den Vor-Ort-Termin übernehmen?']],
-  ['support', 'Fragen von Kundinnen und Kunden', ['Ticket vom Vormittag ist gelöst, Kundin hat sich bedankt.', 'Wir bekommen öfter die Frage zur Rechnung – ich schreibe einen Hilfe-Artikel.', 'Vorlage für die Standard-Antwort liegt im Wiki.']],
+  ['allgemein', 'Alles fuers ganze Team', ['Guten Morgen zusammen! ☕', 'Heute Nachmittag ist Teamrunde um 15 Uhr.', 'Neue Bewertung eingegangen – 5 Sterne 🎉', 'Please denkt an die Zeiterfassung vor dem Wochenende.', 'Danke an alle fuer den starken Monat!']],
+  ['vertrieb', 'Anfragen, Angebote, Abschluesse', ['Angebot fuer den neuen Leaden ist raus – Nachfassen am Donnerstag.', 'Zwei Termine fuer tomorrow sind bestaetigt.', 'Das grosse Projekt ist gewonnen! 🚀', 'Wer kann naechste Woche den On-site appointment uebernehmen?']],
+  ['support', 'Fragen von Kundinnen und Kunden', ['Ticket vom Vormittag ist geloest, Kundin hat sich bedankt.', 'Wir bekommen oefter die Frage zur Rechnung – ich schreibe einen Hilfe-Artikel.', 'Vorlage fuer die Standard-Antwort liegt im Wiki.']],
 ];
 
 /** A team wiki with pages, team chat channels with a conversation each. */
 export async function seedKnowledge(k: Kit) {
-  const space = await k.call('POST', '/api/wiki/spaces', { name: 'Team-Handbuch', icon: '📘', description: 'Abläufe, Checklisten und Wissen des Teams' });
+  const space = await k.call('POST', '/api/wiki/spaces', { name: 'Team-Handbuch', icon: '📘', description: 'Ablaeufe, Checklisten und Wissen des Teams' });
   if (space?.id) {
     const home = await k.call('POST', '/api/wiki/pages', { space_id: space.id, title: WIKI[0][0], body: WIKI[0][1], icon: '👋' });
     for (const [title, body] of WIKI.slice(1)) await k.call('POST', '/api/wiki/pages', { space_id: space.id, parent_id: home?.id, title, body });
@@ -427,14 +427,14 @@ export async function seedKnowledge(k: Kit) {
 export async function seedCommunity(k: Kit) {
   if (!['saas', 'agency', 'shop'].includes(k.plan.key)) return;
   const posts: Record<string, [string, string][]> = {
-    saas: [['Willkommen in der Taktwerk-Community', 'Hier tauschen sich Kundinnen und Kunden aus: Tipps zur Schichtplanung, Feature-Wünsche und Antworten vom Team.'], ['Tipp: Schichtvorlagen für Feiertage', 'Wir legen für jeden Feiertag eine eigene Vorlage an – spart jedes Jahr eine Stunde.'], ['Roadmap: Das kommt im nächsten Quartal', 'Schichtgruppen, ein Export für weitere Lohnprogramme und eine App für die Tauschbörse.'], ['Frage: Wie plant ihr Urlaub?', 'Wir sammeln Wünsche per Antrag und planen danach die Besetzung. Wie macht ihr das?']],
-    agency: [['Willkommen im Kunden-Club', 'Der Treffpunkt für alle Kundinnen und Kunden von Nordlicht Digital: Tipps, Neuigkeiten und Fragen.'], ['Neu: SEO-Check zum Mitmachen', 'Jeden Monat prüfen wir live eine Kunden-Website – meldet euch gern für den nächsten Termin.'], ['Beispiel: Newsletter mit 52 % Öffnungsrate', 'Was hinter einem einfachen Betreff steckt – und wie ihr ihn selbst testet.']],
-    shop: [['Willkommen bei den Bohnenfreunden', 'Hier gibt es Brüh-Tipps, Röstkalender und Verkostungen für alle Stammkundinnen und Stammkunden.'], ['Rösttag am Donnerstag', 'Frisch geröstet: der neue Espresso aus Brasilien mit Noten von Schokolade und Haselnuss.'], ['Welche Mühle nutzt ihr?', 'Handmühle oder elektrisch? Wir sammeln eure Erfahrungen für den nächsten Newsletter.']],
+    saas: [['Willkommen in der Taktwerk-Community', 'Hier tauschen sich Kundinnen und Kunden aus: Tipps zur shift planning, Feature-Wuensche und Antworten vom Team.'], ['Tipp: Schichtvorlagen fuer Feiertage', 'Wir legen fuer jeden Feiertag eine eigene Vorlage an – spart jedes Jahr eine Stunde.'], ['Roadmap: Das kommt im naechsten Quartal', 'Schichtgruppen, ein Export fuer weitere Lohnprogramme und eine App fuer die Tauschboerse.'], ['Frage: Wie plant ihr Urlaub?', 'Wir sammeln Wuensche per Antrag und planen danach die Besetzung. Wie macht ihr das?']],
+    agency: [['Willkommen im Kunden-Club', 'Der Treffpunkt fuer alle Kundinnen und Kunden von Nordlicht Digital: Tipps, Neuigkeiten und Fragen.'], ['Neu: SEO-Check zum Mitmachen', 'Jeden Monat pruefen wir live eine Kunden-Website – meldet euch gern fuer den naechsten Termin.'], ['Beispiel: Newsletter mit 52 % Oeffnungsrate', 'Was hinter einem einfachen Betreff steckt – und wie ihr ihn selbst testet.']],
+    shop: [['Willkommen bei den Bohnenfreunden', 'Hier gibt es Brueh-Tipps, Roestkalender und Verkostungen fuer alle Stammkundinnen und Regularn.'], ['Roesttag am Donnerstag', 'Frisch geroestet: der neue Espresso aus Brasilien mit Noten von Schokolade und Haselnuss.'], ['Welche Muehle nutzt ihr?', 'Handmuehle oder elektrisch? Wir sammeln eure Erfahrungen fuer den naechsten Newsletter.']],
   };
   const group = await k.call('POST', '/api/community/groups', { name: k.plan.key === 'saas' ? 'Taktwerk-Community' : k.plan.key === 'agency' ? 'Kunden-Club' : 'Bohnenfreunde', description: 'Austausch, Fragen und Neuigkeiten.' });
   if (!group?.id) return;
   for (const [i, [title, body]] of (posts[k.plan.key] ?? []).entries()) {
     const p = await k.call('POST', `/api/community/groups/${group.id}/posts`, { title, body, pinned: i === 0 });
-    if (p?.id && i > 0) await k.call('POST', `/api/community/posts/${p.id}/comments`, { body: pickOf(k, ['Danke fürs Teilen – das hilft uns direkt weiter!', 'Machen wir genauso, funktioniert gut.', 'Spannend, mehr davon bitte 👍']) });
+    if (p?.id && i > 0) await k.call('POST', `/api/community/posts/${p.id}/comments`, { body: pickOf(k, ['Danke fuers Teilen – das hilft uns direkt weiter!', 'Machen wir genauso, funktioniert gut.', 'Spannend, mehr davon bitte 👍']) });
   }
 }

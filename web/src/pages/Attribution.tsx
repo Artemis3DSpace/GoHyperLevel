@@ -11,17 +11,17 @@ const { GoogleConversions } = lazyPages(() => import('./AdsConversions'), 'Googl
 
 /** Attribution: where leads, deals and revenue come from (report, ads, tracking settings), plus the contact card and list filter. */
 
-export const srcLabel = (v: string | null | undefined) => (v === 'direct' ? '(direkt)' : v === '(none)' ? '(keins)' : v || '(unbekannt)');
-const KIND: Record<string, string> = { visit: 'Besuch', form: 'Formular', booking: 'Termin', chat: 'Chat', purchase: 'Kauf', buy: 'Kauf' };
+export const srcLabel = (v: string | null | undefined) => (v === 'direct' ? '(direct)' : v === '(none)' ? '(none)' : v || '(unknown)');
+const KIND: Record<string, string> = { visit: 'Visit', form: 'Form', booking: 'Appointment', chat: 'Chat', purchase: 'Purchase', buy: 'Purchase' };
 const GROUPS: [string, string][] = [
-  ['source', 'Quelle'],
+  ['source', 'Source'],
   ['source_medium', 'Quelle / Medium'],
-  ['campaign', 'Kampagne'],
+  ['campaign', 'Campaign'],
   ['funnel', 'Funnel'],
 ];
 const MODELS: [string, string][] = [
-  ['first', 'Erster Kontakt'],
-  ['last', 'Letzter Kontakt'],
+  ['first', 'First touch'],
+  ['last', 'Last touch'],
 ];
 
 export function Attribution({ tab }: { tab?: string }) {
@@ -29,10 +29,10 @@ export function Attribution({ tab }: { tab?: string }) {
   const [range, setRange] = useState({ from: ymd(new Date(Date.now() - 29 * 864e5)), to: ymd(new Date()) });
   return (
     <>
-      <PageHead title="Attribution" sub="Woher Leads, Kunden und Umsatz kommen – erster und letzter Kontaktpunkt, ganz ohne Fremd-Tracking." />
+      <PageHead title="Attribution" sub="Woher Leads, Kunden and Umsatz kommen – erster and letzter Kontaktpunkt, ganz without Fremd-Tracking." />
       <Tabs
         tabs={[
-          ['report', 'Bericht'],
+          ['report', 'Report'],
           ['ads', 'Werbung: CPL & ROAS'],
           ['settings', 'Tracking & Werbekonten'],
         ]}
@@ -69,7 +69,7 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
     <>
       <RangePicker from={range.from} to={range.to} onChange={setRange}>
         <div style={{ width: 168 }}>
-          <Field label="Gruppieren nach" tour="attribution-group">
+          <Field label="Group by" tour="attribution-group">
             <Select value={group} onChange={setGroup} options={GROUPS} />
           </Field>
         </div>
@@ -88,10 +88,10 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
       ) : (
         <>
           <SortableGrid id="attribution.stats" className="stats">
-            <Stat label="Neue Leads" value={tot?.leads ?? 0} sub="Kontakte, die im Zeitraum dazukamen" />
-            <Stat label="Gewonnene Deals" value={tot?.deals_won ?? 0} sub={`Deal-Wert ${euro(tot?.deal_value ?? 0)}`} />
+            <Stat label="New leads" value={tot?.leads ?? 0} sub="Kontakte, die im Zeitraum dazukamen" />
+            <Stat label="Won deals" value={tot?.deals_won ?? 0} sub={`Deal-Wert ${euro(tot?.deal_value ?? 0)}`} />
             <Stat label="Zahlende Kunden" value={tot?.customers ?? 0} sub="mit bezahlter Rechnung" />
-            <Stat label="Umsatz" value={money(tot?.revenue_cents ?? 0)} sub="bezahlte Rechnungen inkl. Stripe" />
+            <Stat label="Revenue" value={money(tot?.revenue_cents ?? 0)} sub="bezahlte Rechnungen inkl. Stripe" />
           </SortableGrid>
           {rows.length ? (
             <div className="table-wrap">
@@ -152,7 +152,7 @@ function TrackingSettings() {
   }, [s.data]);
   if (!f) return <Spinner />;
   const save = async () => {
-    const r = await act(() => api.put('/api/attribution/settings', { enabled: f.enabled, cookie: f.cookie, cookie_days: Number(f.cookie_days), banner: f.banner, banner_text: f.banner_text }), 'Gespeichert');
+    const r = await act(() => api.put('/api/attribution/settings', { enabled: f.enabled, cookie: f.cookie, cookie_days: Number(f.cookie_days), banner: f.banner, banner_text: f.banner_text }), 'Saved');
     if (r) s.setData({ ...s.data, ...r });
   };
   return (
@@ -163,14 +163,14 @@ function TrackingSettings() {
       </p>
       <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Herkunft erfassen" />
       <div className="grid2">
-        <Field label="Besucher-Cookie" hint="Ohne Cookie zählt nur der Seitenaufruf, auf dem das Formular abgeschickt wird.">
+        <Field label="Besucher-Cookie" hint="without Cookie zählt nur the Seitenaufruf, on the the Formular abgeschickt is.">
           <Select
             value={f.cookie}
             onChange={(v) => setF({ ...f, cookie: v })}
             options={[
               ['consent', 'Nur mit Einwilligung (empfohlen)'],
               ['always', 'Immer – nur mit eigener Rechtsgrundlage'],
-              ['never', 'Nie'],
+              ['never', 'Never'],
             ]}
           />
         </Field>
@@ -208,7 +208,7 @@ export function ContactAttribution({ contactId }: { contactId: string }) {
   const s = data.summary;
   const touch = (p: 'first' | 'last') => (
     <div style={{ marginBottom: 10 }}>
-      <div className="muted small">{p === 'first' ? t('Erster Kontakt') : t('Letzter Kontakt')}</div>
+      <div className="muted small">{p === 'first' ? t('First touch') : t('Last touch')}</div>
       <div>
         <strong>{t(srcLabel(s[`${p}_source`]))}</strong> / {t(srcLabel(s[`${p}_medium`]))} {s[`${p}_campaign`] ? <Badge tone="blue">{s[`${p}_campaign`]}</Badge> : null}
       </div>
@@ -220,13 +220,13 @@ export function ContactAttribution({ contactId }: { contactId: string }) {
   );
   return (
     <div className="card">
-      <h2>{t('Herkunft')}</h2>
+      <h2>{t('Source')}</h2>
       {s ? (
         <>
           {touch('first')}
           {s.last_touch_id !== s.first_touch_id && touch('last')}
           <details className="attr-history">
-            <summary>{t('Verlauf ({n})', { n: data.touches.length })}</summary>
+            <summary>{t('History ({n})', { n: data.touches.length })}</summary>
             <ul className="timeline">
               {data.touches.map((x: any) => (
                 <li key={x.id}>
@@ -237,7 +237,7 @@ export function ContactAttribution({ contactId }: { contactId: string }) {
                     <Badge>{KIND[x.kind] ? t(KIND[x.kind]) : x.kind}</Badge> {t(srcLabel(x.source))} / {t(srcLabel(x.medium))}
                     {x.campaign ? ` · ${x.campaign}` : ''}
                     {x.ref ? ` · ${t('Affiliate {ref}', { ref: x.ref })}` : ''}
-                    <div className="muted small attr-url">{[x.landing_page, x.referrer && t('von {referrer}', { referrer: x.referrer }), x.gclid && 'gclid', x.fbclid && 'fbclid'].filter(Boolean).join(' · ')}</div>
+                    <div className="muted small attr-url">{[x.landing_page, x.referrer && t('from {referrer}', { referrer: x.referrer }), x.gclid && 'gclid', x.fbclid && 'fbclid'].filter(Boolean).join(' · ')}</div>
                   </span>
                 </li>
               ))}
@@ -245,7 +245,7 @@ export function ContactAttribution({ contactId }: { contactId: string }) {
           </details>
         </>
       ) : (
-        <p className="muted">{t('Keine Angaben – z. B. importiert, manuell angelegt oder ohne Einwilligung.')}</p>
+        <p className="muted">{t('No data – e.g. imported, added by hand or without consent.')}</p>
       )}
     </div>
   );
@@ -268,11 +268,11 @@ export function AttributionFilter({ value, onChange }: { value: AttrFilter; onCh
   return (
     <>
       <div style={{ width: 170 }}>
-        <Select value={value.attr_source} onChange={(v) => onChange({ ...value, attr_source: v })} placeholder={t('Alle Quellen')} options={[...data.sources.map((s: string) => [s, t(srcLabel(s))] as [string, string]), ['__none__', t('(ohne Herkunft)')]]} />
+        <Select value={value.attr_source} onChange={(v) => onChange({ ...value, attr_source: v })} placeholder={t('All sources')} options={[...data.sources.map((s: string) => [s, t(srcLabel(s))] as [string, string]), ['__none__', t('(no source)')]]} />
       </div>
       {data.campaigns.length > 0 && (
         <div style={{ width: 170 }}>
-          <Select value={value.attr_campaign} onChange={(v) => onChange({ ...value, attr_campaign: v })} placeholder={t('Alle Kampagnen')} options={data.campaigns} />
+          <Select value={value.attr_campaign} onChange={(v) => onChange({ ...value, attr_campaign: v })} placeholder={t('All campaigns')} options={data.campaigns} />
         </div>
       )}
       {(value.attr_source || value.attr_campaign) && value.attr_source !== '__none__' && (
@@ -281,9 +281,9 @@ export function AttributionFilter({ value, onChange }: { value: AttrFilter; onCh
             value={value.attr_touch}
             onChange={(v) => onChange({ ...value, attr_touch: v })}
             options={[
-              ['', t('Erster oder letzter')],
-              ['first', t('Erster Kontakt')],
-              ['last', t('Letzter Kontakt')],
+              ['', t('First or last')],
+              ['first', t('First touch')],
+              ['last', t('Last touch')],
             ]}
           />
         </div>

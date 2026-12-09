@@ -15,7 +15,7 @@ export function ContactDupeBanner({ contactId }: { contactId: string }) {
 }
 
 const TONE: Record<string, 'green' | 'blue' | 'gray' | 'yellow'> = { active: 'blue', paused: 'yellow', finished: 'green', stopped: 'gray' };
-const LABEL: Record<string, string> = { active: 'läuft', paused: 'pausiert', finished: 'durchlaufen', stopped: 'beendet' };
+const LABEL: Record<string, string> = { active: 'running', paused: 'paused', finished: 'durchlaufen', stopped: 'ended' };
 
 export function ContactSequences({ contactId }: { contactId: string }) {
   const list = useLoad(() => api.get<any[]>(`/api/sequence-enrollments?contact_id=${contactId}`).catch(() => null), [contactId]);
@@ -37,7 +37,7 @@ export function ContactSequences({ contactId }: { contactId: string }) {
           </div>
           <Badge tone={TONE[e.status] ?? 'gray'}>{LABEL[e.status] ?? e.status}</Badge>
           {(e.status === 'active' || e.status === 'paused') && (
-            <button className="icon-btn" aria-label="Sequenz für diese Person beenden" title="Beenden" onClick={async () => confirmAsk('Sequenz für diese Person beenden?') && (await act(() => api.post(`/api/sequence-enrollments/${e.id}/stop`, {}), 'Beendet')) && list.reload()}>
+            <button className="icon-btn" aria-label="Sequenz for diese Person beenden" title="End" onClick={async () => confirmAsk('Sequenz for diese Person beenden?') && (await act(() => api.post(`/api/sequence-enrollments/${e.id}/stop`, {}), 'Ended')) && list.reload()}>
               ✕
             </button>
           )}

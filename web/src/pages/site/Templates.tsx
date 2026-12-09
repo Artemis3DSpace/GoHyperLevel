@@ -20,7 +20,7 @@ interface Meta {
 }
 
 /** German phrases (message ids of the sites catalog), shown through t(). */
-const NEEDS: Record<string, string> = { form: 'ein Formular', calendar: 'einen Kalender', product: 'ein Produkt' };
+const NEEDS: Record<string, string> = { form: 'a form', calendar: 'a calendar', product: 'a product' };
 
 /** A scaled-down look of the template, rendered only when the card comes into view. */
 function Thumb({ id, page }: { id: string; page?: string }) {
@@ -79,23 +79,23 @@ export function TemplateGallery({ onClose, onApplied }: { onClose: () => void; o
   if (done)
     return (
       <Modal
-        title={t('Fertig – deine Website steht')}
+        title={t('Done – your website is ready')}
         onClose={() => onApplied(done)}
         footer={
           <button className="btn" onClick={() => onApplied(done)}>
-            {t('Zur Website')}
+            {t('Go to website')}
           </button>
         }
       >
         <p>
-          <b>{done.name}</b> {t('wurde aus der Vorlage angelegt:')}{' '}
-          {[t.plural(done.pages.length, { other: '{n} Seiten' }), done.wiring.form_created ? t('ein neues Formular') : '', done.wiring.collections.length ? t.plural(done.wiring.collections.length, { other: '{n} Sammlung(en) mit Beispieleinträgen' }) : ''].filter(Boolean).join(', ')}.
+          <b>{done.name}</b> {t('was created from the template:')}{' '}
+          {[t.plural(done.pages.length, { other: '{n} pages' }), done.wiring.form_created ? t('a new form') : '', done.wiring.collections.length ? t.plural(done.wiring.collections.length, { other: '{n} collections with sample entries' }) : ''].filter(Boolean).join(', ')}.
         </p>
-        {done.legal?.applied && <p className="a11y-ok">{t('Impressum und Datenschutz wurden aus deinen Firmendaten erzeugt ({kinds}).', { kinds: done.legal.kinds.join(', ') })}</p>}
+        {done.legal?.applied && <p className="a11y-ok">{t('Imprint and privacy policy were generated from your company details ({kinds}).', { kinds: done.legal.kinds.join(', ') })}</p>}
         {done.notes?.length > 0 && (
           <>
             <p>
-              <b>{t('Das fehlt noch:')}</b>
+              <b>{t('Still missing:')}</b>
             </p>
             <ul className="tpl-notes">
               {done.notes.map((n: string, i: number) => (
@@ -104,23 +104,23 @@ export function TemplateGallery({ onClose, onApplied }: { onClose: () => void; o
             </ul>
           </>
         )}
-        <p className="muted small">{t('Texte, Bilder und Farben passt du im Editor an – die Beispieltexte sind Platzhalter, bitte ersetzen.')}</p>
+        <p className="muted small">{t('You adjust texts, images and colours in the editor – the sample texts are placeholders, please replace them.')}</p>
       </Modal>
     );
 
   return (
-    <Modal title={pick ? t('Vorlage: {name}', { name: pick.name }) : t('Vorlagen')} wide className="tpl-modal" onClose={onClose}>
+    <Modal title={pick ? t('Template: {name}', { name: pick.name }) : t('Templates')} wide className="tpl-modal" onClose={onClose}>
       {pick ? (
         <Detail tpl={pick} onBack={() => setPick(null)} onDone={setDone} />
       ) : (
         <div data-tour="site-templates">
           <div className="tpl-filters">
-            <Input value={q} onChange={setQ} placeholder={t('Suchen: Coach, Restaurant, Webinar …')} aria-label={t('Vorlagen durchsuchen')} />
-            <Select value={kind} onChange={setKind} placeholder={t('Websites & Funnels')} options={[['website', t('Nur Websites')], ['funnel', t('Nur Funnels')]]} />
+            <Input value={q} onChange={setQ} placeholder={t('Search: coach, restaurant, webinar …')} aria-label={t('Search templates')} />
+            <Select value={kind} onChange={setKind} placeholder={t('Websites & funnels')} options={[['website', t('Websites only')], ['funnel', t('Funnels only')]]} />
           </div>
-          <div className="tpl-cats" role="group" aria-label={t('Kategorien')}>
+          <div className="tpl-cats" role="group" aria-label={t('Categories')}>
             <button className={`btn small ${cat ? 'secondary' : ''}`} onClick={() => setCat('')}>
-              {t('Alle ({n})', { n: list.data?.templates.length ?? 0 })}
+              {t('All ({n})', { n: list.data?.templates.length ?? 0 })}
             </button>
             {(list.data?.categories ?? []).map((c) => (
               <button key={c} className={`btn small ${cat === c ? '' : 'secondary'}`} onClick={() => setCat(c === cat ? '' : c)}>
@@ -133,14 +133,14 @@ export function TemplateGallery({ onClose, onApplied }: { onClose: () => void; o
           ) : shown.length ? (
             <div className="tpl-grid">
               {shown.map((x) => (
-                <button key={x.id} className="tpl-card" onClick={() => setPick(x)} aria-label={t('Vorlage {name} ansehen', { name: x.name })}>
+                <button key={x.id} className="tpl-card" onClick={() => setPick(x)} aria-label={t('View template {name}', { name: x.name })}>
                   <Thumb id={x.id} />
                   <span className="tpl-info">
                     <b>{x.name}</b>
                     <span className="muted small">{x.description}</span>
                     <span className="tpl-meta small">
                       <Badge tone={x.kind === 'website' ? 'blue' : 'purple'}>{x.kind === 'website' ? t('Website') : t('Funnel')}</Badge>
-                      <span className="muted">{t.plural(x.pages.length, { other: '{n} Seiten' })}</span>
+                      <span className="muted">{t.plural(x.pages.length, { other: '{n} pages' })}</span>
                     </span>
                   </span>
                   <i className="tpl-swatch" style={{ background: x.color }} aria-hidden="true" />
@@ -148,7 +148,7 @@ export function TemplateGallery({ onClose, onApplied }: { onClose: () => void; o
               ))}
             </div>
           ) : (
-            <Empty>{t('Keine Vorlage passt zur Suche.')}</Empty>
+            <Empty>{t('No template matches the search.')}</Empty>
           )}
         </div>
       )}
@@ -202,9 +202,9 @@ function Detail({ tpl, onBack, onDone }: { tpl: Meta; onBack: () => void; onDone
       <div className="tpl-pv">
         <div className="row" style={{ alignItems: 'center', marginBottom: 8 }}>
           <button className="btn small secondary" onClick={onBack}>
-            {t('← Alle Vorlagen')}
+            {t('← All templates')}
           </button>
-          <div className="tabs" style={{ margin: 0 }} role="group" aria-label={t('Seite der Vorlage')}>
+          <div className="tabs" style={{ margin: 0 }} role="group" aria-label={t('Template page')}>
             {tpl.pages.map((p) => (
               <button key={p.slug} className={p.slug === page ? 'on' : ''} onClick={() => setPage(p.slug)} aria-pressed={p.slug === page}>
                 {p.name}
@@ -216,11 +216,11 @@ function Detail({ tpl, onBack, onDone }: { tpl: Meta; onBack: () => void; onDone
             {t('Desktop')}
           </button>
           <button className={`btn small ${phone ? '' : 'secondary'}`} onClick={() => setPhone(true)} aria-pressed={phone}>
-            {t('Handy')}
+            {t('Phone')}
           </button>
         </div>
         <div className="se-frame-wrap tpl-frame-wrap">
-          <iframe className="preview-frame se-frame" style={{ width: phone ? 390 : '100%' }} title={t('Vorschau {name}', { name: tpl.name })} sandbox="allow-scripts" srcDoc={html} />
+          <iframe className="preview-frame se-frame" style={{ width: phone ? 390 : '100%' }} title={t('Preview {name}', { name: tpl.name })} sandbox="allow-scripts" srcDoc={html} />
         </div>
       </div>
 
@@ -230,35 +230,35 @@ function Detail({ tpl, onBack, onDone }: { tpl: Meta; onBack: () => void; onDone
         <p>
           <Badge tone={tpl.kind === 'website' ? 'blue' : 'purple'}>{tpl.kind === 'website' ? t('Website') : t('Funnel')}</Badge> <span className="muted small">{tpl.category}</span>
         </p>
-        <Field label={t('Name deiner Website')}>
-          <Input value={name} onChange={setName} placeholder={t('z. B. Müller Coaching')} autoFocus />
+        <Field label={t('Name of your website')}>
+          <Input value={name} onChange={setName} placeholder={t('e.g. Miller Coaching')} autoFocus />
         </Field>
         {tpl.needs.includes('form') && (
-          <Field label={t('Formular')} hint={t('Ohne Auswahl legt die Vorlage ein passendes Formular mit Einwilligung neu an.')}>
-            <Select value={formId} onChange={setFormId} placeholder={t('Neues Formular anlegen')} options={(forms.data ?? []).map((f) => [f.id, f.name])} />
+          <Field label={t('Form')} hint={t('Without a choice, the template creates a matching new form with consent.')}>
+            <Select value={formId} onChange={setFormId} placeholder={t('Create a new form')} options={(forms.data ?? []).map((f) => [f.id, f.name])} />
           </Field>
         )}
         {tpl.needs.includes('calendar') && (
-          <Field label={t('Kalender')}>
-            <Select value={calendar} onChange={setCalendar} placeholder={(calendars.data ?? []).length ? t('Ersten Kalender nehmen') : t('Noch kein Kalender – später wählen')} options={(calendars.data ?? []).map((c) => [c.slug, c.name])} />
+          <Field label={t('Calendar')}>
+            <Select value={calendar} onChange={setCalendar} placeholder={(calendars.data ?? []).length ? t('Use the first calendar') : t('No calendar yet – choose later')} options={(calendars.data ?? []).map((c) => [c.slug, c.name])} />
           </Field>
         )}
         {tpl.needs.includes('product') && (
-          <Field label={t('Produkt')} hint={t('Das Produkt aus Rechnungen → Produkte; der Kauf-Button erscheint, sobald Stripe verbunden ist.')}>
-            <Select value={product} onChange={setProduct} placeholder={t('Später wählen')} options={(products.data ?? []).filter((p) => p.active !== 0).map((p) => [p.id, p.name])} />
+          <Field label={t('Product')} hint={t('The product from Invoices → Products; the buy button appears as soon as Stripe is connected.')}>
+            <Select value={product} onChange={setProduct} placeholder={t('Choose later')} options={(products.data ?? []).filter((p) => p.active !== 0).map((p) => [p.id, p.name])} />
           </Field>
         )}
-        {tpl.collections.length > 0 && <Check checked={samples} onChange={setSamples} label={t('Beispiel-Einträge anlegen (Team, Projekte, Stimmen …)')} />}
-        {tpl.legal.length > 0 && <Check checked={legal} onChange={setLegal} label={t('Rechtsseiten ({pages}) aus den Firmendaten erzeugen', { pages: tpl.legal.map((l) => ({ impressum: t('Impressum'), datenschutz: t('Datenschutz'), widerruf: t('Widerruf') })[l] ?? l).join(', ') })} />}
+        {tpl.collections.length > 0 && <Check checked={samples} onChange={setSamples} label={t('Create sample entries (team, projects, testimonials …)')} />}
+        {tpl.legal.length > 0 && <Check checked={legal} onChange={setLegal} label={t('Generate legal pages ({pages}) from the company details', { pages: tpl.legal.map((l) => ({ impressum: t('Imprint'), datenschutz: t('Privacy'), widerruf: t('Withdrawal') })[l] ?? l).join(', ') })} />}
         {tpl.needs.length > 0 && (
           <p className="muted small">
-            {t('Diese Vorlage nutzt')} {tpl.needs.map((n) => (NEEDS[n] ? t(NEEDS[n]) : n)).join(', ')}.
+            {t('This template uses')} {tpl.needs.map((n) => (NEEDS[n] ? t(NEEDS[n]) : n)).join(', ')}.
           </p>
         )}
         <button className="btn" disabled={busy} onClick={apply} data-tour="site-template-apply">
-          {busy ? t('Wird angelegt …') : tpl.kind === 'website' ? t('Website anlegen') : t('Funnel anlegen')}
+          {busy ? t('Creating …') : tpl.kind === 'website' ? t('Create website') : t('Create funnel')}
         </button>
-        <p className="muted small">{t('Alles lässt sich danach im Editor ändern. Die Beispieltexte sind Platzhalter.')}</p>
+        <p className="muted small">{t('Everything can be changed in the editor afterwards. The sample texts are placeholders.')}</p>
       </div>
     </div>
   );

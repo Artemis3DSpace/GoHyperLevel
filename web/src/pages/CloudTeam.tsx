@@ -48,15 +48,15 @@ function InviteModal({ me, locations, onClose, onDone }: { me: CloudMe; location
         </>
       }
     >
-      <Field label="E-Mail">
+      <Field label="Email">
         <Input type="email" value={email} onChange={setEmail} autoFocus />
       </Field>
       <Field label="Name (optional)">
         <Input value={name} onChange={setName} />
       </Field>
-      <Check checked={hr} onChange={setHr} label="Darf den Bereich Personal sehen (Gehälter, Abwesenheiten)" />
+      <Check checked={hr} onChange={setHr} label="Darf the Bereich Personal sehen (Gehälter, Abwesenheiten)" />
       {agency && (
-        <Field label="Zugriff auf" hint="Leer = alle Sub-Accounts. Ein Login nur für einen Kunden bekommt die üblichen Kunden-Bereiche.">
+        <Field label="Access to" hint="Leer = alle Sub-Accounts. a Login nur for einen Kunden bekommt the üblichen Kunden-Bereiche.">
           <div className="cloud-locs">
             {locations.map((l) => (
               <Check key={l.id} checked={only.includes(l.id)} onChange={(v) => setOnly(v ? [...only, l.id] : only.filter((x) => x !== l.id))} label={l.name + (l.primary ? ' (Haupt-Konto)' : '')} />
@@ -80,7 +80,7 @@ export function CloudTeam({ me, owner, reload }: { me: CloudMe; owner: boolean; 
         <div>
           <h3 style={{ marginTop: 0 }}>Team</h3>
           <p className="muted small" style={{ marginTop: 0 }}>
-            {x.limit === null ? 'Unbegrenzt Nutzer – keine Gebühr pro Platz.' : `Dein Tarif ist für ${x.limit} Nutzer. Für mehr wechsle auf Cloud Team & Company – ohne Gebühr pro Nutzer.`}
+            {x.limit === null ? 'Unbegrenzt Nutzer – no Gebühr pro Platz.' : `Dein Tarif ist für ${x.limit} Nutzer. Für mehr wechsle auf Cloud Team & Company – ohne Gebühr pro Nutzer.`}
           </p>
         </div>
         {owner && (
@@ -125,7 +125,7 @@ export function CloudTeam({ me, owner, reload }: { me: CloudMe; owner: boolean; 
                     className="btn small ghost"
                     onClick={async () => {
                       if (!window.confirm(`${m.name || m.email} entfernen? Der Login wird gelöscht.`)) return;
-                      if (await act(() => api.del(`/api/cloud/team/${m.id}`), 'Entfernt')) {
+                      if (await act(() => api.del(`/api/cloud/team/${m.id}`), 'Removed')) {
                         void team.reload();
                         reload();
                       }
@@ -162,9 +162,9 @@ const BRAND_FIELDS: [string, string, string][] = [
   ['name', 'Name der Anwendung', 'z. B. Pixel CRM'],
   ['logo_url', 'Logo-Adresse (https://…)', ''],
   ['color', 'Akzentfarbe (#rrggbb)', '#2563eb'],
-  ['login_title', 'Überschrift auf der Anmeldeseite', ''],
+  ['login_title', 'Überschrift on the Anmeldeseite', ''],
   ['login_text', 'Text auf der Anmeldeseite', ''],
-  ['support_email', 'Support-E-Mail', ''],
+  ['support_email', 'Support email', ''],
 ];
 
 function NewClient({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
@@ -193,7 +193,7 @@ function NewClient({ onClose, onDone }: { onClose: () => void; onDone: () => voi
         </>
       }
     >
-      <Field label="Name des Kunden" hint="Jeder Kunde bekommt ein eigenes, getrenntes Konto mit Pipeline und Vorlagen – ohne Aufpreis.">
+      <Field label="Name des Kunden" hint="Every Kunde bekommt a eigenes, getrenntes Konto with Pipeline and Vorlagen – without Aufpreis.">
         <Input value={name} onChange={setName} autoFocus />
       </Field>
     </Modal>
@@ -204,7 +204,7 @@ function DeleteClient({ c, onClose, onDone }: { c: Client; onClose: () => void; 
   const [confirm, setConfirm] = useState('');
   return (
     <Modal
-      title="Kunden-Account löschen"
+      title="Kunden-Account delete"
       onClose={onClose}
       footer={
         <>
@@ -215,7 +215,7 @@ function DeleteClient({ c, onClose, onDone }: { c: Client; onClose: () => void; 
             className="btn danger"
             disabled={confirm !== c.name}
             onClick={async () => {
-              if (await act(() => api.post(`/api/cloud/clients/${c.id}/delete`, { confirm }), 'Gelöscht')) {
+              if (await act(() => api.post(`/api/cloud/clients/${c.id}/delete`, { confirm }), 'Deleted')) {
                 onDone();
                 onClose();
               }
@@ -256,7 +256,7 @@ function Branding({ reload }: { reload: () => void }) {
         className="btn"
         disabled={!v}
         onClick={async () => {
-          if (await act(() => api.put('/api/cloud/branding', v), 'Gespeichert')) {
+          if (await act(() => api.put('/api/cloud/branding', v), 'Saved')) {
             setV(null);
             void b.reload();
             reload();
@@ -283,7 +283,7 @@ function DomainModal({ c, onClose, onDone }: { c: Client; onClose: () => void; o
           <button
             className="btn"
             onClick={async () => {
-              if (await act(() => api.put('/api/cloud/domain', { location_id: c.id, domain }), 'Gespeichert')) {
+              if (await act(() => api.put('/api/cloud/domain', { location_id: c.id, domain }), 'Saved')) {
                 onDone();
                 onClose();
               }

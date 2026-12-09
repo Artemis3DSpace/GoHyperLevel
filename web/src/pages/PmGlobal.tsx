@@ -52,13 +52,13 @@ function TimerChip() {
   }, []);
   if (!run)
     return (
-      <Link to="time" className="btn secondary small pm-chip-idle" tour="pm-timer-chip" label={t('Zeiterfassung')}>
-        <Icon name="schedule" size={14} /> <span>{t('Zeit')}</span>
+      <Link to="time" className="btn secondary small pm-chip-idle" tour="pm-timer-chip" label={t('Time tracking')}>
+        <Icon name="schedule" size={14} /> <span>{t('Time')}</span>
       </Link>
     );
-  const title = run.task_title || run.project_name || t('Zeiterfassung');
+  const title = run.task_title || run.project_name || t('Time tracking');
   return (
-    <span className="pm-chip" data-tour="pm-timer-chip" role="status" aria-label={t('Timer läuft: {title}', { title })}>
+    <span className="pm-chip" data-tour="pm-timer-chip" role="status" aria-label={t('Timer running: {title}', { title })}>
       <i className="pm-chip-dot" aria-hidden="true" />
       <Link to={run.task_id && !run.other_location ? `pm/task/${run.task_id}` : 'time'} className="pm-chip-link">
         <Clock since={run.started_at} />
@@ -70,8 +70,8 @@ function TimerChip() {
       <button
         type="button"
         className="pm-chip-stop"
-        aria-label={t('Timer stoppen')}
-        title={t('Timer stoppen')}
+        aria-label={t('Stop timer')}
+        title={t('Stop timer')}
         onClick={async () => {
           if (await act(() => api.post('/api/pm/timer/stop', {}))) (setRun(null), window.dispatchEvent(new Event('pm:timer')));
         }}
@@ -102,7 +102,7 @@ function Bell() {
   }, []);
   return (
     <Pop
-      label={data.unread ? t.plural(data.unread, { one: '{n} ungelesene Benachrichtigung', other: '{n} ungelesene Benachrichtigungen' }) : t('Benachrichtigungen')}
+      label={data.unread ? t.plural(data.unread, { one: '{n} ungelesene Benachrichtigung', other: '{n} unread notifications' }) : t('Notifications')}
       width={340}
       className="pm-bell"
       button={
@@ -115,7 +115,7 @@ function Bell() {
       {(close) => (
         <div className="pm-notes" data-tour="pm-notifications">
           <div className="pm-notes-head">
-            <strong>{t('Benachrichtigungen')}</strong>
+            <strong>{t('Notifications')}</strong>
             {data.unread > 0 && (
               <button
                 type="button"
@@ -124,7 +124,7 @@ function Bell() {
                   if (await act(() => api.post('/api/pm/notifications/read', { all: true }))) void load();
                 }}
               >
-                {t('Alle gelesen')}
+                {t('Mark all read')}
               </button>
             )}
           </div>
@@ -149,7 +149,7 @@ function Bell() {
               </span>
             </button>
           ))}
-          {!data.items.length && <p className="muted small" style={{ padding: 12 }}>{t('Nichts Neues. Hier erscheinen Erwähnungen, Zuweisungen und Fristen.')}</p>}
+          {!data.items.length && <p className="muted small" style={{ padding: 12 }}>{t('Nothing new. Mentions, assignments and deadlines show up here.')}</p>}
         </div>
       )}
     </Pop>

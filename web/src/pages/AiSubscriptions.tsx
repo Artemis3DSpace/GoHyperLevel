@@ -6,7 +6,7 @@ import './AiGallery.css';
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Einstellungen → KI-Anbieter, top: "Mit deinem Abo". Two big cards:
+ * Einstellungen → KI-Anbieter, top: "With your subscription". Two big cards:
  *  - Mit ChatGPT anmelden – OpenAI's official "Sign in with ChatGPT" for open-source apps (modules/ai-subscriptions.ts): sign in at
  *    OpenAI, paste the address the browser lands on, done. Personal: only you can use it, for your own chats, assistant actions and
  *    Werkstatt builds; refreshes itself; disconnect revokes it.
@@ -22,7 +22,7 @@ const OPENAI_POLICY_URL = 'https://developers.openai.com/siwc/token-sharing-open
 const when = (iso?: string | null) => (iso ? new Date(iso).toLocaleString('de-DE', { dateStyle: 'medium', timeStyle: 'short' }) : '–');
 const day = (iso?: string | null) => (iso ? new Date(iso).toLocaleDateString('de-DE', { dateStyle: 'medium' }) : '–');
 export function ago(iso?: string | null, nowMs = Date.now()) {
-  if (!iso) return 'noch nie';
+  if (!iso) return 'never';
   const s = Math.max(0, Math.round((nowMs - Date.parse(iso)) / 1000));
   if (s < 10) return 'gerade eben';
   if (s < 90) return `vor ${s} s`;
@@ -31,7 +31,7 @@ export function ago(iso?: string | null, nowMs = Date.now()) {
   return `vor ${Math.round(s / 86_400)} Tagen`;
 }
 
-function CopyBtn({ text, label = 'Kopieren' }: { text: string; label?: string }) {
+function CopyBtn({ text, label = 'Copy' }: { text: string; label?: string }) {
   const [done, setDone] = useState(false);
   return (
     <button
@@ -44,11 +44,11 @@ function CopyBtn({ text, label = 'Kopieren' }: { text: string; label?: string })
           setDone(true);
           setTimeout(() => setDone(false), 1600);
         } catch {
-          toast('Kopieren nicht möglich – bitte von Hand markieren.');
+          toast('Kopieren not possible – please von Hand markieren.');
         }
       }}
     >
-      {done ? 'Kopiert ✓' : label}
+      {done ? 'Copied ✓' : label}
     </button>
   );
 }
@@ -98,7 +98,7 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
     }
   };
   return (
-    <Modal title={again ? 'Neu mit ChatGPT anmelden' : 'Mit ChatGPT anmelden'} onClose={onClose} wide>
+    <Modal title={again ? 'Sign up with ChatGPT for the first time' : 'Sign in with ChatGPT'} onClose={onClose} wide>
       {step === 'done' ? (
         <>
           <div className="aisub-callout ok">
@@ -135,7 +135,7 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
                     <a className="btn aisub-btn" href={url} target="_blank" rel="noopener noreferrer">
                       ChatGPT öffnen ↗
                     </a>
-                    <CopyBtn text={url} label="Link kopieren" />
+                    <CopyBtn text={url} label="Copy link" />
                     <span className="aisub-note">Gültig bis {new Date(expires).toLocaleTimeString('de-DE', { timeStyle: 'short' })} Uhr.</span>
                   </div>
                 )}
@@ -156,7 +156,7 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
                 {error && <p className="aisub-err" role="alert">{error}</p>}
                 <div className="aisub-row" style={{ marginTop: 8 }}>
                   <button className="btn aisub-btn" onClick={finish} disabled={step !== 'paste' || busy || !paste.trim()}>
-                    {busy ? 'Verbinde …' : 'Verbinden'}
+                    {busy ? 'Verbinde …' : 'Connect'}
                   </button>
                   <button className="btn secondary aisub-btn" onClick={onClose}>
                     Abbrechen
@@ -228,7 +228,7 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
           <p className="aisub-sub">Plus, Pro oder Team: Der KI-Agent, der Assistent und die Werkstatt laufen auf deinem eigenen ChatGPT-Plan – ohne API-Schlüssel, nur für dich persönlich.</p>
           {f.available ? (
             <button className="aisub-big" onClick={() => setOpen(true)} data-tour="aisub-chatgpt-btn">
-              {c?.status === 'expired' || c?.status === 'plan_disabled' ? 'Neu mit ChatGPT anmelden' : 'Mit ChatGPT anmelden'}
+              {c?.status === 'expired' || c?.status === 'plan_disabled' ? 'Sign up with ChatGPT for the first time' : 'Sign in with ChatGPT'}
             </button>
           ) : (
             <>
@@ -240,7 +240,7 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
                 {f.reason}
                 {admin && f.state === 'off_admin' && (
                   <div style={{ marginTop: 8 }}>
-                    <button className="btn aisub-btn" onClick={async () => (await act(() => api.put('/api/ai-subscriptions/admin', { chatgpt: true }), 'Eingeschaltet')) && reload()}>
+                    <button className="btn aisub-btn" onClick={async () => (await act(() => api.put('/api/ai-subscriptions/admin', { chatgpt: true }), 'On')) && reload()}>
                       Wieder einschalten (Agentur)
                     </button>
                   </div>
@@ -269,10 +269,10 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
           </dl>
           {c.status_message && <div className="aisub-callout warn" style={{ margin: 0 }}>{c.status_message}</div>}
           <div className="aisub-device-fields">
-            {modelSelect('model', 'Modell')}
-            {modelSelect('werkstatt_model', 'Modell für die Werkstatt')}
+            {modelSelect('model', 'Model')}
+            {modelSelect('werkstatt_model', 'Modell for the Werkstatt')}
           </div>
-          <div className="aisub-uses" role="group" aria-label="Wofür darf dein Abo genutzt werden?">
+          <div className="aisub-uses" role="group" aria-label="Wofür darf dein Abo genutzt are?">
             {data.uses.map((u: any) => (
               <Check key={u.id} checked={!!c.uses[u.id]} onChange={(v) => void patch({ uses: { [u.id]: v } })} label={<span title={u.hint}>{u.label}</span>} />
             ))}
@@ -289,7 +289,7 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
                 reload();
               }}
             >
-              {testing ? 'Teste …' : 'Verbindung testen'}
+              {testing ? 'Testing …' : 'Test connection'}
             </button>
             <button className="btn secondary aisub-btn" onClick={() => setOpen(true)}>
               Neu anmelden
@@ -297,7 +297,7 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
             <button
               className="btn ghost aisub-btn"
               onClick={async () => {
-                if (!confirmAsk('ChatGPT-Abo trennen? HyperLevel widerruft die Freigabe bei OpenAI und löscht die Zugangsdaten.')) return;
+                if (!confirmAsk('ChatGPT-Abo trennen? HyperLevel widerruft the Freigabe for OpenAI and löscht the Zugangsdaten.')) return;
                 const r = await act(() => api.del('/api/ai-subscriptions/chatgpt'));
                 if (r) toast(r.revoked ? 'Getrennt – Freigabe bei OpenAI widerrufen' : r.note);
                 reload();
@@ -368,7 +368,7 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
   };
   const cmd = code ? (os === 'windows' ? code.command_windows : code.command_oneline) : '';
   return (
-    <Modal title={cli === 'claude' ? 'Mit Claude verbinden' : 'ChatGPT über die Codex CLI verbinden'} onClose={onClose} wide>
+    <Modal title={cli === 'claude' ? 'Connect with Claude' : 'ChatGPT over the Codex CLI verbinden'} onClose={onClose} wide>
       {cli === 'claude' ? (
         <div className="aisub-callout">
           <strong>Warum läuft das über deinen Rechner?</strong>
@@ -417,7 +417,7 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
             <h4>Rechner verbinden</h4>
             {!code || left === 0 ? (
               <>
-                <p className="aisub-note">{code ? 'Der Code ist abgelaufen.' : 'Erzeugt einen Code, der 10 Minuten und nur einmal gilt.'}</p>
+                <p className="aisub-note">{code ? 'Der Code ist abgelaufen.' : 'creates einen Code, the 10 Minuten and nur einmal gilt.'}</p>
                 <button className="btn aisub-btn" onClick={generate} disabled={!enabled}>
                   {code ? 'Neuen Code erzeugen' : 'Verbindungs-Code erzeugen'}
                 </button>
@@ -466,7 +466,7 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
                   <div className="aisub-device-head">
                     <span className={`dot ${d.online ? 'on' : ''}`} aria-hidden="true" />
                     <span className="grow">{d.name}</span>
-                    <Badge tone={d.online ? 'green' : 'gray'}>{d.online ? 'Verbunden' : 'Offline'}</Badge>
+                    <Badge tone={d.online ? 'green' : 'gray'}>{d.online ? 'Connected' : 'Offline'}</Badge>
                     <span className="aisub-note">zuletzt gesehen {ago(d.last_seen_at, tick)}</span>
                   </div>
                   <div className="aisub-device-fields">
@@ -584,7 +584,7 @@ export function AiSubscriptions({ onAddProvider }: { onAddProvider: (presetId: s
           <Check
             checked={d.features.chatgpt.state !== 'off_admin'}
             onChange={async (v) => (await act(() => api.put('/api/ai-subscriptions/admin', { chatgpt: v }), v ? '„Mit ChatGPT anmelden“ eingeschaltet' : '„Mit ChatGPT anmelden“ ausgeschaltet')) && reload()}
-            label="„Mit ChatGPT anmelden“ für diese Agentur erlauben (Agentur-Admin)"
+            label="„with ChatGPT anmelden“ for diese Agentur erlauben (Agentur-Admin)"
           />
         </div>
       )}

@@ -5,7 +5,7 @@ import { Badge, CodeBox, Empty, Field, Input, Modal, Select, Spinner, act, confi
 import { MoreFields } from '../areas/fields';
 import { SignupLink } from '../referrals';
 
-const VIA: Record<string, [string, any]> = { session: ['Anmeldung', 'gray'], api_key: ['API-Schlüssel', 'blue'], agency_key: ['Agentur-Schlüssel', 'purple'], mcp: ['MCP / KI', 'purple'], app: ['App', 'green'], public: ['öffentlich', 'gray'], system: ['System', 'gray'] };
+const VIA: Record<string, [string, any]> = { session: ['Sign-in', 'gray'], api_key: ['API key', 'blue'], agency_key: ['Agency key', 'purple'], mcp: ['MCP / KI', 'purple'], app: ['App', 'green'], public: ['publicly', 'gray'], system: ['System', 'gray'] };
 
 export function ApiAndMcp() {
   const keys = useLoad(() => api.get<any[]>('/api/agency/api-keys'), []);
@@ -23,7 +23,7 @@ export function ApiAndMcp() {
             <Input value={name} onChange={setName} />
           </Field>
           <Field label="Rechte">
-            <Select value={scope} onChange={setScope} options={[['write', 'Lesen & schreiben'], ['read', 'Nur lesen']]} />
+            <Select value={scope} onChange={setScope} options={[['write', 'Lesen & schreiben'], ['read', 'Read only']]} />
           </Field>
         </div>
         <button
@@ -43,7 +43,7 @@ export function ApiAndMcp() {
               {keys.data.map((k) => (
                 <tr key={k.id}>
                   <td>
-                    <strong>{k.name}</strong> <Badge tone={k.scope === 'read' ? 'gray' : 'purple'}>{k.scope === 'read' ? 'lesen' : 'schreiben'}</Badge>
+                    <strong>{k.name}</strong> <Badge tone={k.scope === 'read' ? 'gray' : 'purple'}>{k.scope === 'read' ? 'read' : 'schreiben'}</Badge>
                     <div className="muted small">
                       {k.prefix}… · zuletzt {k.last_used_at ? dt(k.last_used_at) : 'nie'}
                     </div>
@@ -64,13 +64,13 @@ export function ApiAndMcp() {
       <div className="card" style={{ flex: '2 1 480px' }} data-tour="agency-mcp">
         <h2>MCP-Server (für Claude & andere KI-Assistenten)</h2>
         <p className="muted small">27 Werkzeuge: Projekte, Steckbriefe, Kontakte, Pipelines, Deals, Aufgaben, Posteingang, E-Mail-Import, Social-Posts, Protokoll. Jede Änderung landet im Protokoll („MCP / KI“).</p>
-        <Field label="Adresse">
+        <Field label="Address">
           <CodeBox text={`${base}/mcp`} />
         </Field>
         <Field label="Claude Code (Terminal)">
           <CodeBox text={`claude mcp add --transport http ghl ${base}/mcp --header "Authorization: Bearer pghla_…"`} />
         </Field>
-        <MoreFields id="agency-mcp-clients" label="Claude Desktop (JSON) und REST-API">
+        <MoreFields id="agency-mcp-clients" label="Claude Desktop (JSON) and REST-API">
           <Field label="Claude Desktop / andere (claude_desktop_config.json)">
             <CodeBox text={JSON.stringify({ mcpServers: { ghl: { command: 'npx', args: ['-y', 'mcp-remote', `${base}/mcp`, '--header', 'Authorization: Bearer pghla_…'] } } }, null, 2)} />
           </Field>
@@ -178,7 +178,7 @@ export function AllTasks() {
               {shown.map((t) => (
                 <tr key={t.id}>
                   <td>
-                    <input type="checkbox" aria-label="Erledigt" onChange={() => toggle(t)} />
+                    <input type="checkbox" aria-label="Done" onChange={() => toggle(t)} />
                   </td>
                   <td>
                     <strong>{t.title}</strong>
@@ -208,10 +208,10 @@ export function AllTasks() {
 }
 
 const RULE_FIELDS: [string, string][] = [
-  ['domain', 'Domain ist'],
-  ['address', 'Adresse ist'],
-  ['subject', 'Betreff enthält'],
-  ['any', 'Text enthält'],
+  ['domain', 'Domain is'],
+  ['address', 'The address is '],
+  ['subject', 'Subject contains'],
+  ['any', 'Text Contains'],
 ];
 
 export function MailAccounts() {
@@ -222,7 +222,7 @@ export function MailAccounts() {
   const options = locs.data.map((l: any) => [l.id, l.name] as [string, string]);
   const save = async () => {
     const body = { ...edit };
-    const r = await act(() => (edit.id ? api.patch(`/api/agency/mail-accounts/${edit.id}`, body) : api.post('/api/agency/mail-accounts', body)), 'Gespeichert');
+    const r = await act(() => (edit.id ? api.patch(`/api/agency/mail-accounts/${edit.id}`, body) : api.post('/api/agency/mail-accounts', body)), 'Saved');
     if (r) (setEdit(null), list.reload());
   };
   return (
@@ -281,7 +281,7 @@ export function MailAccounts() {
               <Input type="password" value={edit.password} onChange={(v) => setEdit({ ...edit, password: v })} autoComplete="new-password" />
             </Field>
           </div>
-          <Field label="Standard-Projekt (für Mails ohne Regel)" hint="Leer lassen, damit Newsletter & Co. draußen bleiben.">
+          <Field label="Standard-Projekt (for Mails without Regel)" hint="Leer lassen, damit Newsletter & Co. draußen bleiben.">
             <Select value={edit.default_location_id ?? ''} onChange={(v) => setEdit({ ...edit, default_location_id: v })} placeholder="– keins (nur Regeln) –" options={options} />
           </Field>
           <Field label="Regeln (erste passende gewinnt)">
@@ -290,7 +290,7 @@ export function MailAccounts() {
                 <Select value={r.field} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, field: v } : x)) })} options={RULE_FIELDS} />
                 <Input value={r.value} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, value: v } : x)) })} placeholder="z. B. partner-firma.de" />
                 <Select value={r.location_id} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, location_id: v } : x)) })} placeholder="→ Projekt" options={options} />
-                <button className="btn small ghost" aria-label="Regel entfernen" onClick={() => setEdit({ ...edit, rules: edit.rules.filter((_: any, j: number) => j !== i) })}>
+                <button className="btn small ghost" aria-label="Remove rule" onClick={() => setEdit({ ...edit, rules: edit.rules.filter((_: any, j: number) => j !== i) })}>
                   ✕
                 </button>
               </div>

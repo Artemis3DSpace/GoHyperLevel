@@ -11,8 +11,8 @@ import { MoreFields } from '../areas/fields';
  */
 
 type Result = { ok: boolean; info?: string; error?: string } | undefined;
-const KEEP = '•••••• gespeichert – leer lassen zum Behalten';
-const INBOX_CHANNELS: [string, string][] = [['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Website-Chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram'], ['discord', 'Discord']];
+const KEEP = '•••••• saved – leave blank to keep';
+const INBOX_CHANNELS: [string, string][] = [['email', 'Email'], ['sms', 'SMS'], ['chat', 'Website chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram'], ['discord', 'Discord']];
 
 function Line({ r }: { r: Result }) {
   if (!r) return null;
@@ -78,7 +78,7 @@ function TelegramCard() {
   if (!s.data) return <div className="card"><Spinner /></div>;
   const d = s.data;
   const save = async () => {
-    const r = await act(() => api.put('/api/settings/channels/telegram', { ...f, bot_token: f.bot_token || undefined }), 'Gespeichert');
+    const r = await act(() => api.put('/api/settings/channels/telegram', { ...f, bot_token: f.bot_token || undefined }), 'Saved');
     if (r) (s.setData({ ...r, webhook_url: d.webhook_url }), setF((x) => ({ ...x, bot_token: '' })));
   };
   const link = d.bot ? `https://t.me/${d.bot.username}${/^[A-Za-z0-9_-]{1,64}$/.test(campaign) ? `?start=${campaign}` : ''}` : '';
@@ -96,7 +96,7 @@ function TelegramCard() {
       </Field>
       {d.bot && (
         <div className="grid2" data-tour="telegram-deeplink">
-          <Field label="Kampagnen-Link (Quelle für neue Leads)" hint="Wer den Link öffnet und „Start“ drückt, wird Kontakt mit Quelle telegram / bot / Kampagne – Auslöser „Telegram-Bot gestartet“.">
+          <Field label="Kampagnen-Link (Quelle for new Leads)" hint="who the Link öffnet and „Start“ drückt, is Kontakt with Quelle telegram / bot / Kampagne – Auslöser „Telegram-Bot gestartet“.">
             <Input value={campaign} onChange={setCampaign} placeholder="z. B. messe-2026" maxLength={64} />
           </Field>
           <Field label="Link">
@@ -108,8 +108,8 @@ function TelegramCard() {
         <Field label="Tags beim Start (Komma)">
           <Input value={f.start_tags} onChange={(v) => setF({ ...f, start_tags: v })} placeholder="telegram-lead" />
         </Field>
-        <Field label="Begrüßung nach /start (optional)" hint={<MergeHint />}>
-          <Textarea value={f.welcome} onChange={(v) => setF({ ...f, welcome: v })} rows={2} placeholder="Hallo {{contact.first_name|}}, danke für deine Nachricht! Wir melden uns gleich." />
+        <Field label="Begrüßung after /start (optional)" hint={<MergeHint />}>
+          <Textarea value={f.welcome} onChange={(v) => setF({ ...f, welcome: v })} rows={2} placeholder="Hallo {{contact.first_name|}}, danke for deine Nachricht! Wir melden uns gleich." />
         </Field>
         <Field label="Webhook-Adresse (setzt „Webhook setzen“ automatisch)">
           <CodeBox text={d.webhook_url} />
@@ -126,7 +126,7 @@ function TelegramCard() {
           Verbindung testen
         </button>
         {d.token_set && (
-          <button className="btn ghost danger-text" onClick={async () => confirmAsk('Telegram trennen? Bisherige Nachrichten bleiben erhalten.') && (await act(() => api.del('/api/settings/channels/telegram'), 'Getrennt')) && s.reload()}>
+          <button className="btn ghost danger-text" onClick={async () => confirmAsk('Telegram trennen? Bisherige Nachrichten bleiben erhalten.') && (await act(() => api.del('/api/settings/channels/telegram'), 'Disconnected')) && s.reload()}>
             Trennen
           </button>
         )}
@@ -148,7 +148,7 @@ function DiscordCard() {
   const d = s.data;
   const gw = d.gateway?.status;
   const save = async () => {
-    const r = await act(() => api.put('/api/settings/channels/discord', { ...f, bot_token: f.bot_token || undefined }), 'Gespeichert');
+    const r = await act(() => api.put('/api/settings/channels/discord', { ...f, bot_token: f.bot_token || undefined }), 'Saved');
     if (r) (s.setData(r), setF((x) => ({ ...x, bot_token: '' })));
   };
   return (
@@ -177,10 +177,10 @@ function DiscordCard() {
       )}
       <MoreFields id="channels-discord" values={[d.reply_in_channel, d.command_reply]}>
         <Check checked={f.reply_in_channel} onChange={(v) => setF({ ...f, reply_in_channel: v })} label="Auf Kanal-Nachrichten im Kanal antworten (sonst per Direktnachricht)" />
-        <Field label="Antwort auf /support (nur für die Person sichtbar)">
+        <Field label="Antwort on /support (nur for the Person visible)">
           <Input value={f.command_reply} onChange={(v) => setF({ ...f, command_reply: v })} placeholder="Danke! Wir antworten dir per Direktnachricht." />
         </Field>
-        <Field label="Interactions Endpoint URL (Developer Portal → General Information, für /support)">
+        <Field label="Interactions Endpoint URL (Developer Portal → General Information, for /support)">
           <CodeBox text={d.interactions_url} />
         </Field>
       </MoreFields>
@@ -195,7 +195,7 @@ function DiscordCard() {
           /support registrieren
         </button>
         {d.token_set && (
-          <button className="btn ghost danger-text" onClick={async () => confirmAsk('Discord trennen? Bisherige Nachrichten bleiben erhalten.') && (await act(() => api.del('/api/settings/channels/discord'), 'Getrennt')) && s.reload()}>
+          <button className="btn ghost danger-text" onClick={async () => confirmAsk('Discord trennen? Bisherige Nachrichten bleiben erhalten.') && (await act(() => api.del('/api/settings/channels/discord'), 'Disconnected')) && s.reload()}>
             Trennen
           </button>
         )}
@@ -218,7 +218,7 @@ function SlackCard() {
   const save = async () => {
     const body: Record<string, any> = { mode: f.mode, channel: f.channel, channels: f.channels };
     for (const k of ['bot_token', 'signing_secret', 'webhook_url'] as const) if (f[k]) body[k] = f[k];
-    const r = await act(() => api.put('/api/settings/channels/slack', body), 'Gespeichert');
+    const r = await act(() => api.put('/api/settings/channels/slack', body), 'Saved');
     if (r) s.setData(r);
   };
   const toggle = (ch: string, on: boolean) => setF({ ...f, channels: on ? [...f.channels, ch] : f.channels.filter((x) => x !== ch) });
@@ -229,7 +229,7 @@ function SlackCard() {
         <SignupLink id="slack" />
       </Head>
       <p className="muted small">Neue Kundennachrichten erscheinen als Thread in einem Slack-Kanal. Wer im Thread antwortet, schreibt dem Kunden über seinen Kanal (E-Mail, SMS, WhatsApp, Telegram …). Nachrichten mit <code>//</code> am Anfang bleiben intern.</p>
-      <div className="seg" role="group" aria-label="Art" style={{ marginBottom: 10 }}>
+      <div className="seg" role="group" aria-label="Type" style={{ marginBottom: 10 }}>
         <button type="button" className={f.mode === 'bot' ? 'on' : ''} onClick={() => setF({ ...f, mode: 'bot' })}>
           Slack-App (mit Antworten)
         </button>
@@ -248,10 +248,10 @@ function SlackCard() {
             </Field>
           </div>
           <MoreFields id="channels-slack-replies" label="Antworten aus Slack" values={[d.signing_secret_set]}>
-            <Field label="Signing Secret (für Antworten aus Slack)">
+            <Field label="Signing Secret (for Antworten from Slack)">
               <Input type="password" autoComplete="new-password" value={f.signing_secret} onChange={(v) => setF({ ...f, signing_secret: v })} placeholder={d.signing_secret_set ? KEEP : 'Basic Information → App Credentials'} />
             </Field>
-            <Field label="Request URL für Event Subscriptions (Bot-Events message.channels, message.groups)">
+            <Field label="Request URL for Event Subscriptions (Bot-Events message.channels, message.groups)">
               <CodeBox text={d.events_url} />
             </Field>
           </MoreFields>
@@ -279,7 +279,7 @@ function SlackCard() {
           Testnachricht
         </button>
         {d.configured && (
-          <button className="btn ghost danger-text" onClick={async () => confirmAsk('Slack trennen?') && (await act(() => api.del('/api/settings/channels/slack'), 'Getrennt')) && s.reload()}>
+          <button className="btn ghost danger-text" onClick={async () => confirmAsk('Slack trennen?') && (await act(() => api.del('/api/settings/channels/slack'), 'Disconnected')) && s.reload()}>
             Trennen
           </button>
         )}
@@ -304,22 +304,22 @@ function PushCard() {
       <p className="muted small">
         Besucher deiner Funnels und Websites können Browser-Benachrichtigungen erlauben (Glocke unten links). Sobald sie ein Formular ausfüllen, gehört die Anmeldung zum Kontakt – dann sendet die Workflow-Aktion <b>„Push an Kontakt“</b>. Kostenlos, ohne Fremddienst.
       </p>
-      <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Glocke auf Funnels und Websites zeigen" tour="push-enabled" />
+      <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Glocke on Funnels and Websites zeigen" tour="push-enabled" />
       <div className="grid2">
         <Field label="Text der Glocke">
           <Input value={f.button} onChange={(v) => setF({ ...f, button: v })} maxLength={40} />
         </Field>
-        <Field label="Überschrift im Fenster">
+        <Field label="Überschrift in Fenster">
           <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} maxLength={80} />
         </Field>
       </div>
-      <Field label="Erklärung im Fenster">
+      <Field label="Erklärung in Fenster">
         <Textarea value={f.text} onChange={(v) => setF({ ...f, text: v })} rows={2} maxLength={400} />
       </Field>
-      <Field label="Anmelde-Link (auch für E-Mails oder fremde Websites)" hint={`${d.linked} von ${d.subscribers} Anmeldungen gehören schon zu einem Kontakt.`}>
+      <Field label="Anmelde-Link (also for E-Mails or fremde Websites)" hint={`${d.linked} von ${d.subscribers} Anmeldungen gehören schon zu einem Kontakt.`}>
         <CodeBox text={d.subscribe_url} />
       </Field>
-      <button className="btn" onClick={async () => { const r = await act(() => api.put('/api/settings/channels/push', f), 'Gespeichert'); if (r) s.setData(r); }}>
+      <button className="btn" onClick={async () => { const r = await act(() => api.put('/api/settings/channels/push', f), 'Saved'); if (r) s.setData(r); }}>
         Speichern
       </button>
     </div>
@@ -334,7 +334,7 @@ export function TelegramStep({ step, set }: { step: any; set: (p: any) => void }
       <Field label="Text">
         <Textarea value={step.body} onChange={(v) => set({ body: v })} rows={4} />
       </Field>
-      <Field label="Datei-Link (optional)" hint="https-Link zu Bild, PDF, Audio oder Video – der Text wird zur Bildunterschrift (max. 1024 Zeichen).">
+      <Field label="Datei-Link (optional)" hint="https-Link to Bild, PDF, Audio or Video – the Text is zur Bildunterschrift (max. 1024 Zeichen).">
         <Input value={step.media_url} onChange={(v) => set({ media_url: v })} placeholder="https://…" />
       </Field>
       <MergeHint />

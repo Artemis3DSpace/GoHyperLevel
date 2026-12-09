@@ -16,17 +16,17 @@ const loc = () => encodeURIComponent(currentLocation());
 const ymd = (iso?: string | null) => (iso ? String(iso).slice(0, 10) : '');
 
 export const STATE_LABEL: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow' | 'purple']> = {
-  draft: ['Entwurf', 'gray'],
-  open: ['offen', 'yellow'],
-  partially_paid: ['teilweise bezahlt', 'blue'],
-  paid: ['bezahlt', 'green'],
-  cancelled: ['storniert', 'red'],
-  credited: ['gutgeschrieben', 'gray'],
-  discarded: ['verworfen', 'gray'],
-  accepted: ['angenommen', 'green'],
+  draft: ['Draft', 'gray'],
+  open: ['open', 'yellow'],
+  partially_paid: ['partly paid', 'blue'],
+  paid: ['paid', 'green'],
+  cancelled: ['cancelled', 'red'],
+  credited: ['credited', 'gray'],
+  discarded: ['discarded', 'gray'],
+  accepted: ['accepted', 'green'],
 };
 
-export const TYPE_LABEL: Record<string, string> = { standard: 'Rechnung', partial: 'Abschlagsrechnung', final: 'Schlussrechnung' };
+export const TYPE_LABEL: Record<string, string> = { standard: 'Invoice', partial: 'Partial invoice', final: 'Final invoice' };
 
 /** Invoice settings and the lists the editor needs (tax modes, units, ranges), loaded once per screen. */
 export function useInvoiceSettings() {
@@ -38,7 +38,7 @@ export function useInvoiceSettings() {
 export function LockBar({ inv }: { inv: any }) {
   const verify = async () => {
     const r = await act(() => api.get<any>(`/api/invoices/${inv.id}/verify`));
-    if (r) toast(r.ok ? 'Unverändert ✓ – die Prüfsumme (SHA-256) stimmt' : `Achtung: ${r.checks.filter((c: any) => !c.ok).map((c: any) => c.name).join(', ')} weicht von der festgeschriebenen Fassung ab`);
+    if (r) toast(r.ok ? 'Unverändert ✓ – the checksum (SHA-256) stimmt' : `Achtung: ${r.checks.filter((c: any) => !c.ok).map((c: any) => c.name).join(', ')} weicht von der festgeschriebenen Fassung ab`);
   };
   if (inv.status === 'void' && !inv.locked) return <div className="card notice-card" data-tour="invoice-lock">Dieser Entwurf wurde verworfen – es wurde nie eine Nummer vergeben.</div>;
   if (!inv.locked) return null;
@@ -50,14 +50,14 @@ export function LockBar({ inv }: { inv: any }) {
         {inv.doc_hash && <span className="muted mono"> · SHA-256 {String(inv.doc_hash).slice(0, 12)}…</span>}
         <div className="muted small">
           Positionen, Beträge und Kundendaten sind gesperrt. Änderbar bleiben Hinweistext, Fälligkeit und Zahlungslink.
-          {inv.kind === 'invoice' && inv.status !== 'void' ? ' Eine Korrektur geht nur per Stornorechnung oder Gutschrift.' : ''}
+          {inv.kind === 'invoice' && inv.status !== 'void' ? ' a Korrektur geht nur per Stornorechnung or Gutschrift.' : ''}
           {inv.status === 'void' && inv.storno_id && (
             <>
               {' '}
               Storniert durch <Link to={`invoices/${inv.storno_id}`}>Stornorechnung</Link>.
             </>
           )}
-          {inv.state === 'credited' && ' Vollständig gutgeschrieben – die Rechnung ist geschlossen, die Gutschriften stehen daneben.'}
+          {inv.state === 'credited' && ' Vollständig gutgeschrieben – the invoice is geschlossen, the Gutschriften stehen daneben.'}
           {inv.ref && (
             <>
               {' '}
@@ -82,7 +82,7 @@ export function FinaliseModal({ inv, onClose, onDone, send, email }: { inv: any;
   const blocked = !!p && (p.errors.length > 0 || (p.strict && p.warnings.length > 0));
   const go = async () => {
     setBusy(true);
-    const r = await act(() => api.post<any>(send ? `/api/invoices/${inv.id}/send` : `/api/invoices/${inv.id}/finalise`, {}), send ? 'Festgeschrieben und gesendet' : 'Rechnung festgeschrieben');
+    const r = await act(() => api.post<any>(send ? `/api/invoices/${inv.id}/send` : `/api/invoices/${inv.id}/finalise`, {}), send ? 'Festgeschrieben and gesendet' : 'Rechnung festgeschrieben');
     setBusy(false);
     if (r) {
       if (r.warnings?.length) toast(`Hinweis: ${r.warnings[0]}`);
@@ -91,7 +91,7 @@ export function FinaliseModal({ inv, onClose, onDone, send, email }: { inv: any;
   };
   return (
     <Modal
-      title={`${inv.kind === 'credit_note' ? 'Gutschrift' : 'Rechnung'} ${send ? 'festschreiben und senden' : 'festschreiben'}`}
+      title={`${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ${send ? 'festschreiben and senden' : 'festschreiben'}`}
       onClose={onClose}
       footer={
         <>
@@ -99,7 +99,7 @@ export function FinaliseModal({ inv, onClose, onDone, send, email }: { inv: any;
             Abbrechen
           </button>
           <button className="btn" data-tour="invoice-finalise-go" disabled={busy || !p || blocked} onClick={go}>
-            <Icon name={send ? 'send' : 'lock'} /> {send ? 'Festschreiben und senden' : 'Jetzt festschreiben'}
+            <Icon name={send ? 'send' : 'lock'} /> {send ? 'Festschreiben and senden' : 'Jetzt festschreiben'}
           </button>
         </>
       }
@@ -109,7 +109,7 @@ export function FinaliseModal({ inv, onClose, onDone, send, email }: { inv: any;
       ) : (
         <>
           <p style={{ marginTop: 0 }}>
-            Beim Festschreiben bekommt die {inv.kind === 'credit_note' ? 'Gutschrift' : 'Rechnung'} ihre endgültige Nummer
+            Beim Festschreiben bekommt die {inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ihre endgültige Nummer
             {p.next_number ? (
               <>
                 {' '}
@@ -135,7 +135,7 @@ export function FinaliseModal({ inv, onClose, onDone, send, email }: { inv: any;
           )}
           {p.warnings.length > 0 && (
             <div className="notice-warn">
-              <strong>{p.strict ? 'Pflichtangaben fehlen (strenge Prüfung ist an):' : 'Bitte prüfen:'}</strong>
+              <strong>{p.strict ? 'Pflichtangaben fehlen (strenge check is to):' : 'Please check:'}</strong>
               <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
                 {p.warnings.map((e: string) => (
                   <li key={e}>{e}</li>
@@ -184,7 +184,7 @@ export function StornoModal({ inv, onClose, onDone }: { inv: any; onClose: () =>
         Es entsteht eine <strong>Stornorechnung</strong> mit eigener Nummer, Verweis auf {inv.number} und den Beträgen mit umgekehrtem Vorzeichen ({money(-inv.total_cents, inv.currency)}). Die Rechnung gilt danach als storniert, die Buchhaltung wird gegengebucht. Das lässt sich nicht rückgängig machen.
       </p>
       <Field label="Grund (steht auf dem Beleg)">
-        <Textarea value={reason} onChange={setReason} placeholder="z. B. Falscher Empfänger, Leistung nicht erbracht" />
+        <Textarea value={reason} onChange={setReason} placeholder="z. B. Falscher Empfänger, Leistung not erbracht" />
       </Field>
       <Check checked={send} onChange={setSend} label="Stornorechnung gleich per E-Mail an den Kunden senden" />
       {inv.paid_cents > 0 && <p className="notice-warn">Auf diese Rechnung sind {money(inv.paid_cents, inv.currency)} gezahlt – die Erstattung veranlasst du separat.</p>}
@@ -288,7 +288,7 @@ export function CreditNoteModal({ inv, onClose }: { inv: any; onClose: () => voi
 export function PaymentModal({ inv, onClose, onDone }: { inv: any; onClose: () => void; onDone: (r: any) => void }) {
   const [amount, setAmount] = useState(fromCents(inv.open_cents));
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
-  const [method, setMethod] = useState('Überweisung');
+  const [method, setMethod] = useState('Transfer');
   const [note, setNote] = useState('');
   const [skonto, setSkonto] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -301,7 +301,7 @@ export function PaymentModal({ inv, onClose, onDone }: { inv: any; onClose: () =
   };
   return (
     <Modal
-      title="Zahlung erfassen"
+      title="Record payment"
       onClose={onClose}
       footer={
         <>
@@ -318,16 +318,16 @@ export function PaymentModal({ inv, onClose, onDone }: { inv: any; onClose: () =
         Offen: <strong>{money(inv.open_cents, inv.currency)}</strong>. Ein kleinerer Betrag ist eine Teilzahlung – die Rechnung bleibt dann „teilweise bezahlt“.
       </p>
       <div className="grid2">
-        <Field label="Betrag (€)">
+        <Field label="Amount (€)">
           <Input value={amount} onChange={setAmount} inputMode="decimal" />
         </Field>
         <Field label="Zahlungsdatum">
           <Input type="date" value={date} onChange={setDate} />
         </Field>
-        <Field label="Art">
-          <Select value={method} onChange={setMethod} options={['Überweisung', 'Lastschrift', 'Bar', 'PayPal', 'Karte', 'Verrechnung']} />
+        <Field label="Type">
+          <Select value={method} onChange={setMethod} options={['Transfer', 'Lastschrift', 'Bar', 'PayPal', 'Card', 'Verrechnung']} />
         </Field>
-        <Field label="Notiz">
+        <Field label="Note">
           <Input value={note} onChange={setNote} />
         </Field>
       </div>
@@ -352,7 +352,7 @@ export function PaymentsBox({ inv, onChanged }: { inv: any; onChanged: (r: any) 
             <tr key={r.id} style={reverted.has(r.id) ? { opacity: 0.55 } : undefined}>
               <td>{d(r.paid_at)}</td>
               <td>
-                {r.kind === 'skonto' ? 'Skonto' : r.kind === 'reversal' ? 'zurückgenommen' : r.method || 'Zahlung'}
+                {r.kind === 'skonto' ? 'Skonto' : r.kind === 'reversal' ? 'zurückgenommen' : r.method || 'Payment'}
                 {r.note && r.kind !== 'reversal' ? <span className="muted"> · {r.note}</span> : null}
               </td>
               <td style={{ textAlign: 'right' }}>{money(r.amount_cents, inv.currency)}</td>
@@ -360,9 +360,9 @@ export function PaymentsBox({ inv, onChanged }: { inv: any; onChanged: (r: any) 
                 {r.kind === 'payment' && !reverted.has(r.id) && inv.status !== 'void' && (
                   <button
                     className="icon-btn"
-                    title="Zahlung zurücknehmen"
-                    aria-label="Zahlung zurücknehmen"
-                    onClick={async () => confirmAsk('Zahlung zurücknehmen? Die Rechnung ist danach wieder offen (die Zahlung bleibt als Zeile im Protokoll).') && onChanged(await act(() => api.post<any>(`/api/invoices/${inv.id}/payments/${r.id}/revert`, {}), 'Zahlung zurückgenommen'))}
+                    title="Cancel payment"
+                    aria-label="Cancel payment"
+                    onClick={async () => confirmAsk('payment zurücknehmen? the invoice is danach wieder offen (the payment bleibt as Zeile in Protokoll).') && onChanged(await act(() => api.post<any>(`/api/invoices/${inv.id}/payments/${r.id}/revert`, {}), 'Payment withdrawn'))}
                   >
                     ↺
                   </button>
@@ -394,8 +394,8 @@ export function LegalFields({ inv, set, frozen, settings }: { inv: any; set: (pa
       <h3 style={{ marginBottom: 8 }}>Rechnungsangaben</h3>
       <fieldset disabled={frozen} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
       {isInvoice && (
-        <Field label="Art">
-          <Select value={inv.inv_type ?? 'standard'} onChange={(v) => set({ inv_type: v, ...(v !== 'final' ? { deduct_ids: [] } : {}) })} options={[['standard', 'Rechnung'], ['partial', 'Abschlagsrechnung'], ['final', 'Schlussrechnung (zieht Abschläge ab)']]} />
+        <Field label="Type">
+          <Select value={inv.inv_type ?? 'standard'} onChange={(v) => set({ inv_type: v, ...(v !== 'final' ? { deduct_ids: [] } : {}) })} options={[['standard', 'Invoice'], ['partial', 'Partial invoice'], ['final', 'Final invoice (deducts partial invoices)']]} />
         </Field>
       )}
       {inv.inv_type === 'final' && !frozen && (
@@ -446,7 +446,7 @@ export function LegalFields({ inv, set, frozen, settings }: { inv: any; set: (pa
             />
           </Field>
           {(inv.tax_mode ?? 'standard') !== 'standard' && (
-            <Field label="Pflichttext auf der Rechnung" hint={mode?.needs_buyer_vat ? 'Pflicht – dazu die USt-IdNr. von dir und vom Kunden.' : 'Pflicht – ohne diesen Hinweis ist die Rechnung nicht zulässig.'}>
+            <Field label="Pflichttext auf der Rechnung" hint={mode?.needs_buyer_vat ? 'Pflicht – dazu the USt-IdNr. von dir and from Kunden.' : 'Pflicht – without diesen Hinweis is the invoice not zulässig.'}>
               <Textarea value={inv.tax_note} onChange={(v) => set({ tax_note: v })} disabled={frozen} />
             </Field>
           )}
@@ -463,7 +463,7 @@ export function LegalFields({ inv, set, frozen, settings }: { inv: any; set: (pa
             )}
           </div>
         </Field>
-        <Field label="Leitweg-ID (Behörden, B2G)" hint="Für XRechnung an öffentliche Auftraggeber">
+        <Field label="Leitweg-ID (Behörden, B2G)" hint="for XRechnung to öffentliche Auftraggeber">
           <Input value={inv.leitweg_id} onChange={(v) => set({ leitweg_id: v })} disabled={frozen} placeholder="04011000-1234512345-35" />
         </Field>
         <Field label="Kundenreferenz / Bestellnummer">
@@ -527,7 +527,7 @@ export function DocsBox({ inv }: { inv: any }) {
         </a>
         {!isQuote && inv.locked && (
           <>
-            <a className="btn small secondary" href={`${base}/xrechnung?download=1&syntax=cii&locationId=${loc()}`} title="UN/CEFACT CII – das Format von ZUGFeRD und Factur-X">
+            <a className="btn small secondary" href={`${base}/xrechnung?download=1&syntax=cii&locationId=${loc()}`} title="UN/CEFACT CII – the Format von ZUGFeRD and Factur-X">
               XRechnung (CII)
             </a>
             <a className="btn small secondary" href={`${base}/xrechnung?download=1&syntax=ubl&locationId=${loc()}`} title="UBL 2.1">
@@ -556,14 +556,14 @@ export function DocsBox({ inv }: { inv: any }) {
         </p>
       )}
       {check && (
-        <Modal title="E-Rechnung prüfen" onClose={() => setCheck(null)}>
+        <Modal title="Check Invoice" onClose={() => setCheck(null)}>
           {check.ready ? (
             <p>
               <Badge tone="green">bereit</Badge> Alle Pflichtangaben sind da, die Regeln der EN 16931 / XRechnung 3.0 (eigene Prüfung) sind erfüllt.
             </p>
           ) : (
             <p>
-              <Badge tone="yellow">noch nicht bereit</Badge> {check.final ? '' : 'Der Entwurf wird zuerst festgeschrieben – diese Vorschau zeigt, was dann fehlen würde.'}
+              <Badge tone="yellow">noch nicht bereit</Badge> {check.final ? '' : 'the Entwurf is zuerst locked – diese Vorschau zeigt, what then fehlen würde.'}
             </p>
           )}
           {check.problems.length > 0 && (
@@ -632,37 +632,37 @@ export function AuditBox({ inv }: { inv: any }) {
 }
 
 const ACTIONS: Record<string, string> = {
-  'invoice.created': 'angelegt',
+  'invoice.created': 'created',
   'invoice.created_from_quote': 'aus Angebot erstellt',
-  'invoice.finalised': 'festgeschrieben',
-  'invoice.adopted': 'festgeschrieben (nachträglich übernommen)',
+  'invoice.finalised': 'finalised',
+  'invoice.adopted': 'locked (nachträglich übernommen)',
   'invoice.migrated': 'beim Update festgeschrieben',
-  'invoice.sent': 'versendet',
+  'invoice.sent': 'sent',
   'invoice.send_failed': 'Versand fehlgeschlagen',
-  'invoice.amended': 'geändert',
-  'invoice.cancelled': 'storniert',
+  'invoice.amended': 'changed',
+  'invoice.cancelled': 'cancelled',
   'credit_note.created': 'Gutschrift angelegt',
   'payment.recorded': 'Teilzahlung',
-  'payment.completed': 'bezahlt',
-  'payment.reverted': 'Zahlung zurückgenommen',
+  'payment.completed': 'paid',
+  'payment.reverted': 'Payment withdrawn',
   'payment.mismatch': 'Zahlung weicht ab',
-  'einvoice.generated': 'XRechnung erzeugt und archiviert',
-  'einvoice.attach_skipped': 'XRechnung nicht angehängt',
-  'draft.deleted': 'Entwurf gelöscht',
-  'draft.discarded': 'Entwurf verworfen',
+  'einvoice.generated': 'XRechnung creates and archived',
+  'einvoice.attach_skipped': 'XRechnung not angehängt',
+  'draft.deleted': 'Entwurf deleted',
+  'draft.discarded': 'Draft discarded',
   'quote.converted': 'in Rechnung umgewandelt',
-  'quote.accepted': 'angenommen',
-  'quote.discarded': 'verworfen',
+  'quote.accepted': 'accepted',
+  'quote.discarded': 'discarded',
 };
 
 // --- list helpers ------------------------------------------------------------------------------------------------------------------------------------------
 
-export const numberLabel = (i: any) => (i.number ? i.number : 'Entwurf');
+export const numberLabel = (i: any) => (i.number ? i.number : 'Draft');
 
 export function StateBadge({ i }: { i: any }) {
   // Shown in the invoice list and editor: translated with them (invoices catalog; STATE_LABEL's texts are its message ids).
   const t = useT('invoices');
   // a credit note is not "open" – it is final (its effect is the counter-booking)
-  const [text, tone] = i.kind === 'credit_note' && i.state === 'open' ? (['festgeschrieben', 'blue'] as const) : (STATE_LABEL[i.state] ?? [i.state, 'gray']);
+  const [text, tone] = i.kind === 'credit_note' && i.state === 'open' ? (['finalised', 'blue'] as const) : (STATE_LABEL[i.state] ?? [i.state, 'gray']);
   return <Badge tone={tone}>{t(text)}</Badge>;
 }

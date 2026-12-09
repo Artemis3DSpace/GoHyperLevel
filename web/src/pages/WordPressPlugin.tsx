@@ -8,17 +8,17 @@ export function WordPressPluginCard() {
   const t = useT('gaps');
   const d = useLoad(() => api.get<any>('/api/wordpress-plugin').catch(() => null), []);
   if (!d.data) return null;
-  const copy = (s: string) => navigator.clipboard?.writeText(s).then(() => toast(t('Kopiert')));
+  const copy = (s: string) => navigator.clipboard?.writeText(s).then(() => toast(t('Copied')));
   const codes: { name: string; shortcode: string }[] = [...d.data.forms, ...d.data.calendars];
   return (
     <div className="card" data-tour="wordpress-plugin">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>{t('WordPress-Plugin')}</h2>
+        <h2 style={{ margin: 0 }}>{t('WordPress plugin')}</h2>
         <a className="btn small secondary" href={d.data.download_url} download>
-          {t('Plugin herunterladen')}
+          {t('Download plugin')}
         </a>
       </div>
-      <p className="muted small">{t('In WordPress unter Plugins → Installieren → Plugin hochladen. Formulare und Kalender per Shortcode, Live-Chat und Attribution per Häkchen.')}</p>
+      <p className="muted small">{t('In WordPress go to Plugins → Add new → Upload plugin. Forms and calendars by shortcode, live chat and attribution with a tick.')}</p>
       {codes.length > 0 && (
         <MoreFields id="wordpress-shortcodes" label={t('Shortcodes')}>
           <table className="t">
@@ -31,7 +31,7 @@ export function WordPressPluginCard() {
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <button className="btn small secondary" onClick={() => copy(c.shortcode)}>
-                      {t('Kopieren')}
+                      {t('Copy')}
                     </button>
                   </td>
                 </tr>

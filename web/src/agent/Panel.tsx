@@ -29,7 +29,7 @@ import { A2uiView } from '../a2ui/A2uiView';
 // The Werkstatt's cards (plan, live progress, preview, diff) load only when a result of one of its tools is on screen.
 const { WerkstattToolCard } = lazyPages(() => import('../werkstatt/ChatCards'), 'WerkstattToolCard');
 
-export const MODE_LABEL: Record<string, string> = { read: 'Nur lesen', ask: 'Vor Änderungen fragen', book: 'Termin buchen', auto: 'Autonom' };
+export const MODE_LABEL: Record<string, string> = { read: 'Read only', ask: 'Ask before changes', book: 'Book appointments', auto: 'Autonomous' };
 
 export interface ToolCard {
   id: string;
@@ -41,7 +41,7 @@ export interface ToolCard {
   links?: { label: string; to: string }[];
   preview?: string;
   error?: string;
-  /** What this call changed, as journal entries (modules/undo.ts): the card offers "Rückgängig". */
+  /** What this call changed, as journal entries (modules/undo.ts): the card offers "Undo". */
   undo?: { id: string; label: string; notice?: string }[];
   /** An interface for the result (A2UI 1.0 messages, e.g. the appointment picker of ghl_booking_slots – docs/a2ui.md). */
   ui?: Record<string, unknown>[];
@@ -127,17 +127,17 @@ export function applyEvent(items: Item[], e: AgentEvent): Item[] {
 
 function StatusIcon({ status }: { status: string }) {
   const t = useT('agent');
-  if (status === 'running') return <LoaderCircle size={15} className="agent-spin" aria-label={t('läuft')} />;
-  if (status === 'ok') return <Check size={15} aria-label={t('erledigt')} />;
-  if (status === 'blocked') return <Lock size={15} aria-label={t('gesperrt')} />;
-  if (status === 'deferred' || status === 'pending') return <Clock size={15} aria-label={t('wartet')} />;
-  return <CircleX size={15} aria-label={t('nicht ausgeführt')} />;
+  if (status === 'running') return <LoaderCircle size={15} className="agent-spin" aria-label={t('running')} />;
+  if (status === 'ok') return <Check size={15} aria-label={t('done')} />;
+  if (status === 'blocked') return <Lock size={15} aria-label={t('locked')} />;
+  if (status === 'deferred' || status === 'pending') return <Clock size={15} aria-label={t('waiting')} />;
+  return <CircleX size={15} aria-label={t('not run')} />;
 }
 
 /** Where a conversation came from (the history list). */
-const SOURCE_LABEL: Record<string, string> = { workflow: 'Workflow', schedule: 'Zeitplan', inbound: 'Auto-Antwort', mobile: 'App', mcp: 'MCP', focus: 'Fokus' };
+const SOURCE_LABEL: Record<string, string> = { workflow: 'workflow', schedule: 'Schedule', inbound: 'Auto-reply', mobile: 'App', mcp: 'MCP', focus: 'Focus' };
 
-const STATUS_TEXT: Record<string, string> = { running: 'läuft …', ok: 'erledigt', error: 'Fehler', blocked: 'gesperrt (Nur lesen)', rejected: 'abgelehnt', deferred: 'zur Freigabe', pending: 'offen' };
+const STATUS_TEXT: Record<string, string> = { running: 'running …', ok: 'done', error: 'Error', blocked: 'blocked (read only)', rejected: 'rejected', deferred: 'awaiting approval', pending: 'open' };
 
 /** "query: Max · limit: 5" – the first few argument values. */
 function argSummary(args?: Record<string, unknown>) {
@@ -174,8 +174,8 @@ export function ToolCardView({ t: card, onNavigate }: { t: ToolCard; onNavigate:
       {!!card.undo?.length && (
         <div className="agent-tool-links" data-tour="agent-undo">
           {card.undo.map((u) => (
-            <button key={u.id} className="btn small secondary" style={{ minHeight: 'var(--undo-hit, 44px)' }} title={u.label} aria-label={t('Rückgängig: {label}', { label: u.label })} onClick={() => window.dispatchEvent(new CustomEvent('pghl:undo-do', { detail: { id: u.id } }))}>
-              <Undo2 size={14} /> {t('Rückgängig')}
+            <button key={u.id} className="btn small secondary" style={{ minHeight: 'var(--undo-hit, 44px)' }} title={u.label} aria-label={t('Undo: {label}', { label: u.label })} onClick={() => window.dispatchEvent(new CustomEvent('pghl:undo-do', { detail: { id: u.id } }))}>
+              <Undo2 size={14} /> {t('Undo')}
             </button>
           ))}
           {card.undo[0]?.notice && <span className="muted small">{card.undo[0].notice}</span>}
@@ -188,11 +188,11 @@ export function ToolCardView({ t: card, onNavigate }: { t: ToolCard; onNavigate:
           onAction={(a) => {
             if (a.name !== 'choose_slot') return;
             const m = String(Array.isArray(a.context.slot) ? (a.context.slot[0] ?? '') : (a.context.slot ?? '')).match(/^(\d{4})-(\d{2})-(\d{2})T(\d{2}:\d{2})$/);
-            if (!m) return t('Bitte zuerst eine Zeit wählen.');
+            if (!m) return t('Please pick a time first.');
             const slot = `${m[3]}.${m[2]}.${m[1]} ${m[4]}`;
             // The choice goes back to the agent as the person's next message; it then books with ghl_book_appointment.
-            window.dispatchEvent(new CustomEvent('pghl:agent-say', { detail: { text: t('Bitte buche den Termin am {slot} Uhr im Kalender „{calendar}“.', { slot, calendar: String(a.context.calendar ?? '') }) } }));
-            return t('Gewählt: {slot} Uhr', { slot });
+            window.dispatchEvent(new CustomEvent('pghl:agent-say', { detail: { text: t('Please book the appointment on {slot} in the calendar “{calendar}”.', { slot, calendar: String(a.context.calendar ?? '') }) } }));
+            return t('Chosen: {slot}', { slot });
           }}
         />
       )}
@@ -203,13 +203,13 @@ export function ToolCardView({ t: card, onNavigate }: { t: ToolCard; onNavigate:
           </div>
           {card.args && (
             <>
-              <div className="agent-label">{t('Eingaben')}</div>
+              <div className="agent-label">{t('Input')}</div>
               <pre>{JSON.stringify(card.args, null, 2)}</pre>
             </>
           )}
           {(card.preview || card.error) && (
             <>
-              <div className="agent-label">{t('Ergebnis')}</div>
+              <div className="agent-label">{t('Result')}</div>
               <pre>{prettyResult(card.preview || card.error || '')}</pre>
             </>
           )}
@@ -229,48 +229,48 @@ function prettyResult(s: string) {
 
 /** Readable names for the arguments a confirmation shows (the raw key stays as the tooltip). */
 const ARG_LABELS: Record<string, string> = {
-  to: 'Empfänger',
-  cc: 'Kopie an',
-  subject: 'Betreff',
+  to: 'Recipients',
+  cc: 'Cc',
+  subject: 'Subject',
   body: 'Text',
   html: 'Text',
-  message: 'Nachricht',
+  message: 'Message',
   text: 'Text',
   name: 'Name',
-  title: 'Titel',
-  first_name: 'Vorname',
-  last_name: 'Nachname',
-  email: 'E-Mail',
-  phone: 'Telefon',
-  company: 'Firma',
-  amount: 'Betrag',
-  value: 'Wert',
-  total_cents: 'Summe (Cent)',
-  price_cents: 'Preis (Cent)',
-  due_at: 'Fällig am',
-  due_date: 'Fällig am',
-  start_at: 'Beginn',
-  end_at: 'Ende',
-  date: 'Datum',
+  title: 'Title',
+  first_name: 'First name',
+  last_name: 'Last name',
+  email: 'Email',
+  phone: 'Phone',
+  company: 'Company',
+  amount: 'Amount',
+  value: 'Value',
+  total_cents: 'Total (cents)',
+  price_cents: 'Price (cents)',
+  due_at: 'Due on',
+  due_date: 'Due on',
+  start_at: 'Start',
+  end_at: 'End',
+  date: 'Date',
   status: 'Status',
   tags: 'Tags',
-  tag: 'Tag',
-  channel: 'Kanal',
-  description: 'Beschreibung',
-  notes: 'Notizen',
-  note: 'Notiz',
-  contact_id: 'Kontakt',
+  tag: 'Day',
+  channel: 'Channel',
+  description: 'Description',
+  notes: 'Notes',
+  note: 'Note',
+  contact_id: 'Contact',
   opportunity_id: 'Deal',
   pipeline_id: 'Pipeline',
-  stage_id: 'Phase',
-  workflow_id: 'Workflow',
-  invoice_id: 'Rechnung',
-  assigned_to: 'Zuständig',
+  stage_id: 'Stage',
+  workflow_id: 'workflow',
+  invoice_id: 'Invoice',
+  assigned_to: 'Owner',
 };
 const argLabel = (k: string) => ARG_LABELS[k] ?? k.replace(/_/g, ' ').replace(/^./, (x) => x.toUpperCase());
 const argValue = (v: unknown, t: (s: string) => string): string => {
   if (typeof v === 'string') return v;
-  if (typeof v === 'boolean') return v ? t('ja') : t('nein');
+  if (typeof v === 'boolean') return v ? t('yes') : t('no');
   if (typeof v === 'number') return String(v);
   if (Array.isArray(v) && v.every((x) => typeof x !== 'object' || x === null)) return v.join(', ');
   return JSON.stringify(v, null, 2);
@@ -278,24 +278,24 @@ const argValue = (v: unknown, t: (s: string) => string): string => {
 /** An error for people: no connection, an expired sign-in and a busy server get a sentence instead of a code. */
 const friendlyError = (e: unknown): string => {
   const m = String((e as Error)?.message ?? e ?? '');
-  if (/failed to fetch|networkerror|load failed|network request failed/i.test(m)) return 'Keine Verbindung zum Server – prüf das Netz und versuch es noch einmal.';
-  if (/\b401\b|unauthori[sz]ed|nicht angemeldet/i.test(m)) return 'Deine Anmeldung ist abgelaufen – bitte neu anmelden.';
-  if (/\b(502|503|504)\b|bad gateway|timeout|zeitüberschreitung/i.test(m)) return 'Der Server antwortet gerade nicht – versuch es in einem Moment noch einmal.';
-  return m || 'Fehler';
+  if (/failed to fetch|networkerror|load failed|network request failed/i.test(m)) return 'No connection to the server – check the network and try again.';
+  if (/\b401\b|unauthori[sz]ed|nicht angemeldet/i.test(m)) return 'Your sign-in has expired – please sign in again.';
+  if (/\b(502|503|504)\b|bad gateway|timeout|zeitüberschreitung/i.test(m)) return 'The server is not answering right now – try again in a moment.';
+  return m || 'Error';
 };
 
 export function ConfirmCard({ c, onDecide, busy }: { c: Confirm; onDecide: (approve: boolean) => void; busy: boolean }) {
   const t = useT('agent');
   const sensitive = c.klass === 'sensitive';
   return (
-    <div className={`agent-confirm${sensitive ? ' sensitive' : ''}`} data-tour="agent-confirm" role="group" aria-label={t('Bestätigung')}>
+    <div className={`agent-confirm${sensitive ? ' sensitive' : ''}`} data-tour="agent-confirm" role="group" aria-label={t('Confirmation')}>
       <div className="agent-confirm-head">
-        <ShieldAlert size={16} /> {sensitive ? t('Geht nach außen oder ist nicht rückgängig zu machen – bitte prüfen') : t('Änderung – bitte bestätigen')}
+        <ShieldAlert size={16} /> {sensitive ? t('Goes out or cannot be undone – please check') : t('A change – please confirm')}
       </div>
       <div className="agent-confirm-title">{c.title}</div>
       {c.target && (
         <div className="small">
-          {t('Empfänger')}: <strong>{c.target}</strong>
+          {t('Recipients')}: <strong>{c.target}</strong>
         </div>
       )}
       <dl className="agent-args">
@@ -310,10 +310,10 @@ export function ConfirmCard({ c, onDecide, busy }: { c: Confirm; onDecide: (appr
       </dl>
       <div className="row">
         <button className="btn" disabled={busy && !c.bridge} onClick={() => onDecide(true)} data-tour="agent-approve">
-          <Check size={15} /> {t('Ausführen')}
+          <Check size={15} /> {t('Apply')}
         </button>
         <button className="btn secondary" onClick={() => onDecide(false)}>
-          {t('Ablehnen')}
+          {t('Reject')}
         </button>
       </div>
     </div>
@@ -323,11 +323,11 @@ export function ConfirmCard({ c, onDecide, busy }: { c: Confirm; onDecide: (appr
 /** The launcher in the top bar (the sidebar entry „KI-Agenten“ opens the agents page). */
 export function AgentButton() {
   const t = useT('shell');
-  const mod = isMac ? '⌘' : t('Strg');
-  // the assistant's name (own choice → sub-account → agency → "Assistent") – the same in focus mode, the panel and here
+  const mod = isMac ? '⌘' : t('Ctrl');
+  // the assistant's name (own choice → sub-account → agency → "Assistant") – the same in focus mode, the panel and here
   const { name, avatar } = useCompanion();
   return (
-    <button className="btn secondary small agent-btn" data-tour="agent-button" onClick={() => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { toggle: true } }))} title={t('{name} öffnen ({key}+J)', { name, key: mod })} aria-label={t('{name} öffnen', { name })}>
+    <button className="btn secondary small agent-btn" data-tour="agent-button" onClick={() => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { toggle: true } }))} title={t('Open {name} ({key}+J)', { name, key: mod })} aria-label={t('Open {name}', { name })}>
       {avatar && avatar !== '✨' ? <span aria-hidden="true">{avatar}</span> : <Bot size={15} />} <span className="agent-btn-label">{name}</span> <kbd>{mod} J</kbd>
     </button>
   );
@@ -441,17 +441,17 @@ export function AgentPanel() {
   const onEvent = useCallback((e: AgentEvent) => {
     if (e.type === 'start') {
       if (e.conversation_id) setConvId(e.conversation_id);
-      if (e.bridge) setStatus(t('Bridge: wird gestartet …'));
+      if (e.bridge) setStatus(t('Bridge: starting …'));
     } else if (e.type === 'confirm') setConfirm(e as unknown as Confirm);
     else if (e.type === 'navigate' && typeof e.to === 'string') {
       navigate(e.to);
-      toast(t('Geöffnet: {name}', { name: e.label || e.to }));
-    } else if (e.type === 'error') setError(String(e.message ?? t('Fehler')));
-    else if (e.type === 'bridge') setStatus(e.status === 'queued' ? (e.device ? t('Bridge: wartet auf {device} …', { device: e.device }) : t('Bridge: wartet auf deinen Rechner …')) : e.status === 'running' ? (e.device ? t('Bridge: läuft auf {device} (dein Abo)', { device: e.device }) : t('Bridge: läuft auf deinem Rechner (dein Abo)')) : String(e.text ?? ''));
+      toast(t('Opened: {name}', { name: e.label || e.to }));
+    } else if (e.type === 'error') setError(String(e.message ?? t('Error')));
+    else if (e.type === 'bridge') setStatus(e.status === 'queued' ? (e.device ? t('Bridge: waiting for {device} …', { device: e.device }) : t('Bridge: waiting for your computer …')) : e.status === 'running' ? (e.device ? t('Bridge: running on {device} (your plan)', { device: e.device }) : t('Bridge: running on your computer (your plan)')) : String(e.text ?? ''));
     else if (e.type === 'step') setStatus('');
     else if (e.type === 'done') {
       setStatus('');
-      if (e.status === 'stopped') setError(t('Gestoppt.'));
+      if (e.status === 'stopped') setError(t('Stopped.'));
     }
     setItems((prev) => applyEvent(prev, e));
   }, []);
@@ -532,7 +532,7 @@ export function AgentPanel() {
       const blob = await h.stop();
       if (!blob) return;
       const text = (await transcribe(blob)).text.trim();
-      if (!text) return setError(t('Ich habe nichts verstanden – bitte noch einmal sprechen.'));
+      if (!text) return setError(t('I did not catch that – please speak again.'));
       // The text lands in the box first (editable); with auto-send it goes out as it is. Confirmations stay manual.
       if (autoSend) void send(`${input.trim()} ${text}`.trim());
       else {
@@ -628,13 +628,13 @@ export function AgentPanel() {
     try {
       for (const f of Array.from(list).slice(0, 6)) {
         if (f.size > 8 * 1024 * 1024) {
-          setError(t('{name}: höchstens 8 MB', { name: f.name }));
+          setError(t('{name}: 8 MB at most', { name: f.name }));
           continue;
         }
         const r = await api.post('/api/agent/files', { name: f.name, mime: f.type, data: await fileToBase64(f) });
         setFiles((prev) => [...prev, { id: r.id, name: r.name, mime: r.mime, image: r.image }]);
         const model = modelId ? (boot?.models ?? []).find((m: any) => m.id === modelId) : boot?.connection;
-        if (r.image && model && !model.vision) toast(t('Hinweis: Das gewählte Modell kann keine Bilder sehen.'));
+        if (r.image && model && !model.vision) toast(t('Note: the chosen model cannot see images.'));
       }
     } catch (e) {
       setError((e as Error).message);
@@ -692,7 +692,7 @@ export function AgentPanel() {
       }
       if (d.reload) setBoot(null);
       if (d.prompt) setInput(String(d.prompt));
-      // Fokus-Modus mit Companion: "Im Agent-Panel weiterführen" opens the same conversation here
+      // Fokus-Modus mit Companion: "Continue in the agent panel" opens the same conversation here
       if (typeof d.conversationId === 'string') void openConversation(d.conversationId);
     };
     window.addEventListener('keydown', onKey);
@@ -716,10 +716,10 @@ export function AgentPanel() {
   };
 
   const modelLabel = (() => {
-    if (modelId === 'bridge') return t('Mein Abo (Bridge)');
+    if (modelId === 'bridge') return t('My plan (Bridge)');
     const m = (boot?.models ?? []).find((x: any) => x.id === modelId);
     if (m) return `${m.label}${m.model ? ` · ${m.model}` : ''}`;
-    return boot?.connection ? `${boot.connection.label} · ${boot.connection.model}` : t('kein Modell');
+    return boot?.connection ? `${boot.connection.label} · ${boot.connection.model}` : t('no model');
   })();
 
   if (!open) return null;
@@ -729,13 +729,13 @@ export function AgentPanel() {
   };
 
   return (
-    <aside ref={panelRef} className={`agent-panel${full ? ' full' : ''}`} data-tour="agent-panel" aria-label={agent?.name ?? t('KI-Agent')}>
+    <aside ref={panelRef} className={`agent-panel${full ? ' full' : ''}`} data-tour="agent-panel" aria-label={agent?.name ?? t('AI agent')}>
       <header className="agent-head">
         <div className="agent-who">
           <span className="agent-avatar" style={agent?.color ? { background: agent.color } : undefined}>
             {agent?.emoji ?? '✨'}
           </span>
-          <select className="agent-select" value={agentId ?? ''} onChange={(e) => pickAgent(e.target.value)} aria-label={t('Agent wählen')} data-tour="agent-switch">
+          <select className="agent-select" value={agentId ?? ''} onChange={(e) => pickAgent(e.target.value)} aria-label={t('Choose agent')} data-tour="agent-switch">
             <option value="">{boot?.default_agent?.name ?? 'HyperLevel Agent'}</option>
             {agents.map((a) => (
               <option key={a.id} value={a.id}>
@@ -745,47 +745,47 @@ export function AgentPanel() {
           </select>
         </div>
         <div className="agent-head-actions">
-          <button className="icon-btn" title={t('Verlauf')} aria-label={t('Verlauf')} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
+          <button className="icon-btn" title={t('History')} aria-label={t('History')} onClick={() => setView(view === 'history' ? 'chat' : 'history')}>
             <History size={17} />
           </button>
-          <button className="icon-btn" title={t('Neuer Chat')} aria-label={t('Neuer Chat')} onClick={reset}>
+          <button className="icon-btn" title={t('New chat')} aria-label={t('New chat')} onClick={reset}>
             <Plus size={17} />
           </button>
-          <button className="icon-btn agent-full-btn" title={full ? t('Verkleinern') : t('Vollbild')} aria-label={full ? t('Verkleinern') : t('Vollbild')} onClick={() => setFull(!full)}>
+          <button className="icon-btn agent-full-btn" title={full ? t('Zoom out') : t('Full screen')} aria-label={full ? t('Zoom out') : t('Full screen')} onClick={() => setFull(!full)}>
             {full ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
           </button>
-          <button className="icon-btn" title={t('Schließen (Esc)')} aria-label={t('Schließen')} onClick={() => setOpen(false)}>
+          <button className="icon-btn" title={t('Close (Esc)')} aria-label={t('Close')} onClick={() => setOpen(false)}>
             <X size={18} />
           </button>
         </div>
       </header>
       <div className="agent-subhead">
-        <label className="agent-model" title={t('Modell für diesen Chat')} data-tour="agent-model">
-          <select value={modelId} onChange={(e) => setModelId(e.target.value)} aria-label={t('Modell wählen')}>
-            <option value="">{t('Standard')}{boot?.connection ? ` (${boot.connection.label} · ${boot.connection.model})` : ''}</option>
+        <label className="agent-model" title={t('Model for this chat')} data-tour="agent-model">
+          <select value={modelId} onChange={(e) => setModelId(e.target.value)} aria-label={t('Choose model')}>
+            <option value="">{t('Default')}{boot?.connection ? ` (${boot.connection.label} · ${boot.connection.model})` : ''}</option>
             {(boot?.models ?? []).map((m: any) => (
               <option key={m.id} value={m.id}>
                 {m.label}
                 {m.model ? ` · ${m.model}` : ''}
               </option>
             ))}
-            {boot?.bridge?.paired && <option value="bridge">{boot.bridge.online ? t('Mein Abo über die Bridge') : t('Mein Abo über die Bridge (offline)')}</option>}
+            {boot?.bridge?.paired && <option value="bridge">{boot.bridge.online ? t('My plan via the Bridge') : t('My plan via the Bridge (offline)')}</option>}
           </select>
           <span className="agent-model-label">{modelLabel}</span>
         </label>
         {modelId === 'sub:chatgpt' && (
-          <a className="agent-plan" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" title={t('Diese Unterhaltung nutzt dein ChatGPT-Abo – Nutzung und Limits verwaltest du in ChatGPT')}>
-            {t('Dein ChatGPT-Abo · Nutzung ↗')}
+          <a className="agent-plan" href="https://chatgpt.com/settings/usage" target="_blank" rel="noopener noreferrer" title={t('This conversation uses your ChatGPT plan – you manage usage and limits in ChatGPT')}>
+            {t('Your ChatGPT plan · usage ↗')}
           </a>
         )}
-        <span className={`agent-mode m-${agent?.mode ?? 'ask'}`} title={t('Sicherheitsmodus')}>
+        <span className={`agent-mode m-${agent?.mode ?? 'ask'}`} title={t('Safety mode')}>
           {t(MODE_LABEL[agent?.mode ?? 'ask'] ?? '')}
         </span>
       </div>
       {ui.route && (
         <div className="agent-context" data-tour="agent-context">
-          <button className={`agent-chip${useCtx ? ' on' : ''}`} onClick={() => setUseCtx(!useCtx)} title={useCtx ? t('Kontext wird mitgeschickt – klicken zum Abschalten') : t('Kontext abgeschaltet')}>
-            {ui.entity?.label ? ui.label : t('Seite: {name}', { name: ui.label || ui.route })}
+          <button className={`agent-chip${useCtx ? ' on' : ''}`} onClick={() => setUseCtx(!useCtx)} title={useCtx ? t('Context is sent along – click to turn it off') : t('Context turned off')}>
+            {ui.entity?.label ? ui.label : t('Page: {name}', { name: ui.label || ui.route })}
             {useCtx ? <X size={12} /> : null}
           </button>
         </div>
@@ -793,9 +793,9 @@ export function AgentPanel() {
       <div className="agent-body" ref={bodyRef}>
         {view === 'history' ? (
           <div className="agent-history">
-            <div className="agent-label">{t('Deine Unterhaltungen')}</div>
+            <div className="agent-label">{t('Your conversations')}</div>
             {!history && <LoaderCircle className="agent-spin" size={18} />}
-            {history?.length === 0 && <p className="muted small">{t('Noch keine Unterhaltungen.')}</p>}
+            {history?.length === 0 && <p className="muted small">{t('No conversations yet.')}</p>}
             {history?.map((c) => (
               <div key={c.id} className={`agent-history-row${c.id === convId ? ' on' : ''}`}>
                 <button className="agent-history-open" onClick={() => openConversation(c.id)}>
@@ -803,12 +803,12 @@ export function AgentPanel() {
                   <span className="muted small">
                     {ago(c.updated_at)}
                     {c.source !== 'chat' ? ` · ${SOURCE_LABEL[c.source as string] ? t(SOURCE_LABEL[c.source as string]) : c.source}` : ''}
-                    {c.status === 'awaiting' ? ` · ${t('wartet auf dich')}` : ''}
+                    {c.status === 'awaiting' ? ` · ${t('waits for you')}` : ''}
                   </span>
                 </button>
                 <button
                   className="icon-btn"
-                  aria-label={t('Löschen')}
+                  aria-label={t('Delete')}
                   onClick={async () => {
                     if (await act(() => api.del(`/api/agent/conversations/${c.id}`))) {
                       setHistory((h) => h?.filter((x) => x.id !== c.id) ?? null);
@@ -830,12 +830,12 @@ export function AgentPanel() {
                 <p className="muted small">{agent?.description}</p>
                 {noModel ? (
                   <div className="agent-notice">
-                    {t('Noch kein KI-Modell verbunden.')}{' '}
+                    {t('No AI model connected yet.')}{' '}
                     <a href="/app/settings/ai-providers" onClick={(e) => (e.preventDefault(), onNavigate('settings/ai-providers'))}>
-                      {t('Einstellungen → KI-Anbieter')}
+                      {t('Settings → AI providers')}
                     </a>
                     {': '}
-                    {t('einen Schlüssel eintragen (OpenAI, Anthropic, Gemini, OpenRouter, Groq, Ollama …) – oder mit deinem eigenen ChatGPT/Claude-Abo über die')}{' '}
+                    {t('add a key (OpenAI, Anthropic, Gemini, OpenRouter, Groq, Ollama …) – or use your own ChatGPT/Claude plan through the')}{' '}
                     <a href="/app/agents/bridge" onClick={(e) => (e.preventDefault(), onNavigate('agents/bridge'))}>
                       {t('Bridge')}
                     </a>
@@ -886,9 +886,9 @@ export function AgentPanel() {
             {error && (
               <div className="agent-error" role="alert">
                 {error}
-                {!busy && lastSent.current && error !== t('Gestoppt.') && (
+                {!busy && lastSent.current && error !== t('Stopped.') && (
                   <button className="btn small secondary agent-retry" onClick={() => (setItems((l) => (l.length >= 2 && l[l.length - 1].role === 'assistant' && !(l[l.length - 1] as any).blocks?.length ? l.slice(0, -2) : l)), void send(lastSent.current))}>
-                    {t('Nochmal senden')}
+                    {t('Send again')}
                   </button>
                 )}
               </div>
@@ -902,7 +902,7 @@ export function AgentPanel() {
             {files.map((f) => (
               <span key={f.id} className="agent-file">
                 <Paperclip size={12} /> {f.name}
-                <button aria-label={t('{name} entfernen', { name: f.name })} onClick={() => setFiles((l) => l.filter((x) => x.id !== f.id))}>
+                <button aria-label={t('Remove {name}', { name: f.name })} onClick={() => setFiles((l) => l.filter((x) => x.id !== f.id))}>
                   ×
                 </button>
               </span>
@@ -914,7 +914,7 @@ export function AgentPanel() {
             ref={inputRef}
             value={input}
             rows={1}
-            placeholder={confirm ? t('Oder schreib etwas anderes …') : agent?.name ? t('Frag {name} oder gib einen Auftrag …', { name: agent.name }) : t('Frag den Agenten oder gib einen Auftrag …')}
+            placeholder={confirm ? t('Or write something else …') : agent?.name ? t('Ask {name} or give it a task …', { name: agent.name }) : t('Ask the agent or give it a task …')}
             onChange={(e) => setInput(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
@@ -923,19 +923,19 @@ export function AgentPanel() {
               }
             }}
             data-tour="agent-input"
-            aria-label={t('Nachricht an den Agenten')}
+            aria-label={t('Message to the agent')}
           />
         </div>
         <div className="agent-tools-row">
           <input ref={fileRef} type="file" hidden multiple accept="image/png,image/jpeg,image/webp,image/gif,.csv,.txt,.md,.json,text/csv" onChange={(e) => void upload(e.target.files)} />
-          <button className="icon-btn" title={t('Datei anhängen (CSV, Bild, Text)')} aria-label={t('Datei anhängen')} onClick={() => fileRef.current?.click()} disabled={uploading}>
+          <button className="icon-btn" title={t('Attach a file (CSV, image, text)')} aria-label={t('Attach file')} onClick={() => fileRef.current?.click()} disabled={uploading}>
             {uploading ? <LoaderCircle size={17} className="agent-spin" /> : <Paperclip size={17} />}
           </button>
           {serverStt ? (
             <button
               className={`icon-btn agent-mic${rec === 'recording' ? ' agent-rec' : ''}`}
-              title={rec === 'recording' ? t('Aufnahme beenden (tippen oder loslassen)') : t('Sprechen: tippen oder gedrückt halten')}
-              aria-label={rec === 'recording' ? t('Aufnahme beenden') : t('Spracheingabe')}
+              title={rec === 'recording' ? t('Stop recording (tap or release)') : t('Talk: tap or hold')}
+              aria-label={rec === 'recording' ? t('Stop recording') : t('Voice input')}
               aria-pressed={rec === 'recording'}
               disabled={rec === 'working'}
               data-tour="agent-mic"
@@ -951,7 +951,7 @@ export function AgentPanel() {
             </button>
           ) : (
             SpeechCtor && (
-              <button className={`icon-btn${listening ? ' agent-rec' : ''}`} title={listening ? t('Aufnahme beenden') : t('Sprechen')} aria-label={t('Spracheingabe')} onClick={toggleVoice}>
+              <button className={`icon-btn${listening ? ' agent-rec' : ''}`} title={listening ? t('Stop recording') : t('Voice')} aria-label={t('Voice input')} onClick={toggleVoice}>
                 {listening ? <MicOff size={17} /> : <Mic size={17} />}
               </button>
             )
@@ -959,8 +959,8 @@ export function AgentPanel() {
           {canSpeak && (
             <button
               className={`icon-btn${readAloud || speaking ? ' agent-on' : ''}`}
-              title={speaking ? t('Vorlesen stoppen') : readAloud ? t('Vorlesen ist an – klicken zum Ausschalten') : t('Antworten vorlesen')}
-              aria-label={speaking ? t('Vorlesen stoppen') : readAloud ? t('Vorlesen ausschalten') : t('Vorlesen einschalten')}
+              title={speaking ? t('Stop reading aloud') : readAloud ? t('Reading aloud is on – click to turn it off') : t('Read answers aloud')}
+              aria-label={speaking ? t('Stop reading aloud') : readAloud ? t('Turn off reading aloud') : t('Turn on reading aloud')}
               aria-pressed={readAloud}
               onClick={() => (speaking ? stopSpeaking() : void setPref({ read_aloud: !readAloud }))}
             >
@@ -969,22 +969,22 @@ export function AgentPanel() {
           )}
           {rec === 'recording' ? (
             <span className="agent-voice-state agent-rec small" role="status">
-              ● {t('Aufnahme · {n} s', { n: Math.floor(recMs / 1000) })}
+              ● {t('Recording · {n} s', { n: Math.floor(recMs / 1000) })}
             </span>
           ) : rec === 'working' ? (
             <span className="agent-voice-state muted small" role="status">
-              {t('Wird erkannt …')}
+              {t('Recognising …')}
             </span>
           ) : (
-            <span className="agent-hint muted small">{t('Enter sendet · Shift+Enter neue Zeile')}</span>
+            <span className="agent-hint muted small">{t('Enter sends · Shift+Enter new line')}</span>
           )}
           {busy ? (
-            <button className="btn small secondary" onClick={stop} aria-label={t('Stoppen')}>
-              <Square size={13} /> {t('Stopp')}
+            <button className="btn small secondary" onClick={stop} aria-label={t('Stop')}>
+              <Square size={13} /> {t('Stop')}
             </button>
           ) : (
-            <button className="btn small" onClick={() => void send()} disabled={!input.trim() && !files.length} aria-label={t('Senden')}>
-              <Send size={13} /> {t('Senden')}
+            <button className="btn small" onClick={() => void send()} disabled={!input.trim() && !files.length} aria-label={t('Send')}>
+              <Send size={13} /> {t('Send')}
             </button>
           )}
         </div>
@@ -996,7 +996,7 @@ export function AgentPanel() {
 function TypingDots(): ReactNode {
   const t = useT('agent');
   return (
-    <div className="agent-typing" aria-label={t('schreibt')}>
+    <div className="agent-typing" aria-label={t('typing')}>
       <span />
       <span />
       <span />

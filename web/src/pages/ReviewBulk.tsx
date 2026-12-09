@@ -21,33 +21,33 @@ export function ReviewBulkCard() {
     setBusy(false);
     if (r) setResult(r);
   };
-  const save = async (patch: any) => (await act(() => api.put('/api/reviews/request-settings', { ...s, ...patch }), t('Gespeichert'))) && settings.reload();
+  const save = async (patch: any) => (await act(() => api.put('/api/reviews/request-settings', { ...s, ...patch }), t('Saved'))) && settings.reload();
   return (
     <div className="card" data-tour="review-bulk">
-      <h2 style={{ marginTop: 0 }}>{t('Viele Kunden auf einmal fragen')}</h2>
+      <h2 style={{ marginTop: 0 }}>{t('Ask many customers at once')}</h2>
       <div className="row" style={{ gap: 8, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-        <Field label={t('Alle Kontakte mit Tag')}>
-          <Input value={tag} onChange={setTag} placeholder={t('z. B. auftrag-erledigt')} />
+        <Field label={t('All contacts with tag')}>
+          <Input value={tag} onChange={setTag} placeholder={t('e.g. job-done')} />
         </Field>
-        <Field label={t('Kanal')}>
-          <Select value={channel} onChange={setChannel} options={[['email', t('E-Mail')], ['sms', 'SMS']]} />
+        <Field label={t('Channel')}>
+          <Select value={channel} onChange={setChannel} options={[['email', t('Email')], ['sms', 'SMS']]} />
         </Field>
         <button className="btn small" disabled={!tag.trim() || busy} onClick={send}>
-          {busy ? t('Sende …') : t('Anfragen senden')}
+          {busy ? t('Sending …') : t('Send requests')}
         </button>
       </div>
       {result && (
         <p className="small">
-          {t('{n} gesendet, {m} übersprungen.', { n: result.sent, m: result.skipped.length })}
+          {t('{n} sent, {m} skipped.', { n: result.sent, m: result.skipped.length })}
           {result.skipped.length > 0 && <span className="muted"> {[...new Set(result.skipped.map((x: any) => x.reason))].join(' · ')}</span>}
         </p>
       )}
-      <MoreFields id="review-bulk-settings" values={[s.followup_days || '', s.skip_days !== 90 ? s.skip_days : '']} label={t('Erinnerung & Abstand')}>
+      <MoreFields id="review-bulk-settings" values={[s.followup_days || '', s.skip_days !== 90 ? s.skip_days : '']} label={t('Reminder & spacing')}>
         <div className="grid2">
-          <Field label={t('Erinnerung nach Tagen (0 = aus)')}>
+          <Field label={t('Reminder after days (0 = off)')}>
             <Input type="number" min={0} max={30} value={edit.followup_days ?? s.followup_days} onChange={(v) => setEdit({ ...edit, followup_days: v })} onBlur={() => edit.followup_days !== undefined && save({ followup_days: Number(edit.followup_days) }).then(() => setEdit({}))} />
           </Field>
-          <Field label={t('Niemanden öfter fragen als alle … Tage')}>
+          <Field label={t('Ask nobody more often than every … days')}>
             <Input type="number" min={0} max={365} value={edit.skip_days ?? s.skip_days} onChange={(v) => setEdit({ ...edit, skip_days: v })} onBlur={() => edit.skip_days !== undefined && save({ skip_days: Number(edit.skip_days) }).then(() => setEdit({}))} />
           </Field>
         </div>

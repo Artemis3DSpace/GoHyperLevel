@@ -13,8 +13,8 @@ const num = (n: number) => new Intl.NumberFormat(intlLocale()).format(n);
 const secs = (s: number) => (s >= 90 ? `${Math.floor(s / 60)} min ${Math.round(s % 60)} s` : `${Math.round(s)} s`);
 const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 // German labels (message ids of the sites catalog), shown through t()
-const RANGES: [number, string][] = [[7, '7 Tage'], [30, '30 Tage'], [90, '90 Tage'], [365, '12 Monate']];
-const KIND: Record<string, string> = { form: 'Formulare', booking: 'Termine', purchase: 'Käufe' };
+const RANGES: [number, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']];
+const KIND: Record<string, string> = { form: 'Forms', booking: 'Appointments', purchase: 'Purchases' };
 
 /** Views → conversions per step with drop-off, the A/B test of each step, revenue and where visitors came from. */
 export function AnalyticsTab({ funnel }: { funnel: any }) {
@@ -41,24 +41,24 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
         </div>
         <span className="grow" />
         <a className="btn secondary" href={csv}>
-          {t('CSV herunterladen')}
+          {t('Download CSV')}
         </a>
       </div>
 
-      {!d.funnel.analytics_enabled && <p className="notice small">{t('Die Zählung ist für diese Website ausgeschaltet (Design → Statistik). Es kommen keine neuen Zahlen dazu.')}</p>}
+      {!d.funnel.analytics_enabled && <p className="notice small">{t('Counting is turned off for this website (Design → Analytics). No new numbers are added.')}</p>}
 
       <SortableGrid id="site-analytics.stats" className="stats">
-        <Stat label={t('Besucher')} value={num(d.totals.visitors)} sub={t.plural(d.totals.views, { other: '{n} Aufrufe' }, { n: num(d.totals.views) })} />
-        <Stat label={t('Conversions')} value={num(d.totals.conversions)} sub={t('{pct} der Besucher', { pct: pct(d.totals.conv_rate) })} />
-        <Stat label={t('Erreichen den letzten Schritt')} value={d.steps.length > 1 ? pct(d.totals.reach_last) : '–'} sub={d.steps.length > 1 ? t('von der ersten Seite') : t('nur eine Seite')} />
-        <Stat label={t('Umsatz (Käufe auf den Seiten)')} value={eur(d.totals.revenue_cents)} sub={d.attribution ? t('Attribution: {amount} (letzter Kontakt)', { amount: eur(d.attribution.last.revenue_cents) }) : undefined} />
+        <Stat label={t('Visitors')} value={num(d.totals.visitors)} sub={t.plural(d.totals.views, { other: '{n} views' }, { n: num(d.totals.views) })} />
+        <Stat label={t('Conversions')} value={num(d.totals.conversions)} sub={t('{pct} of visitors', { pct: pct(d.totals.conv_rate) })} />
+        <Stat label={t('Reach the last step')} value={d.steps.length > 1 ? pct(d.totals.reach_last) : '–'} sub={d.steps.length > 1 ? t('from the first page') : t('only one page')} />
+        <Stat label={t('Revenue (purchases on the pages)')} value={eur(d.totals.revenue_cents)} sub={d.attribution ? t('Attribution: {amount} (last touch)', { amount: eur(d.attribution.last.revenue_cents) }) : undefined} />
       </SortableGrid>
 
       {none ? (
-        <Empty>{t('Im gewählten Zeitraum gab es noch keine Aufrufe. Besucher werden ohne Cookies und ohne Einwilligung gezählt; Bots und Besucher mit „Do Not Track“ zählen nicht.')}</Empty>
+        <Empty>{t('There were no views in the selected period yet. Visitors are counted without cookies and without consent; bots and visitors with “Do Not Track” are not counted.')}</Empty>
       ) : (
         <div className="card" style={{ marginTop: 14 }}>
-          <h3>{t('Schritte des Funnels')}</h3>
+          <h3>{t('Funnel steps')}</h3>
           <ol className="an-steps">
             {d.steps.map((s: any, i: number) => {
               const w = first ? Math.max(2, Math.round((s.visitors / first) * 100)) : 0;
@@ -74,32 +74,32 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
                         /{s.slug}
                       </a>
                     </div>
-                    <div className="an-bar" role="img" aria-label={t('{n} Besucher, {pct} der ersten Seite', { n: s.visitors, pct: first ? pct(s.visitors / first, 0) : pct(0, 0) })}>
+                    <div className="an-bar" role="img" aria-label={t('{n} visitors, {pct} of the first page', { n: s.visitors, pct: first ? pct(s.visitors / first, 0) : pct(0, 0) })}>
                       <i style={{ width: `${w}%` }} />
                       <span>
-                        {t.plural(s.visitors, { other: '{n} Besucher' }, { n: num(s.visitors) })}
+                        {t.plural(s.visitors, { other: '{n} visitors' }, { n: num(s.visitors) })}
                         {first ? ` · ${pct(s.visitors / first, 0)}` : ''}
                       </span>
                     </div>
                     <div className="an-meta small">
-                      <span>{t.plural(s.views, { other: '{n} Aufrufe' }, { n: num(s.views) })}</span>
-                      {s.avg_seconds > 0 && <span>{t('Ø {time} auf der Seite', { time: secs(s.avg_seconds) })}</span>}
-                      {s.avg_scroll > 0 && <span>{t('Ø {n} % gescrollt', { n: Math.round(s.avg_scroll) })}</span>}
+                      <span>{t.plural(s.views, { other: '{n} views' }, { n: num(s.views) })}</span>
+                      {s.avg_seconds > 0 && <span>{t('avg. {time} on the page', { time: secs(s.avg_seconds) })}</span>}
+                      {s.avg_scroll > 0 && <span>{t('avg. {n}% scrolled', { n: Math.round(s.avg_scroll) })}</span>}
                       {(['form', 'booking', 'purchase'] as const).map((k) => s.conversions[k] > 0 && <span key={k}>{t(KIND[k])}: <b>{s.conversions[k]}</b></span>)}
-                      {s.conversions.total > 0 && <Badge tone="green">{pct(s.conv_rate)} {t('Conversion')}</Badge>}
+                      {s.conversions.total > 0 && <Badge tone="green">{pct(s.conv_rate)} {t('conversion')}</Badge>}
                       {s.revenue_cents > 0 && <Badge tone="purple">{eur(s.revenue_cents)}</Badge>}
                     </div>
                     {s.ab && (
                       <details className="an-ab">
                         <summary className="small">
-                          {t('A/B-Test „{name}“', { name: s.ab.name })} · {s.ab.status === 'running' ? t('läuft') : s.ab.status === 'ended' ? t('beendet') : s.ab.status}
-                          {s.ab.leader ? ` · ${t('vorn: {name}', { name: s.ab.variants.find((v: any) => v.key === s.ab.leader)?.name ?? s.ab.leader })}` : ''}
+                          {t('A/B test “{name}”', { name: s.ab.name })} · {s.ab.status === 'running' ? t('running') : s.ab.status === 'ended' ? t('ended') : s.ab.status}
+                          {s.ab.leader ? ` · ${t('ahead: {name}', { name: s.ab.variants.find((v: any) => v.key === s.ab.leader)?.name ?? s.ab.leader })}` : ''}
                         </summary>
                         <table className="an-table small">
                           <thead>
                             <tr>
-                              <th>{t('Variante')}</th>
-                              <th>{t('Besucher')}</th>
+                              <th>{t('Variant')}</th>
+                              <th>{t('Visitors')}</th>
                               <th>{t('Conversions')}</th>
                               <th>{t('Rate')}</th>
                               <th>{t('Uplift')}</th>
@@ -117,35 +117,35 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
                             ))}
                           </tbody>
                         </table>
-                        {s.ab.small_sample && <p className="muted small">{t('Noch wenige Besucher – das Ergebnis ist nicht belastbar.')}</p>}
+                        {s.ab.small_sample && <p className="muted small">{t('Few visitors so far – the result is not reliable.')}</p>}
                       </details>
                     )}
                   </div>
                   {next && (
                     <div className={`an-drop small${s.drop_off >= 0.6 ? ' high' : ''}`}>
-                      ↓ {t('{n} gehen weiter ({pct})', { n: num(s.continued), pct: pct(s.continue_rate, 0) })} · <b>{t('{pct} springen ab', { pct: pct(s.drop_off, 0) })}</b>
+                      ↓ {t('{n} continue ({pct})', { n: num(s.continued), pct: pct(s.continue_rate, 0) })} · <b>{t('{pct} drop off', { pct: pct(s.drop_off, 0) })}</b>
                     </div>
                   )}
                 </li>
               );
             })}
           </ol>
-          <p className="muted small">{t('„Weiter“ zählt Besucher, die am selben Tag eine spätere Seite des Funnels gesehen haben. Conversions kommen aus Formularen, Terminbuchungen und Käufen, die von dieser Seite ausgingen.')}</p>
+          <p className="muted small">{t('“Continue” counts visitors who saw a later page of the funnel on the same day. Conversions come from forms, bookings and purchases that started on this page.')}</p>
         </div>
       )}
 
       {!none && (
         <SortableGrid id="site-analytics.cards" className="grid2" style={{ marginTop: 14 }}>
           <div className="card">
-            <h3>{t('Besucher pro Tag')}</h3>
-            <div className="an-days" role="img" aria-label={t('Besucher pro Tag')}>
+            <h3>{t('Visitors per day')}</h3>
+            <div className="an-days" role="img" aria-label={t('Visitors per day')}>
               {d.daily.map((x: any) => (
-                <i key={x.day} style={{ height: `${Math.max(3, (x.visitors / maxDaily) * 100)}%` }} title={t('{day}: {visitors} Besucher, {conversions} Conversions', { day: x.day, visitors: x.visitors, conversions: x.conversions })} />
+                <i key={x.day} style={{ height: `${Math.max(3, (x.visitors / maxDaily) * 100)}%` }} title={t('{day}: {visitors} visitors, {conversions} conversions', { day: x.day, visitors: x.visitors, conversions: x.conversions })} />
               ))}
             </div>
           </div>
           <div className="card">
-            <h3>{t('Woher & womit')}</h3>
+            <h3>{t('Sources & devices')}</h3>
             <table className="an-table small">
               <tbody>
                 {d.sources.slice(0, 6).map((s: any) => (
@@ -156,12 +156,12 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
                 ))}
                 <tr>
                   <td colSpan={2} className="muted">
-                    {t('Geräte')}
+                    {t('Devices')}
                   </td>
                 </tr>
                 {Object.entries(d.devices).map(([k, n]) => (
                   <tr key={k}>
-                    <td>{{ desktop: t('Desktop'), tablet: t('Tablet'), phone: t('Handy'), mobile: t('Handy') }[k] ?? k}</td>
+                    <td>{{ desktop: t('Desktop'), tablet: t('Tablet'), phone: t('Phone'), mobile: t('Phone') }[k] ?? k}</td>
                     <td className="r">{num(n as number)}</td>
                   </tr>
                 ))}
@@ -173,22 +173,22 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
 
       {d.attribution && (
         <div className="card" style={{ marginTop: 14 }}>
-          <h3>{t('Umsatz laut Attribution')}</h3>
-          <p className="muted small">{t('Bezahlte Rechnungen (inkl. Stripe), deren Kontakte über diesen Funnel ins CRM kamen – je nach Modell dem ersten oder dem letzten Kontakt zugerechnet (Werbung → Attribution).')}</p>
+          <h3>{t('Revenue by attribution')}</h3>
+          <p className="muted small">{t('Paid invoices (incl. Stripe) whose contacts came into the CRM through this funnel – credited to the first or the last touch depending on the model (Ads → Attribution).')}</p>
           <table className="an-table small">
             <thead>
               <tr>
-                <th>{t('Modell')}</th>
+                <th>{t('Model')}</th>
                 <th>{t('Leads')}</th>
-                <th>{t('Kunden')}</th>
-                <th>{t('Gewonnene Deals')}</th>
-                <th>{t('Umsatz')}</th>
+                <th>{t('Customers')}</th>
+                <th>{t('Won deals')}</th>
+                <th>{t('Revenue')}</th>
               </tr>
             </thead>
             <tbody>
               {(['first', 'last'] as const).map((m) => (
                 <tr key={m}>
-                  <td>{m === 'first' ? t('Erster Kontakt') : t('Letzter Kontakt')}</td>
+                  <td>{m === 'first' ? t('First touch') : t('Last touch')}</td>
                   <td>{d.attribution[m].leads}</td>
                   <td>{d.attribution[m].customers}</td>
                   <td>{d.attribution[m].deals_won}</td>
@@ -199,7 +199,7 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
           </table>
         </div>
       )}
-      <p className="muted small">{t('Gezählt wird ohne Cookies: ein täglich wechselnder Hash aus Adresse und Browser, nie die Adresse selbst; Aufbewahrung {n} Tage. Nenne die Reichweitenmessung in deiner Datenschutzerklärung.', { n: d.funnel.retention_days })}</p>
+      <p className="muted small">{t('Counted without cookies: a hash of address and browser that changes daily, never the address itself; kept for {n} days. Mention the audience measurement in your privacy policy.', { n: d.funnel.retention_days })}</p>
     </div>
   );
 }

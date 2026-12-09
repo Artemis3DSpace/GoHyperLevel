@@ -14,9 +14,9 @@ import { MoreFields } from '../areas/fields';
 
 /** German labels (message ids of the sites catalog), shown through t(). */
 const STATUS: Record<string, [string, 'gray' | 'yellow' | 'green']> = {
-  draft: ['Entwurf', 'gray'],
-  scheduled: ['Geplant', 'yellow'],
-  published: ['Veröffentlicht', 'green'],
+  draft: ['Draft', 'gray'],
+  scheduled: ['Scheduled', 'yellow'],
+  published: ['Published', 'green'],
 };
 
 export function StatusBadge({ p }: { p: any }) {
@@ -34,21 +34,21 @@ function BlogSettings({ funnel, info, onClose, onSaved }: { funnel: any; info: a
   const t = useT('sites');
   const [s, setS] = useState({ title: t('Blog'), description: '', per_page: 9, ...(info?.settings ?? {}) });
   const save = async () => {
-    const r = await act(() => api.patch(`/api/funnels/${funnel.id}`, { settings: { blog: { title: s.title, description: s.description, per_page: Number(s.per_page) || 9 } } }), t('Gespeichert'));
+    const r = await act(() => api.patch(`/api/funnels/${funnel.id}`, { settings: { blog: { title: s.title, description: s.description, per_page: Number(s.per_page) || 9 } } }), t('Saved'));
     if (r) {
       onSaved();
       onClose();
     }
   };
   return (
-    <Modal title={t('Blog-Einstellungen')} onClose={onClose} footer={<button className="btn" onClick={save}>{t('Speichern')}</button>}>
-      <Field label={t('Überschrift der Blog-Seite')}>
+    <Modal title={t('Blog settings')} onClose={onClose} footer={<button className="btn" onClick={save}>{t('Save')}</button>}>
+      <Field label={t('Heading of the blog page')}>
         <Input value={s.title} onChange={(v) => setS({ ...s, title: v })} placeholder={t('Blog')} />
       </Field>
-      <Field label={t('Einleitung (auch für Google)')}>
-        <Textarea value={s.description} onChange={(v) => setS({ ...s, description: v })} rows={3} placeholder={t('Tipps rund um …')} />
+      <Field label={t('Introduction (also for Google)')}>
+        <Textarea value={s.description} onChange={(v) => setS({ ...s, description: v })} rows={3} placeholder={t('Tips on …')} />
       </Field>
-      <Field label={t('Beiträge pro Seite')}>
+      <Field label={t('Posts per page')}>
         <Input type="number" min={3} max={48} value={s.per_page} onChange={(v) => setS({ ...s, per_page: Number(v) })} />
       </Field>
     </Modal>
@@ -85,57 +85,57 @@ function PostEditor({ funnel, postId, tags, onBack }: { funnel: any; postId: str
     if (!r) return;
     setP({ ...r, seo: r.seo ?? {} });
     setDirty(false);
-    toast(r.status === 'published' ? (p.status === 'published' ? t('Gespeichert') : t('Veröffentlicht 🎉')) : r.status === 'scheduled' ? t('Geplant für {date}', { date: dt(r.publish_at) }) : t('Entwurf gespeichert'));
+    toast(r.status === 'published' ? (p.status === 'published' ? t('Saved') : t('Published 🎉')) : r.status === 'scheduled' ? t('Scheduled for {date}', { date: dt(r.publish_at) }) : t('Draft saved'));
   };
   const live = p.status === 'published' ? p.url : p.preview_url;
 
   return (
     <>
       <div className="row" style={{ marginBottom: 12, alignItems: 'center' }}>
-        <button className="btn secondary" onClick={() => (!dirty || confirmAsk(t('Ungespeicherte Änderungen verwerfen?'))) && onBack()}>
-          {t('← Alle Beiträge')}
+        <button className="btn secondary" onClick={() => (!dirty || confirmAsk(t('Discard unsaved changes?'))) && onBack()}>
+          {t('← All posts')}
         </button>
         <StatusBadge p={p} />
         <span className="grow" />
         {live && (
           <a className="btn secondary" href={live} target="_blank" rel="noreferrer">
-            {p.status === 'published' ? t('Ansehen ↗') : t('Vorschau-Link ↗')}
+            {p.status === 'published' ? t('View ↗') : t('Preview link ↗')}
           </a>
         )}
         <button className="btn secondary" disabled={busy || !dirty} onClick={() => save()}>
-          {dirty ? t('Speichern') : t('Gespeichert ✓')}
+          {dirty ? t('Save') : t('Saved ✓')}
         </button>
         {p.status !== 'published' && (
           <button className="btn" disabled={busy} onClick={() => save({ status: 'published', publish_at: p.publish_at && Date.parse(p.publish_at) <= Date.now() ? p.publish_at : null })}>
-            {t('Jetzt veröffentlichen')}
+            {t('Publish now')}
           </button>
         )}
       </div>
       <div className="builder post-builder">
         <div>
           <div className="card">
-            <Field label={t('Titel')}>
+            <Field label={t('Title')}>
               <Input value={p.title} onChange={(v) => set({ title: v })} />
             </Field>
-            <Field label={t('Titelbild')}>
+            <Field label={t('Cover image')}>
               <ImagePicker value={p.cover_image} onChange={(v) => set({ cover_image: v })} />
             </Field>
-            <Field label={t('Inhalt')}>
-              <MarkdownEditor value={p.content ?? ''} onChange={(v) => set({ content: v })} rows={18} placeholder={t('## Zwischenüberschrift\n\nDein Text …')} />
+            <Field label={t('Content')}>
+              <MarkdownEditor value={p.content ?? ''} onChange={(v) => set({ content: v })} rows={18} placeholder={t('## Subheading\n\nYour text …')} />
               <Suspense fallback={null}>
                 <AiWriteButton kind="blog" topic={p.title} current={p.content} onText={(r) => set({ content: r.text, ...(p.title ? {} : { title: r.title ?? '' }), ...(p.excerpt ? {} : { excerpt: r.excerpt ?? '' }) })} />
               </Suspense>
             </Field>
             {/* Einfach-Modus: address, excerpt, author and tags behind one toggle (the address follows the title by itself) */}
             <MoreFields id="blog-post" values={[p.excerpt, p.author, p.tags]}>
-              <Field label={t('Adresse')} hint={p.url}>
+              <Field label={t('Address')} hint={p.url}>
                 <Input value={p.slug} onChange={(v) => set({ slug: v })} />
               </Field>
-              <Field label={t('Kurzbeschreibung')} hint={t('Steht in der Übersicht, unter dem Titel und im RSS-Feed. Leer = Anfang des Textes.')}>
+              <Field label={t('Summary')} hint={t('Shown in the overview, below the title and in the RSS feed. Empty = beginning of the text.')}>
                 <Textarea value={p.excerpt} onChange={(v) => set({ excerpt: v })} rows={3} />
               </Field>
               <div className="grid2">
-                <Field label={t('Autor')}>
+                <Field label={t('Author')}>
                   <Input value={p.author} onChange={(v) => set({ author: v })} />
                 </Field>
                 <Field label="Tags">
@@ -145,50 +145,50 @@ function PostEditor({ funnel, postId, tags, onBack }: { funnel: any; postId: str
             </MoreFields>
           </div>
           <div className="card">
-            <h3 style={{ marginBottom: 10 }}>{t('Veröffentlichung')}</h3>
+            <h3 style={{ marginBottom: 10 }}>{t('Publication')}</h3>
             <div className="grid2">
               <Field label="Status">
-                <Select value={p.status} onChange={(v) => set({ status: v })} options={[['draft', t('Entwurf')], ['scheduled', t('Geplant')], ['published', t('Veröffentlicht')]]} />
+                <Select value={p.status} onChange={(v) => set({ status: v })} options={[['draft', t('Draft')], ['scheduled', t('Scheduled')], ['published', t('Published')]]} />
               </Field>
               {p.status !== 'draft' && (
-                <Field label={p.status === 'scheduled' ? t('Erscheint am') : t('Datum (leer = jetzt)')}>
+                <Field label={p.status === 'scheduled' ? t('Publishes on') : t('Date (empty = now)')}>
                   <Input type="datetime-local" value={toLocalInput(p.status === 'published' ? p.published_at ?? p.publish_at : p.publish_at)} onChange={(v) => set({ publish_at: fromLocalInput(v) })} />
                 </Field>
               )}
             </div>
             <p className="muted small" style={{ margin: 0 }}>
-              {t('Geplante Beiträge gehen zum eingestellten Zeitpunkt automatisch online.')} {p.views ? t.plural(p.views, { other: 'Bisher {n} Aufrufe.' }) : ''}
+              {t('Scheduled posts go online automatically at the set time.')} {p.views ? t.plural(p.views, { other: '{n} views so far.' }) : ''}
             </p>
           </div>
-          <MoreFields id="blog-seo" label={t('SEO & Social Media')} values={[p.seo.title, p.seo.description, p.seo.og_image, p.seo.noindex]}>
+          <MoreFields id="blog-seo" label={t('SEO & social media')} values={[p.seo.title, p.seo.description, p.seo.og_image, p.seo.noindex]}>
             <div className="card">
-              <h3 style={{ marginBottom: 10 }}>{t('SEO & Social Media')}</h3>
-              <Field label={t('Titel für Google')} hint={t('{n}/{max} Zeichen', { n: (p.seo.title || p.title || '').length, max: 60 })}>
+              <h3 style={{ marginBottom: 10 }}>{t('SEO & social media')}</h3>
+              <Field label={t('Title for Google')} hint={t('{n}/{max} characters', { n: (p.seo.title || p.title || '').length, max: 60 })}>
                 <Input value={p.seo.title} onChange={(v) => setSeo({ title: v })} placeholder={p.title} />
               </Field>
-              <Field label={t('Beschreibung für Google')} hint={t('{n}/{max} Zeichen', { n: (p.seo.description || '').length, max: 160 })}>
+              <Field label={t('Description for Google')} hint={t('{n}/{max} characters', { n: (p.seo.description || '').length, max: 160 })}>
                 <Textarea value={p.seo.description} onChange={(v) => setSeo({ description: v })} rows={3} placeholder={p.excerpt || p.excerpt_auto} />
               </Field>
-              <Field label={t('Bild für Social Media (leer = Titelbild)')}>
+              <Field label={t('Image for social media (empty = cover image)')}>
                 <ImagePicker value={p.seo.og_image} onChange={(v) => setSeo({ og_image: v })} />
               </Field>
-              <Check checked={!!p.seo.noindex} onChange={(v) => setSeo({ noindex: v })} label={t('Nicht in Google anzeigen (noindex)')} />
+              <Check checked={!!p.seo.noindex} onChange={(v) => setSeo({ noindex: v })} label={t('Do not show in Google (noindex)')} />
             </div>
           </MoreFields>
           <div className="actions" style={{ marginTop: 14 }}>
             <button
               className="btn danger"
               onClick={async () => {
-                if (confirmAsk(t('Beitrag „{name}“ löschen?', { name: p.title })) && (await act(() => api.del(`/api/funnels/${funnel.id}/posts/${p.id}`), t('Gelöscht')))) onBack();
+                if (confirmAsk(t('Delete post “{name}”?', { name: p.title })) && (await act(() => api.del(`/api/funnels/${funnel.id}/posts/${p.id}`), t('Deleted')))) onBack();
               }}
             >
-              {t('Löschen')}
+              {t('Delete')}
             </button>
           </div>
         </div>
         <div>
-          <p className="muted small">{t('Live-Vorschau')}</p>
-          <iframe className="preview-frame" srcDoc={html} title={t('Vorschau')} sandbox="allow-scripts" />
+          <p className="muted small">{t('Live preview')}</p>
+          <iframe className="preview-frame" srcDoc={html} title={t('Preview')} sandbox="allow-scripts" />
         </div>
       </div>
     </>
@@ -226,32 +226,32 @@ export function BlogTab({ funnel }: { funnel: any }) {
     <>
       <div className="row" style={{ marginBottom: 12, alignItems: 'center' }}>
         <button className="btn" data-tour="blog-new" onClick={() => setCreating(true)}>
-          {t('+ Neuer Beitrag')}
+          {t('+ New post')}
         </button>
         <div style={{ width: 190 }} data-tour="blog-filter">
-          <Select value={filter} onChange={setFilter} placeholder={t('Alle ({n})', { n: posts.data?.length ?? 0 })} options={[['published', t('Veröffentlicht ({n})', { n: count('published') })], ['scheduled', t('Geplant ({n})', { n: count('scheduled') })], ['draft', t('Entwürfe ({n})', { n: count('draft') })]]} />
+          <Select value={filter} onChange={setFilter} placeholder={t('All ({n})', { n: posts.data?.length ?? 0 })} options={[['published', t('Published ({n})', { n: count('published') })], ['scheduled', t('Scheduled ({n})', { n: count('scheduled') })], ['draft', t('Drafts ({n})', { n: count('draft') })]]} />
         </div>
         <span className="grow" />
         {info.data && (
           <>
             <a className="btn small secondary" href={info.data.url} target="_blank" rel="noreferrer">
-              <Icon name="blog" /> {t('Blog ansehen ↗')}
+              <Icon name="blog" /> {t('View blog ↗')}
             </a>
-            <Copy text={info.data.rss_url} label={t('RSS-Link kopieren')} />
+            <Copy text={info.data.rss_url} label={t('Copy RSS link')} />
           </>
         )}
         <button className="btn small secondary" data-tour="blog-settings" onClick={() => setSettings(true)}>
-          {t('Einstellungen')}
+          {t('Settings')}
         </button>
       </div>
       {info.data && (posts.data ?? []).some((p) => p.status === 'published') && (
         <p className="muted small" style={{ marginTop: -4 }}>
           {/* i18n-ignore – Markdown example */}
-          {t('Öffentlich unter')} <a href={info.data.url} target="_blank" rel="noreferrer">{info.data.url}</a> {t('– verlinke den Blog auf deinen Seiten, z. B. mit einem Button oder in der Fußzeile')} (<code>[Blog]({info.data.url})</code>).
+          {t('Public at')} <a href={info.data.url} target="_blank" rel="noreferrer">{info.data.url}</a> {t('– link to the blog from your pages, e.g. with a button or in the footer')} (<code>[Blog]({info.data.url})</code>).
         </p>
       )}
       {info.data?.page_conflict && (posts.data ?? []).length > 0 && (
-        <p className="notice-warn">{t('Die Seite mit dem Pfad „blog“ wird vom Blog überdeckt – benenne sie um, wenn du beides brauchst.')}</p>
+        <p className="notice-warn">{t('The page with the path “blog” is covered by the blog – rename it if you need both.')}</p>
       )}
       {posts.loading && !posts.data ? (
         <Spinner />
@@ -260,10 +260,10 @@ export function BlogTab({ funnel }: { funnel: any }) {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Beitrag')}</th>
+                <th>{t('Post')}</th>
                 <th>Status</th>
-                <th>{t('Datum')}</th>
-                <th style={{ textAlign: 'right' }}>{t('Aufrufe')}</th>
+                <th>{t('Date')}</th>
+                <th style={{ textAlign: 'right' }}>{t('Views')}</th>
               </tr>
             </thead>
             <tbody>
@@ -284,7 +284,7 @@ export function BlogTab({ funnel }: { funnel: any }) {
                   <td>
                     <StatusBadge p={p} />
                   </td>
-                  <td className="muted">{p.published_at ? d(p.published_at) : t('geändert {date}', { date: d(p.updated_at) })}</td>
+                  <td className="muted">{p.published_at ? d(p.published_at) : t('changed {date}', { date: d(p.updated_at) })}</td>
                   <td style={{ textAlign: 'right' }}>{p.views}</td>
                 </tr>
               ))}
@@ -292,13 +292,13 @@ export function BlogTab({ funnel }: { funnel: any }) {
           </table>
         </div>
       ) : (
-        <Empty action={!filter && <button className="btn" onClick={() => setCreating(true)}>{t('Ersten Beitrag schreiben')}</button>}>
-          {filter ? t('Keine Beiträge mit diesem Status.') : <>{t('Noch keine Beiträge. Sie erscheinen unter')} <code>{info.data?.url ?? '/blog'}</code>{t(', mit RSS-Feed und in der Sitemap.')}</>}
+        <Empty action={!filter && <button className="btn" onClick={() => setCreating(true)}>{t('Write the first post')}</button>}>
+          {filter ? t('No posts with this status.') : <>{t('No posts yet. They appear at')} <code>{info.data?.url ?? '/blog'}</code>{t(', with an RSS feed and in the sitemap.')}</>}
         </Empty>
       )}
       {creating && (
         <Modal
-          title={t('Neuer Beitrag')}
+          title={t('New post')}
           onClose={() => setCreating(false)}
           footer={
             <button
@@ -313,12 +313,12 @@ export function BlogTab({ funnel }: { funnel: any }) {
                 }
               }}
             >
-              {t('Anlegen')}
+              {t('Create')}
             </button>
           }
         >
-          <Field label={t('Titel')} hint={t('Startet als Entwurf – erst „Veröffentlichen“ macht ihn sichtbar.')}>
-            <Input value={title} onChange={setTitle} autoFocus placeholder={t('z. B. 5 Tipps für …')} />
+          <Field label={t('Title')} hint={t('Starts as a draft – only “Publish” makes it visible.')}>
+            <Input value={title} onChange={setTitle} autoFocus placeholder={t('e.g. 5 tips for …')} />
           </Field>
         </Modal>
       )}

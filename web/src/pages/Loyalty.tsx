@@ -21,7 +21,7 @@ export function LoyaltyPanel() {
   useEffect(() => setS(data.data), [data.data]);
   if (!s) return null;
   const save = async () => {
-    const r = await act(() => api.put('/api/loyalty/settings', s), t('Gespeichert'));
+    const r = await act(() => api.put('/api/loyalty/settings', s), t('Saved'));
     if (r) setS(r);
   };
   const tiers: Tier[] = s.tiers ?? [];
@@ -31,47 +31,47 @@ export function LoyaltyPanel() {
   const oneOff = (products.data ?? []).filter((p: any) => !p.recurring);
   return (
     <div className="card" style={{ marginTop: 16 }}>
-      <h2>{t('Treuepunkte')}</h2>
-      <p className="muted" style={{ marginTop: 0 }}>{t('Kunden sammeln mit jeder bezahlten Rechnung Punkte und tauschen sie gegen Rabattcodes oder Gutscheine.')}</p>
-      <Check checked={!!s.enabled} onChange={(x) => setS({ ...s, enabled: x })} label={t('Treueprogramm eingeschaltet')} />
-      <Field label={t('Punkte je Euro')}>
+      <h2>{t('Loyalty points')}</h2>
+      <p className="muted" style={{ marginTop: 0 }}>{t('Customers collect points with every paid invoice and exchange them for discount codes or gift cards.')}</p>
+      <Check checked={!!s.enabled} onChange={(x) => setS({ ...s, enabled: x })} label={t('Loyalty programme on')} />
+      <Field label={t('Points per euro')}>
         <Input type="number" min={0.01} step={0.5} value={s.points_per_euro} onChange={(x) => setS({ ...s, points_per_euro: Number(x) })} />
       </Field>
-      <MoreFields id="loyalty-more" values={[rewards.length]} label={t('Stufen und Prämien')} count={rewards.length || undefined}>
-        <h3>{t('Stufen')}</h3>
+      <MoreFields id="loyalty-more" values={[rewards.length]} label={t('Tiers and rewards')} count={rewards.length || undefined}>
+        <h3>{t('Tiers')}</h3>
         {tiers.map((x, i) => (
           <div key={i} className="row" style={{ alignItems: 'flex-end' }}>
             <Field label={t('Name')}>
               <Input value={x.name} onChange={(v) => setTier(i, { name: v })} />
             </Field>
-            <Field label={t('ab Punkten (gesamt)')}>
+            <Field label={t('from points (lifetime)')}>
               <Input type="number" min={0} value={x.min_points} onChange={(v) => setTier(i, { min_points: Number(v) })} />
             </Field>
             <button className="btn small ghost" onClick={() => setS({ ...s, tiers: tiers.filter((_, j) => j !== i) })}>
-              {t('Entfernen')}
+              {t('Remove')}
             </button>
           </div>
         ))}
         <button className="btn small secondary" disabled={tiers.length >= 10} onClick={() => setS({ ...s, tiers: [...tiers, { name: '', min_points: 0 }] })}>
-          + {t('Stufe')}
+          + {t('Stage')}
         </button>
-        <h3>{t('Prämien')}</h3>
+        <h3>{t('Rewards')}</h3>
         {rewards.map((r, i) => (
           <fieldset key={r.id ?? i} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 8, marginBottom: 8 }}>
             <div className="row">
               <Field label={t('Name')}>
                 <Input value={r.name} onChange={(v) => setReward(i, { name: v })} />
               </Field>
-              <Field label={t('Punkte')}>
+              <Field label={t('Points')}>
                 <Input type="number" min={1} value={r.points} onChange={(v) => setReward(i, { points: Number(v) })} />
               </Field>
-              <Field label={t('Art')}>
+              <Field label={t('Type')}>
                 <Select
                   value={r.kind}
                   onChange={(v) => setReward(i, { kind: v as Reward['kind'] })}
                   options={[
-                    ['coupon', t('Einmal-Rabattcode')],
-                    ['gift_card', t('Gutschein')],
+                    ['coupon', t('Single-use discount code')],
+                    ['gift_card', t('Gift card')],
                   ]}
                 />
               </Field>
@@ -79,37 +79,37 @@ export function LoyaltyPanel() {
             <div className="row">
               {r.kind === 'coupon' && (
                 <>
-                  <Field label={t('Produkt')}>
-                    <Select value={r.product_id ?? ''} onChange={(v) => setReward(i, { product_id: v })} options={oneOff.map((p: any) => [p.id, p.name] as [string, string])} placeholder={t('Produkt wählen')} />
+                  <Field label={t('Product')}>
+                    <Select value={r.product_id ?? ''} onChange={(v) => setReward(i, { product_id: v })} options={oneOff.map((p: any) => [p.id, p.name] as [string, string])} placeholder={t('Choose product')} />
                   </Field>
-                  <Field label={t('Rabatt')}>
+                  <Field label={t('Discount')}>
                     <Select
                       value={r.coupon_kind ?? 'percent'}
                       onChange={(v) => setReward(i, { coupon_kind: v as 'percent' | 'amount' })}
                       options={[
-                        ['percent', t('Prozent')],
-                        ['amount', t('Betrag (Cent)')],
+                        ['percent', t('Percent')],
+                        ['amount', t('Amount (cents)')],
                       ]}
                     />
                   </Field>
                 </>
               )}
-              <Field label={r.kind === 'gift_card' || r.coupon_kind === 'amount' ? t('Wert in Cent') : t('Prozent')}>
+              <Field label={r.kind === 'gift_card' || r.coupon_kind === 'amount' ? t('Value in cents') : t('Percent')}>
                 <Input type="number" min={1} value={r.value} onChange={(v) => setReward(i, { value: Number(v) })} />
               </Field>
               <button className="btn small ghost" onClick={() => setS({ ...s, rewards: rewards.filter((_, j) => j !== i) })}>
-                {t('Entfernen')}
+                {t('Remove')}
               </button>
             </div>
           </fieldset>
         ))}
         <button className="btn small secondary" disabled={rewards.length >= 20} onClick={() => setS({ ...s, rewards: [...rewards, { name: '', points: 100, kind: 'gift_card', value: 500 }] })}>
-          + {t('Prämie')}
+          + {t('Reward')}
         </button>
       </MoreFields>
       <p>
         <button className="btn" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </p>
       {!!members.data?.length && (
@@ -117,10 +117,10 @@ export function LoyaltyPanel() {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Kontakt')}</th>
-                <th>{t('Stufe')}</th>
-                <th className="num">{t('Stand')}</th>
-                <th className="num">{t('Gesamt')}</th>
+                <th>{t('Contact')}</th>
+                <th>{t('Stage')}</th>
+                <th className="num">{t('Status')}</th>
+                <th className="num">{t('Total')}</th>
               </tr>
             </thead>
             <tbody>

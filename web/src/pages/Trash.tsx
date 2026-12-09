@@ -8,7 +8,7 @@ import '../undo/undo.css';
 
 /**
  * Papierkorb of the sub-account: every record deleted in the last days (30 by default), with what comes back along
- * (notes, tasks, deals of a contact …). Restoring is the same as "Rückgängig"; admins can empty it for good.
+ * (notes, tasks, deals of a contact …). Restoring is the same as "Undo"; admins can empty it for good.
  */
 
 type Ask = { kind: 'one'; e: UndoEntry } | { kind: 'all' } | null;
@@ -18,7 +18,7 @@ function Confirm({ ask, onClose, onDone }: { ask: NonNullable<Ask>; onClose: () 
   const one = ask.kind === 'one';
   return (
     <Modal
-      title="Endgültig löschen?"
+      title="Delete this notification permanently?"
       onClose={onClose}
       className="undo-modal"
       footer={
@@ -32,7 +32,7 @@ function Confirm({ ask, onClose, onDone }: { ask: NonNullable<Ask>; onClose: () 
             data-tour="trash-purge-confirm"
             onClick={async () => {
               setBusy(true);
-              const r = await act(() => api.del(one ? `/api/undo/${ask.e.id}` : '/api/undo/trash'), one ? 'Endgültig gelöscht' : 'Papierkorb geleert');
+              const r = await act(() => api.del(one ? `/api/undo/${ask.e.id}` : '/api/undo/trash'), one ? 'Deleted permanently' : 'Papierkorb geleert');
               setBusy(false);
               if (r) (onDone(), onClose());
             }}
@@ -69,7 +69,7 @@ export function Trash() {
 
   return (
     <>
-      <PageHead title="Papierkorb" sub={`Gelöschtes bleibt ${keep} Tage hier und lässt sich mit allem, was dazugehört, wiederherstellen.`}>
+      <PageHead title="Trash" sub={`Gelöschtes bleibt ${keep} Tage hier und lässt sich mit allem, was dazugehört, wiederherstellen.`}>
         <button className="btn secondary undo-big" onClick={() => window.dispatchEvent(new Event('pghl:verlauf'))} data-tour="trash-history">
           <Icon name="history" size={16} /> Verlauf
         </button>
@@ -138,7 +138,7 @@ export function Trash() {
           })}
         </ul>
       ) : (
-        <Empty>{q || entity ? 'Dazu gibt es nichts im Papierkorb.' : 'Der Papierkorb ist leer – gelöschte Kontakte, Aufgaben, Deals und mehr erscheinen hier.'}</Empty>
+        <Empty>{q || entity ? 'Dazu gibt es nichts im Papierkorb.' : 'the Papierkorb is leer – gelöschte Kontakte, Aufgaben, Deals and mehr erscheinen here.'}</Empty>
       )}
       {admin && days !== null && (
         <form

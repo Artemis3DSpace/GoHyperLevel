@@ -17,10 +17,10 @@ function NewDialog({ kind, onClose }: { kind: OfficeKind; onClose: () => void })
   const t = useT('office');
   const [name, setName] = useState('');
   const [busy, setBusy] = useState(false);
-  const title = { docx: t('Neues Dokument'), xlsx: t('Neue Tabelle'), pptx: t('Neue Präsentation'), pdf: t('Neues PDF') }[kind];
+  const title = { docx: t('New document'), xlsx: t('New spreadsheet'), pptx: t('New presentation'), pdf: t('New PDF') }[kind];
   const create = async () => {
     setBusy(true);
-    const f = await act(() => api.post<OfficeFileRow>('/api/office/files', { kind, name: name.trim() || undefined }), t('Angelegt'));
+    const f = await act(() => api.post<OfficeFileRow>('/api/office/files', { kind, name: name.trim() || undefined }), t('Created'));
     setBusy(false);
     if (f) {
       onClose();
@@ -34,10 +34,10 @@ function NewDialog({ kind, onClose }: { kind: OfficeKind; onClose: () => void })
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" disabled={busy} onClick={create} data-tour="office-create">
-            {t('Anlegen')}
+            {t('Create')}
           </button>
         </>
       }
@@ -75,7 +75,7 @@ function OfficeList() {
     for (const f of [...files]) {
       const ext = f.name.toLowerCase().split('.').pop() as OfficeKind;
       if (!OFFICE_KINDS.includes(ext)) {
-        toastError(new Error(t('„{name}“: nur .docx, .xlsx, .pptx oder .pdf', { name: f.name })));
+        toastError(new Error(t('“{name}”: only .docx, .xlsx, .pptx or .pdf', { name: f.name })));
         continue;
       }
       try {
@@ -93,33 +93,33 @@ function OfficeList() {
   const rows = list.data ?? [];
   return (
     <div className="of-page">
-      <PageHead title={t('Office')} sub={t('Dokumente, Tabellen, Präsentationen und PDFs – im Browser bearbeiten, mit Versionen, Kommentaren und dem KI-Agenten.')}>
+      <PageHead title={t('Office')} sub={t('Documents, spreadsheets, presentations and PDFs – edit them in the browser, with versions, comments and the AI agent.')}>
         <div className="of-new" data-tour="office-new">
           <button className="btn" onClick={() => setNewKind('docx')}>
-            <KindIcon kind="docx" size={16} /> {t('Dokument')}
+            <KindIcon kind="docx" size={16} /> {t('Document')}
           </button>
           <button className="btn secondary" onClick={() => setNewKind('xlsx')}>
-            <KindIcon kind="xlsx" size={16} /> {t('Tabelle')}
+            <KindIcon kind="xlsx" size={16} /> {t('Table')}
           </button>
           <button className="btn secondary" onClick={() => setNewKind('pptx')}>
-            <KindIcon kind="pptx" size={16} /> {t('Präsentation')}
+            <KindIcon kind="pptx" size={16} /> {t('Presentation')}
           </button>
           <button className="btn secondary" disabled={uploading} onClick={() => fileInput.current?.click()} data-tour="office-upload">
-            <Upload size={16} aria-hidden="true" /> {uploading ? t('Lädt hoch …') : t('Hochladen')}
+            <Upload size={16} aria-hidden="true" /> {uploading ? t('Uploading …') : t('Upload')}
           </button>
-          <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void upload(e.target.files)} aria-label={t('Dateien hochladen')} />
+          <input ref={fileInput} type="file" accept={ACCEPT} multiple hidden onChange={(e) => void upload(e.target.files)} aria-label={t('Upload files')} />
         </div>
       </PageHead>
       {status.data && <SetupNote status={status.data} />}
       <div className="of-filters">
-        <Tabs tabs={[['', t('Alle')], ...OFFICE_KINDS.map((k) => [k, labels[k]] as [string, string])]} value={kind} onChange={(v) => setKind(v as '' | OfficeKind)} />
-        <input className="of-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Dateien suchen …')} aria-label={t('Dateien suchen')} />
+        <Tabs tabs={[['', t('All')], ...OFFICE_KINDS.map((k) => [k, labels[k]] as [string, string])]} value={kind} onChange={(v) => setKind(v as '' | OfficeKind)} />
+        <input className="of-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search files …')} aria-label={t('Search files')} />
       </div>
       {list.loading && !list.data ? (
         <Spinner />
       ) : !rows.length ? (
-        <Empty tour="office-empty" action={<button className="btn" onClick={() => setNewKind('docx')}>{t('Neues Dokument')}</button>}>
-          {q || kind ? t('Keine passenden Dateien.') : t('Noch keine Dateien – lege ein Dokument an oder lade eine Datei hoch.')}
+        <Empty tour="office-empty" action={<button className="btn" onClick={() => setNewKind('docx')}>{t('New document')}</button>}>
+          {q || kind ? t('No matching files.') : t('No files yet – create a document or upload a file.')}
         </Empty>
       ) : (
         <div className="table-wrap">
@@ -127,9 +127,9 @@ function OfficeList() {
             <thead>
               <tr>
                 <th>{t('Name')}</th>
-                <th>{t('Verknüpft mit')}</th>
+                <th>{t('Linked to')}</th>
                 <th>{t('Version')}</th>
-                <th>{t('Geändert')}</th>
+                <th>{t('Changed')}</th>
                 <th>{t('Status')}</th>
               </tr>
             </thead>
@@ -137,7 +137,7 @@ function OfficeList() {
               {rows.map((f) => {
                 const here = open.filter((p) => p.page === `/office/${f.id}`);
                 return (
-                  <tr key={f.id} className="click" {...pressable(() => navigate(`office/${f.id}`))} aria-label={t('{name} öffnen', { name: f.name })}>
+                  <tr key={f.id} className="click" {...pressable(() => navigate(`office/${f.id}`))} aria-label={t('Open {name}', { name: f.name })}>
                     <td>
                       <span className="of-name">
                         <KindIcon kind={f.kind} /> {f.name}
@@ -151,8 +151,8 @@ function OfficeList() {
                       {ago(f.updated_at)} <span className="muted small">{f.updated_by_name}</span>
                     </td>
                     <td>
-                      {f.lock && <Badge tone="yellow">{t('{name} bearbeitet', { name: f.lock.user_name })}</Badge>} {!!f.open_comments && <Badge tone="blue">{t.plural(f.open_comments, { one: '{n} Kommentar', other: '{n} Kommentare' })}</Badge>}{' '}
-                      <Faces list={here} label={t('Gerade geöffnet von {names}', { names: here.map((p) => p.name).join(', ') })} />
+                      {f.lock && <Badge tone="yellow">{t('{name} is editing', { name: f.lock.user_name })}</Badge>} {!!f.open_comments && <Badge tone="blue">{t.plural(f.open_comments, { one: '{n} Kommentar', other: '{n} comments' })}</Badge>}{' '}
+                      <Faces list={here} label={t('Open right now by {names}', { names: here.map((p) => p.name).join(', ') })} />
                     </td>
                   </tr>
                 );
@@ -163,7 +163,7 @@ function OfficeList() {
       )}
       {status.data && (
         <p className="muted small of-usage">
-          {t('Speicher: {used} von {quota}', { used: sizeLabel(status.data.limits.used_bytes), quota: status.data.limits.quota_bytes ? sizeLabel(status.data.limits.quota_bytes) : t('unbegrenzt') })} · {t('höchstens {max} je Datei', { max: sizeLabel(status.data.limits.max_bytes) })}
+          {t('Storage: {used} of {quota}', { used: sizeLabel(status.data.limits.used_bytes), quota: status.data.limits.quota_bytes ? sizeLabel(status.data.limits.quota_bytes) : t('unlimited') })} · {t('at most {max} per file', { max: sizeLabel(status.data.limits.max_bytes) })}
         </p>
       )}
       {newKind && <NewDialog kind={newKind} onClose={() => setNewKind(null)} />}

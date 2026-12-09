@@ -37,12 +37,12 @@ const todayAt = (k: Kit) => Math.min(Date.parse(k.inDays(0, 9)), k.nowMs - 60_00
 
 /**
  * Pays an invoice on a day after it was issued (a few days to two weeks later, never after today). The payment carries that date –
- * payments cannot be changed afterwards, and the bookkeeping (cash basis, EÜR) books the money on the day it came in.
+ * payments cannot be changed afterwards, and the bookkeeping (cash basis, EUeR) books the money on the day it came in.
  */
 export async function payInvoice(k: Kit, invoiceId: string, issued: string, days: [number, number] = [2, 12]) {
   const r = (a: number, b: number) => a + Math.floor(k.aux() * (b - a + 1));
   const paidAt = new Date(Math.min(Date.parse(issued) + r(days[0], days[1]) * DAY + r(0, 360) * 60e3, todayAt(k))).toISOString();
-  return k.call('POST', `/api/invoices/${invoiceId}/payments`, { paid_at: paidAt, method: ['Überweisung', 'Überweisung', 'Überweisung', 'Lastschrift', 'Karte'][r(0, 4)] });
+  return k.call('POST', `/api/invoices/${invoiceId}/payments`, { paid_at: paidAt, method: ['Ueberweisung', 'Ueberweisung', 'Ueberweisung', 'Lastschrift', 'Karte'][r(0, 4)] });
 }
 
 /** Paid invoices over the last twelve months, a few more every month (the dashboard's revenue and the revenue reports). */
@@ -216,7 +216,7 @@ export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job
     const name = `${company(s)} – ${tier === 'business' ? 'Business' : tier === 'team' ? 'Team' : 'Starter'}`;
     const value = Math.round((product.price_cents / 100) * (yearly ? 1 : 12));
     const startIso = k.inDays(-startBack, 9);
-    // a customer: won when the subscription started (after a trial of one to three weeks); a cancelled one lands in "Gekündigt"
+    // a customer: won when the subscription started (after a trial of one to three weeks); a cancelled one lands in "Gekuendigt"
     const lostForGood = s === 3 || s === 9;
     const o = await k.call('POST', '/api/opportunities', {
       contact_id: c.id,
@@ -235,7 +235,7 @@ export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job
     refs.push({ id: o.id, name, value, status: ended ? (lostForGood ? 'lost' : 'open') : 'won' });
   }
 
-  // running trials (tag + deal in "Testphase"), the waiting list and trials that never converted
+  // running trials (tag + deal in "Trial"), the waiting list and trials that never converted
   const extra: [number, number, string, string][] = []; // contact index, count, tag, stage
   extra.push([N, 8, TAG.trial, STAGE.trial], [N + 8, 6, TAG.wait, STAGE.wait]);
   for (const [from, count, tag, st] of extra) {
@@ -244,7 +244,7 @@ export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job
       await k.call('PATCH', `/api/contacts/${c.id}`, { tags: tagsOf(c, [tag]) });
       // the plan's own ten deals (demo-seed-data.ts) are the open trials and the first waiting-list entries
       const planned = k.plan.deals[tag === TAG.trial ? i : 8 + i];
-      const name = planned ? planned[0] : `${company(from + i + 11)} – ${tag === TAG.trial ? 'Testphase' : 'Warteliste'}`;
+      const name = planned ? planned[0] : `${company(from + i + 11)} – ${tag === TAG.trial ? 'Trial' : 'Waitlist'}`;
       const value = planned ? planned[1] : tag === TAG.trial ? [1188, 4788, 1188, 588, 4788][i % 5] : [588, 1188, 2388][i % 3];
       const o = await k.call('POST', '/api/opportunities', { contact_id: c.id, pipeline_id: pipe.id, stage_id: stage(st), name, value, source: pickOf(k, k.plan.sources) });
       if (!o?.id) continue;
@@ -256,7 +256,7 @@ export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job
   }
   for (let i = 0; i < 7; i++) {
     const c = k.contact(N + 14 + i);
-    const name = `${company(N + i + 20)} – Testphase beendet`;
+    const name = `${company(N + i + 20)} – Trial beendet`;
     const o = await k.call('POST', '/api/opportunities', { contact_id: c.id, pipeline_id: pipe.id, stage_id: stage(STAGE.trial), name, value: [588, 1188, 1188, 4788][i % 4], status: 'lost', lost_reason: DEFAULT_LOST_REASONS[(i + 2) % DEFAULT_LOST_REASONS.length] });
     if (!o?.id) continue;
     const back = 20 + i * 41;

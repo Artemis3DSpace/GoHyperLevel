@@ -6,24 +6,24 @@ import type { TaskInfo } from './task-bus';
 import type { ConvPhase } from './vad';
 
 /**
- * The live parts of the companion panel (1.0.54): the conversation indicator ("hört zu / denkt nach / spricht" with the microphone
- * mark and ✕), a proactive offer ("Neuer Lead: Lea – soll ich eine Begrüßung entwerfen?" with the prepared draft), the initiative's
+ * The live parts of the companion panel (1.0.54): the conversation indicator ("hört to / denkt after / spricht" with the microphone
+ * mark and ✕), a proactive offer ("Neuer Lead: Lea – soll ich a Begrüßung entwerfen?" with the prepared draft), the initiative's
  * open suggestions and the compact list of background tasks.
  */
 
 export function ConvPill({ phase, name, live, onEnd }: { phase: ConvPhase; name: string; live: boolean; onEnd: () => void }) {
   const t = useT('companion');
-  const label = phase === 'listening' ? t('hört zu') : phase === 'thinking' ? t('denkt nach') : phase === 'speaking' ? t('spricht') : t('bereit');
+  const label = phase === 'listening' ? t('listening') : phase === 'thinking' ? t('thinking') : phase === 'speaking' ? t('speaking') : t('ready');
   return (
     <span className={`cmp-conv s-${phase}`} role="status" aria-live="polite" data-tour="companion-conversation">
       <span className="cmp-conv-dot" aria-hidden="true" />
       <Mic size={14} aria-hidden="true" />
       <span className="cmp-conv-text">
-        <strong>{live ? t('Echtzeit-Gespräch mit {name}', { name }) : t('Gespräch mit {name}', { name })}</strong>
+        <strong>{live ? t('Realtime conversation with {name}', { name }) : t('Conversation with {name}', { name })}</strong>
         <span className="cmp-conv-sep"> · </span>
-        {label} · {t('Mikro an')}
+        {label} · {t('Microphone on')}
       </span>
-      <button type="button" className="icon-btn cmp-conv-x" onClick={onEnd} aria-label={t('Gespräch beenden (Esc)')} title={t('Gespräch beenden (Esc)')}>
+      <button type="button" className="icon-btn cmp-conv-x" onClick={onEnd} aria-label={t('End the conversation (Esc)')} title={t('End the conversation (Esc)')}>
         <X size={14} />
       </button>
     </span>
@@ -34,7 +34,7 @@ export function OfferCard({ offer, draft, name, emoji, onYes, onNo, onLater }: {
   const t = useT('companion');
   const [open, setOpen] = useState(false);
   return (
-    <div className="cmp-offer" role="region" aria-label={t('Vorschlag von {name}', { name })} data-tour="companion-offer">
+    <div className="cmp-offer" role="region" aria-label={t('Suggestion from {name}', { name })} data-tour="companion-offer">
       <span className="cmp-run-avatar" aria-hidden="true">
         {emoji}
       </span>
@@ -47,22 +47,22 @@ export function OfferCard({ offer, draft, name, emoji, onYes, onNo, onLater }: {
         {draft && (
           <>
             <button type="button" className="linkish" onClick={() => setOpen(!open)} aria-expanded={open}>
-              {open ? t('Entwurf ausblenden') : t('Vorbereiteten Entwurf ansehen')}
+              {open ? t('Hide the draft') : t('Show the prepared draft')}
             </button>
             {open && <pre className="cmp-offer-draft">{draft}</pre>}
           </>
         )}
         <div className="cmp-offer-actions">
           <button type="button" className="btn small" onClick={onYes}>
-            {t('Ja, bitte')}
+            {t('Yes, please')}
           </button>
           <button type="button" className="btn small secondary" onClick={onNo}>
-            {t('Nein danke')}
+            {t('No, thanks')}
           </button>
-          <span className="cmp-offer-note">{t('Du kannst auch „ja“ oder „nein“ sagen – Senden bestätigst du trotzdem per Klick.')}</span>
+          <span className="cmp-offer-note">{t('You can also say “yes” or “no” – sending still needs your click.')}</span>
         </div>
       </div>
-      <button type="button" className="icon-btn cmp-offer-x" onClick={onLater} aria-label={t('Später')} title={t('Später')}>
+      <button type="button" className="icon-btn cmp-offer-x" onClick={onLater} aria-label={t('Later')} title={t('Later')}>
         <X size={15} />
       </button>
     </div>
@@ -73,14 +73,14 @@ export function SuggestionList({ list, onPick }: { list: LiveSuggestion[]; onPic
   const t = useT('companion');
   if (!list.length) return null;
   return (
-    <div className="cmp-sugg" role="group" aria-label={t('Vorschläge')} data-tour="companion-suggestions">
+    <div className="cmp-sugg" role="group" aria-label={t('Suggestions')} data-tour="companion-suggestions">
       <span className="fx-history-label">
-        <Sparkles size={13} aria-hidden="true" /> {t('Vorschläge')}
+        <Sparkles size={13} aria-hidden="true" /> {t('Suggestions')}
       </span>
       {list.slice(0, 4).map((s) => (
         <button key={s.id} type="button" className="fx-chip cmp-sugg-item" onClick={() => onPick(s)} title={s.say}>
           {s.title}
-          {s.draft ? <em>{t('Entwurf bereit')}</em> : null}
+          {s.draft ? <em>{t('draft ready')}</em> : null}
         </button>
       ))}
     </div>
@@ -93,10 +93,10 @@ export function TaskList({ list, currentId, onOpen }: { list: TaskInfo[]; curren
   const t = useT('companion');
   const shown = list.filter((x) => x.id !== currentId || x.status === 'running').slice(0, 5);
   if (!shown.length) return null;
-  const label = (s: TaskInfo['status']) => (s === 'running' ? t('läuft') : s === 'done' ? t('erledigt') : s === 'confirm' ? t('wartet auf dich') : s === 'stopped' ? t('angehalten') : t('fehlgeschlagen'));
+  const label = (s: TaskInfo['status']) => (s === 'running' ? t('running') : s === 'done' ? t('done') : s === 'confirm' ? t('waits for you') : s === 'stopped' ? t('stopped') : t('failed'));
   return (
-    <div className="cmp-tasks" role="group" aria-label={t('Aufgaben')} data-tour="companion-tasks">
-      <span className="fx-history-label">{t('Aufgaben')}</span>
+    <div className="cmp-tasks" role="group" aria-label={t('Tasks')} data-tour="companion-tasks">
+      <span className="fx-history-label">{t('Tasks')}</span>
       {shown.map((x) => (
         <button key={x.id} type="button" className={`fx-chip cmp-task s-${x.status}`} onClick={() => onOpen(x.id)} title={x.text || x.label}>
           {icon(x.status)} <span className="cmp-task-label">{x.label}</span> <em>{label(x.status)}</em>

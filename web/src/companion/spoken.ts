@@ -42,7 +42,7 @@ export class SentenceSplitter {
       const end = m.index + 1 + m[1].length;
       if (para >= 0 && para < end) break;
       const head = this.buf.slice(0, end).trim();
-      // "z. B.", "Nr.", a single letter: not the end; a colon only ends a long lead-in
+      // "z. B.", "No.", a single letter: not the end; a colon only ends a long lead-in
       if (this.buf[m.index] === '.' && ABBREV.test(this.buf.slice(0, m.index + 1))) continue;
       if (this.buf[m.index] === ':' && head.length < 40) continue;
       if (/\d$/.test(this.buf.slice(0, m.index)) && this.buf[m.index] === '.' && /^\s*\d/.test(this.buf.slice(end))) continue;

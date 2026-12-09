@@ -23,7 +23,7 @@ export const hourLabel = (h: number) => `${String(h).padStart(2, '0')}:00`;
 
 type Tone = 'green' | 'yellow' | 'red' | 'gray';
 /** German labels (message ids of the campaigns catalog), shown through t(). */
-export const LEVEL: Record<string, [string, Tone]> = { ok: ['in Ordnung', 'green'], few: ['zu wenig Daten', 'gray'], warn: ['Warnung', 'yellow'], critical: ['kritisch', 'red'] };
+export const LEVEL: Record<string, [string, Tone]> = { ok: ['OK', 'green'], few: ['too little data', 'gray'], warn: ['Warning', 'yellow'], critical: ['critical', 'red'] };
 
 export function LevelBadge({ level }: { level: string }) {
   const t = useT('campaigns');
@@ -48,7 +48,7 @@ export function RateBar({ label, rate, warn, critical }: { label: string; rate: 
   // The bar ends at twice the critical value, so the thresholds sit in the left half where the numbers usually are.
   const width = Math.min(100, (rate / (critical * 2)) * 100);
   return (
-    <div className={`mk-rate ${level}`} title={t('Warnung ab {warn}, kritisch ab {critical}', { warn: pct(warn), critical: pct(critical) })}>
+    <div className={`mk-rate ${level}`} title={t('Warning from {warn}, critical from {critical}', { warn: pct(warn), critical: pct(critical) })}>
       <div className="t">
         <span>{label}</span>
         <strong>{pct(rate)}</strong>

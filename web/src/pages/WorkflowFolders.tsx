@@ -7,7 +7,7 @@ import './crm-gaps.css';
 
 /**
  * The workflow list's folders and bulk actions (modules/workflow-folders.ts): a folder row above the list (filter, new folder,
- * rename, delete) and "Mehrere bearbeiten" – a dialog to pick workflows and move, activate, pause or delete them together.
+ * rename, delete) and "Edit several" – a dialog to pick workflows and move, activate, pause or delete them together.
  */
 
 interface Folder {
@@ -72,11 +72,11 @@ export function WorkflowFolderBar({ rows, value, onChange, onChanged }: { rows: 
     return (
       <div className="inbox-filters" data-tour="workflows-folders">
         <button type="button" className="btn small secondary" onClick={() => setAdding('')}>
-          <Icon name="project" size={14} /> {t('Ordner anlegen')}
+          <Icon name="project" size={14} /> {t('Create folder')}
         </button>
         {rows.length > 1 && (
           <button type="button" className="btn small secondary" onClick={() => setBulk(true)}>
-            {t('Mehrere bearbeiten')}
+            {t('Edit several')}
           </button>
         )}
         {bulk && <BulkModal rows={rows} folders={list} onClose={() => setBulk(false)} onDone={refresh} />}
@@ -84,13 +84,13 @@ export function WorkflowFolderBar({ rows, value, onChange, onChanged }: { rows: 
     );
 
   return (
-    <div className="inbox-filters wf-folders" data-tour="workflows-folders" role="toolbar" aria-label={t('Ordner')}>
+    <div className="inbox-filters wf-folders" data-tour="workflows-folders" role="toolbar" aria-label={t('Folder')}>
       <button type="button" className={`btn small ${value.key === '' ? '' : 'secondary'}`} onClick={() => pick('')}>
-        {t('Alle ({n})', { n: rows.length })}
+        {t('All ({n})', { n: rows.length })}
       </button>
       {list.length > 0 && (
         <button type="button" className={`btn small ${value.key === 'none' ? '' : 'secondary'}`} onClick={() => pick('none')}>
-          {t('Ohne Ordner ({n})', { n: none })}
+          {t('No folder ({n})', { n: none })}
         </button>
       )}
       {tree.map(({ f, depth }) => (
@@ -100,40 +100,40 @@ export function WorkflowFolderBar({ rows, value, onChange, onChanged }: { rows: 
         </button>
       ))}
       {adding === null ? (
-        <button type="button" className="icon-btn" aria-label={t('Ordner anlegen')} title={current ? t('Unterordner in „{name}“ anlegen', { name: current.name }) : t('Ordner anlegen')} onClick={() => setAdding('')}>
+        <button type="button" className="icon-btn" aria-label={t('Create folder')} title={current ? t('Create a subfolder in “{name}”', { name: current.name }) : t('Create folder')} onClick={() => setAdding('')}>
           +
         </button>
       ) : (
         <span className="row" style={{ flexWrap: 'nowrap' }}>
-          <Input value={adding} onChange={setAdding} placeholder={current ? t('Unterordner in „{name}“', { name: current.name }) : t('Name des Ordners')} aria-label={t('Name des Ordners')} autoFocus onKeyDown={(e) => e.key === 'Escape' && setAdding(null)} />
+          <Input value={adding} onChange={setAdding} placeholder={current ? t('Subfolder in “{name}”', { name: current.name }) : t('Folder name')} aria-label={t('Folder name')} autoFocus onKeyDown={(e) => e.key === 'Escape' && setAdding(null)} />
           <button type="button" className="btn small" disabled={!adding.trim()} onClick={() => act(() => api.post('/api/workflow-folders', { name: adding, parent_id: current?.id ?? null })).then((r) => (r && setAdding(null), refresh()))}>
-            {t('Anlegen')}
+            {t('Create')}
           </button>
-          <button type="button" className="icon-btn" aria-label={t('Abbrechen')} onClick={() => setAdding(null)}>
+          <button type="button" className="icon-btn" aria-label={t('Cancel')} onClick={() => setAdding(null)}>
             ✕
           </button>
         </span>
       )}
       {current && renaming !== null && (
         <span className="row" style={{ flexWrap: 'nowrap' }}>
-          <Input value={renaming} onChange={setRenaming} aria-label={t('Neuer Name')} autoFocus onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} />
+          <Input value={renaming} onChange={setRenaming} aria-label={t('New name')} autoFocus onKeyDown={(e) => e.key === 'Escape' && setRenaming(null)} />
           <button type="button" className="btn small" disabled={!renaming.trim()} onClick={() => act(() => api.patch(`/api/workflow-folders/${current.id}`, { name: renaming })).then((r) => (r && setRenaming(null), refresh()))}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         </span>
       )}
       {current && (
         <>
-          <button type="button" className="icon-btn" aria-label={t('Ordner {name} umbenennen', { name: current.name })} onClick={() => setRenaming(current.name)}>
+          <button type="button" className="icon-btn" aria-label={t('Rename folder {name}', { name: current.name })} onClick={() => setRenaming(current.name)}>
             <Icon name="edit" size={14} />
           </button>
-          <button type="button" className="icon-btn" aria-label={t('Ordner {name} löschen', { name: current.name })} onClick={() => confirmAsk(t('Ordner „{name}“ löschen? Die Workflows bleiben erhalten.', { name: current.name })) && act(() => api.del(`/api/workflow-folders/${current.id}`)).then(() => (pick(''), refresh()))}>
+          <button type="button" className="icon-btn" aria-label={t('Delete folder {name}', { name: current.name })} onClick={() => confirmAsk(t('Delete the folder “{name}”? The workflows are kept.', { name: current.name })) && act(() => api.del(`/api/workflow-folders/${current.id}`)).then(() => (pick(''), refresh()))}>
             ✕
           </button>
         </>
       )}
       <button type="button" className="btn small secondary" onClick={() => setBulk(true)}>
-        {t('Mehrere bearbeiten')}
+        {t('Edit several')}
       </button>
       {bulk && <BulkModal rows={rows.filter(inWorkflowFolder(value))} folders={list} onClose={() => setBulk(false)} onDone={refresh} />}
     </div>
@@ -147,17 +147,17 @@ function BulkModal({ rows, folders, onClose, onDone }: { rows: Row[]; folders: F
   const run = async (action: string, extra: Record<string, unknown> = {}) => {
     const r = await act(() => api.post<{ count: number; failed: { name: string; error: string }[] }>('/api/workflows/bulk', { action, ids: sel, ...extra }));
     if (!r) return;
-    toast(r.failed.length ? t('{n} erledigt, nicht möglich: {list}', { n: r.count, list: r.failed.map((f) => `${f.name} (${f.error})`).join('; ').slice(0, 300) }) : t('{n} erledigt', { n: r.count }));
+    toast(r.failed.length ? t('{n} done, not possible: {list}', { n: r.count, list: r.failed.map((f) => `${f.name} (${f.error})`).join('; ').slice(0, 300) }) : t('{n} done', { n: r.count }));
     setSel([]);
     await onDone();
     onClose();
   };
-  const STATUS: Record<string, string> = { active: t('aktiv'), paused: t('pausiert'), draft: t('Entwurf') };
+  const STATUS: Record<string, string> = { active: t('active'), paused: t('paused'), draft: t('Draft') };
   return (
-    <Modal title={t('Mehrere Workflows bearbeiten')} onClose={onClose} wide>
+    <Modal title={t('Edit several workflows')} onClose={onClose} wide>
       <label className="bulk-row-main">
         <input type="checkbox" checked={rows.length > 0 && sel.length === rows.length} onChange={(e) => setSel(e.target.checked ? rows.map((w) => w.id) : [])} />
-        <strong>{t('Alle wählen ({n})', { n: rows.length })}</strong>
+        <strong>{t('Select all ({n})', { n: rows.length })}</strong>
       </label>
       <div className="tag-bulk-list">
         {rows.map((w) => (
@@ -171,21 +171,21 @@ function BulkModal({ rows, folders, onClose, onDone }: { rows: Row[]; folders: F
         ))}
       </div>
       <div className="tag-bulk-bar">
-        <strong>{t('{n} gewählt', { n: sel.length })}</strong>
+        <strong>{t('{n} selected', { n: sel.length })}</strong>
         <div style={{ width: 200 }}>
-          <Select value={target} onChange={setTarget} placeholder={t('In Ordner verschieben…')} aria={t('Ziel-Ordner')} options={[['-', t('Ohne Ordner')], ...ordered(folders).map(({ f, depth }) => [f.id, `${'— '.repeat(depth)}${f.name}`] as [string, string])]} />
+          <Select value={target} onChange={setTarget} placeholder={t('Move to folder…')} aria={t('Target folder')} options={[['-', t('No folder')], ...ordered(folders).map(({ f, depth }) => [f.id, `${'— '.repeat(depth)}${f.name}`] as [string, string])]} />
         </div>
         <button type="button" className="btn small secondary" disabled={!sel.length || !target} onClick={() => run('move', { folder_id: target === '-' ? null : target })}>
-          {t('Verschieben')}
+          {t('Move')}
         </button>
         <button type="button" className="btn small secondary" disabled={!sel.length} onClick={() => run('activate')}>
-          {t('Aktivieren')}
+          {t('Turn on')}
         </button>
         <button type="button" className="btn small secondary" disabled={!sel.length} onClick={() => run('pause')}>
-          {t('Pausieren')}
+          {t('Pause')}
         </button>
-        <button type="button" className="btn small danger" disabled={!sel.length} onClick={() => confirmAsk(t('{n} Workflows löschen? Im Verlauf rückgängig machbar.', { n: sel.length })) && run('delete')}>
-          {t('Löschen')}
+        <button type="button" className="btn small danger" disabled={!sel.length} onClick={() => confirmAsk(t('Delete {n} workflows? You can undo it in the history.', { n: sel.length })) && run('delete')}>
+          {t('Delete')}
         </button>
       </div>
     </Modal>

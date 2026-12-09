@@ -3,7 +3,7 @@
  * of the first one in a fixed list. Pure – tests/nav-palette.test.ts.
  */
 
-/** Lower case without accents ("Kanäle" → "kanale"), so umlauts and their plain spelling both match. */
+/** Lower case without accents ("Channels" → "kanale"), so umlauts and their plain spelling both match. */
 export const normText = (s: string) =>
   s
     .toLowerCase()

@@ -211,4 +211,21 @@ export default {
   'Demo öffnen': 'Open demo',
   'Felder ausfüllen': 'Fill in the fields',
   'Version dieser Installation': 'Version of this installation',
+  // keyboard shortcut sheet / hold hint (ios/IosLayer.tsx + ios/shortcuts.ts message ids)
+  Tastaturkürzel: 'Keyboard shortcuts',
+  Überall: 'Everywhere',
+  'In Textfeldern': 'In text fields',
+  'Im Posteingang': 'In the inbox',
+  'Springen und suchen: Seite, Einstellung, Kontakt, Deal, Projekt – ☆ heftet Favoriten an':
+    'Jump and search: page, setting, contact, deal, project – ☆ pins favourites',
+  'Assistent (Chat) öffnen – noch einmal drücken springt ins Eingabefeld': 'Open assistant (chat) – press again to focus the input',
+  'Fokus-Modus: mit dem Assistenten sprechen (halten oder kurz drücken)': 'Focus mode: talk to the assistant (hold or tap)',
+  'Neu anlegen (die Hauptaktion der Seite)': 'Create new (the page’s primary action)',
+  'Seitenleiste ein- oder ausklappen': 'Expand or collapse the sidebar',
+  'Diese Übersicht': 'This overview',
+  'Fenster, Menü oder Übersicht schließen': 'Close window, menu or overview',
+  'Zum nächsten · vorigen Element': 'Next · previous element',
+  'Senden bzw. Speichern': 'Send or save',
+  'Mit dem Stift in ein Feld schreiben (Scribble) – er wird zu Text': 'Write in a field with the pencil (Scribble) – it becomes text',
+  'Zeigt die Kürzel des Posteingangs (J/K, E, …)': 'Shows the inbox shortcuts (J/K, E, …)',
 } satisfies Catalog;

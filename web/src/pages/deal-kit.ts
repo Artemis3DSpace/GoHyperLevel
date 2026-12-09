@@ -3,7 +3,7 @@ import { amount, d } from '../api';
 /** Small pure helpers shared by the deal board, the deal list and the Opportunities page. */
 
 /** German labels (message ids of the deals catalog). */
-export const LOST_TEXT: Record<string, string> = { won: 'gewonnen', lost: 'verloren', abandoned: 'aufgegeben' };
+export const LOST_TEXT: Record<string, string> = { won: 'won', lost: 'lost', abandoned: 'abandoned' };
 export const today = () => new Date().toISOString().slice(0, 10);
 
 /** Sum of deal values per currency ("1.200 € + 500 $"): amounts in different currencies are never added up. */

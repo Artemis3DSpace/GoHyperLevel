@@ -1,5 +1,6 @@
 import { Children, Fragment, createContext, isValidElement, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState, type HTMLAttributes, type ReactElement, type ReactNode } from 'react';
 import { serverText, useT } from './i18n';
+import { overlayEn } from './i18n/overlayEn';
 import { LearnLink } from './tour/learn';
 
 // --- router --------------------------------------------------------------------
@@ -80,8 +81,8 @@ export function useLoad<T>(fn: () => Promise<T>, deps: unknown[] = []) {
 // --- toasts ---------------------------------------------------------------------
 type Toast = { id: number; text: string; kind: 'ok' | 'err' };
 let pushToast: (t: Omit<Toast, 'id'>) => void = () => {};
-export const toast = (text: string) => pushToast({ text, kind: 'ok' });
-export const toastError = (e: unknown) => pushToast({ text: serverText(e instanceof Error ? e.message : String(e)), kind: 'err' });
+export const toast = (text: string) => pushToast({ text: overlayEn(text), kind: 'ok' });
+export const toastError = (e: unknown) => pushToast({ text: overlayEn(serverText(e instanceof Error ? e.message : String(e))), kind: 'err' });
 
 export function Toasts() {
   const [list, setList] = useState<Toast[]>([]);
@@ -92,7 +93,7 @@ export function Toasts() {
       setTimeout(() => setList((l) => l.filter((x) => x.id !== id)), t.kind === 'err' ? 6000 : 3000);
     };
   }, []);
-  // A live region: screen readers announce "Gespeichert" and errors without moving the focus (errors right away).
+  // A live region: screen readers announce "Saved" and errors without moving the focus (errors right away).
   return (
     <div className="toasts" role="status" aria-live="polite">
       {list.map((t) => (
@@ -108,7 +109,7 @@ export function Toasts() {
 export async function act<T>(fn: () => Promise<T>, ok?: string): Promise<T | undefined> {
   try {
     const r = await fn();
-    if (ok) toast(ok);
+    if (ok) toast(overlayEn(ok));
     return r;
   } catch (e) {
     toastError(e);
@@ -215,7 +216,7 @@ export function Modal({ title, onClose, children, wide, footer, className }: { t
       <div ref={box} tabIndex={-1} className={`modal${wide ? ' wide' : ''}${className ? ` ${className}` : ''}`} role="dialog" aria-modal="true" aria-label={title} data-tour="modal">
         <div className="modal-head">
           <h3>{title}</h3>
-          <button className="icon-btn" onClick={onClose} aria-label={t('Schließen')}>
+          <button className="icon-btn" onClick={onClose} aria-label={t('Close')}>
             ✕
           </button>
         </div>
@@ -246,7 +247,7 @@ export function Textarea({ value, onChange, ...rest }: Omit<React.TextareaHTMLAt
 
 /**
  * `aria` names a select that has no visible label (a filter in a toolbar). Without `aria` and outside a <label> (Field), the
- * select is named after its placeholder ("Alle Tags", "Vorlage einfügen…") so screen readers never announce a bare "combo box".
+ * select is named after its placeholder ("All tags", "Insert template…") so screen readers never announce a bare "combo box".
  */
 export function Select({ value, onChange, options, placeholder, aria }: { value: string | undefined | null; onChange: (v: string) => void; options: (string | [string, string])[]; placeholder?: string; aria?: string }) {
   const ref = useRef<HTMLSelectElement>(null);
@@ -285,7 +286,7 @@ export function Tabs({ tabs, value, onChange }: { tabs: [string, string][]; valu
     <div className="tabs">
       {tabs.map(([k, l]) => (
         <button key={k} className={k === value ? 'on' : ''} aria-pressed={k === value} onClick={() => onChange(k)} data-tour={`tab-${k}`}>
-          {l}
+          {overlayEn(l)}
         </button>
       ))}
     </div>
@@ -353,7 +354,7 @@ export function ActionMenu({ children, label, tour }: { children: ReactNode; lab
   }, [open]);
   return (
     <span className="act-more" ref={ref} data-tour={tour ?? 'page-more'}>
-      <button type="button" className="btn secondary" aria-haspopup="menu" aria-expanded={open} aria-label={label ?? t('Weitere Aktionen')} title={label ?? t('Weitere Aktionen')} onClick={() => setOpen(!open)}>
+      <button type="button" className="btn secondary" aria-haspopup="menu" aria-expanded={open} aria-label={label ?? t('More actions')} title={label ?? t('More actions')} onClick={() => setOpen(!open)}>
         ⋯
       </button>
       <span className={`act-pop${open ? '' : ' closed'}`} role="menu" aria-hidden={!open || undefined} onClickCapture={(e) => (e.target as HTMLElement).closest('button, a') && setTimeout(() => setOpen(false), 0)}>
@@ -416,8 +417,8 @@ export function PageHead({ title, children, sub }: { title: string; children?: R
   return (
     <div className="page-head" data-tour="page-head" ref={ref}>
       <div data-tour="page-title">
-        <h1>{title}</h1>
-        {sub && <p className="muted">{sub}</p>}
+        <h1>{typeof title === 'string' ? overlayEn(title) : title}</h1>
+        {sub && <p className="muted">{typeof sub === 'string' ? overlayEn(sub) : sub}</p>}
       </div>
       <div className="actions" data-tour="page-actions">
         {shown}
@@ -442,7 +443,7 @@ export function TagInput({ value, onChange, suggestions = [], placeholder, chip 
       {value.map((tag) => (
         <span key={tag} className="tag" {...chip?.(tag)}>
           {tag}
-          <button type="button" onClick={() => onChange(value.filter((x) => x !== tag))} aria-label={t('{tag} entfernen', { tag })}>
+          <button type="button" onClick={() => onChange(value.filter((x) => x !== tag))} aria-label={t('Remove {tag}', { tag })}>
             ×
           </button>
         </span>
@@ -486,7 +487,7 @@ export function Copy({ text, label }: { text: string; label?: string }) {
         setTimeout(() => setDone(false), 1500);
       }}
     >
-      {done ? t('Kopiert ✓') : (label ?? t('Kopieren'))}
+      {done ? t('Copied ✓') : (label ?? t('Copy'))}
     </button>
   );
 }
@@ -529,14 +530,14 @@ export function Stat({ label, value, sub, tour, to, ...rest }: { label: string; 
 
 export function Spinner() {
   const t = useT('core');
-  return <div className="spinner" role="status" aria-label={t('Lädt')} />;
+  return <div className="spinner" role="status" aria-label={t('Loading')} />;
 }
 
 // --- confirm dialog -------------------------------------------------------------------------------------------------
 export interface ConfirmOptions {
-  /** The button that confirms (default "OK"; "Löschen" etc. for destructive questions). */
+  /** The button that confirms (default "OK"; "Delete" etc. for destructive questions). */
   confirm?: string;
-  /** Red confirm button – destructive and not undoable. Guessed from the text ("löschen", "entfernen" …) when not given. */
+  /** Red confirm button – destructive and not undoable. Guessed from the text ("delete", "remove" …) when not given. */
   danger?: boolean;
   /** The person has to type this word first (irreversible actions such as erasing personal data). */
   typed?: string;
@@ -548,7 +549,7 @@ const DANGER_WORDS = /(lösch|entfern|verwerf|widerruf|trenn|storn|beend|sperr|l
 
 /** The native question (synchronous) – the call sites move to confirmDialog() step by step. */
 export function confirmAsk(text: string) {
-  return window.confirm(text);
+  return window.confirm(overlayEn(text));
 }
 
 /**
@@ -556,8 +557,15 @@ export function confirmAsk(text: string) {
  * destructive questions get a red button. Without the dialog host mounted (tests) it falls back to window.confirm.
  */
 export function confirmDialog(text: string, opts: ConfirmOptions = {}): Promise<boolean> {
-  if (!pushAsk) return Promise.resolve(typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm(text) : false);
-  return new Promise((done) => pushAsk!({ text, opts, done }));
+  const msg = overlayEn(text);
+  const mapped = {
+    ...opts,
+    confirm: opts.confirm != null ? overlayEn(opts.confirm) : opts.confirm,
+    title: opts.title != null ? overlayEn(opts.title) : opts.title,
+    typed: opts.typed != null ? overlayEn(opts.typed) : opts.typed,
+  };
+  if (!pushAsk) return Promise.resolve(typeof window !== 'undefined' && typeof window.confirm === 'function' ? window.confirm(msg) : false);
+  return new Promise((done) => pushAsk!({ text: msg, opts: mapped, done }));
 }
 
 /** Mounted once in the app root (main.tsx): shows the questions of confirmDialog one after another. */
@@ -586,23 +594,23 @@ function ConfirmDialog({ text, opts, onDone }: { text: string; opts: ConfirmOpti
   useEffect(() => void (!opts.typed && yes.current?.focus()), [opts.typed]);
   return (
     <Modal
-      title={opts.title ?? (danger ? t('Bist du sicher?') : t('Bitte bestätigen'))}
+      title={opts.title ?? (danger ? t('Are you sure?') : t('Please confirm'))}
       onClose={() => onDone(false)}
       className="confirm-dlg"
       footer={
         <>
           <button type="button" className="btn secondary" onClick={() => onDone(false)}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button type="button" ref={yes} className={`btn${danger ? ' danger' : ''}`} disabled={blocked} onClick={() => onDone(true)} data-tour="confirm-yes">
-            {opts.confirm ?? (danger ? t('Ja, fortfahren') : t('OK'))}
+            {opts.confirm ?? (danger ? t('Yes, continue') : t('OK'))}
           </button>
         </>
       }
     >
       <p>{text}</p>
       {opts.typed && (
-        <Field label={t('Zur Bestätigung „{word}“ eingeben', { word: opts.typed })}>
+        <Field label={t('Type “{word}” to confirm', { word: opts.typed })}>
           <input className="confirm-type" value={typed} onChange={(e) => setTyped(e.target.value)} autoFocus />
         </Field>
       )}
@@ -615,8 +623,8 @@ export function MergeHint() {
   const t = useT('core');
   return (
     <small className="muted">
-      {t('Platzhalter:')} {'{{contact.first_name}}'}, {'{{contact.last_name}}'}, {'{{contact.email}}'}, {'{{contact.phone}}'}, {`{{contact.custom.<${t('feld')}>}}`}, {'{{location.name}}'} – {t('Fallback mit')}{' '}
-      {`{{contact.first_name|${t('du')}}}`}
+      {t('Placeholders:')} {'{{contact.first_name}}'}, {'{{contact.last_name}}'}, {'{{contact.email}}'}, {'{{contact.phone}}'}, {`{{contact.custom.<${t('field')}>}}`}, {'{{location.name}}'} – {t('fallback with')}{' '}
+      {`{{contact.first_name|${t('there')}}}`}
     </small>
   );
 }

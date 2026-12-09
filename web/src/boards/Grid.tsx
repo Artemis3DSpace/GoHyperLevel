@@ -241,13 +241,13 @@ export function Grid({ widgets, bp, width, edit, limits, titleOf, onCommit, rend
         onBlur={() => dragRef.current?.kb && dragRef.current.id === w.id && set(null)}
         aria-label={`${titleOf(w)} verschieben: Leertaste zum Aufnehmen, dann Pfeiltasten (Umschalt = Größe), Leertaste zum Ablegen`}
         aria-pressed={lifted}
-        title="Ziehen zum Verschieben"
+        title="Drag to move"
       >
         <Icon name="grip" size={16} />
       </button>
     );
   };
-  const resizer = (w: Widget): ReactNode => (edit && !stack ? <span className="bd-resize" onPointerDown={(e) => begin(e, w.id, 'size')} aria-hidden="true" title="Ziehen zum Vergrößern" /> : null);
+  const resizer = (w: Widget): ReactNode => (edit && !stack ? <span className="bd-resize" onPointerDown={(e) => begin(e, w.id, 'size')} aria-hidden="true" title="Ziehen to Vergrößern" /> : null);
 
   const ghost = drag && !stack ? cellPx(drag.target, colW) : null;
   const items = stack ? reading(cells) : cells;

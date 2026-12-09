@@ -187,7 +187,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
   const selRow = sel && kindOf(sel.node) === 'col' && sel.parent.kind === 'row' ? find(blocks, sel.parent.id)?.node : undefined;
 
   // --- changes -----------------------------------------------------------------------------------------------------------------
-  const tooMany = (extra = 3) => countNodes(blocks) + extra > MAX_NODES && (toast(t('Die Seite hat schon sehr viele Elemente (höchstens {n}).', { n: MAX_NODES })), true);
+  const tooMany = (extra = 3) => countNodes(blocks) + extra > MAX_NODES && (toast(t('The page already has a lot of elements (at most {n}).', { n: MAX_NODES })), true);
 
   /** Puts a node in a container; blocks that land on the page itself get a section around them (layout first). */
   function place(node: Block, c: Container, index: number) {
@@ -215,7 +215,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
     const section = inner.some((b: Block) => b.type === 'section');
     const pt = at ?? insertionPoint(blocks, selId, section ? 'section' : 'block');
     const node = { id: uid(), type: 'component', component_id: c.id };
-    if (section && pt.container.kind !== 'root') return toast(t('Diese Komponente enthält Abschnitte – sie passt nur auf die Seite, nicht in eine Spalte.'));
+    if (section && pt.container.kind !== 'root') return toast(t('This component contains sections – it only fits on the page, not into a column.'));
     if (tooMany()) return;
     commit(insert(blocks, pt.container, pt.index, node), { sel: node.id });
   };
@@ -240,7 +240,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
     if (!hit) return;
     const k = kindOf(hit.node);
     const filled = JSON.stringify(hit.node).includes('"type"');
-    if (k !== 'block' && filled && !confirmAsk(k === 'section' ? t('Abschnitt mit allem darin entfernen?') : k === 'row' ? t('Zeile mit allem darin entfernen?') : t('Spalte mit allem darin entfernen?'))) return;
+    if (k !== 'block' && filled && !confirmAsk(k === 'section' ? t('Remove the section with everything in it?') : k === 'row' ? t('Remove the row with everything in it?') : t('Remove the column with everything in it?'))) return;
     let { tree } = remove(blocks, id);
     if (k === 'col' && hit.parent.kind === 'row') tree = fixSpans(tree, hit.parent);
     commit(tree, { sel: hit.parent.kind === 'root' ? null : (hit.parent as any).id });
@@ -268,7 +268,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
   // --- components ---------------------------------------------------------------------------------------------------------------
   async function saveComponent(name: string) {
     if (!saveAs || !name.trim()) return;
-    const made = await act(() => api.post('/api/site-components', { name: name.trim(), blocks: [saveAs] }), t('Komponente gespeichert'));
+    const made = await act(() => api.post('/api/site-components', { name: name.trim(), blocks: [saveAs] }), t('Component saved'));
     if (!made) return;
     // The place on the page becomes the component (all other uses will follow its changes).
     commit(update(blocks, saveAs.id, () => ({ id: uid(), type: 'component', component_id: made.id })), { sel: undefined });
@@ -309,7 +309,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
   // --- saving ---------------------------------------------------------------------------------------------------------------------
   const save = async () => {
     const body = endpoints || component ? { [endpoints?.key ?? 'blocks']: blocks, ...(component || endpoints?.key ? {} : { seo }) } : { blocks, seo, layout };
-    const r = await act(() => api.patch(endpoints?.save ?? `/api/funnel-pages/${page.id}`, body), endpoints ? t('Gespeichert') : t('Seite gespeichert'));
+    const r = await act(() => api.patch(endpoints?.save ?? `/api/funnel-pages/${page.id}`, body), endpoints ? t('Saved') : t('Page saved'));
     if (r) {
       setDirty(false);
       onSaved();
@@ -325,17 +325,17 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
         <div className="se-left">
           <div className="se-bar">
             <button className="btn" data-tour="page-save" onClick={save} disabled={!dirty}>
-              {dirty ? t('Speichern') : t('Gespeichert ✓')}
+              {dirty ? t('Save') : t('Saved ✓')}
             </button>
-            <button className="icon-btn" onClick={undo} disabled={!past.current.length} aria-label={t('Rückgängig (Strg+Z)')} title={t('Rückgängig (Strg+Z)')}>
+            <button className="icon-btn" onClick={undo} disabled={!past.current.length} aria-label={t('Undo (Ctrl+Z)')} title={t('Undo (Ctrl+Z)')}>
               <Icon name="undo" />
             </button>
-            <button className="icon-btn" onClick={redo} disabled={!future.current.length} aria-label={t('Wiederholen (Strg+Y)')} title={t('Wiederholen (Strg+Y)')}>
+            <button className="icon-btn" onClick={redo} disabled={!future.current.length} aria-label={t('Redo (Ctrl+Y)')} title={t('Redo (Ctrl+Y)')}>
               <Icon name="redo" />
             </button>
             {!component && (
               <button className="btn ai" onClick={() => setAi(true)}>
-                <Icon name="ai" size={15} /> {t('KI-Assistent')}
+                <Icon name="ai" size={15} /> {t('AI assistant')}
               </button>
             )}
             {extra ??
@@ -344,17 +344,17 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
                   <a className="btn secondary" href={page.url} target="_blank" rel="noreferrer">
                     {t('Live ↗')}
                   </a>
-                  <QrButton url={page.url} title={t('Seite {name}', { name: page.name ?? page.title ?? '' }).trim()} />
+                  <QrButton url={page.url} title={t('Page {name}', { name: page.name ?? page.title ?? '' }).trim()} />
                 </>
               ))}
           </div>
 
           <div className="card se-add" data-tour="site-palette">
-            <Tabs tabs={[['blocks', t('Blöcke')], ['sections', t('Abschnitte')], ['comps', site.components.length ? t('Komponenten ({n})', { n: site.components.length }) : t('Komponenten')]]} value={addTab} onChange={setAddTab} />
+            <Tabs tabs={[['blocks', t('Blocks')], ['sections', t('Sections')], ['comps', site.components.length ? t('Components ({n})', { n: site.components.length }) : t('Components')]]} value={addTab} onChange={setAddTab} />
             {addTab === 'sections' && (
               <div className="pal-grid">
                 {SECTION_PRESETS.map((p) => (
-                  <button key={p.key} className="pal" draggable onDragStart={(e) => (e.dataTransfer.setData('text/plain', p.key), (e.dataTransfer.effectAllowed = 'copy'), setDrag({ what: 'section', spans: p.spans }))} onDragEnd={() => setDrag(null)} onClick={() => addSection(p.spans)} title={t('Anklicken oder in die Struktur ziehen')}>
+                  <button key={p.key} className="pal" draggable onDragStart={(e) => (e.dataTransfer.setData('text/plain', p.key), (e.dataTransfer.effectAllowed = 'copy'), setDrag({ what: 'section', spans: p.spans }))} onDragEnd={() => setDrag(null)} onClick={() => addSection(p.spans)} title={t('Click or drag into the structure')}>
                     <Icon name={COLS_ICON[p.spans.length as 1 | 2 | 3 | 4]} />
                     <span>{t(p.label)}</span>
                   </button>
@@ -369,7 +369,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
                     {BLOCK_TYPES.filter((type) => BLOCKS[type].group === g)
                       .filter((type) => type !== 'component' || site.components.length)
                       .map((type) => (
-                        <button key={type} className="pal" draggable onDragStart={(e) => (e.dataTransfer.setData('text/plain', type), (e.dataTransfer.effectAllowed = 'copy'), setDrag({ what: 'block', type }))} onDragEnd={() => setDrag(null)} onClick={() => addBlock(type)} title={t('Anklicken oder in die Struktur ziehen')}>
+                        <button key={type} className="pal" draggable onDragStart={(e) => (e.dataTransfer.setData('text/plain', type), (e.dataTransfer.effectAllowed = 'copy'), setDrag({ what: 'block', type }))} onDragEnd={() => setDrag(null)} onClick={() => addBlock(type)} title={t('Click or drag into the structure')}>
                           <Icon name={BLOCKS[type].icon} />
                           <span>{t(BLOCKS[type].label)}</span>
                         </button>
@@ -386,42 +386,42 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
                       <div key={c.id} className="pal row-pal" draggable onDragStart={(e) => (e.dataTransfer.setData('text/plain', c.id), (e.dataTransfer.effectAllowed = 'copy'), setDrag({ what: 'component', id: c.id, name: c.name, section }))} onDragEnd={() => setDrag(null)}>
                         <Icon name="puzzle" />
                         <span className="grow">
-                          {c.name} <span className="muted small">· {t('{n}× genutzt', { n: c.uses })}</span>
+                          {c.name} <span className="muted small">· {t('used {n}×', { n: c.uses })}</span>
                         </span>
                         <button className="btn small secondary" onClick={() => addComponent(c)}>
-                          {t('Einfügen')}
+                          {t('Paste')}
                         </button>
                         <button className="btn small ghost" onClick={() => setEditComp(c)}>
-                          {t('Bearbeiten')}
+                          {t('Edit')}
                         </button>
                       </div>
                     );
                   })}
                 </div>
               ) : (
-                <p className="muted small">{t('Noch keine Komponenten. Wähle einen Block oder Abschnitt aus und klicke „Als Komponente speichern“ – danach kannst du ihn auf allen Seiten einsetzen; eine Änderung wirkt überall.')}</p>
+                <p className="muted small">{t('No components yet. Select a block or section and click “Save as component” – then you can use it on every page; a change applies everywhere.')}</p>
               ))}
           </div>
 
           <div className="card se-tree">
             <div className="row" style={{ alignItems: 'center', marginBottom: 6 }}>
-              <h3 style={{ margin: 0 }}>{t('Struktur')}</h3>
+              <h3 style={{ margin: 0 }}>{t('Structure')}</h3>
               <span className="grow" />
-              <span className="muted small">{t.plural(countNodes(blocks), { other: '{n} Elemente' })}</span>
+              <span className="muted small">{t.plural(countNodes(blocks), { other: '{n} elements' })}</span>
             </div>
             {flat && (
               <p className="notice small">
-                {t('Diese Seite ist eine einfache Liste von Blöcken.')}{' '}
+                {t('This page is a simple list of blocks.')}{' '}
                 <button className="btn small secondary" onClick={() => commit(toLayout(blocks), { sel: null })}>
-                  {t('In Abschnitte umwandeln')}
+                  {t('Convert to sections')}
                 </button>{' '}
-                {t('– dann kannst du Spalten und Abstände nutzen; das Aussehen bleibt gleich.')}
+                {t('– then you can use columns and spacing; the look stays the same.')}
               </p>
             )}
             <Tree blocks={blocks} selId={selId} drag={drag} setDrag={setDrag} onSelect={setSelId} onDrop={onDrop} onNudge={(id, dir) => commit(nudge(blocks, id, dir), { sel: id })} onDuplicate={dup} onDelete={del} />
             {!blocks.length && (
               <p className="muted small">
-                {t('Die Seite ist leer. Wähle oben einen')} <b>{t('Abschnitt')}</b> {t('oder einen')} <b>{t('Block')}</b> {t('– oder ziehe ihn hierher.')}
+                {t('The page is empty. Pick a')} <b>{t('Section')}</b> {t('or a')} <b>{t('Block')}</b> {t('above – or drag it here.')}
               </p>
             )}
             {drag && !blocks.length && (
@@ -430,7 +430,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
                 onDragOver={(e) => (e.preventDefault(), (e.dataTransfer.dropEffect = 'copy'))}
                 onDrop={(e) => (e.preventDefault(), onDrop({ kind: 'root' }, 0))}
               >
-                {t('Hier ablegen')}
+                {t('Drop here')}
               </div>
             )}
           </div>
@@ -450,28 +450,28 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
 
           {!component && (
             <div className="card" data-tour="page-seo">
-              <Tabs tabs={[['seo', 'SEO'], ['layout', t('Seiten-Layout')], ['a11y', t('Prüfen')]]} value={pageTab} onChange={setPageTab} />
+              <Tabs tabs={[['seo', 'SEO'], ['layout', t('Page layout')], ['a11y', t('Check')]]} value={pageTab} onChange={setPageTab} />
               {pageTab === 'seo' && (
                 <>
-                  <Field label={t('Seitentitel')}>
+                  <Field label={t('Page title')}>
                     <Input value={seo.title} onChange={(v) => (setSeo({ ...seo, title: v }), setDirty(true))} />
                   </Field>
-                  <Field label={t('Beschreibung')}>
+                  <Field label={t('Description')}>
                     <Textarea value={seo.description} onChange={(v) => (setSeo({ ...seo, description: v }), setDirty(true))} rows={3} />
                   </Field>
-                  <Field label={t('Vorschaubild für Social Media (optional)')}>
-                    <Input value={seo.og_image} onChange={(v) => (setSeo({ ...seo, og_image: v }), setDirty(true))} placeholder={t('https://… (sonst erstes Bild der Seite)')} />
+                  <Field label={t('Preview image for social media (optional)')}>
+                    <Input value={seo.og_image} onChange={(v) => (setSeo({ ...seo, og_image: v }), setDirty(true))} placeholder={t('https://… (otherwise the first image on the page)')} />
                   </Field>
-                  <Check checked={!!seo.noindex} onChange={(v) => (setSeo({ ...seo, noindex: v }), setDirty(true))} label={t('Nicht in Google anzeigen (noindex)')} />
+                  <Check checked={!!seo.noindex} onChange={(v) => (setSeo({ ...seo, noindex: v }), setDirty(true))} label={t('Do not show in Google (noindex)')} />
                 </>
               )}
               {pageTab === 'layout' && !endpoints && (
                 <PageLayoutCard layout={layout} setLayout={(l) => (setLayout(l), setDirty(true))} page={page} funnel={funnel} languages={design.data?.languages} onTranslated={onSaved} />
               )}
-              {pageTab === 'layout' && endpoints && <p className="muted small">{t('Die Variante übernimmt das Seiten-Layout der Originalseite.')}</p>}
+              {pageTab === 'layout' && endpoints && <p className="muted small">{t('The variant uses the page layout of the original page.')}</p>}
               {pageTab === 'a11y' &&
                 (endpoints ? (
-                  <p className="muted small">{t('Prüfe die Originalseite oder den ganzen Auftritt unter „Barrierefreiheit“.')}</p>
+                  <p className="muted small">{t('Check the original page or the whole site under “Accessibility”.')}</p>
                 ) : (
                   <DraftCheck pageId={page.id} body={() => ({ blocks, layout, seo })} onPick={(id) => setSelId(id)} />
                 ))}
@@ -482,16 +482,16 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
         <div className="se-right">
           <div className="se-pvbar" data-tour="site-device">
             <span className="muted small grow">
-              {t('Live-Vorschau')} · {funnel.name} / {page.name}
+              {t('Live preview')} · {funnel.name} / {page.name}
             </span>
-            {([['desktop', t('Desktop'), 'monitor'], ['tablet', t('Tablet'), 'columns2'], ['phone', t('Handy'), 'mobile']] as const).map(([k, l, ic]) => (
+            {([['desktop', t('Desktop'), 'monitor'], ['tablet', t('Tablet'), 'columns2'], ['phone', t('Phone'), 'mobile']] as const).map(([k, l, ic]) => (
               <button key={k} className={`btn small ${device === k ? '' : 'secondary'}`} onClick={() => setDevice(k)} aria-pressed={device === k}>
                 <Icon name={ic} /> {l}
               </button>
             ))}
           </div>
           <div className="se-frame-wrap">
-            <iframe className={`preview-frame se-frame ${device}`} style={{ width: DEVICE_WIDTH[device] }} data-tour="page-preview" srcDoc={html} title={t('Vorschau')} sandbox="allow-scripts allow-forms" />
+            <iframe className={`preview-frame se-frame ${device}`} style={{ width: DEVICE_WIDTH[device] }} data-tour="page-preview" srcDoc={html} title={t('Preview')} sandbox="allow-scripts allow-forms" />
           </div>
         </div>
 
@@ -502,7 +502,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
           </Suspense>
         )}
         {editComp && (
-          <Modal title={t('Komponente „{name}“', { name: editComp.name })} wide onClose={() => (setEditComp(null), components.reload())}>
+          <Modal title={t('Component “{name}”', { name: editComp.name })} wide onClose={() => (setEditComp(null), components.reload())}>
             <ComponentEditor comp={editComp} funnel={funnel} onSaved={() => components.reload()} onDeleted={() => (detachAll(editComp.id, editComp), setEditComp(null), components.reload())} />
           </Modal>
         )}
@@ -513,18 +513,18 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
 
 function SaveComponent({ node, onSave, onClose }: { node: Block; onSave(name: string): void; onClose(): void }) {
   const t = useT('sites');
-  const [name, setName] = useState(String(node.name || node.heading || node.text || (BLOCKS[node.type] ? t(BLOCKS[node.type].label) : '') || t('Komponente')).slice(0, 60));
+  const [name, setName] = useState(String(node.name || node.heading || node.text || (BLOCKS[node.type] ? t(BLOCKS[node.type].label) : '') || t('Component')).slice(0, 60));
   return (
     <Modal
-      title={t('Als Komponente speichern')}
+      title={t('Save as component')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={!name.trim()} onClick={() => onSave(name)}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
-      <p className="muted small">{t('Eine Komponente ist ein Baustein, den du auf allen Seiten einsetzen kannst – z. B. ein Kontakt-Abschnitt. Änderst du sie, ändert sie sich überall. Hier auf der Seite wird der Block durch die Komponente ersetzt.')}</p>
+      <p className="muted small">{t('A component is a building block you can use on every page – e.g. a contact section. Change it and it changes everywhere. On this page the block is replaced by the component.')}</p>
       <Field label="Name">
         <Input value={name} onChange={setName} autoFocus />
       </Field>
@@ -538,31 +538,31 @@ function ComponentEditor({ comp, funnel, onSaved, onDeleted }: { comp: any; funn
   const first = funnel.pages?.[0];
   const [name, setName] = useState(comp.name);
   const uses = useLoad(() => api.get<any>(`/api/site-components/${comp.id}`), [comp.id]);
-  if (!first) return <p className="muted">{t('Die Website hat noch keine Seite für die Vorschau.')}</p>;
+  if (!first) return <p className="muted">{t('The website has no page for the preview yet.')}</p>;
   return (
     <>
       <div className="row" style={{ marginBottom: 10, alignItems: 'end' }}>
         <div style={{ width: 300 }}>
           <Field label="Name">
-            <Input value={name} onChange={setName} onBlur={() => name.trim() && name !== comp.name && act(() => api.patch(`/api/site-components/${comp.id}`, { name: name.trim() }), t('Umbenannt')).then(onSaved)} />
+            <Input value={name} onChange={setName} onBlur={() => name.trim() && name !== comp.name && act(() => api.patch(`/api/site-components/${comp.id}`, { name: name.trim() }), t('Renamed')).then(onSaved)} />
           </Field>
         </div>
         <span className="muted small">
-          {uses.data?.used_on ? t.plural(uses.data.used_on.length, { other: 'Genutzt auf {n} Seite(n)' }) : t('Genutzt auf {n} Seite(n)', { n: '…' })}
+          {uses.data?.used_on ? t.plural(uses.data.used_on.length, { other: 'Used on {n} pages' }) : t('Used on {n} pages', { n: '…' })}
           {(uses.data?.used_on ?? []).length ? `: ${(uses.data.used_on as any[]).slice(0, 4).map((u) => u.name).join(', ')}` : ''}
         </span>
         <span className="grow" />
         <button
           className="btn small danger"
           onClick={async () => {
-            if (!confirmAsk(t('Komponente „{name}“ löschen? Auf den Seiten bleibt sie als normale Blöcke bestehen.', { name: comp.name }))) return;
-            if (await act(() => api.del(`/api/site-components/${comp.id}`), t('Komponente gelöscht'))) onDeleted();
+            if (!confirmAsk(t('Delete component “{name}”? On the pages it stays as normal blocks.', { name: comp.name }))) return;
+            if (await act(() => api.del(`/api/site-components/${comp.id}`), t('Component deleted'))) onDeleted();
           }}
         >
-          {t('Löschen')}
+          {t('Delete')}
         </button>
       </div>
-      <SiteEditor page={{ id: comp.id, name: comp.name, blocks: comp.blocks ?? [] }} funnel={funnel} component endpoints={{ save: `/api/site-components/${comp.id}`, preview: `/api/funnel-pages/${first.id}/preview` }} onSaved={onSaved} extra={<span className="muted small">{t('Änderungen wirken nach dem Speichern auf allen Seiten.')}</span>} />
+      <SiteEditor page={{ id: comp.id, name: comp.name, blocks: comp.blocks ?? [] }} funnel={funnel} component endpoints={{ save: `/api/site-components/${comp.id}`, preview: `/api/funnel-pages/${first.id}/preview` }} onSaved={onSaved} extra={<span className="muted small">{t('After saving, changes apply on every page.')}</span>} />
     </>
   );
 }
@@ -574,14 +574,14 @@ function PageLayoutCard({ layout, setLayout, page, funnel, languages, onTranslat
   const siblings = (funnel.pages ?? []).filter((p: any) => layout.group && p.layout?.group === layout.group && p.id !== page.id);
   return (
     <>
-      <Check checked={layout.header === false} onChange={(v) => setLayout({ ...layout, header: v ? false : undefined })} label={t('Kopfzeile auf dieser Seite ausblenden (z. B. Landingpage)')} />
-      <Check checked={layout.footer === false} onChange={(v) => setLayout({ ...layout, footer: v ? false : undefined })} label={t('Fußzeile auf dieser Seite ausblenden')} />
-      <Field label={t('Sprache dieser Seite')} hint={t('Wird im Quelltext (lang) und in hreflang für Google verwendet.')}>
-        <Select value={layout.lang ?? ''} onChange={(v) => setLayout({ ...layout, lang: v || undefined })} options={list.length ? list.map((l) => [l.code, l.label]) : [['de', t('Deutsch')], ['en', t('English')]]} placeholder={t('Standard ({lang})', { lang: languages?.default ?? 'de' })} />
+      <Check checked={layout.header === false} onChange={(v) => setLayout({ ...layout, header: v ? false : undefined })} label={t('Hide the header on this page (e.g. landing page)')} />
+      <Check checked={layout.footer === false} onChange={(v) => setLayout({ ...layout, footer: v ? false : undefined })} label={t('Hide the footer on this page')} />
+      <Field label={t('Language of this page')} hint={t('Used in the source (lang) and in hreflang for Google.')}>
+        <Select value={layout.lang ?? ''} onChange={(v) => setLayout({ ...layout, lang: v || undefined })} options={list.length ? list.map((l) => [l.code, l.label]) : [['de', t('German')], ['en', t('English')]]} placeholder={t('Default ({lang})', { lang: languages?.default ?? 'de' })} />
       </Field>
       <div className="row" style={{ alignItems: 'end' }}>
         <div style={{ width: 120 }}>
-          <Field label={t('Übersetzung anlegen')}>
+          <Field label={t('Create translation')}>
             <Input value={lang} onChange={(v) => setLang(v.toLowerCase().replace(/[^a-z-]/g, ''))} placeholder="en" maxLength={8} />
           </Field>
         </div>
@@ -589,14 +589,14 @@ function PageLayoutCard({ layout, setLayout, page, funnel, languages, onTranslat
           className="btn small secondary"
           disabled={!lang}
           onClick={async () => {
-            const r = await act(() => api.post(`/api/funnel-pages/${page.id}/translation`, { lang }), t('Übersetzung angelegt – du findest sie bei den Seiten'));
+            const r = await act(() => api.post(`/api/funnel-pages/${page.id}/translation`, { lang }), t('Translation created – you will find it under Pages'));
             if (r) (setLang(''), onTranslated());
           }}
         >
-          {t('Kopie anlegen')}
+          {t('Create copy')}
         </button>
       </div>
-      {siblings.length > 0 && <p className="muted small">{t('Übersetzungen:')} {siblings.map((p: any) => `${p.name} (${p.layout?.lang})`).join(', ')}</p>}
+      {siblings.length > 0 && <p className="muted small">{t('Translations:')} {siblings.map((p: any) => `${p.name} (${p.layout?.lang})`).join(', ')}</p>}
     </>
   );
 }

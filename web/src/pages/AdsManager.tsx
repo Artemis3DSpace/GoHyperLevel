@@ -13,14 +13,14 @@ import { SortableGrid } from '../sortable/Sortable';
 /**
  * Anzeigen: create and manage Meta (Facebook/Instagram) and Google Ads campaigns. Everything is created paused;
  * switching on and budget changes are confirmed here, and what API keys, MCP clients or the agent ask for lands
- * under "Freigaben". Server side: server/modules/ads-*.ts, docs/ads-manager.md.
+ * under "Approvals". Server side: server/modules/ads-*.ts, docs/ads-manager.md.
  */
 
 const TABS: [string, string][] = [
-  ['campaigns', 'Kampagnen'],
+  ['campaigns', 'Campaigns'],
   ['audiences', 'Zielgruppen'],
   ['leads', 'Lead-Formulare'],
-  ['rules', 'Regeln'],
+  ['rules', 'Rules'],
   ['connections', 'Verbindungen'],
 ];
 
@@ -30,7 +30,7 @@ export function AdsManager({ path }: { path: string[] }) {
   const tab = TABS.some(([k]) => k === first) ? first! : 'campaigns';
   return (
     <div className="ads">
-      <PageHead title="Anzeigen" sub="Kampagnen bei Meta und Google erstellen und steuern – alles wird pausiert angelegt, aktiviert wird mit deiner Bestätigung.">
+      <PageHead title="Ads" sub="Kampagnen for Meta and Google erstellen and steuern – alles is pausiert angelegt, aktiviert is with deiner Bestätigung.">
         {tab === 'campaigns' && (
           <button className="btn" data-tour="ads-new" onClick={() => navigate('ads/new')}>
             + Neue Kampagne
@@ -47,7 +47,7 @@ export function AdsManager({ path }: { path: string[] }) {
   );
 }
 
-const VIA: Record<string, string> = { mcp: 'MCP-Client', agent: 'KI-Agent', api_key: 'API-Schlüssel', agency_key: 'Agentur-Schlüssel' };
+const VIA: Record<string, string> = { mcp: 'MCP-Client', agent: 'AI agent', api_key: 'API key', agency_key: 'Agency key' };
 const int = (v: number | null | undefined) => (v ?? 0).toLocaleString('de-DE');
 const pct = (v: number | null | undefined) => (v === null || v === undefined ? '–' : `${v.toLocaleString('de-DE', { maximumFractionDigits: 2 })} %`);
 
@@ -80,7 +80,7 @@ function Campaigns() {
     await act(async () => {
       await api.get(`/api/ads/campaigns?${qs}&refresh=1`);
       await api.post('/api/ads/sync', {}).catch(() => null);
-    }, 'Aktualisiert');
+    }, 'Updated');
     setBusy(false);
     void reload();
     void approvals.reload();
@@ -111,7 +111,7 @@ function Campaigns() {
                 <button className="btn small" onClick={() => setDialog({ kind: 'approve', approval: a })}>
                   Prüfen & freigeben
                 </button>
-                <button className="btn small secondary" onClick={() => confirmAsk('Anfrage ablehnen? Es wird nichts geändert.') && run(() => api.post(`/api/ads/approvals/${a.id}/reject`, {}), 'Abgelehnt')}>
+                <button className="btn small secondary" onClick={() => confirmAsk('Anfrage ablehnen? Es is nichts geändert.') && run(() => api.post(`/api/ads/approvals/${a.id}/reject`, {}), 'Rejected')}>
                   Ablehnen
                 </button>
               </div>
@@ -121,8 +121,8 @@ function Campaigns() {
       )}
 
       <RangePicker from={range.from} to={range.to} onChange={(from, to) => setRange({ from, to })}>
-        <button className="btn secondary attr-export" disabled={busy} onClick={refresh} title="Status, Budgets und Zahlen von Meta und Google neu laden">
-          <Icon name="refresh" /> {busy ? 'Lädt …' : 'Aktualisieren'}
+        <button className="btn secondary attr-export" disabled={busy} onClick={refresh} title="Status, Budgets and Zahlen von Meta and Google neu laden">
+          <Icon name="refresh" /> {busy ? 'Loading …' : 'Update'}
         </button>
       </RangePicker>
 
@@ -191,16 +191,16 @@ function Campaigns() {
                           {draft ? (
                             <>
                               <button className="btn small secondary" onClick={() => navigate(`ads/edit/${r.id}`)}>
-                                {r.status === 'error' ? 'Korrigieren' : 'Weiter'}
+                                {r.status === 'error' ? 'Korrigieren' : 'Next'}
                               </button>
-                              <button className="btn small ghost" onClick={() => confirmAsk(`Entwurf „${r.name}“ löschen?`) && run(() => api.del(`/api/ads/campaigns/${r.id}`), 'Gelöscht')}>
+                              <button className="btn small ghost" onClick={() => confirmAsk(`Entwurf „${r.name}“ löschen?`) && run(() => api.del(`/api/ads/campaigns/${r.id}`), 'Deleted')}>
                                 Löschen
                               </button>
                             </>
                           ) : r.status === 'ended' ? null : (
                             <>
                               {r.status === 'active' ? (
-                                <button className="btn small secondary" onClick={() => run(() => api.post(`/api/ads/campaigns/${encodeURIComponent(ref(r))}/status`, { status: 'paused' }), 'Pausiert')}>
+                                <button className="btn small secondary" onClick={() => run(() => api.post(`/api/ads/campaigns/${encodeURIComponent(ref(r))}/status`, { status: 'paused' }), 'Paused')}>
                                   Pausieren
                                 </button>
                               ) : (
@@ -237,7 +237,7 @@ function Campaigns() {
           onDone={async () => {
             const r = dialog.row!;
             setDialog(null);
-            await run(() => api.post(`/api/ads/campaigns/${encodeURIComponent(r.id ?? `${r.platform}:${r.remote_id}`)}/status`, { status: 'active', confirm: true }), 'Aktiviert');
+            await run(() => api.post(`/api/ads/campaigns/${encodeURIComponent(r.id ?? `${r.platform}:${r.remote_id}`)}/status`, { status: 'active', confirm: true }), 'Enabled');
           }}
         />
       )}
@@ -254,7 +254,7 @@ function Campaigns() {
       )}
       {dialog?.kind === 'approve' && dialog.approval && (
         <AdsModal
-          title="Freigabe prüfen"
+          title="Freigabe check"
           onClose={() => setDialog(null)}
           footer={
             <>
@@ -267,7 +267,7 @@ function Campaigns() {
                 onClick={async () => {
                   const a = dialog.approval;
                   setDialog(null);
-                  await run(() => api.post(`/api/ads/approvals/${a.id}/approve`, {}), 'Freigegeben und ausgeführt');
+                  await run(() => api.post(`/api/ads/approvals/${a.id}/approve`, {}), 'Freigegeben and ausgeführt');
                 }}
               >
                 Freigeben und ausführen
@@ -288,7 +288,7 @@ function Campaigns() {
 }
 
 function ActivateDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: () => void }) {
-  const budget = row.budget_cents ? `${money(row.budget_cents, row.currency)} ${row.budget_type === 'lifetime' ? 'insgesamt' : 'pro Tag'}` : 'dem eingestellten Budget';
+  const budget = row.budget_cents ? `${money(row.budget_cents, row.currency)} ${row.budget_type === 'lifetime' ? 'insgesamt' : 'per day'}` : 'dem eingestellten Budget';
   return (
     <AdsModal
       title="Kampagne aktivieren?"
@@ -317,10 +317,10 @@ function ActivateDialog({ row, onClose, onDone }: { row: Row; onClose: () => voi
 function BudgetDialog({ row, onClose, onDone }: { row: Row; onClose: () => void; onDone: (cents: number) => void }) {
   const [v, setV] = useState(fromCents(row.budget_cents));
   const cents = toCents(v);
-  const unit = row.budget_type === 'lifetime' ? 'insgesamt' : 'pro Tag';
+  const unit = row.budget_type === 'lifetime' ? 'insgesamt' : 'per day';
   return (
     <AdsModal
-      title="Budget ändern"
+      title="Change budget"
       onClose={onClose}
       footer={
         <>
@@ -333,7 +333,7 @@ function BudgetDialog({ row, onClose, onDone }: { row: Row; onClose: () => void;
         </>
       }
     >
-      <Field label={`Neues Budget (${unit}, €)`} hint={row.budget_cents ? `Bisher: ${money(row.budget_cents, row.currency)} ${unit}` : 'Bisheriges Budget unbekannt – bitte „Aktualisieren“ drücken'}>
+      <Field label={`Neues Budget (${unit}, €)`} hint={row.budget_cents ? `Bisher: ${money(row.budget_cents, row.currency)} ${unit}` : 'Bisheriges Budget unbekannt – please „Aktualisieren“ drücken'}>
         <Input inputMode="decimal" value={v} onChange={setV} autoFocus />
       </Field>
       {cents > 0 && row.budget_cents && cents !== row.budget_cents && (

@@ -91,7 +91,7 @@ export function Conversations({ initial }: { initial?: string }) {
     <div key={m.id} className={`bubble ${m.direction}${m.status === 'draft' ? ' draft' : ''}${isBotMessage(m) ? ' bot' : ''}${m.channel === 'call' ? ` call ${m.status}` : ''}`}>
       {isBotMessage(m) && (
         <div className="bot-tag">
-          <Icon name="bot" size={12} /> {m.status === 'draft' ? t('KI-Entwurf') : t('KI-Assistent')}
+          <Icon name="bot" size={12} /> {m.status === 'draft' ? t('AI draft') : t('AI assistant')}
         </div>
       )}
       {m.subject && (
@@ -108,7 +108,7 @@ export function Conversations({ initial }: { initial?: string }) {
       <div className="meta">
         <Icon name={channelIcon(m.channel)} size={12} /> {dt(m.created_at)} · {msgStatus(m.status)}
             <MailEngagement m={m} />
-        {m.error ? ` – ${m.error}` : ''} {m.source && m.source !== 'manuell' ? `· ${m.source}` : ''}
+        {m.error ? ` – ${m.error}` : ''} {m.source && m.source !== 'manual' ? `· ${m.source}` : ''}
       </div>
       {m.status === 'draft' && !m.mail && DRAFT_CHANNELS.includes(m.channel) && <DraftBubbleActions m={m} onChanged={() => (thread.reload(), list.reload())} />}
       {m.status === 'draft' && !m.mail && !DRAFT_CHANNELS.includes(m.channel) && (
@@ -116,20 +116,20 @@ export function Conversations({ initial }: { initial?: string }) {
           <button
             className="btn small"
             onClick={async () => {
-              if (!confirmAsk(t('Entwurf jetzt an {to} senden?', { to: thread.data.contact.email || name(thread.data.contact) }))) return;
+              if (!confirmAsk(t('Send the draft to {to} now?', { to: thread.data.contact.email || name(thread.data.contact) }))) return;
               const r = await act(() => api.post('/api/messages', { contact_id: thread.data.contact.id, channel: 'email', subject: m.subject, body: m.body }));
               if (r && r.status !== 'failed') {
                 await api.del(`/api/messages/${m.id}`);
-                toast(r.status === 'logged' ? t('Gespeichert (kein Versand-Anbieter eingerichtet)') : t('Gesendet'));
-              } else if (r) toast(t('Nicht gesendet: {error}', { error: r.error }));
+                toast(r.status === 'logged' ? t('Saved (no sending provider set up)') : t('Sent'));
+              } else if (r) toast(t('Not sent: {error}', { error: r.error }));
               thread.reload();
               list.reload();
             }}
           >
-            {t('Senden')}
+            {t('Send')}
           </button>
-          <button className="btn small secondary" onClick={async () => confirmAsk(t('Entwurf verwerfen?')) && (await act(() => api.del(`/api/messages/${m.id}`))) && (thread.reload(), list.reload())}>
-            {t('Verwerfen')}
+          <button className="btn small secondary" onClick={async () => confirmAsk(t('Discard the draft?')) && (await act(() => api.del(`/api/messages/${m.id}`))) && (thread.reload(), list.reload())}>
+            {t('Discard')}
           </button>
         </div>
       )}
@@ -138,18 +138,18 @@ export function Conversations({ initial }: { initial?: string }) {
 
   return (
     <>
-      <PageHead title={t('Konversationen')} sub={t('Alle Kanäle aller Kontakte an einem Ort')}>
+      <PageHead title={t('Conversations')} sub={t('Every channel of every contact in one place')}>
         {tx && (
           <>
             <button className="tx-btn" data-tour="inbox-availability" onClick={() => setTeam('me')}>
-              <Icon name="vacation" size={16} /> {t('Meine Verfügbarkeit')}
+              <Icon name="vacation" size={16} /> {t('My availability')}
             </button>
-            <button className="tx-btn tx-keys-btn" onClick={() => setHelp(true)} aria-label={t('Tastaturkürzel')} title={t('Tastaturkürzel (?)')}>
-              <Icon name="keypad" size={16} /> {t('Kürzel')}
+            <button className="tx-btn tx-keys-btn" onClick={() => setHelp(true)} aria-label={t('Keyboard shortcuts')} title={t('Keyboard shortcuts (?)')}>
+              <Icon name="keypad" size={16} /> {t('Shortcuts')}
             </button>
             {can(session, 'settings') && (
               <button className="tx-btn" data-tour="inbox-settings" onClick={() => setTeam('rules')}>
-                <Icon name="settings" size={16} /> {t('Team & Regeln')}
+                <Icon name="settings" size={16} /> {t('Team & rules')}
               </button>
             )}
           </>
@@ -159,8 +159,8 @@ export function Conversations({ initial }: { initial?: string }) {
         {tx && <ViewRail value={view} onChange={setView} counts={inbox.counts} meta={tx} />}
         <div className="list" data-tour="inbox-list">
           <div style={{ padding: 10, borderBottom: '1px solid var(--line)' }} data-tour="inbox-filters" ref={searchRef}>
-            <Input value={q} onChange={setQ} placeholder={t('Suchen…')} aria-label={t('Konversationen durchsuchen')} />
-            <Tabs tabs={[['all', t('Alle')], ['unread', t('Neu')], ['starred', '★'], ['drafts', t('Entwürfe')], ['spam', t('Spam')]]} value={filter} onChange={setFilter} />
+            <Input value={q} onChange={setQ} placeholder={t('Search…')} aria-label={t('Search conversations')} />
+            <Tabs tabs={[['all', t('All')], ['unread', t('New')], ['starred', '★'], ['drafts', t('Drafts')], ['spam', t('Spam')]]} value={filter} onChange={setFilter} />
             <ChannelFilter value={channel} onChange={setChannel} />
             <MailboxBar mailbox={mbx.mailbox} folder={mbx.folder} onChange={(mailbox, folder) => setMbx({ mailbox, folder })} />
             <InboxFilters value={xf} onChange={setXf} q={q} onOpen={setSel} />
@@ -171,8 +171,8 @@ export function Conversations({ initial }: { initial?: string }) {
             list.data.map((c) => (
               <div key={c.id} className={`item${c.id === sel ? ' on' : ''}${tx ? ' tx-item' : ''}`} aria-current={c.id === sel || undefined} {...pressable(() => setSel(c.id))}>
                 {tx && (
-                  <label className="tx-check" onClick={(e) => e.stopPropagation()} title={t('Für Sammelaktionen markieren (X)')}>
-                    <input type="checkbox" checked={checked.has(c.id)} onChange={() => toggle(c.id)} aria-label={t('{name} auswählen', { name: name(c) })} />
+                  <label className="tx-check" onClick={(e) => e.stopPropagation()} title={t('Select for bulk actions (X)')}>
+                    <input type="checkbox" checked={checked.has(c.id)} onChange={() => toggle(c.id)} aria-label={t('Select {name}', { name: name(c) })} />
                   </label>
                 )}
                 <div className="tx-item-body">
@@ -193,19 +193,19 @@ export function Conversations({ initial }: { initial?: string }) {
               </div>
             ))
           ) : (
-            <Empty learn>{t('Noch keine Konversationen.')}</Empty>
+            <Empty learn>{t('No conversations yet.')}</Empty>
           )}
           {tx && checked.size > 0 && <BulkBar ids={[...checked]} meta={tx} onClear={() => setChecked(new Set())} onDone={() => (setChecked(new Set()), inbox.refresh())} />}
         </div>
         <div className="thread" data-tour="inbox-thread">
           {!sel || !thread.data ? (
-            <Empty>{t('Konversation wählen.')}</Empty>
+            <Empty>{t('Choose a conversation.')}</Empty>
           ) : (
             <>
               <div style={{ padding: '10px 14px', borderBottom: '1px solid var(--line)' }} className="row">
                 {/* Narrow windows show the list or the conversation, one at a time (web/src/ios/ios.css). */}
-                <button className="btn small secondary inbox-back" onClick={() => setSel('')} aria-label={t('Zurück zur Liste')}>
-                  ‹ {t('Liste')}
+                <button className="btn small secondary inbox-back" onClick={() => setSel('')} aria-label={t('Back to the list')}>
+                  ‹ {t('List')}
                 </button>
                 <div className="grow">
                   <Link to={`contacts/${thread.data.contact.id}`}>
@@ -226,14 +226,14 @@ export function Conversations({ initial }: { initial?: string }) {
                     list.reload();
                   }}
                 >
-                  {thread.data.conversation.starred ? `★ ${t('Markiert')}` : `☆ ${t('Markieren')}`}
+                  {thread.data.conversation.starred ? `★ ${t('Starred')}` : `☆ ${t('Star')}`}
                 </button>
                 <button className="btn small secondary" onClick={async () => (await api.patch(`/api/conversations/${sel}`, { unread: true }), setSel(''), list.reload())}>
-                  {t('Ungelesen')}
+                  {t('Unread')}
                 </button>
               </div>
               {tx && inbox.state && <ThreadBar convId={sel} st={inbox.state} meta={tx} onChanged={inbox.refresh} snoozeKey={snoozeKey} />}
-              <div className="msgs" ref={box} tabIndex={0} role="log" aria-label={t('Nachrichtenverlauf')}>
+              <div className="msgs" ref={box} tabIndex={0} role="log" aria-label={t('Message history')}>
                 {feedOf(thread.data.messages).map((item) =>
                   item.kind === 'team' ? (
                     <TimelineEntry key={item.t.id} t={item.t} me={tx?.me ?? null} admin={can(session, 'settings')} convId={sel} onChanged={inbox.refresh} />

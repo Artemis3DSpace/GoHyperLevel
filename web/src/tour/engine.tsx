@@ -473,7 +473,7 @@ function StepView({ tour, steps, index, step, session, sandbox, onNext, onBack, 
             <Icon name={tour.icon} size={14} /> {tour.chapter ? `Kapitel ${tour.chapter} · ` : ''}
             {tour.title}
           </span>
-          <button className="icon-btn" onClick={onClose} aria-label="Tour schließen" title="Schließen (Esc)">
+          <button className="icon-btn" onClick={onClose} aria-label="Tour schließen" title="Close (Esc)">
             ✕
           </button>
         </div>
@@ -489,7 +489,7 @@ function StepView({ tour, steps, index, step, session, sandbox, onNext, onBack, 
             ) : (
               <>
                 <button className="btn" disabled={busy} onClick={toSandbox}>
-                  <Icon name="academy" size={15} /> {sandbox ? 'In die Übungs-Firma wechseln' : 'Übungs-Firma anlegen & wechseln'}
+                  <Icon name="academy" size={15} /> {sandbox ? 'Switch to the practice company' : 'Übungs-Firma anlegen & wechseln'}
                 </button>
                 <button className="btn ghost small" onClick={advance}>
                   Hier im aktuellen Account weiter
@@ -529,11 +529,11 @@ function StepView({ tour, steps, index, step, session, sandbox, onNext, onBack, 
             <span>{richText(step.do, brand)}</span>
           </div>
         )}
-        {waiting && !missing && <div className="tour-wait">{kind === 'fill' ? 'Tippe einfach los – oder klick auf „Weiter“.' : kind === 'wait' ? 'Ich warte, bis es geklappt hat …' : 'Ich warte auf deinen Klick … oder „Weiter“.'}</div>}
-        {missing && step.target && <div className="tour-missing">{step.missing ?? 'Das markierte Element ist hier gerade nicht zu sehen (vielleicht ist die Liste noch leer oder der Bereich nicht eingerichtet). Kein Problem – du kannst einfach weitermachen.'}</div>}
+        {waiting && !missing && <div className="tour-wait">{kind === 'fill' ? 'Tippe einfach los – or klick on „Weiter“.' : kind === 'wait' ? 'Ich warte, bis es geklappt hat …' : 'Ich warte on deinen click … or „Weiter“.'}</div>}
+        {missing && step.target && <div className="tour-missing">{step.missing ?? 'the markierte Element is here gerade not to sehen (vielleicht is the Liste still leer or the Bereich not set up). Kein Problem – du kannst einfach weitermachen.'}</div>}
         {step.demo && el && !done && (
           <button className="btn small secondary tour-demo" onClick={doIt}>
-            <Icon name="sparkles" size={14} /> {step.demo.label ?? 'Mach’s für mich'}
+            <Icon name="sparkles" size={14} /> {step.demo.label ?? 'Mach’s for mich'}
           </button>
         )}
 
@@ -548,7 +548,7 @@ function StepView({ tour, steps, index, step, session, sandbox, onNext, onBack, 
           </div>
           <div className="tour-btns">
             {!last && (
-              <button className="btn ghost small" onClick={skipChapter} title={nextTour ? 'Zum nächsten Kapitel springen' : 'Tour beenden – Fortschritt bleibt gespeichert'}>
+              <button className="btn ghost small" onClick={skipChapter} title={nextTour ? 'to nächsten Kapitel springen' : 'Tour beenden – Fortschritt bleibt gespeichert'}>
                 Überspringen
               </button>
             )}

@@ -146,13 +146,13 @@ export const variantsOf = (s: ToolStep): { name: string; weight: number }[] =>
 /** The lanes a container shows in the builder. */
 export function branchesOf(s: ToolStep): { key: string; label: string; tone?: 'yes' | 'no' }[] {
   const t = tr('workflows');
-  if (s.type === 'if') return [{ key: 'then', label: t('Ja'), tone: 'yes' }, { key: 'else', label: t('Nein'), tone: 'no' }];
+  if (s.type === 'if') return [{ key: 'then', label: t('Yes'), tone: 'yes' }, { key: 'else', label: t('No'), tone: 'no' }];
   if (s.type === 'split_test') {
     const v = variantsOf(s);
     const total = v.reduce((a, x) => a + x.weight, 0) || 1;
     return v.map((x, i) => ({ key: `b${i}`, label: `${x.name} · ${Math.round((x.weight / total) * 100)} %` }));
   }
-  if (s.type === 'loop') return [{ key: 'each', label: t('Für jedes Element') }];
+  if (s.type === 'loop') return [{ key: 'each', label: t('For each item') }];
   return [];
 }
 
@@ -179,7 +179,7 @@ export function genericSummary(meta: ActionMeta | undefined, s: ToolStep): strin
     const v = s[f.key];
     if (v === undefined || v === null || v === '' || f.type === 'bool' || f.type === 'conditions') continue;
     if (f.type === 'rows') {
-      if (Array.isArray(v) && v.length) parts.push(t.plural(v.length, { one: '{n} Zeile', other: '{n} Zeilen' }));
+      if (Array.isArray(v) && v.length) parts.push(t.plural(v.length, { one: '{n} Zeile', other: '{n} rows' }));
     } else if (f.type === 'step') {
       parts.push(`→ ${short(v, 10)}`);
     } else if (['select', 'text', 'textarea', 'number', 'code', 'target', 'contact_field', 'time', 'date'].includes(f.type)) {
@@ -237,14 +237,14 @@ export function ActionPicker({ onPick, onClose, builtin }: { onPick: (type: stri
     }
   };
   return (
-    <Modal title={t('Schritt hinzufügen')} onClose={onClose} wide>
-      {error && <p className="muted">{t('Der Katalog konnte nicht geladen werden:')} {error}</p>}
+    <Modal title={t('Add step')} onClose={onClose} wide>
+      {error && <p className="muted">{t('The catalogue could not be loaded:')} {error}</p>}
       {!cat && !error && <Spinner />}
       {cat && (
         <div className="wt-picker">
-          <nav className="wt-cats" data-tour="wf-picker-cats" aria-label={t('Kategorien')}>
+          <nav className="wt-cats" data-tour="wf-picker-cats" aria-label={t('Categories')}>
             <button className={category === 'all' ? 'on' : ''} onClick={() => setCategory('all')}>
-              <span>{t('Alle')}</span>
+              <span>{t('All')}</span>
               <span className="n">{total}</span>
             </button>
             {cat.categories
@@ -262,8 +262,8 @@ export function ActionPicker({ onPick, onClose, builtin }: { onPick: (type: stri
                 autoFocus
                 type="search"
                 value={q}
-                placeholder={t.plural(cat.counts.actions, { other: '{n} Aktionen durchsuchen …' })}
-                aria-label={t('Aktion suchen')}
+                placeholder={t.plural(cat.counts.actions, { other: 'Search {n} actions …' })}
+                aria-label={t('Search actions')}
                 onChange={(e) => setQ(e.target.value)}
                 onKeyDown={(e) => {
                   if (e.key === 'ArrowDown') (e.preventDefault(), move(1));
@@ -272,8 +272,8 @@ export function ActionPicker({ onPick, onClose, builtin }: { onPick: (type: stri
                 }}
               />
             </div>
-            <div className="wt-list" data-tour="wf-picker-list" role="listbox" aria-label={t('Aktionen')}>
-              {!results.length && <div className="wt-empty">{t('Keine Aktion gefunden. Andere Suchbegriffe oder „Alle“ probieren.')}</div>}
+            <div className="wt-list" data-tour="wf-picker-list" role="listbox" aria-label={t('Actions')}>
+              {!results.length && <div className="wt-empty">{t('No action found. Try other words or “All”.')}</div>}
               {results.map((m, i) => (
                 <div key={m.type}>
                   {category === 'all' && (i === 0 || results[i - 1].category !== m.category) && <div className="wt-group">{catLabel(m.category)}</div>}
@@ -289,7 +289,7 @@ export function ActionPicker({ onPick, onClose, builtin }: { onPick: (type: stri
             </div>
           </div>
           <aside className="wt-doc" data-tour="wf-picker-doc" aria-live="polite">
-            {current ? <ActionDoc meta={current} catLabel={catLabel(current.category)} onAdd={() => pick(current.type)} /> : <p className="muted">{t('Wähle links eine Aktion – hier steht, was sie tut.')}</p>}
+            {current ? <ActionDoc meta={current} catLabel={catLabel(current.category)} onAdd={() => pick(current.type)} /> : <p className="muted">{t('Choose an action on the left – this is where you see what it does.')}</p>}
           </aside>
         </div>
       )}
@@ -305,18 +305,18 @@ function ActionDoc({ meta, catLabel, onAdd }: { meta: ActionMeta; catLabel: stri
       <div className="row" style={{ gap: 6 }}>
         <Badge>{catLabel}</Badge>
         {meta.app && <Badge tone="purple">{meta.app}</Badge>}
-        {meta.pure && <Badge tone="green">{t('Testlauf rechnet echt')}</Badge>}
+        {meta.pure && <Badge tone="green">{t('Runs for real in a test')}</Badge>}
       </div>
       <p>{meta.summary}</p>
       {meta.doc && meta.doc !== meta.summary && <p className="muted">{meta.doc}</p>}
       {meta.needs && (
         <p>
-          <b>{t('Voraussetzung:')}</b> {meta.needs}
+          <b>{t('Requires:')}</b> {meta.needs}
         </p>
       )}
       {!!meta.provides?.length && (
         <div>
-          <div className="muted small">{t('Danach verfügbar:')}</div>
+          <div className="muted small">{t('Available afterwards:')}</div>
           <div className="wt-chips">
             {meta.provides.map((p) => (
               <code key={p} className="wt-chip">{`{{${p}}}`}</code>
@@ -326,7 +326,7 @@ function ActionDoc({ meta, catLabel, onAdd }: { meta: ActionMeta; catLabel: stri
       )}
       {onAdd && (
         <button className="btn wt-add-btn" data-tour="wf-picker-add" onClick={onAdd}>
-          {t('+ Hinzufügen')}
+          {t('+ Add')}
         </button>
       )}
     </>
@@ -342,15 +342,15 @@ export function StepDoc({ type, open }: { type: string; open?: boolean }) {
   return (
     <details className="wt-form" open={open} data-tour="wf-step-doc" style={{ marginBottom: 10 }}>
       <summary className="muted small" style={{ cursor: 'pointer' }}>
-        {meta.summary || t('Was macht dieser Schritt?')}
+        {meta.summary || t('What does this step do?')}
       </summary>
       <div style={{ marginTop: 6 }}>
         {meta.doc && meta.doc !== meta.summary && <p className="wt-help">{meta.doc}</p>}
-        {meta.needs && <div className="wt-needs">{t('Voraussetzung:')} {meta.needs}</div>}
+        {meta.needs && <div className="wt-needs">{t('Requires:')} {meta.needs}</div>}
         {!!meta.provides?.length && (
           <div className="wt-chips" style={{ marginBottom: 8 }}>
             {meta.provides.map((p) => (
-              <code key={p} className="wt-chip" title={t('Mit diesem Platzhalter in späteren Schritten verwenden')}>{`{{${p}}}`}</code>
+              <code key={p} className="wt-chip" title={t('Use this placeholder in later steps')}>{`{{${p}}}`}</code>
             ))}
           </div>
         )}
@@ -362,8 +362,8 @@ export function StepDoc({ type, open }: { type: string; open?: boolean }) {
 export function StepNameField({ step, set }: { step: ToolStep; set: (p: any) => void }) {
   const t = useT('workflows');
   return (
-    <Field label={t('Name im Ablauf (optional)')} hint={t('Erscheint im Ablauf und im Protokoll – hilft bei vielen Schritten.')}>
-      <Input value={step.name} onChange={(v) => set({ name: v })} placeholder={t('z. B. Budget prüfen')} maxLength={80} />
+    <Field label={t('Name in the flow (optional)')} hint={t('Shown in the flow and the log – helps when there are many steps.')}>
+      <Input value={step.name} onChange={(v) => set({ name: v })} placeholder={t('e.g. Check budget')} maxLength={80} />
     </Field>
   );
 }
@@ -371,24 +371,24 @@ export function StepNameField({ step, set }: { step: ToolStep; set: (p: any) => 
 // --- fields ------------------------------------------------------------------------------------------
 
 const CONTACT_FIELD_LIST: [string, string][] = [
-  ['first_name', 'Vorname'],
-  ['last_name', 'Nachname'],
-  ['email', 'E-Mail'],
-  ['phone', 'Telefon'],
-  ['company', 'Firma'],
-  ['address', 'Adresse'],
-  ['city', 'Ort'],
-  ['postal_code', 'PLZ'],
-  ['country', 'Land'],
-  ['website', 'Webseite'],
-  ['source', 'Quelle'],
-  ['date_of_birth', 'Geburtstag'],
+  ['first_name', 'First name'],
+  ['last_name', 'Last name'],
+  ['email', 'Email'],
+  ['phone', 'Phone'],
+  ['company', 'Company'],
+  ['address', 'Address'],
+  ['city', 'City'],
+  ['postal_code', 'Postcode'],
+  ['country', 'Country'],
+  ['website', 'Website'],
+  ['source', 'Source'],
+  ['date_of_birth', 'Birthday'],
 ];
-const WEEKDAY_LIST: [string, string][] = [['mon', 'Mo'], ['tue', 'Di'], ['wed', 'Mi'], ['thu', 'Do'], ['fri', 'Fr'], ['sat', 'Sa'], ['sun', 'So']];
+const WEEKDAY_LIST: [string, string][] = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']];
 
 const contactFieldOptions = (ctx: ToolCtx): [string, string][] => {
   const t = tr('workflows');
-  return [...CONTACT_FIELD_LIST.map(([k, l]) => [k, t(l)] as [string, string]), ...ctx.customFields.map((f: any) => [`custom.${f.key}`, t('Feld: {name}', { name: f.label })] as [string, string])];
+  return [...CONTACT_FIELD_LIST.map(([k, l]) => [k, t(l)] as [string, string]), ...ctx.customFields.map((f: any) => [`custom.${f.key}`, t('Field: {name}', { name: f.label })] as [string, string])];
 };
 
 function TargetField({ value, onChange, ctx }: { value: string; onChange: (v: string) => void; ctx: ToolCtx }) {
@@ -403,12 +403,12 @@ function TargetField({ value, onChange, ctx }: { value: string; onChange: (v: st
           setMode(m as 'var' | 'field');
           onChange('');
         }}
-        options={[['var', t('Variable')], ['field', t('Kontaktfeld')]]}
+        options={[['var', t('Variable')], ['field', t('Contact field')]]}
       />
       {mode === 'var' ? (
-        <Input value={v.startsWith('var.') ? v.slice(4) : ''} onChange={(x) => onChange(x.trim() ? `var.${x.trim()}` : '')} placeholder={t('ergebnis')} aria-label={t('Name der Variable')} />
+        <Input value={v.startsWith('var.') ? v.slice(4) : ''} onChange={(x) => onChange(x.trim() ? `var.${x.trim()}` : '')} placeholder={t('result')} aria-label={t('Variable name')} />
       ) : (
-        <Select value={v} onChange={onChange} placeholder={t('Feld wählen…')} options={contactFieldOptions(ctx)} />
+        <Select value={v} onChange={onChange} placeholder={t('Choose a field…')} options={contactFieldOptions(ctx)} />
       )}
     </div>
   );
@@ -420,7 +420,7 @@ function ContactFieldInput({ value, onChange, ctx, placeholder }: { value: strin
   const id = useRef(`wt-fields-${Math.random().toString(36).slice(2, 8)}`).current;
   return (
     <>
-      <input list={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder ?? t('Feld wählen oder custom.<schlüssel>')} />
+      <input list={id} value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder ?? t('Choose a field or custom.<key>')} />
       <datalist id={id}>
         {contactFieldOptions(ctx).map(([k, l]) => (
           <option key={k} value={k}>
@@ -437,7 +437,7 @@ function TzField({ value, onChange }: { value: string; onChange: (v: string) => 
   const zones = useMemo(() => (typeof Intl !== 'undefined' && (Intl as any).supportedValuesOf ? ((Intl as any).supportedValuesOf('timeZone') as string[]) : ['Europe/Berlin', 'Europe/Vienna', 'Europe/Zurich', 'UTC']), []);
   return (
     <>
-      <Input value={value} onChange={onChange} list="wt-zones" placeholder={t('leer = Zeitzone des Sub-Accounts')} />
+      <Input value={value} onChange={onChange} list="wt-zones" placeholder={t('empty = sub-account’s time zone')} />
       <datalist id="wt-zones">
         {zones.map((z) => (
           <option key={z} value={z} />
@@ -456,21 +456,21 @@ export function ExprHelp() {
   return (
     <details className="wt-expr" data-tour="wf-expr-help">
       <summary className="small" style={{ cursor: 'pointer', color: 'var(--brand-text, var(--brand))' }}>
-        {t('Ausdruckssprache: Funktionen und Beispiele')}
+        {t('Expression language: functions and examples')}
       </summary>
       <p className="wt-note">
         {/* i18n-ignore – the <code> examples stay as they are */}
-        {t('Zugriff auf')} <code>contact</code>, <code>event</code>, <code>var</code> {t('und')} <code>location</code>. {t('Beispiele:')} <code>contact.custom.budget &gt; 1000 && 'vip' in contact.tags</code> · <code>round(var.netto * 1.19, 2)</code> · <code>`Hallo ${'${contact.first_name}'}`</code>. {t('Mehrzeilig mit')} <code>let</code>, <code>if</code>, <code>for … of</code>, <code>return</code>; <code>var.x = …</code> {t('schreibt eine Variable.')} {t('Kein')} <code>eval</code>
-        {t(', keine Netzwerk- oder Dateizugriffe; höchstens 150 ms Rechenzeit.')}
+        {t('Access to')} <code>contact</code>, <code>event</code>, <code>var</code> {t('and')} <code>location</code>. {t('Examples:')} <code>contact.custom.budget &gt; 1000 && 'vip' in contact.tags</code> · <code>round(var.netto * 1.19, 2)</code> · <code>`Hallo ${'${contact.first_name}'}`</code>. {t('Multiple lines with')} <code>let</code>, <code>if</code>, <code>for … of</code>, <code>return</code>; <code>var.x = …</code> {t('writes a variable.')} {t('No')} <code>eval</code>
+        {t(', no network or file access; at most 150 ms of computing time.')}
       </p>
-      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Funktion suchen …')} aria-label={t('Funktion suchen')} style={{ width: '100%', marginBottom: 6 }} />
+      <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search functions …')} aria-label={t('Search functions')} style={{ width: '100%', marginBottom: 6 }} />
       <div style={{ maxHeight: 180, overflowY: 'auto' }}>
         {list.slice(0, 80).map((f) => (
           <div key={f.name} className="small" style={{ padding: '2px 0' }}>
             <code>{f.sig}</code> <span className="muted">{f.doc}</span>
           </div>
         ))}
-        {!list.length && <div className="muted small">{t('Keine Funktion gefunden.')}</div>}
+        {!list.length && <div className="muted small">{t('No function found.')}</div>}
       </div>
     </details>
   );
@@ -501,7 +501,7 @@ function RowsField({ f, value, set, ctx, onRows }: { f: FieldDef; value: any; se
                 <FieldInput key={c.key} f={c} values={r ?? {}} all={cols} set={(p) => set({ [f.key]: rows.map((x, j) => (j === i ? { ...x, ...p } : x)) })} ctx={ctx} />
               ))}
             </div>
-            <button type="button" className="icon-btn wt-x" aria-label={t('Zeile entfernen')} onClick={() => set({ [f.key]: rows.filter((_, j) => j !== i), ...(onRows?.(f.key, 'remove', i, rows) ?? {}) })}>
+            <button type="button" className="icon-btn wt-x" aria-label={t('Remove row')} onClick={() => set({ [f.key]: rows.filter((_, j) => j !== i), ...(onRows?.(f.key, 'remove', i, rows) ?? {}) })}>
               ✕
             </button>
           </div>
@@ -509,7 +509,7 @@ function RowsField({ f, value, set, ctx, onRows }: { f: FieldDef; value: any; se
       </div>
       <div>
         <button type="button" className="btn small secondary" onClick={() => set({ [f.key]: [...rows, { ...blank }], ...(onRows?.(f.key, 'add', rows.length, rows) ?? {}) })}>
-          {f.addLabel ?? t('+ Zeile')}
+          {f.addLabel ?? t('+ Row')}
         </button>
       </div>
       {f.help && <small className="muted">{f.help}</small>}
@@ -559,7 +559,7 @@ function FieldInput({ f, values, set, ctx, all, onRows }: { f: FieldDef; values:
     case 'time':
       return wrap(<Input type="time" value={value as any} onChange={one} />);
     case 'date':
-      return wrap(<Input value={value as any} onChange={one} placeholder={f.placeholder ?? t('2026-12-01  ·  {{var.datum}}')} />);
+      return wrap(<Input value={value as any} onChange={one} placeholder={f.placeholder ?? t('2026-12-01  ·  {{var.date}}')} />);
     case 'tz':
       return wrap(<TzField value={String(value ?? '')} onChange={one} />);
     case 'tags':
@@ -577,13 +577,13 @@ function FieldInput({ f, values, set, ctx, all, onRows }: { f: FieldDef; values:
     case 'conditions':
       return <ConditionsEditor conditions={values[f.key] ?? []} match={values.match} onChange={(p) => set({ ...(p.conditions ? { [f.key]: p.conditions } : {}), ...(p.match ? { match: p.match } : {}) })} customFields={ctx.customFields} label={f.label} hint={f.help} />;
     case 'step':
-      return wrap(<Select value={value as any} onChange={one} placeholder={t('Schritt wählen…')} options={ctx.steps.map((s) => [s.id, s.label] as [string, string])} />);
+      return wrap(<Select value={value as any} onChange={one} placeholder={t('Choose a step…')} options={ctx.steps.map((s) => [s.id, s.label] as [string, string])} />);
     case 'target':
       return wrap(<TargetField value={String(value ?? '')} onChange={one} ctx={ctx} />);
     case 'contact_field':
       return wrap(<ContactFieldInput value={String(value ?? '')} onChange={one} ctx={ctx} placeholder={f.placeholder} />);
     case 'workflow':
-      return wrap(<Select value={value as any} onChange={one} placeholder={t('Workflow wählen…')} options={ctx.workflows.map((w: any) => [w.id, w.name] as [string, string])} />);
+      return wrap(<Select value={value as any} onChange={one} placeholder={t('Choose a workflow…')} options={ctx.workflows.map((w: any) => [w.id, w.name] as [string, string])} />);
     case 'pipeline':
       return wrap(<Select value={value as any} onChange={(v) => set({ [f.key]: v, ...(all.some((x) => x.type === 'stage') ? { stage_id: '' } : {}) })} placeholder="–" options={ctx.pipelines.map((p: any) => [p.id, p.name] as [string, string])} />);
     case 'stage': {
@@ -592,9 +592,9 @@ function FieldInput({ f, values, set, ctx, all, onRows }: { f: FieldDef; values:
       return wrap(<Select value={value as any} onChange={one} placeholder="–" options={stages} />);
     }
     case 'calendar':
-      return wrap(<Select value={value as any} onChange={one} placeholder={t('jeder Kalender')} options={ctx.calendars.map((c: any) => [c.id, c.name] as [string, string])} />);
+      return wrap(<Select value={value as any} onChange={one} placeholder={t('any calendar')} options={ctx.calendars.map((c: any) => [c.id, c.name] as [string, string])} />);
     case 'form':
-      return wrap(<Select value={value as any} onChange={one} placeholder={t('jedes Formular')} options={ctx.forms.map((c: any) => [c.id, c.name] as [string, string])} />);
+      return wrap(<Select value={value as any} onChange={one} placeholder={t('any form')} options={ctx.forms.map((c: any) => [c.id, c.name] as [string, string])} />);
     case 'user':
       return wrap(<Select value={value as any} onChange={one} placeholder="–" options={(users ?? []).map((u) => [u.id, u.name || u.email] as [string, string])} />);
     case 'users': {
@@ -604,18 +604,18 @@ function FieldInput({ f, values, set, ctx, all, onRows }: { f: FieldDef; values:
           {(users ?? []).map((u) => (
             <Check key={u.id} checked={ids.includes(u.id)} onChange={(on) => one(on ? [...ids, u.id] : ids.filter((x) => x !== u.id))} label={u.name || u.email} />
           ))}
-          {users && !users.length && <span className="muted">{t('Keine Teammitglieder gefunden.')}</span>}
+          {users && !users.length && <span className="muted">{t('No team members found.')}</span>}
         </div>,
       );
     }
     case 'group':
-      return wrap(<Select value={value as any} onChange={one} placeholder={t('Gruppe wählen…')} options={(groups ?? []).map((g) => [g.id, g.name] as [string, string])} />);
+      return wrap(<Select value={value as any} onChange={one} placeholder={t('Choose a group…')} options={(groups ?? []).map((g) => [g.id, g.name] as [string, string])} />);
     case 'webinar':
-      return wrap(<WebinarPicker value={String(value ?? '')} onChange={one} placeholder={f.required ? t('Webinar wählen…') : t('jedes Webinar')} />);
+      return wrap(<WebinarPicker value={String(value ?? '')} onChange={one} placeholder={f.required ? t('Choose a webinar…') : t('any webinar')} />);
     case 'product':
-      return wrap(<Select value={value as any} onChange={one} placeholder={t('Produkt wählen…')} options={(products ?? []).map((p) => [p.id, p.name] as [string, string])} />);
+      return wrap(<Select value={value as any} onChange={one} placeholder={t('Choose a product…')} options={(products ?? []).map((p) => [p.id, p.name] as [string, string])} />);
     case 'contract_template':
-      return wrap(<Select value={value as any} onChange={one} placeholder={t('Vorlage wählen…')} options={(templates ?? []).map((x) => [x.id, x.title || x.id] as [string, string])} />);
+      return wrap(<Select value={value as any} onChange={one} placeholder={t('Choose a template…')} options={(templates ?? []).map((x) => [x.id, x.title || x.id] as [string, string])} />);
     case 'social_channels': {
       const ids: string[] = Array.isArray(value) ? (value as string[]) : [];
       const channels = (social?.channels ?? []).filter((c: any) => c.supported !== false);
@@ -624,7 +624,7 @@ function FieldInput({ f, values, set, ctx, all, onRows }: { f: FieldDef; values:
           {channels.map((c: any) => (
             <Check key={c.id} checked={ids.includes(c.id)} onChange={(on) => one(on ? [...ids, c.id] : ids.filter((x) => x !== c.id))} label={`${c.name} (${c.label})`} />
           ))}
-          {social && !channels.length && <span className="muted">{t('Erst im Social Planner einen Kanal verbinden.')}</span>}
+          {social && !channels.length && <span className="muted">{t('Connect a channel in the Social Planner first.')}</span>}
         </div>,
       );
     }
@@ -660,9 +660,9 @@ export function GenericStepConfig({ step, set, ctx, part = 'all' }: { step: Tool
       </div>
     ) : null;
   }
-  if (error) return <p className="muted">{t('Der Katalog konnte nicht geladen werden:')} {error}</p>;
+  if (error) return <p className="muted">{t('The catalogue could not be loaded:')} {error}</p>;
   if (!cat) return <Spinner />;
-  if (!meta || meta.custom || !meta.fields.length) return <p className="muted">{t('Keine Einstellungen.')}</p>;
+  if (!meta || meta.custom || !meta.fields.length) return <p className="muted">{t('No settings.')}</p>;
   const fields = part === 'main' ? splitCatalogFields(meta.fields).main : meta.fields;
   /** Split test: removing or adding a path moves the steps of the paths behind it with it. */
   const onRows: RowsHook | undefined =
@@ -682,9 +682,9 @@ export function GenericStepConfig({ step, set, ctx, part = 'all' }: { step: Tool
       {meta.sample && (
         <div className="wt-sample">
           <button type="button" className="btn small secondary" data-tour="wf-sample" onClick={() => set(JSON.parse(JSON.stringify(meta.sample)))}>
-            {t('Beispiel einfügen')}
+            {t('Insert example')}
           </button>
-          <span className="muted small">{t('füllt die Felder mit einem Beispiel')}</span>
+          <span className="muted small">{t('fills the fields with an example')}</span>
         </div>
       )}
     </div>
@@ -695,27 +695,27 @@ export function GenericStepConfig({ step, set, ctx, part = 'all' }: { step: Tool
 
 /** German labels (message ids of the workflows catalog); shown through t(). */
 export const OPS_ALL: [string, string][] = [
-  ['has', 'hat / enthält'],
-  ['not_has', 'hat nicht'],
-  ['equals', 'ist gleich'],
-  ['not_equals', 'ist nicht'],
-  ['contains', 'enthält'],
-  ['starts_with', 'beginnt mit'],
-  ['ends_with', 'endet mit'],
-  ['in', 'ist eines von'],
-  ['not_in', 'ist keines von'],
-  ['empty', 'ist leer'],
-  ['not_empty', 'ist nicht leer'],
-  ['gt', 'größer als'],
-  ['gte', 'mindestens'],
-  ['lt', 'kleiner als'],
-  ['lte', 'höchstens'],
-  ['between', 'zwischen'],
-  ['regex', 'passt auf Muster'],
-  ['date_before', 'Datum vor'],
-  ['date_after', 'Datum nach'],
+  ['has', 'has / contains'],
+  ['not_has', 'does not have'],
+  ['equals', 'equals'],
+  ['not_equals', 'is not'],
+  ['contains', 'contains'],
+  ['starts_with', 'starts with'],
+  ['ends_with', 'ends with'],
+  ['in', 'is one of'],
+  ['not_in', 'is none of'],
+  ['empty', 'is empty'],
+  ['not_empty', 'is not empty'],
+  ['gt', 'greater than'],
+  ['gte', 'at least'],
+  ['lt', 'less than'],
+  ['lte', 'at most'],
+  ['between', 'between'],
+  ['regex', 'matches pattern'],
+  ['date_before', 'date before'],
+  ['date_after', 'date after'],
 ];
-const OP_HINT: Record<string, string> = { between: '10, 20', in: 'a, b, c', not_in: 'a, b, c', date_before: 'now oder 2026-12-01', date_after: 'now oder 2026-12-01', regex: '^\\d{5}$' };
+const OP_HINT: Record<string, string> = { between: '10, 20', in: 'a, b, c', not_in: 'a, b, c', date_before: 'now or 2026-12-01', date_after: 'now or 2026-12-01', regex: '^\\d{5}$' };
 const BASE_FIELDS = ['tag', 'email', 'phone', 'first_name', 'last_name', 'company', 'city', 'source', 'dnd'];
 
 /** Conditions with all operators, a free field name (contact, custom field, `var.x`, `event.x`) and suggestions. */
@@ -743,17 +743,17 @@ export function ConditionsEditor({
   const patch = (i: number, p: any) => onChange({ conditions: conds.map((x, j) => (j === i ? { ...x, ...p } : x)) });
   return (
     <div data-tour="wf-conditions">
-      <Field label={label ?? t('Bedingung erfüllt, wenn')} hint={hint}>
-        <Select value={match ?? 'all'} onChange={(v) => onChange({ match: v })} options={[['all', t('alle zutreffen')], ['any', t('eine zutrifft')]]} />
+      <Field label={label ?? t('Condition met when')} hint={hint}>
+        <Select value={match ?? 'all'} onChange={(v) => onChange({ match: v })} options={[['all', t('all apply')], ['any', t('any applies')]]} />
       </Field>
       {conds.map((c, i) => {
         const noValue = ['empty', 'not_empty'].includes(c.op);
         return (
           <div key={i} className={`wt-cond${noValue ? ' no-value' : ''}`}>
-            <input list={id} value={c.field ?? ''} onChange={(e) => patch(i, { field: e.target.value })} placeholder={t('Feld, z. B. tag, var.summe')} aria-label={t('Feld')} />
+            <input list={id} value={c.field ?? ''} onChange={(e) => patch(i, { field: e.target.value })} placeholder={t('Field, e.g. tag, var.total')} aria-label={t('Field')} />
             <Select value={c.op} onChange={(v) => patch(i, { op: v })} options={OPS_ALL.map(([k, l]) => [k, t(l)] as [string, string])} />
-            {!noValue && <Input value={c.value} onChange={(v) => patch(i, { value: v })} placeholder={OP_HINT[c.op] ? t(OP_HINT[c.op]) : t('Wert')} aria-label={t('Wert')} />}
-            <button type="button" className="icon-btn" aria-label={t('Bedingung entfernen')} onClick={() => onChange({ conditions: conds.filter((_, j) => j !== i) })}>
+            {!noValue && <Input value={c.value} onChange={(v) => patch(i, { value: v })} placeholder={OP_HINT[c.op] ? t(OP_HINT[c.op]) : t('Value')} aria-label={t('Value')} />}
+            <button type="button" className="icon-btn" aria-label={t('Remove condition')} onClick={() => onChange({ conditions: conds.filter((_, j) => j !== i) })}>
               ✕
             </button>
           </div>
@@ -765,7 +765,7 @@ export function ConditionsEditor({
         ))}
       </datalist>
       <button type="button" className="btn small secondary" onClick={() => onChange({ conditions: [...conds, { field: 'tag', op: 'has', value: '' }] })}>
-        {t('+ Bedingung')}
+        {t('+ Condition')}
       </button>
     </div>
   );
@@ -785,7 +785,7 @@ export function TriggerSelect({ value, onChange, labels }: { value: string; onCh
   }, [cat, labels, t]);
   if (!cat) return <Select value={value} onChange={onChange} options={Object.entries(labels).map(([k, l]) => [k, t(l)] as [string, string])} />;
   return (
-    <select className="wt-trigger-select" value={value} onChange={(e) => onChange(e.target.value)} data-tour="wf-trigger-select" aria-label={t('Auslöser')}>
+    <select className="wt-trigger-select" value={value} onChange={(e) => onChange(e.target.value)} data-tour="wf-trigger-select" aria-label={t('Trigger')}>
       {groups.map((g) => (
         <optgroup key={g.key} label={t(g.label)}>
           {g.items.map((m) => (
@@ -821,7 +821,7 @@ export function TriggerDoc({ type, config, setC, ctx }: { type: string; config: 
       {(!!keys.length || (!!meta.doc && meta.doc !== meta.summary)) && (
         <details style={{ marginBottom: 10 }}>
           <summary className="muted small" style={{ cursor: 'pointer' }}>
-            {t('Mehr zum Auslöser und seinen Daten')}
+            {t('More about the trigger and its data')}
           </summary>
           {meta.doc && meta.doc !== meta.summary && (
             <p className="wt-help" style={{ marginTop: 6 }}>
@@ -852,12 +852,12 @@ export function TriggerFilters({ type, config, setC, customFields }: { type: str
   const active = filters.length > 0 || !!String(config.filter_expression ?? '').trim();
   return (
     <details className="wt-filter-box" open={active} data-tour="wf-trigger-filters">
-      <summary>{active ? t('Zusätzliche Filter (aktiv)') : t('Zusätzliche Filter')}</summary>
+      <summary>{active ? t('Extra filters (active)') : t('Extra filters')}</summary>
       <p className="wt-note">
-        {t('Der Workflow startet nur, wenn diese Bedingungen zutreffen – zusätzlich zu den Einstellungen oben.')} {t('Felder des Ereignisses heißen')} <code>event.…</code>, {t('die des Kontakts z. B.')} <code>tag</code> {t('oder')} <code>contact.custom.budget</code>.
+        {t('The workflow only starts when these conditions apply – on top of the settings above.')} {t('Event fields are called')} <code>event.…</code>, {t('contact fields e.g.')} <code>tag</code> {t('or')} <code>contact.custom.budget</code>.
       </p>
-      <ConditionsEditor conditions={filters} match={config.filters_match} onChange={(p) => setC({ ...(p.conditions ? { filters: p.conditions } : {}), ...(p.match ? { filters_match: p.match } : {}) })} customFields={customFields} label={t('Filter gelten, wenn')} suggestions={sample} />
-      <Field label={t('Oder ein Ausdruck (optional)')} hint={t('Wahr/falsch; z. B. event.amount > 100 && contact.city == \'Köln\'')}>
+      <ConditionsEditor conditions={filters} match={config.filters_match} onChange={(p) => setC({ ...(p.conditions ? { filters: p.conditions } : {}), ...(p.match ? { filters_match: p.match } : {}) })} customFields={customFields} label={t('Filters apply when')} suggestions={sample} />
+      <Field label={t('Or an expression (optional)')} hint={t('True/false; e.g. event.amount > 100 && contact.city == \'London\'')}>
         <Textarea className="wt-code" spellCheck={false} value={config.filter_expression} onChange={(v) => setC({ filter_expression: v })} rows={2} />
       </Field>
       <ExprHelp />

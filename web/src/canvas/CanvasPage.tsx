@@ -21,7 +21,7 @@ interface BoardRow extends BoardMeta {
   watching: number;
 }
 
-const ACCESS_LABEL = { owner: 'Besitzer:in', edit: 'Bearbeiten', view: 'Ansehen' } as const;
+const ACCESS_LABEL = { owner: 'Owner', edit: 'Edit', view: 'View' } as const;
 
 function NewBoard({ onClose }: { onClose: () => void }) {
   const [name, setName] = useState('');
@@ -32,7 +32,7 @@ function NewBoard({ onClose }: { onClose: () => void }) {
   const create = async () => {
     setBusy(true);
     const t = TEMPLATES.find((x) => x.key === template);
-    const r = await act(() => api.post('/api/canvas', { name: name.trim() || t?.name || 'Neues Board', template: template || undefined, team_access: team }));
+    const r = await act(() => api.post('/api/canvas', { name: name.trim() || t?.name || 'New board', template: template || undefined, team_access: team }));
     setBusy(false);
     if (r) {
       onClose();
@@ -41,7 +41,7 @@ function NewBoard({ onClose }: { onClose: () => void }) {
   };
   return (
     <Modal
-      title="Neues Board"
+      title="New board"
       onClose={onClose}
       wide
       footer={
@@ -112,8 +112,8 @@ function BoardList() {
 
   return (
     <>
-      <PageHead title="Canvas" sub="Unendliche Boards zum Zeichnen, Planen und Gestalten – mit Live-Daten aus dem CRM.">
-        <input className="cv-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Boards suchen" aria-label="Boards suchen" />
+      <PageHead title="Canvas" sub="Unendliche Boards to Zeichnen, Planen and Gestalten – with Live-Daten from the CRM.">
+        <input className="cv-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search for boards" aria-label="Search for boards" />
         <button className="btn" onClick={() => setCreating(true)} data-tour="canvas-new">
           <Icon name="canvas" /> Neues Board
         </button>
@@ -124,7 +124,7 @@ function BoardList() {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !busy && void drawNew()}
-          placeholder="Neues Board mit KI: „Kundenreise für unseren Onlinekurs“, „Wireframe einer Landingpage“ …"
+          placeholder="Neues Board with KI: „Kundenreise for unseren Onlinekurs“, „Wireframe a Landingpage“ …"
           disabled={busy}
           aria-label="Board von der KI zeichnen lassen"
         />
@@ -150,7 +150,7 @@ function BoardList() {
             </button>
           }
         >
-          {q ? 'Kein Board gefunden.' : 'Noch keine Boards. Starte leer, mit einer Vorlage oder lass die KI etwas zeichnen.'}
+          {q ? 'Kein Board gefunden.' : 'still no Boards. Starte leer, with a Vorlage or lass the KI etwas zeichnen.'}
         </Empty>
       ) : (
         <div className="cv-board-grid" data-tour="canvas-boards">
@@ -181,7 +181,7 @@ function BoardList() {
               <div className="cv-board-actions" onClick={(e) => e.stopPropagation()}>
                 <button
                   className="icon-btn"
-                  title="Duplizieren"
+                  title="Duplicate"
                   aria-label={`${b.name} duplizieren`}
                   onClick={async () => {
                     const r = await act(() => api.post(`/api/canvas/${b.id}/duplicate`, {}), 'Board dupliziert');
@@ -193,11 +193,11 @@ function BoardList() {
                 {b.access === 'owner' && (
                   <button
                     className="icon-btn"
-                    title="Löschen"
+                    title="Delete"
                     aria-label={`${b.name} löschen`}
                     onClick={async () => {
                       if (!confirmAsk(`Board „${b.name}“ endgültig löschen? Alle Elemente, Kommentare und Versionen gehen verloren.`)) return;
-                      const r = await act(() => api.del(`/api/canvas/${b.id}`), 'Board gelöscht');
+                      const r = await act(() => api.del(`/api/canvas/${b.id}`), 'Board deleted');
                       if (r) await list.reload();
                     }}
                   >

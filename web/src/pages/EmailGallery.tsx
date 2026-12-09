@@ -18,7 +18,7 @@ interface Meta {
   description: string;
   subject: string;
   preheader: string;
-  formal: 'du' | 'sie';
+  formal: 'there' | 'sie';
   service: boolean;
 }
 
@@ -86,12 +86,12 @@ function DetailBody({ tkey, campaignId, onUsed, onDone }: { tkey: string; campai
     return res;
   };
   const asTemplate = async () => {
-    if (await run(() => api.post(`/api/email-gallery/${encodeURIComponent(tkey)}/use`, { target: 'template' }), t('Als eigene Vorlage gespeichert (Kampagnen → Vorlagen)'))) onUsed();
+    if (await run(() => api.post(`/api/email-gallery/${encodeURIComponent(tkey)}/use`, { target: 'template' }), t('Saved as your own template (Campaigns → Templates)'))) onUsed();
   };
   const intoCampaign = async () => {
     if (!tpl) return;
-    if (!confirmAsk(t('Der bisherige Inhalt der Kampagne wird durch diese Vorlage ersetzt. Fortfahren?'))) return;
-    if (await run(() => api.post(`/api/email-gallery/${encodeURIComponent(tkey)}/use`, { campaign_id: campaignId, replace_subject: subject }), t('In die Kampagne übernommen'))) {
+    if (!confirmAsk(t('The campaign’s current content is replaced by this template. Continue?'))) return;
+    if (await run(() => api.post(`/api/email-gallery/${encodeURIComponent(tkey)}/use`, { campaign_id: campaignId, replace_subject: subject }), t('Applied to the campaign'))) {
       onUsed();
       onDone();
     }
@@ -102,7 +102,7 @@ function DetailBody({ tkey, campaignId, onUsed, onDone }: { tkey: string; campai
       const made = await api.post('/api/campaigns', { name: tpl.name, subject: tpl.subject });
       await api.post(`/api/email-gallery/${encodeURIComponent(tkey)}/use`, { campaign_id: made.id });
       return made;
-    }, t('Kampagne angelegt'));
+    }, t('Campaign created'));
     if (c) navigate(`campaigns/${c.id}`);
   };
   if (!tpl) return r.error ? <p className="muted">{r.error}</p> : <Spinner />;
@@ -110,7 +110,7 @@ function DetailBody({ tkey, campaignId, onUsed, onDone }: { tkey: string; campai
     <>
       <div className="mk-prev">
         <div>
-          <div className="mk-sub" role="group" aria-label={t('Vorschau-Größe')}>
+          <div className="mk-sub" role="group" aria-label={t('Preview size')}>
             <button type="button" className={device === 'desktop' ? 'on' : ''} onClick={() => setDevice('desktop')}>
               {t('Computer')}
             </button>
@@ -119,38 +119,38 @@ function DetailBody({ tkey, campaignId, onUsed, onDone }: { tkey: string; campai
             </button>
           </div>
           <div className="mk-prev-frame">
-            <iframe title={t('Vorschau {name}', { name: tpl.name })} srcDoc={tpl.html} sandbox="" style={{ width: device === 'mobile' ? 375 : 680 }} />
+            <iframe title={t('Preview {name}', { name: tpl.name })} srcDoc={tpl.html} sandbox="" style={{ width: device === 'mobile' ? 375 : 680 }} />
           </div>
         </div>
         <div className="mk-prev-side">
           <dl>
-            <dt>{t('Kategorie')}</dt>
+            <dt>{t('Category')}</dt>
             <dd>{tpl.category_label}</dd>
-            <dt>{t('Betreff')}</dt>
+            <dt>{t('Subject')}</dt>
             <dd>{tpl.subject}</dd>
-            <dt>{t('Vorschautext')}</dt>
+            <dt>{t('Preview text')}</dt>
             <dd>{tpl.preheader}</dd>
-            <dt>{t('Anrede')}</dt>
-            <dd>{tpl.formal === 'sie' ? t('Sie (förmlich)') : t('Du (persönlich)')}</dd>
+            <dt>{t('Form of address')}</dt>
+            <dd>{tpl.formal === 'sie' ? t('Sie (formal)') : t('Du (personal)')}</dd>
           </dl>
           <p className="muted small" style={{ margin: 0 }}>{tpl.description}</p>
-          {tpl.service && <p className="mk-note">{t('Service-Mail für bestehende Kundenbeziehungen (Rechnung, Bestellung) – keine Werbung. Werbliche Zusätze brauchen eine Einwilligung.')}</p>}
-          <p className="muted small" style={{ margin: 0 }}>{t('Die Vorschau zeigt Beispieldaten. Platzhalter wie')} {'{{contact.first_name}}'} {t('werden beim Versand durch echte Werte ersetzt. Danach lässt sich alles im Designer ändern.')}</p>
-          {campaignId && <Check checked={subject} onChange={setSubject} label={t('Betreff der Vorlage übernehmen')} />}
+          {tpl.service && <p className="mk-note">{t('Service email for existing customer relationships (invoice, order) – no advertising. Marketing additions need consent.')}</p>}
+          <p className="muted small" style={{ margin: 0 }}>{t('The preview shows sample data. Placeholders like')} {'{{contact.first_name}}'} {t('are replaced with real values when sending. Afterwards everything can be changed in the designer.')}</p>
+          {campaignId && <Check checked={subject} onChange={setSubject} label={t('Use the template’s subject')} />}
         </div>
       </div>
       <div className="mk-actions" style={{ marginTop: 12 }}>
         {campaignId ? (
           <button className="btn" disabled={busy} onClick={intoCampaign} data-tour="gallery-use">
-            {t('In diese Kampagne übernehmen')}
+            {t('Apply to this campaign')}
           </button>
         ) : (
           <button className="btn" disabled={busy} onClick={newCampaign} data-tour="gallery-use">
-            {t('Neue Kampagne damit anlegen')}
+            {t('Create a new campaign with it')}
           </button>
         )}
         <button className="btn secondary" disabled={busy} onClick={asTemplate}>
-          {t('Als eigene Vorlage speichern')}
+          {t('Save as your own template')}
         </button>
       </div>
     </>
@@ -174,7 +174,7 @@ export function EmailGallery({ campaignId, onUsed, onDone }: { campaignId?: stri
     return (
       <div data-tour="gallery-page">
         <button type="button" className="btn secondary" onClick={() => setOpen(null)} style={{ marginBottom: 10, minHeight: 44 }}>
-          {t('← Zurück zur Galerie')}
+          {t('← Back to the gallery')}
         </button>
         <h3 style={{ margin: '0 0 8px' }}>{picked?.name}</h3>
         <DetailBody tkey={open} campaignId={campaignId} onUsed={() => onUsed?.()} onDone={() => onDone?.()} />
@@ -185,20 +185,20 @@ export function EmailGallery({ campaignId, onUsed, onDone }: { campaignId?: stri
     <div data-tour="gallery-page">
       <div className="mk-gal-bar">
         <p className="muted mk-lead" style={{ margin: 0 }}>
-          {r.data ? t('{n} fertige deutsche Vorlagen', { n: de(r.data.total) }) : t('Fertige deutsche Vorlagen')} {t('für Newsletter, Angebote, Events, Rechnungen und mehr – alle auch auf dem Smartphone gut lesbar. Vorlage anklicken, ansehen, übernehmen und im Designer anpassen.')}
+          {r.data ? t('{n} ready-made German templates', { n: de(r.data.total) }) : t('Ready-made German templates')} {t('for newsletters, offers, events, invoices and more – all easy to read on a phone too. Click a template, look at it, apply it and adjust it in the designer.')}
         </p>
         <div className="mk-gal-search" data-tour="gallery-search">
           <input
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={t('Suchen, z. B. Rabatt, Webinar, Mahnung, Ostern …')}
-            aria-label={t('Vorlagen suchen')}
+            placeholder={t('Search, e.g. Rabatt, Webinar, Mahnung, Ostern …')}
+            aria-label={t('Search templates')}
           />
         </div>
-        <div className="mk-sub" data-tour="gallery-categories" role="group" aria-label={t('Kategorien')}>
+        <div className="mk-sub" data-tour="gallery-categories" role="group" aria-label={t('Categories')}>
           <button type="button" className={cat === '' ? 'on' : ''} onClick={() => setCat('')}>
-            {t('Alle')} <span className="n">{totalInSearch || ''}</span>
+            {t('All')} <span className="n">{totalInSearch || ''}</span>
           </button>
           {cats.map((c) => (
             <button key={c.key} type="button" className={cat === c.key ? 'on' : ''} disabled={c.count === 0 && cat !== c.key} onClick={() => setCat(cat === c.key ? '' : c.key)} title={c.description}>
@@ -212,23 +212,23 @@ export function EmailGallery({ campaignId, onUsed, onDone }: { campaignId?: stri
       ) : list.length ? (
         <div className="mk-gal-grid" data-tour="gallery-grid">
           {list.map((x) => (
-            <button key={x.key} type="button" className="mk-tpl" onClick={() => setOpen(x.key)} aria-label={t('{name} ansehen', { name: x.name })}>
+            <button key={x.key} type="button" className="mk-tpl" onClick={() => setOpen(x.key)} aria-label={t('View {name}', { name: x.name })}>
               <Thumb tkey={x.key} title={x.name} />
               <strong>{x.name}</strong>
               <span className="muted small">{x.description}</span>
               <span className="tags">
                 <Badge tone="gray">{x.category_label}</Badge>
-                {x.formal === 'sie' && <Badge tone="blue">{t('Sie')}</Badge>}
+                {x.formal === 'sie' && <Badge tone="blue">{t('Formal (Sie)')}</Badge>}
                 {x.service && <Badge tone="purple">{t('Service')}</Badge>}
               </span>
             </button>
           ))}
         </div>
       ) : (
-        <Empty>{t('Keine Vorlage gefunden. Versuche einen anderen Suchbegriff oder wähle „Alle“.')}</Empty>
+        <Empty>{t('No template found. Try another search word or choose “All”.')}</Empty>
       )}
       {open && !campaignId && (
-        <Modal title={picked?.name ?? t('Vorlage')} onClose={() => setOpen(null)} wide className="mk-modal">
+        <Modal title={picked?.name ?? t('Template')} onClose={() => setOpen(null)} wide className="mk-modal">
           <DetailBody tkey={open} onUsed={() => onUsed?.()} onDone={() => setOpen(null)} />
         </Modal>
       )}
@@ -236,11 +236,11 @@ export function EmailGallery({ campaignId, onUsed, onDone }: { campaignId?: stri
   );
 }
 
-/** The gallery inside a dialog, for the campaign editor ("Aus der Galerie wählen"). */
+/** The gallery inside a dialog, for the campaign editor ("Choose from the gallery"). */
 export function GalleryPicker({ campaignId, onClose, onUsed }: { campaignId: string; onClose: () => void; onUsed: () => void }) {
   const t = useT('campaigns');
   return (
-    <Modal title={t('Vorlage aus der Galerie')} onClose={onClose} wide className="mk-modal">
+    <Modal title={t('Template from the gallery')} onClose={onClose} wide className="mk-modal">
       <EmailGallery campaignId={campaignId} onUsed={onUsed} onDone={onClose} />
     </Modal>
   );

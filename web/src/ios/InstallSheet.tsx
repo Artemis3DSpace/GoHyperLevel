@@ -5,7 +5,7 @@ import { type InstallMethod } from './platform';
 import './ios-sheet.css';
 
 /**
- * "Zum Home-Bildschirm hinzufügen" for iPhone and iPad: a friendly sheet with the Share icon drawn out, shown a few seconds after
+ * "to Home-Bildschirm hinzufügen" for iPhone and iPad: a friendly sheet with the Share icon drawn out, shown a few seconds after
  * signing in on iOS (never in the installed app), remembered per person on this device (install.ts: later = 2 weeks, then 2 months,
  * "Nicht mehr zeigen" = never). The same guide opens from Einstellungen → Mein Konto → iPhone & iPad (event pghl:ios-install).
  */
@@ -31,7 +31,7 @@ const write = (userId: string, s: InstallState) => {
 const env = () => ({ nav: navigator as Navigator & { standalone?: boolean }, matches: (q: string) => matchMedia(q).matches });
 const isIpad = () => /iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 
-/** Share icon (square with an arrow up), "Zum Home-Bildschirm" row and the finished icon – in the theme's colours. */
+/** Share icon (square with an arrow up), "Home Screen" row and the finished icon – in the theme's colours. */
 export function InstallIllustration({ ipad }: { ipad: boolean }) {
   const share = (x: number, y: number, hot: boolean) => (
     <g transform={`translate(${x} ${y})`} fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" stroke={hot ? 'var(--brand)' : 'currentColor'} opacity={hot ? 1 : 0.55}>
@@ -101,7 +101,7 @@ export function InstallSheet({ userId }: { userId: string }) {
   };
   return (
     <Modal
-      title="Zum Home-Bildschirm hinzufügen"
+      title="to Home-Bildschirm hinzufügen"
       onClose={() => later()}
       className="ios-sheet"
       footer={

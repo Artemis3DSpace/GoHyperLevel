@@ -44,7 +44,7 @@ function ChatPanel({ channel, contact, st, onSent }: { channel: string; contact:
   const send = async () => {
     let ignoreDnd = false;
     if (contact.dnd) {
-      if (!confirmAsk('Kontakt hat „Nicht stören“. Trotzdem senden?')) return;
+      if (!confirmAsk('This contact has “Do not disturb” on. Send anyway?')) return;
       ignoreDnd = true;
     }
     setBusy(true);
@@ -61,10 +61,10 @@ function ChatPanel({ channel, contact, st, onSent }: { channel: string; contact:
     <div data-tour={`composer-${channel}`}>
       <div className="muted small chan-to">
         <Icon name={channelIcon(channel)} size={13} /> an {st.handle || 'den Kontakt'}
-        {channel === 'discord' && <> · {st.where === 'channel' ? 'Antwort im Kanal' : 'Direktnachricht'}</>}
+        {channel === 'discord' && <> · {st.where === 'channel' ? 'Antwort im Kanal' : 'Direct message'}</>}
       </div>
       <Textarea value={body} onChange={setBody} rows={4} placeholder={`${MORE_LABELS[channel]}-Nachricht an ${contact.first_name || 'den Kontakt'}`} />
-      {channel === 'telegram' && showFile && <Input value={file} onChange={setFile} placeholder="https://… (Bild, PDF, Audio oder Video)" aria-label="Datei-Link" />}
+      {channel === 'telegram' && showFile && <Input value={file} onChange={setFile} placeholder="https://… (Bild, PDF, Audio or Video)" aria-label="Datei-Link" />}
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <small className="muted">
           {body.length} / {limit} Zeichen
@@ -105,7 +105,7 @@ function PushPanel({ contact, st, onSent }: { contact: any; st: any; onSent: () 
   return (
     <>
       <div className="muted small chan-to">
-        <Icon name="push" size={13} /> Browser-Benachrichtigung an {st.devices} {st.devices === 1 ? 'Gerät' : 'Geräte'}
+        <Icon name="push" size={13} /> Browser-Benachrichtigung an {st.devices} {st.devices === 1 ? 'Device' : 'Devices'}
       </div>
       <Input value={title} onChange={setTitle} placeholder="Titel (leer = Firmenname)" maxLength={80} />
       <Textarea value={body} onChange={setBody} rows={3} placeholder="Kurzer Text" />
@@ -152,7 +152,7 @@ export function ChannelMedia({ m }: { m: any }) {
   if (a.kind === 'image' || a.kind === 'sticker') {
     return (
       <a href={src} target="_blank" rel="noreferrer" className="media-wrap">
-        <img className={`media-img${a.kind === 'sticker' ? ' sticker' : ''}`} src={src} alt={a.kind === 'sticker' ? 'Sticker' : 'Bild'} loading="lazy" onError={() => setBroken(true)} />
+        <img className={`media-img${a.kind === 'sticker' ? ' sticker' : ''}`} src={src} alt={a.kind === 'sticker' ? 'Sticker' : 'Image'} loading="lazy" onError={() => setBroken(true)} />
       </a>
     );
   }
@@ -160,7 +160,7 @@ export function ChannelMedia({ m }: { m: any }) {
   if (a.kind === 'video') return <video className="media-video" controls preload="none" src={src} onError={() => setBroken(true)} />;
   return (
     <a className="media-link" href={src} target="_blank" rel="noreferrer">
-      <Icon name="file" size={14} /> {a.filename || 'Datei öffnen'}
+      <Icon name="file" size={14} /> {a.filename || 'Opening file'}
     </a>
   );
 }

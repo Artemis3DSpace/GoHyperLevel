@@ -12,11 +12,11 @@ import './AiGallery.css';
  */
 
 const KINDS: [string, string][] = [
-  ['', 'Alle'],
+  ['', 'All'],
   ['text', 'Text-Modelle'],
   ['local', 'Lokal & Proxy'],
   ['media', 'Bild, Video & Audio'],
-  ['voice', 'Sprache'],
+  ['voice', 'Language'],
   ['custom', 'Eigene'],
 ];
 const usd = (v?: number) => (v === undefined || v === null ? '–' : `$${v.toLocaleString('de-DE', { minimumFractionDigits: v < 1 ? 2 : 2, maximumFractionDigits: 4 })}`);
@@ -32,9 +32,9 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
   return (
     <>
       <div className="aig-toolbar" data-tour="aig-filters">
-        <input type="search" className="aig-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Anbieter suchen …" aria-label="Anbieter suchen" />
+        <input type="search" className="aig-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search Vendors" aria-label="Search Vendors" />
       </div>
-      <div className="aig-chips" role="group" aria-label="Filter">
+      <div className="aig-chips" role="group" aria-label="Filters">
         <span className="lbl">Filter</span>
         {FILTERS.map(([k, l]) => (
           <button key={k} type="button" className={`aig-chip${k === 'eu' ? ' eu' : ''}`} aria-pressed={tags.includes(k)} onClick={() => toggle(k)} data-tour={k === 'eu' ? 'aig-eu' : undefined}>
@@ -159,7 +159,7 @@ export function ModelsModal({ conn, preset, onClose, onChanged }: { conn: any; p
       <div className="aim-bar">
         <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Modell suchen …" aria-label="Modell suchen" />
         <button className="btn secondary aisub-btn" onClick={() => void load(true)} disabled={loading}>
-          {loading ? 'Lade …' : 'Neu laden'}
+          {loading ? 'Lade …' : 'Reload'}
         </button>
       </div>
       {r?.error && <p className="aisub-err">Liste nicht verfügbar: {r.error}</p>}
@@ -189,8 +189,8 @@ export function ModelsModal({ conn, preset, onClose, onChanged }: { conn: any; p
                       {m.name && m.name !== m.id && <div className="aisub-note">{m.name}</div>}
                     </td>
                     <td className="num">{tokens(m.context)}</td>
-                    <td className="num">{m.free ? 'kostenlos' : usd(m.in)}</td>
-                    <td className="num">{m.free ? 'kostenlos' : usd(m.out)}</td>
+                    <td className="num">{m.free ? 'free' : usd(m.in)}</td>
+                    <td className="num">{m.free ? 'free' : usd(m.out)}</td>
                     <td>
                       {m.vision && <Badge tone="blue">Bilder</Badge>} {m.tools && <Badge tone="green">Werkzeuge</Badge>}
                     </td>

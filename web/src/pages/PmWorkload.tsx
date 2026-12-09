@@ -39,7 +39,7 @@ export function PmWorkload({ project, meta, version }: { project: ProjectDetail;
   const w = useLoad(() => api.get<Workload>(`/api/pm/workload?from=${from}&to=${addDay(from, 27)}${scope === 'project' ? `&project_id=${project.id}` : ''}`), [from, scope, version, project.id]);
   const d = w.data;
   if (w.error && !d) return <p className="pm-error">{w.error}</p>;
-  if (!d) return <div className="pm-loading">{t('Auslastung lädt…')}</div>;
+  if (!d) return <div className="pm-loading">{t('Loading workload…')}</div>;
   const perDay = d.capacity_per_day_minutes;
   const rows = [...d.people.filter((p) => p.total_minutes > 0 || Object.keys(p.logged).length > 0 || p.tasks > 0), ...(d.unassigned.total_minutes > 0 ? [d.unassigned] : [])];
   const weeks: string[][] = [];
@@ -53,13 +53,13 @@ export function PmWorkload({ project, meta, version }: { project: ProjectDetail;
     <div className="pm-wl-view" data-tour="pm-workload">
       <div className="pm-cal-bar">
         <div className="actions">
-          <button type="button" className="btn small secondary" aria-label={t('Vier Wochen zurück')} onClick={() => setFrom(addDay(from, -28))}>
+          <button type="button" className="btn small secondary" aria-label={t('Four weeks back')} onClick={() => setFrom(addDay(from, -28))}>
             ‹
           </button>
           <button type="button" className="btn small secondary" onClick={() => setFrom(mondayOf(today))}>
-            {t('Heute')}
+            {t('Today')}
           </button>
-          <button type="button" className="btn small secondary" aria-label={t('Vier Wochen weiter')} onClick={() => setFrom(addDay(from, 28))}>
+          <button type="button" className="btn small secondary" aria-label={t('Four weeks ahead')} onClick={() => setFrom(addDay(from, 28))}>
             ›
           </button>
         </div>
@@ -67,20 +67,20 @@ export function PmWorkload({ project, meta, version }: { project: ProjectDetail;
           {fmtShort(d.from)} – {fmtShort(d.to)}
         </h3>
         <span className="grow" />
-        <div className="pm-seg" role="group" aria-label={t('Umfang')}>
+        <div className="pm-seg" role="group" aria-label={t('Scope')}>
           <button type="button" className={scope === 'project' ? 'on' : ''} aria-pressed={scope === 'project'} onClick={() => setScope('project')}>
-            {t('Dieses Projekt')}
+            {t('This project')}
           </button>
           <button type="button" className={scope === 'all' ? 'on' : ''} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
-            {t('Alle Projekte')}
+            {t('All projects')}
           </button>
         </div>
       </div>
       {!rows.length ? (
-        <p className="pm-empty muted">{t('Keine Aufwandsschätzungen im Zeitraum. Trage bei Aufgaben mit Datum eine Schätzung ein – dann erscheint hier, wer wann wie viel zu tun hat.')}</p>
+        <p className="pm-empty muted">{t('No effort estimates in this period. Add an estimate to tasks with dates – then you see here who has how much to do when.')}</p>
       ) : (
         <div className="pm-wl-scroll">
-          <table className="pm-wl" aria-label={t('Auslastung pro Person')}>
+          <table className="pm-wl" aria-label={t('Workload per person')}>
             <thead>
               <tr>
                 <th rowSpan={2} className="pm-wl-name">
@@ -92,7 +92,7 @@ export function PmWorkload({ project, meta, version }: { project: ProjectDetail;
                   </th>
                 ))}
                 <th rowSpan={2} className="pm-wl-sum">
-                  {t('Summe')}
+                  {t('Total')}
                 </th>
               </tr>
               <tr>
@@ -110,14 +110,14 @@ export function PmWorkload({ project, meta, version }: { project: ProjectDetail;
                 return (
                   <tr key={p.id}>
                     <th className="pm-wl-name" scope="row">
-                      {p.id !== 'unassigned' && <Avatar person={p} size={22} />} <span>{p.name}</span> <span className="muted small">{p.tasks} {t('Aufg.')}</span>
+                      {p.id !== 'unassigned' && <Avatar person={p} size={22} />} <span>{p.name}</span> <span className="muted small">{p.tasks} {t('tasks')}</span>
                     </th>
                     {d.days.map((day) => {
                       const min = p.load[day] ?? 0;
                       const lg = p.logged[day] ?? 0;
                       const we = isWeekend(day);
                       return (
-                        <td key={day} className={`pm-wl-cell ${level(min, we)}${we ? ' we' : ''}${day === today ? ' today' : ''}`} title={`${fmtShort(day)}: ${min ? t('geplant {time}', { time: fmtMinutes(min) }) : t('nichts geplant')}${lg ? t(', erfasst {time}', { time: fmtMinutes(lg) }) : ''}`}>
+                        <td key={day} className={`pm-wl-cell ${level(min, we)}${we ? ' we' : ''}${day === today ? ' today' : ''}`} title={`${fmtShort(day)}: ${min ? t('planned {time}', { time: fmtMinutes(min) }) : t('nothing planned')}${lg ? t(', logged {time}', { time: fmtMinutes(lg) }) : ''}`}>
                           {hoursText(min)}
                           {lg > 0 && <i className="pm-wl-logged" style={{ width: `${Math.min(100, (lg / (perDay || 480)) * 100)}%` }} />}
                         </td>
@@ -126,7 +126,7 @@ export function PmWorkload({ project, meta, version }: { project: ProjectDetail;
                     <td className="pm-wl-sum">
                       <strong>{fmtMinutes(p.total_minutes) || '–'}</strong>
                       {cap > 0 && (
-                        <div className="pm-bar-track" title={t('Kapazität im Zeitraum: {time}', { time: fmtMinutes(cap) })}>
+                        <div className="pm-bar-track" title={t('Capacity in the period: {time}', { time: fmtMinutes(cap) })}>
                           <i style={{ width: `${Math.min(100, (p.total_minutes / cap) * 100)}%`, background: p.total_minutes > cap ? 'var(--red)' : undefined }} />
                         </div>
                       )}
@@ -139,7 +139,7 @@ export function PmWorkload({ project, meta, version }: { project: ProjectDetail;
         </div>
       )}
       <p className="muted small pm-legend-line">
-        {t('Stunden pro Tag, gleichmäßig über die Laufzeit jeder Aufgabe verteilt (ohne Wochenende). Kapazität:')} {meta.settings.capacity_hours} {t('Std. pro Woche und Person (')}{fmtMinutes(perDay)} {t('pro Tag) – einstellbar unter Zeiterfassung → Einstellungen. Der dunkle Balken unten in einer Zelle zeigt die erfasste Zeit.')}
+        {t('Hours per day, spread evenly over the duration of each task (without weekends). Capacity:')} {meta.settings.capacity_hours} {t('h per week and person (')}{fmtMinutes(perDay)} {t('per day) – adjustable under Time tracking → Settings. The dark bar at the bottom of a cell shows the logged time.')}
       </p>
     </div>
   );

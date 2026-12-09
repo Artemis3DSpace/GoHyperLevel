@@ -38,14 +38,14 @@ export interface BudgetStatus {
 
 /** German labels (message ids of the pm catalog), shown through t(). */
 export const STATE_TEXT: Record<string, string> = {
-  ok: 'Im Rahmen',
-  warn: 'Schwelle erreicht',
-  over: 'Überschritten',
+  ok: 'On track',
+  warn: 'Threshold reached',
+  over: 'Missed',
   none: '',
 };
 export const hoursText = (h: number | null | undefined) => {
   const t = tr('pm');
-  return h === null || h === undefined ? '–' : t('{h} Std.', { h: h.toLocaleString(intlLocale(), { maximumFractionDigits: 2 }) });
+  return h === null || h === undefined ? '–' : t('{h} h', { h: h.toLocaleString(intlLocale(), { maximumFractionDigits: 2 }) });
 };
 const pctText = (p: number | null | undefined) => {
   if (p === null || p === undefined) return '';
@@ -59,7 +59,7 @@ export function Meter({ label, used, total, pct, thresholds }: { label: string; 
   const t = useT('pm');
   const st = stateOf(pct, thresholds);
   return (
-    <div className={`jc-meter ${st}`} role="group" aria-label={t('{label}: {used} von {total}', { label, used, total })}>
+    <div className={`jc-meter ${st}`} role="group" aria-label={t('{label}: {used} of {total}', { label, used, total })}>
       <span>{label}</span>
       <span className="track" aria-hidden="true">
         <i style={{ width: `${Math.min(100, Math.max(0, pct ?? 0))}%` }} />
@@ -76,7 +76,7 @@ export function BudgetMeters({ s }: { s: BudgetStatus }) {
   if (!s.budget || !s.used || !s.percent) return null;
   return (
     <>
-      {s.budget.hours !== null && <Meter label={t('Stunden')} used={hoursText(s.used.hours)} total={hoursText(s.budget.hours)} pct={s.percent.hours} thresholds={s.budget.thresholds} />}
+      {s.budget.hours !== null && <Meter label={t('Hours')} used={hoursText(s.used.hours)} total={hoursText(s.budget.hours)} pct={s.percent.hours} thresholds={s.budget.thresholds} />}
       {s.budget.amount_cents !== null && <Meter label={t('Budget')} used={money(s.used.amount_cents)} total={money(s.budget.amount_cents)} pct={s.percent.amount} thresholds={s.budget.thresholds} />}
     </>
   );
@@ -93,14 +93,14 @@ export function PmBudgetStrip({ projectId }: { projectId: string }) {
   const s = st.data;
   return (
     <div className="jc jc-strip" data-tour="pm-budget">
-      {s?.budget ? <BudgetMeters s={s} /> : <span className="muted small">{t('Kein Budget festgelegt.')}</span>}
+      {s?.budget ? <BudgetMeters s={s} /> : <span className="muted small">{t('No budget set.')}</span>}
       {s?.state && s.state !== 'none' && s.state !== 'ok' && (
         <span className={`jc-state ${s.state}`}>
           <Icon name="flag" size={13} /> {t(STATE_TEXT[s.state] ?? '')}
         </span>
       )}
       <button type="button" className="btn small secondary" onClick={() => setOpen(true)} data-tour="pm-budget-open">
-        <Icon name="price" size={14} /> {t('Budget & Kosten')}
+        <Icon name="price" size={14} /> {t('Budget & costs')}
       </button>
       {open && <BudgetModal projectId={projectId} onClose={() => setOpen(false)} onChanged={() => void st.reload()} />}
     </div>
@@ -133,7 +133,7 @@ export function burnShape(b: NonNullable<Burn['hours']>, format: 'number' | 'mon
     series: [
       {
         key: 'remaining',
-        label: t('Verbleibend'),
+        label: t('Remaining'),
         color: color(0),
         values: b.points.map((p) => p.remaining),
       },
@@ -141,7 +141,7 @@ export function burnShape(b: NonNullable<Burn['hours']>, format: 'number' | 'mon
         ? [
             {
               key: 'plan',
-              label: t('Plan bis zur Fälligkeit'),
+              label: t('Plan up to the due date'),
               color: color(1),
               values: b.points.map((p) => Math.max(0, Math.round(plan[0].remaining * (1 - (Date.parse(p.day) - t0) / (t1 - t0)) * 100) / 100)),
             },
@@ -167,8 +167,8 @@ export function Burndown({ projectId }: { projectId: string }) {
       {has.hours && has.amount && (
         <Tabs
           tabs={[
-            ['hours', t('Stunden')],
-            ['amount', t('Geld')],
+            ['hours', t('Hours')],
+            ['amount', t('Money')],
           ]}
           value={k}
           onChange={(v) => setKind(v as 'hours' | 'amount')}
@@ -176,7 +176,7 @@ export function Burndown({ projectId }: { projectId: string }) {
       )}
       <LineChart data={burnShape(series, k === 'amount' ? 'money' : 'number')} height={220} />
       <p className="jc-hint">
-        {k === 'amount' ? t('Verbleibendes Geld-Budget in Euro ab {date}.', { date: dayLabel(b.data.from) }) : t('Verbleibende Stunden ab {date}.', { date: dayLabel(b.data.from) })}
+        {k === 'amount' ? t('Remaining money budget in euros from {date}.', { date: dayLabel(b.data.from) }) : t('Remaining hours from {date}.', { date: dayLabel(b.data.from) })}
       </p>
     </div>
   );
@@ -208,26 +208,26 @@ function BudgetForm({ s, projectId, team, onSaved }: { s: BudgetStatus; projectI
           include_costs: f.include_costs,
           notify: f.notify,
         }),
-      t('Budget gespeichert'),
+      t('Budget saved'),
     );
     if (r) onSaved();
   };
   return (
     <div data-tour="pm-budget-form">
       <div className="grid2">
-        <Field label={t('Stunden-Budget')} hint={t('Alle erfassten Stunden des Projekts zählen.')}>
-          <Input inputMode="decimal" value={f.hours} onChange={(v) => setF({ ...f, hours: v })} placeholder={t('z. B. 40')} />
+        <Field label={t('Hours budget')} hint={t('All logged hours of the project count.')}>
+          <Input inputMode="decimal" value={f.hours} onChange={(v) => setF({ ...f, hours: v })} placeholder={t('e.g. 40')} />
         </Field>
-        <Field label={t('Geld-Budget (€ netto)')} hint={t('Abrechenbarer Wert der Zeit zum Stundensatz.')}>
-          <Input inputMode="decimal" value={f.amount} onChange={(v) => setF({ ...f, amount: v })} placeholder={t('z. B. 5000')} />
+        <Field label={t('Money budget (€ net)')} hint={t('Billable value of the time at the hourly rate.')}>
+          <Input inputMode="decimal" value={f.amount} onChange={(v) => setF({ ...f, amount: v })} placeholder={t('e.g. 5000')} />
         </Field>
       </div>
-      <Field label={t('Warnschwellen in %')} hint={t('Jede Schwelle meldet sich einmal: Glocke, Push, Protokoll und der Workflow-Auslöser „Projekt-Budget: Schwelle erreicht“.')}>
+      <Field label={t('Warning thresholds in %')} hint={t('Each threshold reports once: bell, push, log and the workflow trigger “Project budget: threshold reached”.')}>
         <Input value={f.thresholds} onChange={(v) => setF({ ...f, thresholds: v })} placeholder="80, 100" />
       </Field>
-      <Check checked={f.include_costs} onChange={(v) => setF({ ...f, include_costs: v })} label={t('Fremdkosten zählen zum Geld-Budget')} />
+      <Check checked={f.include_costs} onChange={(v) => setF({ ...f, include_costs: v })} label={t('External costs count towards the money budget')} />
       {team.length > 0 && (
-        <Field label={t('Benachrichtigen')} hint={t('Niemand gewählt: die verantwortliche Person und die Leitung.')}>
+        <Field label={t('Notify')} hint={t('Nobody chosen: the owner and the managers.')}>
           <div className="jc-lines">
             {team.map((p) => (
               <Check
@@ -247,15 +247,15 @@ function BudgetForm({ s, projectId, team, onSaved }: { s: BudgetStatus; projectI
       )}
       <div className="row" style={{ gap: 8, display: 'flex', flexWrap: 'wrap' }}>
         <button type="button" className="btn" onClick={save} data-tour="pm-budget-save">
-          {t('Budget speichern')}
+          {t('Save budget')}
         </button>
         {s.budget && (
           <button
             type="button"
             className="btn secondary"
-            onClick={async () => confirmAsk(t('Budget entfernen?')) && (await act(() => api.del(`/api/pm/billing/budgets/${projectId}`), t('Budget entfernt'))) && onSaved()}
+            onClick={async () => confirmAsk(t('Remove the budget?')) && (await act(() => api.del(`/api/pm/billing/budgets/${projectId}`), t('Budget removed'))) && onSaved()}
           >
-            {t('Budget entfernen')}
+            {t('Remove budget')}
           </button>
         )}
       </div>
@@ -300,7 +300,7 @@ export function CostsPanel({ projectId, projects, onChanged }: { projectId?: str
     };
     if (f.amount.trim()) body.amount_cents = eurosToCents(f.amount);
     if (f.receipt_id) body.receipt_id = f.receipt_id;
-    const r = await act(() => api.post('/api/pm/billing/costs', body), t('Kosten erfasst'));
+    const r = await act(() => api.post('/api/pm/billing/costs', body), t('Cost recorded'));
     if (r) {
       setF({ ...f, description: '', amount: '', category: '', receipt_id: '' });
       void list.reload();
@@ -312,9 +312,9 @@ export function CostsPanel({ projectId, projects, onChanged }: { projectId?: str
     <div data-tour="pm-costs">
       <div className="grid2">
         {!projectId && (
-          <Field label={t('Projekt')}>
+          <Field label={t('Project')}>
             <select value={f.project_id} onChange={(e) => setF({ ...f, project_id: e.target.value })}>
-              <option value="">{t('Projekt wählen…')}</option>
+              <option value="">{t('Choose a project…')}</option>
               {(projects ?? []).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -323,28 +323,28 @@ export function CostsPanel({ projectId, projects, onChanged }: { projectId?: str
             </select>
           </Field>
         )}
-        <Field label={t('Beschreibung')}>
+        <Field label={t('Description')}>
           <Input
             value={f.description}
             onChange={(v) => setF({ ...f, description: v })}
-            placeholder={f.receipt_id ? t('Leer = Lieferant und Belegnummer') : t('z. B. Stockfotos, Druck, Hosting')}
+            placeholder={f.receipt_id ? t('Empty = supplier and receipt number') : t('e.g. stock photos, printing, hosting')}
             maxLength={300}
           />
         </Field>
-        <Field label={t('Betrag (€ netto)')}>
-          <Input inputMode="decimal" value={f.amount} onChange={(v) => setF({ ...f, amount: v })} placeholder={f.receipt_id ? t('Leer = Netto des Belegs') : '0,00'} />
+        <Field label={t('Amount (€ net)')}>
+          <Input inputMode="decimal" value={f.amount} onChange={(v) => setF({ ...f, amount: v })} placeholder={f.receipt_id ? t('Empty = net amount of the receipt') : '0,00'} />
         </Field>
-        <Field label={t('Datum')}>
+        <Field label={t('Date')}>
           <Input type="date" value={f.day} onChange={(v) => setF({ ...f, day: v })} />
         </Field>
-        <Field label={t('Kategorie (optional)')}>
+        <Field label={t('Category (optional)')}>
           <Input value={f.category} onChange={(v) => setF({ ...f, category: v })} maxLength={80} />
         </Field>
         {accounting && (
-          <Field label={t('Beleg aus der Buchhaltung (optional)')}>
-            <Input value={q} onChange={setQ} placeholder={t('Lieferant oder Nummer suchen')} />
-            <select value={f.receipt_id} onChange={(e) => setF({ ...f, receipt_id: e.target.value })} aria-label={t('Beleg wählen')}>
-              <option value="">{t('Kein Beleg')}</option>
+          <Field label={t('Receipt from accounting (optional)')}>
+            <Input value={q} onChange={setQ} placeholder={t('Search supplier or number')} />
+            <select value={f.receipt_id} onChange={(e) => setF({ ...f, receipt_id: e.target.value })} aria-label={t('Choose a receipt')}>
+              <option value="">{t('No receipt')}</option>
               {(receipts.data?.receipts ?? []).map((r) => (
                 <option key={r.id} value={r.id}>
                   {[r.supplier, r.invoice_no, r.invoice_date ? dayLabel(r.invoice_date.slice(0, 10)) : '', r.net_cents != null ? money(r.net_cents) : ''].filter(Boolean).join(' · ')}
@@ -355,22 +355,22 @@ export function CostsPanel({ projectId, projects, onChanged }: { projectId?: str
         )}
       </div>
       <button type="button" className="btn" onClick={add} data-tour="pm-cost-add">
-        {t('+ Kosten erfassen')}
+        {t('+ Record cost')}
       </button>
       {!list.data ? (
         <Spinner />
       ) : list.data.costs.length === 0 ? (
-        <p className="muted small">{t('Noch keine Fremdkosten.')}</p>
+        <p className="muted small">{t('No external costs yet.')}</p>
       ) : (
         <div className="table-wrap">
           <table className="jc-table">
             <thead>
               <tr>
-                <th>{t('Datum')}</th>
-                {!projectId && <th>{t('Projekt')}</th>}
-                <th>{t('Beschreibung')}</th>
-                <th className="r">{t('Betrag')}</th>
-                <th aria-label={t('Aktionen')} />
+                <th>{t('Date')}</th>
+                {!projectId && <th>{t('Project')}</th>}
+                <th>{t('Description')}</th>
+                <th className="r">{t('Amount')}</th>
+                <th aria-label={t('Actions')} />
               </tr>
             </thead>
             <tbody>
@@ -381,15 +381,15 @@ export function CostsPanel({ projectId, projects, onChanged }: { projectId?: str
                   <td>
                     {c.description}
                     {c.category && <span className="muted small"> · {c.category}</span>}
-                    {c.receipt && <div className="muted small">{t('Beleg:')} {[c.receipt.supplier, c.receipt.invoice_no].filter(Boolean).join(' ')}</div>}
+                    {c.receipt && <div className="muted small">{t('Receipt:')} {[c.receipt.supplier, c.receipt.invoice_no].filter(Boolean).join(' ')}</div>}
                   </td>
                   <td className="r">{money(c.amount_cents)}</td>
                   <td className="r">
                     <button
                       type="button"
                       className="icon-btn"
-                      aria-label={t('Kosten „{name}“ löschen', { name: c.description })}
-                      onClick={async () => confirmAsk(t('Kosten löschen?')) && (await act(() => api.del(`/api/pm/billing/costs/${c.id}`), t('Gelöscht'))) && (void list.reload(), onChanged?.())}
+                      aria-label={t('Delete cost “{name}”', { name: c.description })}
+                      onClick={async () => confirmAsk(t('Delete the cost?')) && (await act(() => api.del(`/api/pm/billing/costs/${c.id}`), t('Deleted'))) && (void list.reload(), onChanged?.())}
                     >
                       <Icon name="trash" size={15} />
                     </button>
@@ -408,7 +408,7 @@ function RetainerInfo({ projectId }: { projectId: string }) {
   const t = useT('pm');
   const r = useLoad(() => api.get<{ retainers: any[] }>(`/api/pm/billing/retainers?project_id=${projectId}`), [projectId]);
   const list = r.data?.retainers ?? [];
-  if (!list.length) return <p className="muted small">{t('Kein Retainer für dieses Projekt. Retainer legst du unter „Rentabilität → Retainer“ an.')}</p>;
+  if (!list.length) return <p className="muted small">{t('No retainer for this project. You create retainers under “Profitability → Retainers”.')}</p>;
   return (
     <>
       {list.map((x) => (
@@ -416,21 +416,21 @@ function RetainerInfo({ projectId }: { projectId: string }) {
           <div>
             <b>{x.name}</b>
             <span>
-              {hoursText(x.hours_per_month)} {t('/ Monat ·')} {money(x.price_cents)}
+              {hoursText(x.hours_per_month)} {t('/ month ·')} {money(x.price_cents)}
             </span>
           </div>
           {x.current && (
             <div className="muted small">
-              <span>{t('Dieser Monat')}</span>
+              <span>{t('This month')}</span>
               <span>
-                {hoursText(x.current.used_hours)} {t('von')} {hoursText(x.current.available_hours)}
+                {hoursText(x.current.used_hours)} {t('from')} {hoursText(x.current.available_hours)}
               </span>
             </div>
           )}
         </div>
       ))}
       <Link to="profit/retainer" className="btn small secondary">
-        {t('Zu den Retainern')}
+        {t('Go to retainers')}
       </Link>
     </>
   );
@@ -446,11 +446,11 @@ export function BudgetModal({ projectId, onClose, onChanged }: { projectId: stri
   const [v, setV] = useState(0);
   const refresh = () => (void st.reload(), setV((x) => x + 1), onChanged());
   return (
-    <Modal title={t('Budget & Kosten')} wide className="jc-modal" onClose={onClose}>
+    <Modal title={t('Budget & costs')} wide className="jc-modal" onClose={onClose}>
       <Tabs
         tabs={[
           ['budget', t('Budget')],
-          ['costs', t('Fremdkosten')],
+          ['costs', t('External costs')],
           ['retainer', t('Retainer')],
         ]}
         value={tab}
@@ -469,11 +469,11 @@ export function BudgetModal({ projectId, onClose, onChanged }: { projectId: stri
           )}
           {manager ? (
             <div className="jc-sec">
-              <h3>{st.data.budget ? t('Budget ändern') : t('Budget festlegen')}</h3>
+              <h3>{st.data.budget ? t('Change budget') : t('Set budget')}</h3>
               <BudgetForm key={JSON.stringify(st.data.budget)} s={st.data} projectId={projectId} team={team.data ?? []} onSaved={refresh} />
             </div>
           ) : (
-            !st.data.budget && <p className="muted">{t('Für dieses Projekt ist kein Budget festgelegt. Das macht die Leitung.')}</p>
+            !st.data.budget && <p className="muted">{t('No budget is set for this project. Managers do that.')}</p>
           )}
         </>
       ) : tab === 'costs' ? (

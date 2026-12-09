@@ -5,8 +5,8 @@ import { Empty, Modal, Spinner, confirmAsk, toastError, useLoad } from '../ui';
 import { Mini, cellsOfSpec } from './Mini';
 import type { BoardFull, BoardState, Catalogue, VersionItem } from './types';
 
-const VIA: Record<string, string> = { session: 'Editor', agent: 'HyperLevel Agent', mcp: 'MCP', api_key: 'API-Schlüssel', voice: 'Sprache' };
-const KIND: Record<string, string> = { create: 'Angelegt', template: 'Aus Vorlage', edit: 'Bearbeitet', agent: 'Per Wunsch', undo: 'Rückgängig', redo: 'Wiederhergestellt', restore: 'Zurückgeholt' };
+const VIA: Record<string, string> = { session: 'Editor', agent: 'HyperLevel Agent', mcp: 'MCP', api_key: 'API key', voice: 'Language' };
+const KIND: Record<string, string> = { create: 'Created', template: 'From template', edit: 'Edited', agent: 'Per Wunsch', undo: 'Undo', redo: 'Restored', restore: 'Zurückgeholt' };
 
 function Preview({ boardId, n, catalogue }: { boardId: string; n: number; catalogue: Catalogue | null }) {
   const { data, error } = useLoad(() => api.get<{ state: BoardState }>(`/api/boards/${boardId}/versions/${n}`), [boardId, n]);
@@ -28,7 +28,7 @@ export function History({ board, catalogue, canEdit, onRestore, onClose }: { boa
   const [open, setOpen] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   return (
-    <Modal title="Verlauf" onClose={onClose} wide>
+    <Modal title="History" onClose={onClose} wide>
       <div className="bd-hist" data-tour="board-history">
         <p className="muted small">Jede Änderung ist eine Version – auch die per Sprache oder durch den Agenten. Zurückholen legt den alten Stand als neue Version an.</p>
         {error && <p className="bd-error">{error}</p>}
@@ -53,7 +53,7 @@ export function History({ board, catalogue, canEdit, onRestore, onClose }: { boa
                   ) : (
                     <>
                       <button type="button" className="btn ghost small" onClick={() => setOpen(open === v.n ? null : v.n)} aria-expanded={open === v.n}>
-                        <Icon name="eye" size={14} /> {open === v.n ? 'Verbergen' : 'Ansehen'}
+                        <Icon name="eye" size={14} /> {open === v.n ? 'Verbergen' : 'View'}
                       </button>
                       {canEdit && (
                         <button

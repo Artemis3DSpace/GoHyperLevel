@@ -9,12 +9,12 @@ import { anyFilled, moreFieldsOpen, visibleColumns } from './fields-model';
  *
  *   <Field label="Name">…</Field>                 ← what everybody needs stays visible
  *   <MoreFields id="contact-form" values={[c.company, c.source, c.dob]}>
- *     <Field label="Firma">…</Field> …          ← the rest: one toggle in Einfach-Modus, inline in Profi
+ *     <Field label="Company">…</Field> …          ← the rest: one toggle in Einfach-Modus, inline in Profi
  *   </MoreFields>
  *   <ProOnly>…</ProOnly>                          ← expert settings: only in Profi
  */
 
-/** Is the Einfach-Modus on (goals chosen and "Alles" not among them)? */
+/** Is the Einfach-Modus on (goals chosen and "Everything" not among them)? */
 export function useSimple(): boolean {
   return isSimple(useLook().prefs.goals);
 }
@@ -38,7 +38,7 @@ export function MoreFields({ id, children, values, label, count }: { id: string;
   const simple = useSimple();
   const [open, setOpen] = useState(() => moreFieldsOpen({ simple, stored: readStored(id), hasValue: values ? anyFilled(values) : false }));
   if (!simple) return <>{children}</>;
-  const text = label ?? t('Weitere Felder');
+  const text = label ?? t('More fields');
   return (
     <details
       className="more-fields"
@@ -74,7 +74,7 @@ export function SimpleOnly({ children }: { children: ReactNode }) {
 
 /**
  * Table columns for the Einfach-Modus: `cols` are the column keys in display order, `essential` those a busy admin needs.
- * Returns the keys to render and a small "Spalten" picker to switch more on (remembered per `id`). In Profi all columns show
+ * Returns the keys to render and a small "Columns" picker to switch more on (remembered per `id`). In Profi all columns show
  * and `picker` is null.
  */
 export function useSimpleColumns(id: string, cols: readonly string[], essential: readonly string[], labels?: Record<string, string>): { visible: string[]; picker: ReactNode; has: (key: string) => boolean } {
@@ -103,7 +103,7 @@ export function useSimpleColumns(id: string, cols: readonly string[], essential:
   };
   const picker = (
     <details className="cols-picker">
-      <summary>{t('Spalten')}</summary>
+      <summary>{t('Columns')}</summary>
       <div className="cols-picker-menu">
         {optional.map((c) => (
           <label key={c} className="check">

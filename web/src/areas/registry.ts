@@ -4,7 +4,7 @@ import { AREA_DESC, AREA_KEYWORDS, QUICK_ACTIONS, type QuickAction } from './inf
 /**
  * The area registry of the web shell: one entry per menu area with its icon, label, permission, menu section, a one-line
  * description, search words and quick actions. main.tsx registers its NAV once (`registerNav(NAV)`); a feature module can
- * add or extend an area with `registerArea()` in its own file. The sidebar ("Mehr"), the phone tabs, the command palette,
+ * add or extend an area with `registerArea()` in its own file. The sidebar ("More"), the phone tabs, the command palette,
  * the Start page and the settings hub read it. Labels and descriptions are German message ids (shell / simple catalogs).
  */
 

@@ -17,11 +17,11 @@ export function CallTools({ callId, open, onTransfer }: { callId: string; open: 
   return (
     <div className="phone-tools">
       <div className="phone-controls">
-        <button className={`phone-ctl${notes ? ' on' : ''}`} onClick={() => setNotes(!notes)} aria-pressed={notes} title="Notiz zum Gespräch">
+        <button className={`phone-ctl${notes ? ' on' : ''}`} onClick={() => setNotes(!notes)} aria-pressed={notes} title="Notiz to Gespräch">
           <Icon name="note" size={18} />
           <span>Notiz</span>
         </button>
-        <button className="phone-ctl" onClick={onTransfer} disabled={!open || !callId} title={callId ? 'An eine Kollegin, einen Kollegen oder eine Nummer übergeben' : 'Übergeben geht, sobald der Anruf verbunden ist'}>
+        <button className="phone-ctl" onClick={onTransfer} disabled={!open || !callId} title={callId ? 'Transfer to a colleague or a number' : 'Übergeben geht, sobald the Anruf connected is'}>
           <Icon name="callOut" size={18} />
           <span>Übergeben</span>
         </button>
@@ -34,9 +34,9 @@ export function CallTools({ callId, open, onTransfer }: { callId: string; open: 
 const STATE_TEXT: Record<string, string> = {
   ringing: 'Es klingelt …',
   accepted: 'Übergeben – du kannst auflegen.',
-  declined: 'Nicht angenommen (keine 1 gedrückt).',
-  failed: 'Nicht möglich',
-  done: 'Übergeben.',
+  declined: 'not angenommen (no 1 gedrückt).',
+  failed: 'not possible',
+  done: 'Submit',
 };
 
 /** The hand-over dialog. `held`: the call already waits on hold (needed for the version with announcement). */
@@ -67,7 +67,7 @@ export function TransferModal({ callId, held, name, ensureHold, onAccepted, onCl
     setBusy(true);
     if (mode === 'warm' && !held && !(await ensureHold())) {
       setBusy(false);
-      return toast('Der Anruf ließ sich nicht halten.');
+      return toast('the Anruf ließ sich not halten.');
     }
     const r = await act(() => api.post(`/api/phone/calls/${encodeURIComponent(callId)}/transfer`, { to: target, mode, note }));
     setBusy(false);
@@ -111,7 +111,7 @@ export function TransferModal({ callId, held, name, ensureHold, onAccepted, onCl
             />
           </Field>
           {!to && (
-            <Field label="Nummer" hint="Mit Ländervorwahl, z. B. +49151…">
+            <Field label="Number" hint="with Ländervorwahl, z. B. +49151…">
               <Input value={number} onChange={setNumber} placeholder="+49…" inputMode="tel" />
             </Field>
           )}
@@ -121,13 +121,13 @@ export function TransferModal({ callId, held, name, ensureHold, onAccepted, onCl
               onChange={setMode}
               options={[
                 ['cold', 'Sofort weiterleiten – der Anrufer klingelt direkt dort'],
-                ['warm', 'Mit Ansage – der Anrufer wartet mit Musik, die andere Person erfährt, wer anruft, und nimmt per Taste 1 an'],
+                ['warm', 'with Ansage – the Anrufer wartet with Musik, the andere Person erfährt, who anruft, and nimmt per Taste 1 to'],
               ]}
             />
           </Field>
           {mode === 'warm' && (
             <>
-              <Field label="Hinweis für die andere Person (wird vorgelesen)">
+              <Field label="Hinweis for the andere Person (is vorgelesen)">
                 <Input value={note} onChange={setNote} maxLength={300} placeholder="z. B. Frage zur Rechnung" />
               </Field>
               {!held && <p className="muted small">Das Gespräch wird dafür gehalten.</p>}

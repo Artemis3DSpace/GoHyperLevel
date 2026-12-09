@@ -18,10 +18,10 @@ import { MoveMenu } from '../xr/MoveMenu';
 import { XrButton } from '../xr/XrButton';
 import type { Widget, WidgetType } from './types';
 
-const BP_NAME = { lg: 'Desktop', md: 'Tablet', sm: 'Handy' } as const;
+const BP_NAME = { lg: 'Desktop', md: 'Tablet', sm: 'Phone' } as const;
 const WIDGET_MOVES = [
   { id: 'top', label: 'Ganz nach oben' },
-  { id: 'up', label: 'Eine Zeile höher' },
+  { id: 'up', label: 'a Zeile höher' },
   { id: 'down', label: 'Eine Zeile tiefer' },
   { id: 'left', label: 'Nach links' },
   { id: 'right', label: 'Nach rechts' },
@@ -30,7 +30,7 @@ const WIDGET_MOVES = [
   { id: 'taller', label: 'Höher', hint: 'eine Zeile mehr' },
   { id: 'shorter', label: 'Niedriger', hint: 'eine Zeile weniger' },
 ];
-const WISHES = ['Zeig mir meine Pipeline und die Aufgaben von heute', 'Ein Diagramm mit dem Umsatz der letzten 90 Tage', 'Die letzten Gespräche und der Kalender nebeneinander'];
+const WISHES = ['Zeig mir meine Pipeline and the Aufgaben von heute', 'Ein Diagramm mit dem Umsatz der letzten 90 Tage', 'the letzten Gespräche and the Kalender nebeneinander'];
 
 /** Does a freshly added widget need a choice before it shows anything (a page, an address, buttons …)? Then its settings open at once. */
 const needsSetup = (t: WidgetType) => t.fields.some((f) => !f.hidden && !f.default && (f.optionsFrom || f.type === 'url' || f.type === 'textarea' || f.type === 'list'));
@@ -242,7 +242,7 @@ export function BoardView({ id }: { id: string }) {
             </span>
           )}
           {!canEdit && (
-            <span className="bd-badge" title="Du darfst dieses Board ansehen, aber nicht ändern">
+            <span className="bd-badge" title="Du darfst dieses Board ansehen, aber not ändern">
               <Icon name="lock" size={12} /> Nur Ansicht
             </span>
           )}
@@ -259,7 +259,7 @@ export function BoardView({ id }: { id: string }) {
           {!online && <span className="bd-badge tone-yellow">Verbindung wird neu aufgebaut …</span>}
           {canEdit && (
             <>
-              <button type="button" className="bd-iconbtn lg" onClick={() => void undo()} disabled={!board.can_undo} aria-label="Rückgängig (Strg+Z)" title="Rückgängig (Strg+Z)">
+              <button type="button" className="bd-iconbtn lg" onClick={() => void undo()} disabled={!board.can_undo} aria-label="Undo (Ctrl+Z)" title="Undo (Ctrl+Z)">
                 <Icon name="undo" size={16} />
               </button>
               <button type="button" className="bd-iconbtn lg" onClick={() => void redo()} disabled={!board.can_redo} aria-label="Wiederholen (Strg+Umschalt+Z)" title="Wiederholen (Strg+Umschalt+Z)">
@@ -276,7 +276,7 @@ export function BoardView({ id }: { id: string }) {
           </button>
           {canEdit && (
             <button type="button" className={`btn small${edit ? '' : ' secondary'}`} onClick={() => setEdit(!edit)} aria-pressed={edit} data-tour="board-edit">
-              <Icon name={edit ? 'check' : 'edit'} size={14} /> {edit ? 'Fertig' : 'Anpassen'}
+              <Icon name={edit ? 'check' : 'edit'} size={14} /> {edit ? 'Done' : 'Customise'}
             </button>
           )}
         </div>
@@ -297,7 +297,7 @@ export function BoardView({ id }: { id: string }) {
             <Icon name="plus" size={14} /> Widget hinzufügen
           </button>
           <span className="muted small bd-editbar-tip">
-            {bp === 'sm' ? 'Mit den Pfeilen sortierst du die Widgets.' : 'Am Griff ziehen, an der Ecke unten rechts die Größe ändern. Tastatur: Griff wählen, Leertaste, Pfeile (Umschalt = Größe), Leertaste.'} Du bearbeitest die Ansicht „{BP_NAME[bp]}“.
+            {bp === 'sm' ? 'Mit den Pfeilen sortierst du die Widgets.' : 'Am Griff ziehen, to the Ecke unten rechts the Größe ändern. Tastatur: Griff wählen, Leertaste, Pfeile (Umschalt = Größe), Leertaste.'} Du bearbeitest die Ansicht „{BP_NAME[bp]}“.
           </span>
           {custom && (
             <button
@@ -354,7 +354,7 @@ export function BoardView({ id }: { id: string }) {
             limits={limits}
             titleOf={titleOf}
             onCommit={commit}
-            render={(w, part) => <WidgetCard w={w} type={types.get(w.type)} data={data[w.id]} loading={loading} part={part} edit={edit} selected={settings === w.id} fresh={fresh === w.id} onSettings={() => setSettings(w.id)} onRemove={() => void remove(w)} onRefresh={() => void refresh([w.id])} moveMenu={bp !== 'sm' ? <MoveMenu what={`Widget „${titleOf(w)}“`} title="Widget verschieben oder anpassen" targets={WIDGET_MOVES} onMove={(a) => nudge(w, a)} /> : undefined} />}
+            render={(w, part) => <WidgetCard w={w} type={types.get(w.type)} data={data[w.id]} loading={loading} part={part} edit={edit} selected={settings === w.id} fresh={fresh === w.id} onSettings={() => setSettings(w.id)} onRemove={() => void remove(w)} onRefresh={() => void refresh([w.id])} moveMenu={bp !== 'sm' ? <MoveMenu what={`Widget „${titleOf(w)}“`} title="Widget verschieben or anpassen" targets={WIDGET_MOVES} onMove={(a) => nudge(w, a)} /> : undefined} />}
           />
         )}
       </div>

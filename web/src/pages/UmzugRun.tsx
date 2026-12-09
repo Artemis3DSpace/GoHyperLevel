@@ -113,7 +113,7 @@ export function UmzugRun({ api, jobId, first, onJob, onImport, onNew }: { api: U
         <div className="um-run-head">
           <div>
             <h3>
-              {dry ? 'Probelauf' : 'Umzug'} aus {job.source_label} <Badge tone={tone}>{undoing ? 'wird rückgängig gemacht' : statusText}</Badge>
+              {dry ? 'Probelauf' : 'Switch over'} aus {job.source_label} <Badge tone={tone}>{undoing ? 'Uncancelled' : statusText}</Badge>
             </h3>
             <div className="muted small">
               Gestartet {dt(job.created_at)}
@@ -135,7 +135,7 @@ export function UmzugRun({ api, jobId, first, onJob, onImport, onNew }: { api: U
         </div>
         {(live || job.status === 'interrupted') && (
           <>
-            <div className="um-bar" role="progressbar" aria-valuenow={job.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Fortschritt">
+            <div className="um-bar" role="progressbar" aria-valuenow={job.percent} aria-valuemin={0} aria-valuemax={100} aria-label="Progress">
               <div style={{ width: `${Math.max(live ? 3 : 0, job.percent)}%` }} />
             </div>
             <p className="muted small">
@@ -159,7 +159,7 @@ export function UmzugRun({ api, jobId, first, onJob, onImport, onNew }: { api: U
 
       {!live && (
         <div className="card">
-          <h3>{dry ? 'So würde der Import aussehen' : 'Ergebnis'}</h3>
+          <h3>{dry ? 'So würde the Import aussehen' : 'Result'}</h3>
           {dry && <p className="muted small">Im Probelauf wurde nichts geschrieben. Gelesen werden höchstens die ersten Datensätze jedes Teils, die Zahlen sind deshalb nur ein Ausschnitt.</p>}
           <ReportTable rows={job.report} />
           {job.undo && (
@@ -271,7 +271,7 @@ export function UmzugHistory({ jobs, onOpen }: { jobs: Job[]; onOpen: (j: Job) =
                   <td>
                     <Badge tone={tone}>{text}</Badge>
                   </td>
-                  <td className="muted small">{j.report.length ? `${total} Datensätze` : j.error ? 'Fehler' : '–'}</td>
+                  <td className="muted small">{j.report.length ? `${total} Datensätze` : j.error ? 'Error' : '–'}</td>
                   <td>
                     <button className="btn small secondary" onClick={() => onOpen(j)}>
                       Öffnen

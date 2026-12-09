@@ -24,7 +24,7 @@ function ContactPicker({ value, onChange }: { value: { id: string; name: string 
     const t = setTimeout(() => api.get(`/api/contacts?q=${encodeURIComponent(q.trim())}&limit=6`).then((r) => setFound(r.contacts ?? r ?? [])).catch(() => {}), 250);
     return () => clearTimeout(t);
   }, [q]);
-  const label = (c: any) => [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || c.email || 'Kontakt';
+  const label = (c: any) => [c.first_name, c.last_name].filter(Boolean).join(' ') || c.company || c.email || 'Contact';
   if (value)
     return (
       <div className="sepa-picked">
@@ -36,8 +36,8 @@ function ContactPicker({ value, onChange }: { value: { id: string; name: string 
     );
   return (
     <>
-      <Field label="Kontakt suchen">
-        <Input value={q} onChange={setQ} placeholder="Name, Firma oder E-Mail" autoFocus />
+      <Field label="Find contact">
+        <Input value={q} onChange={setQ} placeholder="Name, Firma or E-Mail" autoFocus />
       </Field>
       <div className="cr-list">
         {found.map((c) => (
@@ -97,22 +97,22 @@ function PaperDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
             <Field label="Lastschriftart">
               <Select value={f.scheme} onChange={set('scheme')} options={[['CORE', 'Basislastschrift (CORE)'], ['B2B', 'Firmenlastschrift (B2B)']]} />
             </Field>
-            <Field label="Mandat für">
-              <Select value={f.kind} onChange={set('kind')} options={[['RCUR', 'Wiederkehrende Zahlungen'], ['OOFF', 'Eine einmalige Zahlung']]} />
+            <Field label="Mandate for">
+              <Select value={f.kind} onChange={set('kind')} options={[['RCUR', 'Wiederkehrende Zahlungen'], ['OOFF', 'One time payment fee']]} />
             </Field>
           </div>
-          <Field label="Mandatsreferenz (optional)" hint="Leer lassen: HyperLevel vergibt die nächste Nummer. Die Referenz auf dem Papier-Mandat muss genau so lauten.">
+          <Field label="Mandatsreferenz (optional)" hint="Leer lassen: HyperLevel vergibt the nächste Nummer. the Referenz on the Papier-Mandat muss genau so lauten.">
             <Input value={f.reference} onChange={set('reference')} maxLength={35} spellCheck={false} />
           </Field>
           <Fold title="Anschrift des Kontoinhabers (außerhalb des EWR Pflicht)">
-            <Field label="Straße und Hausnummer">
+            <Field label="Street and house number">
               <Input value={f.street} onChange={set('street')} />
             </Field>
             <div className="row">
-              <Field label="PLZ">
+              <Field label="Postcode">
                 <Input value={f.postal_code} onChange={set('postal_code')} />
               </Field>
-              <Field label="Ort">
+              <Field label="City">
                 <Input value={f.city} onChange={set('city')} />
               </Field>
               <Field label="Land (Kürzel)">
@@ -173,8 +173,8 @@ function RequestDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
                 <Field label="Lastschriftart">
                   <Select value={scheme} onChange={setScheme} options={[['CORE', 'Basislastschrift (CORE)'], ['B2B', 'Firmenlastschrift (B2B)']]} />
                 </Field>
-                <Field label="Mandat für">
-                  <Select value={kind} onChange={setKind} options={[['RCUR', 'Wiederkehrende Zahlungen'], ['OOFF', 'Eine einmalige Zahlung']]} />
+                <Field label="Mandate for">
+                  <Select value={kind} onChange={setKind} options={[['RCUR', 'Wiederkehrende Zahlungen'], ['OOFF', 'One time payment fee']]} />
                 </Field>
               </div>
               <Check checked={send} onChange={setSend} label="Link gleich per E-Mail an den Kontakt senden" />
@@ -216,8 +216,8 @@ function MandateDialog({ id, onClose, onChanged }: { id: string; onClose: () => 
             </button>
           )}
           {m.status === 'active' && m.kind === 'RCUR' && m.next_seq !== 'FRST' && (
-            <button className="btn secondary" onClick={() => run(() => api.patch(`/api/sepa/mandates/${id}`, { final_next: !m.final_next }), m.final_next ? 'Wieder normale Folgelastschrift' : 'Nächster Einzug ist der letzte')}>
-              {m.final_next ? 'Doch nicht der letzte Einzug' : 'Nächster Einzug ist der letzte'}
+            <button className="btn secondary" onClick={() => run(() => api.patch(`/api/sepa/mandates/${id}`, { final_next: !m.final_next }), m.final_next ? 'Wieder normale Folgelastschrift' : 'The next direct debit will be the last one')}>
+              {m.final_next ? 'Doch nicht der letzte Einzug' : 'The next direct debit will be the last one'}
             </button>
           )}
           {live && (
@@ -230,20 +230,20 @@ function MandateDialog({ id, onClose, onChanged }: { id: string; onClose: () => 
     >
       <Facts
         rows={[
-          ['Kontakt', m.contact ? <Link to={`contacts/${m.contact_id}`}>{m.contact.name}</Link> : 'nicht (mehr) zugeordnet'],
+          ['Contact', m.contact ? <Link to={`contacts/${m.contact_id}`}>{m.contact.name}</Link> : 'nicht (mehr) zugeordnet'],
           ['Status', <MandateBadge key="s" m={m} />],
           ['Nächste Lastschrift', m.next_seq ? <SeqBadge key="q" seq={m.next_seq} label={m.next_seq_label} /> : ''],
           ['Lastschriftart', m.scheme_label],
-          ['Mandat für', m.kind === 'OOFF' ? 'eine einmalige Zahlung' : 'wiederkehrende Zahlungen'],
+          ['Mandate for', m.kind === 'OOFF' ? 'eine einmalige Zahlung' : 'wiederkehrende Zahlungen'],
           ['Kontoinhaber', m.holder],
           ['IBAN', m.iban],
           ['BIC', m.bic],
           ['Anschrift', [m.street, [m.postal_code, m.city].filter(Boolean).join(' '), m.country].filter(Boolean).join(', ')],
-          ['Unterschrieben', m.signed_at ? `${ymdDe(m.signed_at)}${m.signed_place ? ` in ${m.signed_place}` : ''}` : ''],
-          ['Erfasst', m.source === 'online' ? 'online über den Mandats-Link' : m.source === 'import' ? 'importiert' : 'Papier-Mandat'],
+          ['Signed', m.signed_at ? `${ymdDe(m.signed_at)}${m.signed_place ? ` in ${m.signed_place}` : ''}` : ''],
+          ['Erfasst', m.source === 'online' ? 'online over the Mandats-Link' : m.source === 'import' ? 'importiert' : 'Papier-Mandat'],
           ['Erste / letzte Lastschrift', m.first_used_at ? `${ymdDe(m.first_used_at)} / ${ymdDe(m.last_used_at)}` : ''],
-          ['Läuft ab', m.expires_on ? `${ymdDe(m.expires_on)} (36 Monate ohne Einzug)` : ''],
-          ['Beendet', m.ended_at ? `${dt(m.ended_at)}${m.end_reason ? ` – ${m.end_reason}` : ''}` : ''],
+          ['Expiration', m.expires_on ? `${ymdDe(m.expires_on)} (36 Monate ohne Einzug)` : ''],
+          ['Ended', m.ended_at ? `${dt(m.ended_at)}${m.end_reason ? ` – ${m.end_reason}` : ''}` : ''],
         ]}
       />
       {m.status === 'pending' && (
@@ -268,10 +268,10 @@ function MandateDialog({ id, onClose, onChanged }: { id: string; onClose: () => 
         <Fold title="Nachweis der Zustimmung" open>
           <Facts
             rows={[
-              ['Zeitpunkt', dt(proof.signed_at)],
+              ['Time', dt(proof.signed_at)],
               ['IP-Netz', proof.ip_net || '–'],
               ['Browser-Fingerabdruck', proof.ua_digest || '–'],
-              ['Prüfsumme des Textes (SHA-256)', <code key="h" className="sepa-hash">{proof.text_hash}</code>],
+              ['checksum des Textes (SHA-256)', <code key="h" className="sepa-hash">{proof.text_hash}</code>],
             ]}
           />
         </Fold>
@@ -284,8 +284,8 @@ function MandateDialog({ id, onClose, onChanged }: { id: string; onClose: () => 
       <h4 className="sepa-h4">Lastschriften</h4>
       <div className="cr-list">
         {m.collections.map((x: any) => (
-          <Item key={x.id} side={<Badge tone={x.status === 'paid' ? 'green' : x.status === 'returned' ? 'red' : x.status === 'dropped' ? 'gray' : 'yellow'}>{x.status === 'paid' ? 'bezahlt' : x.status === 'returned' ? `zurück ${x.return_code}` : x.status === 'dropped' ? 'entfernt' : x.status === 'draft' ? 'angekündigt' : 'eingereicht'}</Badge>}>
-            <strong>{x.invoice_number || 'Rechnung'}</strong> · {money(x.amount_cents)} · {x.seq} <span className="muted small">fällig {ymdDe(x.exec_date)}</span>
+          <Item key={x.id} side={<Badge tone={x.status === 'paid' ? 'green' : x.status === 'returned' ? 'red' : x.status === 'dropped' ? 'gray' : 'yellow'}>{x.status === 'paid' ? 'paid' : x.status === 'returned' ? `zurück ${x.return_code}` : x.status === 'dropped' ? 'removed' : x.status === 'draft' ? 'announced' : 'eingereicht'}</Badge>}>
+            <strong>{x.invoice_number || 'Invoice'}</strong> · {money(x.amount_cents)} · {x.seq} <span className="muted small">fällig {ymdDe(x.exec_date)}</span>
           </Item>
         ))}
         {!m.collections.length && <p className="muted">Noch keine Lastschrift mit diesem Mandat.</p>}
@@ -307,7 +307,7 @@ function MandatesTab({ reloadOverview }: { reloadOverview: () => void }) {
     <Panel
       wide
       title="Mandate"
-      sub="Ohne gültiges Mandat keine Lastschrift. Ein Mandat läuft ab, wenn 36 Monate lang nichts eingezogen wurde."
+      sub="without gültiges Mandat no Lastschrift. a Mandat läuft ab, wenn 36 Monate lang nichts eingezogen wurde."
       tour="sepa-mandates"
       actions={
         <>
@@ -321,11 +321,11 @@ function MandatesTab({ reloadOverview }: { reloadOverview: () => void }) {
       }
     >
       <div className="row sepa-filter">
-        <Field label="Suchen">
+        <Field label="Search">
           <Input value={q} onChange={setQ} placeholder="Referenz, Inhaber, Kontakt" />
         </Field>
         <Field label="Status">
-          <Select value={status} onChange={setStatus} options={[['', 'Alle'], ['active', 'Aktiv'], ['pending', 'Wartet auf Unterschrift'], ['suspended', 'Gesperrt'], ['ended', 'Beendet / abgelaufen']]} />
+          <Select value={status} onChange={setStatus} options={[['', 'All'], ['active', 'Active'], ['pending', 'Wartet auf Unterschrift'], ['suspended', 'Blocked'], ['ended', 'Beendet / abgelaufen']]} />
         </Field>
       </div>
       {!list.data ? (
@@ -336,9 +336,9 @@ function MandatesTab({ reloadOverview }: { reloadOverview: () => void }) {
         <div className="cr-list">
           {list.data.map((m: any) => (
             <Item key={m.id} onClick={() => setOpen(m.id)} side={<>{m.next_seq && <SeqBadge seq={m.next_seq} />} <MandateBadge m={m} /></>}>
-              <strong>{m.contact?.name ?? m.holder ?? 'Kontakt'}</strong> <span className="muted small">{m.reference}</span>
+              <strong>{m.contact?.name ?? m.holder ?? 'Contact'}</strong> <span className="muted small">{m.reference}</span>
               <div className="cr-sub">
-                {m.scheme} · {m.kind === 'OOFF' ? 'einmalig' : 'wiederkehrend'}
+                {m.scheme} · {m.kind === 'OOFF' ? 'one-off' : 'wiederkehrend'}
                 {m.iban && ` · ${m.iban}`}
                 {m.signed_at && ` · unterschrieben ${ymdDe(m.signed_at)}`}
                 {m.status === 'pending' && !m.capture_url && ' · Link abgelaufen'}
@@ -365,21 +365,21 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
   const set = (k: string) => (v: unknown) => setF((x: any) => ({ ...x, [k]: v }));
   const save = async () => {
     const cents = fee.trim() ? parseEuro(fee) : 0;
-    if (cents === null) return act(() => Promise.reject(new Error('Gebühr: bitte einen Betrag wie 3,50 eingeben')));
-    if (await act(() => api.put('/api/sepa/settings', { ...f, return_fee_cents: cents, prenotify_days: Number(f.prenotify_days), capture_days: Number(f.capture_days) }), 'Einstellungen gespeichert')) (reload(), onSaved());
+    if (cents === null) return act(() => Promise.reject(new Error('Fee: Please enter an amount such as 3.50')));
+    if (await act(() => api.put('/api/sepa/settings', { ...f, return_fee_cents: cents, prenotify_days: Number(f.prenotify_days), capture_days: Number(f.capture_days) }), 'Settings saved')) (reload(), onSaved());
   };
   const cr = data.creditor;
   return (
     <div className="cr-panels">
-      <Panel title="Zahlungsempfänger" sub="Die Gläubiger-ID bekommst du kostenlos bei der Deutschen Bundesbank (online beantragen)." tour="sepa-creditor">
-        <Field label="Gläubiger-Identifikationsnummer" hint="z. B. DE98ZZZ09999999999 – wird mit Prüfziffern geprüft">
+      <Panel title="Zahlungsempfänger" sub="the Gläubiger-ID bekommst du kostenlos for the Deutschen Bundesbank (online beantragen)." tour="sepa-creditor">
+        <Field label="Gläubiger-Identifikationsnummer" hint="z. B. DE98ZZZ09999999999 – is with Prüfziffern geprüft">
           <Input value={f.creditor_id} onChange={set('creditor_id')} spellCheck={false} maxLength={40} />
         </Field>
-        <Field label="Name des Zahlungsempfängers" hint={`Leer: ${cr.name || 'Name aus den Rechnungs-Einstellungen'}`}>
+        <Field label="Name des Zahlungsempfängers" hint={`Leer: ${cr.name || 'Name from the Rechnungs-Einstellungen'}`}>
           <Input value={f.creditor_name} onChange={set('creditor_name')} maxLength={70} />
         </Field>
         <div className="row">
-          <Field label="Eigene IBAN" hint={cr.iban && !f.iban ? `Leer: ${cr.iban} (Rechnungs-Einstellungen)` : 'Das Konto, auf dem die Lastschriften eingehen und von dem Überweisungen abgehen'}>
+          <Field label="Eigene IBAN" hint={cr.iban && !f.iban ? `Leer: ${cr.iban} (Rechnungs-Einstellungen)` : 'the Konto, on the the Lastschriften eingehen and von the Überweisungen abgehen'}>
             <Input value={f.iban} onChange={set('iban')} spellCheck={false} />
           </Field>
           <Field label="Eigene BIC (optional)">
@@ -387,32 +387,32 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
           </Field>
         </div>
         <Field label="Standard-Lastschriftart">
-          <Select value={f.default_scheme} onChange={set('default_scheme')} options={[['CORE', 'Basislastschrift (CORE) – Verbraucher und Firmen'], ['B2B', 'Firmenlastschrift (B2B) – nur Firmen, kein Widerspruch']]} />
+          <Select value={f.default_scheme} onChange={set('default_scheme')} options={[['CORE', 'Basislastschrift (CORE) – Verbraucher and Firmen'], ['B2B', 'Firmenlastschrift (B2B) – nur Firmen, kein Widerspruch']]} />
         </Field>
       </Panel>
-      <Panel title="Vorabankündigung" sub="Vor jedem Einzug erfährt der Kunde Betrag und Datum. Standard sind 14 Tage; kürzer (mindestens 1 Tag) nur, wenn es im Mandat steht – HyperLevel schreibt die Frist in den Mandatstext." tour="sepa-lead">
+      <Panel title="Advance notice" sub="Vor jedem Einzug erfährt the Kunde amount and date. Standard are 14 days; kürzer (mindestens 1 Tag) nur, wenn es in Mandat steht – HyperLevel schreibt the Frist in the Mandatstext." tour="sepa-lead">
         <Field label="Vorlauf in Tagen">
           <Input type="number" min={1} max={60} value={f.prenotify_days} onChange={set('prenotify_days')} />
         </Field>
-        <Check checked={f.prenotify_email} onChange={set('prenotify_email')} label="Vorabankündigung beim Anlegen eines Laufs per E-Mail senden" />
-        <Field label="Betreff">
+        <Check checked={f.prenotify_email} onChange={set('prenotify_email')} label="Vorabankündigung beim Anlegen a Laufs per E-Mail senden" />
+        <Field label="Subject">
           <Input value={f.prenotify_subject} onChange={set('prenotify_subject')} />
         </Field>
         <Field label="Text" hint="Platzhalter: {{due_date}}, {{total}}, {{items}}, {{iban}} (maskiert), {{mandate_reference}}, {{creditor_id}}, {{creditor_name}}, {{contact.first_name}}, {{location.name}}">
           <Textarea value={f.prenotify_body} onChange={set('prenotify_body')} rows={10} />
         </Field>
       </Panel>
-      <Panel title="Mandate und Dateien">
+      <Panel title="Mandate and Dateien">
         <div className="row">
-          <Field label="Präfix der Mandatsreferenz" hint="z. B. M- → M-2026-000001">
+          <Field label="Präfix the Mandatsreferenz" hint="z. B. M- → M-2026-000001">
             <Input value={f.mandate_prefix} onChange={set('mandate_prefix')} maxLength={12} />
           </Field>
-          <Field label="Mandats-Link gültig (Tage)">
+          <Field label="Mandats-Link gültig (days)">
             <Input type="number" min={1} max={365} value={f.capture_days} onChange={set('capture_days')} />
           </Field>
         </div>
         <Check checked={f.batch_booking} onChange={set('batch_booking')} label="Sammelbuchung: einen Betrag je Lauf auf dem Kontoauszug (sonst jede Lastschrift einzeln – leichter abzugleichen)" />
-        <Field label="Vorschlag Rücklastschrift-Gebühr (€)" hint="Steht im Rückgabe-Dialog vor; nur die echten Bankkosten weitergeben.">
+        <Field label="Vorschlag Rücklastschrift-Gebühr (€)" hint="Steht in Rückgabe-Dialog vor; nur the echten Bankkosten weitergeben.">
           <Input value={fee} onChange={setFee} placeholder="0,00" inputMode="decimal" />
         </Field>
       </Panel>
@@ -429,9 +429,9 @@ export function Sepa({ tab: tabParam }: { tab?: string }) {
   const TABS: [string, string][] = [
     ['mandates', 'Mandate'],
     ['collect', 'Einzug'],
-    ['runs', 'Läufe'],
-    ['transfers', 'Überweisungen'],
-    ['settings', 'Einstellungen'],
+    ['runs', 'Runs'],
+    ['transfers', 'Bank transfers'],
+    ['settings', 'Settings'],
   ];
   const [tab, setTab] = useState(TABS.some(([k]) => k === tabParam) ? tabParam! : 'mandates');
   const [openRun, setOpenRun] = useState('');
@@ -439,13 +439,13 @@ export function Sepa({ tab: tabParam }: { tab?: string }) {
   const o = overview.data;
   return (
     <div className="cr sepa">
-      <PageHead title="SEPA" sub="Lastschriften mit eigenem Mandat einziehen und Überweisungsdateien erzeugen – ohne Zahlungsanbieter. Die Dateien lädst du im Online-Banking hoch." />
+      <PageHead title="SEPA" sub="Lastschriften with eigenem Mandat einziehen and Überweisungsdateien erzeugen – without Zahlungsanbieter. the Dateien lädst du in Online-Banking hoch." />
       {o && (
         <SortableGrid id="sepa-stats" className="sepa-stats" data-tour="sepa-stats">
           <Stat label="Aktive Mandate" value={o.mandates.active} sub={o.mandates.pending ? `${o.mandates.pending} warten auf Unterschrift` : undefined} />
           <Stat label="Einziehbar" value={money(o.candidates.total_cents)} sub={`${o.candidates.count} Rechnungen`} />
           <Stat label="Eingereicht, offen" value={money(o.submitted_open.total_cents)} sub={`${o.submitted_open.count} Lastschriften`} />
-          <Stat label="Rücklastschriften (30 Tage)" value={o.returns_30d.count} sub={o.returns_30d.count ? money(o.returns_30d.total_cents) : undefined} />
+          <Stat label="Rücklastschriften (30 days)" value={o.returns_30d.count} sub={o.returns_30d.count ? money(o.returns_30d.total_cents) : undefined} />
         </SortableGrid>
       )}
       {o && !o.ready && (

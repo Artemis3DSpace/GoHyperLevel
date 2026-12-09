@@ -81,7 +81,7 @@ function Shell({ branding, title, text, children }: { branding: Branding; title:
         {children}
         {branding.support_email && (
           <p className="muted small" style={{ textAlign: 'center', marginBottom: 0 }}>
-            {t('Hilfe:')} <a href={`mailto:${branding.support_email}`}>{branding.support_email}</a>
+            {t('Help:')} <a href={`mailto:${branding.support_email}`}>{branding.support_email}</a>
           </p>
         )}
         <LanguageLinks />
@@ -194,7 +194,7 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
       const r = await api.post('/api/auth/sso/start', { provider: p.id, next: here() });
       location.href = r.url;
       // In the Android app the provider opens in a Custom Tab and this page stays: wait for the result.
-      setWaiting(inApp() ? t('Anmeldung bei {provider} läuft im Browser-Fenster …', { provider: p.label }) : '');
+      setWaiting(inApp() ? t('Signing in with {provider} in the browser window …', { provider: p.label }) : '');
       if (pollTimer.current) clearInterval(pollTimer.current);
       const until = Date.now() + 10 * 60_000;
       pollTimer.current = setInterval(async () => {
@@ -258,7 +258,7 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
         return send({ passkey: { challenge_id: step.passkey!.challenge_id, credential } });
       });
     return (
-      <Shell branding={branding} title={t('Zweiter Schritt')} text={t('Bestätige, dass du es bist.')}>
+      <Shell branding={branding} title={t('Second step')} text={t('Confirm that it\'s you.')}>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -267,17 +267,17 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
         >
           {step.methods.includes('passkey') && step.passkey && passkeysSupported() && (
             <button type="button" className="btn secondary provider-btn" disabled={!!busy} onClick={usePasskey}>
-              <ProviderIcon icon="passkey" /> {t('Mit Passkey bestätigen')}
+              <ProviderIcon icon="passkey" /> {t('Confirm with a passkey')}
             </button>
           )}
           {step.methods.includes('code') && (
             <>
-              {step.methods.includes('passkey') && <div className="login-or">{t('oder')}</div>}
-              <Field label={t('Code aus der Authenticator-App')} hint={t('oder einer deiner Backup-Codes')}>
+              {step.methods.includes('passkey') && <div className="login-or">{t('or')}</div>}
+              <Field label={t('Code from the authenticator app')} hint={t('or one of your backup codes')}>
                 <Input value={f.code} onChange={(v) => setF({ ...f, code: v })} autoComplete="one-time-code" inputMode="numeric" autoFocus required />
               </Field>
               <button className="btn login-submit" disabled={!!busy}>
-                {t('Bestätigen')}
+                {t('Confirm')}
               </button>
             </>
           )}
@@ -285,7 +285,7 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
         </form>
         <p className="small" style={{ textAlign: 'center' }}>
           <a href="/app" onClick={() => setStep({ kind: 'start' })}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </a>
         </p>
       </Shell>
@@ -296,10 +296,10 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
     return (
       <Shell
         branding={branding}
-        title={t('{provider} verknüpfen', { provider: step.provider })}
+        title={t('Link {provider}', { provider: step.provider })}
         text={
           <>
-            {t('Für {email} gibt es schon ein Konto.', { email: step.email })} {t('Gib einmal dein Passwort ein – danach geht die Anmeldung mit {provider} direkt.', { provider: step.provider })}
+            {t('There already is an account for {email}.', { email: step.email })} {t('Enter your password once – after that, signing in with {provider} works directly.', { provider: step.provider })}
           </>
         }
       >
@@ -309,21 +309,21 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
             void run('link', () => api.post('/api/auth/sso/link-confirm', { token: step.token, password: f.password, code: f.code || undefined }));
           }}
         >
-          <Field label={t('Passwort')}>
+          <Field label={t('Password')}>
             <Input type="password" value={f.password} onChange={(v) => setF({ ...f, password: v })} autoComplete="current-password" autoFocus required />
           </Field>
           {step.needsCode && (
-            <Field label={t('Code aus der Authenticator-App')}>
+            <Field label={t('Code from the authenticator app')}>
               <Input value={f.code} onChange={(v) => setF({ ...f, code: v })} autoComplete="one-time-code" inputMode="numeric" required />
             </Field>
           )}
           {err && <p className="login-error" role="alert">{err}</p>}
           <button className="btn login-submit" disabled={!!busy}>
-            {t('Verknüpfen und anmelden')}
+            {t('Link and sign in')}
           </button>
         </form>
         <p className="small" style={{ textAlign: 'center' }}>
-          <a href="/app">{t('Abbrechen')}</a>
+          <a href="/app">{t('Cancel')}</a>
         </p>
       </Shell>
     );
@@ -331,10 +331,10 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
 
   if (step.kind === 'magic-sent') {
     return (
-      <Shell branding={branding} title={t('Schau in dein Postfach')} text={serverText(step.message)}>
-        <p className="muted small">{t('Kein Link da? Prüfe den Spam-Ordner oder fordere in ein paar Minuten einen neuen an.')}</p>
+      <Shell branding={branding} title={t('Check your inbox')} text={serverText(step.message)}>
+        <p className="muted small">{t('No link? Check your spam folder or request a new one in a few minutes.')}</p>
         <button className="btn secondary login-submit" onClick={() => setStep({ kind: 'start' })}>
-          {t('Zurück')}
+          {t('Back')}
         </button>
       </Shell>
     );
@@ -342,14 +342,14 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
 
   if (step.kind === 'magic-confirm') {
     return (
-      <Shell branding={branding} title={step.invite ? t('Einladung annehmen') : t('Anmelden')} text={t('Weiter als {email}?', { email: step.email })}>
+      <Shell branding={branding} title={step.invite ? t('Accept invitation') : t('Sign in')} text={t('Continue as {email}?', { email: step.email })}>
         {err && <p className="login-error" role="alert">{err}</p>}
         <button className="btn login-submit" disabled={!!busy} onClick={() => void run('magic', () => api.post('/api/auth/magic-link/consume', { token: step.token }))}>
-          {step.invite ? t('Einladung annehmen') : t('Jetzt anmelden')}
+          {step.invite ? t('Accept invitation') : t('Sign in now')}
         </button>
         <p className="small" style={{ textAlign: 'center' }}>
           <a href="/app" onClick={() => setStep({ kind: 'start' })}>
-            {t('Das bin ich nicht')}
+            {t('That\'s not me')}
           </a>
         </p>
       </Shell>
@@ -367,8 +367,8 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
   return (
     <Shell
       branding={branding}
-      title={needsSetup ? t('Willkommen') : branding.login_title || t('Anmelden bei {name}', { name: branding.name })}
-      text={needsSetup ? t('Lege dein Admin-Konto und deine Firma an.') : hint || branding.login_text || t('Melde dich an, wie es dir am liebsten ist.')}
+      title={needsSetup ? t('Welcome') : branding.login_title || t('Sign in to {name}', { name: branding.name })}
+      text={needsSetup ? t('Create your admin account and your company.') : hint || branding.login_text || t('Sign in whichever way you like best.')}
     >
       {!m && <div className="spinner" style={{ margin: '16px auto' }} />}
       {!needsSetup && <DemoLogin onDone={onDone} onFill={(email, password) => setF((cur) => ({ ...cur, email, password }))} />}
@@ -381,37 +381,37 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
         <div className="login-providers">
           {m!.providers.map((p) => (
             <button key={p.id} type="button" className="btn secondary provider-btn" disabled={!!busy} onClick={() => startSso(p)} data-provider={p.id}>
-              <ProviderIcon icon={p.icon} /> {t('Mit {provider} anmelden', { provider: p.label })}
+              <ProviderIcon icon={p.icon} /> {t('Sign in with {provider}', { provider: p.label })}
             </button>
           ))}
           {passkeyOk && (
             <button type="button" className="btn secondary provider-btn" disabled={!!busy} onClick={passkeyLogin}>
-              <ProviderIcon icon="passkey" /> {t('Mit Passkey anmelden')}
+              <ProviderIcon icon="passkey" /> {t('Sign in with a passkey')}
             </button>
           )}
         </div>
       )}
-      {top && emailWay && <div className="login-or">{t('oder mit E-Mail')}</div>}
+      {top && emailWay && <div className="login-or">{t('or with email')}</div>}
       {emailWay && (
         <form onSubmit={submit}>
           {needsSetup && (
             <>
-              <Field label={t('Dein Name')}>
+              <Field label={t('Your name')}>
                 <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} autoComplete="name" />
               </Field>
-              <Field label={t('Firmenname')}>
-                <Input value={f.locationName} onChange={(v) => setF({ ...f, locationName: v })} placeholder={t('Meine Firma')} />
+              <Field label={t('Company name')}>
+                <Input value={f.locationName} onChange={(v) => setF({ ...f, locationName: v })} placeholder={t('My company')} />
               </Field>
             </>
           )}
-          <Field label={t('E-Mail')}>
+          <Field label={t('Email')}>
             <Input type="email" value={f.email} onChange={(v) => setF({ ...f, email: v })} onBlur={() => void discover(f.email.trim().toLowerCase())} required autoComplete={passkeyOk ? 'username webauthn' : 'email'} />
           </Field>
           {sso ? (
-            <p className="muted small">{t('Für diese Adresse meldest du dich über {provider} an.', { provider: sso.label })}</p>
+            <p className="muted small">{t('This address signs in with {provider}.', { provider: sso.label })}</p>
           ) : (
             !useMagic && (
-              <Field label={t('Passwort')} hint={needsSetup ? t('mindestens 8 Zeichen') : undefined}>
+              <Field label={t('Password')} hint={needsSetup ? t('at least 8 characters') : undefined}>
                 <Input type="password" value={f.password} onChange={(v) => setF({ ...f, password: v })} required autoComplete={needsSetup ? 'new-password' : 'current-password'} />
               </Field>
             )
@@ -420,16 +420,16 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
           <button className="btn login-submit" disabled={!!busy}>
             {sso ? (
               <>
-                <ProviderIcon icon="key" /> {t('Weiter mit {provider}', { provider: sso.label })}
+                <ProviderIcon icon="key" /> {t('Continue with {provider}', { provider: sso.label })}
               </>
             ) : needsSetup ? (
-              t('Einrichten')
+              t('Set up')
             ) : useMagic ? (
               <>
-                <ProviderIcon icon="mail" /> {t('Anmelde-Link schicken')}
+                <ProviderIcon icon="mail" /> {t('Send sign-in link')}
               </>
             ) : (
-              t('Anmelden')
+              t('Sign in')
             )}
           </button>
           {!needsSetup && !sso && m!.password && m!.magic_link && (
@@ -442,7 +442,7 @@ export function LoginPage({ needsSetup, onDone, branding, hint }: { needsSetup: 
                   setMode(mode === 'magic' ? 'password' : 'magic');
                 }}
               >
-                {mode === 'magic' ? t('Mit Passwort anmelden') : t('Ohne Passwort: Link per E-Mail')}
+                {mode === 'magic' ? t('Sign in with password') : t('Without password: link by email')}
               </a>
             </p>
           )}
@@ -463,12 +463,12 @@ export function SecurityGate({ branding, onDone, onLogout }: { branding: Brandin
           <span className="login-mark">
             <ShieldCheck size={20} />
           </span>
-          <h1 style={{ marginBottom: 6 }}>{t('Zwei-Faktor-Login einrichten')}</h1>
+          <h1 style={{ marginBottom: 6 }}>{t('Set up two-factor sign-in')}</h1>
           <p className="muted" style={{ marginTop: 0 }}>
-            {t('{name} verlangt für Admins einen zweiten Faktor. Richte einen Passkey oder eine Authenticator-App ein – danach geht es direkt weiter.', { name: branding.name })}
+            {t('{name} requires a second factor for admins. Set up a passkey or an authenticator app – then you can carry on right away.', { name: branding.name })}
           </p>
         </div>
-        <Later fallback={<div className="spinner" aria-label={t('Lädt')} />}>
+        <Later fallback={<div className="spinner" aria-label={t('Loading')} />}>
           <PasskeyList onChange={onDone} compact />
           <hr />
           <TwoFactor onChange={onDone} />
@@ -481,7 +481,7 @@ export function SecurityGate({ branding, onDone, onLogout }: { branding: Brandin
               onLogout();
             }}
           >
-            {t('Abmelden')}
+            {t('Sign out')}
           </a>
         </p>
       </div>

@@ -108,7 +108,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
       for (const ab of v?.absences ?? [])
         for (const d of range.days) {
           const s = onDay(ab.start_at, ab.end_at, d, tz);
-          if (s && s.to - s.from >= 12 * 60) get(d).absences.push({ key: `${ab.user_id}-${ab.start_at}-${d}`, label: `${userName.get(ab.user_id) ?? ''}: ${ab.note || t('abwesend')}` });
+          if (s && s.to - s.from >= 12 * 60) get(d).absences.push({ key: `${ab.user_id}-${ab.start_at}-${d}`, label: `${userName.get(ab.user_id) ?? ''}: ${ab.note || t('away')}` });
         }
     return m;
   }, [v, tasks.data, prefs.tasks, prefs.absences, range, tz]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -130,7 +130,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
             .filter((b) => (person !== undefined ? b.user_id === person : !!b.calendar_id && calIds.includes(b.calendar_id)))
             .flatMap((b) => {
               const s = onDay(b.start_at, b.end_at, d, tz);
-              return s ? [{ ...s, label: t('Belegt im verbundenen Kalender') }] : [];
+              return s ? [{ ...s, label: t('Busy in a connected calendar') }] : [];
             })
         : [];
       const absences =
@@ -139,7 +139,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
               .filter((x) => x.user_id === person)
               .flatMap((x) => {
                 const s = onDay(x.start_at, x.end_at, d, tz);
-                return s && s.to - s.from < 12 * 60 ? [{ ...s, label: x.note || t('abwesend') }] : [];
+                return s && s.to - s.from < 12 * 60 ? [{ ...s, label: x.note || t('away') }] : [];
               })
           : [];
       const dayTasks = prefs.tasks ? taskItems.filter((x) => person === undefined || person === null || x.assigned_to === person) : [];
@@ -164,7 +164,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
                   ? [
                       {
                         key: `a${x.user_id}${x.start_at}`,
-                        label: person !== undefined ? x.note || t('abwesend') : `${userName.get(x.user_id) ?? ''}: ${x.note || t('abwesend')}`,
+                        label: person !== undefined ? x.note || t('away') : `${userName.get(x.user_id) ?? ''}: ${x.note || t('away')}`,
                         kind: 'absence' as const,
                       },
                     ]
@@ -194,7 +194,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
         ),
       );
       const loose = v.appointments.filter((a) => !a.people.length);
-      if (loose.length || !cols.length) cols.push(base('none', d, t('Ohne Person'), undefined, null, loose, calIds));
+      if (loose.length || !cols.length) cols.push(base('none', d, t('No person'), undefined, null, loose, calIds));
       return cols;
     }
     return range.days.map((d) => base(d, d, dayLabel(d), undefined, undefined, v.appointments, calIds));
@@ -205,7 +205,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
   const move = async (a: Appt, start: string, end: string, force = false) => {
     try {
       const r = await api.post<any>(`/api/calendar-view/appointments/${a.id}/move`, { start, end, force });
-      toast(r.notified ? t('Verschoben – der Kontakt wurde informiert') : t('Verschoben'));
+      toast(r.notified ? t('Moved – the contact was told') : t('Moved'));
       data.reload();
     } catch (e) {
       if (e instanceof ApiError && e.status === 409 && e.data?.issues) setPending({ kind: 'conflict', appt: a, start, end, issues: e.data.issues });
@@ -213,7 +213,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
     }
   };
   const moveTo = (a: Appt, start: string, end: string) => {
-    if (a.status === 'cancelled') return toastError(new Error(t('Abgesagte Termine lassen sich nicht verschieben')));
+    if (a.status === 'cancelled') return toastError(new Error(t('Cancelled appointments cannot be moved')));
     if (a.series_id) return setPending({ kind: 'scope', appt: a, start, end, sameDay: wall(start, tz).ymd === wall(a.start_at, tz).ymd });
     void move(a, start, end);
   };
@@ -222,7 +222,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
     if (scope === 'single') return move(p.appt, p.start, p.end);
     const w = wall(p.start, tz);
     const minutes = Math.round((Date.parse(p.end) - Date.parse(p.start)) / 60000);
-    if (await act(() => api.patch(`/api/appointment-series/${p.appt.series_id}`, { scope, appointment_id: p.appt.id, start_time: hm(w.min), duration: minutes }), t('Serie geändert'))) data.reload();
+    if (await act(() => api.patch(`/api/appointment-series/${p.appt.series_id}`, { scope, appointment_id: p.appt.id, start_time: hm(w.min), duration: minutes }), t('Series changed'))) data.reload();
   };
   const onDrop = (d: Drop) => {
     const col = columns[d.col];
@@ -247,7 +247,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
     moveTo(a, start, new Date(Date.parse(start) + Date.parse(a.end_at) - Date.parse(a.start_at)).toISOString());
   };
   const book = (ymd: string, min: number) => {
-    if (!cals.length) return toastError(new Error(t('Lege zuerst einen Kalender an')));
+    if (!cals.length) return toastError(new Error(t('Create a calendar first')));
     setSlot({ ymd, min, calendarId: shownCals[0]?.id ?? cals[0].id });
   };
 
@@ -281,26 +281,26 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
         : fmtDate(`${anchor}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
   const browserTz = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const toggle = (list: string[], id: string) => (list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
-  const VIEW_LABEL: Record<View, string> = { day: t('Tag'), week: t('Woche'), month: t('Monat'), team: t('Team'), agenda: t('Agenda') };
+  const VIEW_LABEL: Record<View, string> = { day: t('Day'), week: t('Week'), month: t('Month'), team: t('Team'), agenda: t('Agenda') };
 
   return (
     <div className="cv" ref={box} data-presence-surface="calendar-view">
       <div className="cv-bar">
         <div className="cv-nav">
           <button type="button" className="btn small secondary" onClick={() => setAnchor(todayIn(tz))} data-tour="calview-today">
-            {t('Heute')}
+            {t('Today')}
           </button>
-          <button type="button" className="icon-btn" onClick={() => setAnchor(shift(view, anchor, -1))} aria-label={t('Zurück')}>
+          <button type="button" className="icon-btn" onClick={() => setAnchor(shift(view, anchor, -1))} aria-label={t('Back')}>
             ‹
           </button>
-          <button type="button" className="icon-btn" onClick={() => setAnchor(shift(view, anchor, 1))} aria-label={t('Weiter')}>
+          <button type="button" className="icon-btn" onClick={() => setAnchor(shift(view, anchor, 1))} aria-label={t('Next')}>
             ›
           </button>
           <h2 className="cv-title" aria-live="polite">
             {title}
           </h2>
         </div>
-        <div className="cv-views" role="group" aria-label={t('Ansicht')} data-tour="calview-views">
+        <div className="cv-views" role="group" aria-label={t('View')} data-tour="calview-views">
           {(['day', 'week', 'month', 'team', 'agenda'] as View[]).map((x) => (
             <button key={x} type="button" className={`cv-vbtn v-${x}${view === x ? ' on' : ''}`} aria-pressed={view === x} onClick={() => setPrefs({ view: x })}>
               {VIEW_LABEL[x]}
@@ -309,7 +309,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
         </div>
         <div className="cv-actions">
           <button type="button" className={`btn small secondary${filters ? ' on' : ''}`} aria-expanded={filters} onClick={() => setFilters(!filters)} data-tour="calview-filters">
-            {t('Filter & Ebenen')}
+            {t('Filters & layers')}
             {prefs.calendars.length + prefs.users.length ? ` (${prefs.calendars.length + prefs.users.length})` : ''}
           </button>
           <button
@@ -318,9 +318,9 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
             onClick={() => book(view === 'month' ? (anchor.slice(0, 7) === today.slice(0, 7) ? today : anchor) : anchor, Math.min(23 * 60, (Math.floor(nowW.min / 60) + 1) * 60))}
             data-tour="calview-book"
           >
-            + {t('Termin')}
+            + {t('Appointment')}
           </button>
-          <button type="button" className="icon-btn" onClick={() => setHelp(!help)} aria-label={t('Tastenkürzel')} aria-expanded={help}>
+          <button type="button" className="icon-btn" onClick={() => setHelp(!help)} aria-label={t('Keyboard shortcuts')} aria-expanded={help}>
             ?
           </button>
         </div>
@@ -328,14 +328,14 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
       {help && (
         <p className="cv-help muted small">
           {t(
-            'Tastatur: ← → blättern · T heute · D Tag · W Woche · M Monat · P Team · A Agenda · N neuer Termin · Tab zu einem Termin, Enter öffnet, Alt+↑/↓ verschiebt um 15 Minuten, Alt+Umschalt+↑/↓ ändert die Länge, Alt+←/→ verschiebt um einen Tag',
+            'Keyboard: ← → page · T today · D day · W week · M month · P team · A agenda · N new appointment · Tab to an appointment, Enter opens it, Alt+↑/↓ moves it by 15 minutes, Alt+Shift+↑/↓ changes its length, Alt+←/→ moves it by a day',
           )}
         </p>
       )}
       {filters && (
         <div className="cv-filters">
           <fieldset>
-            <legend>{t('Kalender')}</legend>
+            <legend>{t('Calendar')}</legend>
             {cals.map((c) => (
               <label key={c.id} className="cv-fchip" style={{ ['--ev' as string]: c.color } as React.CSSProperties}>
                 <input
@@ -356,7 +356,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
           </fieldset>
           {(v?.users.length ?? 0) > 1 && (
             <fieldset>
-              <legend>{t('Personen')}</legend>
+              <legend>{t('People')}</legend>
               {v!.users.map((u) => (
                 <label key={u.id} className="cv-fchip">
                   <input type="checkbox" checked={prefs.users.includes(u.id)} onChange={() => setPrefs({ users: toggle(prefs.users, u.id) })} />
@@ -375,21 +375,21 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
             ))}
           </fieldset>
           <fieldset>
-            <legend>{t('Ebenen')}</legend>
-            {mayTasks && <Check checked={prefs.tasks} onChange={(x) => setPrefs({ tasks: x })} label={t('Aufgaben mit Fälligkeit')} />}
-            <Check checked={prefs.busy} onChange={(x) => setPrefs({ busy: x })} label={t('Belegt (Google/Outlook/iCal)')} />
-            <Check checked={prefs.absences} onChange={(x) => setPrefs({ absences: x })} label={t('Abwesenheiten')} />
-            <Check checked={prefs.buffers} onChange={(x) => setPrefs({ buffers: x })} label={t('Puffer')} />
+            <legend>{t('Layers')}</legend>
+            {mayTasks && <Check checked={prefs.tasks} onChange={(x) => setPrefs({ tasks: x })} label={t('Tasks with a due date')} />}
+            <Check checked={prefs.busy} onChange={(x) => setPrefs({ busy: x })} label={t('Busy (Google/Outlook/iCal)')} />
+            <Check checked={prefs.absences} onChange={(x) => setPrefs({ absences: x })} label={t('Absences')} />
+            <Check checked={prefs.buffers} onChange={(x) => setPrefs({ buffers: x })} label={t('Buffer')} />
           </fieldset>
         </div>
       )}
-      {browserTz !== tz && <p className="muted small cv-tz">{t('Zeiten in der Zeitzone des Sub-Accounts: {tz}', { tz })}</p>}
+      {browserTz !== tz && <p className="muted small cv-tz">{t('Times in the sub-account\'s time zone: {tz}', { tz })}</p>}
       {!v && data.loading ? (
         <Spinner />
       ) : data.error && !v ? (
         <p className="cv-warn">{data.error}</p>
       ) : !cals.length ? (
-        <Empty>{t('Noch kein Kalender – lege unter „Kalender“ einen an.')}</Empty>
+        <Empty>{t('No calendar yet – create one under “Calendars”.')}</Empty>
       ) : view === 'month' ? (
         <MonthGrid
           days={range.days}
@@ -429,7 +429,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
           openTask={openTask}
         />
       )}
-      <button type="button" className="cv-fab" onClick={() => book(anchor < today ? today : anchor, Math.min(23 * 60, (Math.floor(nowW.min / 60) + 1) * 60))} aria-label={t('Termin eintragen')}>
+      <button type="button" className="cv-fab" onClick={() => book(anchor < today ? today : anchor, Math.min(23 * 60, (Math.floor(nowW.min / 60) + 1) * 60))} aria-label={t('Add appointment')}>
         +
       </button>
       {open && <ApptDrawer id={open} tz={tz} teamCancel onClose={() => setOpen(null)} onChanged={data.reload} />}
@@ -437,8 +437,8 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
       {pending?.kind === 'conflict' && (
         <ConflictDialog
           issues={pending.issues}
-          title={t('Trotzdem verschieben?')}
-          confirm={t('Trotzdem verschieben')}
+          title={t('Move anyway?')}
+          confirm={t('Move anyway')}
           onCancel={() => setPending(null)}
           onConfirm={() => {
             const p = pending;
@@ -447,7 +447,7 @@ export function CalendarView({ calendars: initialCals }: { calendars?: Cal[] }) 
           }}
         />
       )}
-      {pending?.kind === 'scope' && <ScopeDialog title={t('Termin verschieben')} allowWide={pending.sameDay} onCancel={() => setPending(null)} onPick={(s) => scoped(pending, s)} />}
+      {pending?.kind === 'scope' && <ScopeDialog title={t('Move appointment')} allowWide={pending.sameDay} onCancel={() => setPending(null)} onPick={(s) => scoped(pending, s)} />}
     </div>
   );
 }

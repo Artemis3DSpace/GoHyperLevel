@@ -41,8 +41,8 @@ export function useTemplatePreviews() {
 }
 
 export function TemplatesDialog({ api: ed, onClose }: DialogProps) {
-  const cats = ['Alle', ...new Set(TEMPLATES.map((t) => t.category))];
-  const [cat, setCat] = useState('Alle');
+  const cats = ['All', ...new Set(TEMPLATES.map((t) => t.category))];
+  const [cat, setCat] = useState('All');
   const previews = useTemplatePreviews();
   const use = (key: string) => {
     const els = buildTemplate(key, newId, { x: 0, y: 0 });
@@ -53,7 +53,7 @@ export function TemplatesDialog({ api: ed, onClose }: DialogProps) {
     setTimeout(() => ed.zoomTo(ids), 40);
   };
   return (
-    <Modal title="Vorlagen" onClose={onClose} wide>
+    <Modal title="Templates" onClose={onClose} wide>
       <div className="cv-cats" role="tablist">
         {cats.map((c) => (
           <button key={c} className={`cv-chip${cat === c ? ' on' : ''}`} onClick={() => setCat(c)}>
@@ -62,7 +62,7 @@ export function TemplatesDialog({ api: ed, onClose }: DialogProps) {
         ))}
       </div>
       <div className="cv-tpl-grid" data-tour="canvas-templates">
-        {TEMPLATES.filter((t) => cat === 'Alle' || t.category === cat).map((t) => (
+        {TEMPLATES.filter((t) => cat === 'All' || t.category === cat).map((t) => (
           <button key={t.key} className="cv-tpl" onClick={() => use(t.key)} disabled={ed.readOnly}>
             <Preview els={previews[t.key]} max={340} prefix={`t${t.key}`} />
             <b>{t.name}</b>
@@ -97,7 +97,7 @@ export function MediaDialog({ api: ed, onClose }: DialogProps) {
   };
   const upload = async (files: File[]) => {
     const ok = files.filter((f) => IMAGE_TYPES.test(f.type));
-    if (!ok.length) return toastError('Nur PNG, JPG, GIF oder WebP');
+    if (!ok.length) return toastError('PNG, JPG, GIF or WebP only');
     setBusy(true);
     try {
       for (const [i, f] of ok.slice(0, 10).entries()) {
@@ -119,18 +119,18 @@ export function MediaDialog({ api: ed, onClose }: DialogProps) {
         onClose={() => setGen(false)}
         onPick={async (u) => {
           const src = new URL(u.url, window.location.href).pathname;
-          await place(src, u.name || 'KI-Bild', undefined);
+          await place(src, u.name || 'AI image', undefined);
           onClose();
         }}
       />
     );
   return (
-    <Modal title="Bild einfügen" onClose={onClose} wide>
+    <Modal title="Insert Image" onClose={onClose} wide>
       <Tabs
         tabs={[
-          ['upload', 'Hochladen'],
+          ['upload', 'Upload'],
           ['library', 'Mediathek'],
-          ['ai', 'KI-Bild'],
+          ['ai', 'AI image'],
         ]}
         value={tab}
         onChange={setTab}
@@ -214,7 +214,7 @@ export function IconsDialog({ api: ed, data, onClose }: DialogProps) {
   };
   return (
     <Modal title={data?.id ? 'Icon wechseln' : 'Icon einfügen'} onClose={onClose} wide>
-      <Input value={q} onChange={setQ} placeholder="Suchen: Person, Kalender, Euro …" autoFocus aria-label="Icons suchen" />
+      <Input value={q} onChange={setQ} placeholder="Suchen: Person, Kalender, Euro …" autoFocus aria-label="Search Icons" />
       <div className="cv-icon-grid">
         {list.map(([k, [label]]) => (
           <button key={k} className="cv-icon-pick" onClick={() => pick(k)} title={label}>
@@ -267,7 +267,7 @@ export function TableDialog({ api: ed, data, onClose }: DialogProps) {
   };
   return (
     <Modal
-      title="Tabelle bearbeiten"
+      title="ALTER TABLE"
       onClose={onClose}
       footer={
         <>
@@ -286,14 +286,14 @@ export function TableDialog({ api: ed, data, onClose }: DialogProps) {
             {row.map((v, c) => (
               <input key={c} value={v} className={header && r === 0 ? 'head' : ''} onChange={(e) => set(r, c, e.target.value)} onPaste={(e) => paste(r, c, e.clipboardData.getData('text')) && e.preventDefault()} aria-label={`Zeile ${r + 1}, Spalte ${c + 1}`} />
             ))}
-            <button className="icon-btn" title="Zeile löschen" disabled={grid.length < 2} onClick={() => setCells(grid.filter((_, i) => i !== r))}>
+            <button className="icon-btn" title="Delete row" disabled={grid.length < 2} onClick={() => setCells(grid.filter((_, i) => i !== r))}>
               ✕
             </button>
           </FragmentRow>
         ))}
         {cols > 1 &&
           Array.from({ length: cols }, (_, c) => (
-            <button key={`d${c}`} className="icon-btn" title="Spalte löschen" onClick={() => setCells(grid.map((row) => row.filter((_, j) => j !== c)))}>
+            <button key={`d${c}`} className="icon-btn" title="Spalte delete" onClick={() => setCells(grid.map((row) => row.filter((_, j) => j !== c)))}>
               ✕
             </button>
           ))}
@@ -317,11 +317,11 @@ const FragmentRow = ({ children }: { children: ReactNode }) => <>{children}</>;
 // --- charts -------------------------------------------------------------------------------------------
 
 const CHART_KINDS: [ChartKind, string][] = [
-  ['bar', 'Balken'],
-  ['line', 'Linie'],
-  ['area', 'Fläche'],
+  ['bar', 'Bars'],
+  ['line', 'Line'],
+  ['area', 'Surface'],
   ['pie', 'Kuchen'],
-  ['donut', 'Ring'],
+  ['donut', 'Donut'],
 ];
 
 export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
@@ -390,7 +390,7 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
               </button>
             ))}
           </div>
-          <Field label="Titel">
+          <Field label="Title">
             <Input value={title} onChange={setTitle} placeholder="z. B. Umsatz pro Monat" />
           </Field>
           <div className="cv-table-wrap" onPaste={(e) => paste(e.clipboardData.getData('text')) && e.preventDefault()}>
@@ -424,7 +424,7 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
                     <td>
                       <button
                         className="icon-btn"
-                        title="Zeile löschen"
+                        title="Delete row"
                         disabled={labels.length < 2}
                         onClick={() => {
                           setLabels(labels.filter((_, k) => k !== i));
@@ -483,7 +483,7 @@ export function MermaidDialog({ api: ed, onClose }: DialogProps) {
   };
   return (
     <Modal
-      title="Mermaid-Diagramm einfügen"
+      title="Insert Mermaid diagram"
       onClose={onClose}
       wide
       footer={

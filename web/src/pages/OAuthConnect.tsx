@@ -12,7 +12,7 @@ import { useT } from '../i18n';
  */
 
 const LABEL: Record<string, string> = { google: 'Google', microsoft: 'Microsoft' };
-const CAL_LABEL: Record<string, string> = { google: 'Google Kalender', microsoft: 'Outlook-Kalender' };
+const CAL_LABEL: Record<string, string> = { google: 'Google Calendar', microsoft: 'Outlook calendar' };
 
 /** After the provider sends the browser back (?oauth=ok|error&msg=…): toast once and clean the address. */
 export function useOAuthReturn(onOk?: () => void) {
@@ -21,7 +21,7 @@ export function useOAuthReturn(onOk?: () => void) {
     const state = q.get('oauth');
     if (!state) return;
     if (state === 'ok') {
-      toast(`${LABEL[q.get('provider') ?? ''] ?? 'Konto'} verbunden`);
+      toast(`${LABEL[q.get('provider') ?? ''] ?? 'Account'} verbunden`);
       onOk?.();
     } else toastError(q.get('msg') || 'Verbinden fehlgeschlagen');
     history.replaceState(null, '', location.pathname);
@@ -47,7 +47,7 @@ export function OAuthApps() {
   const set = (p: string, patch: any) => setF({ ...f, [p]: { ...f[p], ...patch } });
   const save = async () => {
     const body = { google: { ...f.google, client_secret: f.google.client_secret || undefined }, microsoft: { ...f.microsoft, client_secret: f.microsoft.client_secret || undefined } };
-    const r = await act(() => api.put('/api/agency/oauth', body), 'Gespeichert');
+    const r = await act(() => api.put('/api/agency/oauth', body), 'Saved');
     if (r) s.setData(r);
   };
   const count = (p: string, purpose: string) => s.data.connections.find((c: any) => c.provider === p && c.purpose === purpose)?.n ?? 0;
@@ -69,10 +69,10 @@ export function OAuthApps() {
           <h3>
             Google {status('google')} <SignupLink id="google_cloud" />
           </h3>
-          <Field label="Client-ID" hint="Google Cloud Console → APIs & Dienste → Anmeldedaten → OAuth-Client-ID (Webanwendung)">
+          <Field label="Client ID" hint="Google Cloud Console → APIs & Dienste → Anmeldedaten → OAuth-Client-ID (Webanwendung)">
             <Input value={f.google.client_id} onChange={(v) => set('google', { client_id: v })} placeholder="…apps.googleusercontent.com" />
           </Field>
-          <Field label="Clientschlüssel" hint="Wird verschlüsselt gespeichert und nie wieder angezeigt.">
+          <Field label="Clientschlüssel" hint="Stored encrypted and never shown again.">
             <Input type="password" value={f.google.client_secret} onChange={(v) => set('google', { client_secret: v })} placeholder={s.data.google.secret_set ? '•••••••• (gespeichert)' : 'GOCSPX-…'} autoComplete="new-password" />
           </Field>
           <Field label="Autorisierte Weiterleitungs-URI (bei Google eintragen)">
@@ -94,7 +94,7 @@ export function OAuthApps() {
           <Field label="Geheimer Clientschlüssel (Wert)" hint="Zertifikate & Geheimnisse → Neuer geheimer Clientschlüssel. Verschlüsselt gespeichert.">
             <Input type="password" value={f.microsoft.client_secret} onChange={(v) => set('microsoft', { client_secret: v })} placeholder={s.data.microsoft.secret_set ? '•••••••• (gespeichert)' : ''} autoComplete="new-password" />
           </Field>
-          <Field label="Mandant" hint="common = Geschäfts- und private Konten; organizations = nur Geschäftskonten; oder die Mandanten-ID">
+          <Field label="Mandant" hint="common = Geschäfts- and private Konten; organizations = nur Geschäftskonten; or the Mandanten-ID">
             <Input value={f.microsoft.tenant} onChange={(v) => set('microsoft', { tenant: v })} placeholder="common" />
           </Field>
           <Field label="Umleitungs-URI (Plattform „Web“)">
@@ -141,7 +141,7 @@ function ConnectionCard({ c, bookingCals, onChange }: { c: any; bookingCals: any
     if (saved) {
       const r = await act(() => api.post(`/api/me/calendar-connections/${c.id}/sync`));
       if (r) {
-        toast(r.result.errors.length ? t('Gespeichert – Abgleich mit Fehler: {error}', { error: r.result.errors[0] }) : t('Gespeichert und abgeglichen'));
+        toast(r.result.errors.length ? t('Saved – sync failed: {error}', { error: r.result.errors[0] }) : t('Saved and synced'));
         onChange(r.connection);
       } else onChange(saved);
     }
@@ -153,12 +153,12 @@ function ConnectionCard({ c, bookingCals, onChange }: { c: any; bookingCals: any
     setBusy(false);
     if (!r) return;
     const x = r.result;
-    toast(x.errors.length ? t('Abgleich mit Fehler: {error}', { error: x.errors[0] }) : t('Abgeglichen: {created} neu, {updated} geändert, {deleted} gelöscht, {pulled} übernommen', { created: x.created, updated: x.updated, deleted: x.deleted, pulled: x.pulled }));
+    toast(x.errors.length ? t('Sync failed: {error}', { error: x.errors[0] }) : t('Synced: {created} new, {updated} changed, {deleted} deleted, {pulled} taken over', { created: x.created, updated: x.updated, deleted: x.deleted, pulled: x.pulled }));
     onChange(r.connection);
   };
   const disconnect = async () => {
-    if (!confirmAsk(t('{calendar} trennen? Bereits eingetragene Termine bleiben dort stehen, werden aber nicht mehr abgeglichen.', { calendar: t(CAL_LABEL[c.provider]) }))) return;
-    if (await act(() => api.del(`/api/oauth/connections/${c.id}`), t('Getrennt'))) onChange();
+    if (!confirmAsk(t('Disconnect {calendar}? Appointments already added stay there but are no longer synced.', { calendar: t(CAL_LABEL[c.provider]) }))) return;
+    if (await act(() => api.del(`/api/oauth/connections/${c.id}`), t('Disconnected'))) onChange();
   };
   const groups = new Map<string, any[]>();
   for (const b of bookingCals) groups.set(b.location_name, [...(groups.get(b.location_name) ?? []), b]);
@@ -167,25 +167,25 @@ function ConnectionCard({ c, bookingCals, onChange }: { c: any; bookingCals: any
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
         <div>
           <strong>{t(CAL_LABEL[c.provider])}</strong> <span className="muted">{c.account_email}</span>{' '}
-          {c.status === 'ok' ? <Badge tone="green">{t('verbunden')}</Badge> : <Badge tone="red">{c.needs_reconnect ? t('neu verbinden') : t('Fehler')}</Badge>}
+          {c.status === 'ok' ? <Badge tone="green">{t('connected')}</Badge> : <Badge tone="red">{c.needs_reconnect ? t('reconnect') : t('Error')}</Badge>}
           <div className="muted small">
-            {c.last_sync_at ? t('Letzter Abgleich {date}', { date: dt(c.last_sync_at) }) : t('Noch nicht abgeglichen')} · {t.plural(c.events.synced, { one: '{n} Termin eingetragen', other: '{n} Termine eingetragen' })} ·{' '}
-            {t.plural(c.busy.count, { one: '{n} belegte Zeit', other: '{n} belegte Zeiten' })}
-            {c.events.failing ? ` · ${t('{n} warten auf erneuten Versuch', { n: c.events.failing })}` : ''}
+            {c.last_sync_at ? t('Last sync {date}', { date: dt(c.last_sync_at) }) : t('Not synced yet')} · {t.plural(c.events.synced, { one: '{n} Termin eingetragen', other: '{n} appointments added' })} ·{' '}
+            {t.plural(c.busy.count, { one: '{n} belegte Zeit', other: '{n} busy times' })}
+            {c.events.failing ? ` · ${t('{n} waiting for a retry', { n: c.events.failing })}` : ''}
           </div>
           {c.last_error && <div className="small" style={{ color: 'var(--red)' }}>{c.last_error}</div>}
         </div>
         <div className="actions">
           {c.needs_reconnect && (
             <button className="btn small" onClick={() => startOAuth(c.provider, 'calendar')}>
-              {t('Neu verbinden')}
+              {t('Reconnect')}
             </button>
           )}
           <button className="btn small secondary" disabled={busy || c.needs_reconnect} onClick={syncNow}>
-            <Icon name="refresh" size={14} /> {t('Jetzt abgleichen')}
+            <Icon name="refresh" size={14} /> {t('Sync now')}
           </button>
           <button className="btn small danger" onClick={disconnect}>
-            {t('Trennen')}
+            {t('Disconnect')}
           </button>
         </div>
       </div>
@@ -196,19 +196,19 @@ function ConnectionCard({ c, bookingCals, onChange }: { c: any; bookingCals: any
             <Spinner />
           ) : (
             <div className="grid2" style={{ marginTop: 10 }}>
-              <Field label={t('Belegte Zeiten aus diesen Kalendern blockieren')}>
+              <Field label={t('Block busy times from these calendars')}>
                 <div className="check-list">
                   {(ext.data ?? []).map((x) => (
-                    <Check key={x.id} checked={check.includes(x.id)} onChange={(on) => setCheck(toggle(check, x.id, on))} label={x.primary ? `${x.name} (${t('Haupt')})` : x.name} />
+                    <Check key={x.id} checked={check.includes(x.id)} onChange={(on) => setCheck(toggle(check, x.id, on))} label={x.primary ? `${x.name} (${t('primary')})` : x.name} />
                   ))}
                 </div>
               </Field>
-              <Field label={t('Gebuchte Termine eintragen in')} hint={t('Verschieben oder Löschen dort wird hier übernommen.')}>
-                <Select value={target} onChange={setTarget} placeholder={t('– nicht eintragen –')} options={(ext.data ?? []).filter((x) => x.can_write).map((x) => [x.id, x.name])} />
+              <Field label={t('Add booked appointments to')} hint={t('Moving or deleting them there is taken over here.')}>
+                <Select value={target} onChange={setTarget} placeholder={t('– do not add –')} options={(ext.data ?? []).filter((x) => x.can_write).map((x) => [x.id, x.name])} />
               </Field>
             </div>
           )}
-          <Field label={t('Für diese Buchungskalender')} hint={t('Belegte Zeiten blockieren ihre Buchungsseiten, ihre Termine landen in deinem Kalender.')}>
+          <Field label={t('For these booking calendars')} hint={t('Busy times block their booking pages, their appointments land in your calendar.')}>
             {bookingCals.length ? (
               <div className="check-list">
                 {[...groups].map(([locName, list]) => (
@@ -222,18 +222,18 @@ function ConnectionCard({ c, bookingCals, onChange }: { c: any; bookingCals: any
               </div>
             ) : (
               <span className="muted small">
-                {t('Noch kein Buchungskalender – unter')} <Link to="calendars">{t('Kalender')}</Link> {t('anlegen.')}
+                {t('No booking calendar yet – create one under')} <Link to="calendars">{t('Calendar')}</Link> {t('first.')}
               </span>
             )}
           </Field>
           <button className="btn" disabled={busy} onClick={save}>
-            {t('Speichern & abgleichen')}
+            {t('Save & sync')}
           </button>
         </>
       )}
       {c.log.length > 0 && (
         <details className="oauth-log">
-          <summary className="muted small">{t('Protokoll')}</summary>
+          <summary className="muted small">{t('Log')}</summary>
           {c.log.map((l: any, i: number) => (
             <div key={i} className="small" style={l.level === 'info' ? {} : { color: l.level === 'error' ? 'var(--red)' : 'var(--yellow)' }}>
               <span className="muted">{dt(l.at)}</span> {l.message}
@@ -261,32 +261,32 @@ export function CalendarConnections() {
   return (
     <>
       <h2>
-        <Icon name="calendars" /> {t('Google- oder Outlook-Kalender')}
+        <Icon name="calendars" /> {t('Google or Outlook calendar')}
       </h2>
       <p className="muted small">
-        {t('Termine in deinem Kalender blockieren die Buchungsseiten, gebuchte Termine landen automatisch dort – und wer sie dort verschiebt oder löscht, ändert sie auch hier. Abgleich alle paar Minuten.')}
+        {t('Appointments in your calendar block the booking pages, booked appointments land there automatically – and moving or deleting them there changes them here too. Synced every few minutes.')}
       </p>
       {!providers.google && !providers.microsoft && (
         <p className="muted small">
-          {t('Die Agentur hat noch keine Google- oder Microsoft-App hinterlegt')}
+          {t('The agency has not added a Google or Microsoft app yet')}
           {session.user.role === 'admin' ? (
             <>
               {' '}
-              (<Link to="agency/integrations">{t('Agentur → Integrationen')}</Link>)
+              (<Link to="agency/integrations">{t('Agency → Integrations')}</Link>)
             </>
           ) : null}
-          . {t('Ohne App geht weiter der iCal-Abgleich im Kalender (Bearbeiten → Google/Outlook-Sync).')}
+          . {t('Without an app, the iCal sync in the calendar still works (Edit → Google/Outlook sync).')}
         </p>
       )}
       <div className="actions" style={{ marginBottom: 10 }}>
         {providers.google && !has('google') && (
           <button className="btn secondary" onClick={() => startOAuth('google', 'calendar')}>
-            {t('Mit Google verbinden')}
+            {t('Connect with Google')}
           </button>
         )}
         {providers.microsoft && !has('microsoft') && (
           <button className="btn secondary" onClick={() => startOAuth('microsoft', 'calendar')}>
-            {t('Mit Microsoft (Outlook) verbinden')}
+            {t('Connect with Microsoft (Outlook)')}
           </button>
         )}
       </div>
@@ -305,18 +305,18 @@ export function CalendarConnectionInfo({ calId }: { calId: string }) {
   const list = useLoad(() => api.get<any[]>(`/api/calendars/${calId}/connections`), [calId]);
   return (
     <div className="card" style={{ background: 'var(--bg)', marginTop: 0, marginBottom: 14 }}>
-      <h3 style={{ marginTop: 0 }}>{t('Mit Google- oder Outlook-Konto (empfohlen)')}</h3>
+      <h3 style={{ marginTop: 0 }}>{t('With a Google or Outlook account (recommended)')}</h3>
       {list.data?.length ? (
         list.data.map((c) => (
           <div key={c.id} className="small">
-            {t('{calendar} von {name} ({email})', { calendar: c.provider === 'google' ? t('Google Kalender') : t('Outlook-Kalender'), name: c.user_name || c.account_email, email: c.account_email })}{' '}
-            {c.status === 'ok' ? <Badge tone="green">{t('verbunden')}</Badge> : <Badge tone="red">{t('Fehler')}</Badge>} · {c.writes ? t('blockiert und trägt Termine ein') : t('blockiert belegte Zeiten')}
-            {c.last_sync_at ? ` · ${t('zuletzt {date}', { date: dt(c.last_sync_at) })}` : ''}
+            {t('{calendar} of {name} ({email})', { calendar: c.provider === 'google' ? t('Google Calendar') : t('Outlook calendar'), name: c.user_name || c.account_email, email: c.account_email })}{' '}
+            {c.status === 'ok' ? <Badge tone="green">{t('connected')}</Badge> : <Badge tone="red">{t('Error')}</Badge>} · {c.writes ? t('blocks and adds appointments') : t('blocks busy times')}
+            {c.last_sync_at ? ` · ${t('last {date}', { date: dt(c.last_sync_at) })}` : ''}
           </div>
         ))
       ) : (
         <p className="muted small" style={{ margin: 0 }}>
-          {t('Zwei-Wege-Abgleich ohne iCal-Adressen: unter')} <Link to="settings/account">{t('Einstellungen → Mein Konto')}</Link> {t('das eigene Google- oder Microsoft-Konto verbinden und diesen Kalender auswählen.')}
+          {t('Two-way sync without iCal addresses: under')} <Link to="settings/account">{t('Settings → My account')}</Link> {t('connect your own Google or Microsoft account and choose this calendar.')}
         </p>
       )}
     </div>

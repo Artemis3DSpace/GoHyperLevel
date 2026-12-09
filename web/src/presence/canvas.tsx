@@ -17,17 +17,17 @@ export function CanvasPeople({ people, following, onFollow }: { people: CanvasPe
   const t = useT('presence');
   const followed = people.find((p) => p.clientId === following);
   return (
-    <div className="cv-people" data-tour="canvas-people" role="group" aria-label={t('Wer ist auf dem Board')}>
+    <div className="cv-people" data-tour="canvas-people" role="group" aria-label={t('Who is on the board')}>
       {people.slice(0, 6).map((p) => {
         const mark = p.kind === 'agent' ? '✦' : p.name.slice(0, 1).toUpperCase();
         if (p.clientId === 'me')
           return (
-            <span key={p.clientId} className="cv-avatar" style={{ background: p.color }} title={t('{name} (du)', { name: p.name })}>
+            <span key={p.clientId} className="cv-avatar" style={{ background: p.color }} title={t('{name} (you)', { name: p.name })}>
               {mark}
             </span>
           );
         const on = following === p.clientId;
-        const label = on ? t('{name} nicht mehr folgen', { name: p.name }) : t('{name} folgen – deine Ansicht geht mit', { name: p.name });
+        const label = on ? t('Stop following {name}', { name: p.name }) : t('Follow {name} – your view moves along', { name: p.name });
         return (
           <button key={p.clientId} type="button" className={`cv-avatar cv-avatar-btn${p.kind === 'agent' ? ' agent' : ''}${on ? ' following' : ''}`} style={{ background: p.color, ['--c' as string]: p.color }} onClick={() => onFollow(on ? null : p.clientId)} aria-pressed={on} aria-label={label} title={label}>
             {mark}
@@ -37,8 +37,8 @@ export function CanvasPeople({ people, following, onFollow }: { people: CanvasPe
       {people.length > 6 && <span className="cv-avatar more">+{people.length - 6}</span>}
       {followed && (
         <span className="cv-follow" style={{ ['--c' as string]: followed.color }} role="status">
-          {t('Du folgst {name}', { name: followed.name })}
-          <button type="button" onClick={() => onFollow(null)} aria-label={t('Nicht mehr folgen')}>
+          {t('Following {name}', { name: followed.name })}
+          <button type="button" onClick={() => onFollow(null)} aria-label={t('Stop following')}>
             ✕
           </button>
         </span>

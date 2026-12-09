@@ -50,7 +50,7 @@ function Choice({ f, value, onChange, values }: { f: FieldDef; value: string; on
     <>
       {searchable && <Input value={search} onChange={setSearch} placeholder="Seite suchen …" aria-label="Seite suchen" />}
       <select value={value} onChange={(e) => onChange(e.target.value)} disabled={!!error} aria-busy={loading}>
-        <option value="">{loading ? 'Lädt …' : error ? 'Nicht verfügbar' : '– nichts gewählt –'}</option>
+        <option value="">{loading ? 'Loading …' : error ? 'Not available' : '– nichts gewählt –'}</option>
         {list.map((o) => (
           <option key={o.value} value={o.value}>
             {o.label}
@@ -142,7 +142,7 @@ function JsonControl({ value, set }: { value: unknown; set: (v: unknown) => void
             set(JSON.parse(e.target.value));
             setBad('');
           } catch {
-            setBad('Das ist kein gültiges JSON.');
+            setBad('the is kein gültiges JSON.');
           }
         }}
       />
@@ -233,7 +233,7 @@ export function SettingsPanel({ widget, type, canEdit, onSave, onRemove, onClose
             <h3>{type?.label ?? widget.type}</h3>
             <p className="muted small">{type?.description}</p>
           </div>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="Schließen">
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="Close">
             ✕
           </button>
         </header>
@@ -241,7 +241,7 @@ export function SettingsPanel({ widget, type, canEdit, onSave, onRemove, onClose
           {!type && <p className="bd-callout">Dieses Widget ist nicht mehr verfügbar (das Modul ist nicht aktiv). Du kannst es entfernen.</p>}
           {type && (
             <>
-              <Field label="Titel" hint={`Leer lassen für „${type.label}“`}>
+              <Field label="Title" hint={`Leer lassen für „${type.label}“`}>
                 <Input value={title} onChange={setTitle} maxLength={80} disabled={!canEdit} />
               </Field>
               {fields

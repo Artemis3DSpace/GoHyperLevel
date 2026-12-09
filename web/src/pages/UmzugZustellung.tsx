@@ -143,7 +143,7 @@ function SetupModal({ d, providers, onClose, onSaved }: { d: DomainBrief; provid
             disabled={busy}
             onClick={async () => {
               setBusy(true);
-              const r = await act(() => api.patch(`/api/mail-domains/${d.id}`, { provider, selector }), 'Gespeichert');
+              const r = await act(() => api.patch(`/api/mail-domains/${d.id}`, { provider, selector }), 'Saved');
               setBusy(false);
               if (r) onSaved();
             }}
@@ -155,9 +155,9 @@ function SetupModal({ d, providers, onClose, onSaved }: { d: DomainBrief; provid
     >
       <p className="muted small">Der Anbieter bestimmt, welchen DKIM-Eintrag und welchen SPF-Teil ich suche. „Automatisch“ nimmt den Anbieter aus Einstellungen → E-Mail & SMS.</p>
       <Field label="Versand-Anbieter">
-        <Select value={provider} onChange={setProvider} placeholder="Automatisch" options={providers.map((p) => [p.key, p.configured ? `${p.label} (eingerichtet)` : p.label] as [string, string])} />
+        <Select value={provider} onChange={setProvider} placeholder="Automatic" options={providers.map((p) => [p.key, p.configured ? `${p.label} (eingerichtet)` : p.label] as [string, string])} />
       </Field>
-      <Field label="DKIM-Selektor (optional)" hint="Nur nötig, wenn dein Anbieter einen eigenen Selektor vergeben hat, z. B. „s1“ oder „mail“. Er steht in der DKIM-Anleitung deines Anbieters vor „._domainkey“.">
+      <Field label="DKIM-Selektor (optional)" hint="Nur nötig, wenn dein Anbieter einen eigenen Selektor vergeben has, z. B. „s1“ or „mail“. Er steht in the DKIM-Anleitung deines Anbieters vor „._domainkey“.">
         <Input value={selector} onChange={setSelector} maxLength={80} placeholder="z. B. s1" />
       </Field>
     </Modal>
@@ -178,7 +178,7 @@ function DomainCard({ d, providers, onChanged }: { d: DomainBrief; providers: Ov
   const shown = full ?? detail.data ?? null;
   const check = async () => {
     setBusy('check');
-    const r = await act(() => api.post<DomainFull>(`/api/mail-domains/${d.id}/check`), 'Geprüft');
+    const r = await act(() => api.post<DomainFull>(`/api/mail-domains/${d.id}/check`), 'Checked');
     setBusy('');
     if (r) {
       setFull(r);
@@ -206,7 +206,7 @@ function DomainCard({ d, providers, onChanged }: { d: DomainBrief; providers: Ov
         </div>
         <div className="um-actions">
           <button className="btn" disabled={!!busy} onClick={() => void check()} data-tour="dl-recheck">
-            {busy === 'check' ? 'Prüfe …' : d.checked_at ? 'Erneut prüfen' : 'Jetzt prüfen'}
+            {busy === 'check' ? 'Checking …' : d.checked_at ? 'Check again' : 'Check now'}
           </button>
           <button className="btn secondary" onClick={() => setSetup(true)}>
             Anbieter
@@ -228,7 +228,7 @@ function DomainCard({ d, providers, onChanged }: { d: DomainBrief; providers: Ov
       <p className="um-summary">{d.summary}</p>
       {d.checked_at && (
         <button className="btn small ghost um-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? 'Details ausblenden' : 'Details und Anleitung zeigen'}
+          {open ? 'Details ausblenden' : 'Details and Anleitung zeigen'}
         </button>
       )}
       {open && detail.loading && !shown && <Spinner />}
@@ -318,7 +318,7 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
         )}
         {s.domain && !s.added && (
           <button className="btn" disabled={busy} onClick={() => void add(s.domain!, '', '')} data-tour="dl-check-sender">
-            {busy ? 'Prüfe …' : `${s.domain} jetzt prüfen`}
+            {busy ? 'Checking …' : `${s.domain} jetzt prüfen`}
           </button>
         )}
       </div>
@@ -341,14 +341,14 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
               <Input value={domain} onChange={setDomain} placeholder="meinefirma.de" autoComplete="off" spellCheck={false} />
             </Field>
             <Field label="Versand-Anbieter">
-              <Select value={provider} onChange={setProvider} placeholder="Automatisch" options={o.providers.map((p) => [p.key, p.configured ? `${p.label} (eingerichtet)` : p.label] as [string, string])} />
+              <Select value={provider} onChange={setProvider} placeholder="Automatic" options={o.providers.map((p) => [p.key, p.configured ? `${p.label} (eingerichtet)` : p.label] as [string, string])} />
             </Field>
           </div>
           <Field label="DKIM-Selektor (optional)" hint="Nur wenn dein Anbieter einen eigenen vergeben hat.">
             <Input value={selector} onChange={setSelector} maxLength={80} placeholder="z. B. s1" />
           </Field>
           <button className="btn" type="submit" disabled={!domain.trim() || busy}>
-            {busy ? 'Prüfe …' : 'Hinzufügen und prüfen'}
+            {busy ? 'Checking …' : 'Hinzufügen and check'}
           </button>
         </form>
       </div>

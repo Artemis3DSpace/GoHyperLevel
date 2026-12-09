@@ -27,13 +27,13 @@ export const isApiProvider = (kind: 'mail' | 'sms', p: string) => (kind === 'mai
 
 const WEBHOOK_HINT: Record<string, string> = {
   resend: 'Resend → Webhooks → Add Endpoint: diese Adresse, Ereignisse email.sent/delivered/bounced/complained/delivery_delayed/failed. Das Signing Secret oben eintragen.',
-  postmark: 'Postmark → Server → Webhooks: diese Adresse für Delivery, Bounce, Spam Complaint. Für eingehende Mails dieselbe Adresse unter „Inbound“ als Webhook eintragen.',
-  ses: 'SES → Configuration Set → Event destination „Amazon SNS“ (Send, Delivery, Bounce, Complaint, Reject). Im SNS-Topic ein HTTPS-Abo mit dieser Adresse anlegen – es wird automatisch bestätigt. Eingehend: Receipt Rule mit SNS-Aktion (Encoding Base64) auf ein Topic mit derselben Adresse.',
-  brevo: 'Brevo → Transaktional → Einstellungen → Webhooks: diese Adresse (delivered, hard/soft bounce, spam, blocked, unsubscribed). Eingehend: Inbound Parsing auf dieselbe Adresse.',
-  mailgun: 'Mailgun → Sending → Webhooks: diese Adresse für delivered, permanent/temporary failure, complained, unsubscribed. Eingehend: Receiving → Route mit forward("…diese Adresse").',
-  seven: 'seven.io → Entwickler → Webhooks: diese Adresse für „SMS-Status“ (dlr) und „Eingehende SMS“ (sms_mo).',
-  bird: 'Bird → Developer → Webhooks: Abo für sms.outbound (Status) und sms.inbound mit dieser Adresse.',
-  vonage: 'Vonage-Application → Messages: Inbound URL und Status URL = diese Adresse; „Signed webhooks“ mit dem Signature Secret.',
+  postmark: 'Postmark → Server → Webhooks: diese Adresse for Delivery, Bounce, Spam Complaint. for eingehende Mails the same Adresse under „Inbound“ as Webhook eintragen.',
+  ses: 'SES → Configuration Set → Event destination „Amazon SNS“ (Send, Delivery, Bounce, Complaint, Reject). in SNS-Topic a HTTPS-Abo with dieser Adresse anlegen – es is automatisch bestätigt. Eingehend: Receipt Rule with SNS-Aktion (Encoding Base64) on a Topic with derselben Adresse.',
+  brevo: 'Brevo → Transaktional → Settings → Webhooks: diese Adresse (delivered, hard/soft bounce, spam, blocked, unsubscribed). Eingehend: Inbound Parsing on the same Adresse.',
+  mailgun: 'Mailgun → Sending → Webhooks: diese Adresse for delivered, permanent/temporary failure, complained, unsubscribed. Eingehend: Receiving → Route with forward("…diese Adresse").',
+  seven: 'seven.io → Entwickler → Webhooks: diese Adresse for „SMS-Status“ (dlr) and „Eingehende SMS“ (sms_mo).',
+  bird: 'Bird → Developer → Webhooks: Abo for sms.outbound (Status) and sms.inbound with dieser Adresse.',
+  vonage: 'Vonage-Application → Messages: Inbound URL and Status URL = diese Adresse; „Signed webhooks“ with the Signature Secret.',
   plivo: 'Plivo → Messaging → Applications: Message URL = diese Adresse (POST). Statusmeldungen schickt HyperLevel bei jeder SMS mit.',
 };
 
@@ -88,20 +88,20 @@ export function ProviderPanel({ kind, provider, onSaved }: { kind: 'mail' | 'sms
         ))}
         {kind === 'mail' && (
           <>
-            <Field label="Absendername">
+            <Field label="Sender name">
               <Input value={f.fromName ?? ''} onChange={(v) => set('fromName', v)} />
             </Field>
             <Field label="Absender-E-Mail (beim Anbieter bestätigt)">
               <Input value={f.fromEmail ?? ''} onChange={(v) => set('fromEmail', v)} placeholder="info@deine-domain.de" />
             </Field>
-            <Field label="Antwort an (optional)">
+            <Field label="Reply to (optional)">
               <Input value={f.replyTo ?? ''} onChange={(v) => set('replyTo', v)} />
             </Field>
           </>
         )}
       </div>
       {d.webhook_url ? (
-        <Field label={kind === 'mail' ? (d.inbound ? 'Webhook für Zustell-Meldungen und eingehende Mails' : 'Webhook für Zustell-Meldungen') : 'Webhook für Zustellberichte und eingehende SMS'} hint={<>{WEBHOOK_HINT[provider]} Prüfung: {d.signed}.</>}>
+        <Field label={kind === 'mail' ? (d.inbound ? 'Webhook for Zustell-Meldungen and eingehende Mails' : 'Webhook for Zustell-Meldungen') : 'Webhook for Zustellberichte and eingehende SMS'} hint={<>{WEBHOOK_HINT[provider]} Prüfung: {d.signed}.</>}>
           <CodeBox text={d.webhook_url} />
         </Field>
       ) : (
@@ -115,7 +115,7 @@ export function ProviderPanel({ kind, provider, onSaved }: { kind: 'mail' | 'sms
           Verbindung testen
         </button>
         {d.configured && (
-          <button className="btn ghost danger-text" onClick={async () => confirmAsk(`${d.label}-Zugang löschen?`) && (await act(() => api.del(`/api/settings/channels/${kind}/${provider}`), 'Gelöscht')) && (s.reload(), s.data.active === provider && onSaved({ provider: 'log' }))}>
+          <button className="btn ghost danger-text" onClick={async () => confirmAsk(`${d.label}-Zugang löschen?`) && (await act(() => api.del(`/api/settings/channels/${kind}/${provider}`), 'Deleted')) && (s.reload(), s.data.active === provider && onSaved({ provider: 'log' }))}>
             Zugang löschen
           </button>
         )}

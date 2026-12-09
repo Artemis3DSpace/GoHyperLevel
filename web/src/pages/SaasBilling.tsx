@@ -5,7 +5,7 @@ import { Badge, Link, Spinner, act, confirmAsk, useLoad } from '../ui';
 
 /**
  * SaaS mode, sub-account side: the plan state the shell needs (hidden areas, billing banner)
- * and the "Abo & Rechnung" settings tab with usage, limits and the Stripe customer portal.
+ * and the "Subscription & billing" settings tab with usage, limits and the Stripe customer portal.
  */
 
 export interface SaasAccount {
@@ -37,11 +37,11 @@ export async function loadSaasAccount(): Promise<SaasAccount | null> {
 }
 
 export const SAAS_STATUS: Record<string, [string, 'green' | 'blue' | 'yellow' | 'red' | 'gray']> = {
-  active: ['aktiv', 'green'],
+  active: ['active', 'green'],
   trialing: ['Testphase', 'blue'],
-  past_due: ['Zahlung offen', 'yellow'],
-  paused: ['pausiert', 'red'],
-  canceled: ['beendet', 'gray'],
+  past_due: ['Payment pending', 'yellow'],
+  paused: ['paused', 'red'],
+  canceled: ['ended', 'gray'],
 };
 
 async function openPortal() {
@@ -63,7 +63,7 @@ export function SaasBanner({ account, onChange }: { account?: SaasAccount | null
         </button>
       )}
       {b.action === 'undo_cancel' && (
-        <button className="btn small secondary" onClick={() => act(() => api.post('/api/saas/account/cancel', { undo: true }), 'Abo läuft weiter').then((r) => r && onChange?.())}>
+        <button className="btn small secondary" onClick={() => act(() => api.post('/api/saas/account/cancel', { undo: true }), 'Subscription continues').then((r) => r && onChange?.())}>
           Kündigung zurücknehmen
         </button>
       )}
@@ -87,10 +87,10 @@ export function PlanLocked() {
 }
 
 const METERS: [key: string, label: string, monthly: boolean][] = [
-  ['contacts', 'Kontakte', false],
+  ['contacts', 'Contacts', false],
   ['users', 'Nutzer', false],
-  ['funnels', 'Funnels & Websites', false],
-  ['courses', 'Kurse', false],
+  ['funnels', 'Funnels & websites', false],
+  ['courses', 'Courses', false],
   ['emails', 'E-Mails diesen Monat', true],
   ['sms', 'SMS diesen Monat', true],
   ['ai', 'KI-Aufrufe diesen Monat', true],
@@ -106,7 +106,7 @@ function Meter({ label, used, limit, billed }: { label: string; used: number; li
         <span>{label}</span>
         <strong>
           {used.toLocaleString('de-DE')}
-          <span className="muted"> / {unlimited ? 'unbegrenzt' : limit!.toLocaleString('de-DE')}</span>
+          <span className="muted"> / {unlimited ? 'unlimited' : limit!.toLocaleString('de-DE')}</span>
         </strong>
       </div>
       {!unlimited && (
@@ -114,7 +114,7 @@ function Meter({ label, used, limit, billed }: { label: string; used: number; li
           <div style={{ width: `${pct}%` }} />
         </div>
       )}
-      {over && <small className="muted">{billed ? 'Darüber hinaus wird nach Verbrauch abgerechnet.' : 'Limit erreicht – für mehr bitte den Tarif wechseln.'}</small>}
+      {over && <small className="muted">{billed ? 'Darüber hinaus is after Verbrauch abgerechnet.' : 'Limit erreicht – for mehr please the Tarif wechseln.'}</small>}
     </div>
   );
 }
@@ -131,10 +131,10 @@ export function SubscriptionSettings() {
     await session.reload();
   };
   const [label, tone] = SAAS_STATUS[a.status ?? 'active'];
-  const every = a.plan.interval === 'year' ? 'Jahr' : 'Monat';
+  const every = a.plan.interval === 'year' ? 'Year' : 'Month';
   const cancel = async () => {
     if (!confirmAsk(`Abo „${a.plan!.name}“ zum Ende des Zeitraums${a.current_period_end ? ` (${d(a.current_period_end)})` : ''} kündigen? Bis dahin läuft alles weiter.`)) return;
-    if (await act(() => api.post('/api/saas/account/cancel'), 'Gekündigt')) await refresh();
+    if (await act(() => api.post('/api/saas/account/cancel'), 'Cancelled')) await refresh();
   };
   return (
     <div className="saas-billing">
@@ -163,7 +163,7 @@ export function SubscriptionSettings() {
           {a.current_period_end && <li>{a.cancel_at_period_end ? `Endet am ${d(a.current_period_end)}` : `Nächste Verlängerung: ${d(a.current_period_end)}`}</li>}
           {a.status === 'past_due' && a.grace_until && <li>Bitte Zahlung bis {d(a.grace_until)} erledigen – danach wird das Konto pausiert.</li>}
           {a.read_only && <li>Das Konto ist nur lesbar, bis die Zahlung da ist.</li>}
-          <li>{a.billing === 'stripe' ? 'Abrechnung über Stripe (Karte, SEPA …)' : 'Abrechnung direkt über deine Agentur'}</li>
+          <li>{a.billing === 'stripe' ? 'Abrechnung over Stripe (Karte, SEPA …)' : 'Abrechnung direkt over deine Agentur'}</li>
         </ul>
         <div className="actions">
           {a.portal ? (
@@ -172,7 +172,7 @@ export function SubscriptionSettings() {
                 <Icon name="card" /> Zahlung & Rechnungen verwalten
               </button>
               {a.cancel_at_period_end ? (
-                <button className="btn secondary" onClick={() => act(() => api.post('/api/saas/account/cancel', { undo: true }), 'Abo läuft weiter').then((r) => r && refresh())}>
+                <button className="btn secondary" onClick={() => act(() => api.post('/api/saas/account/cancel', { undo: true }), 'Subscription continues').then((r) => r && refresh())}>
                   Kündigung zurücknehmen
                 </button>
               ) : (
@@ -212,7 +212,7 @@ export function SubscriptionSettings() {
             ))}
           </div>
           <p className="muted small" style={{ marginBottom: 0 }}>
-            Für diese Bereiche {a.support_email ? <a href={`mailto:${a.support_email}?subject=${encodeURIComponent('Tarif-Upgrade')}`}>frag nach einem größeren Tarif</a> : 'frag deine Agentur nach einem größeren Tarif'}.
+            Für diese Bereiche {a.support_email ? <a href={`mailto:${a.support_email}?subject=${encodeURIComponent('Tarif-Upgrade')}`}>frag nach einem größeren Tarif</a> : 'frag deine Agentur after einem größeren Tarif'}.
           </p>
         </div>
       )}

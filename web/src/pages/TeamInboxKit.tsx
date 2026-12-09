@@ -81,9 +81,9 @@ const VIEW_ORDER: [string, IconName][] = [
   ['all', 'archive'],
 ];
 // German labels below (and the ones the server sends in meta.views/statuses/priorities) are message ids of the inbox catalog.
-const FALLBACK_LABEL: Record<string, string> = { all: 'Alle', open: 'Offen', mine: 'Mir zugewiesen', unassigned: 'Nicht zugewiesen', team: 'Team', waiting: 'Wartet auf Kontakt', done: 'Erledigt', snoozed: 'Zurückgestellt', sla: 'SLA gefährdet', mentions: 'Erwähnungen' };
-export const PRIORITY_LABEL: Record<string, string> = { low: 'Niedrig', normal: 'Normal', high: 'Hoch', urgent: 'Dringend' };
-export const STATUS_LABEL: Record<string, string> = { open: 'Offen', waiting: 'Wartet', closed: 'Erledigt' };
+const FALLBACK_LABEL: Record<string, string> = { all: 'All', open: 'Open', mine: 'Assigned to me', unassigned: 'Unassigned', team: 'Team', waiting: 'Waiting for contact', done: 'Done', snoozed: 'Snoozed', sla: 'SLA at risk', mentions: 'Mentions' };
+export const PRIORITY_LABEL: Record<string, string> = { low: 'Low', normal: 'Normal', high: 'Up', urgent: 'Urgent' };
+export const STATUS_LABEL: Record<string, string> = { open: 'Open', waiting: 'Waiting', closed: 'Done' };
 
 // --- small helpers ------------------------------------------------------------------------------------------------
 
@@ -91,9 +91,9 @@ export const STATUS_LABEL: Record<string, string> = { open: 'Offen', waiting: 'W
 export function rel(iso: string, now = Date.now()) {
   const m = Math.round((Date.parse(iso) - now) / 60000);
   const a = Math.abs(m);
-  if (a < 1) return tx('jetzt');
-  const s = a < 60 ? tx('{n} Min.', { n: a }) : a < 1440 ? tx('{n} Std.', { n: Math.round(a / 60) }) : tx('{n} T.', { n: Math.round(a / 1440) });
-  return m >= 0 ? tx('in {time}', { time: s }) : tx('seit {time}', { time: s });
+  if (a < 1) return tx('now');
+  const s = a < 60 ? tx('{n} min', { n: a }) : a < 1440 ? tx('{n} h', { n: Math.round(a / 60) }) : tx('{n} d', { n: Math.round(a / 1440) });
+  return m >= 0 ? tx('in {time}', { time: s }) : tx('for {time}', { time: s });
 }
 export const when = (iso: string) => fmtDateTime(iso, { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
 
@@ -265,7 +265,7 @@ export function ViewRail({ value, onChange, counts, meta }: { value: string; onC
   const t = useT('inbox');
   const label = (k: string) => t(meta?.views.find(([v]) => v === k)?.[1] ?? FALLBACK_LABEL[k] ?? k);
   return (
-    <nav className="tx-rail" aria-label={t('Ansichten')} data-tour="inbox-views">
+    <nav className="tx-rail" aria-label={t('Views')} data-tour="inbox-views">
       {VIEW_ORDER.map(([k, icon]) => (
         <button key={k} className={`tx-view${value === k ? ' on' : ''}`} onClick={() => onChange(k)} aria-current={value === k ? 'true' : undefined} data-view={k}>
           <Icon name={icon} size={18} />
@@ -283,15 +283,15 @@ export function slaChip(sla?: Sla): { text: string; tone: 'late' | 'warn' | 'ok'
   if (!sla?.state || !sla.due_at) return null;
   const first = sla.kind === 'first';
   const due = rel(sla.due_at);
-  if (sla.state === 'breached') return { text: first ? tx('Erste Antwort überfällig {when}', { when: due }) : tx('Antwort überfällig {when}', { when: due }), tone: 'late' };
-  return { text: first ? tx('Erste Antwort fällig {when}', { when: due }) : tx('Antwort fällig {when}', { when: due }), tone: sla.state === 'warning' ? 'warn' : 'ok' };
+  if (sla.state === 'breached') return { text: first ? tx('First reply overdue {when}', { when: due }) : tx('Reply overdue {when}', { when: due }), tone: 'late' };
+  return { text: first ? tx('First reply due {when}', { when: due }) : tx('Reply due {when}', { when: due }), tone: sla.state === 'warning' ? 'warn' : 'ok' };
 }
 
 export function RowMeta({ c }: { c: any }) {
   const t = useT('inbox');
   if (c.inbox_status === undefined && !c.sla) return null;
   const sla = slaChip(c.sla);
-  const who = c.assignee_id ? c.assignee_name : c.team_name ? t('Team {name}', { name: c.team_name }) : t('Nicht zugewiesen');
+  const who = c.assignee_id ? c.assignee_name : c.team_name ? t('Team {name}', { name: c.team_name }) : t('Unassigned');
   return (
     <div className="tx-meta">
       {(c.priority === 'urgent' || c.priority === 'high') && (
@@ -299,18 +299,18 @@ export function RowMeta({ c }: { c: any }) {
           <Icon name="flag" size={12} /> {t(PRIORITY_LABEL[c.priority])}
         </span>
       )}
-      <span className={`tx-chip who${c.assignee_id || c.team_name ? '' : ' none'}`} title={t('Zuständig')}>
+      <span className={`tx-chip who${c.assignee_id || c.team_name ? '' : ' none'}`} title={t('Owner')}>
         <Icon name="contact" size={12} /> {who}
       </span>
-      {c.inbox_status === 'waiting' && <span className="tx-chip">{t('Wartet auf Kontakt')}</span>}
+      {c.inbox_status === 'waiting' && <span className="tx-chip">{t('Waiting for contact')}</span>}
       {c.inbox_status === 'closed' && (
         <span className="tx-chip done">
-          <Icon name="ok" size={12} /> {t('Erledigt')}
+          <Icon name="ok" size={12} /> {t('Done')}
         </span>
       )}
       {c.snoozed && c.snoozed_until && (
-        <span className="tx-chip" title={t('Zurückgestellt')}>
-          <Icon name="schedule" size={12} /> {t('bis {date}', { date: when(c.snoozed_until) })}
+        <span className="tx-chip" title={t('Snoozed')}>
+          <Icon name="schedule" size={12} /> {t('until {date}', { date: when(c.snoozed_until) })}
         </span>
       )}
       {sla && sla.tone !== 'ok' && c.inbox_status !== 'closed' && !c.snoozed && <span className={`tx-chip sla-${sla.tone}`}>{sla.text}</span>}
@@ -366,12 +366,12 @@ export function snoozePresets(now = new Date()): [string, Date][] {
     x.setHours(h, 0, 0, 0);
     return x;
   };
-  const out: [string, Date][] = [['In 1 Stunde', new Date(now.getTime() + 3600_000)], ['In 3 Stunden', new Date(now.getTime() + 3 * 3600_000)]];
-  if (now.getHours() < 15) out.push(['Heute Abend (17:00)', at(now, 17)]);
-  out.push(['Morgen früh (8:00)', at(new Date(now.getTime() + 864e5), 8)]);
+  const out: [string, Date][] = [['In 1 hour', new Date(now.getTime() + 3600_000)], ['In 3 hours', new Date(now.getTime() + 3 * 3600_000)]];
+  if (now.getHours() < 15) out.push(['This evening (17:00)', at(now, 17)]);
+  out.push(['Tomorrow morning (8:00)', at(new Date(now.getTime() + 864e5), 8)]);
   const toMonday = ((8 - now.getDay()) % 7) || 7;
-  if (toMonday > 1) out.push(['Nächsten Montag (8:00)', at(new Date(now.getTime() + toMonday * 864e5), 8)]);
-  out.push(['In einer Woche', at(new Date(now.getTime() + 7 * 864e5), 8)]);
+  if (toMonday > 1) out.push(['Next Monday (8:00)', at(new Date(now.getTime() + toMonday * 864e5), 8)]);
+  out.push(['In a week', at(new Date(now.getTime() + 7 * 864e5), 8)]);
   return out;
 }
 
@@ -381,12 +381,12 @@ export function SnoozeMenu({ onPick, snoozedUntil, openKey, align }: { onPick: (
   const t = useT('inbox');
   const [custom, setCustom] = useState('');
   return (
-    <Popover label={t('Zurückstellen')} icon="schedule" openKey={openKey} align={align}>
+    <Popover label={t('Snooze')} icon="schedule" openKey={openKey} align={align}>
       {(close) => (
         <>
           {snoozedUntil && (
             <button type="button" role="menuitem" className="tx-pop-item" onClick={() => (onPick(null), close())}>
-              <Icon name="refresh" size={16} /> {t('Zurückstellung aufheben')}
+              <Icon name="refresh" size={16} /> {t('Unsnooze')}
             </button>
           )}
           {snoozePresets().map(([label, d]) => (
@@ -397,11 +397,11 @@ export function SnoozeMenu({ onPick, snoozedUntil, openKey, align }: { onPick: (
           ))}
           <div className="tx-pop-custom">
             <label className="small muted" htmlFor="tx-snooze-custom">
-              {t('Eigene Zeit')}
+              {t('Custom time')}
             </label>
             <input id="tx-snooze-custom" type="datetime-local" value={custom} min={localInput(new Date())} onChange={(e) => setCustom(e.target.value)} />
             <button type="button" className="tx-btn primary" disabled={!custom || new Date(custom).getTime() <= Date.now()} onClick={() => (onPick(new Date(custom).toISOString()), close())}>
-              {t('Zurückstellen')}
+              {t('Snooze')}
             </button>
           </div>
         </>
@@ -427,7 +427,7 @@ export function ThreadBar({ convId, st, meta, onChanged, snoozeKey }: { convId: 
   return (
     <div className="tx-bar" data-tour="inbox-bar">
       <div className="tx-field" data-tour="inbox-assign">
-        <label htmlFor="tx-assignee">{t('Zuständig')}</label>
+        <label htmlFor="tx-assignee">{t('Owner')}</label>
         <select
           id="tx-assignee"
           value={value}
@@ -436,13 +436,13 @@ export function ThreadBar({ convId, st, meta, onChanged, snoozeKey }: { convId: 
             void run(() => (v.startsWith('team:') ? api.post(`${base}/assign`, { user_id: null, team_id: v.slice(5) }) : v.startsWith('user:') ? api.post(`${base}/assign`, { user_id: v.slice(5) }) : api.post(`${base}/assign`, { user_id: null, team_id: null })));
           }}
         >
-          <option value="">{t('Niemand')}</option>
-          <optgroup label={t('Personen')}>
+          <option value="">{t('Nobody')}</option>
+          <optgroup label={t('People')}>
             {people.map((p) => (
               <option key={p.id} value={`user:${p.id}`}>
                 {p.name}
-                {p.me ? ` (${t('ich')})` : ''}
-                {p.away ? ` · ${t('abwesend')}` : ''}
+                {p.me ? ` (${t('me')})` : ''}
+                {p.away ? ` · ${t('away')}` : ''}
               </option>
             ))}
           </optgroup>
@@ -457,15 +457,15 @@ export function ThreadBar({ convId, st, meta, onChanged, snoozeKey }: { convId: 
           )}
         </select>
         {meta.me && st.assignee_id !== meta.me && (
-          <button type="button" className="tx-btn" onClick={() => run(() => api.post(`${base}/assign`, { user_id: 'me' }))} title={t('Mir zuweisen (Taste A)')} aria-label={t('Mir zuweisen')}>
-            <Icon name="contact" size={16} /> {t('Mir')}
+          <button type="button" className="tx-btn" onClick={() => run(() => api.post(`${base}/assign`, { user_id: 'me' }))} title={t('Assign to me (key A)')} aria-label={t('Assign to me')}>
+            <Icon name="contact" size={16} /> {t('Me')}
           </button>
         )}
       </div>
       <div className="tx-seg" role="group" aria-label={t('Status')} data-tour="inbox-status">
         {meta.statuses.map(([k, label]) => (
-          <button key={k} type="button" className={st.status === k ? 'on' : ''} aria-pressed={st.status === k} onClick={() => st.status !== k && run(() => api.post(`${base}/status`, { status: k }))} title={k === 'closed' ? t('Taste E') : undefined}>
-            {k === 'waiting' ? t('Wartet') : t(label)}
+          <button key={k} type="button" className={st.status === k ? 'on' : ''} aria-pressed={st.status === k} onClick={() => st.status !== k && run(() => api.post(`${base}/status`, { status: k }))} title={k === 'closed' ? t('Key E') : undefined}>
+            {k === 'waiting' ? t('Waiting') : t(label)}
           </button>
         ))}
       </div>
@@ -473,10 +473,10 @@ export function ThreadBar({ convId, st, meta, onChanged, snoozeKey }: { convId: 
         <SnoozeMenu snoozedUntil={st.snoozed_until} openKey={snoozeKey} onPick={(until) => run(() => api.post(`${base}/snooze`, { until }))} />
       </span>
       <div className="tx-field">
-        <select aria-label={t('Priorität')} value={st.priority} onChange={(e) => run(() => api.post(`${base}/priority`, { priority: e.target.value }))}>
+        <select aria-label={t('Priority')} value={st.priority} onChange={(e) => run(() => api.post(`${base}/priority`, { priority: e.target.value }))}>
           {meta.priorities.map(([k, l]) => (
             <option key={k} value={k}>
-              {t('Priorität: {level}', { level: t(l) })}
+              {t('Priority: {level}', { level: t(l) })}
             </option>
           ))}
         </select>
@@ -484,13 +484,13 @@ export function ThreadBar({ convId, st, meta, onChanged, snoozeKey }: { convId: 
       <div className="tx-state">
         {snoozed && (
           <span className="tx-chip">
-            <Icon name="schedule" size={12} /> {t('zurückgestellt bis {date}', { date: when(st.snoozed_until!) })}
+            <Icon name="schedule" size={12} /> {t('snoozed until {date}', { date: when(st.snoozed_until!) })}
           </span>
         )}
         {sla && st.status !== 'closed' && !snoozed && <span className={`tx-chip sla-${sla.tone}`}>{sla.text}</span>}
         {assignee?.away && (
-          <span className="tx-chip warn" title={t('Neue Nachrichten gehen an eine andere Person, wenn das in den Einstellungen so gewählt ist')}>
-            {assignee.back_on ? t('{name} ist abwesend bis {date}', { name: assignee.name, date: when(assignee.back_on) }) : t('{name} ist abwesend', { name: assignee.name })}
+          <span className="tx-chip warn" title={t('New messages go to someone else if the settings say so')}>
+            {assignee.back_on ? t('{name} is away until {date}', { name: assignee.name, date: when(assignee.back_on) }) : t('{name} is away', { name: assignee.name })}
           </span>
         )}
       </div>
@@ -504,18 +504,18 @@ export function CollisionBanner({ viewers }: { viewers: Viewer[] }) {
   const t = useT('inbox');
   if (!viewers.length) return null;
   const typing = viewers.filter((v) => v.typing);
-  const list = (xs: Viewer[]) => xs.map((v) => v.name).join(` ${t('und')} `);
+  const list = (xs: Viewer[]) => xs.map((v) => v.name).join(` ${t('and')} `);
   return (
     <div className={`tx-collide${typing.length ? ' typing' : ''}`} role="status" aria-live="polite" data-tour="inbox-collision">
       <span className="tx-dot" aria-hidden="true" />
       <span>
         {typing.length ? (
           <>
-            <strong>{list(typing)}</strong> {t('schreibt gerade… Antwort vorher abstimmen, damit der Kontakt nicht doppelt Post bekommt.')}
+            <strong>{list(typing)}</strong> {t('is typing… agree on the reply first so the contact does not get two answers.')}
           </>
         ) : (
           <>
-            <strong>{list(viewers)}</strong> {t('sieht sich diese Konversation gerade an.')}
+            <strong>{list(viewers)}</strong> {t('is looking at this conversation right now.')}
           </>
         )}
       </span>
@@ -566,25 +566,25 @@ export function TimelineEntry({ t: item, me, admin, convId, onChanged }: { t: Ti
   return (
     <div className={`tx-note${me && item.mentions.includes(me) ? ' for-me' : ''}`} data-tour="inbox-note">
       <div className="tx-note-tag">
-        <Icon name="lock" size={12} /> {t('Interne Notiz · nur fürs Team sichtbar')}
+        <Icon name="lock" size={12} /> {t('Internal note · visible to the team only')}
       </div>
       <div className="tx-note-body">
         <Mentions text={item.body} />
       </div>
       <div className="tx-note-meta">
         <span>
-          {item.author_name || t('Unbekannt')} · {dt(item.created_at)}
+          {item.author_name || t('Unknown')} · {dt(item.created_at)}
         </span>
         {(mine || admin) && (
           <button
             type="button"
             className="tx-link"
             onClick={async () => {
-              if (!confirmAsk(t('Notiz löschen?'))) return;
+              if (!confirmAsk(t('Delete note?'))) return;
               if (await act(() => api.del(`/api/inbox/conversations/${convId}/notes/${item.id}`))) onChanged();
             }}
           >
-            {t('Löschen')}
+            {t('Delete')}
           </button>
         )}
       </div>
@@ -642,7 +642,7 @@ export function NoteComposer({ convId, people, me, focusKey, onSaved }: { convId
     const r = await act(() => api.post<any>(`/api/inbox/conversations/${convId}/notes`, { body: text }));
     setBusy(false);
     if (!r) return;
-    toast(r.mentioned?.length ? t.plural(r.mentioned.length, { one: 'Notiz gespeichert – {n} Person benachrichtigt', other: 'Notiz gespeichert – {n} Personen benachrichtigt' }) : t('Notiz gespeichert'));
+    toast(r.mentioned?.length ? t.plural(r.mentioned.length, { one: 'Notiz gespeichert – {n} Person benachrichtigt', other: 'Note saved – {n} people notified' }) : t('Note saved'));
     setText('');
     setOpen(false);
     onSaved();
@@ -650,9 +650,9 @@ export function NoteComposer({ convId, people, me, focusKey, onSaved }: { convId
   if (!open)
     return (
       <div className="tx-notebar">
-        <button type="button" className="tx-addnote" onClick={() => (setOpen(true), setTimeout(() => ref.current?.focus(), 0))} data-tour="inbox-add-note" title={t('Taste N')}>
-          <Icon name="note" size={16} /> {t('Interne Notiz schreiben')}
-          <span className="muted small">{t('Nur das Team sieht sie – der Kontakt nie')}</span>
+        <button type="button" className="tx-addnote" onClick={() => (setOpen(true), setTimeout(() => ref.current?.focus(), 0))} data-tour="inbox-add-note" title={t('Key N')}>
+          <Icon name="note" size={16} /> {t('Write an internal note')}
+          <span className="muted small">{t('Only the team sees it – never the contact')}</span>
         </button>
       </div>
     );
@@ -660,15 +660,15 @@ export function NoteComposer({ convId, people, me, focusKey, onSaved }: { convId
     <div className="tx-notebar open">
       <div className="tx-note-edit" data-tour="inbox-note-edit">
         <div className="tx-note-tag">
-          <Icon name="lock" size={12} /> {t('Interne Notiz – wird nie an den Kontakt gesendet')}
+          <Icon name="lock" size={12} /> {t('Internal note – never sent to the contact')}
         </div>
         <textarea
           ref={ref}
           value={text}
           rows={3}
           className="tx-note-input"
-          aria-label={t('Interne Notiz')}
-          placeholder={t('Notiz fürs Team – mit @Name jemanden benachrichtigen')}
+          aria-label={t('Internal note')}
+          placeholder={t('Note for the team – notify someone with @name')}
           onChange={(e) => (setText(e.target.value), setCaret(e.target.selectionStart))}
           onSelect={(e) => setCaret((e.target as HTMLTextAreaElement).selectionStart)}
           onKeyDown={(e) => {
@@ -677,25 +677,25 @@ export function NoteComposer({ convId, people, me, focusKey, onSaved }: { convId
           }}
         />
         {matches.length > 0 && (
-          <div className="tx-mention-list" role="listbox" aria-label={t('Person erwähnen')}>
+          <div className="tx-mention-list" role="listbox" aria-label={t('Mention a person')}>
             {matches.map((p) => (
               <button key={p.id} type="button" role="option" aria-selected="false" className="tx-pop-item" onMouseDown={(e) => e.preventDefault()} onClick={() => insert(p)}>
                 <Icon name="contact" size={16} /> {p.name}
-                {p.away && <span className="muted small">{t('abwesend')}</span>}
+                {p.away && <span className="muted small">{t('away')}</span>}
               </button>
             ))}
           </div>
         )}
         <div className="tx-note-actions">
           <button type="button" className="tx-btn" onClick={addAt}>
-            @ {t('Erwähnen')}
+            @ {t('Mention')}
           </button>
           <span className="grow" />
           <button type="button" className="tx-btn" onClick={() => setOpen(false)}>
-            {t('Schließen')}
+            {t('Close')}
           </button>
           <button type="button" className="tx-btn primary" disabled={!text.trim() || busy} onClick={save}>
-            {t('Notiz speichern')}
+            {t('Save note')}
           </button>
         </div>
       </div>
@@ -710,25 +710,25 @@ export function BulkBar({ ids, meta, onDone, onClear }: { ids: string[]; meta: I
   const go = async (body: Record<string, unknown>, ok: string) => {
     const r = await act(() => api.post<{ updated: number; skipped: { error: string }[] }>('/api/inbox/bulk', { ids, ...body }));
     if (!r) return;
-    toast(r.skipped.length ? t('{updated} aktualisiert, {skipped} übersprungen: {error}', { updated: r.updated, skipped: r.skipped.length, error: r.skipped[0].error }) : `${ok}: ${r.updated}`);
+    toast(r.skipped.length ? t('{updated} updated, {skipped} skipped: {error}', { updated: r.updated, skipped: r.skipped.length, error: r.skipped[0].error }) : `${ok}: ${r.updated}`);
     onDone();
   };
   return (
-    <div className="tx-bulk" role="region" aria-label={t('Auswahl')} data-tour="inbox-bulk">
-      <strong>{t('{n} gewählt', { n: ids.length })}</strong>
-      <button type="button" className="tx-btn" onClick={() => go({ action: 'assign', user_id: 'me' }, t('Mir zugewiesen'))}>
-        {t('Mir zuweisen')}
+    <div className="tx-bulk" role="region" aria-label={t('Choice')} data-tour="inbox-bulk">
+      <strong>{t('{n} selected', { n: ids.length })}</strong>
+      <button type="button" className="tx-btn" onClick={() => go({ action: 'assign', user_id: 'me' }, t('Assigned to me'))}>
+        {t('Assign to me')}
       </button>
       <select
-        aria-label={t('Zuweisen an')}
+        aria-label={t('Assign to')}
         value=""
         onChange={(e) => {
           const v = e.target.value;
-          if (v) void go(v.startsWith('team:') ? { action: 'assign', user_id: null, team_id: v.slice(5) } : { action: 'assign', user_id: v === 'none' ? null : v }, t('Zugewiesen'));
+          if (v) void go(v.startsWith('team:') ? { action: 'assign', user_id: null, team_id: v.slice(5) } : { action: 'assign', user_id: v === 'none' ? null : v }, t('Assigned'));
         }}
       >
-        <option value="">{t('Zuweisen an…')}</option>
-        <option value="none">{t('Niemand')}</option>
+        <option value="">{t('Assign to…')}</option>
+        <option value="none">{t('Nobody')}</option>
         {meta.people.map((p) => (
           <option key={p.id} value={p.id}>
             {p.name}
@@ -740,12 +740,12 @@ export function BulkBar({ ids, meta, onDone, onClear }: { ids: string[]; meta: I
           </option>
         ))}
       </select>
-      <button type="button" className="tx-btn" onClick={() => go({ action: 'close' }, t('Erledigt'))}>
-        <Icon name="ok" size={16} /> {t('Erledigt')}
+      <button type="button" className="tx-btn" onClick={() => go({ action: 'close' }, t('Done'))}>
+        <Icon name="ok" size={16} /> {t('Done')}
       </button>
-      <SnoozeMenu onPick={(until) => go({ action: 'snooze', until }, until ? t('Zurückgestellt') : t('Aufgehoben'))} />
+      <SnoozeMenu onPick={(until) => go({ action: 'snooze', until }, until ? t('Snoozed') : t('Lifted'))} />
       <button type="button" className="tx-btn" onClick={onClear}>
-        {t('Auswahl aufheben')}
+        {t('Clear selection')}
       </button>
     </div>
   );
@@ -755,15 +755,15 @@ export function BulkBar({ ids, meta, onDone, onClear }: { ids: string[]; meta: I
 
 /** [keys, German text (message id)]. */
 export const SHORTCUTS: [string, string][] = [
-  ['J / K', 'Nächste / vorherige Konversation'],
-  ['E', 'Erledigt (oder wieder öffnen)'],
-  ['A', 'Mir zuweisen'],
-  ['S', 'Zurückstellen'],
-  ['N', 'Interne Notiz schreiben'],
-  ['R', 'Antwort schreiben'],
-  ['X', 'Konversation für Sammelaktionen markieren'],
-  ['/', 'Suchen'],
-  ['?', 'Diese Übersicht'],
+  ['J / K', 'Next / previous conversation'],
+  ['E', 'Done (or reopen)'],
+  ['A', 'Assign to me'],
+  ['S', 'Snooze'],
+  ['N', 'Write an internal note'],
+  ['R', 'Write a reply'],
+  ['X', 'Select the conversation for bulk actions'],
+  ['/', 'Search'],
+  ['?', 'This overview'],
 ];
 
 export interface ShortcutActions {
@@ -810,7 +810,7 @@ export function useInboxShortcuts(on: boolean, actions: ShortcutActions) {
 export function ShortcutHelp({ onClose }: { onClose: () => void }) {
   const t = useT('inbox');
   return (
-    <Modal title={t('Tastaturkürzel im Posteingang')} onClose={onClose}>
+    <Modal title={t('Keyboard shortcuts in the inbox')} onClose={onClose}>
       <table className="t tx-keys">
         <tbody>
           {SHORTCUTS.map(([k, what]) => (
@@ -823,7 +823,7 @@ export function ShortcutHelp({ onClose }: { onClose: () => void }) {
           ))}
         </tbody>
       </table>
-      <p className="muted small">{t('Die Kürzel gelten, solange kein Eingabefeld aktiv ist.')}</p>
+      <p className="muted small">{t('The shortcuts work as long as no input field is active.')}</p>
     </Modal>
   );
 }

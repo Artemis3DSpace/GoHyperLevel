@@ -2,7 +2,7 @@
  * Einfach-Modus of the marketing & automation editors (pure – used by the pages and tests/easy-marketing.test.ts).
  *
  * Which fields of a campaign, a workflow step or a catalogue-built form are the everyday ones and which go behind the
- * "Weitere Felder" toggle (web/src/areas/fields.tsx → MoreFields). The `…Values` helpers return what MoreFields needs to
+ * "More fields" toggle (web/src/areas/fields.tsx → MoreFields). The `…Values` helpers return what MoreFields needs to
  * open by itself: a section whose fields hold something other than their default never hides it.
  */
 
@@ -27,7 +27,7 @@ export function isTuningField(f: CatalogField): boolean {
 }
 
 /**
- * Splits catalogue fields into the main part and the "Weitere Felder" part, keeping their order: required fields always stay,
+ * Splits catalogue fields into the main part and the "More fields" part, keeping their order: required fields always stay,
  * tuning fields fold away, of the rest the first `max` stay. A field shown only for some value of another field (`showIf`)
  * follows that field and does not count.
  */
@@ -103,7 +103,7 @@ export const hasStepMore = (type: string) => type in STEP_MORE;
 /** For MoreFields `values` of a step: the secondary settings that were changed (an unset value counts as its default). */
 export function stepMoreValues(step: Record<string, unknown>): boolean[] {
   const keys: Record<string, unknown> = { ...(STEP_MORE[String(step.type)] ?? {}), ...STEP_COMMON_MORE };
-  // A designed e-mail is HTML by itself – the "Text ist HTML" switch only exists for plain text.
+  // A designed e-mail is HTML by itself – the "Text is HTML" switch only exists for plain text.
   if (step.design) delete keys.isHtml;
   return Object.entries(keys).map(([k, def]) => step[k] !== undefined && isCustomized(step[k], def));
 }

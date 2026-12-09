@@ -24,7 +24,7 @@ export function PluginActionStep({ step, set }: { step: any; set: (p: any) => vo
           Noch kein Plugin mit Automations-Schritt ist für den ganzen Sub-Account aktiv. In der <Link to="werkstatt">{NAMES.werkstatt}</Link> oder im <Link to="marktplatz">{NAMES.marktplatz}</Link> findest du welche.
         </p>
       )}
-      <Field label="Plugin-Aktion" hint="Es laufen nur Plugins, die für den ganzen Sub-Account eingerichtet sind – nie private.">
+      <Field label="Plugin-Aktion" hint="Es laufen nur Plugins, the for the ganzen Sub-Account set up are – never private.">
         <Select
           value={key}
           onChange={(v) => {

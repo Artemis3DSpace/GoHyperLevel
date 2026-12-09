@@ -26,7 +26,7 @@ export interface CompanionPrefs {
   name: string;
   /** one emoji ('' = the default: the sub-account's, the agency's or the agent's own) */
   avatar: string;
-  /** how the assistant talks: neutral, casual ("du") or formal ("Sie") */
+  /** how the assistant talks: neutral, casual ("there") or formal ("Formal (Sie)") */
   tone: 'neutral' | 'casual' | 'formal';
   wake_phrase: string;
   shortcut: boolean;
@@ -55,7 +55,7 @@ export interface CompanionPrefs {
 }
 export interface CompanionState {
   prefs: CompanionPrefs;
-  /** the effective name: the person's choice → a custom agent's name → the sub-account's / agency's default → "Assistent" */
+  /** the effective name: the person's choice → a custom agent's name → the sub-account's / agency's default → "Assistant" */
   name: string;
   /** what an empty name means for this person (the placeholder of the name field) */
   default_name: string;
@@ -74,8 +74,8 @@ export interface CompanionState {
 
 const DEFAULTS: CompanionState = {
   prefs: { agent_id: null, name: '', avatar: '', tone: 'neutral', wake_phrase: '', shortcut: true, read_aloud: null, voice_reply: true, browser_voice: '', tts_provider: 'google_speech', tts_connection_id: '', tts_voice: 'auto', tz: '', checkin: { mode: 'off', minutes: 60, times: ['08:30'], quiet_from: '20:00', quiet_to: '08:00', weekdays_only: false, only_changed: true, speak: false }, conversation_window: 8, barge_in: true, voice_engine: 'classic', live_connection_id: '', initiative: 'balanced', events: { on: true, unanswered_minutes: 30, triggers: {} }, role: 'business_developer', growth: { daily: false, time: '08:00', weekly: true } },
-  name: 'Assistent',
-  default_name: 'Assistent',
+  name: 'Assistant',
+  default_name: 'Assistant',
   avatar: '✨',
   wake_phrase: 'Hey Assistent',
   agent: { id: null, name: 'HyperLevel Agent', emoji: '✨' },
@@ -264,10 +264,10 @@ export function openOffer(o: Offer) {
 }
 /** Focus mode is open and can take a proactive offer itself. */
 export const focusTakesOffers = () => !!handlers?.proactive;
-/** The ✕ on the "Mikro an" pill, Esc: end the conversation. */
+/** The ✕ on the "Microphone on" pill, Esc: end the conversation. */
 export function endConversation() {
   handlers?.endConversation?.();
 }
 
-/** "Was brennt?", "Lagebericht", "Briefing" … – the companion's briefing instead of a dashboard question. */
+/** "What’s burning?", "Lagebericht", "Briefing" … – the companion's briefing instead of a dashboard question. */
 export const isBriefingAsk = (text: string) => /\b(was brennt|wo brennt|brennpunkte|lagebericht|lage ?bericht|briefing|what['’]?s (burning|on fire)|status report)\b/i.test(text.trim());

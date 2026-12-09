@@ -104,11 +104,11 @@ export function localMeta(m: Meta): Meta {
 
 /** A measure label as the server builds it (report-engine measureOf): a plain label or a field label with its aggregation. */
 const AGG_PATTERNS: [RegExp, string][] = [
-  [/^(.*) \(Summe\)$/, '{label} (Summe)'],
-  [/^Ø (.*)$/, 'Ø {label}'],
-  [/^(.*) \(Min\.\)$/, '{label} (Min.)'],
-  [/^(.*) \(Max\.\)$/, '{label} (Max.)'],
-  [/^(.*) \(eindeutig\)$/, '{label} (eindeutig)'],
+  [/^(.*) \(Summe\)$/, '{label} (sum)'],
+  [/^Ø (.*)$/, 'Avg. {label}'],
+  [/^(.*) \(Min\.\)$/, '{label} (min.)'],
+  [/^(.*) \(Max\.\)$/, '{label} (max.)'],
+  [/^(.*) \(eindeutig\)$/, '{label} (unique)'],
 ];
 function labelText(l: string): string {
   const t = tr('reports');
@@ -132,11 +132,11 @@ function valueText(l: string): string {
   let m = /^(\d{2})\.(\d{2})\.(\d{4})$/.exec(l);
   if (m) return dayText(m[1], m[2], m[3]);
   m = /^KW (\d+)\/(\d{4})$/.exec(l);
-  if (m) return t('KW {week}/{year}', { week: m[1], year: m[2] });
+  if (m) return t('W{week}/{year}', { week: m[1], year: m[2] });
   m = /^(\S+) (\d{4})$/.exec(l);
   if (m && MONTHS_DE.includes(m[1])) return new Intl.DateTimeFormat(intlLocale(), { month: 'short', year: 'numeric', timeZone: 'UTC' }).format(Date.UTC(+m[2], MONTHS_DE.indexOf(m[1]), 1));
   m = /^(\d+) Uhr$/.exec(l);
-  if (m) return t('{hour} Uhr', { hour: m[1] });
+  if (m) return t('{hour}:00', { hour: m[1] });
   return t(l);
 }
 
@@ -158,64 +158,64 @@ export function localResult(r: ReportResult): ReportResult {
 
 // German labels (message ids of the reports catalog), shown through t()
 export const VIZ_LIST: [Viz, string, IconName][] = [
-  ['kpi', 'Kennzahl', 'vizKpi'],
-  ['line', 'Linie', 'vizLine'],
-  ['area', 'Fläche', 'vizArea'],
-  ['bar', 'Säulen', 'vizBar'],
-  ['stacked', 'Gestapelt', 'vizStacked'],
-  ['hbar', 'Balken', 'vizHbar'],
-  ['pie', 'Kreis', 'vizPie'],
-  ['donut', 'Ring', 'vizDonut'],
-  ['funnel', 'Trichter', 'vizFunnel'],
+  ['kpi', 'Number', 'vizKpi'],
+  ['line', 'Line', 'vizLine'],
+  ['area', 'Surface', 'vizArea'],
+  ['bar', 'Columns', 'vizBar'],
+  ['stacked', 'Stacked', 'vizStacked'],
+  ['hbar', 'Bars', 'vizHbar'],
+  ['pie', 'Pie', 'vizPie'],
+  ['donut', 'Donut', 'vizDonut'],
+  ['funnel', 'Funnel', 'vizFunnel'],
   ['heatmap', 'Heatmap', 'vizHeatmap'],
-  ['table', 'Tabelle', 'vizTable'],
+  ['table', 'Table', 'vizTable'],
 ];
 
 // German labels (message ids of the reports catalog), shown through t()
 export const OP_LABELS: Record<string, string> = {
-  eq: 'ist',
-  neq: 'ist nicht',
-  in: 'ist eines von',
-  not_in: 'ist keines von',
-  contains: 'enthält',
-  not_contains: 'enthält nicht',
-  starts_with: 'beginnt mit',
-  empty: 'ist leer',
-  not_empty: 'ist nicht leer',
-  gt: 'größer als',
-  gte: 'mindestens',
-  lt: 'kleiner als',
-  lte: 'höchstens',
-  between: 'zwischen',
-  in_range: 'im Zeitraum',
-  before: 'vor dem',
-  after: 'nach dem',
-  is_true: 'ja',
-  is_false: 'nein',
-  has: 'hat Tag',
-  not_has: 'hat Tag nicht',
+  eq: 'is',
+  neq: 'is not',
+  in: 'is one of',
+  not_in: 'is none of',
+  contains: 'contains',
+  not_contains: 'does not contain',
+  starts_with: 'starts with',
+  empty: 'is empty',
+  not_empty: 'is not empty',
+  gt: 'greater than',
+  gte: 'at least',
+  lt: 'less than',
+  lte: 'at most',
+  between: 'between',
+  in_range: 'in the period',
+  before: 'before',
+  after: 'after',
+  is_true: 'yes',
+  is_false: 'no',
+  has: 'has tag',
+  not_has: 'does not have tag',
 };
 
 // German labels (message ids of the reports catalog), shown through t()
 export const BUCKETS: [string, string][] = [
-  ['day', 'Tag'],
-  ['week', 'Woche'],
-  ['month', 'Monat'],
-  ['quarter', 'Quartal'],
-  ['year', 'Jahr'],
-  ['weekday', 'Wochentag'],
-  ['hour', 'Uhrzeit'],
+  ['day', 'Day'],
+  ['week', 'Week'],
+  ['month', 'Month'],
+  ['quarter', 'Quarter'],
+  ['year', 'Year'],
+  ['weekday', 'Weekday'],
+  ['hour', 'Time'],
 ];
 
 // German labels (message ids of the reports catalog), shown through t()
 export const VISIBILITY: [string, string][] = [
-  ['private', 'Nur ich'],
-  ['team', 'Team dieses Sub-Accounts'],
-  ['admins', 'Alle Admins (Agentur)'],
+  ['private', 'Only me'],
+  ['team', 'Team of this sub-account'],
+  ['admins', 'All admins (agency)'],
 ];
 
 /** A measure from a field, labelled like the server does it (German ids of the reports catalog). */
-const AGG_LABEL: Record<string, string> = { sum: '{label} (Summe)', avg: 'Ø {label}', min: '{label} (Min.)', max: '{label} (Max.)', count_distinct: '{label} (eindeutig)' };
+const AGG_LABEL: Record<string, string> = { sum: '{label} (sum)', avg: 'Avg. {label}', min: '{label} (min.)', max: '{label} (max.)', count_distinct: '{label} (unique)' };
 const aggLabel = (agg: string, label: string) => {
   const t = tr('reports');
   return t(AGG_LABEL[agg], { label });
@@ -226,9 +226,9 @@ export function measureOptions(src: SourceMeta): { group: string; items: [string
   const t = tr('reports');
   const nums = src.fields.filter((f) => f.type === 'number');
   return [
-    { group: t('Kennzahlen'), items: [['count', src.countLabel] as [string, string], ...src.calcs.map((c) => [`calc:${c.key}`, c.label] as [string, string])] },
-    ...(nums.length ? [{ group: t('Zahlenfelder'), items: nums.flatMap((f) => (['sum', 'avg', 'min', 'max'] as const).map((a) => [`${a}:${f.key}`, aggLabel(a, f.label)] as [string, string])) }] : []),
-    { group: t('Eindeutig zählen'), items: src.fields.filter((f) => f.lookup).map((f) => [`count_distinct:${f.key}`, aggLabel('count_distinct', f.label)] as [string, string]) },
+    { group: t('Measures'), items: [['count', src.countLabel] as [string, string], ...src.calcs.map((c) => [`calc:${c.key}`, c.label] as [string, string])] },
+    ...(nums.length ? [{ group: t('Number fields'), items: nums.flatMap((f) => (['sum', 'avg', 'min', 'max'] as const).map((a) => [`${a}:${f.key}`, aggLabel(a, f.label)] as [string, string])) }] : []),
+    { group: t('Count unique'), items: src.fields.filter((f) => f.lookup).map((f) => [`count_distinct:${f.key}`, aggLabel('count_distinct', f.label)] as [string, string]) },
   ].filter((g) => g.items.length);
 }
 
@@ -315,15 +315,15 @@ export function RangePicker({ value, onChange, ranges }: { value: Query['range']
   return (
     <div className="rpt-range">
       <Select
-        aria={t('Zeitraum')}
+        aria={t('Period')}
         value={custom ? 'custom' : value}
         onChange={(v) => onChange(v === 'custom' ? { from: new Date(Date.now() - 29 * 864e5).toISOString().slice(0, 10), to: today } : v)}
-        options={[...Object.entries(ranges), ['custom', t('Benutzerdefiniert …')]] as [string, string][]}
+        options={[...Object.entries(ranges), ['custom', t('Custom …')]] as [string, string][]}
       />
       {custom && (
         <div className="row" style={{ gap: 6, flexWrap: 'nowrap' }}>
-          <Input type="date" value={value.from} onChange={(v) => onChange({ ...value, from: v })} aria-label={t('Von')} />
-          <Input type="date" value={value.to} onChange={(v) => onChange({ ...value, to: v })} aria-label={t('Bis')} />
+          <Input type="date" value={value.from} onChange={(v) => onChange({ ...value, from: v })} aria-label={t('From')} />
+          <Input type="date" value={value.to} onChange={(v) => onChange({ ...value, to: v })} aria-label={t('To')} />
         </div>
       )}
     </div>
@@ -338,7 +338,7 @@ export async function downloadCsv(name: string, query: Query, scope: string) {
     body: JSON.stringify({ name, query, scope }),
   });
   const t = tr('reports');
-  if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? t('Fehler {status}', { status: r.status }));
+  if (!r.ok) throw new Error((await r.json().catch(() => ({})))?.error ?? t('Error {status}', { status: r.status }));
   // Share sheet in the installed iPhone/iPad app (nowhere to "download" to there), a normal download elsewhere.
   await saveBlob(await r.blob(), `${name.replace(/[^\wäöüÄÖÜß-]+/g, '-') || 'bericht'}.csv`);
 }

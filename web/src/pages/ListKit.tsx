@@ -46,13 +46,13 @@ export interface ListViewConfig {
 
 /** Operators per field type; the labels are message ids of the `lists` catalog. */
 const OPS_BY_TYPE: Record<string, [string, string][]> = {
-  text: [['contains', 'enthält'], ['eq', 'ist'], ['neq', 'ist nicht'], ['not_contains', 'enthält nicht'], ['empty', 'ist leer'], ['not_empty', 'ist nicht leer']],
-  number: [['eq', '='], ['gt', '>'], ['lt', '<'], ['gte', '≥'], ['lte', '≤'], ['empty', 'ist leer'], ['not_empty', 'ist nicht leer']],
-  date: [['gt', 'nach'], ['lt', 'vor'], ['eq', 'am'], ['empty', 'ist leer'], ['not_empty', 'ist nicht leer']],
-  select: [['eq', 'ist'], ['neq', 'ist nicht'], ['empty', 'ist leer'], ['not_empty', 'ist nicht leer']],
-  multiselect: [['contains', 'enthält'], ['not_contains', 'enthält nicht'], ['empty', 'ist leer'], ['not_empty', 'ist nicht leer']],
-  checkbox: [['eq', 'ist']],
-  user: [['eq', 'ist'], ['neq', 'ist nicht'], ['empty', 'niemand'], ['not_empty', 'jemand']],
+  text: [['contains', 'contains'], ['eq', 'is'], ['neq', 'is not'], ['not_contains', 'does not contain'], ['empty', 'is empty'], ['not_empty', 'is not empty']],
+  number: [['eq', '='], ['gt', '>'], ['lt', '<'], ['gte', '≥'], ['lte', '≤'], ['empty', 'is empty'], ['not_empty', 'is not empty']],
+  date: [['gt', 'after'], ['lt', 'before'], ['eq', 'on'], ['empty', 'is empty'], ['not_empty', 'is not empty']],
+  select: [['eq', 'is'], ['neq', 'is not'], ['empty', 'is empty'], ['not_empty', 'is not empty']],
+  multiselect: [['contains', 'contains'], ['not_contains', 'does not contain'], ['empty', 'is empty'], ['not_empty', 'is not empty']],
+  checkbox: [['eq', 'is']],
+  user: [['eq', 'is'], ['neq', 'is not'], ['empty', 'nobody'], ['not_empty', 'somebody']],
 };
 export const opsFor = (type: string) => OPS_BY_TYPE[type === 'currency' ? 'number' : type === 'datetime' ? 'date' : type] ?? OPS_BY_TYPE.text;
 
@@ -69,26 +69,26 @@ export function FilterRows({ fields, value, onChange, users }: { fields: ListFie
         const opts = (def?.options ?? []).map((o) => [o, def?.optionLabels?.[o] ?? o] as [string, string]);
         return (
           <div key={i} className="filter-row">
-            <Select value={f.field} aria={t('Feld')} onChange={(v) => set(i, { field: v, op: opsFor(usable.find((x) => x.key === v)?.type ?? 'text')[0][0], value: '' })} options={usable.map((x) => [x.key, x.label] as [string, string])} />
-            <Select value={f.op} aria={t('Bedingung')} onChange={(v) => set(i, { op: v })} options={ops.map(([k, l]) => [k, t(l)] as [string, string])} />
+            <Select value={f.field} aria={t('Field')} onChange={(v) => set(i, { field: v, op: opsFor(usable.find((x) => x.key === v)?.type ?? 'text')[0][0], value: '' })} options={usable.map((x) => [x.key, x.label] as [string, string])} />
+            <Select value={f.op} aria={t('Condition')} onChange={(v) => set(i, { op: v })} options={ops.map(([k, l]) => [k, t(l)] as [string, string])} />
             {needsValue &&
               (def?.type === 'checkbox' ? (
-                <Select value={String(f.value ?? 'true')} aria={t('Wert')} onChange={(v) => set(i, { value: v === 'true' })} options={[['true', t('ja')], ['false', t('nein')]]} />
+                <Select value={String(f.value ?? 'true')} aria={t('Value')} onChange={(v) => set(i, { value: v === 'true' })} options={[['true', t('yes')], ['false', t('no')]]} />
               ) : def?.type === 'select' || def?.type === 'multiselect' ? (
-                <Select value={f.value ?? ''} aria={t('Wert')} onChange={(v) => set(i, { value: v })} placeholder={t('wählen…')} options={opts} />
+                <Select value={f.value ?? ''} aria={t('Value')} onChange={(v) => set(i, { value: v })} placeholder={t('choose…')} options={opts} />
               ) : def?.type === 'user' ? (
-                <Select value={f.value ?? ''} aria={t('Wert')} onChange={(v) => set(i, { value: v })} placeholder={t('wählen…')} options={(users ?? []).map((u) => [u.id, u.name] as [string, string])} />
+                <Select value={f.value ?? ''} aria={t('Value')} onChange={(v) => set(i, { value: v })} placeholder={t('choose…')} options={(users ?? []).map((u) => [u.id, u.name] as [string, string])} />
               ) : (
-                <Input value={f.value ?? ''} aria-label={t('Wert')} type={def?.type === 'date' || def?.type === 'datetime' ? 'date' : def?.type === 'number' || def?.type === 'currency' ? 'number' : 'text'} onChange={(v) => set(i, { value: v })} placeholder={t('Wert')} />
+                <Input value={f.value ?? ''} aria-label={t('Value')} type={def?.type === 'date' || def?.type === 'datetime' ? 'date' : def?.type === 'number' || def?.type === 'currency' ? 'number' : 'text'} onChange={(v) => set(i, { value: v })} placeholder={t('Value')} />
               ))}
-            <button type="button" className="icon-btn" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={t('Filter entfernen')}>
+            <button type="button" className="icon-btn" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={t('Remove filter')}>
               ✕
             </button>
           </div>
         );
       })}
       <button type="button" className="btn small secondary" onClick={() => usable[0] && onChange([...value, { field: usable[0].key, op: opsFor(usable[0].type)[0][0], value: '' }])}>
-        + {t('Filter')}
+        + {t('Filters')}
       </button>
     </div>
   );
@@ -115,16 +115,16 @@ export function ColumnsModal({ fields, value, onChange, onClose }: { fields: Lis
   const ordered = [...(cols.map((k) => fields.find((f) => f.key === k)).filter(Boolean) as ListField[]), ...fields.filter((f) => !cols.includes(f.key))];
   return (
     <Modal
-      title={t('Spalten')}
+      title={t('Columns')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={!cols.length} onClick={() => (onChange(cols), onClose())}>
-          {t('Übernehmen')}
+          {t('Apply')}
         </button>
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Haken setzen, dann ziehen oder mit den Pfeilen sortieren.')}
+        {t('Tick the columns, then drag or use the arrows to sort them.')}
       </p>
       <div className="col-pick">
         {ordered.map((f) => {
@@ -146,10 +146,10 @@ export function ColumnsModal({ fields, value, onChange, onClose }: { fields: Lis
               <Check checked={on} onChange={(v) => setCols(v ? [...cols, f.key] : cols.filter((c) => c !== f.key))} label={f.label} />
               {on && (
                 <span className="actions">
-                  <button type="button" className="icon-btn" disabled={i === 0} onClick={() => moveTo(f.key, i - 1)} aria-label={t('{name} nach oben', { name: f.label })}>
+                  <button type="button" className="icon-btn" disabled={i === 0} onClick={() => moveTo(f.key, i - 1)} aria-label={t('Move {name} up', { name: f.label })}>
                     ↑
                   </button>
-                  <button type="button" className="icon-btn" disabled={i === cols.length - 1} onClick={() => moveTo(f.key, i + 1)} aria-label={t('{name} nach unten', { name: f.label })}>
+                  <button type="button" className="icon-btn" disabled={i === cols.length - 1} onClick={() => moveTo(f.key, i + 1)} aria-label={t('Move {name} down', { name: f.label })}>
                     ↓
                   </button>
                 </span>
@@ -223,22 +223,22 @@ export function SmartListTabs({ object, allLabel, base, current, active, onApply
     <span key={id || 'all'} className={`chip sl-tab${active === id ? ' on' : ''}`} role="presentation">
       <button type="button" role="tab" aria-selected={active === id} className="sl-tab-btn" onClick={() => onApply(id, v ? v.config : base)}>
         {v?.shared && (
-          <span className="sl-team" title={t('Fürs Team')}>
+          <span className="sl-team" title={t('For the team')}>
             <Icon name="contacts" size={13} />
           </span>
         )}
         {label}
       </button>
-      <button type="button" className={`chip-x sl-pin${pin === id || (!id && !pin) ? ' on' : ''}`} aria-pressed={pin === id || (!id && !pin)} aria-label={pin === id || (!id && !pin) ? t('{name} ist deine Standard-Ansicht', { name: label }) : t('{name} als Standard anheften', { name: label })} title={t('Als Standard anheften')} onClick={() => togglePin(id)}>
+      <button type="button" className={`chip-x sl-pin${pin === id || (!id && !pin) ? ' on' : ''}`} aria-pressed={pin === id || (!id && !pin)} aria-label={pin === id || (!id && !pin) ? t('{name} is your default view', { name: label }) : t('Pin {name} as your default', { name: label })} title={t('Pin as default')} onClick={() => togglePin(id)}>
         {pin === id || (!id && !pin) ? '★' : '☆'}
       </button>
       {v?.mine && (
         <button
           type="button"
           className="chip-x"
-          aria-label={t('Smart List {name} löschen', { name: label })}
+          aria-label={t('Delete smart list {name}', { name: label })}
           onClick={async () => {
-            if (!confirmAsk(t('Smart List „{name}“ löschen?', { name: label }))) return;
+            if (!confirmAsk(t('Delete smart list “{name}”?', { name: label }))) return;
             if (await act(() => api.del(`/api/object-views/${id}`))) {
               if (pin === id) togglePin(id);
               if (active === id) onApply('', base);
@@ -252,27 +252,27 @@ export function SmartListTabs({ object, allLabel, base, current, active, onApply
     </span>
   );
   return (
-    <div className="views-bar sl-tabs" role="tablist" aria-label={t('Smart Lists')} data-tour="smart-list-tabs">
+    <div className="views-bar sl-tabs" role="tablist" aria-label={t('Smart lists')} data-tour="smart-list-tabs">
       {tab('', allLabel)}
       {list.map((v) => tab(v.id, v.name, v))}
       {dirty && cur?.mine && (
-        <button className="btn small secondary" onClick={() => act(() => api.patch(`/api/object-views/${cur.id}`, { config: current }), t('Smart List gespeichert')).then(views.reload)}>
-          {t('Änderungen speichern')}
+        <button className="btn small secondary" onClick={() => act(() => api.patch(`/api/object-views/${cur.id}`, { config: current }), t('Smart list saved')).then(views.reload)}>
+          {t('Save changes')}
         </button>
       )}
       <button className="btn small ghost" data-tour="smart-list-add" onClick={() => setSaving(true)}>
-        + {t('Smart List')}
+        + {t('Smart list')}
       </button>
       {saving && (
         <Modal
-          title={t('Neue Smart List')}
+          title={t('New smart list')}
           onClose={() => setSaving(false)}
           footer={
             <button
               className="btn"
               disabled={!name.trim()}
               onClick={async () => {
-                const v = await act(() => api.post<SavedView>('/api/object-views', { object, name, shared, config: current }), t('Smart List gespeichert'));
+                const v = await act(() => api.post<SavedView>('/api/object-views', { object, name, shared, config: current }), t('Smart list saved'));
                 if (!v) return;
                 setSaving(false);
                 setName('');
@@ -280,15 +280,15 @@ export function SmartListTabs({ object, allLabel, base, current, active, onApply
                 onApply(v.id, v.config);
               }}
             >
-              {t('Speichern')}
+              {t('Save')}
             </button>
           }
         >
           <Field label={t('Name')}>
-            <Input value={name} onChange={setName} placeholder={t('z. B. Heiße Deals über 5.000 €')} autoFocus />
+            <Input value={name} onChange={setName} placeholder={t('e.g. Hot deals over €5,000')} autoFocus />
           </Field>
-          <Check checked={shared} onChange={setShared} label={t('Für alle im Team sichtbar')} />
-          <p className="muted small">{t('Gespeichert werden Suche, Filter, Spalten und Sortierung.')}</p>
+          <Check checked={shared} onChange={setShared} label={t('Visible to the whole team')} />
+          <p className="muted small">{t('Search, filters, columns and sort order are saved.')}</p>
         </Modal>
       )}
     </div>
@@ -310,7 +310,7 @@ export function DataTable({ fields, columns, rows, cell, sort, onSort, onRow, se
         <thead>
           <tr>
             <th className="sel">
-              <input type="checkbox" checked={all} onChange={(e) => onSelect(e.target.checked ? [...new Set([...selected, ...ids])] : selected.filter((x) => !ids.includes(x)))} aria-label={t('Alle auf dieser Seite wählen')} />
+              <input type="checkbox" checked={all} onChange={(e) => onSelect(e.target.checked ? [...new Set([...selected, ...ids])] : selected.filter((x) => !ids.includes(x)))} aria-label={t('Select all on this page')} />
             </th>
             {defs.map((f) => {
               const on = sort === f.key || sort === `-${f.key}`;
@@ -332,7 +332,7 @@ export function DataTable({ fields, columns, rows, cell, sort, onSort, onRow, se
           {rows.map((r) => (
             <tr key={r.id} className={`click${selected.includes(r.id) ? ' on' : ''}`} {...pressable(() => onRow(r))}>
               <td className="sel" onClick={(e) => e.stopPropagation()}>
-                <input type="checkbox" checked={selected.includes(r.id)} onChange={(e) => onSelect(e.target.checked ? [...selected, r.id] : selected.filter((x) => x !== r.id))} aria-label={t('Zeile wählen')} />
+                <input type="checkbox" checked={selected.includes(r.id)} onChange={(e) => onSelect(e.target.checked ? [...selected, r.id] : selected.filter((x) => x !== r.id))} aria-label={t('Select row')} />
               </td>
               {defs.map((f, i) => (
                 <td key={f.key} className={i === 0 ? 'strong' : undefined}>
@@ -351,11 +351,11 @@ export function BulkBar({ count, onClear, children }: { count: number; onClear: 
   const t = useT('lists');
   if (!count) return null;
   return (
-    <div className="bulk-bar list-bulk" role="region" aria-label={t('Massenaktionen')} data-tour="list-bulk">
-      <strong>{t.plural(count, { one: '{n} ausgewählt', other: '{n} ausgewählt' })}</strong>
+    <div className="bulk-bar list-bulk" role="region" aria-label={t('Bulk actions')} data-tour="list-bulk">
+      <strong>{t.plural(count, { one: '{n} selected', other: '{n} selected' })}</strong>
       {children}
       <button type="button" className="btn small ghost" onClick={onClear}>
-        {t('Auswahl aufheben')}
+        {t('Clear selection')}
       </button>
     </div>
   );
@@ -367,11 +367,11 @@ export function ListPager({ total, page, size, onPage }: { total: number; page: 
   return (
     <div className="row" style={{ marginTop: 12, justifyContent: 'center', alignItems: 'center' }}>
       <button className="btn small secondary" disabled={!page} onClick={() => onPage(page - 1)}>
-        ← {t('Zurück')}
+        ← {t('Back')}
       </button>
-      <span className="muted">{t('Seite {page} von {pages}', { page: page + 1, pages: Math.ceil(total / size) })}</span>
+      <span className="muted">{t('Page {page} of {pages}', { page: page + 1, pages: Math.ceil(total / size) })}</span>
       <button className="btn small secondary" disabled={(page + 1) * size >= total} onClick={() => onPage(page + 1)}>
-        {t('Weiter')} →
+        {t('Next')} →
       </button>
     </div>
   );

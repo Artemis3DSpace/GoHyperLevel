@@ -14,7 +14,7 @@ const PEM_HINT = '-----BEGIN PRIVATE KEY-----\n…\n-----END PRIVATE KEY-----'; 
 
 const COUNTRIES: [string, string][] = [
   ['DE', 'Deutschland'],
-  ['AT', 'Österreich'],
+  ['AT', 'Austria'],
   ['NL', 'Niederlande'],
   ['BE', 'Belgien'],
   ['LU', 'Luxemburg'],
@@ -24,7 +24,7 @@ const COUNTRIES: [string, string][] = [
   ['PT', 'Portugal'],
   ['IE', 'Irland'],
   ['PL', 'Polen'],
-  ['DK', 'Dänemark'],
+  ['DK', 'Denmark'],
   ['SE', 'Schweden'],
   ['NO', 'Norwegen'],
   ['FI', 'Finnland'],
@@ -50,7 +50,7 @@ export function BankSyncPanel({ onSynced }: { onSynced: () => void }) {
       toastError(new Error(p.get('msg') || 'Verbinden fehlgeschlagen'));
       return;
     }
-    toast('Bank verbunden – die Umsätze werden abgerufen');
+    toast('Bank connected – the transactions are abgerufen');
     const timers = [3000, 9000].map((ms) => window.setTimeout(() => (reload(), onSynced()), ms));
     return () => timers.forEach((x) => window.clearTimeout(x));
   }, []);
@@ -64,7 +64,7 @@ export function BankSyncPanel({ onSynced }: { onSynced: () => void }) {
     const r = await act(() => api.post(`/api/accounting/bank/sync/${c.id}/run`));
     setBusy('');
     if (r) {
-      toast(r.added ? `${r.added} neue Umsätze, ${r.matched} zugeordnet` : 'Keine neuen Umsätze');
+      toast(r.added ? `${r.added} neue Umsätze, ${r.matched} zugeordnet` : 'No neuen transactions');
       onSynced();
     }
     reload();
@@ -99,12 +99,12 @@ export function BankSyncPanel({ onSynced }: { onSynced: () => void }) {
       {!s.ready ? (
         <p className="muted small" style={{ marginBottom: 0 }}>
           Umsätze automatisch abrufen statt Dateien hochladen: über <strong>Enable Banking</strong> (lizenzierter PSD2-Dienst, nur lesend, fast alle deutschen Banken und Sparkassen).{' '}
-          {s.admin ? 'Dafür einmal unter „Agentur-Zugang“ die App-ID und den privaten Schlüssel eintragen.' : 'Das richtet die Agentur einmal ein – bitte dort fragen.'}
+          {s.admin ? 'Dafür einmal under „Agentur-Zugang“ the App-ID and the privaten Schlüssel eintragen.' : 'Das richtet die Agentur einmal ein – bitte dort fragen.'}
         </p>
       ) : !conns.length ? (
         <p className="muted small" style={{ marginBottom: 0 }}>
           Verbinde dein Geschäftskonto mit dem Login deiner Bank: Die gebuchten Umsätze kommen dann alle 8 Stunden von selbst und werden mit offenen Rechnungen und Belegen abgeglichen. Nur lesend – Überweisungen sind darüber nicht möglich. Die Freigabe gilt bis zu 180 Tage.
-          {!s.can_manage && ' Verbinden dürfen Admins und Personen mit dem Recht „Einstellungen“.'}
+          {!s.can_manage && ' Verbinden dürfen Admins and Personen with the Recht „Settings“.'}
         </p>
       ) : (
         <div className="table-wrap" style={{ marginTop: 8 }}>
@@ -129,7 +129,7 @@ export function BankSyncPanel({ onSynced }: { onSynced: () => void }) {
                   <td style={{ verticalAlign: 'top' }}>
                     {(c.accounts ?? []).map((a: any) => (
                       <div key={a.id} className="row" style={{ alignItems: 'center', gap: 10, marginBottom: 4 }}>
-                        <Check checked={a.enabled} onChange={(v) => toggle(c, a, v)} label={<span>{a.name || 'Konto'} <span className="muted">{ibanShort(a.iban)}</span></span>} aria={`${a.name || 'Konto'} abrufen`} />
+                        <Check checked={a.enabled} onChange={(v) => toggle(c, a, v)} label={<span>{a.name || 'Account'} <span className="muted">{ibanShort(a.iban)}</span></span>} aria={`${a.name || 'Account'} abrufen`} />
                         {a.balance_cents != null && <span className="muted small">Saldo {money(a.balance_cents, a.balance_currency || a.currency)}</span>}
                       </div>
                     ))}
@@ -199,12 +199,12 @@ function ConnectDialog({ preset, onClose }: { preset: { bank?: string; country?:
     >
       <div className="row" style={{ gap: 10 }}>
         <div style={{ width: 180 }}>
-          <Field label="Land">
+          <Field label="Country">
             <Select value={country} onChange={(v) => (setCountry(v), setBank(''))} options={COUNTRIES} />
           </Field>
         </div>
         <div style={{ flex: 1 }}>
-          <Field label="Bank suchen">
+          <Field label="Looking for bank">
             <Input value={q} onChange={setQ} placeholder="z. B. Sparkasse, Volksbank, Commerzbank …" autoFocus />
           </Field>
         </div>
@@ -257,7 +257,7 @@ function AgencyDialog({ onClose }: { onClose: () => void }) {
     const body: Record<string, unknown> = { app_id: appId ?? c?.app_id ?? '' };
     if (clear) body.private_key = null;
     else if (key.trim()) body.private_key = key.trim();
-    if ((await act(() => api.put('/api/accounting/bank/sync/agency', body), 'Gespeichert')) !== undefined) {
+    if ((await act(() => api.put('/api/accounting/bank/sync/agency', body), 'Saved')) !== undefined) {
       setKey('');
       void cur.reload();
     }
@@ -297,13 +297,13 @@ function AgencyDialog({ onClose }: { onClose: () => void }) {
           <Field label="App-ID (Application ID)">
             <Input value={appId ?? c.app_id} onChange={setAppId} placeholder="1a2b3c4d-…" spellCheck={false} />
           </Field>
-          <Field label="Privater Schlüssel (.pem)" hint={c.key_set ? 'Hinterlegt – nur ausfüllen, um ihn zu ersetzen.' : undefined}>
+          <Field label="Privater Schlüssel (.pem)" hint={c.key_set ? 'Hinterlegt – nur ausfüllen, um ihn to ersetzen.' : undefined}>
             <Textarea value={key} onChange={setKey} rows={6} placeholder={c.key_set ? '•••••••• (hinterlegt)' : PEM_HINT} spellCheck={false} autoComplete="off" style={{ fontFamily: 'monospace', fontSize: 12 }} />
           </Field>
           <div className="row" style={{ alignItems: 'center' }}>
             {c.ready ? <Badge tone="green">Eingerichtet</Badge> : <Badge tone="yellow">Noch nicht eingerichtet</Badge>}
             {c.key_set && (
-              <button className="btn ghost small" onClick={() => confirmAsk('Den privaten Schlüssel entfernen? Danach ruft keine Bankverbindung mehr ab.') && save(true)}>
+              <button className="btn ghost small" onClick={() => confirmAsk('the privaten Schlüssel entfernen? Danach ruft no Bankverbindung mehr ab.') && save(true)}>
                 Schlüssel entfernen
               </button>
             )}

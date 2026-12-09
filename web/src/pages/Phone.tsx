@@ -139,7 +139,7 @@ export async function startPhone() {
     if (gen !== generation) return;
     const d = new DeviceClass(tok.token, {
       edge: tok.edge,
-      closeProtection: 'Ein Anruf läuft – die Seite wirklich verlassen?',
+      closeProtection: 'a Anruf läuft – the Seite wirklich verlassen?',
       codecPreferences: ['opus', 'pcmu'],
       logLevel: 'error',
       appName: 'gohigh',
@@ -154,7 +154,7 @@ export async function startPhone() {
     });
     d.on('registered', () => setState({ registered: true }));
     d.on('unregistered', () => setState({ registered: false }));
-    d.on('error', (e: any) => phoneError(`Telefon: ${e?.message ?? 'Fehler'}`));
+    d.on('error', (e: any) => phoneError(`Telefon: ${e?.message ?? 'Error'}`));
     d.on('incoming', onIncoming);
     void applySavedDevices(d);
     setState({ status: 'ready', available: st.available, incomingAllowed: !!tok.incoming, number: tok.number });
@@ -229,7 +229,7 @@ function track(call: Call, info: Omit<ActiveCall, 'muted'>) {
   call.on('cancel', end);
   call.on('reject', end);
   call.on('error', (e: any) => {
-    toastError(`Anruf: ${e?.message ?? 'Fehler'}`);
+    toastError(`Anruf: ${e?.message ?? 'Error'}`);
     end();
   });
 }
@@ -238,7 +238,7 @@ function onIncoming(call: Call) {
   if (current || ringing) return call.reject();
   ringing = call;
   const p = call.customParameters;
-  setState({ incoming: { number: p.get('from') || call.parameters?.From || 'Unbekannt', name: p.get('name') || '', callId: p.get('callId') || '', transfer: p.get('transfer') || undefined } });
+  setState({ incoming: { number: p.get('from') || call.parameters?.From || 'Unknown', name: p.get('name') || '', callId: p.get('callId') || '', transfer: p.get('transfer') || undefined } });
   const clear = () => {
     if (ringing !== call) return;
     ringing = null;
@@ -274,7 +274,7 @@ export function ignoreIncoming() {
 export async function phoneDial(number: string, opts: { contactId?: string; name?: string; dialerItem?: string } = {}): Promise<boolean> {
   if (!device || state.status !== 'ready') return false;
   if (current) {
-    toast('Es läuft schon ein Anruf.');
+    toast('Es läuft already a Anruf.');
     setState({ open: true });
     return true;
   }
@@ -310,7 +310,7 @@ export async function holdCall() {
 
 export async function resumeCall(callId: string) {
   if (!device) return;
-  if (current) return toast('Erst den laufenden Anruf beenden oder halten.');
+  if (current) return toast('only the current Anruf beenden or halten.');
   const h = state.held.find((x) => x.callId === callId);
   if (!h) return;
   setState({ held: state.held.filter((x) => x.callId !== callId) });
@@ -417,7 +417,7 @@ export function BrowserPhone() {
     <>
       {p.incoming && <IncomingPopup inc={p.incoming} />}
       {p.open && <PhonePanel />}
-      <button data-tour="phone-fab" className={`phone-fab${p.call ? ' live' : ''}${p.held.length ? ' held' : ''}`} onClick={() => setState({ open: !state.open })} aria-label="Telefon" title={p.status === 'error' ? `Telefon: ${p.error}` : 'Telefon'}>
+      <button data-tour="phone-fab" className={`phone-fab${p.call ? ' live' : ''}${p.held.length ? ' held' : ''}`} onClick={() => setState({ open: !state.open })} aria-label="Phone" title={p.status === 'error' ? `Telefon: ${p.error}` : 'Phone'}>
         <Icon name="phone" size={22} />
         {p.call?.startedAt ? <CallClock since={p.call.startedAt} /> : null}
         <span className={`dot ${p.status === 'error' ? 'err' : p.registered ? 'on' : 'off'}`} />
@@ -474,14 +474,14 @@ function PhonePanel() {
   }, [devices, transfer]);
   const status = p.status === 'error' ? p.error : !p.incomingAllowed ? 'Nur ausgehend' : p.registered ? 'Erreichbar' : p.available ? 'Verbindet…' : 'Nicht erreichbar';
   return (
-    <div className="phone-panel" role="dialog" aria-label="Telefon">
+    <div className="phone-panel" role="dialog" aria-label="Phone">
       <div className="phone-head">
         <strong>Telefon</strong>
         <span className={`phone-state ${p.registered ? 'on' : ''}`}>{status}</span>
-        <button className="icon-btn" onClick={() => setDevices(true)} aria-label="Audiogeräte" title="Mikrofon & Lautsprecher">
+        <button className="icon-btn" onClick={() => setDevices(true)} aria-label="Audio Equipment" title="Mikrofon & Lautsprecher">
           <Icon name="headset" size={16} />
         </button>
-        <button className="icon-btn" onClick={() => setState({ open: false })} aria-label="Schließen" title="Schließen (Esc)">
+        <button className="icon-btn" onClick={() => setState({ open: false })} aria-label="Close" title="Close (Esc)">
           ✕
         </button>
       </div>
@@ -489,14 +489,14 @@ function PhonePanel() {
         <div className="phone-call">
           <div className="phone-who">{c.name || c.number}</div>
           {c.name && <div className="muted">{c.number}</div>}
-          <div className="phone-timer">{c.holding ? 'Wird gehalten…' : c.state === 'open' && c.startedAt ? clock(Date.now() - c.startedAt) : c.state === 'ringing' ? 'Klingelt…' : 'Verbinde…'}</div>
+          <div className="phone-timer">{c.holding ? 'Wird gehalten…' : c.state === 'open' && c.startedAt ? clock(Date.now() - c.startedAt) : c.state === 'ringing' ? 'Klingelt…' : 'Connecting…'}</div>
           {keypad && <Keypad onKey={sendDigit} />}
           <div className="phone-controls">
             <button className={`phone-ctl${c.muted ? ' on' : ''}`} onClick={toggleMute} aria-pressed={c.muted} title={c.muted ? 'Stummschaltung aufheben' : 'Stumm schalten'}>
               <Icon name={c.muted ? 'micOff' : 'mic'} size={18} />
-              <span>{c.muted ? 'Stumm' : 'Mikro'}</span>
+              <span>{c.muted ? 'Muted' : 'Mikro'}</span>
             </button>
-            <button className="phone-ctl" onClick={holdCall} disabled={c.state !== 'open' || c.holding} title="Halten – der Anrufer hört Wartemusik">
+            <button className="phone-ctl" onClick={holdCall} disabled={c.state !== 'open' || c.holding} title="Halten – the Anrufer hört Wartemusik">
               <Icon name="pause" size={18} />
               <span>Halten</span>
             </button>
@@ -523,7 +523,7 @@ function PhonePanel() {
           <div className="phone-number">
             <input value={num} onChange={(e) => setNum(e.target.value)} placeholder="Nummer eingeben" inputMode="tel" autoComplete="tel" aria-label="Telefonnummer" />
             {num && (
-              <button type="button" className="icon-btn" onClick={() => setNum(num.slice(0, -1))} aria-label="Löschen">
+              <button type="button" className="icon-btn" onClick={() => setNum(num.slice(0, -1))} aria-label="Delete">
                 <Icon name="backspace" size={16} />
               </button>
             )}
@@ -532,7 +532,7 @@ function PhonePanel() {
           <button className="btn phone-accept phone-go" disabled={!num.trim() || p.status !== 'ready'}>
             <Icon name="phone" size={16} /> Anrufen
           </button>
-          {p.incomingAllowed && <Check checked={p.available} onChange={(v) => void setAvailable(v)} label="Für eingehende Anrufe erreichbar" />}
+          {p.incomingAllowed && <Check checked={p.available} onChange={(v) => void setAvailable(v)} label="for eingehende Anrufe erreichbar" />}
           {p.number && <div className="muted small">Angezeigte Nummer: {p.number}</div>}
         </form>
       )}
@@ -545,7 +545,7 @@ function PhonePanel() {
               <button className="btn small" onClick={() => void resumeCall(h.callId)} disabled={!!c}>
                 Fortsetzen
               </button>
-              <button className="btn small secondary" onClick={() => setTransfer({ callId: h.callId, held: true, name: h.name || h.number })} title="An eine Kollegin, einen Kollegen oder eine Nummer übergeben">
+              <button className="btn small secondary" onClick={() => setTransfer({ callId: h.callId, held: true, name: h.name || h.number })} title="Transfer to a colleague or a number">
                 Übergeben
               </button>
               <button className="btn small danger" onClick={() => void hangUpHeld(h.callId)} aria-label="Gehaltenen Anruf beenden">
@@ -614,15 +614,15 @@ function DevicesModal({ onClose }: { onClose: () => void }) {
     <Modal title="Mikrofon & Lautsprecher" onClose={onClose}>
       {err && <p className="voice-warn small">{err}</p>}
       <Field label="Mikrofon">
-        <Select value={sel.input} onChange={(v) => void pick('input', v)} placeholder="Standard" options={opts(inputs)} />
+        <Select value={sel.input} onChange={(v) => void pick('input', v)} placeholder="Default" options={opts(inputs)} />
       </Field>
       {canPickOutput ? (
         <>
           <Field label="Lautsprecher / Headset">
-            <Select value={sel.output} onChange={(v) => void pick('output', v)} placeholder="Standard" options={opts(outputs)} />
+            <Select value={sel.output} onChange={(v) => void pick('output', v)} placeholder="Default" options={opts(outputs)} />
           </Field>
           <Field label="Klingelton auf">
-            <Select value={sel.ringtone} onChange={(v) => void pick('ringtone', v)} placeholder="Standard" options={opts(outputs)} />
+            <Select value={sel.ringtone} onChange={(v) => void pick('ringtone', v)} placeholder="Default" options={opts(outputs)} />
           </Field>
         </>
       ) : (
@@ -632,7 +632,7 @@ function DevicesModal({ onClose }: { onClose: () => void }) {
   );
 }
 
-/** "Wählen" in the call log: opens the dialer when the browser phone is on. */
+/** "Choose" in the call log: opens the dialer when the browser phone is on. */
 export function PhoneDialButton() {
   const p = usePhone();
   if (p.status !== 'ready') return null;
@@ -646,7 +646,7 @@ export function PhoneDialButton() {
 // --- settings (Einstellungen → Telefonie) -------------------------------------------------------
 
 const INCOMING: [string, string][] = [
-  ['parallel', 'Browser und Handy klingeln gleichzeitig'],
+  ['parallel', 'Browser and phone klingeln gleichzeitig'],
   ['browser_only', 'Nur im Browser (Handy nur, wenn niemand im Browser erreichbar ist)'],
   ['off', 'Nur Handy – der Browser telefoniert nur ausgehend'],
 ];
@@ -662,7 +662,7 @@ export function BrowserPhoneSettings() {
   const set = (p: any) => setS({ ...s, ...p });
   const save = async () => {
     const { enabled, api_key_sid, api_secret, twiml_app_sid, incoming, edge } = s;
-    const r = await act(() => api.put('/api/phone/settings', { enabled, api_key_sid, api_secret, twiml_app_sid, incoming, edge }), 'Gespeichert');
+    const r = await act(() => api.put('/api/phone/settings', { enabled, api_key_sid, api_secret, twiml_app_sid, incoming, edge }), 'Saved');
     if (r) {
       data.setData(r);
       void restartPhone();
@@ -685,7 +685,7 @@ export function BrowserPhoneSettings() {
         <Field label="API Key SID" hint="Twilio-Konsole → Account → API keys & tokens → Create API key (Standard).">
           <Input value={s.api_key_sid} onChange={(v) => set({ api_key_sid: v })} placeholder="SK…" autoComplete="off" />
         </Field>
-        <Field label="API Key Secret" hint="Wird verschlüsselt gespeichert und nie wieder angezeigt.">
+        <Field label="API Key Secret" hint="Stored encrypted and never shown again.">
           <Input type="password" value={s.api_secret} onChange={(v) => set({ api_secret: v })} autoComplete="new-password" />
         </Field>
         <Field label="TwiML App SID" hint="Twilio → Voice → TwiML Apps; Voice-URL siehe unten.">
@@ -706,7 +706,7 @@ export function BrowserPhoneSettings() {
         <button
           className="btn small secondary"
           disabled={busy}
-          title="Legt API-Key und TwiML-App mit Account SID und Auth Token an (bzw. trägt die Adressen bei der vorhandenen App ein)"
+          title="Legt API-Key and TwiML-App with Account SID and Auth Token to (or. trägt the Adressen for the vorhandenen App a)"
           onClick={async () => {
             setBusy(true);
             const r = await act(() => api.post('/api/phone/setup'), 'Bei Twilio eingerichtet');

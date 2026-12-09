@@ -7,9 +7,9 @@ import type { BoardFull, Catalogue, Change, ComposeResult } from './types';
 const KIND: Record<Change['kind'], IconName> = { add: 'plus', remove: 'trash', move: 'move', resize: 'columns', configure: 'toggles', rename: 'edit', theme: 'palette' };
 
 const RISK: Record<string, { text: string; cls: string }> = {
-  low: { text: 'Nur das Layout ändert sich', cls: 'low' },
-  normal: { text: 'Ändert, was angezeigt wird', cls: 'normal' },
-  high: { text: 'Bettet Externes ein oder legt Knöpfe an, die etwas starten – bitte genau prüfen', cls: 'high' },
+  low: { text: 'Nur the Layout ändert sich', cls: 'low' },
+  normal: { text: 'Ändert, what angezeigt is', cls: 'normal' },
+  high: { text: 'Bettet Externes a or legt Knöpfe to, the etwas starten – please genau check', cls: 'high' },
 };
 
 /** What the board would look like and what exactly changes – the person confirms or throws it away. Esc discards. */
@@ -32,7 +32,7 @@ export function PatchCard({ result, board, catalogue, busy, onApply, onReject }:
   const unsupported = result.unsupported ?? p?.unsupported ?? [];
   const risk = p ? RISK[p.risk] : null;
   return (
-    <div ref={ref} className="bd-patch" role="group" aria-label="Vorschlag für dein Board" data-tour="board-patch">
+    <div ref={ref} className="bd-patch" role="group" aria-label="Vorschlag for dein Board" data-tour="board-patch">
       <button type="button" className="icon-btn bd-patch-x" onClick={onReject} aria-label="Vorschlag verwerfen" disabled={busy}>
         ✕
       </button>

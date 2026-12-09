@@ -6,9 +6,9 @@ import { LegalNotice } from './ConsentKit';
 /** Settings → Einwilligung & Recht → Checkout: the German rules for the buy page (button, AGB box, Widerruf, waiver) and the stored proof. */
 
 const TYPES: [string, string][] = [
-  ['none', 'Kein Widerrufs-Hinweis (z. B. B2B oder kostenlos)'],
+  ['none', 'Kein Widerrufs-Hinweis (z. B. B2B or kostenlos)'],
   ['digital', 'Digitale Inhalte – Verzicht auf Widerruf per Checkbox'],
-  ['service', 'Dienstleistung – Verlangen der sofortigen Ausführung per Checkbox'],
+  ['service', 'Dienstleistung – Verlangen the sofortigen Ausführung per Checkbox'],
   ['physical', 'Ware mit Versand – 14 Tage Widerruf, keine Checkbox'],
 ];
 const KIND: Record<string, string> = { digital: 'Digitale Inhalte', service: 'Dienstleistung' };
@@ -23,7 +23,7 @@ export function CheckoutLaw() {
   if (!s) return <Spinner />;
   const set = (patch: any) => setS({ ...s, ...patch });
   const save = async () => {
-    const r = await act(() => api.put('/api/checkout-law/settings', s), 'Gespeichert');
+    const r = await act(() => api.put('/api/checkout-law/settings', s), 'Saved');
     if (r) (setS(r.settings), void reload());
   };
   const productType = (id: string) => s.products[id] ?? '';
@@ -43,7 +43,7 @@ export function CheckoutLaw() {
         </p>
         <Check checked={s.enabled} onChange={(v) => set({ enabled: v })} label={<strong>Regeln auf Kaufseiten anwenden</strong>} tour="law-enabled" />
         <div className="grid2">
-          <Field label="Text des Bestell-Buttons" hint="Muss „zahlungspflichtig“ oder „kostenpflichtig“ und ein Bestellwort enthalten.">
+          <Field label="Text des Bestell-Buttons" hint="Muss „zahlungspflichtig“ or „kostenpflichtig“ and a Bestellwort enthalten.">
             <Input value={s.button_text} onChange={(v) => set({ button_text: v })} />
           </Field>
           <Field label="Adresse der AGB" hint="Leer lassen: keine AGB-Checkbox.">
@@ -52,11 +52,11 @@ export function CheckoutLaw() {
           <Field label="Adresse der Widerrufsbelehrung" hint={data.links.withdrawal ? `Leer lassen: ${data.links.withdrawal}` : 'Leer lassen, sobald die Firmendaten unter „Rechtstexte“ eingetragen sind, verlinkt der Checkout die gehostete Belehrung.'}>
             <Input value={s.withdrawal_url} onChange={(v) => set({ withdrawal_url: v })} placeholder="https://…" />
           </Field>
-          <Field label="Standard für Produkte">
+          <Field label="Standard for Produkte">
             <Select value={s.content_type} onChange={(v) => set({ content_type: v })} options={TYPES} />
           </Field>
         </div>
-        <Check checked={s.confirmation_mail} onChange={(v) => set({ confirmation_mail: v })} label="Nach dem Kauf eine Bestätigungs-Mail mit AGB-/Widerrufsangaben schicken (dauerhafter Datenträger)" />
+        <Check checked={s.confirmation_mail} onChange={(v) => set({ confirmation_mail: v })} label="after the Kauf a Bestätigungs-Mail with AGB-/Widerrufsangaben schicken (dauerhafter Datenträger)" />
         <p className="muted small">
           Wortlaut der Verzichts-Checkbox (Digitale Inhalte): „{data.waiver.digital}“
         </p>

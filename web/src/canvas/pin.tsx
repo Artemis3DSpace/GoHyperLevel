@@ -7,7 +7,7 @@ import { CARD_LABELS, type CardKind } from '../../../server/services/canvas-mode
 import { useT } from '../i18n';
 
 /**
- * "Aufs Canvas" on record pages (contact, company, ticket, pipeline, workflow): puts a live card – or
+ * "To canvas" on record pages (contact, company, ticket, pipeline, workflow): puts a live card – or
  * a workflow as a diagram – on an existing board or a new one, then opens the board at that spot.
  * Small on purpose: it lives in the main bundle, the editor itself is loaded only when the board opens.
  */
@@ -25,8 +25,8 @@ export function CanvasPin({ kind, id, name }: { kind: CardKind | 'workflow'; id:
   if (!can(session, 'canvas')) return null;
   return (
     <>
-      <button className="btn secondary" onClick={() => setOpen(true)} title={kind === 'workflow' ? t('Diesen Ablauf als Diagramm auf ein Canvas-Board zeichnen') : t('Als Live-Karte auf ein Canvas-Board legen')} data-tour="canvas-pin">
-        <Icon name="canvas" size={14} /> {t('Aufs Canvas')}
+      <button className="btn secondary" onClick={() => setOpen(true)} title={kind === 'workflow' ? t('Draw this flow as a diagram on a canvas board') : t('Put it on a canvas board as a live card')} data-tour="canvas-pin">
+        <Icon name="canvas" size={14} /> {t('To canvas')}
       </button>
       {open && <PinDialog kind={kind} id={id} name={name} onClose={() => setOpen(false)} />}
     </>
@@ -42,13 +42,13 @@ function PinDialog({ kind, id, name, onClose }: { kind: CardKind | 'workflow'; i
   const [busy, setBusy] = useState(false);
   const pick = target || editable[0]?.id || 'new';
   // the server's German card names; the ones that differ in other languages are named here
-  const named: Partial<Record<CardKind, string>> = { contact: t('Kontakt'), company: t('Firma'), task: t('Aufgabe'), appointment: t('Termin'), project: t('Projekt'), report: t('Bericht') };
+  const named: Partial<Record<CardKind, string>> = { contact: t('Contact'), company: t('Company'), task: t('Task'), appointment: t('Appointment'), project: t('Project'), report: t('Report') };
   const kindLabel = kind === 'workflow' ? '' : named[kind] ?? CARD_LABELS[kind];
   const go = async () => {
     setBusy(true);
     const r = await act(async () => {
       let board = pick;
-      if (pick === 'new') board = (await api.post('/api/canvas', { name: title.trim() || t('Neues Board') })).id;
+      if (pick === 'new') board = (await api.post('/api/canvas', { name: title.trim() || t('New board') })).id;
       if (kind === 'workflow') {
         const w = await api.post(`/api/canvas/${board}/workflow-diagram`, { workflow_id: id });
         return { board, focus: w.frame_id ? [w.frame_id] : [] };
@@ -63,27 +63,27 @@ function PinDialog({ kind, id, name, onClose }: { kind: CardKind | 'workflow'; i
   };
   return (
     <Modal
-      title={kind === 'workflow' ? t('Workflow als Diagramm aufs Canvas') : t('{kind} aufs Canvas legen', { kind: kindLabel })}
+      title={kind === 'workflow' ? t('Workflow as a diagram on a canvas') : t('Put on a canvas: {kind}', { kind: kindLabel })}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" onClick={go} disabled={busy || boards.loading}>
-            {t('Aufs Canvas legen')}
+            {t('Put on canvas')}
           </button>
         </>
       }
     >
       <p className="muted">
-        {kind === 'workflow' ? t('Zeichnet Auslöser, Schritte und Verzweigungen als Flussdiagramm – der Rahmen verlinkt zurück auf den Workflow.') : t('Die Karte zeigt immer den aktuellen Stand des Datensatzes und öffnet ihn per Doppelklick.')}
+        {kind === 'workflow' ? t('Draws the trigger, steps and branches as a flowchart – the frame links back to the workflow.') : t('The card always shows the current state of the record and opens it on double-click.')}
       </p>
-      <Field label={t('Auf welches Board?')}>
-        <Select value={pick} onChange={setTarget} options={[...editable.map((b) => [b.id, b.name] as [string, string]), ['new', t('+ Neues Board')]]} />
+      <Field label={t('Which board?')}>
+        <Select value={pick} onChange={setTarget} options={[...editable.map((b) => [b.id, b.name] as [string, string]), ['new', t('+ New board')]]} />
       </Field>
       {pick === 'new' && (
-        <Field label={t('Name des neuen Boards')}>
+        <Field label={t('Name of the new board')}>
           <Input value={title} onChange={setTitle} maxLength={200} />
         </Field>
       )}

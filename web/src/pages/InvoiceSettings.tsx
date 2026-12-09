@@ -40,7 +40,7 @@ export function InvoiceSettings() {
         }),
       ),
     };
-    const r = await act(() => api.put<any>('/api/invoice-settings', body), 'Gespeichert');
+    const r = await act(() => api.put<any>('/api/invoice-settings', body), 'Saved');
     if (r) cfg.setData(r);
   };
 
@@ -51,17 +51,17 @@ export function InvoiceSettings() {
         <p className="muted small" style={{ marginTop: 0 }}>
           Das sind Pflichtangaben nach § 14 UStG – und für die XRechnung. Firmenname, E-Mail und Telefon kommen aus „Firma“.
         </p>
-        <Field label="Straße und Hausnummer">
+        <Field label="Street and house number">
           <Input value={s.street} onChange={(v) => set({ street: v })} />
         </Field>
         <div className="grid3">
-          <Field label="PLZ">
+          <Field label="Postcode">
             <Input value={s.postal_code} onChange={(v) => set({ postal_code: v })} />
           </Field>
-          <Field label="Ort">
+          <Field label="City">
             <Input value={s.city} onChange={(v) => set({ city: v })} />
           </Field>
-          <Field label="Land" hint="Name oder Kürzel, z. B. DE">
+          <Field label="Country" hint="Name or Kürzel, z. B. DE">
             <Input value={s.country} onChange={(v) => set({ country: v })} placeholder="DE" />
           </Field>
         </div>
@@ -69,13 +69,13 @@ export function InvoiceSettings() {
           <Field label="Steuernummer" hint="vom Finanzamt, z. B. 12/345/67890">
             <Input value={s.tax_number} onChange={(v) => set({ tax_number: v })} />
           </Field>
-          <Field label="USt-IdNr." hint="nötig bei Reverse Charge und innergemeinschaftlichen Lieferungen">
+          <Field label="USt-IdNr." hint="nötig for Reverse Charge and innergemeinschaftlichen Lieferungen">
             <Input value={s.vat_id} onChange={(v) => set({ vat_id: v })} placeholder="DE123456789" />
           </Field>
         </div>
         <MoreFields id="invoice-sender" values={[s.contact_name, s.contact_email, s.contact_phone, s.footer]}>
         <div className="grid2">
-          <Field label="Ansprechpartner (für die XRechnung)">
+          <Field label="Ansprechpartner (for the XRechnung)">
             <Input value={s.contact_name} onChange={(v) => set({ contact_name: v })} />
           </Field>
           <Field label="E-Mail des Ansprechpartners">
@@ -85,7 +85,7 @@ export function InvoiceSettings() {
             <Input value={s.contact_phone} onChange={(v) => set({ contact_phone: v })} />
           </Field>
         </div>
-        <Field label="Fußzeile">
+        <Field label="Footer">
           <Input value={s.footer} onChange={(v) => set({ footer: v })} placeholder="Geschäftsführer, Registergericht, Handelsregisternummer …" />
         </Field>
         </MoreFields>
@@ -97,7 +97,7 @@ export function InvoiceSettings() {
           <Field label="Bank">
             <Input value={s.bank} onChange={(v) => set({ bank: v })} />
           </Field>
-          <Field label="IBAN" tour="settings-iban" hint="steht auf der Rechnung und im GiroCode (QR zum Überweisen)">
+          <Field label="IBAN" tour="settings-iban" hint="steht on the invoice and in GiroCode (QR to Überweisen)">
             <Input value={s.iban} onChange={(v) => set({ iban: v })} />
           </Field>
           <Field label="BIC">
@@ -124,7 +124,7 @@ export function InvoiceSettings() {
         <Check checked={!!s.small_business} onChange={(v) => set({ small_business: v, ...(v ? { default_tax_mode: 'small_business' } : s.default_tax_mode === 'small_business' ? { default_tax_mode: 'standard' } : {}) })} label="Kleinunternehmer (§ 19 UStG) – ohne Umsatzsteuer, mit Pflichthinweis" />
         <MoreFields id="invoice-taxmode" values={[(s.default_tax_mode ?? 'standard') !== 'standard' && s.default_tax_mode !== 'small_business']}>
           <div style={{ maxWidth: 360 }}>
-            <Field label="Steuerbehandlung neuer Rechnungen" hint="Jede Rechnung lässt sich einzeln umstellen; der Pflichttext kommt automatisch.">
+            <Field label="Steuerbehandlung neuer Rechnungen" hint="Every invoice lässt sich einzeln umstellen; the Pflichttext kommt automatisch.">
               <Select value={s.default_tax_mode ?? 'standard'} onChange={(v) => set({ default_tax_mode: v })} options={modes.map((m) => [m.key, m.label] as [string, string])} />
             </Field>
           </div>
@@ -133,11 +133,11 @@ export function InvoiceSettings() {
 
       <div className="card" style={{ marginTop: 12 }}>
         <h3 style={{ marginTop: 0, marginBottom: 8 }}>Beim Festschreiben und Senden</h3>
-        <Check checked={s.attach_pdf !== false} onChange={(v) => set({ attach_pdf: v })} label="Rechnungs-PDF an die E-Mail anhängen" />
-        <MoreFields id="invoice-einvoice" label="E-Rechnung und Prüfungen" values={[s.finalise_strict, s.vies_check, s.attach_zugferd, s.attach_xrechnung, (s.einvoice_syntax ?? 'cii') !== 'cii']}>
-        <Check checked={!!s.finalise_strict} onChange={(v) => set({ finalise_strict: v })} label="Streng prüfen: ohne vollständige Absenderdaten (Anschrift, Steuernummer oder USt-IdNr.) nicht festschreiben" />
-        <Check checked={!!s.vies_check} onChange={(v) => set({ vies_check: v })} label="USt-IdNr. des Kunden beim EU-Dienst VIES prüfen (Reverse Charge, innergemeinschaftliche Lieferung)" />
-        <Check checked={!!s.attach_zugferd} onChange={(v) => set({ attach_zugferd: v })} label="ZUGFeRD-PDF statt einfachem PDF anhängen (E-Rechnung im PDF, EN 16931)" />
+        <Check checked={s.attach_pdf !== false} onChange={(v) => set({ attach_pdf: v })} label="Rechnungs-PDF to the E-Mail anhängen" />
+        <MoreFields id="invoice-einvoice" label="E-Rechnung and Prüfungen" values={[s.finalise_strict, s.vies_check, s.attach_zugferd, s.attach_xrechnung, (s.einvoice_syntax ?? 'cii') !== 'cii']}>
+        <Check checked={!!s.finalise_strict} onChange={(v) => set({ finalise_strict: v })} label="Streng check: without vollständige Absenderdaten (Anschrift, Steuernummer or USt-IdNr.) not festschreiben" />
+        <Check checked={!!s.vies_check} onChange={(v) => set({ vies_check: v })} label="USt-IdNr. des Kunden beim EU-Dienst VIES check (Reverse Charge, innergemeinschaftliche Lieferung)" />
+        <Check checked={!!s.attach_zugferd} onChange={(v) => set({ attach_zugferd: v })} label="ZUGFeRD-PDF statt einfachem PDF anhängen (E-Rechnung in PDF, EN 16931)" />
         <Check checked={!!s.attach_xrechnung} onChange={(v) => set({ attach_xrechnung: v })} label="XRechnung (XML) zusätzlich anhängen" />
         <div style={{ maxWidth: 320, marginTop: 8 }}>
           <Field label="Format der XRechnung">
@@ -168,10 +168,10 @@ export function InvoiceSettings() {
             <div key={k} style={{ borderTop: '1px solid var(--line)', paddingTop: 10, marginTop: 10 }}>
               <strong>{r.label}</strong> <span className="muted small">· nächste Nummer: {exampleOf(r, Number(r.next) || 0)}</span>
               <div className="grid3" style={{ marginTop: 6 }}>
-                <Field label="Präfix">
+                <Field label="Prefix">
                   <Input value={r.prefix} onChange={(v) => setRange(k, { prefix: v })} />
                 </Field>
-                <Field label="Stellen (0 = keine Füllnullen)">
+                <Field label="Stellen (0 = no Füllnullen)">
                   <Input type="number" value={r.digits} onChange={(v) => setRange(k, { digits: v })} />
                 </Field>
                 <Field label="Nächste Nummer" hint={r.last ? `zuletzt vergeben: ${r.last}` : 'noch keine vergeben'}>
@@ -196,7 +196,7 @@ export function InvoiceSettings() {
           className="btn"
           onClick={() => {
             const moved = RANGE_ORDER.some((k) => String(ranges[k]?.next) !== String(cfg.data.ranges[k].next));
-            if (moved && !confirmAsk('Du hast eine „nächste Nummer“ geändert. Übersprungene Nummern bleiben unbenutzt – das lässt sich nicht zurückdrehen. Speichern?')) return;
+            if (moved && !confirmAsk('Du hast a „nächste Nummer“ geändert. Übersprungene Nummern bleiben unbenutzt – the lässt sich not zurückdrehen. Speichern?')) return;
             void save();
           }}
         >

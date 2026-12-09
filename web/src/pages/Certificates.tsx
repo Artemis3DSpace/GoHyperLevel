@@ -9,13 +9,13 @@ import { Callout, Item, Panel, StatusBadge, openAuthed, openPdfBase64 } from './
 const ISSUE_ON: [string, string][] = [
   ['completion', 'Wenn der Kurs abgeschlossen ist'],
   ['quiz', 'Wenn ein bestimmtes Quiz bestanden ist'],
-  ['manual', 'Nur von Hand'],
+  ['manual', 'Hand wash only'],
 ];
 const readDataUrl = (f: File) =>
   new Promise<string>((ok, no) => {
     const r = new FileReader();
     r.onload = () => ok(String(r.result));
-    r.onerror = () => no(new Error('Datei konnte nicht gelesen werden'));
+    r.onerror = () => no(new Error('The file could not be read'));
     r.readAsDataURL(f);
   });
 
@@ -57,15 +57,15 @@ function TemplateDialog({ template, onClose, onSaved }: { template?: any; onClos
     enabled: template ? !!template.enabled : true,
   });
   const [c, setC] = useState<any>(
-    template?.config ?? { title: 'Zertifikat', subtitle: 'Hiermit wird bestätigt, dass', body: 'den Kurs „{{course}}“ am {{date}} erfolgreich abgeschlossen hat.', color: '#1e3a8a', accent: '#b45309', bg: '#ffffff', logo_upload_id: '', signature_upload_id: '', signer_name: '', signer_title: '', issuer: '', footer: '', orientation: 'landscape', show_score: false, number_prefix: 'ZERT', send_email: true },
+    template?.config ?? { title: 'Zertifikat', subtitle: 'Hiermit is bestätigt, dass', body: 'den Kurs „{{course}}“ am {{date}} erfolgreich abgeschlossen hat.', color: '#1e3a8a', accent: '#b45309', bg: '#ffffff', logo_upload_id: '', signature_upload_id: '', signer_name: '', signer_title: '', issuer: '', footer: '', orientation: 'landscape', show_score: false, number_prefix: 'ZERT', send_email: true },
   );
   const set = (p: any) => setT({ ...t, ...p });
   const cfg = (p: any) => setC({ ...c, ...p });
   const courseQuizzes = (quizzes.data ?? []).filter((q) => !t.course_id || q.course_id === t.course_id);
-  const problem = t.issue_on === 'quiz' && !t.quiz_id ? 'Bitte das Quiz wählen.' : '';
+  const problem = t.issue_on === 'quiz' && !t.quiz_id ? 'Please the Quiz wählen.' : '';
   const body = () => ({ ...t, course_id: t.course_id || null, quiz_id: t.issue_on === 'quiz' ? t.quiz_id : null, config: c });
   const save = async () => {
-    if (await act(() => (template ? api.patch(`/api/certificates/templates/${template.id}`, body()) : api.post('/api/certificates/templates', body())), 'Vorlage gespeichert')) {
+    if (await act(() => (template ? api.patch(`/api/certificates/templates/${template.id}`, body()) : api.post('/api/certificates/templates', body())), 'Template saved')) {
       onSaved();
       onClose();
     }
@@ -91,15 +91,15 @@ function TemplateDialog({ template, onClose, onSaved }: { template?: any; onClos
       }
     >
       <div className="cr-form-row">
-        <Field label="Name der Vorlage">
+        <Field label="Template name">
           <Input value={t.name} onChange={(v) => set({ name: v })} maxLength={120} />
         </Field>
-        <Field label="Für Kurs" hint="Leer = für jeden Kurs ohne eigene Vorlage.">
+        <Field label="for Course" hint="Leer = for jeden Kurs without eigene Vorlage.">
           <Select value={t.course_id} onChange={(v) => set({ course_id: v, quiz_id: '' })} options={(courses.data ?? []).map((x) => [x.id, x.title] as [string, string])} placeholder="Alle Kurse" />
         </Field>
       </div>
       <div className="cr-form-row" data-tour="cert-issue-on">
-        <Field label="Ausstellen">
+        <Field label="Issue">
           <Select value={t.issue_on} onChange={(v) => set({ issue_on: v })} options={ISSUE_ON} />
         </Field>
         {t.issue_on === 'quiz' && (
@@ -111,10 +111,10 @@ function TemplateDialog({ template, onClose, onSaved }: { template?: any; onClos
       <Check checked={t.enabled} onChange={(v) => set({ enabled: v })} label="Vorlage ist aktiv" />
       <h4 style={{ margin: '14px 0 8px' }}>Gestaltung</h4>
       <div className="cr-form-row">
-        <Field label="Überschrift">
+        <Field label="Heading">
           <Input value={c.title} onChange={(v) => cfg({ title: v })} maxLength={80} />
         </Field>
-        <Field label="Zeile über dem Namen">
+        <Field label="Zeile over the Namen">
           <Input value={c.subtitle} onChange={(v) => cfg({ subtitle: v })} maxLength={120} />
         </Field>
       </div>
@@ -133,7 +133,7 @@ function TemplateDialog({ template, onClose, onSaved }: { template?: any; onClos
         </Field>
       </div>
       <div className="cr-form-row">
-        <Field label="Farbe">
+        <Field label="Colour">
           <Input type="color" value={c.color} onChange={(v) => cfg({ color: v })} />
         </Field>
         <Field label="Akzentfarbe">
@@ -147,14 +147,14 @@ function TemplateDialog({ template, onClose, onSaved }: { template?: any; onClos
         </Field>
       </div>
       <div className="cr-form-row">
-        <ImageField label="Logo (PNG oder JPG)" value={c.logo_upload_id} onChange={(v) => cfg({ logo_upload_id: v })} />
-        <ImageField label="Unterschrift als Bild (PNG oder JPG)" value={c.signature_upload_id} onChange={(v) => cfg({ signature_upload_id: v })} />
+        <ImageField label="Logo (PNG or JPG)" value={c.logo_upload_id} onChange={(v) => cfg({ logo_upload_id: v })} />
+        <ImageField label="Unterschrift as Bild (PNG or JPG)" value={c.signature_upload_id} onChange={(v) => cfg({ signature_upload_id: v })} />
       </div>
       <Field label="Fußzeile (optional)">
         <Input value={c.footer} onChange={(v) => cfg({ footer: v })} maxLength={200} />
       </Field>
       <Check checked={c.show_score} onChange={(v) => cfg({ show_score: v })} label="Quiz-Ergebnis auf dem Zertifikat nennen" />
-      <Check checked={c.send_email} onChange={(v) => cfg({ send_email: v })} label="Beim Ausstellen per E-Mail mit PDF-Link und Prüfseite senden" />
+      <Check checked={c.send_email} onChange={(v) => cfg({ send_email: v })} label="Beim Ausstellen per E-Mail with PDF-Link and Prüfseite senden" />
     </Modal>
   );
 }
@@ -181,7 +181,7 @@ function IssueDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
   };
   return (
     <Modal
-      title="Zertifikat ausstellen"
+      title="Issue certificate"
       onClose={onClose}
       footer={
         <button className="btn" disabled={!pick || !courseId} onClick={issue}>
@@ -192,7 +192,7 @@ function IssueDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
       {!pick ? (
         <>
           <Field label="Person suchen *">
-            <Input value={q} onChange={setQ} placeholder="Name oder E-Mail" autoFocus />
+            <Input value={q} onChange={setQ} placeholder="Name or email" autoFocus />
           </Field>
           <div className="cr-list">
             {found.map((c: any) => (
@@ -210,10 +210,10 @@ function IssueDialog({ onClose, onDone }: { onClose: () => void; onDone: () => v
         </Item>
       )}
       <Field label="Kurs *">
-        <Select value={courseId} onChange={setCourseId} options={(courses.data ?? []).map((c) => [c.id, c.title] as [string, string])} placeholder="Kurs wählen …" />
+        <Select value={courseId} onChange={setCourseId} options={(courses.data ?? []).map((c) => [c.id, c.title] as [string, string])} placeholder="Select Course" />
       </Field>
-      <Field label="Vorlage" hint="Leer = die Vorlage des Kurses.">
-        <Select value={templateId} onChange={setTemplateId} options={(templates.data ?? []).map((x) => [x.id, x.name] as [string, string])} placeholder="Standard" />
+      <Field label="Template" hint="Leer = die Vorlage des Kurses.">
+        <Select value={templateId} onChange={setTemplateId} options={(templates.data ?? []).map((x) => [x.id, x.name] as [string, string])} placeholder="Default" />
       </Field>
     </Modal>
   );
@@ -226,7 +226,7 @@ export function CertificatesTab() {
   const [issuing, setIssuing] = useState(false);
   const removeTemplate = async (t: any) => {
     if (!confirmAsk(`Die Vorlage „${t.name}“ löschen? Bereits ausgestellte Zertifikate bleiben gültig.`)) return;
-    if (await act(() => api.del(`/api/certificates/templates/${t.id}`), 'Vorlage gelöscht')) templates.reload();
+    if (await act(() => api.del(`/api/certificates/templates/${t.id}`), 'Vorlage deleted')) templates.reload();
   };
   const revoke = async (c: any) => {
     const reason = window.prompt(`Zertifikat ${c.number} widerrufen? Die Prüfseite zeigt es dann als ungültig. Grund (optional):`, '');
@@ -234,13 +234,13 @@ export function CertificatesTab() {
     if (await act(() => api.post(`/api/certificates/${c.id}/revoke`, { reason }), 'Zertifikat widerrufen')) issued.reload();
   };
   const resend = async (c: any) => {
-    if (await act(() => api.post(`/api/certificates/${c.id}/resend`), 'E-Mail gesendet')) return;
+    if (await act(() => api.post(`/api/certificates/${c.id}/resend`), 'E-mail sent')) return;
   };
   return (
     <div className="cr-panels two">
       <Panel
-        title="Vorlagen"
-        sub="Gestaltung und Zeitpunkt. Ohne Vorlage stellt ein Kurs kein Zertifikat aus."
+        title="Templates"
+        sub="Gestaltung and Zeitpunkt. without Vorlage stellt a Kurs kein Zertifikat from."
         tour="cert-templates"
         actions={
           <button className="btn" data-tour="cert-new" onClick={() => setEditing({})}>
@@ -284,7 +284,7 @@ export function CertificatesTab() {
       </Panel>
       <Panel
         title="Ausgestellte Zertifikate"
-        sub="Jedes hat eine Nummer, ein PDF und eine öffentliche Prüfseite."
+        sub="Jedes has a Nummer, a PDF and a öffentliche Prüfseite."
         tour="cert-issued"
         actions={
           <button className="btn secondary" onClick={() => setIssuing(true)}>

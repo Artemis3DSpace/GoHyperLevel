@@ -43,7 +43,7 @@ import { SortableGrid } from '../sortable/Sortable';
 // Budget & costs of a project (job costing, docs/projects.md#job-costing-and-retainers): its own chunk, only for the payments area.
 const { PmBudgetStrip } = lazyPages(() => import('./PmBudget'), 'PmBudgetStrip');
 
-/** Project planning: projects home, one project (list, board, calendar, Gantt, workload, settings) and "Meine Aufgaben". */
+/** Project planning: projects home, one project (list, board, calendar, Gantt, workload, settings) and "My tasks". */
 
 export function Pm({ path }: { path: string[] }) {
   const [a, b] = path;
@@ -53,7 +53,7 @@ export function Pm({ path }: { path: string[] }) {
   return <PmProject key={a} id={a} />;
 }
 
-/** The task window for pages that are not a project (home, "Meine Aufgaben"). */
+/** The task window for pages that are not a project (home, "My tasks"). */
 function TaskHost({ onChanged }: { onChanged?: () => void }) {
   const [q, setQuery] = useQuery();
   const id = q.get('task');
@@ -61,7 +61,7 @@ function TaskHost({ onChanged }: { onChanged?: () => void }) {
   return <TaskModal key={id} id={id} onClose={() => setQuery({ task: null })} onChanged={() => onChanged?.()} openTask={(tid) => setQuery({ task: tid })} />;
 }
 
-/** /app/pm/task/<id> (links from notifications, the app and "Verknüpfungen") opens the task in its project. */
+/** /app/pm/task/<id> (links from notifications, the app and "Associations") opens the task in its project. */
 function TaskRedirect({ id }: { id: string }) {
   const t = useT('pm');
   const [err, setErr] = useState('');
@@ -74,13 +74,13 @@ function TaskRedirect({ id }: { id: string }) {
       })
       .catch((e) => setErr((e as Error).message));
   }, [id]);
-  return err ? <Empty action={<Link to="pm" className="btn">{t('Zur Projektplanung')}</Link>}>{err}</Empty> : <Spinner />;
+  return err ? <Empty action={<Link to="pm" className="btn">{t('Go to project planning')}</Link>}>{err}</Empty> : <Spinner />;
 }
 
 // --- projects home ---------------------------------------------------------------------------------------------------
 
 // German labels (message ids of the pm catalog), shown through t()
-const STATE_LABEL: Record<string, string> = { active: 'Aktiv', paused: 'Pausiert', done: 'Abgeschlossen', archived: 'Archiviert' };
+const STATE_LABEL: Record<string, string> = { active: 'Active', paused: 'Paused', done: 'Completed', archived: 'Archived' };
 
 function PmHome() {
   const t = useT('pm');
@@ -93,32 +93,32 @@ function PmHome() {
   const today = todayIn(tz);
   return (
     <>
-      <PageHead title={t('Projektplanung')} sub={t('Projekte, Aufgaben, Termine und Zeiten – für dich und dein Team.')}>
+      <PageHead title={t('Project planning')} sub={t('Projects, tasks, dates and time – for you and your team.')}>
         <Link to="pm/my" className="btn secondary" tour="pm-my-link">
-          <Icon name="tasks" size={14} /> {t('Meine Aufgaben')}
+          <Icon name="tasks" size={14} /> {t('My tasks')}
         </Link>
         <Link to="time" className="btn secondary">
-          <Icon name="schedule" size={14} /> {t('Zeiterfassung')}
+          <Icon name="schedule" size={14} /> {t('Time tracking')}
         </Link>
         <button type="button" className="btn" onClick={() => setCreating(true)} data-tour="pm-new-project">
-          {t('+ Neues Projekt')}
+          {t('+ New project')}
         </button>
       </PageHead>
       <div className="pm-bar">
         <div className="tabs pm-home-tabs" role="tablist">
           {[
-            ['active', t('Aktiv')],
-            ['paused', t('Pausiert')],
-            ['done', t('Abgeschlossen')],
-            ['archived', t('Archiv')],
-            ['all', t('Alle')],
+            ['active', t('Active')],
+            ['paused', t('Paused')],
+            ['done', t('Completed')],
+            ['archived', t('Archive')],
+            ['all', t('All')],
           ].map(([k, l]) => (
             <button key={k} role="tab" aria-selected={filter === k} className={filter === k ? 'on' : ''} onClick={() => setFilter(k)}>
               {l}
             </button>
           ))}
         </div>
-        <input type="search" className="pm-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Projekt suchen…')} aria-label={t('Projekt suchen')} />
+        <input type="search" className="pm-q" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search projects…')} aria-label={t('Search projects')} />
       </div>
       {list.loading && !list.data ? (
         <Spinner />
@@ -129,11 +129,11 @@ function PmHome() {
           tour="pm-empty"
           action={
             <button type="button" className="btn" onClick={() => setCreating(true)}>
-              {t('+ Neues Projekt')}
+              {t('+ New project')}
             </button>
           }
         >
-          {q ? t('Kein Projekt gefunden.') : t('Hier ist noch nichts. Lege ein Projekt an – leer oder aus einer Vorlage wie „Kunden-Onboarding“.')}
+          {q ? t('No project found.') : t('Nothing here yet. Create a project – blank or from a template such as “Client onboarding”.')}
         </Empty>
       ) : (
         <SortableGrid id="pm-projects" className="pm-projects" data-tour="pm-projects">
@@ -144,8 +144,8 @@ function PmHome() {
               </h2>
               <div className="pm-project-meta">
                 {p.status !== 'active' && <Badge tone={p.status === 'done' ? 'green' : p.status === 'paused' ? 'yellow' : 'gray'}>{t(STATE_LABEL[p.status] ?? '')}</Badge>}
-                {p.is_default && <Badge tone="gray">{t('Standard')}</Badge>}
-                {p.portal_visible && <Badge tone="blue">{t('Im Kundenportal')}</Badge>}
+                {p.is_default && <Badge tone="gray">{t('Default')}</Badge>}
+                {p.portal_visible && <Badge tone="blue">{t('In the client portal')}</Badge>}
                 {(p.contact_name || p.company_name || p.opportunity_name) && (
                   <span className="muted small">
                     <Icon name="contact" size={12} /> {p.contact_name || p.company_name || p.opportunity_name}
@@ -153,16 +153,16 @@ function PmHome() {
                 )}
               </div>
               {p.description && <p className="muted small pm-project-desc">{p.description}</p>}
-              <div className="pm-bar-track" role="img" aria-label={t('{n} % erledigt', { n: p.progress })}>
+              <div className="pm-bar-track" role="img" aria-label={t('{n}% done', { n: p.progress })}>
                 <i style={{ width: `${p.progress}%` }} />
               </div>
               <div className="pm-project-stats">
                 <span>
-                  {p.stats.done}/{p.stats.tasks} {t('erledigt')}
+                  {p.stats.done}/{p.stats.tasks} {t('done')}
                 </span>
-                {p.stats.overdue > 0 && <span className="pm-bad">{p.stats.overdue} {t('überfällig')}</span>}
-                {p.stats.next_due && <span className="muted">{t('nächste Frist')} {fmtShort(dayOf(p.stats.next_due, tz) ?? today)}</span>}
-                {p.stats.logged_seconds > 0 && <span className="muted">{fmtHM(p.stats.logged_seconds)} {t('Std.')}</span>}
+                {p.stats.overdue > 0 && <span className="pm-bad">{p.stats.overdue} {t('overdue')}</span>}
+                {p.stats.next_due && <span className="muted">{t('next deadline')} {fmtShort(dayOf(p.stats.next_due, tz) ?? today)}</span>}
+                {p.stats.logged_seconds > 0 && <span className="muted">{fmtHM(p.stats.logged_seconds)} {t('h')}</span>}
               </div>
             </article>
           ))}
@@ -185,11 +185,11 @@ function NewProject({ meta, onClose }: { meta?: Meta; onClose: () => void }) {
   const tpl = templates.data?.projects.find((tk) => tk.id === f.template);
   const create = async () => {
     const cents = f.rate.trim() ? eurosToCents(f.rate) : undefined;
-    if (f.rate.trim() && cents === null) return toast(t('Stundensatz bitte als Zahl angeben'));
+    if (f.rate.trim() && cents === null) return toast(t('Please enter the hourly rate as a number'));
     setBusy(true);
     const r = await act(() =>
       api.post<Project>('/api/pm/projects', {
-        name: f.name.trim() || tpl?.name || t('Neues Projekt'),
+        name: f.name.trim() || tpl?.name || t('New project'),
         template: f.template || undefined,
         start: f.template ? f.start : undefined,
         billable: f.billable,
@@ -203,52 +203,52 @@ function NewProject({ meta, onClose }: { meta?: Meta; onClose: () => void }) {
     if (r) (onClose(), navigate(`pm/${r.id}`));
   };
   return (
-    <Modal title={t('Neues Projekt')} onClose={onClose} footer={
+    <Modal title={t('New project')} onClose={onClose} footer={
       <>
         <button type="button" className="btn secondary" onClick={onClose}>
-          {t('Abbrechen')}
+          {t('Cancel')}
         </button>
         <button type="button" className="btn" disabled={busy || (!f.name.trim() && !f.template)} onClick={create} data-tour="pm-create-project">
-          {t('Projekt anlegen')}
+          {t('Create project')}
         </button>
       </>
     }>
       <Field label="Name" tour="pm-project-name">
-        <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder={tpl?.name ?? t('z. B. Website-Relaunch Müller GmbH')} autoFocus />
+        <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder={tpl?.name ?? t('e.g. Website relaunch Miller Ltd')} autoFocus />
       </Field>
-      <Field label={t('Vorlage')} tour="pm-project-template" hint={tpl ? `${tpl.description || ''} ${t.plural(tpl.tasks, { other: '{n} Aufgaben, Termine relativ zum Start.' })}` : t('Eine Vorlage bringt Aufgaben, Unteraufgaben, Abhängigkeiten und Status mit.')}>
+      <Field label={t('Template')} tour="pm-project-template" hint={tpl ? `${tpl.description || ''} ${t.plural(tpl.tasks, { other: '{n} tasks, dates relative to the start.' })}` : t('A template brings tasks, subtasks, dependencies and statuses.')}>
         <select value={f.template} onChange={(e) => setF({ ...f, template: e.target.value })}>
-          <option value="">{t('Leeres Projekt')}</option>
+          <option value="">{t('Blank project')}</option>
           {(templates.data?.projects ?? []).map((tk) => (
             <option key={tk.id} value={tk.id}>
               {tk.name}
-              {tk.builtin ? '' : t(' (eigene)')}
+              {tk.builtin ? '' : t(' (custom)')}
             </option>
           ))}
         </select>
       </Field>
       {f.template && (
-        <Field label={t('Startdatum')}>
+        <Field label={t('Start date')}>
           <input type="date" value={f.start} onChange={(e) => setF({ ...f, start: e.target.value })} />
         </Field>
       )}
       <div className="grid3">
-        <Field label={t('Kontakt (Kunde)')}>
-          <LinkPicker type="contact" label={t('Kontakt')} value={contact} onChange={setContact} />
+        <Field label={t('Contact (client)')}>
+          <LinkPicker type="contact" label={t('Contact')} value={contact} onChange={setContact} />
         </Field>
-        <Field label={t('Firma')}>
-          <LinkPicker type="company" label={t('Firma')} value={company} onChange={setCompany} />
+        <Field label={t('Company')}>
+          <LinkPicker type="company" label={t('Company')} value={company} onChange={setCompany} />
         </Field>
         <Field label={t('Deal')}>
           <LinkPicker type="opportunity" label={t('Deal')} value={deal} onChange={setDeal} />
         </Field>
       </div>
       <div className="grid2">
-        <Field label={t('Stundensatz (€, optional)')}>
-          <input value={f.rate} inputMode="decimal" placeholder={t('z. B. 95')} onChange={(e) => setF({ ...f, rate: e.target.value })} />
+        <Field label={t('Hourly rate (€, optional)')}>
+          <input value={f.rate} inputMode="decimal" placeholder={t('e.g. 95')} onChange={(e) => setF({ ...f, rate: e.target.value })} />
         </Field>
         <label className="check pm-check-end">
-          <input type="checkbox" checked={f.billable} onChange={(e) => setF({ ...f, billable: e.target.checked })} /> {t('Zeiten abrechenbar')}
+          <input type="checkbox" checked={f.billable} onChange={(e) => setF({ ...f, billable: e.target.checked })} /> {t('Time is billable')}
         </label>
       </div>
     </Modal>
@@ -259,12 +259,12 @@ function NewProject({ meta, onClose }: { meta?: Meta; onClose: () => void }) {
 
 // German labels (message ids of the pm catalog), shown through t()
 const VIEWS: [string, string, string][] = [
-  ['list', 'Liste', 'list'],
+  ['list', 'List', 'list'],
   ['board', 'Board', 'kanban'],
-  ['calendar', 'Kalender', 'calendars'],
+  ['calendar', 'Calendar', 'calendars'],
   ['gantt', 'Gantt', 'gantt'],
-  ['workload', 'Auslastung', 'gauge'],
-  ['settings', 'Einstellungen', 'settings'],
+  ['workload', 'Workload', 'gauge'],
+  ['settings', 'Settings', 'settings'],
 ];
 
 interface SavedView {
@@ -302,7 +302,7 @@ function PmProject({ id }: { id: string }) {
     setTick((n) => n + 1);
   };
 
-  if (data.error && !data.project) return <Empty action={<Link to="pm" className="btn">{t('Zu den Projekten')}</Link>}>{data.error}</Empty>;
+  if (data.error && !data.project) return <Empty action={<Link to="pm" className="btn">{t('Go to projects')}</Link>}>{data.error}</Empty>;
   if (!data.project || !data.tasks || !meta) return <Spinner />;
   const p: ProjectDetail = data.project;
   const tasks = data.tasks;
@@ -321,14 +321,14 @@ function PmProject({ id }: { id: string }) {
   return (
     <>
       <div className="pm-crumb">
-        <Link to="pm">{t('← Projekte')}</Link>
+        <Link to="pm">{t('← Projects')}</Link>
       </div>
       <div className="pm-project-head">
         <div className="pm-project-title">
           <ProjectDot color={p.color} size={14} />
           <h1>{p.name}</h1>
           {p.status !== 'active' && <Badge tone={p.status === 'done' ? 'green' : p.status === 'paused' ? 'yellow' : 'gray'}>{t(STATE_LABEL[p.status] ?? '')}</Badge>}
-          {p.portal_visible && <Badge tone="blue">{t('Im Kundenportal')}</Badge>}
+          {p.portal_visible && <Badge tone="blue">{t('In the client portal')}</Badge>}
         </div>
         <div className="pm-project-sub muted">
           {customer && (
@@ -336,7 +336,7 @@ function PmProject({ id }: { id: string }) {
               <Icon name="contact" size={13} /> {customer}
             </Link>
           )}
-          {p.owner_name && <span>{t('Verantwortlich:')} {p.owner_name}</span>}
+          {p.owner_name && <span>{t('Owner:')} {p.owner_name}</span>}
           {(p.start_at || p.due_at) && (
             <span>
               {p.start_at ? fmtShort(dayOf(p.start_at, tz)!) : '…'} – {p.due_at ? dateText(p.due_at) : '…'}
@@ -344,12 +344,12 @@ function PmProject({ id }: { id: string }) {
           )}
         </div>
         <div className="pm-project-progress">
-          <div className="pm-bar-track" role="img" aria-label={t('{n} % erledigt', { n: p.progress })}>
+          <div className="pm-bar-track" role="img" aria-label={t('{n}% done', { n: p.progress })}>
             <i style={{ width: `${p.progress}%` }} />
           </div>
           <span className="small">
-            {p.stats.done}/{p.stats.tasks} {t('erledigt')}{p.stats.overdue > 0 && <span className="pm-bad"> · {p.stats.overdue} {t('überfällig')}</span>}
-            {p.stats.logged_seconds > 0 && <span className="muted"> · {fmtHM(p.stats.logged_seconds)} {t('Std. erfasst')}</span>}
+            {p.stats.done}/{p.stats.tasks} {t('done')}{p.stats.overdue > 0 && <span className="pm-bad"> · {p.stats.overdue} {t('overdue')}</span>}
+            {p.stats.logged_seconds > 0 && <span className="muted"> · {fmtHM(p.stats.logged_seconds)} {t('h logged')}</span>}
           </span>
         </div>
         <Later>
@@ -357,7 +357,7 @@ function PmProject({ id }: { id: string }) {
         </Later>
         <div className="actions pm-project-actions">
           <button type="button" className="btn" onClick={() => setNewTask(true)} data-tour="pm-new-task">
-            {t('+ Aufgabe')}
+            {t('+ Task')}
           </button>
         </div>
       </div>
@@ -375,32 +375,32 @@ function PmProject({ id }: { id: string }) {
             {(views.data?.length ?? 0) > 0 && (
               <select
                 value={activeView}
-                aria-label={t('Gespeicherte Ansicht')}
+                aria-label={t('Saved view')}
                 onChange={(e) => {
                   const v = views.data?.find((x) => x.id === e.target.value);
                   if (v) applyView(v);
                   else setActiveView('');
                 }}
               >
-                <option value="">{t('Ansichten …')}</option>
+                <option value="">{t('Views …')}</option>
                 {views.data!.map((v) => (
                   <option key={v.id} value={v.id}>
                     {v.name}
-                    {v.shared ? t(' (Team)') : ''}
+                    {v.shared ? t(' (team)') : ''}
                   </option>
                 ))}
               </select>
             )}
             <button type="button" className="btn small secondary" onClick={() => setSaving(true)}>
-              {t('Ansicht speichern')}
+              {t('Save view')}
             </button>
             {activeView && (
               <button
                 type="button"
                 className="icon-btn"
-                aria-label={t('Gespeicherte Ansicht löschen')}
+                aria-label={t('Delete saved view')}
                 onClick={async () => {
-                  if (await act(() => api.del(`/api/pm/views/${activeView}`), t('Ansicht gelöscht'))) (setActiveView(''), await views.reload());
+                  if (await act(() => api.del(`/api/pm/views/${activeView}`), t('View deleted'))) (setActiveView(''), await views.reload());
                 }}
               >
                 ✕
@@ -426,7 +426,7 @@ function PmProject({ id }: { id: string }) {
           manager={meta.me.manager}
           onClose={() => setSaving(false)}
           onSave={async (name, shared) => {
-            const r = await act(() => api.post<SavedView>('/api/pm/views', { name, shared, kind: view, project_id: id, config: { filters, list: listOpts } }), t('Ansicht gespeichert'));
+            const r = await act(() => api.post<SavedView>('/api/pm/views', { name, shared, kind: view, project_id: id, config: { filters, list: listOpts } }), t('View saved'));
             if (r) (setSaving(false), await views.reload(), setActiveView(r.id));
           }}
         />
@@ -440,22 +440,22 @@ function SaveView({ manager, onClose, onSave }: { manager: boolean; onClose: () 
   const [name, setName] = useState('');
   const [shared, setShared] = useState(false);
   return (
-    <Modal title={t('Ansicht speichern')} onClose={onClose}>
-      <p className="muted small">{t('Merkt sich die Darstellung (Liste, Board …), alle Filter, Gruppierung und Sortierung.')}</p>
+    <Modal title={t('Save view')} onClose={onClose}>
+      <p className="muted small">{t('Remembers the layout (list, board …), all filters, grouping and sorting.')}</p>
       <Field label="Name">
-        <Input value={name} onChange={setName} placeholder={t('z. B. Meine offenen Aufgaben')} autoFocus />
+        <Input value={name} onChange={setName} placeholder={t('e.g. My open tasks')} autoFocus />
       </Field>
       {manager && (
         <label className="check">
-          <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> {t('Für das ganze Team freigeben')}
+          <input type="checkbox" checked={shared} onChange={(e) => setShared(e.target.checked)} /> {t('Share with the whole team')}
         </label>
       )}
       <div className="actions" style={{ marginTop: 12 }}>
         <button type="button" className="btn" disabled={!name.trim()} onClick={() => onSave(name.trim(), shared)}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
         <button type="button" className="btn secondary" onClick={onClose}>
-          {t('Abbrechen')}
+          {t('Cancel')}
         </button>
       </div>
     </Modal>
@@ -468,12 +468,12 @@ function NewTask({ project, meta, onClose, onCreated }: { project: ProjectDetail
   const [busy, setBusy] = useState(false);
   return (
     <Modal
-      title={t('Neue Aufgabe')}
+      title={t('New task')}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button
             type="button"
@@ -486,19 +486,19 @@ function NewTask({ project, meta, onClose, onCreated }: { project: ProjectDetail
               if (r) onCreated(r);
             }}
           >
-            {t('Anlegen')}
+            {t('Create')}
           </button>
         </>
       }
     >
-      <Field label={t('Titel')}>
-        <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} autoFocus placeholder={t('Was ist zu tun?')} />
+      <Field label={t('Title')}>
+        <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} autoFocus placeholder={t('What needs to be done?')} />
       </Field>
       <div className="grid2">
-        <Field label={t('Fällig')}>
+        <Field label={t('Due')}>
           <input type="date" value={f.due} onChange={(e) => setF({ ...f, due: e.target.value })} />
         </Field>
-        <Field label={t('Zuständig')}>
+        <Field label={t('Owner')}>
           <PeoplePicker team={meta.team} value={f.assignees} onChange={(ids) => setF({ ...f, assignees: ids })} />
         </Field>
         <Field label="Status">
@@ -510,9 +510,9 @@ function NewTask({ project, meta, onClose, onCreated }: { project: ProjectDetail
             ))}
           </select>
         </Field>
-        <Field label={t('Abschnitt')}>
+        <Field label={t('Section')}>
           <select value={f.section} onChange={(e) => setF({ ...f, section: e.target.value })}>
-            <option value="">{t('Kein Abschnitt')}</option>
+            <option value="">{t('No section')}</option>
             {project.sections.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -525,7 +525,7 @@ function NewTask({ project, meta, onClose, onCreated }: { project: ProjectDetail
   );
 }
 
-// --- "Meine Aufgaben" --------------------------------------------------------------------------------------------------
+// --- "My tasks" --------------------------------------------------------------------------------------------------
 
 interface My {
   today: string;
@@ -537,11 +537,11 @@ interface My {
 
 // German labels (message ids of the pm catalog), shown through t()
 const BUCKETS: ['overdue' | 'today' | 'week' | 'later' | 'nodate', string][] = [
-  ['overdue', 'Überfällig'],
-  ['today', 'Heute'],
-  ['week', 'Diese Woche'],
-  ['later', 'Später'],
-  ['nodate', 'Ohne Datum'],
+  ['overdue', 'Overdue'],
+  ['today', 'Today'],
+  ['week', 'This week'],
+  ['later', 'Later'],
+  ['nodate', 'No date'],
 ];
 
 function PmMy() {
@@ -562,7 +562,7 @@ function PmMy() {
         type="checkbox"
         className="pm-round"
         checked={tk.done}
-        aria-label={t('{title} erledigen', { title: tk.title })}
+        aria-label={t('Complete {title}', { title: tk.title })}
         onChange={async (e) => {
           if (await act(() => api.patch(`/api/pm/tasks/${tk.id}`, { done: e.target.checked }))) reload();
         }}
@@ -583,8 +583,8 @@ function PmMy() {
       <button
         type="button"
         className="icon-btn"
-        title={timer.data?.running?.task_id === tk.id ? t('Timer stoppen') : t('Timer starten')}
-        aria-label={timer.data?.running?.task_id === tk.id ? t('Timer für {title} stoppen', { title: tk.title }) : t('Timer für {title} starten', { title: tk.title })}
+        title={timer.data?.running?.task_id === tk.id ? t('Stop timer') : t('Start timer')}
+        aria-label={timer.data?.running?.task_id === tk.id ? t('Stop timer for {title}', { title: tk.title }) : t('Start timer for {title}', { title: tk.title })}
         onClick={async () => {
           const running = timer.data?.running?.task_id === tk.id;
           if (await act(() => (running ? api.post('/api/pm/timer/stop', {}) : api.post('/api/pm/timer/start', { task_id: tk.id })))) (window.dispatchEvent(new Event('pm:timer')), reload());
@@ -597,11 +597,11 @@ function PmMy() {
   return (
     <>
       <div className="pm-crumb">
-        <Link to="pm">{t('← Projekte')}</Link>
+        <Link to="pm">{t('← Projects')}</Link>
       </div>
-      <PageHead title={t('Meine Aufgaben')} sub={t('Alles, was dir zugewiesen ist – über alle Projekte hinweg.')}>
-        <select value={project} onChange={(e) => setProject(e.target.value)} aria-label={t('Projekt filtern')}>
-          <option value="">{t('Alle Projekte')}</option>
+      <PageHead title={t('My tasks')} sub={t('Everything assigned to you – across all projects.')}>
+        <select value={project} onChange={(e) => setProject(e.target.value)} aria-label={t('Filter by project')}>
+          <option value="">{t('All projects')}</option>
           {(projects.data ?? []).map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -612,7 +612,7 @@ function PmMy() {
       {home && meta?.me.id && (
         <QuickAdd
           tour="pm-my-add"
-          placeholder={t('Neue Aufgabe für mich…')}
+          placeholder={t('New task for me…')}
           onAdd={async (title) => {
             if (await act(() => api.post('/api/pm/tasks', { title, project_id: project || home.id, assignees: [meta.me.id] }))) reload();
           }}
@@ -639,12 +639,12 @@ function PmMy() {
           {(my.data?.watching ?? []).filter((tk) => !project || tk.project_id === project).length > 0 && (
             <section className="card pm-my-sec">
               <h2>
-                {t('Beobachtet')} <span className="muted small">{my.data!.watching.length}</span>
+                {t('Watching')} <span className="muted small">{my.data!.watching.length}</span>
               </h2>
               {my.data!.watching.filter((tk) => !project || tk.project_id === project).map(row)}
             </section>
           )}
-          {!my.data?.total && !my.data?.watching.length && <Empty>{t('Nichts zu tun – dir ist gerade nichts zugewiesen.')}</Empty>}
+          {!my.data?.total && !my.data?.watching.length && <Empty>{t('Nothing to do – nothing is assigned to you right now.')}</Empty>}
         </div>
       )}
       <TaskHost onChanged={reload} />

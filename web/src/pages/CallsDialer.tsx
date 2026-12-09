@@ -11,20 +11,20 @@ import { SortableGrid } from '../sortable/Sortable';
 
 /**
  * Power-Dialer: call lists from a smart list or tags, one contact after the other. The server decides whether somebody may be called
- * ("Nicht stören", consent, calling hours, holidays, number of attempts), so the rules hold for the browser phone and for click-to-call alike.
+ * ("Do not disturb", consent, calling hours, holidays, number of attempts), so the rules hold for the browser phone and for click-to-call alike.
  * Outcome codes, notes, callbacks (as a task for the person), voicemail drop and a pause between contacts. Docs: docs/telephony.md.
  */
 
 const DAYS: [string, string][] = [
-  ['mon', 'Mo'],
-  ['tue', 'Di'],
-  ['wed', 'Mi'],
-  ['thu', 'Do'],
-  ['fri', 'Fr'],
-  ['sat', 'Sa'],
-  ['sun', 'So'],
+  ['mon', 'Mon'],
+  ['tue', 'Tue'],
+  ['wed', 'Wed'],
+  ['thu', 'Thu'],
+  ['fri', 'Fri'],
+  ['sat', 'Sat'],
+  ['sun', 'Sun'],
 ];
-const KIND_LABEL: Record<string, string> = { retry: 'später nochmal versuchen', callback: 'Rückruf vereinbart', final: 'abgeschlossen' };
+const KIND_LABEL: Record<string, string> = { retry: 'später nochmal versuchen', callback: 'Rückruf vereinbart', final: 'completed' };
 
 // --- settings -----------------------------------------------------------------------------------------------------------------
 
@@ -34,18 +34,18 @@ function SettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: ()
   useEffect(() => {
     if (data.data && !s) setS(JSON.parse(JSON.stringify(data.data.settings)));
   }, [data.data]);
-  if (!data.data || !s) return <Modal title="Anrufzeiten und Regeln" onClose={onClose}><Spinner /></Modal>;
+  if (!data.data || !s) return <Modal title="Call times and rules" onClose={onClose}><Spinner /></Modal>;
   const set = (p: any) => setS({ ...s, ...p });
   const setDisp = (i: number, p: any) => set({ dispositions: s.dispositions.map((d: any, j: number) => (j === i ? { ...d, ...p } : d)) });
   const save = async () => {
-    if (await act(() => api.put('/api/dialer/settings', s), 'Gespeichert')) {
+    if (await act(() => api.put('/api/dialer/settings', s), 'Saved')) {
       onSaved();
       onClose();
     }
   };
   return (
     <Modal
-      title="Anrufzeiten und Regeln"
+      title="Call times and rules"
       wide
       onClose={onClose}
       footer={
@@ -62,10 +62,10 @@ function SettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: ()
         ))}
       </div>
       <div className="cr-form-row">
-        <Field label="von">
+        <Field label="from">
           <Input type="time" value={s.from} onChange={(v) => set({ from: v })} />
         </Field>
-        <Field label="bis">
+        <Field label="to">
           <Input type="time" value={s.to} onChange={(v) => set({ to: v })} />
         </Field>
       </div>
@@ -76,18 +76,18 @@ function SettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: ()
         </Field>
       )}
       <h4 style={{ margin: '14px 0 8px' }}>Einwilligung</h4>
-      <Field label="Wer darf angerufen werden?" hint={data.data.consent_module ? 'Das Einwilligungs-Modul ist aktiv.' : 'Das Einwilligungs-Modul ist nicht aktiv: nur „Nicht stören“ zählt.'}>
-        <Select value={s.consent_policy} onChange={(v) => set({ consent_policy: v })} options={[['ledger', 'Nach der Einwilligungs-Regel des Projekts (Ledger)'], ['strict', 'Streng: nur mit bestätigter Telefon-Einwilligung']]} />
+      <Field label="Wer darf angerufen werden?" hint={data.data.consent_module ? 'Das Einwilligungs-Modul ist aktiv.' : 'the Einwilligungs-Modul is not aktiv: nur „not stören“ zählt.'}>
+        <Select value={s.consent_policy} onChange={(v) => set({ consent_policy: v })} options={[['ledger', 'Nach der Einwilligungs-Regel des Projekts (Ledger)'], ['strict', 'Streng: nur with bestätigter Telefon-Einwilligung']]} />
       </Field>
       <h4 style={{ margin: '14px 0 8px' }}>Versuche</h4>
       <div className="cr-form-row">
         <Field label="Höchstens … Versuche je Kontakt">
           <Input type="number" min={1} max={20} value={s.max_attempts} onChange={(v) => set({ max_attempts: Number(v) })} />
         </Field>
-        <Field label="Pause bis zum nächsten Versuch (Minuten)">
+        <Field label="Pause until to nächsten Versuch (Minuten)">
           <Input type="number" min={5} max={10080} value={s.retry_minutes} onChange={(v) => set({ retry_minutes: Number(v) })} />
         </Field>
-        <Field label="Pause nach einem Gespräch (Sekunden)" hint="Zeit für Notizen, bevor der nächste Kontakt kommt.">
+        <Field label="Pause after einem Gespräch (Sekunden)" hint="Zeit for Notizen, bevor the nächste Kontakt kommt.">
           <Input type="number" min={0} max={300} value={s.wrap_seconds} onChange={(v) => set({ wrap_seconds: Number(v) })} />
         </Field>
       </div>
@@ -99,7 +99,7 @@ function SettingsDialog({ onClose, onSaved }: { onClose: () => void; onSaved: ()
               <Input value={d.label} onChange={(v) => setDisp(i, { label: v })} aria-label={`Bezeichnung ${d.key}`} />
             </div>
             <Select value={d.kind} onChange={(v) => setDisp(i, { kind: v })} options={Object.entries(KIND_LABEL)} />
-            <Check checked={d.positive} onChange={(v) => setDisp(i, { positive: v })} label="Erfolg" />
+            <Check checked={d.positive} onChange={(v) => setDisp(i, { positive: v })} label="Success" />
             <Check checked={d.dnd} onChange={(v) => setDisp(i, { dnd: v })} label="Nicht mehr anrufen" />
           </div>
         ))}
@@ -146,15 +146,15 @@ function ListDialog({ onClose, onCreated }: { onClose: () => void; onCreated: (l
         <Select value={f.source} onChange={(v) => set({ source: v })} options={[['smart_list', 'Aus einer Smart List'], ['tags', 'Aus einem Tag']]} />
       </Field>
       {f.source === 'smart_list' ? (
-        <Field label="Smart List" hint="Nur Kontakte mit Telefonnummer kommen in die Liste. Kontakte, die nicht angerufen werden dürfen, werden beim Durchgehen markiert.">
-          <Select value={f.smart_list_id} onChange={(v) => set({ smart_list_id: v })} placeholder="— bitte wählen —" options={(smart.data ?? []).map((x) => [x.id, x.name])} />
+        <Field label="Smart list" hint="Nur Kontakte with Telefonnummer kommen in the Liste. Kontakte, the not angerufen are dürfen, are beim Durchgehen markiert.">
+          <Select value={f.smart_list_id} onChange={(v) => set({ smart_list_id: v })} placeholder="— please choose —" options={(smart.data ?? []).map((x) => [x.id, x.name])} />
         </Field>
       ) : (
-        <Field label="Tag">
-          <Select value={f.tag} onChange={(v) => set({ tag: v })} placeholder="— bitte wählen —" options={(tags.data ?? []).map((x) => x.name)} />
+        <Field label="Day">
+          <Select value={f.tag} onChange={(v) => set({ tag: v })} placeholder="— please choose —" options={(tags.data ?? []).map((x) => x.name)} />
         </Field>
       )}
-      <Field label="Nachricht für die Mailbox (optional)" hint="Eine Aufnahme, die der Dialer bei einem Anrufbeantworter abspielt. Unter Telefonmenü → Audio als „Voicemail-Drop“ anlegen.">
+      <Field label="Nachricht for the Mailbox (optional)" hint="a Aufnahme, the the Dialer for einem Anrufbeantworter abspielt. under Telefonmenü → Audio as „Voicemail-Drop“ anlegen.">
         <Select value={f.drop_id} onChange={(v) => set({ drop_id: v })} placeholder="keine" options={(drops.data?.audio ?? []).map((a: any) => [a.id, a.name])} />
       </Field>
       <Field label="Notiz zur Liste (optional)">
@@ -218,14 +218,14 @@ function Session({ list, onBack }: { list: any; onBack: () => void }) {
       const r = await act(() => api.post('/api/calls', { contact_id: c.id, dialer_item_id: item.id }));
       if (r) {
         setCallId(r.id);
-        toast('Dein Telefon klingelt gleich – nimm ab, dann wird verbunden.');
+        toast('Your phone will ring soon – pick up, and you\'ll be connected.');
       }
     }
     setBusy(false);
   };
 
   const dispose = async (d: any) => {
-    if (d.kind === 'callback' && !cb.at) return toast('Bitte Datum und Uhrzeit des Rückrufs wählen.');
+    if (d.kind === 'callback' && !cb.at) return toast('Please date and Uhrzeit des Rückrufs wählen.');
     if (d.dnd && !confirmAsk(`${item.contact.name} wird nicht mehr angerufen (Einwilligung wird widerrufen). Fortfahren?`)) return;
     setBusy(true);
     const r = await act(() => api.post(`/api/dialer/items/${item.id}/disposition`, { code: d.key, note, call_id: callId || undefined, ...(d.kind === 'callback' ? { callback_at: new Date(cb.at).toISOString(), callback_user: cb.user || undefined } : {}) }), `Gespeichert: ${d.label}`);
@@ -271,13 +271,13 @@ function Session({ list, onBack }: { list: any; onBack: () => void }) {
           {list.name}
         </h2>
         {w && <span className={`tl-window ${w.open ? 'open' : 'closed'}`}>{w.open ? 'Anrufzeit läuft' : w.reason}</span>}
-        <Check checked={auto} onChange={setAuto} label="Automatisch weiter" tour="dialer-auto" />
+        <Check checked={auto} onChange={setAuto} label="Continue automatically" tour="dialer-auto" />
       </div>
       <SortableGrid id="calls-dialer.stats" className="stats" style={{ marginBottom: 14 }}>
-        <Stat label="Offen" value={counts.pending} />
-        <Stat label="Rückrufe" value={counts.callback} />
-        <Stat label="Erledigt" value={counts.done} sub={`von ${counts.total}`} />
-        <Stat label="Gesperrt" value={counts.blocked} sub="Nicht stören oder keine Einwilligung" />
+        <Stat label="Open" value={counts.pending} />
+        <Stat label="Recalls" value={counts.callback} />
+        <Stat label="Done" value={counts.done} sub={`von ${counts.total}`} />
+        <Stat label="Blocked" value={counts.blocked} sub="not stören or no Einwilligung" />
       </SortableGrid>
       {!state ? (
         <Spinner />
@@ -319,7 +319,7 @@ function Session({ list, onBack }: { list: any; onBack: () => void }) {
                   Kontakt öffnen
                 </Link>
                 {dialed && list.drop_id && (
-                  <button className="btn secondary" disabled={busy || !callId} onClick={drop} title="Spielt deine aufgenommene Nachricht ab und legt dann auf" data-tour="dialer-drop">
+                  <button className="btn secondary" disabled={busy || !callId} onClick={drop} title="Spielt deine aufgenommene Nachricht ab and legt then on" data-tour="dialer-drop">
                     <Icon name="voicemail" size={16} /> Mailbox: Nachricht abspielen
                   </button>
                 )}
@@ -341,16 +341,16 @@ function Session({ list, onBack }: { list: any; onBack: () => void }) {
               )}
             </div>
           </Panel>
-          <Panel title="Ergebnis" sub="Wie ist das Gespräch ausgegangen? Das Ergebnis beendet den Versuch und holt den nächsten Kontakt." tour="dialer-dispo">
+          <Panel title="Result" sub="Wie is the Gespräch ausgegangen? the Ergebnis beendet the Versuch and holt the nächsten Kontakt." tour="dialer-dispo">
             <Field label="Notiz (landet beim Kontakt)">
               <Textarea value={note} onChange={setNote} rows={3} maxLength={4000} />
             </Field>
             <div className="cr-form-row">
-              <Field label="Rückruf am (nur bei „Rückruf vereinbart“)">
+              <Field label="Rückruf am (nur for „Rückruf vereinbart“)">
                 <Input type="datetime-local" value={cb.at} onChange={(v) => setCb({ ...cb, at: v })} />
               </Field>
               <Field label="Rückruf übernimmt">
-                <Select value={cb.user} onChange={(v) => setCb({ ...cb, user: v })} placeholder="ich" options={(colleagues.data ?? []).map((u) => [u.id, u.name])} />
+                <Select value={cb.user} onChange={(v) => setCb({ ...cb, user: v })} placeholder="me" options={(colleagues.data ?? []).map((u) => [u.id, u.name])} />
               </Field>
             </div>
             <div className="tl-dispo">
@@ -365,13 +365,13 @@ function Session({ list, onBack }: { list: any; onBack: () => void }) {
       ) : null}
       {item && <Slot name="call.panel" contactId={item.contact.id} listId={list.id} />}
       {!state || item ? null : (
-        <Panel title={state.finished ? 'Gespeichert' : state.done ? 'Fertig' : state.paused || state.waiting ? 'Gerade nicht möglich' : 'Kein Kontakt'}>
+        <Panel title={state.finished ? 'Saved' : state.done ? 'Done' : state.paused || state.waiting ? 'Gerade not possible' : 'No contact'}>
           {state.finished && (wait > 0 ? <p>Nächster Kontakt in {wait} Sekunden …</p> : <p>Das Ergebnis ist gespeichert.</p>)}
           {state.reason && !state.finished && <p>{state.reason}</p>}
           {state.next_window && <p className="muted">Weiter geht es ab {dt(state.next_window)}.</p>}
           <div className="actions">
             <button className="btn" disabled={busy} onClick={() => void next()}>
-              {state.finished ? 'Jetzt weiter' : 'Erneut versuchen'}
+              {state.finished ? 'Back a bit further in a hall is a Green board piece.' : 'Try again'}
             </button>
             {wait > 0 && (
               <button className="btn secondary" onClick={() => (clearInterval(timer.current), setWait(0))}>
@@ -417,13 +417,13 @@ export function CallsDialer() {
         <SortableGrid id="calls-dialer.stats-2" className="stats" style={{ marginBottom: 14 }}>
           <Stat label={`Anrufe (${st.days} Tage)`} value={st.calls} sub={`${st.answered} erreicht`} />
           <Stat label="Erfolge" value={st.positive} sub={st.dispositions.map((d: any) => `${d.label} ${d.n}`).slice(0, 3).join(' · ') || undefined} />
-          <Stat label="Gesprächszeit" value={dur(st.talk_seconds)} />
+          <Stat label="Call time" value={dur(st.talk_seconds)} />
         </SortableGrid>
       )}
       <div className="cr-panels">
         <Panel
           title="Anruflisten"
-          sub="Ein Kontakt nach dem anderen: Anrufen, Ergebnis eintragen, nächster. Wer nicht angerufen werden darf, wird automatisch übersprungen."
+          sub="a Kontakt after the anderen: Anrufen, Ergebnis eintragen, nächster. who not angerufen are darf, is automatisch skipped."
           wide
           tour="dialer-lists"
           actions={
@@ -453,7 +453,7 @@ export function CallsDialer() {
                       <button
                         className="icon-btn"
                         aria-label={l.status === 'paused' ? 'Liste fortsetzen' : 'Liste pausieren'}
-                        title={l.status === 'paused' ? 'Fortsetzen' : 'Pausieren'}
+                        title={l.status === 'paused' ? 'Continue' : 'Pause'}
                         onClick={async (e) => {
                           e.stopPropagation();
                           if (await act(() => api.patch(`/api/dialer/lists/${l.id}`, { status: l.status === 'paused' ? 'active' : 'paused' }))) void lists.reload();
@@ -464,7 +464,7 @@ export function CallsDialer() {
                       <button
                         className="icon-btn"
                         aria-label="Kontakte neu einlesen"
-                        title="Neue Kontakte aus der Quelle einlesen und Gesperrte prüfen"
+                        title="new Kontakte from the Quelle einlesen and Gesperrte check"
                         onClick={async (e) => {
                           e.stopPropagation();
                           const r = await act(() => api.post(`/api/dialer/lists/${l.id}/sync`));
@@ -481,7 +481,7 @@ export function CallsDialer() {
                         aria-label={`${l.name} löschen`}
                         onClick={async (e) => {
                           e.stopPropagation();
-                          if (confirmAsk(`Liste „${l.name}“ löschen? Offene Rückruf-Aufgaben gehen mit.`) && (await act(() => api.del(`/api/dialer/lists/${l.id}`), 'Gelöscht'))) void lists.reload();
+                          if (confirmAsk(`Liste „${l.name}“ löschen? Offene Rückruf-Aufgaben gehen mit.`) && (await act(() => api.del(`/api/dialer/lists/${l.id}`), 'Deleted'))) void lists.reload();
                         }}
                       >
                         <Icon name="trash" size={16} />
@@ -500,7 +500,7 @@ export function CallsDialer() {
             <Empty>Noch keine Anrufliste. Lege eine aus einer Smart List oder einem Tag an.</Empty>
           )}
         </Panel>
-        <Panel title="Meine Rückrufe" sub="Vereinbarte Rückrufe, die dir gehören oder niemandem zugeteilt sind." tour="dialer-callbacks">
+        <Panel title="My callbacks" sub="Vereinbarte Rückrufe, the dir gehören or niemandem zugeteilt are." tour="dialer-callbacks">
           {callbacks.data?.length ? (
             <div className="cr-list">
               {callbacks.data.map((c) => (
@@ -511,7 +511,7 @@ export function CallsDialer() {
                     const l = lists.data!.find((x) => x.id === c.list_id);
                     if (l) setOpen(l);
                   }}
-                  side={<Badge tone={c.due ? 'yellow' : 'gray'}>{c.due ? 'fällig' : dt(c.due_at)}</Badge>}
+                  side={<Badge tone={c.due ? 'yellow' : 'gray'}>{c.due ? 'due' : dt(c.due_at)}</Badge>}
                 >
                   <strong>{c.name}</strong>
                   <div className="cr-sub">

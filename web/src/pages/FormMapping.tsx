@@ -63,12 +63,12 @@ export function FormMapPicker({ formId, field, s, setS }: { formId: string; fiel
 
   return (
     <div className="form-map">
-      <Field label={t('Zusätzlich speichern in')} hint={t('Firma, Deal oder eigenes Objekt des Kontakts')}>
+      <Field label={t('Also save to')} hint={t('The contact\'s company, deal or custom object')}>
         <Select
           value={which}
-          placeholder={t('Nicht zusätzlich')}
+          placeholder={t('Nowhere else')}
           options={[
-            ['company', t('Firma')],
+            ['company', t('Company')],
             ['opportunity', t('Deal')],
             ...(targets?.objects ?? []).map((o) => [`object:${o.key}`, o.label] as [string, string]),
           ]}
@@ -78,52 +78,52 @@ export function FormMapPicker({ formId, field, s, setS }: { formId: string; fiel
             const first = target === 'company' ? 'name' : target === 'opportunity' ? 'name' : (targets?.objects.find((o) => o.key === object)?.properties[0]?.key ?? 'name');
             const entry = { target, key: first, ...(object ? { object } : {}) };
             const next = { ...mapping, fields: { ...(mapping.fields ?? {}), [field.id]: entry } };
-            // the first deal field brings the pipeline along (the form's "Opportunity anlegen" pipeline, else the first one)
+            // the first deal field brings the pipeline along (the form's "Create opportunity" pipeline, else the first one)
             if (target === 'opportunity' && !mapping.deal && pipelineId) next.deal = { mode: 'new', pipeline_id: pipelineId, stage_id: s.pipeline_id === pipelineId ? (s.stage_id ?? '') : '' };
             setMapping(next);
           }}
         />
       </Field>
       {cur && (
-        <Field label={t('Feld')}>
+        <Field label={t('Field')}>
           <Select value={cur.key} onChange={(v) => setEntry({ ...cur, key: v })} options={keyOptions} />
         </Field>
       )}
       {cur?.target === 'opportunity' && targets && (
         <>
-          <Field label={t('Deal-Pipeline (für alle Deal-Felder)')}>
+          <Field label={t('Deal pipeline (for all deal fields)')}>
             <Select value={pipelineId} onChange={(v) => setDeal({ pipeline_id: v, stage_id: '' })} options={targets.pipelines.map((p) => [p.id, p.name] as [string, string])} />
           </Field>
           {pipe && (
-            <Field label={t('Stufe')}>
+            <Field label={t('Stage')}>
               <Select value={deal.stage_id || pipe.stages[0]?.id} onChange={(v) => setDeal({ stage_id: v })} options={pipe.stages.map((x) => [x.id, x.name] as [string, string])} />
             </Field>
           )}
-          <Field label={t('Welcher Deal')}>
+          <Field label={t('Which deal')}>
             <Select
               value={deal.mode === 'open' ? 'open' : 'new'}
               onChange={(v) => setDeal({ mode: v })}
               options={[
-                ['new', t('Immer ein neuer Deal')],
-                ['open', t('Offenen Deal des Kontakts ergänzen (sonst neu)')],
+                ['new', t('Always a new deal')],
+                ['open', t('Add to the contact\'s open deal (else a new one)')],
               ]}
             />
           </Field>
         </>
       )}
       {cur?.target === 'object' && (
-        <Field label={t('Welcher Datensatz')}>
+        <Field label={t('Which record')}>
           <Select
             value={mapping.objects?.[cur.object]?.mode === 'linked' ? 'linked' : 'new'}
             onChange={(v) => setMapping({ ...mapping, objects: { ...(mapping.objects ?? {}), [cur.object]: { mode: v } } })}
             options={[
-              ['new', t('Neuer Datensatz (gleicher eindeutiger Wert: ergänzen)')],
-              ['linked', t('Zuletzt verknüpften Datensatz ergänzen (sonst neu)')],
+              ['new', t('New record (same unique value: add to it)')],
+              ['linked', t('Add to the last linked record (else a new one)')],
             ]}
           />
         </Field>
       )}
-      {cur && <Check checked={!!mapping.overwrite} onChange={(v) => setMapping({ ...mapping, overwrite: v || undefined })} label={t('Vorhandene Werte überschreiben (sonst nur leere Felder füllen)')} />}
+      {cur && <Check checked={!!mapping.overwrite} onChange={(v) => setMapping({ ...mapping, overwrite: v || undefined })} label={t('Overwrite stored values (else only fill empty ones)')} />}
     </div>
   );
 }

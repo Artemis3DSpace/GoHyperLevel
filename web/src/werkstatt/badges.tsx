@@ -47,7 +47,7 @@ export interface SignatureData {
   warning: string;
 }
 
-const VERDICT: Record<string, string> = { pass: 'bestanden', warn: 'mit Hinweisen', fail: 'durchgefallen' };
+const VERDICT: Record<string, string> = { pass: 'passed', warn: 'mit Hinweisen', fail: 'durchgefallen' };
 const tone = (v: string) => (v === 'pass' ? 'ok' : v === 'warn' ? 'warn' : 'bad');
 
 export function Chip({ kind = '', title, children }: { kind?: 'ok' | 'warn' | 'bad' | 'muted' | ''; title?: string; children: ReactNode }) {
@@ -69,13 +69,13 @@ export function VersionBadges({ b }: { b?: VersionBadgesData }) {
   if (!b) return null;
   return (
     <div className="wk-vbadges" data-tour="wk-version-badges">
-      <Chip kind={b.static ? 'ok' : 'bad'} title="Statische Prüfung: verbotene Zugriffe, externe Adressen, Berechtigungen">
+      <Chip kind={b.static ? 'ok' : 'bad'} title="Statische check: verbotene Zugriffe, externe Adressen, Berechtigungen">
         {b.static ? '✓' : '✗'} statisch
       </Chip>
       <Chip kind={b.tests === null ? 'muted' : b.tests ? 'ok' : 'bad'} title={b.tests_detail || 'Automatischer Selbsttest in der Sandbox'}>
         {b.tests === null ? '–' : b.tests ? '✓' : '✗'} Tests
       </Chip>
-      <Chip kind={b.review ? tone(b.review.verdict) : 'muted'} title={b.review ? `Sicherheitsprüfung durch ${b.review.model}` : 'Noch nicht geprüft (nur nötig vor dem Veröffentlichen)'}>
+      <Chip kind={b.review ? tone(b.review.verdict) : 'muted'} title={b.review ? `Sicherheitsprüfung durch ${b.review.model}` : 'still not geprüft (nur nötig vor the Veröffentlichen)'}>
         {b.review ? (b.review.verdict === 'pass' ? '✓' : b.review.verdict === 'warn' ? '!' : '✗') : '–'} Prüfung{b.review ? ` ${VERDICT[b.review.verdict]}` : ''}
       </Chip>
       {b.second_opinion && (
@@ -157,7 +157,7 @@ export function SignatureNotice({ sig, proRequired }: { sig?: SignatureData; pro
       {good ? (
         <>
           <strong>{sig.gohigh ? '✓ Von HyperLevel signiert' : `✓ Signiert von ${sig.label || sig.key_id}`}</strong>
-          <div className="muted small">Die Signatur stimmt mit dem Inhalt überein.{sig.gohigh ? ' Installieren signierter Plugins ist eine Pro-Funktion.' : ''}{proRequired ? ' – Dafür ist eine Pro-Lizenz nötig, sie fehlt hier.' : ''}</div>
+          <div className="muted small">Die Signatur stimmt mit dem Inhalt überein.{sig.gohigh ? ' Installieren signierter Plugins ist eine Pro-Funktion.' : ''}{proRequired ? ' – Dafür is a Pro-Lizenz nötig, sie fehlt here.' : ''}</div>
         </>
       ) : (
         <>

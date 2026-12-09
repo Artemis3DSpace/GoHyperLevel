@@ -84,17 +84,17 @@ export function CostLine({ estimate, status }: { estimate?: Estimate | null; sta
     <div className="ai-cost" aria-live="polite">
       {estimate && (
         <span>
-          {t('Geschätzt')} <b>{usd(estimate.usd)}</b>
+          {t('Estimated')} <b>{usd(estimate.usd)}</b>
         </span>
       )}
       {model && (
         <span>
           {model.label}
           {model.model ? ` · ${model.model}` : ''}
-          {model.byok ? ` · ${t('eigener Anbieter')}` : ''}
+          {model.byok ? ` · ${t('own provider')}` : ''}
         </span>
       )}
-      {b && <span>{t('{used} von {limit} diesen Monat genutzt', { used: usd(b.used_usd), limit: usd(b.limit_usd) })}</span>}
+      {b && <span>{t('{used} of {limit} used this month', { used: usd(b.used_usd), limit: usd(b.limit_usd) })}</span>}
       {estimate?.problem && <span className="warn">{estimate.problem}</span>}
     </div>
   );
@@ -115,7 +115,7 @@ export function Working({ text }: { text: string }) {
 
 export function DiffList({ sections }: { sections: SectionDiff[] }) {
   const t = useT('siteai');
-  const label = { new: t('neu'), changed: t('geändert'), removed: t('entfernt'), same: t('unverändert') };
+  const label = { new: t('new'), changed: t('changed'), removed: t('removed'), same: t('unchanged') };
   return (
     <ul className="ai-diff">
       {sections.map((s) => (

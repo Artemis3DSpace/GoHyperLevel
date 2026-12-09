@@ -46,7 +46,7 @@ export interface Drop {
 
 type Drag = { id: string; mode: 'move' | 'resize'; x: number; y: number; col: number; from: number; to: number; dMin: number; dCol: number; moved: boolean };
 
-const statusText: Record<string, string> = { confirmed: 'bestätigt', showed: 'erschienen', noshow: 'nicht erschienen', cancelled: 'abgesagt', blocked: 'blockiert' };
+const statusText: Record<string, string> = { confirmed: 'confirmed', showed: 'showed', noshow: 'no-show', cancelled: 'cancelled', blocked: 'blocked' };
 
 function useNow(intervalMs = 60_000) {
   const [now, setNow] = useState(() => Date.now());
@@ -155,7 +155,7 @@ export function TimeGrid({
           </div>
           {hasAllDay && (
             <div className="cv-allday">
-              <div className="cv-gutter muted small">{t('ganztägig')}</div>
+              <div className="cv-gutter muted small">{t('all day')}</div>
               <div className="cv-head-cols" style={cssCols}>
                 {columns.map((c) => (
                   <div key={c.key} className="cv-allday-col">
@@ -193,7 +193,7 @@ export function TimeGrid({
                     className={`cv-col${c.today ? ' today' : ''}`}
                     onClick={(e) => slotClick(e, ci)}
                     tabIndex={0}
-                    aria-label={t('Termin eintragen: {day}', { day: c.sub ? `${c.label} ${c.sub}` : c.label })}
+                    aria-label={t('Add an appointment: {day}', { day: c.sub ? `${c.label} ${c.sub}` : c.label })}
                     onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSlot(ci, Math.max(top0, 9 * 60)))}
                     data-day={c.ymd}
                   >
@@ -201,11 +201,11 @@ export function TimeGrid({
                     <div key={`o${i}`} className="cv-open" style={{ top: y(s.from), height: y(s.to) - y(s.from) }} />
                   ))}
                   {c.buffers.map((s, i) => (
-                    <div key={`b${i}`} className="cv-buffer" style={{ top: y(s.from), height: Math.max(2, y(s.to) - y(s.from)) }} title={t('Puffer')} />
+                    <div key={`b${i}`} className="cv-buffer" style={{ top: y(s.from), height: Math.max(2, y(s.to) - y(s.from)) }} title={t('Buffer')} />
                   ))}
                   {c.busy.map((s, i) => (
                     <div key={`x${i}`} className="cv-busy" style={{ top: y(s.from), height: Math.max(10, y(s.to) - y(s.from)) }} title={s.label}>
-                      <span>{t('belegt')}</span>
+                      <span>{t('busy')}</span>
                     </div>
                   ))}
                   {c.absences.map((s, i) => (
@@ -369,7 +369,7 @@ export function MonthGrid({
               className={`cv-mday${d.slice(0, 7) !== month ? ' other' : ''}${d === today ? ' today' : ''}${over === d ? ' over' : ''}`}
               onClick={() => onSlot(d)}
               tabIndex={0}
-              aria-label={t('Termin eintragen: {day}', { day: fmtDate(`${d}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) })}
+              aria-label={t('Add an appointment: {day}', { day: fmtDate(`${d}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) })}
               onKeyDown={(e) => e.target === e.currentTarget && (e.key === 'Enter' || e.key === ' ') && (e.preventDefault(), onSlot(d))}
               onDragOver={(e) => {
                 if (!dragging.current) return;
@@ -389,14 +389,14 @@ export function MonthGrid({
                 type="button"
                 className="cv-mday-num"
                 onClick={(e) => (e.stopPropagation(), onDay(d))}
-                aria-label={t('Tag öffnen: {date}', { date: fmtDate(`${d}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) })}
+                aria-label={t('Open day: {date}', { date: fmtDate(`${d}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }) })}
               >
                 {Number(d.slice(8))}
               </button>
               <div className="cv-mday-items">{items}</div>
               {more > 0 && (
                 <button type="button" className="cv-more" onClick={(e) => (e.stopPropagation(), onDay(d))}>
-                  {t.plural(more, { one: '+{n} weiterer', other: '+{n} weitere' })}
+                  {t.plural(more, { one: '+{n} weiterer', other: '+{n} more' })}
                 </button>
               )}
             </div>
@@ -430,7 +430,7 @@ export function AgendaList({
   const time = (iso: string) => fmtTime(iso, { hour: '2-digit', minute: '2-digit', timeZone: tz });
   const taskRow = (x: DayBucket['tasks'][number]) => (
     <button key={`t${x.id}`} type="button" className={`cv-arow task${x.done ? ' done' : ''}`} onClick={() => openTask?.(x.id)}>
-      <span className="cv-atime">{x.min === null ? t('Aufgabe') : hm(x.min)}</span>
+      <span className="cv-atime">{x.min === null ? t('Task') : hm(x.min)}</span>
       <span className="cv-atitle">
         {x.done ? '☑' : '☐'} {x.title}
       </span>
@@ -440,21 +440,21 @@ export function AgendaList({
   const shown = days.filter((d) => d === today || (byDay.get(d)?.appts.length ?? 0) + (byDay.get(d)?.tasks.length ?? 0) + (byDay.get(d)?.absences.length ?? 0) > 0);
   return (
     <div className="cv-agenda" data-tour="calview-grid">
-      {!shown.length && <p className="muted">{t('Keine Termine in diesen zwei Wochen.')}</p>}
+      {!shown.length && <p className="muted">{t('No appointments in these two weeks.')}</p>}
       {shown.map((d) => {
         const b = byDay.get(d) ?? { appts: [], tasks: [], absences: [] };
         return (
           <section key={d} className={`cv-aday${d === today ? ' today' : ''}`}>
             <h3>
               <span>{fmtDate(`${d}T12:00:00Z`, { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' })}</span>
-              {d === today && <span className="cv-today-badge">{t('Heute')}</span>}
-              <button type="button" className="icon-btn" onClick={() => onSlot(d)} aria-label={t('Termin an diesem Tag eintragen')}>
+              {d === today && <span className="cv-today-badge">{t('Today')}</span>}
+              <button type="button" className="icon-btn" onClick={() => onSlot(d)} aria-label={t('Add an appointment on this day')}>
                 +
               </button>
             </h3>
             {b.absences.map((x) => (
               <div key={x.key} className="cv-arow absence">
-                <span className="cv-atime">{t('ganztägig')}</span>
+                <span className="cv-atime">{t('all day')}</span>
                 <span>{x.label}</span>
               </div>
             ))}
@@ -472,7 +472,7 @@ export function AgendaList({
                       <strong>{a.status === 'blocked' ? a.title : a.contact_name || a.title}</strong>
                       <span className="muted small">
                         {t(statusText[a.status] ?? a.status)}
-                        {a.series_id ? ` · ${t('Serie')}` : ''}
+                        {a.series_id ? ` · ${t('Series')}` : ''}
                       </span>
                     </span>
                   </button>

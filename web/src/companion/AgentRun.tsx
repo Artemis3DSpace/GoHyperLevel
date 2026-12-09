@@ -11,7 +11,7 @@ import { currentRun, onRunStore, resetRun, toBackground, type RunController, typ
  * The HyperLevel Agent inside focus mode: what the person asked to be done goes to the companion's agent (POST /api/agent/chat with
  * source "focus" – the same agent, tools, rights, confirmation cards, audit log and undo as the side panel), and its streamed answer,
  * tool steps and confirmation card render in the focus result area. The run itself lives in companion/tasks.ts, so it goes on in the
- * background while the person asks something else or leaves focus mode. Voice never confirms: the card waits for a click on "Ausführen".
+ * background while the person asks something else or leaves focus mode. Voice never confirms: the card waits for a click on "Apply".
  */
 
 export type { RunResult };
@@ -68,7 +68,7 @@ export function AgentInline({ run, name, emoji, busyLabel }: { run: AgentRun; na
       {run.items.map((it, i) =>
         it.role === 'user' ? (
           <p key={i} className="cmp-run-q">
-            {t('„{text}“', { text: it.text })}
+            {t('“{text}”', { text: it.text })}
           </p>
         ) : (
           <div key={i} className="cmp-run-a">
@@ -96,7 +96,7 @@ export function AgentInline({ run, name, emoji, busyLabel }: { run: AgentRun; na
       {run.confirm && (
         <div className="cmp-run-confirm">
           <ConfirmCard c={run.confirm} onDecide={(approve) => void run.decide(approve)} busy={run.busy} />
-          <p className="cmp-run-note">{t('Per Stimme bestätige ich nichts – bitte selbst auf „Ausführen“ tippen.')}</p>
+          <p className="cmp-run-note">{t('I never confirm by voice – please tap “Ausführen” yourself.')}</p>
         </div>
       )}
       {run.status && <div className="agent-status">{run.status}</div>}
@@ -104,12 +104,12 @@ export function AgentInline({ run, name, emoji, busyLabel }: { run: AgentRun; na
       <div className="cmp-run-foot">
         {run.busy && (
           <button type="button" className="btn small secondary" onClick={() => void run.stop()}>
-            <Square size={13} /> {t('Stopp')}
+            <Square size={13} /> {t('Stop')}
           </button>
         )}
         {run.convId && !run.busy && (
           <button type="button" className="btn small secondary" onClick={() => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { conversationId: run.convId } }))} data-tour="companion-panel">
-            <ArrowUpRight size={14} /> {t('Im Agent-Panel weiterführen')}
+            <ArrowUpRight size={14} /> {t('Continue in the agent panel')}
           </button>
         )}
       </div>

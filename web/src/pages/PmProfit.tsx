@@ -24,14 +24,14 @@ export function PmProfit({ tab = '' }: { tab?: string }) {
   const on = (k: string) => (cur === k ? 'on' : '');
   return (
     <div className="jc">
-      <PageHead title={t('Rentabilität')} sub={t('Umsatz, Kosten und Marge je Projekt und Kunde – mit Budgets, Retainern und Fremdkosten.')}>
+      <PageHead title={t('Profitability')} sub={t('Revenue, costs and margin per project and client – with budgets, retainers and external costs.')}>
         <Link to="time/billing" className="btn secondary">
-          <Icon name="schedule" size={14} /> {t('Abrechnung')}
+          <Icon name="schedule" size={14} /> {t('Charged')}
         </Link>
       </PageHead>
-      <nav className="tabs jc-tabs" aria-label={t('Rentabilität')}>
+      <nav className="tabs jc-tabs" aria-label={t('Profitability')}>
         <Link to="profit" className={on('')} tour="jc-tab-overview">
-          {t('Übersicht')}
+          {t('Overview')}
         </Link>
         <Link to="profit/budgets" className={on('budgets')} tour="jc-tab-budgets">
           {t('Budgets')}
@@ -40,7 +40,7 @@ export function PmProfit({ tab = '' }: { tab?: string }) {
           {t('Retainer')}
         </Link>
         <Link to="profit/kosten" className={on('kosten')} tour="jc-tab-costs">
-          {t('Kosten')}
+          {t('Costs')}
         </Link>
       </nav>
       {cur === '' ? <Overview /> : cur === 'budgets' ? <Budgets /> : cur === 'retainer' ? <Retainers /> : <Costs />}
@@ -88,21 +88,21 @@ function Overview() {
     ...(f.to ? { to: f.to } : {}),
   }).toString();
   const r = useLoad(() => (manager ? api.get<{ rows: Row[]; totals: Omit<Row, 'key' | 'label'> }>(`/api/pm/billing/profitability?${qs}`) : Promise.resolve(null)), [qs, manager]);
-  if (!manager) return <Empty>{t('Umsatz, Kosten und Marge sieht die Leitung (Bereich „Einstellungen“). Budgets, Retainer und Fremdkosten findest du in den anderen Reitern.')}</Empty>;
+  if (!manager) return <Empty>{t('Managers (area “Settings”) see revenue, costs and margin. You find budgets, retainers and external costs in the other tabs.')}</Empty>;
   const tot = r.data?.totals;
   return (
     <div data-tour="jc-profit">
       <div className="jc-bar">
-        <Field label={t('Gruppieren')}>
+        <Field label={t('Group')}>
           <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })}>
-            <option value="project">{t('nach Projekt')}</option>
-            <option value="client">{t('nach Kunde')}</option>
+            <option value="project">{t('by project')}</option>
+            <option value="client">{t('by client')}</option>
           </select>
         </Field>
-        <Field label={t('Von')}>
+        <Field label={t('From')}>
           <Input type="date" value={f.from} onChange={(v) => setF({ ...f, from: v })} />
         </Field>
-        <Field label={t('Bis')}>
+        <Field label={t('To')}>
           <Input type="date" value={f.to} onChange={(v) => setF({ ...f, to: v })} />
         </Field>
         <span className="grow" />
@@ -117,40 +117,40 @@ function Overview() {
           <SortableGrid id="pm-profit.kpis" className="jc-kpis">
             <div>
               <b>{money(tot.revenue_cents)}</b>
-              <span>{t('Umsatz (')}{money(tot.revenue_invoiced_cents)} {t('abgerechnet)')}</span>
+              <span>{t('Revenue (')}{money(tot.revenue_invoiced_cents)} {t('invoiced)')}</span>
             </div>
             <div>
               <b>{money(tot.cost_cents)}</b>
-              <span>{t('Kosten (Zeit + Fremdkosten)')}</span>
+              <span>{t('Costs (time + external costs)')}</span>
             </div>
             <div>
               <b className={tot.margin_cents < 0 ? 'jc-neg' : ''}>{money(tot.margin_cents)}</b>
-              <span>{t('Marge')}</span>
+              <span>{t('Margin')}</span>
             </div>
             <div>
               <b className={(tot.margin_percent ?? 0) < 0 ? 'jc-neg' : ''}>{pct(tot.margin_percent)}</b>
-              <span>{t('Marge in % vom Umsatz')}</span>
+              <span>{t('Margin in % of revenue')}</span>
             </div>
           </SortableGrid>
           {tot.missing_cost_rate && (
             <p className="note-box warn">
-              {t('Für manche Personen fehlt ein interner Kostensatz – ihre Zeit zählt mit 0 € Kosten.')} <Link to="profit/kosten">{t('Kostensätze festlegen')}</Link>
+              {t('Some people have no internal cost rate – their time counts with €0 costs.')} <Link to="profit/kosten">{t('Set cost rates')}</Link>
             </p>
           )}
           {r.data.rows.length === 0 ? (
-            <Empty>{t('Im Zeitraum gibt es keine Zeiten, Kosten oder Retainer-Rechnungen.')}</Empty>
+            <Empty>{t('There is no time, cost or retainer invoice in this period.')}</Empty>
           ) : (
             <div className="table-wrap">
               <table className="jc-table stack">
                 <thead>
                   <tr>
-                    <th>{f.group === 'client' ? t('Kunde') : t('Projekt')}</th>
-                    <th className="r">{t('Stunden')}</th>
-                    <th className="r">{t('Umsatz abgerechnet')}</th>
-                    <th className="r">{t('Umsatz offen')}</th>
-                    <th className="r">{t('Kosten')}</th>
-                    <th className="r">{t('Marge')}</th>
-                    <th className="r">{t('Marge %')}</th>
+                    <th>{f.group === 'client' ? t('Customer') : t('Project')}</th>
+                    <th className="r">{t('Hours')}</th>
+                    <th className="r">{t('Revenue invoiced')}</th>
+                    <th className="r">{t('Revenue open')}</th>
+                    <th className="r">{t('Costs')}</th>
+                    <th className="r">{t('Margin')}</th>
+                    <th className="r">{t('Margin %')}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -162,29 +162,29 @@ function Overview() {
                       onClick={() => x.project_id && navigate(`pm/${x.project_id}`)}
                       onKeyDown={(e) => e.key === 'Enter' && x.project_id && navigate(`pm/${x.project_id}`)}
                     >
-                      <td data-label={f.group === 'client' ? 'Kunde' : 'Projekt'}>
+                      <td data-label={f.group === 'client' ? 'Customer' : 'Project'}>
                         <b>{x.label}</b>
                         {x.budget_state && x.budget_state !== 'none' && x.budget_state !== 'ok' && <span className={`jc-state ${x.budget_state}`} style={{ marginLeft: 8 }}>{t('Budget:')} {t(STATE_TEXT[x.budget_state] ?? '')}</span>}
-                        {x.revenue_retainer_open_hours > 0 && <div className="jc-hint">{hoursText(x.revenue_retainer_open_hours)} {t('im laufenden Retainer')}</div>}
-                        {x.missing_cost_rate && <div className="jc-hint">{t('Kostensatz fehlt')}</div>}
+                        {x.revenue_retainer_open_hours > 0 && <div className="jc-hint">{hoursText(x.revenue_retainer_open_hours)} {t('in the current retainer')}</div>}
+                        {x.missing_cost_rate && <div className="jc-hint">{t('Cost rate missing')}</div>}
                       </td>
-                      <td className="r" data-label="Stunden">
+                      <td className="r" data-label="Hours">
                         {hoursText(x.hours)}
                       </td>
-                      <td className="r" data-label="Umsatz abgerechnet">
+                      <td className="r" data-label="Revenue invoiced">
                         {money(x.revenue_invoiced_cents)}
                       </td>
-                      <td className="r" data-label="Umsatz offen">
+                      <td className="r" data-label="Revenue open">
                         {money(x.revenue_unbilled_cents)}
                       </td>
-                      <td className="r" data-label="Kosten">
+                      <td className="r" data-label="Costs">
                         {money(x.cost_cents)}
-                        {x.external_cost_cents > 0 && <div className="jc-hint">{t('davon Fremdkosten')} {money(x.external_cost_cents)}</div>}
+                        {x.external_cost_cents > 0 && <div className="jc-hint">{t('of which external costs')} {money(x.external_cost_cents)}</div>}
                       </td>
-                      <td className={`r${x.margin_cents < 0 ? ' jc-neg' : ''}`} data-label="Marge">
+                      <td className={`r${x.margin_cents < 0 ? ' jc-neg' : ''}`} data-label="Margin">
                         {money(x.margin_cents)}
                       </td>
-                      <td className={`r${(x.margin_percent ?? 0) < 0 ? ' jc-neg' : ''}`} data-label="Marge %">
+                      <td className={`r${(x.margin_percent ?? 0) < 0 ? ' jc-neg' : ''}`} data-label="Margin %">
                         {pct(x.margin_percent)}
                       </td>
                     </tr>
@@ -194,7 +194,7 @@ function Overview() {
             </div>
           )}
           <p className="jc-hint">
-            {t('Umsatz = abgerechnete Zeit (zum berechneten Satz) + Retainer-Rechnungen + abrechenbare, noch offene Zeit zum aktuellen Stundensatz. Kosten = Stunden × interner Kostensatz + Fremdkosten. Stornierte Rechnungen zählen nicht.')}
+            {t('Revenue = invoiced time (at the billed rate) + retainer invoices + billable, still open time at the current hourly rate. Costs = hours × internal cost rate + external costs. Cancelled invoices do not count.')}
           </p>
         </>
       )}
@@ -208,7 +208,7 @@ function Budgets() {
   const t = useT('pm');
   const r = useLoad(() => api.get<{ budgets: (BudgetStatus & { name: string; color: string })[] }>('/api/pm/billing/budgets'), []);
   if (!r.data) return <Spinner />;
-  if (!r.data.budgets.length) return <Empty>{t('Noch kein Projekt hat ein Budget. Ein Budget legst du im Projekt über „Budget & Kosten“ fest.')}</Empty>;
+  if (!r.data.budgets.length) return <Empty>{t('No project has a budget yet. You set a budget in the project under “Budget & costs”.')}</Empty>;
   return (
     <SortableGrid id="jc-budgets" className="jc-cards" data-tour="jc-budgets">
       {r.data.budgets.map((b) => (
@@ -270,9 +270,9 @@ interface Retainer {
 
 // German labels (message ids of the pm catalog), shown through t()
 const ROLLOVER: Record<string, string> = {
-  none: 'Reststunden verfallen',
-  capped: 'Übertrag bis zu N Stunden',
-  unlimited: 'Unbegrenzter Übertrag',
+  none: 'Remaining hours expire',
+  capped: 'Carry over up to N hours',
+  unlimited: 'Unlimited carry-over',
 };
 // i18n-ignore – German month names; other languages use Intl (monthText)
 const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
@@ -289,18 +289,18 @@ function Retainers() {
     <div data-tour="jc-retainers">
       <div className="jc-bar">
         <p className="muted" style={{ margin: 0, flex: '1 1 300px' }}>
-          {t('Ein Retainer ist ein monatliches Stundenkontingent zum Festpreis. Der Monatsabschluss erstellt einen Rechnungsentwurf mit Pauschale und Mehrstunden und trägt Reststunden nach deiner Regel weiter.')}
+          {t('A retainer is a monthly allowance of hours at a fixed price. Closing a month creates a draft invoice with the flat fee and extra hours and carries remaining hours over according to your rule.')}
         </p>
         {manager && (
           <button type="button" className="btn" onClick={() => setEdit('new')} data-tour="jc-retainer-new">
-            {t('+ Neuer Retainer')}
+            {t('+ New retainer')}
           </button>
         )}
       </div>
       {!list.data ? (
         <Spinner />
       ) : list.data.retainers.length === 0 ? (
-        <Empty>{t('Noch keine Retainer.')}</Empty>
+        <Empty>{t('No retainers yet.')}</Empty>
       ) : (
         <SortableGrid id="pm-profit.retainers" className="jc-cards">
           {list.data.retainers.map((x) => (
@@ -308,16 +308,16 @@ function Retainers() {
               <h4>{x.name}</h4>
               <span className="muted small">{[x.contact_name, x.project_name].filter(Boolean).join(' · ') || '–'}</span>
               <span>
-                {hoursText(x.hours_per_month)} {t('/ Monat ·')} {money(x.price_cents)}
-                {x.status === 'ended' && <b className="jc-state" style={{ marginLeft: 8 }}>{t('beendet')}</b>}
+                {hoursText(x.hours_per_month)} {t('/ month ·')} {money(x.price_cents)}
+                {x.status === 'ended' && <b className="jc-state" style={{ marginLeft: 8 }}>{t('ended')}</b>}
               </span>
               {x.current && (
                 <span className="small">
-                  {monthText(x.current.month)}: {hoursText(x.current.used_hours)} {t('von')} {hoursText(x.current.available_hours)}
-                  {x.current.overage_hours > 0 && <b className="jc-state over" style={{ marginLeft: 8 }}>{hoursText(x.current.overage_hours)} {t('drüber')}</b>}
+                  {monthText(x.current.month)}: {hoursText(x.current.used_hours)} {t('from')} {hoursText(x.current.available_hours)}
+                  {x.current.overage_hours > 0 && <b className="jc-state over" style={{ marginLeft: 8 }}>{hoursText(x.current.overage_hours)} {t('over')}</b>}
                 </span>
               )}
-              {x.next_due && <b className="jc-state warn">{monthText(x.next_month)} {t('abschließen')}</b>}
+              {x.next_due && <b className="jc-state warn">{monthText(x.next_month)} {t('close')}</b>}
             </button>
           ))}
         </SortableGrid>
@@ -340,78 +340,78 @@ function RetainerModal({ id, manager, onClose, onEdit, onChanged }: { id: string
         api.post<any>(`/api/pm/billing/retainers/${id}/close`, {
           include_unapproved: withUnapproved,
         }),
-      t('Monat abgeschlossen – Rechnungsentwurf angelegt'),
+      t('Month closed – draft invoice created'),
     );
     if (res) (void r.reload(), onChanged());
   };
   return (
-    <Modal title={x ? t('Retainer „{name}“', { name: x.name }) : t('Retainer')} wide className="jc-modal" onClose={onClose}>
+    <Modal title={x ? t('Retainer “{name}”', { name: x.name }) : t('Retainer')} wide className="jc-modal" onClose={onClose}>
       {!x ? (
         <Spinner />
       ) : (
         <div data-tour="jc-retainer">
           <div className="jc-lines">
             <div>
-              <span>{t('Kunde')}</span>
+              <span>{t('Customer')}</span>
               <b>{x.contact_name || '–'}</b>
             </div>
             {x.project_name && (
               <div>
-                <span>{t('Projekt')}</span>
+                <span>{t('Project')}</span>
                 <Link to={`pm/${x.project_id}`}>{x.project_name}</Link>
               </div>
             )}
             <div>
-              <span>{t('Kontingent')}</span>
+              <span>{t('Quota')}</span>
               <b>
-                {hoursText(x.hours_per_month)} {t('für')} {money(x.price_cents)} {t('im Monat')}
+                {hoursText(x.hours_per_month)} {t('for')} {money(x.price_cents)} {t('per month')}
               </b>
             </div>
             <div>
-              <span>{t('Mehrstunden')}</span>
-              <b>{x.overage_rate_cents ? t('{amount} / Std.', { amount: money(x.overage_rate_cents) }) : t('nicht berechnet')}</b>
+              <span>{t('Extra hours')}</span>
+              <b>{x.overage_rate_cents ? t('{amount} / h', { amount: money(x.overage_rate_cents) }) : t('not billed')}</b>
             </div>
             <div>
-              <span>{t('Reststunden')}</span>
-              <b>{x.rollover === 'capped' ? t('Übertrag bis zu {hours}', { hours: hoursText(x.rollover_max_hours) }) : t(ROLLOVER[x.rollover] ?? '')}</b>
+              <span>{t('Remaining hours')}</span>
+              <b>{x.rollover === 'capped' ? t('Carry over up to {hours}', { hours: hoursText(x.rollover_max_hours) }) : t(ROLLOVER[x.rollover] ?? '')}</b>
             </div>
             <div>
-              <span>{t('Laufzeit')}</span>
+              <span>{t('Term')}</span>
               <b>
-                {t('ab {month}', { month: monthText(x.start_month) })}
-                {x.end_month ? t(' bis {month}', { month: monthText(x.end_month) }) : ''}
-                {x.auto_close ? t(' · schließt automatisch ab') : ''}
+                {t('from {month}', { month: monthText(x.start_month) })}
+                {x.end_month ? t(' to {month}', { month: monthText(x.end_month) }) : ''}
+                {x.auto_close ? t(' · closes automatically') : ''}
               </b>
             </div>
           </div>
           {x.current && (
             <p>
-              <b>{monthText(x.current.month)}</b> {t('bisher:')} {hoursText(x.current.used_hours)} {t('von')} {hoursText(x.current.available_hours)}
-              {x.current.carry_in_hours > 0 && t(' (inkl. {hours} Übertrag)', { hours: hoursText(x.current.carry_in_hours) })}
+              <b>{monthText(x.current.month)}</b> {t('so far:')} {hoursText(x.current.used_hours)} {t('from')} {hoursText(x.current.available_hours)}
+              {x.current.carry_in_hours > 0 && t(' (incl. {hours} carried over)', { hours: hoursText(x.current.carry_in_hours) })}
             </p>
           )}
           {x.next_due && pre.data && (
             <div className="jc-approval need" data-tour="jc-retainer-close">
-              <b>{pre.data.label} {t('abschließen')}</b>
+              <b>{pre.data.label} {t('close')}</b>
               <div className="jc-lines">
                 <div>
-                  <span>{t('Verfügbar (Kontingent + Übertrag)')}</span>
+                  <span>{t('Available (allowance + carry-over)')}</span>
                   <span>{hoursText(pre.data.available_hours)}</span>
                 </div>
                 <div>
-                  <span>{t('Genutzt')}</span>
+                  <span>{t('Used')}</span>
                   <span>{hoursText(pre.data.used_hours)}</span>
                 </div>
                 <div>
-                  <span>{t('Mehrstunden')}</span>
+                  <span>{t('Extra hours')}</span>
                   <span>{hoursText(pre.data.overage_hours)}</span>
                 </div>
                 <div>
-                  <span>{t('Übertrag in den Folgemonat')}</span>
+                  <span>{t('Carry-over into the next month')}</span>
                   <span>{hoursText(pre.data.carry_out_hours)}</span>
                 </div>
               </div>
-              <b>{t('Rechnungsentwurf:')} {money(pre.data.net_cents)} {t('netto')}</b>
+              <b>{t('Draft invoice:')} {money(pre.data.net_cents)} {t('net')}</b>
               <ul>
                 {pre.data.lines.map((l: any, i: number) => (
                   <li key={i}>
@@ -420,51 +420,51 @@ function RetainerModal({ id, manager, onClose, onEdit, onChanged }: { id: string
                 ))}
               </ul>
               {pre.data.unapproved_hours > 0 && (
-                <Check checked={withUnapproved} onChange={setWithUnapproved} label={t('{hours} noch nicht freigegeben – trotzdem mitnehmen', { hours: hoursText(pre.data.unapproved_hours) })} />
+                <Check checked={withUnapproved} onChange={setWithUnapproved} label={t('{hours} not approved yet – include anyway', { hours: hoursText(pre.data.unapproved_hours) })} />
               )}
               <button type="button" className="btn" onClick={close}>
-                {t('Monat abschließen')}
+                {t('Close month')}
               </button>
             </div>
           )}
-          <h3>{t('Abgeschlossene Monate')}</h3>
+          <h3>{t('Closed months')}</h3>
           {!x.periods?.length ? (
-            <p className="muted small">{t('Noch kein Monat abgeschlossen.')}</p>
+            <p className="muted small">{t('No month closed yet.')}</p>
           ) : (
             <div className="table-wrap">
               <table className="jc-table stack">
                 <thead>
                   <tr>
-                    <th>{t('Monat')}</th>
-                    <th className="r">{t('Verfügbar')}</th>
-                    <th className="r">{t('Genutzt')}</th>
-                    <th className="r">{t('Mehrstunden')}</th>
-                    <th className="r">{t('Übertrag')}</th>
-                    <th>{t('Rechnung')}</th>
+                    <th>{t('Month')}</th>
+                    <th className="r">{t('Available')}</th>
+                    <th className="r">{t('Used')}</th>
+                    <th className="r">{t('Extra hours')}</th>
+                    <th className="r">{t('Carry-over')}</th>
+                    <th>{t('Invoice')}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {x.periods.map((p: any) => (
                     <tr key={p.id}>
-                      <td data-label="Monat">{p.label}</td>
-                      <td className="r" data-label="Verfügbar">
+                      <td data-label="Month">{p.label}</td>
+                      <td className="r" data-label="Available">
                         {hoursText(p.available_hours)}
                       </td>
-                      <td className="r" data-label="Genutzt">
+                      <td className="r" data-label="Used">
                         {hoursText(p.used_hours)}
                       </td>
-                      <td className="r" data-label="Mehrstunden">
+                      <td className="r" data-label="Extra hours">
                         {hoursText(p.overage_hours)}
                       </td>
-                      <td className="r" data-label="Übertrag">
+                      <td className="r" data-label="Carry-over">
                         {hoursText(p.carry_out_hours)}
                       </td>
-                      <td data-label="Rechnung">
+                      <td data-label="Invoice">
                         {p.void ? (
-                          <span className="jc-state over">{t('storniert – erneut abschließbar')}</span>
+                          <span className="jc-state over">{t('cancelled – can be closed again')}</span>
                         ) : p.invoice ? (
                           <a href={`/app/invoices/${p.invoice.id}`}>
-                            {p.invoice.number || t('Entwurf')} · {money(p.invoice.subtotal_cents)}
+                            {p.invoice.number || t('Draft')} · {money(p.invoice.subtotal_cents)}
                           </a>
                         ) : (
                           '–'
@@ -487,34 +487,34 @@ function RetainerModal({ id, manager, onClose, onEdit, onChanged }: { id: string
               }}
             >
               <button type="button" className="btn secondary" onClick={() => onEdit(x)}>
-                {t('Bearbeiten')}
+                {t('Edit')}
               </button>
               {x.status === 'active' && (
                 <button
                   type="button"
                   className="btn secondary"
                   onClick={async () =>
-                    confirmAsk(t('Retainer beenden? Offene Monate bleiben abschließbar bis zum letzten Monat.')) &&
+                    confirmAsk(t('End the retainer? Open months can still be closed up to the last month.')) &&
                     (await act(
                       () =>
                         api.patch(`/api/pm/billing/retainers/${id}`, {
                           status: 'ended',
                         }),
-                      t('Retainer beendet'),
+                      t('Retainer ended'),
                     )) &&
                     (void r.reload(), onChanged())
                   }
                 >
-                  {t('Beenden')}
+                  {t('End')}
                 </button>
               )}
               {!x.periods?.length && (
                 <button
                   type="button"
                   className="btn danger"
-                  onClick={async () => confirmAsk(t('Retainer löschen?')) && (await act(() => api.del(`/api/pm/billing/retainers/${id}`), t('Gelöscht'))) && (onChanged(), onClose())}
+                  onClick={async () => confirmAsk(t('Delete the retainer?')) && (await act(() => api.del(`/api/pm/billing/retainers/${id}`), t('Deleted'))) && (onChanged(), onClose())}
                 >
-                  {t('Löschen')}
+                  {t('Delete')}
                 </button>
               )}
             </div>
@@ -564,26 +564,26 @@ function RetainerForm({ initial, onClose, onSaved }: { initial: Retainer | null;
       auto_close: f.auto,
       notes: f.notes,
     };
-    const r = await act(() => (initial ? api.patch(`/api/pm/billing/retainers/${initial.id}`, body) : api.post('/api/pm/billing/retainers', body)), t('Retainer gespeichert'));
+    const r = await act(() => (initial ? api.patch(`/api/pm/billing/retainers/${initial.id}`, body) : api.post('/api/pm/billing/retainers', body)), t('Retainer saved'));
     if (r) onSaved();
   };
   return (
     <Modal
-      title={initial ? t('Retainer bearbeiten') : t('Neuer Retainer')}
+      title={initial ? t('Edit retainer') : t('New retainer')}
       className="jc-modal"
       onClose={onClose}
       footer={
         <button type="button" className="btn" onClick={save} data-tour="jc-retainer-save">
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <Field label="Name">
-        <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder={t('z. B. Website-Wartung')} maxLength={120} />
+        <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder={t('e.g. Website maintenance')} maxLength={120} />
       </Field>
-      <Field label={t('Projekt (optional)')} hint={t('Ohne Projekt zählt die Zeit aller Projekte des Kunden.')}>
+      <Field label={t('Project (optional)')} hint={t('Without a project, the time of all the client’s projects counts.')}>
         <select value={f.project_id} onChange={(e) => setF({ ...f, project_id: e.target.value })}>
-          <option value="">{t('Alle Projekte des Kunden')}</option>
+          <option value="">{t('All projects of the client')}</option>
           {(projects.data ?? []).map((p) => (
             <option key={p.id} value={p.id}>
               {p.name}
@@ -592,17 +592,17 @@ function RetainerForm({ initial, onClose, onSaved }: { initial: Retainer | null;
           ))}
         </select>
       </Field>
-      <Field label={t('Kunde')} hint={f.project_id ? t('Leer = der Kunde des Projekts.') : t('Wer die Rechnung bekommt.')}>
+      <Field label={t('Customer')} hint={f.project_id ? t('Empty = the project’s client.') : t('Who gets the invoice.')}>
         {f.contact_id ? (
           <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-            <b className="grow">{f.contact_name || t('Gewählter Kontakt')}</b>
+            <b className="grow">{f.contact_name || t('Chosen contact')}</b>
             <button type="button" className="btn small secondary" onClick={() => setF({ ...f, contact_id: '', contact_name: '' })}>
-              {t('Ändern')}
+              {t('Change')}
             </button>
           </div>
         ) : (
           <>
-            <Input value={q} onChange={setQ} placeholder={t('Kontakt suchen…')} />
+            <Input value={q} onChange={setQ} placeholder={t('Search contacts…')} />
             {(contacts.data ?? []).map((c) => (
               <button
                 type="button"
@@ -625,16 +625,16 @@ function RetainerForm({ initial, onClose, onSaved }: { initial: Retainer | null;
         )}
       </Field>
       <div className="grid2">
-        <Field label={t('Stunden pro Monat')}>
+        <Field label={t('Hours per month')}>
           <Input inputMode="decimal" value={f.hours} onChange={(v) => setF({ ...f, hours: v })} placeholder="20" />
         </Field>
-        <Field label={t('Preis pro Monat (€ netto)')}>
+        <Field label={t('Price per month (€ net)')}>
           <Input inputMode="decimal" value={f.price} onChange={(v) => setF({ ...f, price: v })} placeholder="1500" />
         </Field>
-        <Field label={t('Satz für Mehrstunden (€ / Std.)')} hint={t('Leer = Mehrstunden werden nicht berechnet.')}>
+        <Field label={t('Rate for extra hours (€ / h)')} hint={t('Empty = extra hours are not billed.')}>
           <Input inputMode="decimal" value={f.overage} onChange={(v) => setF({ ...f, overage: v })} placeholder="90" />
         </Field>
-        <Field label={t('Reststunden')}>
+        <Field label={t('Remaining hours')}>
           <select value={f.rollover} onChange={(e) => setF({ ...f, rollover: e.target.value as Retainer['rollover'] })}>
             {Object.entries(ROLLOVER).map(([k, l]) => (
               <option key={k} value={k}>
@@ -644,19 +644,19 @@ function RetainerForm({ initial, onClose, onSaved }: { initial: Retainer | null;
           </select>
         </Field>
         {f.rollover === 'capped' && (
-          <Field label={t('Höchstens übertragen (Std.)')}>
+          <Field label={t('Carry over at most (h)')}>
             <Input inputMode="decimal" value={f.max} onChange={(v) => setF({ ...f, max: v })} placeholder="5" />
           </Field>
         )}
-        <Field label={t('Erster Monat')}>
+        <Field label={t('First month')}>
           <Input type="month" value={f.start} onChange={(v) => setF({ ...f, start: v })} />
         </Field>
-        <Field label={t('Letzter Monat (optional)')}>
+        <Field label={t('Last month (optional)')}>
           <Input type="month" value={f.end} onChange={(v) => setF({ ...f, end: v })} />
         </Field>
       </div>
-      <Check checked={f.auto} onChange={(v) => setF({ ...f, auto: v })} label={t('Vergangene Monate automatisch abschließen (Rechnungsentwurf am Monatsanfang)')} />
-      <Field label={t('Hinweis auf der Rechnung (optional)')}>
+      <Check checked={f.auto} onChange={(v) => setF({ ...f, auto: v })} label={t('Close past months automatically (draft invoice at the start of the month)')} />
+      <Field label={t('Note on the invoice (optional)')}>
         <Input value={f.notes} onChange={(v) => setF({ ...f, notes: v })} maxLength={2000} />
       </Field>
     </Modal>
@@ -677,16 +677,16 @@ function CostRates() {
   );
   const [def, setDef] = useState<string | null>(null);
   if (!r.data) return <Spinner />;
-  const save = async (body: Record<string, unknown>) => (await act(() => api.put('/api/pm/billing/cost-rates', body), t('Kostensatz gespeichert'))) && void r.reload();
+  const save = async (body: Record<string, unknown>) => (await act(() => api.put('/api/pm/billing/cost-rates', body), t('Cost rate saved'))) && void r.reload();
   return (
     <div data-tour="jc-cost-rates">
-      <p className="muted small">{t('Was eine Stunde dich intern kostet (Gehalt, Nebenkosten, Büro) – getrennt vom Stundensatz, den du berechnest. Nur die Leitung sieht und ändert das.')}</p>
+      <p className="muted small">{t('What an hour costs you internally (salary, overheads, office) – separate from the hourly rate you bill. Only managers see and change this.')}</p>
       <div className="jc-bar">
-        <Field label={t('Standard-Kostensatz (€ / Std.)')}>
+        <Field label={t('Default cost rate (€ / h)')}>
           <Input inputMode="decimal" value={def ?? centsToEuros(r.data.default_cost_cents)} onChange={setDef} />
         </Field>
         <button type="button" className="btn secondary" onClick={() => def !== null && save({ default_cost_cents: eurosToCents(def) ?? 0 })}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </div>
       <div className="table-wrap">
@@ -694,7 +694,7 @@ function CostRates() {
           <thead>
             <tr>
               <th>{t('Person')}</th>
-              <th className="r">{t('Kostensatz (€ / Std.)')}</th>
+              <th className="r">{t('Cost rate (€ / h)')}</th>
             </tr>
           </thead>
           <tbody>
@@ -703,10 +703,10 @@ function CostRates() {
                 <td>{p.name}</td>
                 <td className="r">
                   <input
-                    aria-label={t('Kostensatz {name}', { name: p.name })}
+                    aria-label={t('Cost rate {name}', { name: p.name })}
                     inputMode="decimal"
                     defaultValue={centsToEuros(p.cost_cents)}
-                    placeholder={t('Standard ({amount})', { amount: centsToEuros(r.data!.default_cost_cents) || '0' })}
+                    placeholder={t('Default ({amount})', { amount: centsToEuros(r.data!.default_cost_cents) || '0' })}
                     style={{ maxWidth: 160, textAlign: 'right' }}
                     onBlur={(e) => {
                       const v = e.target.value.trim();
@@ -733,12 +733,12 @@ function Costs() {
     <>
       {manager && (
         <section className="jc-sec">
-          <h3>{t('Interne Kostensätze')}</h3>
+          <h3>{t('Internal cost rates')}</h3>
           <CostRates />
         </section>
       )}
       <section className="jc-sec">
-        <h3>{t('Fremdkosten')}</h3>
+        <h3>{t('External costs')}</h3>
         <CostsPanel projects={projects.data ?? []} />
       </section>
     </>

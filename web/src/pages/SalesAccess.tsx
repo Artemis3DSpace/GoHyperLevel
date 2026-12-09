@@ -83,18 +83,18 @@ function TeamEditor({ team, people, onClose, onSaved }: { team?: any; people: an
   const has = (id: string) => members.find((m) => m.user_id === id);
   const save = async () => {
     const body = { name: nameV, description: desc, members };
-    const r = await act(() => (team ? api.patch(`/api/sales/teams/${team.id}`, body) : api.post('/api/sales/teams', body)), 'Team gespeichert');
+    const r = await act(() => (team ? api.patch(`/api/sales/teams/${team.id}`, body) : api.post('/api/sales/teams', body)), 'Team saved');
     if (r) onSaved();
   };
   return (
     <Modal
-      title={team ? `Team „${team.name}“` : 'Neues Team'}
+      title={team ? `Team „${team.name}“` : 'New team'}
       className="sales-modal"
       onClose={onClose}
       footer={
         <>
           {team && (
-            <button className="btn danger" onClick={async () => confirmAsk(`Team „${team.name}“ löschen? Die Personen bleiben, nur die Zuordnung entfällt.`) && (await act(() => api.del(`/api/sales/teams/${team.id}`), 'Team gelöscht')) && onSaved()}>
+            <button className="btn danger" onClick={async () => confirmAsk(`Team „${team.name}“ löschen? Die Personen bleiben, nur die Zuordnung entfällt.`) && (await act(() => api.del(`/api/sales/teams/${team.id}`), 'Team deleted')) && onSaved()}>
               Löschen
             </button>
           )}
@@ -107,16 +107,16 @@ function TeamEditor({ team, people, onClose, onSaved }: { team?: any; people: an
       <Field label="Name">
         <Input value={nameV} onChange={setName} maxLength={80} placeholder="Vertrieb Nord" />
       </Field>
-      <Field label="Beschreibung (optional)">
+      <Field label="Description (optional)">
         <Input value={desc} onChange={setDesc} maxLength={300} />
       </Field>
-      <Field label="Mitglieder" hint="Wer im selben Team ist, sieht bei „Nur das Team“ die Datensätze der anderen.">
+      <Field label="Members" hint="who in selben Team is, sieht for „Nur the Team“ the Datensätze the anderen.">
         {people.map((p) => (
           <div className="row" key={p.id} style={{ alignItems: 'center' }}>
             <Check checked={!!has(p.id)} onChange={(v) => setMembers(v ? [...members, { user_id: p.id, role: 'member' }] : members.filter((m) => m.user_id !== p.id))} label={`${p.name}`} />
             {has(p.id) && (
               <div style={{ width: 150 }}>
-                <Select value={has(p.id)!.role} onChange={(role) => setMembers(members.map((m) => (m.user_id === p.id ? { ...m, role } : m)))} options={[['member', 'Mitglied'], ['lead', 'Teamleitung']]} />
+                <Select value={has(p.id)!.role} onChange={(role) => setMembers(members.map((m) => (m.user_id === p.id ? { ...m, role } : m)))} options={[['member', 'Member'], ['lead', 'Teamleitung']]} />
               </div>
             )}
           </div>
@@ -166,7 +166,7 @@ export function SalesAccess() {
         <Check checked={enabled} onChange={setEnabled} label="Regeln einschalten" tour="access-enable" />
         {enabled && (
           <>
-            <Check checked={unassigned === 'show'} onChange={(v) => setUnassigned(v ? 'show' : 'hide')} label="Datensätze ohne Zuständigen sind für alle sichtbar (Pool zum Übernehmen)" />
+            <Check checked={unassigned === 'show'} onChange={(v) => setUnassigned(v ? 'show' : 'hide')} label="Datensätze without Zuständigen are for alle visible (Pool to Übernehmen)" />
             <h4>Standard für alle</h4>
             <RuleBox info={info} rules={def} onChange={setDef} />
             <h4>Ausnahmen für Personen und Teams</h4>
@@ -183,7 +183,7 @@ export function SalesAccess() {
             ))}
             <div className="sales-bar">
               <div style={{ width: 280 }}>
-                <Select value={pick} onChange={setPick} placeholder="Ausnahme hinzufügen für…" options={subjects.filter((s) => !withRules.includes(s)).map((s) => [s.key, s.label] as [string, string])} />
+                <Select value={pick} onChange={setPick} placeholder="Ausnahme hinzufügen for…" options={subjects.filter((s) => !withRules.includes(s)).map((s) => [s.key, s.label] as [string, string])} />
               </div>
               <button className="btn secondary" disabled={!pick} onClick={() => { const s = subjects.find((x) => x.key === pick)!; setFor(s, empty()); setPick(''); }}>
                 Hinzufügen

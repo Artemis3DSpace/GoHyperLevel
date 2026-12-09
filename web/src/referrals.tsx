@@ -72,16 +72,16 @@ export const referralId = (id: string) => {
 };
 
 // German texts (message ids of the core catalog), shown through t()
-export const PARTNER_HINT = 'Über diesen Link unterstützt du die Entwicklung von HyperLevel – für dich ändert sich nichts.';
-export const OPERATOR_HINT = 'Partner-Link des Betreibers dieser Installation – für dich ändert sich nichts.';
+export const PARTNER_HINT = 'Using this link supports the development of HyperLevel – nothing changes for you.';
+export const OPERATOR_HINT = 'Partner link of the operator of this installation – nothing changes for you.';
 
 /** The small „Partner-Link“ chip with its explanation as tooltip. */
 export function PartnerChip({ sponsor }: { sponsor?: ReferralLink['sponsor'] }) {
   const t = useT('core');
   const hint = t(sponsor === 'operator' ? OPERATOR_HINT : PARTNER_HINT);
   return (
-    <span className="partner-chip" title={hint} aria-label={t('Partner-Link: {hint}', { hint })} tabIndex={0}>
-      {t('Partner-Link')}
+    <span className="partner-chip" title={hint} aria-label={t('Partner link: {hint}', { hint })} tabIndex={0}>
+      {t('Partner link')}
     </span>
   );
 }
@@ -94,8 +94,8 @@ export function SignupLink({ id, label }: { id: string; label?: string }) {
   return (
     <span className="signup-link">
       {/* "sponsored": /go/ may forward to a partner link; it is counted, never personalised. */}
-      <a href={link.url} target="_blank" rel="noopener sponsored" title={t('Konto bei {name} anlegen', { name: link.name })}>
-        {label ?? t('Konto anlegen')} ↗
+      <a href={link.url} target="_blank" rel="noopener sponsored" title={t('Create an account with {name}', { name: link.name })}>
+        {label ?? t('Create account')} ↗
       </a>
       {link.is_referral && <PartnerChip sponsor={link.sponsor} />}
     </span>

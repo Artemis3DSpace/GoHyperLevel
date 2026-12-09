@@ -11,19 +11,19 @@ import { Badge, Check, Field, Input, Link, Modal, Spinner, act, useLoad } from '
 type Json = Record<string, any>;
 
 const STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = {
-  pending: ['wartet', 'blue'],
+  pending: ['waiting', 'blue'],
   retry: ['neuer Versuch geplant', 'yellow'],
   sent: ['hochgeladen', 'green'],
   duplicate: ['war schon da', 'green'],
-  failed: ['Fehler', 'red'],
+  failed: ['Error', 'red'],
   blocked: ['ohne Einwilligung', 'gray'],
-  skipped: ['übersprungen', 'gray'],
+  skipped: ['skipped', 'gray'],
 };
 const HINT: Record<string, string> = {
-  deal_won: 'Wert und Währung kommen aus dem Deal.',
+  deal_won: 'Wert and Währung kommen from the Deal.',
   form_submitted: 'Fester Wert je Formular (optional); nur bestimmte Formulare: IDs mit Komma.',
   booking: 'Fester Wert je Termin (optional).',
-  invoice_paid: 'Wert und Währung kommen aus der Rechnung.',
+  invoice_paid: 'Wert and Währung kommen from the invoice.',
 };
 
 export function GoogleConversions() {
@@ -52,7 +52,7 @@ export function GoogleConversions() {
     <div className="card gconv" data-tour="ads-gconv">
       <div className="gconv-head">
         <h2 style={{ margin: 0 }}>Google Ads: Offline-Conversions</h2>
-        {!s.google.connected ? <Badge>Google Ads nicht verbunden</Badge> : s.enabled ? <Badge tone={s.last_error ? 'red' : 'green'}>{s.last_error ? 'Fehler' : 'aktiv'}</Badge> : <Badge>aus</Badge>}
+        {!s.google.connected ? <Badge>Google Ads nicht verbunden</Badge> : s.enabled ? <Badge tone={s.last_error ? 'red' : 'green'}>{s.last_error ? 'Error' : 'active'}</Badge> : <Badge>aus</Badge>}
       </div>
       <p className="muted small">
         Gewonnene Deals, Formulare, Termine und bezahlte Rechnungen gehen als Conversion an Google zurück – mit der Klick-ID (gclid, gbraid, wbraid) des Kontakts und auf Wunsch als erweiterte Conversions für Leads (E-Mail und Telefon nur als SHA-256-Hash). <strong>Nur Kontakte mit Einwilligung für Marketing</strong> (Einwilligungen → Tracking & Cookies) werden hochgeladen.
@@ -90,14 +90,14 @@ export function GoogleConversions() {
           );
         })}
       </div>
-      <Check checked={!!f.enhanced_leads} onChange={(v) => setF({ ...f, enhanced_leads: v })} label="Erweiterte Conversions für Leads: gehashte E-Mail/Telefon mitsenden (auch Leads ohne Klick-ID)" />
+      <Check checked={!!f.enhanced_leads} onChange={(v) => setF({ ...f, enhanced_leads: v })} label="Erweiterte Conversions for Leads: gehashte E-Mail/Telefon mitsenden (also Leads without Klick-ID)" />
       <div className="grid2">
-        <Field label="Währung, wenn nichts angegeben ist">
+        <Field label="Währung, wenn nichts angegeben is">
           <Input value={f.currency} onChange={(v) => setF({ ...f, currency: v })} maxLength={3} />
         </Field>
       </div>
       <div className="actions gconv-actions">
-        <button className="btn" disabled={!!busy} onClick={async () => (await run('save', () => api.put('/api/ads/conversions', { enabled, config: f }), 'Gespeichert')) && (st.reload(), log.reload())}>
+        <button className="btn" disabled={!!busy} onClick={async () => (await run('save', () => api.put('/api/ads/conversions', { enabled, config: f }), 'Saved')) && (st.reload(), log.reload())}>
           Speichern
         </button>
         <button className="btn secondary" disabled={!!busy || !s.google.connected} onClick={async () => {
@@ -157,13 +157,13 @@ export function GoogleConversions() {
         </details>
       )}
       {check && (
-        <Modal title="Prüflauf bei Google" onClose={() => setCheck(null)}>
-          <p>{check.ok ? 'Google hat alles akzeptiert – im Prüflauf wird nichts gespeichert.' : 'Google meldet Probleme (im Prüflauf wird nichts gespeichert):'}</p>
+        <Modal title="Prüflauf for Google" onClose={() => setCheck(null)}>
+          <p>{check.ok ? 'Google has alles akzeptiert – in Prüflauf is nichts gespeichert.' : 'Google meldet Probleme (in Prüflauf is nichts gespeichert):'}</p>
           {check.sample && <p className="muted small">Keine wartenden Conversions – geprüft wurde ein Beispiel mit einer Test-E-Mail.</p>}
           <ul className="gconv-check">
             {(check.results as Json[]).map((r, i) => (
               <li key={i}>
-                <Badge tone={r.ok ? 'green' : 'red'}>{r.ok ? 'ok' : r.code || 'Fehler'}</Badge> {r.order_id} {r.message && <span className="muted small">– {r.message}</span>}
+                <Badge tone={r.ok ? 'green' : 'red'}>{r.ok ? 'ok' : r.code || 'Error'}</Badge> {r.order_id} {r.message && <span className="muted small">– {r.message}</span>}
               </li>
             ))}
           </ul>

@@ -33,25 +33,25 @@ export function CallerIdsCard() {
     <div className="card" data-tour="caller-ids">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>
-          <Icon name="callOut" size={18} /> {t('Eigene Nummer als Absender')}
+          <Icon name="callOut" size={18} /> {t('Your own number as caller ID')}
         </h2>
         <button className="btn small" disabled={!d.telephony_ready} onClick={() => setAdd({ number: '', name: '' })}>
-          + {t('Nummer bestätigen')}
+          + {t('Verify number')}
         </button>
       </div>
-      <p className="muted small">{t('Ruf mit deiner bestehenden Festnetz- oder Handynummer an, statt mit der Twilio-Nummer: Twilio ruft die Nummer einmal an, du tippst den angezeigten Code ein. Gilt für Browser-Telefon, Power-Dialer, Klick-Anruf und KI-Anrufe. Eingehende Anrufe auf diese Nummer laufen weiter wie bisher.')}</p>
-      <Field label={t('Standard-Absender')}>
+      <p className="muted small">{t('Call with your existing landline or mobile number instead of the Twilio number: Twilio calls the number once and you type the code shown. Applies to the browser phone, power dialer, click-to-call and AI calls. Inbound calls to that number work as before.')}</p>
+      <Field label={t('Default caller ID')}>
         <Select
           value={d.default_set}
-          onChange={async (v) => (await act(() => api.put('/api/caller-ids/default', { number: v }), t('Gespeichert'))) && data.reload()}
-          options={[['', t('Erste Twilio-Nummer ({n})', { n: d.twilio_numbers[0] ?? '–' })], ...[...d.twilio_numbers, ...verified].map((n: string) => [n, n] as [string, string])]}
+          onChange={async (v) => (await act(() => api.put('/api/caller-ids/default', { number: v }), t('Saved'))) && data.reload()}
+          options={[['', t('First Twilio number ({n})', { n: d.twilio_numbers[0] ?? '–' })], ...[...d.twilio_numbers, ...verified].map((n: string) => [n, n] as [string, string])]}
         />
       </Field>
       {d.caller_ids.length > 0 && (
         <table className="t">
           <thead>
             <tr>
-              <th>{t('Nummer')}</th>
+              <th>{t('Number')}</th>
               <th>{t('Status')}</th>
               <th />
             </tr>
@@ -63,7 +63,7 @@ export function CallerIdsCard() {
                   {c.number} {c.name && c.name !== c.number && <span className="muted small">{c.name}</span>}
                 </td>
                 <td>
-                  {c.status === 'verified' ? <Badge tone="green">{t('bestätigt')}</Badge> : c.status === 'pending' ? <Badge tone="yellow">{t('wartet auf Code {code}', { code: c.validation_code })}</Badge> : <Badge tone="red">{t('fehlgeschlagen')}</Badge>}
+                  {c.status === 'verified' ? <Badge tone="green">{t('confirmed')}</Badge> : c.status === 'pending' ? <Badge tone="yellow">{t('waiting for code {code}', { code: c.validation_code })}</Badge> : <Badge tone="red">{t('failed')}</Badge>}
                   {c.verified_at && <div className="muted small">{dt(c.verified_at)}</div>}
                   {c.error && <div className="muted small">{c.error}</div>}
                 </td>
@@ -71,10 +71,10 @@ export function CallerIdsCard() {
                   <div className="actions" style={{ justifyContent: 'flex-end' }}>
                     {c.status !== 'verified' && (
                       <button className="btn small secondary" onClick={() => check(c.id)}>
-                        {t('Prüfen')}
+                        {t('Check')}
                       </button>
                     )}
-                    <button className="btn small secondary" aria-label={t('{n} entfernen', { n: c.number })} onClick={async () => confirmAsk(t('{n} als Absender entfernen?', { n: c.number })) && (await act(() => api.del(`/api/caller-ids/${c.id}`))) && data.reload()}>
+                    <button className="btn small secondary" aria-label={t('Remove {n}', { n: c.number })} onClick={async () => confirmAsk(t('Remove {n} as caller ID?', { n: c.number })) && (await act(() => api.del(`/api/caller-ids/${c.id}`))) && data.reload()}>
                       <Icon name="trash" size={14} />
                     </button>
                   </div>
@@ -86,35 +86,35 @@ export function CallerIdsCard() {
       )}
       {add && (
         <Modal
-          title={t('Eigene Nummer bestätigen')}
+          title={t('Verify your own number')}
           onClose={() => setAdd(null)}
           footer={
             add.code ? (
               <button className="btn" onClick={async () => (await check(add.id!))?.status === 'verified' && setAdd(null)}>
-                {t('Ich habe den Code eingegeben')}
+                {t('I have entered the code')}
               </button>
             ) : (
               <button className="btn" disabled={!add.number.trim()} onClick={start}>
-                <Icon name="phone" size={14} /> {t('Bestätigungsanruf starten')}
+                <Icon name="phone" size={14} /> {t('Start verification call')}
               </button>
             )
           }
         >
           {add.code ? (
             <>
-              <p>{t('Twilio ruft jetzt {n} an. Nimm ab und tippe diesen Code ein:', { n: add.number })}</p>
+              <p>{t('Twilio is calling {n} now. Pick up and type this code:', { n: add.number })}</p>
               <p className="caller-code" style={{ fontSize: 32, fontWeight: 700, letterSpacing: 6, textAlign: 'center' }} aria-live="polite">
                 {add.code}
               </p>
-              <p className="muted small">{t('Danach ist die Nummer als Absender wählbar. Kam kein Anruf, schließe das Fenster und starte es neu.')}</p>
+              <p className="muted small">{t('Then the number can be chosen as caller ID. If no call came, close the window and start again.')}</p>
             </>
           ) : (
             <>
-              <Field label={t('Nummer')} hint={t('Im Format +49…; die Nummer muss gerade erreichbar sein.')}>
+              <Field label={t('Number')} hint={t('In the format +49…; the number has to be reachable right now.')}>
                 <Input value={add.number} onChange={(v) => setAdd({ ...add, number: v })} placeholder="+4930…" inputMode="tel" autoFocus />
               </Field>
-              <Field label={t('Bezeichnung (optional)')}>
-                <Input value={add.name} onChange={(v) => setAdd({ ...add, name: v })} placeholder={t('z. B. Büro')} />
+              <Field label={t('Label (optional)')}>
+                <Input value={add.name} onChange={(v) => setAdd({ ...add, name: v })} placeholder={t('e.g. Office')} />
               </Field>
             </>
           )}

@@ -19,23 +19,23 @@ const { ServiceMenus } = lazyPages(() => import('./ServiceMenus'), 'ServiceMenus
 const { TicketEvents } = lazyPages(() => import('./TicketEvents'), 'TicketEvents');
 const { Rentals } = lazyPages(() => import('./Rentals'), 'Rentals');
 // Labels below are German message ids of the calendar catalog (shown through t()).
-const TEAM_TABS: [string, string][] = [['team', 'Typ & Team'], ['questions', 'Fragen'], ['payment', 'Zahlung'], ['video', 'Video & Regeln']];
+const TEAM_TABS: [string, string][] = [['team', 'Type & team'], ['questions', 'Ask'], ['payment', 'Payment'], ['video', 'Video & rules']];
 
 const DAYS: [string, string][] = [
-  ['mon', 'Montag'],
-  ['tue', 'Dienstag'],
-  ['wed', 'Mittwoch'],
-  ['thu', 'Donnerstag'],
-  ['fri', 'Freitag'],
-  ['sat', 'Samstag'],
-  ['sun', 'Sonntag'],
+  ['mon', 'Monday'],
+  ['tue', 'Tuesday'],
+  ['wed', 'Wednesday'],
+  ['thu', 'Thursday'],
+  ['fri', 'Friday'],
+  ['sat', 'Saturday'],
+  ['sun', 'Sunday'],
 ];
 const STATUS: Record<string, [string, any]> = {
-  confirmed: ['bestätigt', 'blue'],
-  cancelled: ['abgesagt', 'red'],
-  showed: ['erschienen', 'green'],
-  noshow: ['nicht erschienen', 'yellow'],
-  blocked: ['blockiert', 'gray'],
+  confirmed: ['confirmed', 'blue'],
+  cancelled: ['cancelled', 'red'],
+  showed: ['showed', 'green'],
+  noshow: ['no-show', 'yellow'],
+  blocked: ['blocked', 'gray'],
 };
 
 function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any; type?: any; onClose: () => void; onSaved: () => void }) {
@@ -54,34 +54,34 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
   const setDay = (day: string, windows: string[][]) => setC({ ...c, availability: { ...c.availability, [day]: windows } });
   const save = async () => {
     const body = { ...c, duration: Number(c.duration), interval: Number(c.interval), buffer: Number(c.buffer), min_notice: Number(c.min_notice), max_days: Number(c.max_days) };
-    const r = await act(() => (cal ? api.patch(`/api/calendars/${cal.id}`, body) : api.post('/api/calendars', body)), t('Kalender gespeichert'));
+    const r = await act(() => (cal ? api.patch(`/api/calendars/${cal.id}`, body) : api.post('/api/calendars', body)), t('Calendar saved'));
     if (!r) return;
     if (cal) return onSaved();
     setCal(r);
     setC(r);
     setTab('team');
-    toast(t('Angelegt – jetzt Typ, Team und Fragen einstellen'));
+    toast(t('Created – now set the type, team and questions'));
   };
   const isTeamTab = TEAM_TABS.some(([k]) => k === tab);
   const pipe = pipelines.data?.find((p) => p.id === s.pipeline_id);
   return (
     <Modal
-      title={cal ? t('Kalender: {name}', { name: cal.name }) : t('Neuer Kalender')}
+      title={cal ? t('Calendar: {name}', { name: cal.name }) : t('New calendar')}
       onClose={onClose}
       wide
       footer={
         isTeamTab && cal ? (
           <>
             <button className="btn secondary" onClick={onSaved}>
-              {t('Schließen')}
+              {t('Close')}
             </button>
             <button className="btn" onClick={async () => (await teamSave.current?.()) && onSaved()}>
-              {t('Speichern')}
+              {t('Save')}
             </button>
           </>
         ) : (
           <button className="btn" onClick={save}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         )
       }
@@ -97,12 +97,12 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
         ];
         const { tabs, hidden } = simpleTabs(
           [
-            ['basic', t('Allgemein')],
-            ['hours', t('Verfügbarkeit')],
-            ['notify', t('Bestätigung & Erinnerung')],
-            ['after', t('Nachfassen')],
+            ['basic', t('General')],
+            ['hours', t('Availability')],
+            ['notify', t('Confirmation & reminders')],
+            ['after', t('Follow-up')],
             ['crm', t('CRM')],
-            ...(cal ? ([...TEAM_TABS.map(([k, l]) => [k, t(l)]), ['sync', t('Google/Outlook-Sync')]] as [string, string][]) : []),
+            ...(cal ? ([...TEAM_TABS.map(([k, l]) => [k, t(l)]), ['sync', t('Google/Outlook sync')]] as [string, string][]) : []),
           ],
           { simple, essential: CALENDAR_TABS_ESSENTIAL, current: tab, filled, expanded: allTabs },
         );
@@ -111,7 +111,7 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
             <Tabs tabs={tabs} value={tab} onChange={setTab} />
             {hidden > 0 && (
               <button type="button" className="btn small ghost tabs-more" data-tour-unfold onClick={() => setAllTabs(true)}>
-                {t.plural(hidden, { one: '+ {n} weiterer Bereich', other: '+ {n} weitere Bereiche' })}
+                {t.plural(hidden, { one: '+ {n} weiterer Bereich', other: '+ {n} more sections' })}
               </button>
             )}
           </>
@@ -123,59 +123,59 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
         (() => {
           const nameF = (
             <Field label={t('Name')} tour="calendar-name">
-              <Input value={c.name} onChange={(v) => setC({ ...c, name: v })} placeholder={t('Erstgespräch')} />
+              <Input value={c.name} onChange={(v) => setC({ ...c, name: v })} placeholder={t('Discovery call')} />
             </Field>
           );
           const slugF = (
-            <Field label={t('URL-Pfad')} hint={`/book/${c.slug || '…'}`}>
-              <Input value={c.slug} onChange={(v) => setC({ ...c, slug: v })} placeholder={t('automatisch')} />
+            <Field label={t('URL path')} hint={`/book/${c.slug || '…'}`}>
+              <Input value={c.slug} onChange={(v) => setC({ ...c, slug: v })} placeholder={t('automatic')} />
             </Field>
           );
           const descF = (
-            <Field label={t('Beschreibung')}>
+            <Field label={t('Description')}>
               <Textarea value={c.description} onChange={(v) => setC({ ...c, description: v })} />
             </Field>
           );
           const placeF = (
-            <Field label={t('Ort / Meeting-Link')} hint={t('z. B. Jitsi-Link (kostenlos): https://meet.jit.si/deine-firma')}>
+            <Field label={t('Location / meeting link')} hint={t('e.g. a Jitsi link (free): https://meet.jit.si/your-company')}>
               <Input value={s.meeting_location} onChange={(v) => setS({ meeting_location: v })} />
             </Field>
           );
           const durationF = (
-            <Field label={t('Dauer (Min.)')}>
+            <Field label={t('Duration (min.)')}>
               <Input type="number" value={c.duration} onChange={(v) => setC({ ...c, duration: v })} />
             </Field>
           );
           const timing = (
             <>
-              <Field label={t('Takt (Min.)')} hint={t('Abstand der Startzeiten')}>
+              <Field label={t('Slot interval (min)')} hint={t('Time between start times')}>
                 <Input type="number" value={c.interval} onChange={(v) => setC({ ...c, interval: v })} />
               </Field>
-              <Field label={t('Puffer (Min.)')}>
+              <Field label={t('Buffer (min)')}>
                 <Input type="number" value={c.buffer} onChange={(v) => setC({ ...c, buffer: v })} />
               </Field>
-              <Field label={t('Vorlauf (Std.)')} hint={t('frühestens so viele Stunden vorher')}>
+              <Field label={t('Minimum notice (h)')} hint={t('at the earliest this many hours ahead')}>
                 <Input type="number" value={c.min_notice} onChange={(v) => setC({ ...c, min_notice: v })} />
               </Field>
-              <Field label={t('Buchbar bis (Tage)')}>
+              <Field label={t('Bookable up to (days)')}>
                 <Input type="number" value={c.max_days} onChange={(v) => setC({ ...c, max_days: v })} />
               </Field>
             </>
           );
           const colorF = (
-            <Field label={t('Farbe')}>
+            <Field label={t('Colour')}>
               <input type="color" value={c.color} onChange={(e) => setC({ ...c, color: e.target.value })} />
             </Field>
           );
           const rest = (
             <>
-              <Check checked={s.ask_phone !== false} onChange={(v) => setS({ ask_phone: v })} label={t('Telefonnummer abfragen')} />
-              <Check checked={s.ask_notes !== false} onChange={(v) => setS({ ask_notes: v })} label={t('Anliegen abfragen')} />
-              <Field label={t('Nach Buchung weiterleiten zu (optional)')}>
-                <Input value={s.redirect_url} onChange={(v) => setS({ redirect_url: v })} placeholder={t('https://…/danke')} />
+              <Check checked={s.ask_phone !== false} onChange={(v) => setS({ ask_phone: v })} label={t('Ask for a phone number')} />
+              <Check checked={s.ask_notes !== false} onChange={(v) => setS({ ask_notes: v })} label={t('Ask what it is about')} />
+              <Field label={t('Redirect after booking to (optional)')}>
+                <Input value={s.redirect_url} onChange={(v) => setS({ redirect_url: v })} placeholder={t('https://…/thank-you')} />
               </Field>
-              <Field label={t('Geteilte Verfügbarkeit')} hint={t('Kalender mit demselben Gruppennamen blockieren sich gegenseitig (z. B. eine Person, mehrere Termintypen)')}>
-                <Input value={s.shared_group} onChange={(v) => setS({ shared_group: v })} placeholder={t('z. B. paul')} />
+              <Field label={t('Shared availability')} hint={t('Calendars with the same group name block each other (e.g. one person, several appointment types)')}>
+                <Input value={s.shared_group} onChange={(v) => setS({ shared_group: v })} placeholder={t('e.g. paul')} />
               </Field>
             </>
           );
@@ -196,7 +196,7 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
                 {rest}
               </>
             );
-          // Only values that differ from a new calendar's defaults open "Weitere Felder" by themselves.
+          // Only values that differ from a new calendar's defaults open "More fields" by themselves.
           const changed = [!isAutoSlug(c.slug, c.name) && c.slug, Number(c.interval) !== 30 && c.interval, Number(c.buffer) !== 0 && c.buffer, Number(c.min_notice) !== 4 && c.min_notice, Number(c.max_days) !== 60 && c.max_days, s.ask_phone === false, s.ask_notes === false, s.redirect_url, s.shared_group];
           return (
             <>
@@ -224,17 +224,17 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
               <div key={`${k}-w`}>
                 {w.map((win, i) => (
                   <div className="row" key={i} style={{ alignItems: 'center', marginBottom: 4 }}>
-                    <input type="time" value={win[0]} style={{ width: 130 }} aria-label={t('{day}: von', { day: t(l) })} onChange={(e) => setDay(k, w.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
+                    <input type="time" value={win[0]} style={{ width: 130 }} aria-label={t('{day}: from', { day: t(l) })} onChange={(e) => setDay(k, w.map((x, j) => (j === i ? [e.target.value, x[1]] : x)))} />
                     –
-                    <input type="time" value={win[1]} style={{ width: 130 }} aria-label={t('{day}: bis', { day: t(l) })} onChange={(e) => setDay(k, w.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
-                    <button className="icon-btn" onClick={() => setDay(k, w.filter((_, j) => j !== i))} aria-label={t('Entfernen')}>
+                    <input type="time" value={win[1]} style={{ width: 130 }} aria-label={t('{day}: until', { day: t(l) })} onChange={(e) => setDay(k, w.map((x, j) => (j === i ? [x[0], e.target.value] : x)))} />
+                    <button className="icon-btn" onClick={() => setDay(k, w.filter((_, j) => j !== i))} aria-label={t('Remove')}>
                       ✕
                     </button>
                   </div>
                 ))}
                 {w.length > 0 && (
                   <button className="btn small ghost" onClick={() => setDay(k, [...w, ['13:00', '17:00']])}>
-                    + {t('Zeitfenster')}
+                    + {t('Time window')}
                   </button>
                 )}
               </div>,
@@ -246,27 +246,27 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
         <>
           <OverridesEditor s={s} setS={setS} />
           {/* Einfach-Modus: booking limits folded unless one is set (0 = unlimited) */}
-          <MoreFields id="calendar-limits" label={t('Buchungslimits')} values={[s.limit_day || '', s.limit_week || '']}>
+          <MoreFields id="calendar-limits" label={t('Booking limits')} values={[s.limit_day || '', s.limit_week || '']}>
             <LimitsEditor s={s} setS={setS} />
           </MoreFields>
         </>
       )}
       {tab === 'notify' && (
         <>
-          <Check checked={s.confirmation_email !== false} onChange={(v) => setS({ confirmation_email: v })} label={t('Bestätigungs-E-Mail an den Kontakt')} />
-          {/* Einfach-Modus: the standard confirmation goes out as it is; its own subject and text behind "Weitere Felder" */}
+          <Check checked={s.confirmation_email !== false} onChange={(v) => setS({ confirmation_email: v })} label={t('Confirmation email to the contact')} />
+          {/* Einfach-Modus: the standard confirmation goes out as it is; its own subject and text behind "More fields" */}
           <MoreFields id="calendar-confirmation" values={[s.confirmation_subject, s.confirmation_body]}>
-            <Field label={t('Betreff')}>
+            <Field label={t('Subject')}>
               <Input value={s.confirmation_subject} onChange={(v) => setS({ confirmation_subject: v })} />
             </Field>
             <Field label={t('Text')}>
               <Textarea value={s.confirmation_body} onChange={(v) => setS({ confirmation_body: v })} rows={7} />
             </Field>
-            <small className="muted">{t('Zusätzlich:')} {'{{appointment.start_text}}'}, {'{{appointment.manage_url}}'}, {'{{calendar.name}}'}, {'{{calendar.meeting_location}}'}</small>
+            <small className="muted">{t('Also:')} {'{{appointment.start_text}}'}, {'{{appointment.manage_url}}'}, {'{{calendar.name}}'}, {'{{calendar.meeting_location}}'}</small>
             <MergeHint />
           </MoreFields>
           <RemindersEditor s={s} setS={setS} />
-          <Check checked={s.notify_team !== false} onChange={(v) => setS({ notify_team: v })} label={t('Team per E-Mail benachrichtigen (an die Firmen-E-Mail)')} />
+          <Check checked={s.notify_team !== false} onChange={(v) => setS({ notify_team: v })} label={t('Notify the team by email (to the company email)')} />
         </>
       )}
       {tab === 'after' && (
@@ -277,20 +277,20 @@ function CalendarEditor({ cal: initialCal, type, onClose, onSaved }: { cal?: any
       )}
       {tab === 'crm' && (
         <>
-          <Field label={t('Tags bei Buchung')}>
+          <Field label={t('Tags on booking')}>
             <TagInput value={s.tags ?? []} onChange={(v) => setS({ tags: v })} suggestions={tags} />
           </Field>
           <div className="grid2">
-            <Field label={t('Opportunity anlegen in Pipeline')}>
-              <Select value={s.pipeline_id} onChange={(v) => setS({ pipeline_id: v, stage_id: '' })} placeholder={t('– keine –')} options={(pipelines.data ?? []).map((p) => [p.id, p.name])} />
+            <Field label={t('Create an opportunity in pipeline')}>
+              <Select value={s.pipeline_id} onChange={(v) => setS({ pipeline_id: v, stage_id: '' })} placeholder={t('– none –')} options={(pipelines.data ?? []).map((p) => [p.id, p.name])} />
             </Field>
             {pipe && (
-              <Field label={t('Stufe')}>
+              <Field label={t('Stage')}>
                 <Select value={s.stage_id} onChange={(v) => setS({ stage_id: v })} options={pipe.stages.map((x: any) => [x.id, x.name])} />
               </Field>
             )}
           </div>
-          <p className="muted">{t('Für alles Weitere: Workflow mit Auslöser „Termin gebucht“.')}</p>
+          <p className="muted">{t('For anything else: a workflow with the trigger “Appointment booked”.')}</p>
         </>
       )}
     </Modal>
@@ -306,11 +306,11 @@ function SyncTab({ cal }: { cal: any }) {
   return (
     <>
       <CalendarConnectionInfo calId={cal.id} />
-      <h3>{t('Oder per iCal: belegte Zeiten aus deinem Kalender übernehmen')}</h3>
+      <h3>{t('Or via iCal: take busy times from your calendar')}</h3>
       <p className="muted small">
-        {t('Google Kalender → Einstellungen → dein Kalender → „Privatadresse im iCal-Format“ kopieren. Outlook: Kalender veröffentlichen → ICS-Link. Apple: Kalender teilen → öffentlicher Link. Termine dort blockieren dann die Buchungsseite (Abgleich alle 10 Minuten).')}
+        {t('Google Calendar → Settings → your calendar → copy the “Secret address in iCal format”. Outlook: publish the calendar → ICS link. Apple: share the calendar → public link. Appointments there then block the booking page (synced every 10 minutes).')}
       </p>
-      <Field label={t('iCal-Adressen (eine pro Zeile)')} tour="calendar-ical">
+      <Field label={t('iCal addresses (one per line)')} tour="calendar-ical">
         <Textarea value={urls} onChange={setUrls} rows={3} placeholder="https://calendar.google.com/calendar/ical/…/private-…/basic.ics" />
       </Field>
       <button
@@ -323,11 +323,11 @@ function SyncTab({ cal }: { cal: any }) {
           }
         }}
       >
-        {t('Speichern & jetzt abgleichen')}
+        {t('Save & sync now')}
       </button>
       {status && (
         <p className={status.ok ? 'muted' : ''} style={status.ok ? {} : { color: 'var(--red)' }}>
-          {t('Letzter Abgleich {date}: {n} belegte Zeiten', { date: fmtDateTime(status.at), n: status.events })}
+          {t('Last sync {date}: {n} busy times', { date: fmtDateTime(status.at), n: status.events })}
           {status.message ? ` – ${status.message}` : ''}
         </p>
       )}
@@ -345,12 +345,12 @@ function SyncTab({ cal }: { cal: any }) {
         </table>
       )}
       <hr />
-      <h3>{t('Gebuchte Termine in Google/Outlook/Apple anzeigen')}</h3>
-      <p className="muted small">{t('Diese private Adresse in Google Kalender unter „Weitere Kalender → Per URL“ (Outlook: „Kalender hinzufügen → Aus dem Internet“) einfügen. Wer sie kennt, sieht die Termine – nicht weitergeben.')}</p>
+      <h3>{t('Show booked appointments in Google/Outlook/Apple')}</h3>
+      <p className="muted small">{t('Add this private address in Google Calendar under “Other calendars → From URL” (Outlook: “Add calendar → From the internet”). Whoever knows it sees the appointments – do not share it.')}</p>
       {feed.data && <CodeBox text={feed.data.url} />}
       <p>
-        <button className="btn small ghost" onClick={async () => confirmAsk(t('Neue Adresse erzeugen? Die alte funktioniert dann nicht mehr.')) && feed.setData(await api.get(`/api/calendars/${cal.id}/feed?renew=1`))}>
-          {t('Neue Adresse erzeugen')}
+        <button className="btn small ghost" onClick={async () => confirmAsk(t('Create a new address? The old one stops working.')) && feed.setData(await api.get(`/api/calendars/${cal.id}/feed?renew=1`))}>
+          {t('Create a new address')}
         </button>
       </p>
     </>
@@ -364,41 +364,41 @@ function BookModal({ calendars, onClose, onSaved }: { calendars: any[]; onClose:
     const body = f.blocked
       ? { calendar_id: f.calendar_id, blocked: true, title: f.title, start: new Date(f.start).toISOString(), end: new Date(f.end).toISOString() }
       : { calendar_id: f.calendar_id, start: new Date(f.start).toISOString(), contact: { email: f.email, first_name: f.first_name, last_name: f.last_name }, notes: f.notes, force: true };
-    const r = await act(() => api.post('/api/appointments', body), t('Eingetragen'));
+    const r = await act(() => api.post('/api/appointments', body), t('Booked'));
     if (r) onSaved();
   };
   return (
-    <Modal title={t('Termin eintragen')} onClose={onClose} footer={<button className="btn" onClick={save}>{t('Speichern')}</button>}>
-      <Field label={t('Kalender')}>
+    <Modal title={t('Add appointment')} onClose={onClose} footer={<button className="btn" onClick={save}>{t('Save')}</button>}>
+      <Field label={t('Calendar')}>
         <Select value={f.calendar_id} onChange={(v) => setF({ ...f, calendar_id: v })} options={calendars.map((c) => [c.id, c.name])} />
       </Field>
-      <Check checked={f.blocked} onChange={(v) => setF({ ...f, blocked: v })} label={t('Zeit blockieren (kein Kontakt)')} />
+      <Check checked={f.blocked} onChange={(v) => setF({ ...f, blocked: v })} label={t('Block time (no contact)')} />
       <div className="grid2">
-        <Field label={t('Beginn')}>
+        <Field label={t('Start')}>
           <Input type="datetime-local" value={f.start} onChange={(v) => setF({ ...f, start: v })} />
         </Field>
         {f.blocked && (
-          <Field label={t('Ende')}>
+          <Field label={t('End')}>
             <Input type="datetime-local" value={f.end} onChange={(v) => setF({ ...f, end: v })} />
           </Field>
         )}
       </div>
       {f.blocked ? (
-        <Field label={t('Titel')}>
-          <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} placeholder={t('Urlaub')} />
+        <Field label={t('Title')}>
+          <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} placeholder={t('Holiday')} />
         </Field>
       ) : (
         <div className="grid2">
-          <Field label={t('Vorname')}>
+          <Field label={t('First name')}>
             <Input value={f.first_name} onChange={(v) => setF({ ...f, first_name: v })} />
           </Field>
-          <Field label={t('Nachname')}>
+          <Field label={t('Last name')}>
             <Input value={f.last_name} onChange={(v) => setF({ ...f, last_name: v })} />
           </Field>
-          <Field label={t('E-Mail')}>
+          <Field label={t('Email')}>
             <Input value={f.email} onChange={(v) => setF({ ...f, email: v })} />
           </Field>
-          <Field label={t('Notiz')}>
+          <Field label={t('Note')}>
             <Input value={f.notes} onChange={(v) => setF({ ...f, notes: v })} />
           </Field>
         </div>
@@ -413,10 +413,10 @@ function TypeLine({ t: type }: { t?: any }) {
   if (!type) return null;
   const bits: string[] = [];
   if (type.kind !== 'single' && type.members?.length) bits.push(type.members.map((m: any) => m.name).join(', '));
-  if (type.kind === 'group') bits.push(type.waitlist ? t('{n} Plätze + Warteliste', { n: type.capacity }) : t('{n} Plätze', { n: type.capacity }));
-  if (type.payment) bits.push(type.payment.mode === 'deposit' ? t('Anzahlung {amount} vorab', { amount: money(type.payment.deposit_cents, type.payment.currency) }) : t('{amount} vorab', { amount: money(type.payment.amount_cents, type.payment.currency) }));
-  if (type.video && type.video !== 'none') bits.push(({ meet: 'Google Meet', zoom: 'Zoom', teams: 'Teams', static: t('fester Ort') } as Record<string, string>)[type.video as string] ?? type.video);
-  if (type.questions) bits.push(t.plural(type.questions, { one: '{n} Frage', other: '{n} Fragen' }));
+  if (type.kind === 'group') bits.push(type.waitlist ? t('{n} seats + waiting list', { n: type.capacity }) : t('{n} seats', { n: type.capacity }));
+  if (type.payment) bits.push(type.payment.mode === 'deposit' ? t('Deposit {amount} in advance', { amount: money(type.payment.deposit_cents, type.payment.currency) }) : t('{amount} in advance', { amount: money(type.payment.amount_cents, type.payment.currency) }));
+  if (type.video && type.video !== 'none') bits.push(({ meet: 'Google Meet', zoom: 'Zoom', teams: 'Teams', static: t('fixed location') } as Record<string, string>)[type.video as string] ?? type.video);
+  if (type.questions) bits.push(t.plural(type.questions, { one: '{n} Frage', other: '{n} questions' }));
   return bits.length ? <div className="muted small">{bits.join(' · ')}</div> : null;
 }
 
@@ -446,17 +446,17 @@ export function Calendars() {
 
   return (
     <>
-      <PageHead title={t('Kalender')}>
+      <PageHead title={t('Calendar')}>
         {tab === 'appointments' && cals.data?.length ? (
           <button className="btn secondary" data-tour="calendars-book" onClick={() => setModal({ kind: 'book' })}>
-            + {t('Termin eintragen')}
+            + {t('Add appointment')}
           </button>
         ) : null}
         <button className="btn" data-tour="calendars-new" onClick={() => setModal({ kind: 'cal' })}>
-          + {t('Kalender')}
+          + {t('Calendar')}
         </button>
       </PageHead>
-      <Tabs tabs={[['view', t('Kalenderansicht')], ['appointments', t('Termine')], ['calendars', t('Kalender ({n})', { n: cals.data?.length ?? 0 })], ['routing', t('Routing-Formulare')], ['menus', t('Leistungsmenüs')], ['events', t('Events & Tickets')], ['rentals', t('Vermietung')]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['view', t('Calendar view')], ['appointments', t('Appointments')], ['calendars', t('Calendars ({n})', { n: cals.data?.length ?? 0 })], ['routing', t('Routing forms')], ['menus', t('Service menus')], ['events', t('Events & tickets')], ['rentals', t('Rentals')]]} value={tab} onChange={setTab} />
       {tab === 'view' && <CalendarView calendars={cals.data ?? []} />}
       {/* Rental items (settings.rental) are booked by date range, never as time slots – not offered as services or routing targets. */}
       {tab === 'routing' && <RoutingForms calendars={(cals.data ?? []).filter((c) => !c.settings?.rental)} />}
@@ -465,7 +465,7 @@ export function Calendars() {
       {tab === 'rentals' && <Rentals />}
       {tab === 'appointments' && (
         <>
-          <Tabs tabs={[['upcoming', t('Anstehend')], ['past', t('Vergangen (90 T.)')]]} value={range} onChange={setRange} />
+          <Tabs tabs={[['upcoming', t('Upcoming')], ['past', t('Past (90 days)')]]} value={range} onChange={setRange} />
           {appts.loading && !appts.data ? (
             <Spinner />
           ) : groups.size ? (
@@ -500,16 +500,16 @@ export function Calendars() {
                           {a.status === 'confirmed' && a.contact_id && new Date(a.end_at) > new Date() && (
                             <div className="tc-appt-actions">
                               <button className="tx-btn" onClick={() => setModal({ kind: 'move', a })}>
-                                {t('Verschieben')}
+                                {t('Move')}
                               </button>
                               <button className="tx-btn" onClick={() => setModal({ kind: 'cancel', a })}>
-                                {t('Absagen…')}
+                                {t('Cancel…')}
                               </button>
                             </div>
                           )}
                           {a.status === 'blocked' && (
                             <button className="btn small secondary" onClick={() => act(() => api.del(`/api/appointments/${a.id}`)).then(appts.reload)}>
-                              {t('Freigeben')}
+                              {t('Approve')}
                             </button>
                           )}
                         </td>
@@ -520,7 +520,7 @@ export function Calendars() {
               </div>
             ))
           ) : (
-            <Empty>{t('Keine Termine.')}</Empty>
+            <Empty>{t('No appointments.')}</Empty>
           )}
         </>
       )}
@@ -532,35 +532,35 @@ export function Calendars() {
                 <div>
                   <h2 style={{ margin: 0 }}>
                     <span style={{ display: 'inline-block', width: 12, height: 12, borderRadius: 3, background: c.color, marginRight: 8 }} />
-                    {c.name} {!c.active && <Badge>{t('inaktiv')}</Badge>} <KindBadge t={typeOf(c.id)} />
+                    {c.name} {!c.active && <Badge>{t('inactive')}</Badge>} <KindBadge t={typeOf(c.id)} />
                   </h2>
-                  <span className="muted">{t('{min} Min. · {days} Tage/Woche · Vorlauf {hours} Std.', { min: c.duration, days: Object.keys(c.availability).length, hours: c.min_notice })}</span>
+                  <span className="muted">{t('{min} min · {days} days/week · notice {hours} h', { min: c.duration, days: Object.keys(c.availability).length, hours: c.min_notice })}</span>
                   <TypeLine t={typeOf(c.id)} />
                 </div>
                 <div className="actions">
                   <a className="btn small secondary" href={c.url} target="_blank" rel="noreferrer">
-                    {t('Öffnen')} ↗
+                    {t('Open')} ↗
                   </a>
                   <button className="btn small secondary" data-tour="calendar-edit" onClick={() => setModal({ kind: 'cal', cal: c })}>
-                    {t('Bearbeiten')}
+                    {t('Edit')}
                   </button>
                   <button className="btn small secondary" onClick={() => act(() => api.patch(`/api/calendars/${c.id}`, { active: !c.active })).then(cals.reload)}>
-                    {c.active ? t('Deaktivieren') : t('Aktivieren')}
+                    {c.active ? t('Deactivate') : t('Turn on')}
                   </button>
-                  <button className="btn small danger" onClick={() => confirmAsk(t('Kalender und alle Termine löschen?')) && act(() => api.del(`/api/calendars/${c.id}`)).then(cals.reload)}>
-                    {t('Löschen')}
+                  <button className="btn small danger" onClick={() => confirmAsk(t('Delete the calendar and all its appointments?')) && act(() => api.del(`/api/calendars/${c.id}`)).then(cals.reload)}>
+                    {t('Delete')}
                   </button>
                 </div>
               </div>
               <div style={{ marginTop: 10 }} data-tour="calendar-link">
-                <ShareLink url={c.url} title={t('Buchungsseite {name}', { name: c.name })} />
+                <ShareLink url={c.url} title={t('Booking page {name}', { name: c.name })} />
                 <div style={{ height: 6 }} />
                 <CodeBox text={`<iframe src="${c.url}?embed=1" style="width:100%;min-height:720px;border:0"></iframe>`} />
               </div>
             </div>
           ))
         ) : (
-          <Empty learn action={<button className="btn" onClick={() => setModal({ kind: 'cal' })}>{t('Kalender anlegen')}</button>}>{t('Noch kein Kalender – Kunden können dann online Termine buchen.')}</Empty>
+          <Empty learn action={<button className="btn" onClick={() => setModal({ kind: 'cal' })}>{t('Create a calendar')}</button>}>{t('No calendar yet – with one, customers can book appointments online.')}</Empty>
         ))}
       {modal?.kind === 'cal' && <CalendarEditor cal={modal.cal} type={modal.cal ? typeOf(modal.cal.id) : undefined} onClose={() => setModal(null)} onSaved={() => (setModal(null), cals.reload(), types.reload())} />}
       {modal?.kind === 'cancel' && <CancelModal a={modal.a} onClose={() => setModal(null)} onDone={() => (setModal(null), appts.reload())} />}

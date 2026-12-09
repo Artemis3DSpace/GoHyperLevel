@@ -5,7 +5,7 @@ import { isSimple } from '../../../server/services/areas-model';
  * tests/easy-settings.test.ts).
  *
  * The tab bar shows the sections a busy admin actually opens: the essential ones plus those of the chosen goals. Every
- * other section sits under "Weitere Einstellungen" (Agentur: "Weitere Bereiche") – grouped and searchable, one click
+ * other section sits under "More settings" (Agentur: "More sections") – grouped and searchable, one click
  * away. The section that is open always shows in the bar (links and tours into a folded section keep working). Profi
  * (or no goals) shows every tab as before. docs/theming.md#einfach-modus explains the behaviour.
  */
@@ -26,7 +26,7 @@ export const SETTINGS_BY_GOAL: Readonly<Record<string, readonly string[]>> = {
   office: ['billing', 'stripe'],
 };
 
-/** The groups of "Weitere Einstellungen" in display order (labels live in SettingsTabs.tsx, so they are translated). */
+/** The groups of "More settings" in display order (labels live in SettingsTabs.tsx, so they are translated). */
 export const SETTINGS_GROUPS: readonly TabGroup[] = [
   { id: 'messages', tabs: ['messaging', 'deliverability', 'channels', 'more-channels', 'telephony', 'chat', 'inbox'] },
   { id: 'money', tabs: ['billing', 'stripe', 'reviews'] },
@@ -70,7 +70,7 @@ export const SETTINGS_KEYWORDS: Readonly<Record<string, string>> = {
 
 // --- Agentur ---------------------------------------------------------------------------------------------------------
 
-/** The Agentur tabs an agency works with every week; the cross-project lists, API, logs and system sit under "Weitere Bereiche". */
+/** The Agentur tabs an agency works with every week; the cross-project lists, API, logs and system sit under "More sections". */
 export const AGENCY_ESSENTIAL = ['projects', 'clients', 'saas', 'cloud', 'snapshots', 'domains', 'branding'] as const;
 
 export const AGENCY_GROUPS: readonly TabGroup[] = [
@@ -82,7 +82,7 @@ export const AGENCY_GROUPS: readonly TabGroup[] = [
 ];
 
 export const AGENCY_KEYWORDS: Readonly<Record<string, string>> = {
-  projects: 'Projekte Sub-Accounts Übersicht projects',
+  projects: 'Projekte Sub-Accounts Overview projects',
   contacts: 'Alle Kontakte contacts',
   deals: 'Alle Deals Opportunities',
   tasks: 'Alle Aufgaben tasks',
@@ -101,7 +101,7 @@ export const AGENCY_KEYWORDS: Readonly<Record<string, string>> = {
   'mcp-servers': 'MCP-Server Werkzeuge',
   'ai-tools': 'KI-Werkzeuge tools',
   'ai-providers': 'KI-Anbieter OpenAI Anthropic Claude Gemini Ollama BYOK Schlüssel',
-  feedback: 'Fehler Wünsche Feedback bugs',
+  feedback: 'error Wünsche Feedback bugs',
   audit: 'Protokoll Audit Log',
   system: 'System Gesundheit Backups Updates health',
 };
@@ -128,10 +128,10 @@ export function splitTabs(keys: readonly string[], essential: readonly string[] 
   return { main, more: keys.filter((k) => !keep.has(k)) };
 }
 
-/** Einstellungen: tab bar and "Weitere Einstellungen". */
+/** Einstellungen: tab bar and "More settings". */
 export const splitSettingsTabs = (keys: readonly string[], opts: { goals: readonly string[]; current?: string }) => splitTabs(keys, essentialSettings(opts.goals), opts.current);
 
-/** Agentur: tab bar and "Weitere Bereiche". */
+/** Agentur: tab bar and "More sections". */
 export const splitAgencyTabs = (keys: readonly string[], opts: { goals: readonly string[]; current?: string }) => splitTabs(keys, isSimple(opts.goals) ? AGENCY_ESSENTIAL : null, opts.current);
 
 /** The given tabs in their groups (group order, then tab order); tabs in no group come last under "other". */

@@ -9,7 +9,7 @@ import './crm-gaps.css';
 
 /**
  * Documents on a contact and attachments on its notes (modules/contact-documents.ts): the files row on top of the notes tab
- * (upload, list, "nur für mich") and the chips on each note card. Both read one small store per contact, so the list loads once.
+ * (upload, list, "nur for mich") and the chips on each note card. Both read one small store per contact, so the list loads once.
  */
 
 export interface ContactDoc {
@@ -64,7 +64,7 @@ function DocChip({ d, onRemove }: { d: ContactDoc; onRemove: () => void }) {
       </a>
       <span className="muted small">{size(d.size)}</span>
       <Slot name="contact.document" doc={d} />
-      <button type="button" className="icon-btn" aria-label={t('{name} löschen', { name: d.name })} onClick={() => confirmAsk(t('Datei „{name}“ löschen?', { name: d.name })) && onRemove()}>
+      <button type="button" className="icon-btn" aria-label={t('Delete {name}', { name: d.name })} onClick={() => confirmAsk(t('Delete the file “{name}”?', { name: d.name })) && onRemove()}>
         ✕
       </button>
     </span>
@@ -73,7 +73,7 @@ function DocChip({ d, onRemove }: { d: ContactDoc; onRemove: () => void }) {
 
 const remove = (d: ContactDoc) => act(() => api.del(`/api/contacts/${encodeURIComponent(d.contact_id)}/documents/${d.id}`)).then(() => reload(d.contact_id));
 
-/** The files row of the notes tab: upload (optionally onto a note, optionally "nur für mich") and the contact's own documents. */
+/** The files row of the notes tab: upload (optionally onto a note, optionally "nur for mich") and the contact's own documents. */
 export function ContactDocuments({ contactId, notes }: { contactId: string; notes: { id: string; title?: string; body: string; contact_id: string }[] }) {
   const t = useT('crmgaps');
   const docs = useDocs(contactId);
@@ -89,7 +89,7 @@ export function ContactDocuments({ contactId, notes }: { contactId: string; note
     let ok = 0;
     for (const f of [...files].slice(0, 10)) {
       if (f.size > MAX) {
-        toast(t('„{name}“ ist größer als 8 MB', { name: f.name }));
+        toast(t('“{name}” is larger than 8 MB', { name: f.name }));
         continue;
       }
       const data = await new Promise<string>((res, rej) => {
@@ -102,25 +102,25 @@ export function ContactDocuments({ contactId, notes }: { contactId: string; note
     }
     setBusy(false);
     if (input.current) input.current.value = '';
-    if (ok) toast(t.plural(ok, { one: '{n} Datei hochgeladen', other: '{n} Dateien hochgeladen' }));
+    if (ok) toast(t.plural(ok, { one: '{n} Datei hochgeladen', other: '{n} files uploaded' }));
     await reload(contactId);
   };
 
   return (
     <div className="contact-docs" data-tour="contact-documents">
       <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
-        <strong className="small">{t('Dateien ({n})', { n: docs.length })}</strong>
+        <strong className="small">{t('Files ({n})', { n: docs.length })}</strong>
         <label className="btn small secondary" aria-disabled={busy}>
-          <Icon name="file" size={14} /> {busy ? t('Lädt hoch…') : t('Datei anhängen')}
+          <Icon name="file" size={14} /> {busy ? t('Uploading…') : t('Attach file')}
           <input ref={input} type="file" multiple hidden disabled={busy} accept="image/*,.pdf,.txt,.csv,.doc,.docx,.xls,.xlsx,.pptx,.odt,.ods" onChange={(e) => void upload(e.target.files)} />
         </label>
       </div>
-      <MoreFields id="contact-docs-upload" values={[priv || '', noteId]} label={t('Optionen')}>
+      <MoreFields id="contact-docs-upload" values={[priv || '', noteId]} label={t('Options')}>
         <div className="row" style={{ alignItems: 'center' }}>
-          <Check checked={priv} onChange={setPriv} label={t('Nur für mich sichtbar')} />
+          <Check checked={priv} onChange={setPriv} label={t('Visible to me only')} />
           {notes.length > 0 && (
             <div style={{ width: 220 }}>
-              <Select value={noteId} onChange={setNoteId} placeholder={t('Am Kontakt (keine Notiz)')} aria={t('An Notiz hängen')} options={notes.filter((n) => n.contact_id === contactId).map((n) => [n.id, (n.title || n.body).slice(0, 40)] as [string, string])} />
+              <Select value={noteId} onChange={setNoteId} placeholder={t('On the contact (no note)')} aria={t('Attach to note')} options={notes.filter((n) => n.contact_id === contactId).map((n) => [n.id, (n.title || n.body).slice(0, 40)] as [string, string])} />
             </div>
           )}
         </div>

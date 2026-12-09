@@ -63,7 +63,7 @@ export function ExportDialog({ api: ed, data, onClose }: DialogProps) {
     const body: Record<string, unknown> = { format: format === 'pdf' ? 'png' : format, name: ed.board.name, scale, ...(dark ? { theme: 'dark' } : {}), ...(transparent ? { transparent: true } : {}) };
     if (scope === 'selection' && ed.selection.length) body.ids = ed.selection;
     if (scope === 'frame' && frameId) body.frame_id = frameId;
-    const r = await act(() => api.post(`/api/canvas/${ed.board.id}/export`, body), 'In der Mediathek gespeichert');
+    const r = await act(() => api.post(`/api/canvas/${ed.board.id}/export`, body), 'Saved in the media library');
     setBusy(false);
     if (r) setUse({ id: r.id, src: r.src, url: r.url, name: r.name });
   };
@@ -75,7 +75,7 @@ export function ExportDialog({ api: ed, data, onClose }: DialogProps) {
       wide
       footer={
         <>
-          <button className="btn secondary" onClick={toLibrary} disabled={busy || format === 'pdf'} title={format === 'pdf' ? 'Für PDF: erst herunterladen' : 'Speichert die Grafik und bietet Social-Post, E-Mail und Funnel an'} data-tour="canvas-export-use">
+          <button className="btn secondary" onClick={toLibrary} disabled={busy || format === 'pdf'} title={format === 'pdf' ? 'for PDF: only herunterladen' : 'Speichert the Grafik and bietet Social-Post, E-Mail and Funnel to'} data-tour="canvas-export-use">
             In Mediathek / verwenden …
           </button>
           <a className="btn" href={href} download data-tour="canvas-export-download">
@@ -102,9 +102,9 @@ export function ExportDialog({ api: ed, data, onClose }: DialogProps) {
               options={[['board', 'Ganzes Board'], ...(hasSel ? ([['selection', `Auswahl (${ed.selection.length})`]] as [string, string][]) : []), ...(frames.length ? ([['frame', 'Ein Rahmen / Artboard']] as [string, string][]) : [])]}
             />
           </Field>
-          {scope === 'frame' && <Select value={frameId} onChange={setFrameId} options={frames.map((f) => [f.id, `${f.name ?? 'Rahmen'} (${Math.round(f.w)}×${Math.round(f.h)})`] as [string, string])} />}
+          {scope === 'frame' && <Select value={frameId} onChange={setFrameId} options={frames.map((f) => [f.id, `${f.name ?? 'Border'} (${Math.round(f.w)}×${Math.round(f.h)})`] as [string, string])} />}
           {format === 'png' && (
-            <Field label="Größe">
+            <Field label="Size">
               <div className="cv-seg">
                 {[1, 2, 3, 4].map((s) => (
                   <button key={s} className={scale === s ? 'on' : ''} onClick={() => setScale(s)}>
@@ -147,7 +147,7 @@ function UseDialog({ ed, media, onClose, onBack }: { ed: EditorApi; media: { id:
         tabs={[
           ['link', 'Link'],
           ['social', 'Social-Post'],
-          ['email', 'E-Mail'],
+          ['email', 'Email'],
           ['funnel', 'Funnel-Seite'],
         ]}
         value={tab}
@@ -216,7 +216,7 @@ function UseEmail({ media, board, onDone }: { media: { url: string; name: string
   return (
     <div>
       <p className="muted">Legt eine neue E-Mail-Kampagne als Entwurf an – die Grafik steht schon im Text. Empfänger und Versand bestimmst du im Kampagnen-Editor.</p>
-      <Field label="Betreff">
+      <Field label="Subject">
         <Input value={subject} onChange={setSubject} />
       </Field>
       <button
@@ -265,8 +265,8 @@ function UseFunnel({ media, board, onDone }: { media: { url: string; name: strin
             options={funnels.data.map((f) => [f.id, f.name] as [string, string])}
           />
         </Field>
-        <Field label="Seite">
-          <Select value={page} onChange={setPage} options={[['new', 'Neue Seite'], ...pages.map((p) => [p.id, `Unten an „${p.name}“`] as [string, string])]} />
+        <Field label="Page">
+          <Select value={page} onChange={setPage} options={[['new', 'New page'], ...pages.map((p) => [p.id, `Unten an „${p.name}“`] as [string, string])]} />
         </Field>
       </div>
       <button
@@ -278,7 +278,7 @@ function UseFunnel({ media, board, onDone }: { media: { url: string; name: strin
             if (page === 'new') return api.post(`/api/funnels/${fid}/pages`, { name: board.slice(0, 100), blocks: [block] });
             const p = pages.find((x) => x.id === page);
             return api.patch(`/api/funnel-pages/${page}`, { blocks: [...(p?.blocks ?? []), block] });
-          }, 'Bild in den Funnel eingefügt');
+          }, 'Bild in the Funnel eingefügt');
           setBusy(false);
           if (r) {
             onDone();
@@ -311,7 +311,7 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
   const [label, setLabel] = useState('');
   const team = ed.board.team_access;
   return (
-    <Modal title="Teilen" onClose={onClose} wide>
+    <Modal title="Share" onClose={onClose} wide>
       <Tabs
         tabs={[
           ['team', 'Team'],
@@ -322,18 +322,18 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
       />
       {tab === 'team' && (
         <div data-tour="canvas-share-team">
-          <Field label="Alle mit Zugang zu diesem Projekt" hint={isOwner ? undefined : 'Nur die Besitzerin oder der Besitzer ändert das.'}>
+          <Field label="Alle mit Zugang zu diesem Projekt" hint={isOwner ? undefined : 'Nur the Besitzerin or the Besitzer ändert the.'}>
             <Select
               value={team}
               onChange={(v) => void ed.saveBoard({ team_access: v as 'edit' | 'view' | 'none' })}
               options={[
                 ['edit', 'dürfen bearbeiten'],
-                ['view', 'dürfen ansehen und kommentieren'],
+                ['view', 'dürfen ansehen and kommentieren'],
                 ['none', 'haben keinen Zugriff (privat)'],
               ]}
             />
           </Field>
-          {!isOwner && <p className="muted small">Deine Rolle: {ed.board.access === 'edit' ? 'Bearbeiten' : 'Ansehen'}.</p>}
+          {!isOwner && <p className="muted small">Deine Rolle: {ed.board.access === 'edit' ? 'Edit' : 'View'}.</p>}
           <h3 style={{ margin: '14px 0 6px' }}>Personen</h3>
           <div className="cv-people-list">
             {(people.data ?? []).map((p) => (
@@ -356,7 +356,7 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
                     }}
                     aria-label={`Rolle von ${p.name}`}
                   >
-                    <option value="default">wie Team ({team === 'edit' ? 'bearbeiten' : team === 'view' ? 'ansehen' : 'kein Zugriff'})</option>
+                    <option value="default">wie Team ({team === 'edit' ? 'bearbeiten' : team === 'view' ? 'ansehen' : 'No access'})</option>
                     <option value="edit">bearbeiten</option>
                     <option value="view">nur ansehen</option>
                   </select>
@@ -378,7 +378,7 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
               <button
                 className="btn"
                 onClick={async () => {
-                  const r = await act(() => api.post(`/api/canvas/${ed.board.id}/shares`, { label }), 'Link erstellt');
+                  const r = await act(() => api.post(`/api/canvas/${ed.board.id}/shares`, { label }), 'Link created');
                   if (r) {
                     setLabel('');
                     await shares.reload();
@@ -410,7 +410,7 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
                     className="btn small danger"
                     onClick={async () => {
                       if (!confirmAsk('Diesen Link widerrufen? Er funktioniert dann nicht mehr.')) return;
-                      const r = await act(() => api.del(`/api/canvas/${ed.board.id}/shares/${s.id}`), 'Link widerrufen');
+                      const r = await act(() => api.del(`/api/canvas/${ed.board.id}/shares/${s.id}`), 'Link revoked');
                       if (r) await shares.reload();
                     }}
                   >
@@ -445,7 +445,7 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
     }
   };
   return (
-    <Modal title="Versionen" onClose={onClose} wide>
+    <Modal title="Versions" onClose={onClose} wide>
       <p className="muted">Das Board speichert sich alle 30 Minuten selbst eine Version, wenn daran gearbeitet wird. Eigene Versionen kannst du jederzeit anlegen – und eine alte zurückholen, ohne dass etwas verloren geht (vorher wird der aktuelle Stand gesichert).</p>
       {canEdit && (
         <div className="cv-link-new">
@@ -470,7 +470,7 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
                   onClick={async () => {
                     if (!confirmAsk('Diese Version wiederherstellen? Der aktuelle Stand wird vorher als Version gesichert.')) return;
                     await ed.store.flush();
-                    const r = await act(() => api.post(`/api/canvas/${ed.board.id}/snapshots/${s.id}/restore`, { clientId: ed.store.clientId }), 'Version wiederhergestellt');
+                    const r = await act(() => api.post(`/api/canvas/${ed.board.id}/snapshots/${s.id}/restore`, { clientId: ed.store.clientId }), 'Version restored');
                     if (r) {
                       await ed.store.catchUp();
                       onClose();
@@ -483,9 +483,9 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
                 {ed.board.access === 'owner' && (
                   <button
                     className="icon-btn"
-                    title="Version löschen"
+                    title="Version delete"
                     onClick={async () => {
-                      if (!confirmAsk('Diese Version löschen?')) return;
+                      if (!confirmAsk('Diese Version delete?')) return;
                       const r = await act(() => api.del(`/api/canvas/${ed.board.id}/snapshots/${s.id}`));
                       if (r) await snaps.reload();
                     }}
@@ -534,7 +534,7 @@ export function SettingsDialog({ api: ed, onClose }: DialogProps) {
               style={{ marginRight: 'auto' }}
               onClick={async () => {
                 if (!confirmAsk(`Board „${b.name}“ endgültig löschen? Alle Elemente, Kommentare und Versionen gehen verloren.`)) return;
-                const r = await act(() => api.del(`/api/canvas/${b.id}`), 'Board gelöscht');
+                const r = await act(() => api.del(`/api/canvas/${b.id}`), 'Board deleted');
                 if (r) navigate('canvas');
               }}
             >
@@ -553,18 +553,18 @@ export function SettingsDialog({ api: ed, onClose }: DialogProps) {
       <Field label="Name">
         <Input value={name} onChange={setName} maxLength={200} />
       </Field>
-      <Field label="Beschreibung">
+      <Field label="Description">
         <textarea rows={2} value={description} onChange={(e) => setDescription(e.target.value)} maxLength={2000} />
       </Field>
       <div className="grid2">
-        <Field label="Raster">
+        <Field label="Grid">
           <Select
             value={grid}
             onChange={(v) => setGrid(v as typeof grid)}
             options={[
-              ['dots', 'Punkte'],
+              ['dots', 'Points'],
               ['lines', 'Linien'],
-              ['none', 'Kein Raster'],
+              ['none', 'No grid'],
             ]}
           />
         </Field>

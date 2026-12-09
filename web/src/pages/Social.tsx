@@ -13,9 +13,9 @@ const SocialExtras = lazy(() => import('./SocialExtras').then((m) => ({ default:
 
 const ICONS: Record<string, string> = { x: '𝕏', linkedin: 'in', 'linkedin-page': 'in', facebook: 'f', instagram: '📷', 'instagram-standalone': '📷', youtube: '▶', tiktok: '♪', threads: '@', bluesky: '🦋', mastodon: '🐘', telegram: '✈', gmb: 'G', listmonk: '✉', pinterest: 'P' };
 // German labels (message ids of the social catalog), shown through t()
-const STATE: Record<string, [string, any]> = { QUEUE: ['geplant', 'blue'], PUBLISHED: ['veröffentlicht', 'green'], ERROR: ['Fehler', 'red'], DRAFT: ['Entwurf', 'gray'] };
+const STATE: Record<string, [string, any]> = { QUEUE: ['scheduled', 'blue'], PUBLISHED: ['published', 'green'], ERROR: ['Error', 'red'], DRAFT: ['Draft', 'gray'] };
 // German labels (message ids of the social catalog), shown through t()
-const CONNECT_LABELS: Record<string, string> = { x: 'X (Twitter)', linkedin: 'LinkedIn (Profil)', 'linkedin-page': 'LinkedIn-Seite', facebook: 'Facebook-Seite', instagram: 'Instagram (über Facebook)', 'instagram-standalone': 'Instagram', threads: 'Threads', youtube: 'YouTube', tiktok: 'TikTok', pinterest: 'Pinterest', gmb: 'Google Unternehmensprofil' };
+const CONNECT_LABELS: Record<string, string> = { x: 'X (Twitter)', linkedin: 'LinkedIn (profile)', 'linkedin-page': 'LinkedIn page', facebook: 'Facebook page', instagram: 'Instagram (via Facebook)', 'instagram-standalone': 'Instagram', threads: 'Threads', youtube: 'YouTube', tiktok: 'TikTok', pinterest: 'Pinterest', gmb: 'Google Business Profile' };
 
 export function ChannelAvatar({ c, size = 26 }: { c: any; size?: number }) {
   const [broken, setBroken] = useState(false);
@@ -64,29 +64,29 @@ export function Social({ tab = 'calendar' }: { tab?: string }) {
     return (
       <>
         <PageHead title="Social Planner" />
-        <Empty action={admin ? <button className="btn" onClick={() => navigate('agency/integrations')}>{t('Jetzt verbinden')}</button> : undefined}>
-          {admin ? t('Verbinde zuerst deine Postiz-Instanz unter Agentur → Integrationen.') : t('Der Social Planner ist noch nicht eingerichtet – deine Agentur schaltet ihn frei.')} {admin && <SignupLink id="postiz" />}
+        <Empty action={admin ? <button className="btn" onClick={() => navigate('agency/integrations')}>{t('Connect now')}</button> : undefined}>
+          {admin ? t('First connect your Postiz instance under Agency → Integrations.') : t('The social planner is not set up yet – your agency turns it on.')} {admin && <SignupLink id="postiz" />}
         </Empty>
       </>
     );
   const reload = () => (setRefresh((n) => n + 1), info.reload());
   return (
     <>
-      <PageHead title="Social Planner" sub={t('Posts für alle Kanäle planen – an einem Ort')}>
+      <PageHead title="Social Planner" sub={t('Schedule posts for all channels – in one place')}>
         <button className="btn secondary" data-tour="social-connect" onClick={() => setConnect(true)}>
-          {t('+ Kanal verbinden')}
+          {t('+ Connect channel')}
         </button>
         {s.postiz_url && (
           <a className="btn secondary" href={s.postiz_url} target="_blank" rel="noreferrer">
-            {t('Postiz öffnen')}
+            {t('Open Postiz')}
           </a>
         )}
         <button className="btn" data-tour="social-new" disabled={!s.channels.length} onClick={() => setCompose({})}>
-          {t('+ Neuer Post')}
+          {t('+ New post')}
         </button>
       </PageHead>
       {!s.channels.length ? (
-        <Empty action={<button className="btn" onClick={() => setConnect(true)}>{t('Kanal verbinden')}</button>}>{t('Noch keine Kanäle für diesen Sub-Account.')}</Empty>
+        <Empty action={<button className="btn" onClick={() => setConnect(true)}>{t('Connect channel')}</button>}>{t('No channels for this sub-account yet.')}</Empty>
       ) : (
         <>
           <div className="social-channels" data-tour="social-channels">
@@ -96,7 +96,7 @@ export function Social({ tab = 'calendar' }: { tab?: string }) {
               </span>
             ))}
           </div>
-          <Tabs tabs={[['calendar', t('Kalender')], ['list', t('Liste')], ['stats', t('Statistik')], ['approvals', t('Freigaben')], ['evergreen', t('Evergreen')]]} value={tab} onChange={(tab2) => navigate(`social/${tab2}`)} />
+          <Tabs tabs={[['calendar', t('Calendar')], ['list', t('List')], ['stats', t('Statistics')], ['approvals', t('Approvals')], ['evergreen', t('Evergreen')]]} value={tab} onChange={(tab2) => navigate(`social/${tab2}`)} />
           {tab === 'stats' ? (
             <SocialStats channels={s.channels} />
           ) : tab === 'approvals' || tab === 'evergreen' ? (
@@ -155,16 +155,16 @@ function MonthGrid({ month, setMonth, start, posts, onOpen, onDay }: { month: Da
   return (
     <div className="card">
       <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
-        <button className="btn small secondary" onClick={() => shift(-1)} aria-label={t('Vorheriger Monat')}>
+        <button className="btn small secondary" onClick={() => shift(-1)} aria-label={t('Previous month')}>
           ‹
         </button>
         <strong>{month.toLocaleDateString(intlLocale(), { month: 'long', year: 'numeric' })}</strong>
-        <button className="btn small secondary" onClick={() => shift(1)} aria-label={t('Nächster Monat')}>
+        <button className="btn small secondary" onClick={() => shift(1)} aria-label={t('Next month')}>
           ›
         </button>
       </div>
       <div className="social-month">
-        {[t('Mo'), t('Di'), t('Mi'), t('Do'), t('Fr'), t('Sa'), t('So')].map((w) => (
+        {[t('Mon'), t('Tue'), t('Wed'), t('Thu'), t('Fri'), t('Sat'), t('Sun')].map((w) => (
           <div key={w} className="social-wd">
             {w}
           </div>
@@ -184,7 +184,7 @@ function MonthGrid({ month, setMonth, start, posts, onOpen, onDay }: { month: Da
                 if (at.getTime() < Date.now()) at.setTime(Date.now() + 3600_000);
                 onDay(at);
               })}
-              title={past ? undefined : t('Klicken für neuen Post')}
+              title={past ? undefined : t('Click for a new post')}
             >
               <span className="social-date">{d.getDate()}</span>
               {list.slice(0, 4).map((p) => (
@@ -199,7 +199,7 @@ function MonthGrid({ month, setMonth, start, posts, onOpen, onDay }: { month: Da
                   <ChannelAvatar c={p.integration} size={16} /> {time(p.publishDate)} {p.content.slice(0, 40)}
                 </button>
               ))}
-              {list.length > 4 && <span className="muted small">+{list.length - 4} {t('weitere')}</span>}
+              {list.length > 4 && <span className="muted small">+{list.length - 4} {t('more')}</span>}
             </div>
           );
         })}
@@ -210,14 +210,14 @@ function MonthGrid({ month, setMonth, start, posts, onOpen, onDay }: { month: Da
 
 function PostList({ posts, onOpen }: { posts: any[]; onOpen: (p: any) => void }) {
   const t = useT('social');
-  if (!posts.length) return <Empty>{t('In diesem Zeitraum sind keine Posts geplant.')}</Empty>;
+  if (!posts.length) return <Empty>{t('No posts are scheduled in this period.')}</Empty>;
   return (
     <div className="table-wrap">
       <table className="t">
         <thead>
           <tr>
-            <th>{t('Wann')}</th>
-            <th>{t('Kanal')}</th>
+            <th>{t('When')}</th>
+            <th>{t('Channel')}</th>
             <th>{t('Text')}</th>
             <th>Status</th>
           </tr>
@@ -251,19 +251,19 @@ function PostModal({ post, onClose, onDeleted }: { post: any; onClose: () => voi
         <>
           {post.releaseURL && (
             <a className="btn secondary" href={post.releaseURL} target="_blank" rel="noreferrer">
-              {t('Ansehen')}
+              {t('View')}
             </a>
           )}
           {post.state !== 'PUBLISHED' && (
             <button
               className="btn danger"
               onClick={async () => {
-                if (!confirmAsk(t('Post löschen?'))) return;
-                const r = await act(() => api.del(`/api/social/posts/${post.id}?date=${encodeURIComponent(post.publishDate)}`), t('Gelöscht'));
+                if (!confirmAsk(t('Delete the post?'))) return;
+                const r = await act(() => api.del(`/api/social/posts/${post.id}?date=${encodeURIComponent(post.publishDate)}`), t('Deleted'));
                 if (r) onDeleted();
               }}
             >
-              {t('Löschen')}
+              {t('Delete')}
             </button>
           )}
         </>
@@ -306,49 +306,49 @@ function Composer({ channels, date, onClose, onDone }: { channels: any[]; date?:
     }
   };
   const submit = async () => {
-    if (mode === 'now' && !confirmAsk(t('Jetzt auf {channels} veröffentlichen?', { channels: chosen.map((c) => c.name).join(', ') }))) return;
+    if (mode === 'now' && !confirmAsk(t('Publish on {channels} now?', { channels: chosen.map((c) => c.name).join(', ') }))) return;
     setBusy(true);
     const r = await act(() => api.post('/api/social/posts', { integration_ids: sel, content: text, type: mode, date: new Date(when).toISOString(), upload_ids: images.map((i) => i.id) }));
     setBusy(false);
     if (r) {
-      toast(mode === 'now' ? t('Wird veröffentlicht') : mode === 'draft' ? t('Entwurf gespeichert') : t('Geplant'));
+      toast(mode === 'now' ? t('Publishing') : mode === 'draft' ? t('Draft saved') : t('Scheduled'));
       onDone();
     }
   };
   return (
     <Modal
-      title={t('Neuer Post')}
+      title={t('New post')}
       wide
       onClose={onClose}
       footer={
         <button className="btn" disabled={busy || !sel.length || !text.trim() || tooLong} onClick={submit}>
-          {mode === 'now' ? t('Jetzt veröffentlichen') : mode === 'draft' ? t('Als Entwurf speichern') : t('Planen')}
+          {mode === 'now' ? t('Publish now') : mode === 'draft' ? t('Save as draft') : t('Schedule')}
         </button>
       }
     >
-      <Field label={t('Kanäle')}>
+      <Field label={t('Channels')}>
         <div className="social-pick">
           {channels.map((c) => {
             const ok = c.supported && !c.disabled;
             const on = sel.includes(c.id);
             return (
-              <button key={c.id} type="button" disabled={!ok} className={`social-chip pick${on ? ' on' : ''}`} onClick={() => setSel(on ? sel.filter((x) => x !== c.id) : [...sel, c.id])} title={ok ? c.label : t('Diese Plattform bitte direkt in Postiz planen')}>
+              <button key={c.id} type="button" disabled={!ok} className={`social-chip pick${on ? ' on' : ''}`} onClick={() => setSel(on ? sel.filter((x) => x !== c.id) : [...sel, c.id])} title={ok ? c.label : t('Please schedule this platform directly in Postiz')}>
                 <ChannelAvatar c={c} /> {c.name}
-                {!ok && <span className="muted small"> {t('(nur in Postiz)')}</span>}
+                {!ok && <span className="muted small"> {t('(Postiz only)')}</span>}
               </button>
             );
           })}
         </div>
       </Field>
-      <Field label={t('Text')} hint={<span style={{ color: tooLong ? 'var(--red)' : undefined }}>{text.length}{Number.isFinite(limit.limit) ? t(' / {limit} Zeichen ({channel})', { limit: limit.limit, channel: limit.label }) : t(' Zeichen')}</span>}>
-        <Textarea value={text} onChange={setText} rows={6} placeholder={t('Was gibt\'s Neues?')} autoFocus />
+      <Field label={t('Text')} hint={<span style={{ color: tooLong ? 'var(--red)' : undefined }}>{text.length}{Number.isFinite(limit.limit) ? t(' / {limit} characters ({channel})', { limit: limit.limit, channel: limit.label }) : t(' characters')}</span>}>
+        <Textarea value={text} onChange={setText} rows={6} placeholder={t('What’s new?')} autoFocus />
       </Field>
-      <Field label={t('Bilder (max. 4)')}>
+      <Field label={t('Images (max. 4)')}>
         <div className="row" style={{ alignItems: 'center' }}>
           {images.map((img) => (
             <span key={img.id} className="social-thumb">
               <img src={img.url} alt="" />
-              <button type="button" aria-label={t('Bild entfernen')} onClick={() => setImages(images.filter((i) => i.id !== img.id))}>
+              <button type="button" aria-label={t('Remove image')} onClick={() => setImages(images.filter((i) => i.id !== img.id))}>
                 ✕
               </button>
             </span>
@@ -358,11 +358,11 @@ function Composer({ channels, date, onClose, onDone }: { channels: any[]; date?:
         </div>
       </Field>
       <div className="grid2">
-        <Field label={t('Wann')}>
-          <Select value={mode} onChange={(v) => setMode(v as any)} options={[['schedule', t('Planen')], ['now', t('Sofort veröffentlichen')], ['draft', t('Als Entwurf (in Postiz freigeben)')]]} />
+        <Field label={t('When')}>
+          <Select value={mode} onChange={(v) => setMode(v as any)} options={[['schedule', t('Schedule')], ['now', t('Publish right away')], ['draft', t('As draft (approve in Postiz)')]]} />
         </Field>
         {mode === 'schedule' && (
-          <Field label={t('Zeitpunkt')}>
+          <Field label={t('Time')}>
             <input type="datetime-local" value={when} min={localInput(new Date())} onChange={(e) => setWhen(e.target.value)} />
           </Field>
         )}
@@ -380,20 +380,20 @@ function SocialStats({ channels }: { channels: any[] }) {
     <>
       <div className="row" style={{ maxWidth: 520, marginBottom: 12 }}>
         <Select value={ch} onChange={setCh} options={channels.map((c) => [c.id, `${c.name} (${c.label})`])} />
-        <Select value={days} onChange={setDays} options={[['7', t('Letzte 7 Tage')], ['30', t('Letzte 30 Tage')], ['90', t('Letzte 90 Tage')]]} />
+        <Select value={days} onChange={setDays} options={[['7', t('Last 7 days')], ['30', t('Last 30 days')], ['90', t('Last 90 days')]]} />
       </div>
       {stats.loading && !stats.data ? (
         <Spinner />
       ) : stats.error ? (
         <Empty>{String(stats.error)}</Empty>
       ) : !stats.data?.length ? (
-        <Empty>{t('Für diesen Kanal liefert die Plattform keine Statistik.')}</Empty>
+        <Empty>{t('The platform provides no statistics for this channel.')}</Empty>
       ) : (
         <SortableGrid id="social.stats" className="stats">
           {stats.data.map((m: any) => {
             const last = m.data?.[m.data.length - 1]?.total ?? '–';
             const ch = Number(m.percentageChange);
-            return <Stat key={m.label} label={m.label} value={Number.isFinite(Number(last)) ? Number(last).toLocaleString(intlLocale()) : last} sub={Number.isFinite(ch) ? t('{change} im Zeitraum', { change: `${ch > 0 ? '+' : ''}${percent(dec(ch.toFixed(1)))}` }) : undefined} />;
+            return <Stat key={m.label} label={m.label} value={Number.isFinite(Number(last)) ? Number(last).toLocaleString(intlLocale()) : last} sub={Number.isFinite(ch) ? t('{change} in the period', { change: `${ch > 0 ? '+' : ''}${percent(dec(ch.toFixed(1)))}` }) : undefined} />;
           })}
         </SortableGrid>
       )}
@@ -406,7 +406,7 @@ function ConnectModal({ connectable, onClose }: { connectable: string[]; onClose
   const [p, setP] = useState(connectable[0]);
   return (
     <Modal
-      title={t('Kanal verbinden')}
+      title={t('Connect channel')}
       onClose={onClose}
       footer={
         <button
@@ -415,15 +415,15 @@ function ConnectModal({ connectable, onClose }: { connectable: string[]; onClose
             const r = await act(() => api.post(`/api/social/connect/${p}`));
             if (r?.url) {
               window.open(r.url, '_blank', 'noopener');
-              toast(t('Im neuen Tab anmelden – danach erscheint der Kanal hier'));
+              toast(t('Sign in in the new tab – then the channel appears here'));
             }
           }}
         >
-          {t('Weiter zur Anmeldung')}
+          {t('Continue to sign-in')}
         </button>
       }
     >
-      <Field label={t('Plattform')} hint={t('Du meldest dich direkt bei der Plattform an. Der neue Kanal gehört danach automatisch zu diesem Sub-Account.')}>
+      <Field label={t('Platform')} hint={t('You sign in directly with the platform. The new channel then belongs to this sub-account automatically.')}>
         <Select value={p} onChange={setP} options={connectable.map((c) => [c, CONNECT_LABELS[c] ? t(CONNECT_LABELS[c]) : c])} />
       </Field>
     </Modal>

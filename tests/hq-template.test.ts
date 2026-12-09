@@ -99,7 +99,7 @@ describe('loading the template into an empty sub-account', () => {
     const d = db().get('SELECT * FROM report_dashboards WHERE id = ?', dashId)!;
     expect(d.location_id).toBe(hq);
     const widgets = JSON.parse(d.widgets);
-    expect(widgets.map((w: any) => w.title)).toEqual(expect.arrayContaining(['MRR', 'ARR', 'Laufende Testphasen', 'Lead → Kunde', 'Kündigungen', 'Leads je Quelle', 'SLA-Quote Support']));
+    expect(widgets.map((w: any) => w.title)).toEqual(expect.arrayContaining(['MRR', 'ARR', 'Active trials', 'Lead → customer', 'Cancellations', 'Leads by source', 'Support SLA rate']));
     expect(JSON.stringify(widgets)).not.toContain('pipeline:');
     const data = await t.api.get(`/api/reports/dashboards/${dashId}/data`, { 'x-location-id': hq });
     expect(data.status).toBe(200);

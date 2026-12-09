@@ -40,7 +40,7 @@ export function DataTable({ r, maxRows = 500, height }: { r: ReportResult; maxRo
                 </button>
               </th>
             ))}
-            {cmp && <th className="num">{r.measures.length > 1 ? tc('{label} (Vorperiode)', { label: r.measures[0].label }) : tc('Vorperiode')}</th>}
+            {cmp && <th className="num">{r.measures.length > 1 ? tc('{label} (previous period)', { label: r.measures[0].label }) : tc('Previous period')}</th>}
             {cmp && <th className="num">Δ</th>}
           </tr>
         </thead>
@@ -67,7 +67,7 @@ export function DataTable({ r, maxRows = 500, height }: { r: ReportResult; maxRo
         {nd > 0 && (
           <tfoot>
             <tr>
-              <td colSpan={nd}>{tc('Gesamt')}</td>
+              <td colSpan={nd}>{tc('Total')}</td>
               {r.totals.v.map((v, j) => (
                 <td key={j} className="num">
                   {fmt(v, r.measures[j].format)}
@@ -79,7 +79,7 @@ export function DataTable({ r, maxRows = 500, height }: { r: ReportResult; maxRo
           </tfoot>
         )}
       </table>
-      {(r.truncated || r.rows.length > rows.length) && <p className="muted small">{tc('Nur die ersten {n} Zeilen – Filter oder „Top N“ nutzen.', { n: rows.length })}</p>}
+      {(r.truncated || r.rows.length > rows.length) && <p className="muted small">{tc('Only the first {n} rows – use filters or “Top N”.', { n: rows.length })}</p>}
     </div>
   );
 }
@@ -88,11 +88,11 @@ export function DataTable({ r, maxRows = 500, height }: { r: ReportResult; maxRo
 export function vizHint(viz: Viz, r: ReportResult): string {
   const n = r.dims.length;
   const t = tr('core');
-  if ((viz === 'line' || viz === 'area') && n === 0) return t('Für Linien eine Gruppierung wählen, am besten ein Datum (z. B. „Erstellt am · Woche“).');
-  if ((viz === 'bar' || viz === 'hbar' || viz === 'pie' || viz === 'donut' || viz === 'funnel') && n === 0) return t('Für dieses Diagramm eine Gruppierung wählen.');
-  if (viz === 'stacked' && n < 2) return t('Für gestapelte Säulen zwei Gruppierungen wählen (z. B. Nutzer und Status).');
-  if (viz === 'hbar' && n > 1) return t('Balken zeigen eine Gruppierung – für zwei bitte „Gestapelt“ oder „Säulen“ wählen.');
-  if (viz === 'heatmap' && n < 2) return t('Für eine Heatmap zwei Gruppierungen wählen (z. B. Wochentag und Stunde).');
+  if ((viz === 'line' || viz === 'area') && n === 0) return t('For lines, choose a grouping, ideally a date (e.g. “Created on · week”).');
+  if ((viz === 'bar' || viz === 'hbar' || viz === 'pie' || viz === 'donut' || viz === 'funnel') && n === 0) return t('Choose a grouping for this chart.');
+  if (viz === 'stacked' && n < 2) return t('For stacked columns, choose two groupings (e.g. user and status).');
+  if (viz === 'hbar' && n > 1) return t('Bars show one grouping – for two, choose “Stacked” or “Columns”.');
+  if (viz === 'heatmap' && n < 2) return t('For a heatmap, choose two groupings (e.g. weekday and hour).');
   return '';
 }
 

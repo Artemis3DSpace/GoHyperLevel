@@ -26,7 +26,7 @@ const json = (v: unknown) => {
   }
 };
 /** Status of a run in plain words (German labels = message ids of the workflows catalog). */
-const RUN_STATUS: Record<string, string> = { completed: 'abgeschlossen', failed: 'fehlgeschlagen', waiting: 'wartet', active: 'läuft', running: 'läuft', stopped: 'gestoppt' };
+const RUN_STATUS: Record<string, string> = { completed: 'completed', failed: 'failed', waiting: 'waiting', active: 'running', running: 'running', stopped: 'stopped' };
 export const runStatusLabel = (status: string) => (RUN_STATUS[status] ? tr('workflows')(RUN_STATUS[status]) : status);
 const has = (v: unknown) => v !== undefined && v !== null && !(typeof v === 'object' && !Object.keys(v as object).length);
 
@@ -35,7 +35,7 @@ const has = (v: unknown) => v !== undefined && v !== null && !(typeof v === 'obj
 export function LogList({ log, steps, info }: { log: any[]; steps: ToolStep[]; info: Info }) {
   const t = useT('workflows');
   const byId = useMemo(() => new Map(flatSteps(steps).map((s) => [s.id, s])), [steps]);
-  if (!log.length) return <p className="muted">{t('Noch keine Schritte ausgeführt.')}</p>;
+  if (!log.length) return <p className="muted">{t('No steps run yet.')}</p>;
   return (
     <ol className="wt-log" data-tour="wf-run-log">
       {log.map((l, i) => {
@@ -52,9 +52,9 @@ export function LogList({ log, steps, info }: { log: any[]; steps: ToolStep[]; i
                 {i + 1}. {label}
               </strong>
               {step?.name && <span className="wt-step-name">{step.name}</span>}
-              {skipped && <Badge>{t('nicht ausgeführt')}</Badge>}
-              {paused && <Badge tone="yellow">{t('übersprungen (pausiert)')}</Badge>}
-              {l.dry && !skipped && !paused && <Badge tone="green">{t('berechnet')}</Badge>}
+              {skipped && <Badge>{t('not run')}</Badge>}
+              {paused && <Badge tone="yellow">{t('skipped (paused)')}</Badge>}
+              {l.dry && !skipped && !paused && <Badge tone="green">{t('computed')}</Badge>}
               <span className="t">
                 {/* i18n-ignore – a duration */}
                 {l.ms !== undefined ? `${l.ms} ms · ` : ''}
@@ -64,23 +64,23 @@ export function LogList({ log, steps, info }: { log: any[]; steps: ToolStep[]; i
             <p className={`wt-log-result${l.error ? ' bad' : ''}`}>{l.error ?? String(l.result ?? '')}</p>
             {(has(l.input) || has(l.output) || has(l.set)) && (
               <details>
-                <summary>{t('Eingaben und Ausgaben')}</summary>
+                <summary>{t('Inputs and outputs')}</summary>
                 <div className="wt-io">
                   {has(l.input) && (
                     <section>
-                      <b>{t('Eingabe')}</b>
+                      <b>{t('Input')}</b>
                       <pre className="wt-json">{json(l.input)}</pre>
                     </section>
                   )}
                   {has(l.output) && (
                     <section>
-                      <b>{t('Ausgabe')}</b>
+                      <b>{t('Output')}</b>
                       <pre className="wt-json">{json(l.output)}</pre>
                     </section>
                   )}
                   {has(l.set) && (
                     <section>
-                      <b>{t('Gesetzt')}</b>
+                      <b>{t('Set')}</b>
                       <pre className="wt-json">{json(l.set)}</pre>
                     </section>
                   )}
@@ -101,7 +101,7 @@ function VarsBox({ vars }: { vars: Record<string, unknown> }) {
   return (
     <details open style={{ margin: '12px 0 0' }}>
       <summary className="small" style={{ cursor: 'pointer', fontWeight: 600 }}>
-        {t('Variablen am Ende ({n})', { n: keys.length })}
+        {t('Variables at the end ({n})', { n: keys.length })}
       </summary>
       <div className="wt-io" style={{ marginTop: 6 }}>
         {keys.slice(0, 40).map((k) => (
@@ -120,15 +120,15 @@ export function RunLogModal({ run, steps, info, onClose }: { run: any; steps: To
   const full = useLoad(() => api.get<any>(`/api/workflow-runs/${run.id}`), [run.id]);
   const d = full.data;
   return (
-    <Modal title={t('Protokoll: {name}', { name: name(run) })} onClose={onClose} wide>
+    <Modal title={t('Log: {name}', { name: name(run) })} onClose={onClose} wide>
       {!d && !full.error && <Spinner />}
-      {full.error && <p className="muted">{t('Das Protokoll konnte nicht geladen werden:')} {full.error}</p>}
+      {full.error && <p className="muted">{t('The log could not be loaded:')} {full.error}</p>}
       {d && (
         <>
           <div className="wt-sum">
             <Badge tone={d.status === 'completed' ? 'green' : d.status === 'failed' ? 'red' : d.status === 'waiting' ? 'yellow' : 'blue'}>{runStatusLabel(d.status)}</Badge>
-            <span className="muted small">{t('gestartet {date}', { date: dt(d.created_at) })}</span>
-            {d.status === 'waiting' && <span className="muted small">{t('weiter am {date}', { date: dt(d.next_run_at) })}</span>}
+            <span className="muted small">{t('started {date}', { date: dt(d.created_at) })}</span>
+            {d.status === 'waiting' && <span className="muted small">{t('continues on {date}', { date: dt(d.next_run_at) })}</span>}
           </div>
           <LogList log={d.log ?? []} steps={steps} info={info} />
           <VarsBox vars={d.vars ?? {}} />
@@ -148,7 +148,7 @@ const parse = (text: string, label: string): Record<string, any> | undefined => 
     return v;
   } catch {
     const t = tr('workflows');
-    throw new Error(t('{label}: kein gültiges JSON-Objekt', { label }));
+    throw new Error(t('{label}: not a valid JSON object', { label }));
   }
 };
 
@@ -174,12 +174,12 @@ export function TestRunModal({ workflowId, draft, dirty, sample, steps, info, on
   const run = async () => {
     let body: Record<string, any>;
     try {
-      body = { sample: { contact: parse(contactJson, t('Kontakt')), event: parse(eventJson, t('Ereignis')), vars: parse(varsJson, t('Variablen')) } };
+      body = { sample: { contact: parse(contactJson, t('Contact')), event: parse(eventJson, t('Event')), vars: parse(varsJson, t('Variables')) } };
     } catch (e) {
       return void act(() => Promise.reject(e));
     }
     if (mode === 'contact') {
-      if (!picked) return void act(() => Promise.reject(new Error(t('Bitte einen Kontakt wählen'))));
+      if (!picked) return void act(() => Promise.reject(new Error(t('Please choose a contact'))));
       body.contact_id = picked.id;
     }
     if (dirty && useDraft) body.workflow = { trigger: draft.trigger, steps: draft.steps, settings: draft.settings };
@@ -190,16 +190,16 @@ export function TestRunModal({ workflowId, draft, dirty, sample, steps, info, on
   };
   return (
     <Modal
-      title={t('Testlauf')}
+      title={t('Test run')}
       onClose={onClose}
       wide
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Schließen')}
+            {t('Close')}
           </button>
           <button className="btn" data-tour="wf-test-start" disabled={busy} onClick={run}>
-            {busy ? t('Läuft …') : t('▶ Testlauf starten')}
+            {busy ? t('Running …') : t('▶ Start test run')}
           </button>
         </>
       }
@@ -207,19 +207,19 @@ export function TestRunModal({ workflowId, draft, dirty, sample, steps, info, on
       <div className="wt-split">
         <div data-tour="wf-test-setup">
           <p className="wt-note" style={{ marginTop: 0 }}>
-            {t('Spielt den Workflow mit Beispieldaten durch – ohne etwas zu senden oder zu ändern. Rechen-, Format-, Code-, Such- und Ablaufschritte laufen wirklich; Schritte mit Außenwirkung zeigen nur, was sie tun würden.')}
+            {t('Plays the workflow through with sample data – without sending or changing anything. Calculation, formatting, code, search and flow steps really run; steps with an outside effect only show what they would do.')}
           </p>
-          <Field label={t('Kontakt')}>
+          <Field label={t('Contact')}>
             <select value={mode} onChange={(e) => setMode(e.target.value as 'sample' | 'contact')}>
-              <option value="sample">{t('Beispielkontakt (Erika Muster)')}</option>
-              <option value="contact">{t('Echten Kontakt lesen (wird nicht verändert)')}</option>
+              <option value="sample">{t('Sample contact (Erika Muster)')}</option>
+              <option value="contact">{t('Read a real contact (it is not changed)')}</option>
             </select>
           </Field>
           {mode === 'contact' && (
             <>
-              <Input value={q} onChange={(v) => (setQ(v), setPicked(null))} placeholder={t('Kontakt suchen …')} aria-label={t('Kontakt suchen')} />
+              <Input value={q} onChange={(v) => (setQ(v), setPicked(null))} placeholder={t('Search contacts …')} aria-label={t('Find contact')} />
               {picked ? (
-                <p className="wt-note">{t('Gewählt:')} {name(picked)}</p>
+                <p className="wt-note">{t('Chosen:')} {name(picked)}</p>
               ) : (
                 found.map((c) => (
                   <button key={c.id} type="button" className="btn small ghost" style={{ display: 'flex' }} onClick={() => setPicked(c)}>
@@ -229,32 +229,32 @@ export function TestRunModal({ workflowId, draft, dirty, sample, steps, info, on
               )}
             </>
           )}
-          {dirty && <Check checked={useDraft} onChange={setUseDraft} label={t('Mit meinen ungespeicherten Änderungen testen')} />}
+          {dirty && <Check checked={useDraft} onChange={setUseDraft} label={t('Test with my unsaved changes')} />}
           <details style={{ marginTop: 10 }}>
             <summary className="small" style={{ cursor: 'pointer', fontWeight: 600 }}>
-              {t('Beispieldaten bearbeiten')}
+              {t('Edit sample data')}
             </summary>
             {mode === 'sample' && (
-              <Field label={t('Kontakt überschreiben (JSON, optional)')} hint={t('z. B. {"tags": ["vip"], "custom": {"budget": "2500"}}')}>
+              <Field label={t('Override contact (JSON, optional)')} hint={t('e.g. {"tags": ["vip"], "custom": {"budget": "2500"}}')}>
                 <Textarea className="wt-code" value={contactJson} onChange={setContactJson} rows={3} spellCheck={false} />
               </Field>
             )}
-            <Field label={t('Ereignis ({{event.…}}, JSON)')}>
+            <Field label={t('Event ({{event.…}}, JSON)')}>
               <Textarea className="wt-code" value={eventJson} onChange={setEventJson} rows={6} spellCheck={false} />
             </Field>
-            <Field label={t('Variablen vorbelegen ({{var.…}}, JSON, optional)')}>
+            <Field label={t('Preset variables ({{var.…}}, JSON, optional)')}>
               <Textarea className="wt-code" value={varsJson} onChange={setVarsJson} rows={3} spellCheck={false} />
             </Field>
           </details>
         </div>
         <div data-tour="wf-test-result">
-          {!result && <Empty>{t('Noch kein Testlauf – links Daten wählen und starten.')}</Empty>}
+          {!result && <Empty>{t('No test run yet – choose data on the left and start.')}</Empty>}
           {result && (
             <>
               <div className="wt-sum">
-                <Badge tone={result.status === 'completed' ? 'green' : result.status === 'failed' ? 'red' : 'yellow'}>{result.status === 'completed' ? t('durchgelaufen') : result.status === 'waiting' ? t('würde warten') : result.status}</Badge>
+                <Badge tone={result.status === 'completed' ? 'green' : result.status === 'failed' ? 'red' : 'yellow'}>{result.status === 'completed' ? t('completed') : result.status === 'waiting' ? t('would wait') : result.status}</Badge>
                 <span className="muted small">
-                  {[t.plural(result.summary.steps, { other: '{n} Schritte' }), t.plural(result.summary.skipped, { other: '{n} nicht ausgeführt' }), t.plural(result.summary.errors, { other: '{n} Fehler' }), `${result.ms} ms`].join(' · ')}
+                  {[t.plural(result.summary.steps, { other: '{n} steps' }), t.plural(result.summary.skipped, { other: '{n} not run' }), t.plural(result.summary.errors, { other: '{n} errors' }), `${result.ms} ms`].join(' · ')}
                 </span>
               </div>
               <LogList log={result.log} steps={steps} info={info} />
@@ -275,7 +275,7 @@ export function SplitStats({ workflowId }: { workflowId: string }) {
   if (!s.data?.tests.length) return null;
   return (
     <div className="card" style={{ marginBottom: 14 }} data-tour="wf-split-stats">
-      <h3 style={{ marginTop: 0 }}>{t('Split-Tests')}</h3>
+      <h3 style={{ marginTop: 0 }}>{t('Split tests')}</h3>
       {s.data.tests.map((test) => {
         const max = Math.max(1, ...test.variants.map((v: any) => v.goal_rate));
         return (
@@ -284,11 +284,11 @@ export function SplitStats({ workflowId }: { workflowId: string }) {
             <table className="wt-stats">
               <thead>
                 <tr>
-                  <th>{t('Pfad')}</th>
-                  <th>{t('Zugewiesen')}</th>
-                  <th>{t('Läuft')}</th>
-                  <th>{t('Abgeschlossen')}</th>
-                  <th>{t('Ziel erreicht')}</th>
+                  <th>{t('Path')}</th>
+                  <th>{t('Assigned')}</th>
+                  <th>{t('Running')}</th>
+                  <th>{t('Completed')}</th>
+                  <th>{t('Goal reached')}</th>
                   <th style={{ width: '30%' }}>{t('Rate')}</th>
                 </tr>
               </thead>
@@ -313,7 +313,7 @@ export function SplitStats({ workflowId }: { workflowId: string }) {
           </div>
         );
       })}
-      <p className="wt-note">{t('„Ziel erreicht“ zählt Kontakte, die danach einen Schritt „Ziel erreicht?“ oder „Ziel-Sprung“ bestanden haben. Ab etwa 30 Kontakten je Pfad sind die Zahlen aussagekräftig.')}</p>
+      <p className="wt-note">{t('“Goal reached” counts contacts that later passed a “Goal reached?” or “Goal jump” step. From about 30 contacts per path the numbers are meaningful.')}</p>
     </div>
   );
 }
@@ -358,18 +358,18 @@ export function VersionsTab({
   const [view, setView] = useState<any>(null);
   const d = v.data;
   const saveDraft = async () => {
-    if (await act(() => api.put(`/api/workflows/${id}/draft`, current), t('Als Entwurf gespeichert – live ist noch alles unverändert'))) v.reload();
+    if (await act(() => api.put(`/api/workflows/${id}/draft`, current), t('Saved as a draft – nothing has changed live yet'))) v.reload();
   };
   const loadDraft = async () => {
     const r = await act(() => api.get<any>(`/api/workflows/${id}/draft`));
     if (r?.draft) {
       onLoadDraft(r.draft);
-      toast(t('Entwurf im Editor geladen – speichern oder veröffentlichen'));
+      toast(t('Draft loaded into the editor – save or publish it'));
     }
   };
   const publish = async () => {
-    if (!confirmAsk(t('Entwurf veröffentlichen? Er ersetzt den aktuellen Workflow sofort.'))) return;
-    const r = await act(() => api.post(`/api/workflows/${id}/publish`, { note }), t('Veröffentlicht'));
+    if (!confirmAsk(t('Publish the draft? It replaces the current workflow right away.'))) return;
+    const r = await act(() => api.post(`/api/workflows/${id}/publish`, { note }), t('Published'));
     if (r) {
       setNote('');
       onPublished(r);
@@ -391,28 +391,28 @@ export function VersionsTab({
   return (
     <div style={{ maxWidth: 820 }} data-tour="wf-versions">
       <div className="card" data-tour="wf-draft">
-        <h3 style={{ marginTop: 0 }}>{t('Entwurf')}</h3>
+        <h3 style={{ marginTop: 0 }}>{t('Draft')}</h3>
         <p className="wt-note" style={{ marginTop: 0 }}>
-          {t('„Speichern“ im Editor ändert den Workflow sofort. Wer größere Umbauten vorbereitet, legt sie als Entwurf ab, testet sie mit dem Testlauf und veröffentlicht erst dann – jede Veröffentlichung wird eine Version mit Notiz.')}
+          {t('“Save” in the editor changes the workflow right away. For bigger changes, keep them as a draft, check them with a test run and only then publish – every publication becomes a version with a note.')}
         </p>
         {d.draft ? (
           <p>
-            {t('Es gibt einen Entwurf von')} <strong>{d.draft.user_name || t('jemandem')}</strong> ({dt(d.draft.updated_at)}).
+            {t('There is a draft by')} <strong>{d.draft.user_name || t('someone')}</strong> ({dt(d.draft.updated_at)}).
           </p>
         ) : (
-          <p className="muted">{t('Kein Entwurf vorhanden.')}</p>
+          <p className="muted">{t('No draft.')}</p>
         )}
         <div className="row">
           <button className="btn secondary" onClick={saveDraft}>
-            {dirty ? t('Meine Änderungen als Entwurf speichern') : t('Aktuellen Stand als Entwurf speichern')}
+            {dirty ? t('Save my changes as a draft') : t('Save the current state as a draft')}
           </button>
           {d.draft && (
             <>
               <button className="btn secondary" onClick={loadDraft}>
-                {t('Entwurf im Editor laden')}
+                {t('Load the draft into the editor')}
               </button>
-              <button className="btn ghost" onClick={async () => confirmAsk(t('Entwurf verwerfen?')) && (await act(() => api.del(`/api/workflows/${id}/draft`))) && v.reload()}>
-                {t('Verwerfen')}
+              <button className="btn ghost" onClick={async () => confirmAsk(t('Discard the draft?')) && (await act(() => api.del(`/api/workflows/${id}/draft`))) && v.reload()}>
+                {t('Discard')}
               </button>
             </>
           )}
@@ -420,38 +420,38 @@ export function VersionsTab({
         {d.draft && (
           <div className="row" style={{ marginTop: 10, alignItems: 'flex-end' }}>
             <div className="grow">
-              <Field label={t('Notiz zur Version (optional)')}>
-                <Input value={note} onChange={setNote} placeholder={t('z. B. Split-Test für die Betreffzeile')} maxLength={300} />
+              <Field label={t('Version note (optional)')}>
+                <Input value={note} onChange={setNote} placeholder={t('e.g. split test for the subject line')} maxLength={300} />
               </Field>
             </div>
             <button className="btn" style={{ marginBottom: 12 }} onClick={publish}>
-              {t('Entwurf veröffentlichen')}
+              {t('Publish draft')}
             </button>
           </div>
         )}
       </div>
       <div className="card">
-        <h3 style={{ marginTop: 0 }}>{t('Versionen ({n})', { n: d.versions.length })}</h3>
-        {!d.versions.length && <Empty>{t('Noch keine Version – sie entsteht beim nächsten Speichern.')}</Empty>}
+        <h3 style={{ marginTop: 0 }}>{t('Versions ({n})', { n: d.versions.length })}</h3>
+        {!d.versions.length && <Empty>{t('No version yet – one is created the next time you save.')}</Empty>}
         <ul className="wt-ver">
           {d.versions.map((x: any) => (
             <li key={x.id}>
               <span className="v">v{x.version}</span>
               <span>
-                {x.name} {x.hash === d.current_hash && <Badge tone="green">{t('aktuell')}</Badge>} {x.note && <Badge tone="blue">{x.note}</Badge>}
+                {x.name} {x.hash === d.current_hash && <Badge tone="green">{t('current')}</Badge>} {x.note && <Badge tone="blue">{x.note}</Badge>}
               </span>
               <span className="acts">
                 <button className="btn small secondary" onClick={() => open(x.version)}>
-                  {t('Ansehen')}
+                  {t('View')}
                 </button>
                 {x.hash !== d.current_hash && (
                   <button className="btn small ghost" onClick={() => restore(x.version)}>
-                    {t('Als Entwurf wiederherstellen')}
+                    {t('Restore as draft')}
                   </button>
                 )}
               </span>
               <span className="sub">
-                {dt(x.created_at)} · {x.user_name || t('System')} · {t.plural(x.steps, { other: '{n} Schritte' })} · {x.summary}
+                {dt(x.created_at)} · {x.user_name || t('System')} · {t.plural(x.steps, { other: '{n} steps' })} · {x.summary}
               </span>
             </li>
           ))}
@@ -460,7 +460,7 @@ export function VersionsTab({
       {view && (
         <Modal title={t('Version {n}', { n: view.version })} onClose={() => setView(null)}>
           <p className="muted small">
-            {dt(view.created_at)} · {view.user_name || t('System')} · {t('Auslöser: {name}', { name: triggerLabel(view.workflow?.trigger?.type) })}
+            {dt(view.created_at)} · {view.user_name || t('System')} · {t('Trigger: {name}', { name: triggerLabel(view.workflow?.trigger?.type) })}
           </p>
           <Outline steps={view.workflow?.steps ?? []} info={info} />
           <details style={{ marginTop: 10 }}>
@@ -505,7 +505,7 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
   const [done, setDone] = useState<any[] | null>(null);
   const readFile = (f?: File | null) => {
     if (!f) return;
-    if (f.size > 2_000_000) return void act(() => Promise.reject(new Error(t('Die Datei ist zu groß (über 2 MB)'))));
+    if (f.size > 2_000_000) return void act(() => Promise.reject(new Error(t('The file is too large (over 2 MB)'))));
     const r = new FileReader();
     r.onload = () => setText(String(r.result ?? ''));
     r.readAsText(f);
@@ -515,7 +515,7 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
     try {
       data = JSON.parse(text);
     } catch {
-      return void act(() => Promise.reject(new Error(t('Das ist kein gültiges JSON'))));
+      return void act(() => Promise.reject(new Error(t('This is not valid JSON'))));
     }
     setBusy(true);
     const r = await act(() => api.post<{ imported: any[] }>('/api/workflow-import', { data }));
@@ -527,20 +527,20 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
   };
   return (
     <Modal
-      title={t('Workflow importieren')}
+      title={t('Import workflow')}
       onClose={onClose}
       footer={
         done ? (
           <button className="btn" onClick={onClose}>
-            {t('Fertig')}
+            {t('Done')}
           </button>
         ) : (
           <>
             <button className="btn secondary" onClick={onClose}>
-              {t('Abbrechen')}
+              {t('Cancel')}
             </button>
             <button className="btn" disabled={busy || !text.trim()} onClick={run} data-tour="wf-import-run">
-              {busy ? t('Importiert …') : t('Importieren')}
+              {busy ? t('Importing …') : t('Import')}
             </button>
           </>
         )
@@ -549,12 +549,12 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
       {!done ? (
         <>
           <p className="wt-note" style={{ marginTop: 0 }}>
-            {t('Datei oder Text eines Exports (Format „gohigh-workflow“). Importierte Workflows sind Entwürfe – nie aktiv. Verweise auf Pipelines, Formulare usw. prüfst du danach (Hinweise erscheinen hier).')}
+            {t('A file or the text of an export (format “gohigh-workflow”). Imported workflows are drafts – never active. Check references to pipelines, forms etc. afterwards (hints appear here).')}
           </p>
           <div className="wt-drop" data-tour="wf-import-file">
-            <input type="file" accept=".json,application/json" aria-label={t('Export-Datei wählen')} onChange={(e) => readFile(e.target.files?.[0])} />
+            <input type="file" accept=".json,application/json" aria-label={t('Choose export file')} onChange={(e) => readFile(e.target.files?.[0])} />
           </div>
-          <Field label={t('oder JSON einfügen')}>
+          <Field label={t('or paste JSON')}>
             <Textarea className="wt-code" value={text} onChange={setText} rows={8} spellCheck={false} placeholder={'{ "format": "gohigh-workflow", … }' /* i18n-ignore */} />
           </Field>
         </>
@@ -562,9 +562,9 @@ export function ImportModal({ onClose, onDone }: { onClose: () => void; onDone: 
         <>
           {done.map((w) => (
             <div key={w.id} style={{ marginBottom: 10 }}>
-              <strong>{w.name}</strong> <span className="muted small">({t.plural(w.steps, { other: '{n} Schritte' })})</span>{' '}
+              <strong>{w.name}</strong> <span className="muted small">({t.plural(w.steps, { other: '{n} steps' })})</span>{' '}
               <button className="btn small secondary" onClick={() => (onClose(), navigate(`workflows/${w.id}`))}>
-                {t('Öffnen')}
+                {t('Open')}
               </button>
               {!!w.warnings?.length && (
                 <ul className="wt-warn">

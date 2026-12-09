@@ -18,35 +18,35 @@ export function ServiceMenus({ calendars }: { calendars: any[] }) {
   const [edit, setEdit] = useState<Menu | null>(null);
   return (
     <div>
-      <p className="muted">{t('Eine Seite mit all deinen Leistungen: Besucher wählen Leistung, Person und Termin. Jede Leistung ist ein Kalender.')}</p>
+      <p className="muted">{t('One page with all your services: visitors pick a service, a person and a time. Every service is a calendar.')}</p>
       <div className="actions">
-        <button className="tx-btn primary" disabled={!calendars.length} onClick={() => setEdit({ name: '', intro: '', staff_choice: true, categories: [{ name: t('Leistungen'), calendar_ids: [] }] })}>
-          + {t('Leistungsmenü')}
+        <button className="tx-btn primary" disabled={!calendars.length} onClick={() => setEdit({ name: '', intro: '', staff_choice: true, categories: [{ name: t('Services'), calendar_ids: [] }] })}>
+          + {t('Service menu')}
         </button>
       </div>
       {!list.data ? (
         <Spinner />
       ) : list.data.length === 0 ? (
-        <Empty>{t('Noch kein Leistungsmenü.')}</Empty>
+        <Empty>{t('No service menu yet.')}</Empty>
       ) : (
         list.data.map((m) => (
           <div key={m.id} className="card">
             <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
               <div>
                 <h2 style={{ margin: 0 }}>
-                  {m.name} {!m.active && <Badge>{t('inaktiv')}</Badge>}
+                  {m.name} {!m.active && <Badge>{t('inactive')}</Badge>}
                 </h2>
-                <span className="muted">{t('{n} Leistungen', { n: m.categories.reduce((s, c) => s + c.calendar_ids.length, 0) })}</span>
+                <span className="muted">{t('{n} services', { n: m.categories.reduce((s, c) => s + c.calendar_ids.length, 0) })}</span>
               </div>
               <div className="actions">
                 <a className="tx-btn" href={m.url} target="_blank" rel="noreferrer">
-                  {t('Öffnen')} ↗
+                  {t('Open')} ↗
                 </a>
                 <button className="tx-btn" onClick={() => setEdit(m)}>
-                  {t('Bearbeiten')}
+                  {t('Edit')}
                 </button>
-                <button className="tx-btn danger" onClick={async () => (await confirmAsk(t('„{name}“ löschen?', { name: m.name }))) && act(() => api.del(`/api/service-menus/${m.id}`)).then(list.reload)}>
-                  {t('Löschen')}
+                <button className="tx-btn danger" onClick={async () => (await confirmAsk(t('Delete “{name}”?', { name: m.name }))) && act(() => api.del(`/api/service-menus/${m.id}`)).then(list.reload)}>
+                  {t('Delete')}
                 </button>
               </div>
             </div>
@@ -74,27 +74,27 @@ function MenuEditor({ menu, calendars, onClose, onSaved }: { menu: Menu; calenda
   const setCat = (i: number, p: Partial<Menu['categories'][number]>) => setM({ ...m, categories: m.categories.map((c, j) => (j === i ? { ...c, ...p } : c)) });
   const save = async () => {
     const body = { name: m.name, slug: m.slug || undefined, intro: m.intro, staff_choice: m.staff_choice, active: m.active ?? true, categories: m.categories };
-    const r = await act(() => (m.id ? api.patch(`/api/service-menus/${m.id}`, body) : api.post('/api/service-menus', body)), t('Gespeichert'));
+    const r = await act(() => (m.id ? api.patch(`/api/service-menus/${m.id}`, body) : api.post('/api/service-menus', body)), t('Saved'));
     if (r) onSaved();
   };
   return (
     <Modal
-      title={m.id ? t('Leistungsmenü bearbeiten') : t('Neues Leistungsmenü')}
+      title={m.id ? t('Edit service menu') : t('New service menu')}
       onClose={onClose}
       wide
       footer={
         <button className="btn" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <Field label={t('Name')}>
-        <Input value={m.name} onChange={(x) => setM({ ...m, name: x })} placeholder={t('z. B. Unsere Leistungen')} />
+        <Input value={m.name} onChange={(x) => setM({ ...m, name: x })} placeholder={t('e.g. Our services')} />
       </Field>
       {m.categories.map((c, i) => (
         <fieldset key={i} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 10, marginBottom: 10 }}>
-          <legend className="muted">{t('Kategorie {n}', { n: i + 1 })}</legend>
-          <Field label={t('Name der Kategorie')}>
+          <legend className="muted">{t('Category {n}', { n: i + 1 })}</legend>
+          <Field label={t('Category name')}>
             <Input value={c.name} onChange={(x) => setCat(i, { name: x })} />
           </Field>
           {calendars.map((cal) => (
@@ -102,27 +102,27 @@ function MenuEditor({ menu, calendars, onClose, onSaved }: { menu: Menu; calenda
               key={cal.id}
               checked={c.calendar_ids.includes(cal.id)}
               onChange={(on) => setCat(i, { calendar_ids: on ? [...c.calendar_ids, cal.id] : c.calendar_ids.filter((x) => x !== cal.id) })}
-              label={t('{name} · {n} Min.', { name: cal.name, n: cal.duration })}
+              label={t('{name} · {n} min', { name: cal.name, n: cal.duration })}
             />
           ))}
           {m.categories.length > 1 && (
             <button className="btn small ghost" onClick={() => setM({ ...m, categories: m.categories.filter((_, j) => j !== i) })}>
-              {t('Kategorie entfernen')}
+              {t('Remove category')}
             </button>
           )}
         </fieldset>
       ))}
       <button className="btn small secondary" disabled={m.categories.length >= 20} onClick={() => setM({ ...m, categories: [...m.categories, { name: '', calendar_ids: [] }] })}>
-        + {t('Kategorie')}
+        + {t('Category')}
       </button>
       <MoreFields id="service-menu-more" values={[m.intro, m.slug && m.id ? '' : m.slug, m.staff_choice ? '' : 'x']}>
-        <Field label={t('Einleitung')}>
+        <Field label={t('Introduction')}>
           <Textarea value={m.intro} onChange={(x) => setM({ ...m, intro: x })} rows={2} />
         </Field>
-        <Field label={t('Kurzname im Link')} hint={t('Leer = aus dem Namen')}>
+        <Field label={t('Short name in the link')} hint={t('Empty = from the name')}>
           <Input value={m.slug ?? ''} onChange={(x) => setM({ ...m, slug: x })} />
         </Field>
-        <Check checked={m.staff_choice} onChange={(x) => setM({ ...m, staff_choice: x })} label={t('Besucher wählen bei Round-Robin-Kalendern die Person')} />
+        <Check checked={m.staff_choice} onChange={(x) => setM({ ...m, staff_choice: x })} label={t('Visitors pick the person on round-robin calendars')} />
       </MoreFields>
     </Modal>
   );

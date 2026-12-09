@@ -345,8 +345,8 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
   };
   const menuFor = (key: string, at: { x: number; y: number }) => {
     const s = nodeByKey.get(key)?.step;
-    if (!s) return key === 'trigger' ? setMenu({ at, label: t('Auslöser'), items: [{ key: 'edit', label: t('Bearbeiten'), icon: 'edit', onSelect: () => openNode('trigger') }] }) : undefined;
-    setMenu({ at, label: t('Aktionen des Schritts'), items: stepMenu(ops, s, [{ key: 'edit', label: t('Bearbeiten'), icon: 'edit', hint: '↵', onSelect: () => openNode(key) }]) });
+    if (!s) return key === 'trigger' ? setMenu({ at, label: t('Trigger'), items: [{ key: 'edit', label: t('Edit'), icon: 'edit', onSelect: () => openNode('trigger') }] }) : undefined;
+    setMenu({ at, label: t('Step actions'), items: stepMenu(ops, s, [{ key: 'edit', label: t('Edit'), icon: 'edit', hint: '↵', onSelect: () => openNode(key) }]) });
   };
   const onPlus = (slot: Slot, e: React.MouseEvent) => {
     e.stopPropagation();
@@ -355,10 +355,10 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
     const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
     setMenu({
       at: { x: r.right + 6, y: r.top },
-      label: t('Hier einfügen'),
+      label: t('Insert here'),
       items: [
-        { key: 'add', label: t('Aktion hinzufügen …'), icon: 'plus', onSelect: () => setPicker(slot) },
-        { key: 'paste', label: t.plural(countSteps(ops.clip.steps), { one: 'Kopierten Schritt einfügen', other: '{n} kopierte Schritte einfügen' }), icon: 'copy', onSelect: () => void ops.paste(slot) },
+        { key: 'add', label: t('Add action …'), icon: 'plus', onSelect: () => setPicker(slot) },
+        { key: 'paste', label: t.plural(countSteps(ops.clip.steps), { one: 'Kopierten Schritt einfügen', other: 'Paste {n} copied steps' }), icon: 'copy', onSelect: () => void ops.paste(slot) },
       ],
     });
   };
@@ -424,7 +424,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
     if (n.kind === 'end') {
       return (
         <div key={n.key} className="wfc-end" {...common} data-node="end">
-          {t('Ende')}
+          {t('End')}
         </div>
       );
     }
@@ -432,7 +432,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
       return (
         <div key={n.key} className="wfc-node wfc-add-trigger" {...common} onClick={onCard}>
           <button type="button" className="wfc-main" data-key="trigger" onFocus={() => setFocusKey('trigger')}>
-            <Icon name="plus" /> {t('Auslöser hinzufügen')}
+            <Icon name="plus" /> {t('Add trigger')}
           </button>
         </div>
       );
@@ -443,10 +443,10 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
           <span className="wfc-tile" style={{ '--tile': '#f59e0b' } as CSSProperties}>
             <Icon name="trigger" size={18} />
           </span>
-          <button type="button" className="wfc-main" data-key="trigger" onFocus={() => setFocusKey('trigger')} aria-label={`${t('Auslöser')}: ${p.triggerLabel(trigger?.type)}`}>
-            <span className="wfc-eyebrow">{t('Auslöser')}</span>
+          <button type="button" className="wfc-main" data-key="trigger" onFocus={() => setFocusKey('trigger')} aria-label={`${t('Trigger')}: ${p.triggerLabel(trigger?.type)}`}>
+            <span className="wfc-eyebrow">{t('Trigger')}</span>
             <span className="wfc-title">{p.triggerLabel(trigger?.type)}</span>
-            <span className="wfc-sub">{filters ? t('mit Einstellungen / Filtern') : t('ohne Filter')}</span>
+            <span className="wfc-sub">{filters ? t('with settings / filters') : t('no filters')}</span>
           </button>
         </div>
       );
@@ -465,7 +465,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
     const [icon, label] = p.info(s.type);
     const bad = p.issues[s.id];
     const st = stats[s.id];
-    const sub = s.name ? s.name : p.summary(s) || t('Noch nicht eingerichtet');
+    const sub = s.name ? s.name : p.summary(s) || t('Not set up yet');
     return (
       <div
         key={n.key}
@@ -477,7 +477,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
         <span className="wfc-tile" style={{ '--tile': TILE[categoryOf(s.type)] ?? '#64748b' } as CSSProperties}>
           <Icon name={icon} size={18} />
         </span>
-        <button type="button" className="wfc-main" data-key={n.key} onFocus={() => setFocusKey(n.key)} aria-label={`${label}${s.name ? ` – ${s.name}` : ''}${s.disabled ? ` (${t('pausiert')})` : ''}${bad ? ` – ${t.plural(bad.length, { one: 'eine Angabe fehlt', other: '{n} Angaben fehlen' })}` : ''}`}>
+        <button type="button" className="wfc-main" data-key={n.key} onFocus={() => setFocusKey(n.key)} aria-label={`${label}${s.name ? ` – ${s.name}` : ''}${s.disabled ? ` (${t('paused')})` : ''}${bad ? ` – ${t.plural(bad.length, { one: 'eine Angabe fehlt', other: '{n} settings missing' })}` : ''}`}>
           <span className="wfc-title">{label}</span>
           <span className="wfc-sub">{sub}</span>
         </button>
@@ -486,7 +486,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
           <button
             type="button"
             className="icon-btn wfc-kebab"
-            aria-label={t('Weitere Aktionen')}
+            aria-label={t('More actions')}
             aria-haspopup="menu"
             onClick={(e) => {
               e.stopPropagation();
@@ -498,14 +498,14 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
             ⋮
           </button>
         </span>
-        {s.disabled && <span className="wfc-tag paused">{t('Pausiert')}</span>}
+        {s.disabled && <span className="wfc-tag paused">{t('Paused')}</span>}
         {bad && (
           <span className="wfc-tag bad" title={bad.map(issueText).join('\n')}>
             ! {bad.length}
           </span>
         )}
         {st && (st.done || st.errors || st.skipped || st.waiting) ? (
-          <span className="wfc-stats" title={t('Aus den letzten Läufen: durchgelaufen, Fehler, übersprungen, wartet gerade hier')}>
+          <span className="wfc-stats" title={t('From the latest runs: passed, errors, skipped, waiting here now')}>
             <span className="ok">✓ {st.done}</span>
             {st.errors ? <span className="err">⚠ {st.errors}</span> : null}
             {st.skipped ? <span>↷ {st.skipped}</span> : null}
@@ -528,8 +528,8 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
         style={gridStyle}
         tabIndex={0}
         role="application"
-        aria-roledescription={t('Workflow-Canvas')}
-        aria-label={t('Workflow-Canvas: Pfeiltasten wechseln zwischen den Schritten, Enter öffnet einen Schritt, + und − zoomen, F passt ein, ? zeigt alle Tasten.')}
+        aria-roledescription={t('Workflow canvas')}
+        aria-label={t('Workflow canvas: arrow keys move between steps, Enter opens a step, + and − zoom, F fits, ? shows all keys.')}
         onPointerDown={onPointerDown}
         onScroll={(e) => {
           // The browser scrolls this box to show a focused node (Tab) – turn that into a pan of the view instead.
@@ -549,9 +549,9 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
             at: { x: e.clientX, y: e.clientY },
             label: t('Canvas'),
             items: [
-              { key: 'note', label: t('Notiz hier anlegen'), icon: 'note', hint: 'N', onSelect: () => addNote(world) },
-              ...(ops.clip ? [{ key: 'paste', label: t('Am Ende einfügen'), icon: 'copy' as IconName, onSelect: () => void ops.paste(slotAfter(steps, null)) }] : []),
-              { key: 'fit', label: t('Einpassen'), icon: 'grid', hint: 'F', onSelect: () => fit() },
+              { key: 'note', label: t('Add a note here'), icon: 'note', hint: 'N', onSelect: () => addNote(world) },
+              ...(ops.clip ? [{ key: 'paste', label: t('Paste at the end'), icon: 'copy' as IconName, onSelect: () => void ops.paste(slotAfter(steps, null)) }] : []),
+              { key: 'fit', label: t('Fit'), icon: 'grid', hint: 'F', onSelect: () => fit() },
             ],
           });
         }}
@@ -572,12 +572,12 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
           {lay.inserts.map((i) =>
             ops.moving ? (
               ops.canMoveTo(i.slot) && (
-                <button key={i.key} type="button" className="wfc-plus drop wfc-nodrag" style={{ left: i.x, top: i.y }} aria-label={t('Hierher verschieben')} title={t('Hierher verschieben')} onClick={(e) => onPlus(i.slot, e)}>
+                <button key={i.key} type="button" className="wfc-plus drop wfc-nodrag" style={{ left: i.x, top: i.y }} aria-label={t('Move here')} title={t('Move here')} onClick={(e) => onPlus(i.slot, e)}>
                   <Icon name="move" size={14} />
                 </button>
               )
             ) : (
-              <button key={i.key} type="button" className="wfc-plus wfc-nodrag" style={{ left: i.x, top: i.y }} aria-label={t('Schritt hier einfügen')} title={t('Schritt hier einfügen')} onClick={(e) => onPlus(i.slot, e)}>
+              <button key={i.key} type="button" className="wfc-plus wfc-nodrag" style={{ left: i.x, top: i.y }} aria-label={t('Insert a step here')} title={t('Insert a step here')} onClick={(e) => onPlus(i.slot, e)}>
                 +
               </button>
             ),
@@ -587,15 +587,15 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
 
       {ops.moving && (
         <div className="wfc-move wfc-ui" role="status">
-          <Icon name="move" size={15} /> {t('Verschieben: auf einen blauen Punkt klicken – Esc bricht ab.')}
+          <Icon name="move" size={15} /> {t('Move: click a blue dot – Esc cancels.')}
           <button type="button" className="btn small secondary" onClick={ops.cancelMove}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
         </div>
       )}
-      <div className="wfc-toolbar wfc-ui" role="toolbar" aria-label={t('Werkzeuge des Canvas')}>
-        <button type="button" className="btn small secondary" onClick={() => addNote()} title={t('Notiz anlegen (N)')}>
-          <Icon name="note" size={14} /> {t('Notiz')}
+      <div className="wfc-toolbar wfc-ui" role="toolbar" aria-label={t('Canvas tools')}>
+        <button type="button" className="btn small secondary" onClick={() => addNote()} title={t('Add note (N)')}>
+          <Icon name="note" size={14} /> {t('Note')}
         </button>
         <button
           type="button"
@@ -610,29 +610,29 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
             }
           }}
         >
-          <Icon name="reports" size={14} /> {t('Statistik')}
+          <Icon name="reports" size={14} /> {t('Statistics')}
         </button>
-        <button type="button" className="btn small secondary" onClick={tidy} disabled={!Object.keys(offsets).length} title={t('Alle Schritte wieder automatisch anordnen (Notizen bleiben)')}>
-          <Icon name="grid" size={14} /> {t('Anordnen')}
+        <button type="button" className="btn small secondary" onClick={tidy} disabled={!Object.keys(offsets).length} title={t('Arrange all steps automatically again (notes stay)')}>
+          <Icon name="grid" size={14} /> {t('Arrange')}
         </button>
-        <button type="button" className="btn small ghost" onClick={() => setHelp(true)} aria-label={t('Tastenkürzel')} title={t('Tastenkürzel (?)')}>
+        <button type="button" className="btn small ghost" onClick={() => setHelp(true)} aria-label={t('Keyboard shortcuts')} title={t('Keyboard shortcuts (?)')}>
           ⌨
         </button>
-        {showStats && <span className="wfc-hint">{t.plural(p.runs?.runs?.length ?? 0, { one: 'Zahlen aus dem letzten Lauf', other: 'Zahlen aus den letzten {n} Läufen' })}</span>}
+        {showStats && <span className="wfc-hint">{t.plural(p.runs?.runs?.length ?? 0, { one: 'Zahlen aus dem letzten Lauf', other: 'Numbers from the latest {n} runs' })}</span>}
       </div>
 
       <div className="wfc-corner wfc-ui">
         <div className="wfc-zoom" role="group" aria-label={t('Zoom')}>
-          <button type="button" onClick={() => zoomBy(1.2)} aria-label={t('Vergrößern')} title={t('Vergrößern (+)')}>
+          <button type="button" onClick={() => zoomBy(1.2)} aria-label={t('Zoom in')} title={t('Zoom in (+)')}>
             +
           </button>
-          <button type="button" className="pct" onClick={() => go({ ...view, z: 1 }, true)} aria-label={t('Auf 100 % zurücksetzen')} title={t('Auf 100 % zurücksetzen (0)')}>
+          <button type="button" className="pct" onClick={() => go({ ...view, z: 1 }, true)} aria-label={t('Reset to 100 %')} title={t('Reset to 100 % (0)')}>
             {Math.round(view.z * 100)} %
           </button>
-          <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label={t('Verkleinern')} title={t('Verkleinern (−)')}>
+          <button type="button" onClick={() => zoomBy(1 / 1.2)} aria-label={t('Zoom out')} title={t('Zoom out (−)')}>
             −
           </button>
-          <button type="button" onClick={() => fit()} aria-label={t('Einpassen')} title={t('Einpassen (F)')}>
+          <button type="button" onClick={() => fit()} aria-label={t('Fit')} title={t('Fit (F)')}>
             ⤢
           </button>
         </div>

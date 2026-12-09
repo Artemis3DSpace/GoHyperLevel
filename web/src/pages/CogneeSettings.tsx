@@ -41,7 +41,7 @@ export function CogneeSettings() {
         {!cfg.data.connection.configured && (
           <Note level="warning">
             Die Agentur hat den Cognee-Server noch nicht eingerichtet.{' '}
-            {session.user.role === 'admin' ? <Link to="agency/integrations/setup">Jetzt einrichten</Link> : 'Bitte dort nachfragen – bis dahin wird nichts übertragen.'}
+            {session.user.role === 'admin' ? <Link to="agency/integrations/setup">Jetzt einrichten</Link> : 'Please dort nachfragen – until dahin is nichts übertragen.'}
           </Note>
         )}
       </div>
@@ -64,7 +64,7 @@ export function CogneeSettings() {
   );
 }
 
-// --- "Gedächtnis fragen" ------------------------------------------------------------------------------------------------------
+// --- "Ask about memory" ------------------------------------------------------------------------------------------------------
 
 function Source({ link, title }: { link: string; title: string }) {
   if (link.startsWith('/app/')) return <Link to={link}>{title}</Link>;
@@ -99,12 +99,12 @@ function Ask({ info }: { info: Json }) {
           void go();
         }}
       >
-        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Frage oder Stichworte, z. B. Wie läuft der Onboarding-Call ab?" aria-label="Frage an das Gedächtnis" maxLength={500} />
+        <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Frage or Stichworte, z. B. Wie läuft the Onboarding-Call ab?" aria-label="Frage to the Gedächtnis" maxLength={500} />
         <button className="btn" disabled={busy || !q.trim()}>
-          <Icon name="search" size={14} /> {busy ? 'Sucht …' : 'Fragen'}
+          <Icon name="search" size={14} /> {busy ? 'Sucht …' : 'Ask'}
         </button>
       </form>
-      <Check checked={answer} onChange={setAnswer} label="Antwort formulieren lassen (nutzt das Sprachmodell des Cognee-Servers und kann dort Kosten verursachen)" />
+      <Check checked={answer} onChange={setAnswer} label="Antwort formulieren lassen (nutzt the Sprachmodell des Cognee-Servers and can dort Kosten verursachen)" />
       <p className="muted small">Durchsucht: {info.types.map((t: Json) => t.label).join(', ')}. Du siehst nur Treffer aus Bereichen, auf die du Zugriff hast.</p>
       {r?.answer && <div className="cg-answer">{r.answer}</div>}
       {r && !r.results.length && <Empty>{r.note ?? 'Keine Treffer.'}</Empty>}
@@ -154,20 +154,20 @@ function Opt({ cfg, status, onSaved }: { cfg: Json; status: Json; onSaved: (r: J
             </p>
             {d.types[c.key] && (
               <div className="cg-type-sub">
-                <Check checked={!!d.redact[c.key]} onChange={(x) => setD({ ...d, redact: { ...d.redact, [c.key]: x } })} label="E-Mail-Adressen, Telefonnummern und IBANs vor dem Senden schwärzen" />
+                <Check checked={!!d.redact[c.key]} onChange={(x) => setD({ ...d, redact: { ...d.redact, [c.key]: x } })} label="E-Mail-Adressen, Telefonnummern and IBANs vor the Senden schwärzen" />
               </div>
             )}
           </div>
         ))}
       </div>
-      <Check checked={d.members_ask} onChange={(x) => setD({ ...d, members_ask: x })} label="Mitglieder (Kunden-Logins) dürfen das Gedächtnis befragen – nur zu Bereichen, auf die sie Zugriff haben" />
+      <Check checked={d.members_ask} onChange={(x) => setD({ ...d, members_ask: x })} label="Mitglieder (Kunden-Logins) dürfen the Gedächtnis befragen – nur to Bereichen, on the sie Zugriff haben" />
       {d.enabled && personalOn.length > 0 && <Note level="warning">Personenbezogene Daten werden geteilt: {personalOn.map((c) => c.label).join(', ')}. Auftragsverarbeitung und Rechtsgrundlage sollten geklärt sein. Wird eine Person nach DSGVO gelöscht, löscht HyperLevel ihre Daten auch in Cognee.</Note>}
       <p className="muted small">Das Schwärzen ist eine Sicherung, keine Anonymisierung: Namen und Freitext bleiben. Wer die Schwärzung später ein- oder ausschaltet, schickt alles Betroffene neu und ersetzt die alte Fassung.</p>
       <button
         className="btn"
         disabled={!dirty}
         onClick={async () => {
-          const r = await act(() => api.put<Json>('/api/cognee/admin/settings', { enabled: d.enabled, types: d.types, redact: d.redact, members_ask: d.members_ask }), 'Gespeichert');
+          const r = await act(() => api.put<Json>('/api/cognee/admin/settings', { enabled: d.enabled, types: d.types, redact: d.redact, members_ask: d.members_ask }), 'Saved');
           if (r) onSaved(r);
         }}
         data-tour="cognee-save"
@@ -189,12 +189,12 @@ function phaseBadge(t: Json) {
 }
 
 const ACTIONS: Record<string, string> = {
-  'cognee.push': 'Gesendet',
+  'cognee.push': 'Sent',
   'cognee.search': 'Befragt',
-  'cognee.delete': 'Gelöscht',
+  'cognee.delete': 'Deleted',
   'cognee.erase': 'DSGVO',
-  'cognee.purge': 'Löschen angestoßen',
-  'cognee.settings': 'Freigaben',
+  'cognee.purge': 'delete angestoßen',
+  'cognee.settings': 'Approvals',
   'cognee.remember': 'Gemerkt',
   'cognee.forget': 'Vergessen',
   'cognee.sync': 'Abgleich',
@@ -263,9 +263,9 @@ function Status({ status, labels, onChange, onPurge }: { status: Json; labels: R
         <button
           className="btn secondary"
           disabled={!status.enabled}
-          title="Schaut jeden Datensatz noch einmal an – Unverändertes kostet nichts"
+          title="Schaut jeden Datensatz still einmal to – Unverändertes kostet nichts"
           onClick={async () => {
-            if (confirmAsk('Alles neu abgleichen? Jeder freigegebene Datensatz wird noch einmal geprüft; nur Geändertes wird gesendet.') && (await act(() => api.post('/api/cognee/admin/sync', { full: true }), 'Voller Abgleich gestartet'))) window.setTimeout(onChange, 1500);
+            if (confirmAsk('Alles neu abgleichen? Every freigegebene Datensatz is still einmal geprüft; nur Geändertes is gesendet.') && (await act(() => api.post('/api/cognee/admin/sync', { full: true }), 'Voller Abgleich gestartet'))) window.setTimeout(onChange, 1500);
           }}
         >
           Alles neu abgleichen
@@ -307,7 +307,7 @@ function Memories({ onChange }: { onChange: () => void }) {
       <h2>Gemerkte Hinweise</h2>
       <p className="muted small">Was hier steht, landet im Gedächtnis und kann gefunden werden – auch vom KI-Agenten (Tool „ghl_memory_remember“). Keine Passwörter oder Zugangsdaten eintragen.</p>
       <Field label="Neuer Hinweis">
-        <Textarea value={text} onChange={setText} rows={3} maxLength={4000} placeholder="z. B. Rechnungen gehen immer an die Buchhaltung, nie an die Geschäftsleitung." />
+        <Textarea value={text} onChange={setText} rows={3} maxLength={4000} placeholder="z. B. invoices gehen immer to the Buchhaltung, never to the Geschäftsleitung." />
       </Field>
       <button
         className="btn"
@@ -331,14 +331,14 @@ function Memories({ onChange }: { onChange: () => void }) {
               <p>{m.text}</p>
               <span className="muted small">
                 {dt(m.created_at)}
-                {m.created_by_name ? ` · ${m.created_by_name}` : ''} · {m.synced ? 'im Gedächtnis' : 'wird übertragen'}
+                {m.created_by_name ? ` · ${m.created_by_name}` : ''} · {m.synced ? 'in Gedächtnis' : 'is übertragen'}
               </span>
             </div>
             <button
               className="btn small ghost danger-text"
               onClick={async () => {
-                if (!confirmAsk('Diesen Hinweis löschen? Er wird auch in Cognee entfernt.')) return;
-                if (await act(() => api.del(`/api/cognee/memories/${m.id}`), 'Gelöscht')) {
+                if (!confirmAsk('Diesen Hinweis delete? Er is also in Cognee entfernt.')) return;
+                if (await act(() => api.del(`/api/cognee/memories/${m.id}`), 'Deleted')) {
                   void list.reload();
                   onChange();
                 }

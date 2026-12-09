@@ -37,7 +37,7 @@ export async function uploadBackdrop(file: File, t: TFn): Promise<string | undef
   try {
     data = await pictureToJpeg(file);
   } catch {
-    toastError(new Error(t('Dieses Bild kann der Browser nicht lesen – bitte JPG, PNG oder WebP.')));
+    toastError(new Error(t('Your browser cannot read this picture – please use JPG, PNG or WebP.')));
     return undefined;
   }
   const r = await act(() => api.post<{ url: string }>('/api/appearance/backdrop', { name: file.name.slice(0, 200), data }));
@@ -115,7 +115,7 @@ export function LookStyle({ p, lock }: { p: Prefs; lock: boolean }) {
   const set = (patch: Partial<StyleInput>) => void update(patch);
   return (
     <>
-      <div className="lk-presets" role="radiogroup" aria-label={t('Voreinstellungen')} data-tour="appearance-style-presets">
+      <div className="lk-presets" role="radiogroup" aria-label={t('Presets')} data-tour="appearance-style-presets">
         {LOOK_PRESETS.map((pr) => (
           <button key={pr.id} type="button" className={`lk-preset${active === pr.id ? ' on' : ''}`} onClick={() => set(pr.style)} disabled={lock} role="radio" aria-checked={active === pr.id} data-tour={`look-preset-${pr.id}`}>
             <LookMini s={pr.style} p={p} />
@@ -127,12 +127,12 @@ export function LookStyle({ p, lock }: { p: Prefs; lock: boolean }) {
           </button>
         ))}
       </div>
-      {!active && <p className="muted small" style={{ margin: '8px 0 0' }}>{t('Eigene Mischung – wähle oben eine Voreinstellung oder stimme unten fein ab.')}</p>}
+      {!active && <p className="muted small" style={{ margin: '8px 0 0' }}>{t('Your own mix – pick a preset above or fine-tune below.')}</p>}
 
       <div className="lk-tune" data-tour="appearance-style-tune">
-        <h3 style={{ margin: '6px 0 0' }}>{t('Feineinstellung')}</h3>
-        <Tune title={t('Fensterstil')}>
-          <div className="lk-surfaces" role="radiogroup" aria-label={t('Fensterstil')}>
+        <h3 style={{ margin: '6px 0 0' }}>{t('Fine-tuning')}</h3>
+        <Tune title={t('Window style')}>
+          <div className="lk-surfaces" role="radiogroup" aria-label={t('Window style')}>
             {SURFACES.map((id) => (
               <button key={id} type="button" className={`lk-surface${s.surface === id ? ' on' : ''}`} onClick={() => set({ surface: id })} disabled={lock} role="radio" aria-checked={s.surface === id}>
                 <span className="lk-sample" style={styleVars({ ...s, surface: id, radius: 'auto', shadow: 'auto', border: 'auto' }, dark) as CSSProperties} aria-hidden="true" />
@@ -142,32 +142,32 @@ export function LookStyle({ p, lock }: { p: Prefs; lock: boolean }) {
             ))}
           </div>
         </Tune>
-        <Tune title={t('Ecken')}>
-          <Choice t={t} label={t('Ecken')} value={s.radius} options={RADII} labels={RADIUS_LABEL} onChange={(v) => set({ radius: v })} disabled={lock} />
+        <Tune title={t('Corners')}>
+          <Choice t={t} label={t('Corners')} value={s.radius} options={RADII} labels={RADIUS_LABEL} onChange={(v) => set({ radius: v })} disabled={lock} />
         </Tune>
-        <Tune title={t('Schatten')}>
-          <Choice t={t} label={t('Schatten')} value={s.shadow} options={SHADOWS} labels={SHADOW_LABEL} onChange={(v) => set({ shadow: v })} disabled={lock} />
+        <Tune title={t('Shadow')}>
+          <Choice t={t} label={t('Shadow')} value={s.shadow} options={SHADOWS} labels={SHADOW_LABEL} onChange={(v) => set({ shadow: v })} disabled={lock} />
         </Tune>
-        <Tune title={t('Rahmen')}>
-          <Choice t={t} label={t('Rahmen')} value={s.border} options={BORDERS} labels={BORDER_LABEL} onChange={(v) => set({ border: v })} disabled={lock} />
+        <Tune title={t('Border')}>
+          <Choice t={t} label={t('Border')} value={s.border} options={BORDERS} labels={BORDER_LABEL} onChange={(v) => set({ border: v })} disabled={lock} />
         </Tune>
-        <Tune title={t('Schriftart')} hint={t('Schriften, die dein Gerät schon hat – nichts wird nachgeladen. Fehlt eine, springt die nächste ähnliche ein.')}>
-          <Choice t={t} label={t('Schriftart')} value={s.typeface} options={TYPEFACES} labels={TYPEFACE_LABEL} onChange={(v) => set({ typeface: v })} disabled={lock} font={(v) => TYPEFACE_STACKS[v]} />
+        <Tune title={t('Typeface')} hint={t('Fonts your device already has – nothing is downloaded. If one is missing, the closest similar one steps in.')}>
+          <Choice t={t} label={t('Typeface')} value={s.typeface} options={TYPEFACES} labels={TYPEFACE_LABEL} onChange={(v) => set({ typeface: v })} disabled={lock} font={(v) => TYPEFACE_STACKS[v]} />
         </Tune>
-        <Tune title={t('Seitenleiste')} hint={t(SIDE_STYLE_LABEL[s.side_style][1])}>
-          <Choice t={t} label={t('Stil der Seitenleiste')} value={s.side_style} options={SIDE_STYLES} labels={SIDE_STYLE_LABEL} onChange={(v) => set({ side_style: v })} disabled={lock} />
+        <Tune title={t('Sidebar')} hint={t(SIDE_STYLE_LABEL[s.side_style][1])}>
+          <Choice t={t} label={t('Sidebar style')} value={s.side_style} options={SIDE_STYLES} labels={SIDE_STYLE_LABEL} onChange={(v) => set({ side_style: v })} disabled={lock} />
         </Tune>
-        <Tune title={t('Kopfzeile')} hint={t(HEADER_LABEL[s.header][1])}>
-          <Choice t={t} label={t('Kopfzeile')} value={s.header} options={HEADER_STYLES} labels={HEADER_LABEL} onChange={(v) => set({ header: v })} disabled={lock} />
+        <Tune title={t('Header')} hint={t(HEADER_LABEL[s.header][1])}>
+          <Choice t={t} label={t('Header')} value={s.header} options={HEADER_STYLES} labels={HEADER_LABEL} onChange={(v) => set({ header: v })} disabled={lock} />
         </Tune>
-        <Tune title={t('Hintergrund')} hint={t('Hinter den Seiten – am schönsten mit „Glas“ oder einer schwebenden Seitenleiste.')}>
+        <Tune title={t('Background')} hint={t('Behind the pages – looks best with “Glass” or a floating sidebar.')}>
           <Backdrops t={t} s={s} dark={dark} lock={lock} />
         </Tune>
         <div className="actions">
           <button type="button" className="btn secondary small" disabled={lock} onClick={() => void update(Object.fromEntries([...STYLE_KEYS, 'backdrop_image'].map((k) => [k, null])) as { [K in keyof Prefs]?: null })} data-tour="appearance-style-reset">
-            <Icon name="reset" size={14} /> {t('Stil zurücksetzen')}
+            <Icon name="reset" size={14} /> {t('Reset style')}
           </button>
-          <span className="muted small">{t('Farben, Dichte und Schriftgröße bleiben, wie sie sind.')}</span>
+          <span className="muted small">{t('Colours, density and font size stay as they are.')}</span>
         </div>
       </div>
     </>
@@ -187,7 +187,7 @@ function Backdrops({ t, s, dark, lock }: { t: TFn; s: StyleInput; dark: boolean;
   };
   return (
     <>
-      <div className="lk-backdrops" role="radiogroup" aria-label={t('Hintergrund')}>
+      <div className="lk-backdrops" role="radiogroup" aria-label={t('Background')}>
         {BACKDROPS.map((id) => {
           const empty = id === 'image' && !s.backdrop_image;
           return (
@@ -210,15 +210,15 @@ function Backdrops({ t, s, dark, lock }: { t: TFn; s: StyleInput; dark: boolean;
       </div>
       <div className="lk-upload">
         <label className={`btn secondary small${lock || busy ? ' disabled' : ''}`} aria-disabled={lock || busy}>
-          <Icon name="upload" size={14} /> {busy ? t('Wird hochgeladen …') : s.backdrop_image ? t('Anderes Bild hochladen') : t('Eigenes Bild hochladen')}
+          <Icon name="upload" size={14} /> {busy ? t('Uploading …') : s.backdrop_image ? t('Upload another picture') : t('Upload your own picture')}
           <input ref={file} type="file" accept="image/jpeg,image/png,image/webp" disabled={lock || busy} onChange={(e) => (void pick(e.target.files?.[0]), (e.target.value = ''))} />
         </label>
         {s.backdrop_image && (
           <button type="button" className="btn ghost small" disabled={lock || busy} onClick={() => void update({ backdrop_image: null, ...(s.backdrop === 'image' ? { backdrop: null } : {}) })}>
-            <Icon name="trash" size={14} /> {t('Bild entfernen')}
+            <Icon name="trash" size={14} /> {t('Remove image')}
           </button>
         )}
-        <span className="muted small">{t('Das Foto wird so abgeschwächt, dass Schrift darauf immer lesbar bleibt.')}</span>
+        <span className="muted small">{t('The photo is toned down so that text on it always stays readable.')}</span>
       </div>
     </>
   );

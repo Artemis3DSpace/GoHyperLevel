@@ -7,11 +7,11 @@ import type { CloudMe } from './CloudKit';
 /** Cloud-Konto → Daten & Konto: export, support access, contracts (AVV) and deleting the account. */
 
 const SUPPORT: [string, string][] = [
-  ['0', 'Aus – niemand vom Support kann mein Konto öffnen'],
-  ['1', '1 Stunde'],
-  ['24', '24 Stunden'],
-  ['168', '7 Tage'],
-  ['720', '30 Tage'],
+  ['0', 'from – niemand from Support can mein Konto öffnen'],
+  ['1', '1 hour'],
+  ['24', '24 hours'],
+  ['168', '7 days'],
+  ['720', '30 days'],
 ];
 
 function DeleteModal({ me, onClose, onDone }: { me: CloudMe; onClose: () => void; onDone: () => void }) {
@@ -20,7 +20,7 @@ function DeleteModal({ me, onClose, onDone }: { me: CloudMe; onClose: () => void
   const t = me.tenant;
   return (
     <Modal
-      title="Konto löschen"
+      title="Delete account"
       onClose={onClose}
       footer={
         <>
@@ -43,12 +43,12 @@ function DeleteModal({ me, onClose, onDone }: { me: CloudMe; onClose: () => void
       }
     >
       <p>
-        Dein Abo wird sofort beendet und das Konto schreibgeschützt. Nach einer Frist werden <strong>alle Daten endgültig gelöscht</strong> – Kontakte, Nachrichten, Dateien, Nutzer{t.entitlements.client_accounts ? ' und alle Kunden-Accounts' : ''}. Bis dahin kannst du die Löschung zurücknehmen und alles exportieren.
+        Dein Abo wird sofort beendet und das Konto schreibgeschützt. Nach einer Frist werden <strong>alle Daten endgültig gelöscht</strong> – Kontakte, Nachrichten, Dateien, Nutzer{t.entitlements.client_accounts ? ' and alle Kunden-Accounts' : ''}. Bis dahin kannst du die Löschung zurücknehmen und alles exportieren.
       </p>
       <Field label={`Zur Bestätigung „${t.name}“ eintippen`}>
         <Input value={confirm} onChange={setConfirm} autoFocus />
       </Field>
-      <Field label="Passwort" hint="Bei Anmeldung nur mit Google bleibt das Feld leer.">
+      <Field label="Password" hint="Bei Anmeldung nur mit Google bleibt das Feld leer.">
         <Input type="password" value={password} onChange={setPassword} autoComplete="current-password" />
       </Field>
     </Modal>
@@ -82,15 +82,15 @@ export function CloudData({ me, reload }: { me: CloudMe; reload: () => void }) {
         </p>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="grow">
-            <Field label="Freigabe">
+            <Field label="Approval">
               <Select value={support} onChange={setSupport} options={SUPPORT} />
             </Field>
           </div>
-          <button className="btn" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.put('/api/cloud/support', { hours: Number(support) }), Number(support) ? 'Freigegeben' : 'Widerrufen')) && reload()}>
+          <button className="btn" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.put('/api/cloud/support', { hours: Number(support) }), Number(support) ? 'Approved' : 'Revoke')) && reload()}>
             Speichern
           </button>
           {t.support.active && (
-            <button className="btn secondary" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.put('/api/cloud/support', { hours: 0 }), 'Widerrufen')) && reload()}>
+            <button className="btn secondary" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.put('/api/cloud/support', { hours: 0 }), 'Revoke')) && reload()}>
               Jetzt widerrufen
             </button>
           )}
@@ -124,7 +124,7 @@ export function CloudData({ me, reload }: { me: CloudMe; reload: () => void }) {
         {t.deletion?.reason === 'self' ? (
           <>
             <p>Die Löschung ist für den {d(t.deletion.at)} geplant. Bis dahin kannst du sie zurücknehmen.</p>
-            <button className="btn secondary" onClick={async () => (await act(() => api.post('/api/cloud/delete/undo', {}), 'Löschung zurückgenommen')) && reload()}>
+            <button className="btn secondary" onClick={async () => (await act(() => api.post('/api/cloud/delete/undo', {}), 'Deletion withdrawn')) && reload()}>
               Löschung zurücknehmen
             </button>
           </>

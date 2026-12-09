@@ -10,13 +10,13 @@ import { Badge, Field, Modal, Spinner, Textarea, act, toast, useLoad } from '../
  * video lives in TeamCalendarEditor (loaded when needed).
  */
 
-export const KIND_TEXT: Record<string, string> = { single: 'Einzeln', round_robin: 'Round Robin', collective: 'Kollektiv', group: 'Gruppe / Klasse' };
+export const KIND_TEXT: Record<string, string> = { single: 'Einzeln', round_robin: 'Round robin', collective: 'Kollektiv', group: 'Gruppe / Klasse' };
 
 const PAY_STATUS: Record<string, [string, 'green' | 'blue' | 'yellow' | 'red' | 'gray']> = {
-  paid: ['Bezahlt', 'green'],
+  paid: ['Paid', 'green'],
   waived: ['Zahlung erlassen', 'gray'],
-  refunded: ['Erstattet', 'blue'],
-  refund_pending: ['Erstattung offen', 'yellow'],
+  refunded: ['Refunded', 'blue'],
+  refund_pending: ['Refund pending', 'yellow'],
 };
 
 export function KindBadge({ t }: { t?: any }) {
@@ -98,12 +98,12 @@ export function CancelModal({ a, onClose, onDone }: { a: any; onClose: () => voi
     const r = await act(() => api.post<{ refund: string }>(`/api/team-calendars/appointments/${a.id}/cancel`, { reason, ...(paid ? { refund } : {}) }));
     setBusy(false);
     if (!r) return;
-    toast(r.refund === 'refunded' ? 'Abgesagt – Zahlung erstattet' : r.refund === 'manual' ? 'Abgesagt – die Zahlung musst du noch im Stripe-Dashboard erstatten' : 'Termin abgesagt');
+    toast(r.refund === 'refunded' ? 'Abgesagt – Zahlung erstattet' : r.refund === 'manual' ? 'Abgesagt – die Zahlung musst du noch im Stripe-Dashboard erstatten' : 'Appointment cancelled');
     onDone();
   };
   return (
     <Modal
-      title="Termin absagen"
+      title="Cancel appointment"
       onClose={onClose}
       footer={
         <>
@@ -121,7 +121,7 @@ export function CancelModal({ a, onClose, onDone }: { a: any; onClose: () => voi
         <br />
         <span className="muted">{when(a.start_at)}</span>
       </p>
-      <p className="muted small">Der Kontakt bekommt eine E-Mail, die Zeit wird wieder frei{a.hosts?.length ? ' und die Gastgeber werden informiert' : ''}.</p>
+      <p className="muted small">Der Kontakt bekommt eine E-Mail, die Zeit wird wieder frei{a.hosts?.length ? ' and the Gastgeber are informiert' : ''}.</p>
       <Field label="Grund (steht in der E-Mail, optional)">
         <Textarea value={reason} onChange={setReason} rows={3} />
       </Field>
@@ -146,17 +146,17 @@ export function MoveModal({ a, onClose, onDone }: { a: any; onClose: () => void;
   const tz = slots.data?.timezone;
   const list: { start: string; hosts: { name: string }[] }[] = slots.data?.days?.[0]?.slots ?? [];
   const move = async (start: string) => {
-    const r = await act(() => api.post(`/api/team-calendars/appointments/${a.id}/reschedule`, { start }), 'Termin verschoben');
+    const r = await act(() => api.post(`/api/team-calendars/appointments/${a.id}/reschedule`, { start }), 'Appointment rescheduled');
     if (r) onDone();
   };
   return (
-    <Modal title="Termin verschieben" onClose={onClose}>
+    <Modal title="Move appointment" onClose={onClose}>
       <p>
         <strong>{a.title}</strong>
         <br />
         <span className="muted">Jetzt: {when(a.start_at)}</span>
       </p>
-      <Field label="Tag" hint={tz ? `Zeiten in ${tz}` : undefined}>
+      <Field label="Day" hint={tz ? `Zeiten in ${tz}` : undefined}>
         <input type="date" value={day} min={new Date().toISOString().slice(0, 10)} onChange={(e) => setDay(e.target.value)} />
       </Field>
       {slots.loading && !slots.data ? (

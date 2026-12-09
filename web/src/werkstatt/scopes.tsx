@@ -66,7 +66,7 @@ export function ConsentModal({ title, intro, scopes, confirm, busy, onConfirm, o
         Alles läuft mit deinen eigenen Rechten und nur in diesem Sub-Account. Ein Plugin kann nichts versenden, löschen oder bezahlen, und es sieht nie deine Anmeldung.
       </p>
       {children}
-      <Check checked={ok} onChange={setOk} label="Ich habe die Berechtigungen gelesen und stimme zu." />
+      <Check checked={ok} onChange={setOk} label="Ich habe the Berechtigungen gelesen and stimme to." />
     </Modal>
   );
 }

@@ -12,7 +12,7 @@ import { lazyPages } from '../lazy';
 import './agent.css';
 import { SortableGrid } from '../sortable/Sortable';
 
-// "Mit KI erstellen" (docs/agent.md#build-with-ai) – a chunk of its own.
+// "Create with AI" (docs/agent.md#build-with-ai) – a chunk of its own.
 const { AgentAiCreate } = lazyPages(() => import('./AgentAiCreate'), 'AgentAiCreate');
 
 /**
@@ -22,7 +22,7 @@ const { AgentAiCreate } = lazyPages(() => import('./AgentAiCreate'), 'AgentAiCre
  */
 
 const openAgent = (agentId: string | null, prompt?: string) => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { agentId, prompt, reload: true } }));
-const VIS: Record<string, string> = { private: 'Nur ich', team: 'Agentur-Team', location: 'Alle im Sub-Account' };
+const VIS: Record<string, string> = { private: 'Only me', team: 'Agentur-Team', location: 'Alle im Sub-Account' };
 
 function AgentList() {
   const list = useLoad(() => api.get<any[]>('/api/agents'), []);
@@ -113,20 +113,20 @@ function AgentList() {
               <button
                 className="btn small secondary"
                 onClick={async () => {
-                  const c = await act(() => api.post(`/api/agents/${a.id}/clone`), 'Kopie angelegt');
+                  const c = await act(() => api.post(`/api/agents/${a.id}/clone`), 'Copy created');
                   if (c) void list.reload();
                 }}
               >
                 Klonen
               </button>
-              <button className="btn small ghost" title="Als JSON exportieren" onClick={() => void download(a)}>
+              <button className="btn small ghost" title="Export as JSON" onClick={() => void download(a)}>
                 <Download size={13} />
               </button>
               {a.can_edit && (
                 <button
                   className="btn small ghost"
                   onClick={async () => {
-                    if (confirmAsk(`„${a.name}“ löschen?`) && (await act(() => api.del(`/api/agents/${a.id}`), 'Gelöscht'))) void list.reload();
+                    if (confirmAsk(`„${a.name}“ löschen?`) && (await act(() => api.del(`/api/agents/${a.id}`), 'Deleted'))) void list.reload();
                   }}
                 >
                   Löschen
@@ -173,9 +173,9 @@ function ImportAgent({ onClose, onDone }: { onClose: () => void; onDone: () => v
             try {
               data = JSON.parse(text);
             } catch {
-              return toast('Das ist kein gültiges JSON.');
+              return toast('the is kein gültiges JSON.');
             }
-            if (await act(() => api.post('/api/agents/import', data), 'Importiert')) onDone();
+            if (await act(() => api.post('/api/agents/import', data), 'Imported')) onDone();
           }}
         >
           Importieren
@@ -185,7 +185,7 @@ function ImportAgent({ onClose, onDone }: { onClose: () => void; onDone: () => v
       <Field label="Exportierte Datei (.agent.json)">
         <input type="file" accept=".json,application/json" onChange={async (e) => setText((await e.target.files?.[0]?.text()) ?? '')} />
       </Field>
-      <Field label="… oder JSON einfügen">
+      <Field label="… or JSON einfügen">
         <Textarea value={text} onChange={setText} rows={8} />
       </Field>
       <p className="muted small">Sichtbarkeit, Modell-Verbindung und Auto-Antwort werden nicht übernommen – der Agent ist erst einmal privat.</p>
@@ -254,10 +254,10 @@ function Approvals() {
             ))}
           </dl>
           <div className="row">
-            <button className="btn" onClick={async () => (await act(() => api.post(`/api/agent/approvals/${p.id}`, { approve: true }), 'Ausgeführt')) && list.reload()}>
+            <button className="btn" onClick={async () => (await act(() => api.post(`/api/agent/approvals/${p.id}`, { approve: true }), 'app.entity.publish.publishDataTransferProperty.executedOperation')) && list.reload()}>
               Ausführen
             </button>
-            <button className="btn secondary" onClick={async () => (await act(() => api.post(`/api/agent/approvals/${p.id}`, { approve: false }), 'Abgelehnt')) && list.reload()}>
+            <button className="btn secondary" onClick={async () => (await act(() => api.post(`/api/agent/approvals/${p.id}`, { approve: false }), 'Rejected')) && list.reload()}>
               Ablehnen
             </button>
           </div>
@@ -268,7 +268,7 @@ function Approvals() {
 }
 
 const LEGAL =
-  'ChatGPT- und Claude-Abos (Plus, Pro, Max) sind für die persönliche Nutzung in den Apps der Anbieter gedacht. HyperLevel nutzt sie nur auf den offiziellen Wegen: als Werkzeug in ChatGPT/Claude (Konnektor, Custom GPT) oder über die offiziellen CLIs auf deinem eigenen Rechner. HyperLevel speichert keine Abo-Zugangsdaten. Für Automationen, Teams und Kunden bitte API-Schlüssel (KI-Anbieter) nutzen.';
+  'ChatGPT- and Claude-Abos (Plus, Pro, Max) are for the persönliche Nutzung in the Apps the Anbieter gedacht. HyperLevel nutzt sie nur on the offiziellen Wegen: as Werkzeug in ChatGPT/Claude (Konnektor, Custom GPT) or over the offiziellen CLIs on your eigenen Rechner. HyperLevel speichert no Abo-Zugangsdaten. for Automationen, Teams and Kunden please API-Schlüssel (KI-Anbieter) nutzen.';
 
 function ConnectInfo() {
   const session = useSession();
@@ -312,7 +312,7 @@ function ConnectInfo() {
           <div className="card" style={{ background: 'var(--brand-soft)' }}>
             <strong>Schlüssel – wird nur jetzt angezeigt:</strong>
             <CodeBox text={fresh.key} />
-            <Field label="Schema-URL für „Aus URL importieren“">
+            <Field label="Schema-URL for „from URL import“">
               <CodeBox text={fresh.openapi_url} />
             </Field>
           </div>
@@ -340,11 +340,11 @@ function ConnectInfo() {
                     {k.name} <span className="muted small">{k.prefix}…</span>
                   </td>
                   <td>{k.tools.length}</td>
-                  <td>{k.allow_sensitive ? 'auch versenden' : k.allow_write ? 'lesen & ändern' : 'nur lesen'}</td>
+                  <td>{k.allow_sensitive ? 'auch versenden' : k.allow_write ? 'lesen & ändern' : 'read only'}</td>
                   <td>{k.last_used_at ? ago(k.last_used_at) : '–'}</td>
                   <td>
                     <Copy text={k.openapi_url} label="Schema-URL" />{' '}
-                    <button className="btn small ghost" onClick={async () => confirmAsk('Schlüssel löschen? Der GPT verliert den Zugriff.') && (await act(() => api.del(`/api/agent/gpt-actions/keys/${k.id}`))) && keys.reload()}>
+                    <button className="btn small ghost" onClick={async () => confirmAsk('Schlüssel delete? the GPT verliert the Zugriff.') && (await act(() => api.del(`/api/agent/gpt-actions/keys/${k.id}`))) && keys.reload()}>
                       Löschen
                     </button>
                   </td>
@@ -355,7 +355,7 @@ function ConnectInfo() {
         )}
         {creating && (
           <Modal
-            title="Schlüssel für einen Custom GPT"
+            title="Schlüssel for einen Custom GPT"
             onClose={() => setCreating(false)}
             wide
             footer={
@@ -377,7 +377,7 @@ function ConnectInfo() {
             <Field label="Name">
               <Input value={name} onChange={setName} />
             </Field>
-            <Check checked={allowWrite} onChange={setAllowWrite} label="Darf ändern (Kontakte, Aufgaben, Deals …) – sonst nur lesen" />
+            <Check checked={allowWrite} onChange={setAllowWrite} label="Darf ändern (Kontakte, Aufgaben, Deals …) – otherwise nur lesen" />
             <p className="muted small">Höchstens {i.gpt_actions.max_operations} Aktionen (Grenze von ChatGPT). Versenden/Löschen gibt nur ein Agentur-Admin frei.</p>
             <div className="agent-tool-groups">
               {Object.entries(
@@ -386,7 +386,7 @@ function ConnectInfo() {
                 <div key={g} className="agent-tool-group">
                   <div className="agent-tool-group-head">{g}</div>
                   {(list as any[]).map((t) => (
-                    <Check key={t.name} checked={chosen.includes(t.name)} onChange={(v) => setSel(v ? [...chosen, t.name].slice(0, i.gpt_actions.max_operations) : chosen.filter((x) => x !== t.name))} label={<span>{t.title}{t.klass !== 'read' && <span className={`agent-klass k-${t.klass}`}>{t.klass === 'sensitive' ? 'versendet' : 'ändert'}</span>}</span>} />
+                    <Check key={t.name} checked={chosen.includes(t.name)} onChange={(v) => setSel(v ? [...chosen, t.name].slice(0, i.gpt_actions.max_operations) : chosen.filter((x) => x !== t.name))} label={<span>{t.title}{t.klass !== 'read' && <span className={`agent-klass k-${t.klass}`}>{t.klass === 'sensitive' ? 'sent' : 'changes'}</span>}</span>} />
                   ))}
                 </div>
               ))}
@@ -410,7 +410,7 @@ function AgencySwitches() {
   const s = useLoad(() => api.get('/api/agent/agency-settings'), []);
   if (!s.data) return null;
   const save = async (patch: any) => {
-    const r = await act(() => api.put('/api/agent/agency-settings', patch), 'Gespeichert');
+    const r = await act(() => api.put('/api/agent/agency-settings', patch), 'Saved');
     if (r) s.setData(r);
   };
   return (
@@ -441,7 +441,7 @@ function Bridge() {
           Die Bridge ist ein kleines Node-Skript ohne Abhängigkeiten. Sie hält eine ausgehende Verbindung zu HyperLevel (keine offenen Ports), nimmt deine Chat-Aufträge an und startet die offizielle CLI, bei der du schon angemeldet bist: <strong>Codex CLI</strong> („Sign in with ChatGPT“, Plus/Pro) oder <strong>Claude Code</strong> (Claude Pro/Max). Die CLI arbeitet nur mit den HyperLevel-Werkzeugen – mit deinen Rechten und Bestätigungen hier im Chat. Deine Abo-Anmeldung verlässt deinen Rechner nie.
         </p>
         {!st.data.enabled ? (
-          <p className="muted">{session.user.role === 'admin' ? 'Erst unter „In ChatGPT & Claude“ → „Lokale Bridge erlauben“ einschalten.' : 'Die Bridge ist für diese Agentur nicht freigeschaltet – frag deinen Agentur-Admin.'}</p>
+          <p className="muted">{session.user.role === 'admin' ? 'Erst unter „In ChatGPT & Claude“ → „Lokale Bridge erlauben“ einschalten.' : 'the Bridge is for diese Agentur not freigeschaltet – frag deinen Agentur-Admin.'}</p>
         ) : (
           <>
             <ol className="agent-steps small">
@@ -478,7 +478,7 @@ function Bridge() {
             {!st.data.devices.length && <p className="muted small">Noch kein Gerät gekoppelt.</p>}
             {st.data.devices.map((d: any) => (
               <div key={d.id} className="row" style={{ alignItems: 'center', marginBottom: 6 }}>
-                <Badge tone={d.online ? 'green' : 'gray'}>{d.online ? 'verbunden' : 'offline'}</Badge>
+                <Badge tone={d.online ? 'green' : 'gray'}>{d.online ? 'connected' : 'offline'}</Badge>
                 <strong>{d.name}</strong>
                 <span className="muted small">zuletzt {d.last_seen_at ? ago(d.last_seen_at) : '–'}</span>
                 <Select value={d.cli} onChange={async (v) => (await act(() => api.patch(`/api/agent/bridge/devices/${d.id}`, { cli: v }))) && st.reload()} options={[['claude', 'Claude Code'], ['codex', 'Codex CLI']]} />
@@ -503,7 +503,7 @@ function Usage() {
   const d = u.data;
   const usd = (v: number) => `${(v ?? 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} $`;
   const saveSettings = async (patch: any) => {
-    const r = await act(() => api.put('/api/agent/settings', patch), 'Gespeichert');
+    const r = await act(() => api.put('/api/agent/settings', patch), 'Saved');
     if (r) s.setData({ ...s.data, ...r });
   };
   return (
@@ -588,16 +588,16 @@ export function AgentsPage({ tab = 'agents' }: { tab?: string }) {
   const session = useSession();
   const tabs: [string, string][] = [
     ['agents', 'Agenten'],
-    ['templates', 'Vorlagen'],
-    ['approvals', 'Freigaben'],
+    ['templates', 'Templates'],
+    ['approvals', 'Approvals'],
     ['connect', 'In ChatGPT & Claude'],
-    ['bridge', 'Mit deinem Abo'],
-    ...(can(session, 'settings') ? ([['models', 'Modelle'], ['tests', 'Prompt-Tests']] as [string, string][]) : []),
+    ['bridge', 'With your subscription'],
+    ...(can(session, 'settings') ? ([['models', 'Modelle'], ['tests', 'Prompt tests']] as [string, string][]) : []),
     ['usage', 'Nutzung'],
   ];
   return (
     <>
-      <PageHead title="KI-Agenten" sub="Dein KI-Team: erledigt Aufgaben im CRM mit deinen Rechten – mit Bestätigung vor Änderungen.">
+      <PageHead title="AI agents" sub="Dein KI-Team: erledigt Aufgaben in CRM with deinen Rechten – with Bestätigung vor Änderungen.">
         <button className="btn" onClick={() => openAgent(null)} data-tour="agents-chat">
           <Bot size={15} /> Chat öffnen
         </button>

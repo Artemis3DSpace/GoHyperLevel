@@ -45,7 +45,7 @@ const mb = (n: number) => (n >= 1024 * 1024 * 1024 ? `${dec((n / 1024 / 1024 / 1
 export const useMediaInfo = () => useLoad(() => api.get<MediaInfo>('/api/courses/media/info'), []);
 
 // German labels (message ids of the courses catalog), shown through t()
-const LANGS: [string, string][] = [['de', 'Deutsch'], ['en', 'Englisch'], ['fr', 'Französisch'], ['es', 'Spanisch'], ['it', 'Italienisch'], ['tr', 'Türkisch'], ['pl', 'Polnisch'], ['nl', 'Niederländisch'], ['pt', 'Portugiesisch'], ['ru', 'Russisch'], ['uk', 'Ukrainisch'], ['ar', 'Arabisch']];
+const LANGS: [string, string][] = [['de', 'German'], ['en', 'English'], ['fr', 'French'], ['es', 'Spanish'], ['it', 'Italian'], ['tr', 'Turkish'], ['pl', 'Polish'], ['nl', 'Dutch'], ['pt', 'Portuguese'], ['ru', 'Russian'], ['uk', 'Ukrainian'], ['ar', 'Arabic']];
 
 /** Uploads a file in parts. A running upload with the same name and size is continued where the server stopped. */
 export async function uploadVideo(file: File, open: VideoRow[], onProgress: (share: number) => void): Promise<string> {
@@ -69,7 +69,7 @@ export async function uploadVideo(file: File, open: VideoRow[], onProgress: (sha
         offset = body.received; // the server is somewhere else: carry on from there
         continue;
       }
-      if (!r.ok) throw Object.assign(new Error(body.error || t('Fehler {status}', { status: r.status })), { fatal: true });
+      if (!r.ok) throw Object.assign(new Error(body.error || t('Error {status}', { status: r.status })), { fatal: true });
       offset = typeof body.received === 'number' ? body.received : offset + chunk;
       failures = 0;
       onProgress(Math.min(1, offset / file.size));
@@ -86,13 +86,13 @@ function VideoBadges({ v }: { v: VideoRow }) {
   const t = useT('courses');
   return (
     <div className="cd-badges">
-      {v.status === 'open' && <Badge tone="yellow">{t('Upload unvollständig')}</Badge>}
+      {v.status === 'open' && <Badge tone="yellow">{t('Upload incomplete')}</Badge>}
       {v.status === 'complete' && v.hls === 'ready' && <Badge tone="green">{t('HLS')}</Badge>}
-      {v.hls === 'pending' && <Badge tone="blue">{t('HLS wird erzeugt …')}</Badge>}
-      {v.hls === 'failed' && <Badge tone="red">{t('HLS fehlgeschlagen')}</Badge>}
-      {v.ai_status === 'running' && <Badge tone="blue">{t('KI-Untertitel laufen …')}</Badge>}
-      {countOf(v.captions) > 0 && <Badge tone="purple">{countOf(v.captions)} {t('Untertitel')}</Badge>}
-      {countOf(v.lessons) > 0 && <Badge>{countOf(v.lessons)} {t('Lektion')}{countOf(v.lessons) === 1 ? '' : 'en'}</Badge>}
+      {v.hls === 'pending' && <Badge tone="blue">{t('Generating HLS …')}</Badge>}
+      {v.hls === 'failed' && <Badge tone="red">{t('HLS failed')}</Badge>}
+      {v.ai_status === 'running' && <Badge tone="blue">{t('AI captions running …')}</Badge>}
+      {countOf(v.captions) > 0 && <Badge tone="purple">{countOf(v.captions)} {t('Captions')}</Badge>}
+      {countOf(v.lessons) > 0 && <Badge>{countOf(v.lessons)} {t('Lesson')}{countOf(v.lessons) === 1 ? '' : 'en'}</Badge>}
     </div>
   );
 }
@@ -102,7 +102,7 @@ const media = (path: string, extra = '') => `${path}?locationId=${encodeURICompo
 
 const Thumb = ({ v }: { v: VideoRow }) => {
   const t = useT('courses');
-  return <div className="cd-thumb">{v.has_poster ? <img src={media(`/api/courses/videos/${v.id}/poster`, `&x=${v.size}${v.hls}${v.duration_sec}`)} alt="" loading="lazy" /> : <span>{v.status === 'open' ? t('Wird hochgeladen') : t('Kein Titelbild')}</span>}</div>;
+  return <div className="cd-thumb">{v.has_poster ? <img src={media(`/api/courses/videos/${v.id}/poster`, `&x=${v.size}${v.hls}${v.duration_sec}`)} alt="" loading="lazy" /> : <span>{v.status === 'open' ? t('Uploading') : t('No thumbnail')}</span>}</div>;
 };
 
 // --- one video: preview, poster, captions, HLS --------------------------------------------------------------
@@ -140,18 +140,18 @@ function VideoDetail({ id, info, onClose, onChanged }: { id: string; info: Media
     new Promise<string>((ok, no) => {
       const r = new FileReader();
       r.onload = () => ok(String(r.result));
-      r.onerror = () => no(new Error(t('Datei nicht lesbar')));
+      r.onerror = () => no(new Error(t('File can’t be read')));
       r.readAsText(f);
     });
   const addCaption = async (f: File) => {
-    if (f.size > 1024 * 1024) return toastError(new Error(t('Die Untertitel-Datei ist größer als 1 MB')));
+    if (f.size > 1024 * 1024) return toastError(new Error(t('The caption file is larger than 1 MB')));
     const vtt = await readFile(f);
-    await run(() => api.post(`/api/courses/videos/${v.id}/captions`, { vtt, lang, label }), t('Untertitel gespeichert'));
+    await run(() => api.post(`/api/courses/videos/${v.id}/captions`, { vtt, lang, label }), t('Captions saved'));
     setLabel('');
   };
   const addPoster = (f: File) => {
     const r = new FileReader();
-    r.onload = () => void run(() => api.post(`/api/courses/videos/${v.id}/poster`, { data: String(r.result) }), t('Titelbild gespeichert'));
+    r.onload = () => void run(() => api.post(`/api/courses/videos/${v.id}/poster`, { data: String(r.result) }), t('Thumbnail saved'));
     r.readAsDataURL(f);
   };
   const ready = v.status === 'complete';
@@ -161,7 +161,7 @@ function VideoDetail({ id, info, onClose, onChanged }: { id: string; info: Media
         {ready ? (
           <video ref={player} className="cd-player" controls preload="metadata" src={media(`/api/courses/videos/${v.id}/file`)} poster={v.has_poster ? media(`/api/courses/videos/${v.id}/poster`, `&x=${v.duration_sec}`) : undefined} />
         ) : (
-          <div className="cd-note">{t('Der Upload ist nicht abgeschlossen ({done} von {total}). Lade dieselbe Datei erneut hoch – es geht an der Stelle weiter, an der es aufgehört hat.', { done: mb(v.received), total: mb(v.size) })}</div>
+          <div className="cd-note">{t('The upload isn’t complete ({done} of {total}). Upload the same file again – it resumes where it stopped.', { done: mb(v.received), total: mb(v.size) })}</div>
         )}
         <div className="cd-bar" style={{ marginTop: 10 }}>
           <VideoBadges v={v} />
@@ -170,54 +170,54 @@ function VideoDetail({ id, info, onClose, onChanged }: { id: string; info: Media
         <Field label={t('Name')}>
           <div className="row" style={{ alignItems: 'center', gap: 8 }}>
             <Input value={name} onChange={setName} />
-            <button className="btn secondary" disabled={busy || !name.trim() || name === v.name} onClick={() => run(() => api.patch(`/api/courses/videos/${v.id}`, { name }), t('Name gespeichert'))}>
-              {t('Speichern')}
+            <button className="btn secondary" disabled={busy || !name.trim() || name === v.name} onClick={() => run(() => api.patch(`/api/courses/videos/${v.id}`, { name }), t('Name saved'))}>
+              {t('Save')}
             </button>
           </div>
         </Field>
 
         {ready && (
           <>
-            <h3 style={{ marginBottom: 4 }}>{t('Titelbild')}</h3>
+            <h3 style={{ marginBottom: 4 }}>{t('Cover image')}</h3>
             <div className="cd-bar">
               <button
                 className="btn secondary"
                 disabled={busy || !info?.ffmpeg}
-                title={info?.ffmpeg ? '' : t('Dafür braucht der Server ffmpeg')}
-                onClick={() => run(() => api.post(`/api/courses/videos/${v.id}/poster`, { at: Math.floor(player.current?.currentTime ?? 0) }), t('Titelbild aus dem Video geholt'))}
+                title={info?.ffmpeg ? '' : t('This needs ffmpeg on the server')}
+                onClick={() => run(() => api.post(`/api/courses/videos/${v.id}/poster`, { at: Math.floor(player.current?.currentTime ?? 0) }), t('Thumbnail taken from the video'))}
               >
-                {t('Bild an der aktuellen Stelle übernehmen')}
+                {t('Use the frame at the current position')}
               </button>
               <label className="btn secondary" style={{ cursor: 'pointer' }}>
-                {t('Eigenes Bild hochladen')}
+                {t('Upload your own picture')}
                 <input type="file" accept="image/jpeg,image/png,image/webp" hidden onChange={(e) => e.target.files?.[0] && addPoster(e.target.files[0])} />
               </label>
             </div>
-            {!info?.ffmpeg && <p className="cd-hint">{t('ffmpeg ist auf diesem Server nicht installiert: Titelbilder kommen dann nur per Upload, und das Video wird als MP4 mit Range-Anfragen ausgeliefert.')}</p>}
+            {!info?.ffmpeg && <p className="cd-hint">{t('ffmpeg isn’t installed on this server: thumbnails can only be uploaded, and the video is served as MP4 with range requests.')}</p>}
 
-            <h3 style={{ marginBottom: 4 }}>{t('Untertitel')}</h3>
+            <h3 style={{ marginBottom: 4 }}>{t('Captions')}</h3>
             {v.captions?.length ? (
               <div className="cd-chips" style={{ marginBottom: 8 }}>
                 {v.captions.map((c) => (
                   <span key={c.id} className="cd-chip">
-                    {c.label} <span className="muted small">({c.lang}{c.source === 'ai' ? t(', KI') : ''})</span>
-                    <button aria-label={t('Untertitel {label} löschen', { label: c.label })} title={t('Löschen')} onClick={() => confirmAsk(t('Untertitel „{label}“ löschen?', { label: c.label })) && run(() => api.del(`/api/courses/videos/${v.id}/captions/${c.id}`), t('Untertitel gelöscht'))}>
+                    {c.label} <span className="muted small">({c.lang}{c.source === 'ai' ? t(', AI') : ''})</span>
+                    <button aria-label={t('Delete captions {label}', { label: c.label })} title={t('Delete')} onClick={() => confirmAsk(t('Delete captions “{label}”?', { label: c.label })) && run(() => api.del(`/api/courses/videos/${v.id}/captions/${c.id}`), t('Captions deleted'))}>
                       ✕
                     </button>
                   </span>
                 ))}
               </div>
             ) : (
-              <p className="cd-hint">{t('Noch keine Untertitel. Mitglieder können sie im Player ein- und ausschalten.')}</p>
+              <p className="cd-hint">{t('No captions yet. Members can turn them on and off in the player.')}</p>
             )}
             <div className="grid3">
-              <Field label={t('Sprache')}>
+              <Field label={t('Language')}>
                 <Select value={lang} onChange={setLang} options={LANGS.map(([k, l]) => [k, t(l)] as [string, string])} />
               </Field>
-              <Field label={t('Anzeigename (optional)')}>
+              <Field label={t('Display name (optional)')}>
                 <Input value={label} onChange={setLabel} placeholder={t(LANGS.find((l) => l[0] === lang)?.[1] ?? '')} />
               </Field>
-              <Field label={t('WebVTT- oder SRT-Datei')}>
+              <Field label={t('WebVTT or SRT file')}>
                 <input type="file" accept=".vtt,.srt,text/vtt" onChange={(e) => (e.target.files?.[0] && void addCaption(e.target.files[0]), (e.target.value = ''))} />
               </Field>
             </div>
@@ -228,29 +228,29 @@ function VideoDetail({ id, info, onClose, onChanged }: { id: string; info: Media
               <button
                 className="btn secondary"
                 disabled={busy || v.ai_status === 'running' || !info?.stt || !info?.ffmpeg}
-                title={!info?.stt ? t('Einstellungen → KI-Anbieter: Spracherkennung einrichten') : !info?.ffmpeg ? t('Dafür braucht der Server ffmpeg') : ''}
-                onClick={() => run(() => api.post(`/api/courses/videos/${v.id}/captions/ai`, { language: aiLang }), t('Die Transkription läuft – das dauert ein paar Minuten'))}
+                title={!info?.stt ? t('Settings → AI providers: set up speech recognition') : !info?.ffmpeg ? t('This needs ffmpeg on the server') : ''}
+                onClick={() => run(() => api.post(`/api/courses/videos/${v.id}/captions/ai`, { language: aiLang }), t('Transcription is running – this takes a few minutes'))}
               >
-                {v.ai_status === 'running' ? t('KI schreibt mit …') : t('Untertitel per KI erzeugen')}
+                {v.ai_status === 'running' ? t('AI is transcribing …') : t('Generate captions with AI')}
               </button>
-              {v.ai_status === 'failed' && <span className="muted small" role="status">{t('Zuletzt fehlgeschlagen:')} {v.ai_note}</span>}
+              {v.ai_status === 'failed' && <span className="muted small" role="status">{t('Last attempt failed:')} {v.ai_note}</span>}
             </div>
-            {!info?.stt && <p className="cd-hint">{t('KI-Untertitel nutzen die Spracherkennung aus Einstellungen → KI-Anbieter (Fähigkeit „Spracherkennung“). Ohne sie bleibt der Datei-Upload.')}</p>}
+            {!info?.stt && <p className="cd-hint">{t('AI captions use the speech recognition from Settings → AI providers (“Speech recognition” capability). Without it, you can still upload a file.')}</p>}
 
             <h3 style={{ marginBottom: 4 }}>{t('Streaming')}</h3>
             <div className="cd-bar">
-              <button className="btn secondary" disabled={busy || v.hls === 'pending' || !info?.ffmpeg} onClick={() => run(() => api.post(`/api/courses/videos/${v.id}/hls`), t('Die Umwandlung läuft'))}>
-                {v.hls === 'ready' ? t('HLS neu erzeugen') : t('In HLS umwandeln (360p/720p …)')}
+              <button className="btn secondary" disabled={busy || v.hls === 'pending' || !info?.ffmpeg} onClick={() => run(() => api.post(`/api/courses/videos/${v.id}/hls`), t('Conversion is running'))}>
+                {v.hls === 'ready' ? t('Regenerate HLS') : t('Convert to HLS (360p/720p …)')}
               </button>
               {v.hls === 'failed' && <span className="muted small">{v.hls_note}</span>}
             </div>
-            <p className="cd-hint">{t('Mit HLS passt sich die Qualität der Verbindung an. Ohne HLS spielt der Player die MP4-Datei direkt – das reicht für die meisten Kurse.')}</p>
+            <p className="cd-hint">{t('With HLS, the quality adapts to the connection. Without HLS, the player plays the MP4 file directly – that’s enough for most courses.')}</p>
           </>
         )}
 
         {!!v.lessons?.length && (
           <>
-            <h3 style={{ marginBottom: 4 }}>{t('Verwendet in')}</h3>
+            <h3 style={{ marginBottom: 4 }}>{t('Used in')}</h3>
             <ul className="muted small" style={{ marginTop: 0 }}>
               {v.lessons.map((l) => (
                 <li key={l.id}>{l.course_title}: {l.title}</li>
@@ -262,11 +262,11 @@ function VideoDetail({ id, info, onClose, onChanged }: { id: string; info: Media
           <button
             className="btn ghost danger-text"
             onClick={async () => {
-              if (!confirmAsk(v.lessons?.length ? t.plural(v.lessons.length, { other: 'Video „{name}“ löschen? Es wird aus {n} Lektion(en) entfernt.' }, { name: v.name }) : t('Video „{name}“ löschen?', { name: v.name }))) return;
-              if (await act(() => api.del(`/api/courses/videos/${v.id}`), t('Video gelöscht'))) (onChanged(), onClose());
+              if (!confirmAsk(v.lessons?.length ? t.plural(v.lessons.length, { other: 'Delete video “{name}”? It will be removed from {n} lessons.' }, { name: v.name }) : t('Delete video “{name}”?', { name: v.name }))) return;
+              if (await act(() => api.del(`/api/courses/videos/${v.id}`), t('Video deleted'))) (onChanged(), onClose());
             }}
           >
-            {t('Video löschen')}
+            {t('Delete video')}
           </button>
         </div>
       </div>
@@ -292,11 +292,11 @@ export function VideoLibrary({ onClose, onPick, selected }: { onClose: () => voi
   }, [working]);
   const upload = async (f: File) => {
     if (progress) return;
-    if (info.data && f.size > info.data.max_mb * 1024 * 1024) return toastError(new Error(t('Das Video ist größer als {n} MB (Grenze: PGHL_COURSE_VIDEO_MB)', { n: info.data.max_mb })));
+    if (info.data && f.size > info.data.max_mb * 1024 * 1024) return toastError(new Error(t('The video is larger than {n} MB (limit: PGHL_COURSE_VIDEO_MB)', { n: info.data.max_mb })));
     setProgress({ name: f.name, share: 0 });
     try {
       await uploadVideo(f, rows, (share) => setProgress({ name: f.name, share }));
-      toast(t('Video hochgeladen'));
+      toast(t('Video uploaded'));
     } catch (e) {
       toastError(e);
     } finally {
@@ -310,7 +310,7 @@ export function VideoLibrary({ onClose, onPick, selected }: { onClose: () => voi
   // The detail replaces the list while it is open (one Esc closes one dialog); the upload state stays here.
   if (open) return <VideoDetail id={open} info={info.data} onClose={() => setOpen('')} onChanged={() => void list.reload()} />;
   return (
-    <Modal title={onPick ? t('Video wählen') : t('Video-Bibliothek')} onClose={onClose} wide>
+    <Modal title={onPick ? t('Choose video') : t('Video library')} onClose={onClose} wide>
       <div className="cd">
         <div
           className={`cd-drop${over ? ' over' : ''}`}
@@ -332,21 +332,21 @@ export function VideoLibrary({ onClose, onPick, selected }: { onClose: () => voi
           ) : (
             <>
               <label className="btn" style={{ cursor: 'pointer' }}>
-                {t('Video hochladen')}
+                {t('Upload video')}
                 <input ref={file} type="file" accept="video/*,.mkv" hidden onChange={(e) => e.target.files?.[0] && void upload(e.target.files[0])} />
               </label>
               <p className="cd-hint" style={{ marginBottom: 0 }}>
-                {t('oder hierher ziehen. MP4, MOV, WebM, MKV oder Ogg, bis {max}. Große Dateien gehen in Teilen hoch; bricht die Verbindung ab, setzt derselbe Upload dort fort.', { max: info.data ? `${info.data.max_mb} MB` : '…' })}
+                {t('or drag it here. MP4, MOV, WebM, MKV or Ogg, up to {max}. Large files upload in parts; if the connection drops, the same upload resumes where it stopped.', { max: info.data ? `${info.data.max_mb} MB` : '…' })}
               </p>
             </>
           )}
         </div>
-        {info.data && !info.data.ffmpeg && <div className="cd-note" style={{ marginTop: 12 }}>{t('ffmpeg ist auf diesem Server nicht installiert. Videos laufen trotzdem (MP4 mit Range-Anfragen); Titelbild aus dem Video, HLS und KI-Untertitel brauchen ffmpeg.')}</div>}
-        <p className="cd-hint">{t('Mitglieder bekommen nur kurz gültige, persönliche Links ({h} Std.) – das Video lässt sich nicht von fremden Seiten einbetten.', { h: info.data ? Math.round(info.data.url_ttl_min / 60) : '…' })}</p>
+        {info.data && !info.data.ffmpeg && <div className="cd-note" style={{ marginTop: 12 }}>{t('ffmpeg isn’t installed on this server. Videos still play (MP4 with range requests); thumbnails from the video, HLS and AI captions need ffmpeg.')}</div>}
+        <p className="cd-hint">{t('Members only get short-lived, personal links ({h} h) – the video can’t be embedded on other sites.', { h: info.data ? Math.round(info.data.url_ttl_min / 60) : '…' })}</p>
         {list.loading && !list.data ? (
           <Spinner />
         ) : !rows.length ? (
-          <Empty>{t('Noch keine Videos hochgeladen.')}</Empty>
+          <Empty>{t('No videos uploaded yet.')}</Empty>
         ) : (
           <div className="cd-grid">
             {rows.map((v) => (
@@ -364,12 +364,12 @@ export function VideoLibrary({ onClose, onPick, selected }: { onClose: () => voi
                 <div className="muted small">
                   {mb(v.size)}
                   {v.duration_sec ? ` · ${mmss(v.duration_sec)}` : ''}
-                  {v.status === 'open' ? t(' · {pct} hochgeladen', { pct: getLocale() === SOURCE_LOCALE ? `${Math.round((v.received / v.size) * 100)} %` : `${Math.round((v.received / v.size) * 100)}%` }) : ''}
+                  {v.status === 'open' ? t(' · {pct} uploaded', { pct: getLocale() === SOURCE_LOCALE ? `${Math.round((v.received / v.size) * 100)} %` : `${Math.round((v.received / v.size) * 100)}%` }) : ''}
                 </div>
                 <div className="actions" style={{ marginTop: 'auto' }}>
                   {onPick && v.status === 'complete' && (
                     <button className="btn small" onClick={(e) => (e.stopPropagation(), onPick(v))}>
-                      {t('Wählen')}
+                      {t('Choose')}
                     </button>
                   )}
                   <button className="btn small secondary" onClick={(e) => (e.stopPropagation(), setOpen(v.id))}>
@@ -404,30 +404,30 @@ export function LessonVideoFields({ lesson, chaptersText, onChange }: { lesson: 
   }, [id]);
   return (
     <div className="cd" data-tour="lesson-video">
-      <Field label={t('Gehostetes Video')} hint={t('Eigene Videodatei mit Wiedergabe-Position, Tempo, Untertiteln und persönlichen Links. Hat Vorrang vor dem Link unten.')}>
+      <Field label={t('Hosted video')} hint={t('Your own video file with resume position, playback speed, captions and personal links. Takes priority over the link below.')}>
         <div className="cd-video-field">
           {video ? <Thumb v={video} /> : null}
           <div className="grow">
-            {id ? <b>{video?.name ?? t('Video …')}</b> : <span className="muted">{t('Kein Video gewählt')}</span>}
+            {id ? <b>{video?.name ?? t('Video …')}</b> : <span className="muted">{t('No video selected')}</span>}
             {video && <div className="muted small">{video.duration_sec ? mmss(video.duration_sec) : ''} <VideoBadges v={video} /></div>}
           </div>
           <button type="button" className="btn secondary small" onClick={() => setPick(true)}>
-            {id ? t('Anderes Video') : t('Video wählen oder hochladen')}
+            {id ? t('Change video') : t('Choose or upload a video')}
           </button>
           {id && (
             <button type="button" className="btn ghost small" onClick={() => onChange({ video_id: null })}>
-              {t('Entfernen')}
+              {t('Remove')}
             </button>
           )}
         </div>
       </Field>
       {id && (
         <div className="grid2">
-          <Field label={t('Kapitel')} hint={t('Eine Zeile pro Kapitel: „0:00 Einleitung“. Mitglieder springen im Player dorthin.')}>
-            <Textarea value={chaptersText} onChange={(v) => onChange({ chapters: v })} rows={5} placeholder={t('0:00 Einleitung\n2:30 Das Wichtigste\n7:45 Übung')} />
+          <Field label={t('Chapters')} hint={t('One line per chapter: “0:00 Introduction”. Members can jump there in the player.')}>
+            <Textarea value={chaptersText} onChange={(v) => onChange({ chapters: v })} rows={5} placeholder={t('0:00 Introduction\n2:30 Key points\n7:45 Exercise')} />
           </Field>
-          <Field label={t('Lektion gilt als erledigt ab … % gesehen')} hint={t('Leer oder 0: nur per Klick auf „Abschließen“. Sinnvoll sind 80–95 %.')}>
-            <Input type="number" min={0} max={100} value={lesson.complete_percent || ''} onChange={(v) => onChange({ complete_percent: Number(v) || 0 })} placeholder={t('nur per Klick')} />
+          <Field label={t('Lesson counts as done after …% watched')} hint={t('Empty or 0: only by clicking “Complete”. 80–95% is a sensible value.')}>
+            <Input type="number" min={0} max={100} value={lesson.complete_percent || ''} onChange={(v) => onChange({ complete_percent: Number(v) || 0 })} placeholder={t('click only')} />
           </Field>
         </div>
       )}

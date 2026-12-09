@@ -45,7 +45,7 @@ const { AiWriteButton } = lazyPages(() => import('./site/AiWriter'), 'AiWriteBut
 /**
  * Drag-and-drop email designer (like GHL's): palette left, canvas middle, settings right.
  * The canvas draws every block with the same renderer the server uses, so what you see is what
- * goes out. Used by campaigns, templates and the workflow step "E-Mail senden".
+ * goes out. Used by campaigns, templates and the workflow step "Send email".
  */
 
 export type BuilderMode = 'campaign' | 'template' | 'workflow';
@@ -58,13 +58,13 @@ export interface BuilderResult {
 
 /** Icon and German name of each block type (the names are message ids of the email catalog). */
 const BLOCK_META: Record<BlockType, [IconName, string]> = {
-  heading: ['heading', 'Überschrift'],
+  heading: ['heading', 'Heading'],
   text: ['text', 'Text'],
-  image: ['image', 'Bild'],
+  image: ['image', 'Image'],
   button: ['button', 'Button'],
-  divider: ['divider', 'Trennlinie'],
-  spacer: ['spacer', 'Abstand'],
-  social: ['social', 'Social Media'],
+  divider: ['divider', 'Divider'],
+  spacer: ['spacer', 'Spacer'],
+  social: ['social', 'Social media'],
   video: ['video', 'Video'],
   html: ['code', 'HTML'],
   footer: ['footer', 'Footer'],
@@ -74,40 +74,40 @@ const PALETTE: BlockType[] = ['heading', 'text', 'image', 'button', 'divider', '
 /** Placeholder menu – German labels, shown through t(). */
 const MERGE_FIELDS: [string, [string, string][]][] = [
   [
-    'Kontakt',
+    'Contact',
     [
-      ['{{contact.first_name|du}}', 'Vorname (sonst „du“)'],
-      ['{{contact.first_name}}', 'Vorname'],
-      ['{{contact.last_name}}', 'Nachname'],
+      ['{{contact.first_name|du}}', 'First name (else “there”)'],
+      ['{{contact.first_name}}', 'First name'],
+      ['{{contact.last_name}}', 'Last name'],
       ['{{contact.name}}', 'Name'],
-      ['{{contact.email}}', 'E-Mail'],
-      ['{{contact.phone}}', 'Telefon'],
-      ['{{contact.company}}', 'Firma'],
-      ['{{contact.address}}', 'Adresse'],
-      ['{{contact.city}}', 'Ort'],
+      ['{{contact.email}}', 'Email'],
+      ['{{contact.phone}}', 'Phone'],
+      ['{{contact.company}}', 'Company'],
+      ['{{contact.address}}', 'Address'],
+      ['{{contact.city}}', 'City'],
       ['{{contact.website}}', 'Website'],
     ],
   ],
   [
-    'Eigene Firma',
+    'Your company',
     [
-      ['{{location.name}}', 'Firmenname'],
-      ['{{location.address}}', 'Adresse'],
-      ['{{location.phone}}', 'Telefon'],
-      ['{{location.email}}', 'E-Mail'],
+      ['{{location.name}}', 'Company name'],
+      ['{{location.address}}', 'Address'],
+      ['{{location.phone}}', 'Phone'],
+      ['{{location.email}}', 'Email'],
       ['{{location.website}}', 'Website'],
     ],
   ],
-  ['Sonstiges', [['{{unsubscribe_url}}', 'Abmeldelink (Adresse)']]],
+  ['Other', [['{{unsubscribe_url}}', 'Unsubscribe link (URL)']]],
 ];
 
 // i18n-ignore – sample person for previews (company and city are translated in fillSample)
-const SAMPLE_CONTACT = { first_name: 'Max', last_name: 'Mustermann', name: 'Max Mustermann', full_name: 'Max Mustermann', email: 'max@example.com', phone: '+49 151 23456789', company: 'Musterfirma', city: 'Musterstadt', custom: {} };
+const SAMPLE_CONTACT = { first_name: 'Max', last_name: 'Mustermann', name: 'Max Mustermann', full_name: 'Max Mustermann', email: 'max@example.com', phone: '+49 151 23456789', company: 'Sample Ltd', city: 'Sampletown', custom: {} };
 
 /** Fills merge fields with sample data for the preview (the real values come at send time). */
 function fillSample(html: string, location: Record<string, any> | undefined, escape = true): string {
   const t = tr('email');
-  const data: Record<string, any> = { contact: { ...SAMPLE_CONTACT, company: t('Musterfirma'), city: t('Musterstadt') }, location: { name: t('Deine Firma'), address: t('Musterstraße 1, 12345 Musterstadt'), ...(location ?? {}) } };
+  const data: Record<string, any> = { contact: { ...SAMPLE_CONTACT, company: t('Sample Ltd'), city: t('Sampletown') }, location: { name: t('Your company'), address: t('1 Sample Street, Sampletown AB1 2CD'), ...(location ?? {}) } };
   return html.replace(/\{\{\s*([\w.]+)\s*(?:\|([^}]*))?\}\}/g, (_m, path: string, fallback?: string) => {
     let cur: any = data;
     for (const k of path.split('.')) cur = cur == null ? undefined : cur[k];
@@ -142,7 +142,7 @@ function localBlock(type: BlockType): Block {
 function issueText(text: string): string {
   const t = tr('email');
   const button = /^Button „(.*)“: Link fehlt oder ist ungültig \(https:\/\/, mailto: oder tel:\)$/s.exec(text);
-  if (button) return t('Button „{label}“: Link fehlt oder ist ungültig (https://, mailto: oder tel:)', { label: button[1] });
+  if (button) return t('Button “{label}”: link missing or invalid (https://, mailto: or tel:)', { label: button[1] });
   return t(text);
 }
 
@@ -235,8 +235,8 @@ function PTextarea({ value, onChange, rows = 4, mono, inputRef }: { value: strin
 function MergeSelect({ customFields, onPick }: { customFields: any[]; onPick: (token: string) => void }) {
   const t = useT('email');
   return (
-    <select className="eb-merge" value="" onChange={(e) => e.target.value && onPick(e.target.value)} aria-label={t('Platzhalter einfügen')}>
-      <option value="">{t('Platzhalter einfügen…')}</option>
+    <select className="eb-merge" value="" onChange={(e) => e.target.value && onPick(e.target.value)} aria-label={t('Insert placeholder')}>
+      <option value="">{t('Insert placeholder…')}</option>
       {MERGE_FIELDS.map(([group, list]) => (
         <optgroup key={group} label={t(group)}>
           {list.map(([v, l]) => (
@@ -247,7 +247,7 @@ function MergeSelect({ customFields, onPick }: { customFields: any[]; onPick: (t
         </optgroup>
       ))}
       {customFields.length > 0 && (
-        <optgroup label={t('Eigene Felder')}>
+        <optgroup label={t('Custom fields')}>
           {customFields.map((f) => (
             <option key={f.key} value={`{{contact.custom.${f.key}}}`}>
               {f.label}
@@ -282,7 +282,7 @@ function ColorInput({ label, value, onChange, allowEmpty, fallback = '#ffffff' }
         <input type="color" value={full(value ?? '') || fallback} onChange={(e) => onChange(e.target.value)} aria-label={label} />
         <input
           value={txt}
-          placeholder={allowEmpty ? t('Standard') : '#000000'}
+          placeholder={allowEmpty ? t('Default') : '#000000'}
           onChange={(e) => {
             const v = e.target.value.trim();
             setTxt(e.target.value);
@@ -292,7 +292,7 @@ function ColorInput({ label, value, onChange, allowEmpty, fallback = '#ffffff' }
           onBlur={() => setTxt(value ?? '')}
         />
         {allowEmpty && value && (
-          <button type="button" className="icon-btn" title={t('Standard verwenden')} onClick={() => onChange('')}>
+          <button type="button" className="icon-btn" title={t('Use default')} onClick={() => onChange('')}>
             ✕
           </button>
         )}
@@ -371,35 +371,35 @@ function RichText({ value, onChange }: { value: string; onChange: (v: string) =>
   return (
     <>
       <div className="eb-rt-bar">
-        <button type="button" title={t('Fett')} onClick={() => wrap('**')}>
+        <button type="button" title={t('Bold')} onClick={() => wrap('**')}>
           <b>B</b>
         </button>
-        <button type="button" title={t('Kursiv')} onClick={() => wrap('*')}>
+        <button type="button" title={t('Italic')} onClick={() => wrap('*')}>
           <i>I</i>
         </button>
         <button type="button" title={t('Link')} onClick={() => ref.current && setLink({ url: 'https://', a: ref.current.selectionStart, b: ref.current.selectionEnd })}>
           <Icon name="link" size={14} />
         </button>
-        <button type="button" title={t('Aufzählung')} onClick={() => list(false)}>
-          {t('• Liste')}
+        <button type="button" title={t('Bulleted list')} onClick={() => list(false)}>
+          {t('• List')}
         </button>
-        <button type="button" title={t('Nummerierte Liste')} onClick={() => list(true)}>
-          {t('1. Liste')}
+        <button type="button" title={t('Numbered list')} onClick={() => list(true)}>
+          {t('1. List')}
         </button>
       </div>
       {link && (
         <div className="eb-link-row">
-          <input value={link.url} autoFocus onChange={(e) => setLink({ ...link, url: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && (wrap('[', `](${link.url.trim()})`, t('Linktext'), link), setLink(null))} aria-label={t('Link-Adresse')} />
-          <button type="button" className="btn small" onClick={() => (wrap('[', `](${link.url.trim()})`, t('Linktext'), link), setLink(null))}>
-            {t('Einfügen')}
+          <input value={link.url} autoFocus onChange={(e) => setLink({ ...link, url: e.target.value })} onKeyDown={(e) => e.key === 'Enter' && (wrap('[', `](${link.url.trim()})`, t('link text'), link), setLink(null))} aria-label={t('Link URL')} />
+          <button type="button" className="btn small" onClick={() => (wrap('[', `](${link.url.trim()})`, t('link text'), link), setLink(null))}>
+            {t('Paste')}
           </button>
-          <button type="button" className="icon-btn" aria-label={t('Abbrechen')} onClick={() => setLink(null)}>
+          <button type="button" className="icon-btn" aria-label={t('Cancel')} onClick={() => setLink(null)}>
             ✕
           </button>
         </div>
       )}
       <PTextarea value={value} onChange={onChange} rows={9} inputRef={ref} />
-      <small className="muted">{t('**fett**, *kursiv*, [Text](https://…); Zeilen mit „- “ oder „1. “ werden zur Liste.')}</small>
+      <small className="muted">{t('**bold**, *italic*, [text](https://…); lines starting with “- ” or “1. ” become a list.')}</small>
     </>
   );
 }
@@ -411,7 +411,7 @@ function ImagePicker({ onPick, onClose }: { onPick: (url: string) => void; onClo
   const list = useLoad(() => api.get<any[]>('/api/uploads'), []);
   const [busy, setBusy] = useState(false);
   const upload = (file: File) => {
-    if (file.size > 8 * 1024 * 1024) return toast(t('Datei größer als 8 MB'));
+    if (file.size > 8 * 1024 * 1024) return toast(t('File larger than 8 MB'));
     const r = new FileReader();
     r.onload = async () => {
       setBusy(true);
@@ -423,15 +423,15 @@ function ImagePicker({ onPick, onClose }: { onPick: (url: string) => void; onClo
   };
   const images = (list.data ?? []).filter((u) => String(u.mime).startsWith('image/'));
   return (
-    <Modal title={t('Bild wählen')} onClose={onClose} wide>
+    <Modal title={t('Choose image')} onClose={onClose} wide>
       <div className="actions" style={{ marginBottom: 12 }}>
         <label className="btn secondary">
-          {busy ? t('Lädt hoch…') : t('Bild hochladen')}
+          {busy ? t('Uploading…') : t('Upload image')}
           <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
         </label>
         <GenImageButton small={false} onPick={(u) => onPick(u.url)} />
       </div>
-      {list.error && <p className="muted">{t('Uploads nicht verfügbar ({error}) – trage die Bild-Adresse direkt ein.', { error: list.error })}</p>}
+      {list.error && <p className="muted">{t('Uploads are not available ({error}) – enter the image URL directly.', { error: list.error })}</p>}
       <div className="eb-uploads">
         {images.map((u) => (
           <button type="button" key={u.id} onClick={() => onPick(u.url)} title={u.name}>
@@ -439,7 +439,7 @@ function ImagePicker({ onPick, onClose }: { onPick: (url: string) => void; onClo
           </button>
         ))}
       </div>
-      {!list.loading && !images.length && !list.error && <p className="muted">{t('Noch keine Bilder hochgeladen.')}</p>}
+      {!list.loading && !images.length && !list.error && <p className="muted">{t('No images uploaded yet.')}</p>}
     </Modal>
   );
 }
@@ -448,14 +448,14 @@ function StarterPicker({ onPick, onClose, location }: { onPick: (d: EmailDesign,
   const t = useT('email');
   const starters = useMemo(() => STARTERS.map((s) => ({ ...s, design: s.build() })), []);
   return (
-    <Modal title={t('Vorlage wählen')} onClose={onClose} wide>
+    <Modal title={t('Choose template')} onClose={onClose} wide>
       <div className="eb-starters">
         <button type="button" className="eb-starter" onClick={() => onPick(emptyDesign(), '')}>
           <div className="eb-thumb empty">
             <Icon name="column1" size={28} />
           </div>
-          <strong>{t('Leer beginnen')}</strong>
-          <span className="muted small">{t('Eigene Blöcke zusammenstellen')}</span>
+          <strong>{t('Start blank')}</strong>
+          <span className="muted small">{t('Put together your own blocks')}</span>
         </button>
         {starters.map((s) => (
           <button type="button" key={s.key} className="eb-starter" onClick={() => onPick(s.design, s.subject)}>
@@ -481,21 +481,21 @@ function TestSend({ design, subject, onClose }: { design: EmailDesign; subject: 
     const r = await act(() => api.post('/api/email-builder/test', { design: normalizeDesign(design), subject, to }));
     setBusy(false);
     if (r) {
-      toast(r.status === 'logged' ? t('Gespeichert – es ist noch kein Versand (SMTP) eingerichtet') : t('Testmail an {to} gesendet', { to: r.to }));
+      toast(r.status === 'logged' ? t('Saved – no sending (SMTP) is set up yet') : t('Test email sent to {to}', { to: r.to }));
       onClose();
     }
   };
   return (
     <Modal
-      title={t('Testmail senden')}
+      title={t('Send test email')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={!to || busy} onClick={send}>
-          <Icon name="send" /> {t('Senden')}
+          <Icon name="send" /> {t('Send')}
         </button>
       }
     >
-      <Row label={t('An')} hint={t('Platzhalter werden mit Beispieldaten (Max Mustermann) gefüllt; der Betreff bekommt [TEST].')}>
+      <Row label={t('To')} hint={t('Placeholders are filled with sample data (Max Mustermann); the subject gets [TEST].')}>
         <input type="email" value={to} autoFocus onChange={(e) => setTo(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && to && send()} />
       </Row>
     </Modal>
@@ -507,15 +507,15 @@ function SaveSection({ onSave, onClose }: { onSave: (name: string) => void; onCl
   const [name, setName] = useState('');
   return (
     <Modal
-      title={t('Abschnitt speichern')}
+      title={t('Save section')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={!name.trim()} onClick={() => onSave(name.trim())}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
-      <Row label="Name" hint={t('Gespeicherte Abschnitte (z. B. Kopfzeile mit Logo) findest du links unter „Meine Abschnitte“ – in allen E-Mails dieses Sub-Accounts.')}>
+      <Row label="Name" hint={t('Saved sections (e.g. a header with your logo) are on the left under “My sections” – in every email of this sub-account.')}>
         <input value={name} autoFocus onChange={(e) => setName(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && name.trim() && onSave(name.trim())} />
       </Row>
     </Modal>
@@ -533,7 +533,7 @@ function HtmlBlockPreview({ html }: { html: string }) {
   };
   return (
     <div className="eb-html-wrap">
-      <iframe ref={ref} title={t('HTML-Block')} sandbox="allow-same-origin" srcDoc={`<!doctype html><html><head><style>body{margin:0}</style></head><body>${html}</body></html>`} style={{ height: h }} onLoad={fit} tabIndex={-1} />
+      <iframe ref={ref} title={t('HTML block')} sandbox="allow-same-origin" srcDoc={`<!doctype html><html><head><style>body{margin:0}</style></head><body>${html}</body></html>`} style={{ height: h }} onLoad={fit} tabIndex={-1} />
     </div>
   );
 }
@@ -547,7 +547,7 @@ type Drop = { kind: 'section'; index: number } | { kind: 'block'; s: number; c: 
 export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, onClose, title: titleProp }: { initial?: EmailDesign | null; subject?: string; mode: BuilderMode; onSave: (r: BuilderResult) => unknown | Promise<unknown>; onClose: () => void; title?: string }) {
   const t = useT('email');
   const simple = useSimple();
-  const title = titleProp ?? t('E-Mail-Designer');
+  const title = titleProp ?? t('Email designer');
   const start = useMemo(() => {
     try {
       return initial ? normalizeDesign(initial) : emptyDesign();
@@ -587,7 +587,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
   }, []);
 
   const requestClose = useCallback(() => {
-    if (dirty && !confirmAsk(t('Ungespeicherte Änderungen verwerfen?'))) return;
+    if (dirty && !confirmAsk(t('Discard unsaved changes?'))) return;
     onClose();
   }, [dirty, onClose]);
 
@@ -833,7 +833,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
       if (f?.block.type === 'text') return updateBlock(sel.id, { props: { text: `${f.block.props.text}${token}` } });
       if (f?.block.type === 'heading') return updateBlock(sel.id, { props: { text: `${f.block.props.text} ${token}` } });
     }
-    toast(t('Erst in ein Textfeld klicken, dann den Platzhalter wählen'));
+    toast(t('Click into a text field first, then choose the placeholder'));
   };
 
   const pickImage = (apply: (url: string) => void) => {
@@ -845,7 +845,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
     if (sel?.kind !== 'section') return;
     const sec = design.sections.find((x) => x.id === sel.id);
     if (!sec) return;
-    const r = await act(() => api.post('/api/email-builder/sections', { name, section: sec }), t('Abschnitt gespeichert'));
+    const r = await act(() => api.post('/api/email-builder/sections', { name, section: sec }), t('Section saved'));
     if (r) {
       setModal(null);
       sections.reload();
@@ -860,7 +860,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
 
   // --- panels ---
   const palette = (
-    <aside className="eb-palette" aria-label={t('Blöcke')} data-tour="eb-palette">
+    <aside className="eb-palette" aria-label={t('Blocks')} data-tour="eb-palette">
       <div className="eb-pal-group">{t('Layout')}</div>
       <div className="eb-pal-grid">
         {([1, 2, 3] as const).map((n) => (
@@ -875,11 +875,11 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
             onKeyDown={(e) => e.key === 'Enter' && quickAddSection(newSection(n, [], LAYOUTS[n][0]))}
           >
             <Icon name={n === 1 ? 'column1' : n === 2 ? 'columns2' : 'columns3'} />
-            <span>{t.plural(n, { one: '1 Spalte', other: '{n} Spalten' })}</span>
+            <span>{t.plural(n, { one: '1 column', other: '{n} columns' })}</span>
           </div>
         ))}
       </div>
-      <div className="eb-pal-group">{t('Inhalt')}</div>
+      <div className="eb-pal-group">{t('Content')}</div>
       <div className="eb-pal-grid">
         {PALETTE.map((type) => (
           <div key={type} className="eb-pal-item" role="button" tabIndex={0} draggable onDragStart={(e) => startDrag(e, { kind: 'new-block', type })} onClick={() => quickAddBlock(type)} onKeyDown={(e) => e.key === 'Enter' && quickAddBlock(type)}>
@@ -888,58 +888,58 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
           </div>
         ))}
       </div>
-      <div className="eb-pal-group">{t('Meine Abschnitte')}</div>
+      <div className="eb-pal-group">{t('My sections')}</div>
       {(sections.data ?? []).map((r) => (
-        <div key={r.id} className="eb-saved" draggable onDragStart={(e) => startDrag(e, { kind: 'saved', section: r.section })} onClick={() => quickAddSection(cloneSection(r.section))} role="button" tabIndex={0} title={t('Ziehen oder klicken zum Einfügen')}>
+        <div key={r.id} className="eb-saved" draggable onDragStart={(e) => startDrag(e, { kind: 'saved', section: r.section })} onClick={() => quickAddSection(cloneSection(r.section))} role="button" tabIndex={0} title={t('Drag or click to insert')}>
           <Icon name="bookmark" size={14} />
           <span className="grow">{r.name}</span>
           <button
             type="button"
             className="icon-btn"
-            aria-label={t('{name} löschen', { name: r.name })}
+            aria-label={t('Delete {name}', { name: r.name })}
             onClick={(e) => {
               e.stopPropagation();
-              if (confirmAsk(t('Abschnitt „{name}“ löschen?', { name: r.name }))) void act(() => api.del(`/api/email-builder/sections/${r.id}`)).then(sections.reload);
+              if (confirmAsk(t('Delete the section “{name}”?', { name: r.name }))) void act(() => api.del(`/api/email-builder/sections/${r.id}`)).then(sections.reload);
             }}
           >
             ✕
           </button>
         </div>
       ))}
-      {!sections.data?.length && <p className="muted small eb-pal-hint">{t('Abschnitt anklicken → „Speichern“, um ihn wiederzuverwenden.')}</p>}
+      {!sections.data?.length && <p className="muted small eb-pal-hint">{t('Click a section → “Save” to reuse it.')}</p>}
       <button type="button" className="btn secondary small eb-pal-starters" onClick={() => setModal('starters')}>
-        <Icon name="template" size={14} /> {t('Vorlagen')}
+        <Icon name="template" size={14} /> {t('Templates')}
       </button>
     </aside>
   );
 
-  /** Look of a block (Einfach-Modus: behind a "Darstellung" toggle that opens when something differs from the block's defaults). */
+  /** Look of a block (Einfach-Modus: behind a "Appearance" toggle that opens when something differs from the block's defaults). */
   const styleFields = (b: Block, opts: { color?: boolean; font?: boolean; align?: boolean } = {}, extra?: { node: ReactNode; values: unknown[] }) => {
     const st = b.style;
     return (
-      <MoreFields key={b.id} id="eb-style" label={t('Darstellung')} values={[...changedAgainst(st as Record<string, unknown>, blockDefaults(b.type).style as Record<string, unknown>), ...(extra?.values ?? [])]}>
-        {!simple && <div className="eb-sub">{t('Darstellung')}</div>}
+      <MoreFields key={b.id} id="eb-style" label={t('Appearance')} values={[...changedAgainst(st as Record<string, unknown>, blockDefaults(b.type).style as Record<string, unknown>), ...(extra?.values ?? [])]}>
+        {!simple && <div className="eb-sub">{t('Appearance')}</div>}
         {extra?.node}
         {opts.align !== false && (
-          <Row label={t('Ausrichtung')}>
+          <Row label={t('Alignment')}>
             <Segmented<Align>
               value={st.align ?? 'left'}
               options={[
-                ['left', t('Links')],
-                ['center', t('Mitte')],
-                ['right', t('Rechts')],
+                ['left', t('Left')],
+                ['center', t('Centre')],
+                ['right', t('Right')],
               ]}
               onChange={(v) => updateBlock(b.id, { style: { align: v } })}
             />
           </Row>
         )}
         <div className="grid2">
-          <NumInput label={t('Abstand oben/unten')} value={st.paddingY} min={0} max={120} onChange={(v) => updateBlock(b.id, { style: { paddingY: v ?? 0 } }, 'py')} />
-          <NumInput label={t('Abstand seitlich')} value={st.paddingX} min={0} max={120} onChange={(v) => updateBlock(b.id, { style: { paddingX: v ?? 0 } }, 'px')} />
+          <NumInput label={t('Padding top/bottom')} value={st.paddingY} min={0} max={120} onChange={(v) => updateBlock(b.id, { style: { paddingY: v ?? 0 } }, 'py')} />
+          <NumInput label={t('Padding left/right')} value={st.paddingX} min={0} max={120} onChange={(v) => updateBlock(b.id, { style: { paddingX: v ?? 0 } }, 'px')} />
         </div>
-        {opts.font && <NumInput label={t('Schriftgröße')} value={st.fontSize} min={8} max={72} placeholder={t('Standard')} onChange={(v) => updateBlock(b.id, { style: { fontSize: v } }, 'fs')} />}
-        {opts.color !== false && <ColorInput label={t('Textfarbe')} value={st.color} allowEmpty fallback={s.textColor} onChange={(v) => updateBlock(b.id, { style: { color: v } }, 'color')} />}
-        <ColorInput label={t('Hintergrund')} value={st.background} allowEmpty onChange={(v) => updateBlock(b.id, { style: { background: v } }, 'bg')} />
+        {opts.font && <NumInput label={t('Font size')} value={st.fontSize} min={8} max={72} placeholder={t('Default')} onChange={(v) => updateBlock(b.id, { style: { fontSize: v } }, 'fs')} />}
+        {opts.color !== false && <ColorInput label={t('Text colour')} value={st.color} allowEmpty fallback={s.textColor} onChange={(v) => updateBlock(b.id, { style: { color: v } }, 'color')} />}
+        <ColorInput label={t('Background')} value={st.background} allowEmpty onChange={(v) => updateBlock(b.id, { style: { background: v } }, 'bg')} />
       </MoreFields>
     );
   };
@@ -954,13 +954,13 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
             <Row label={t('Text')}>
               <PInput value={p.text} onChange={(v) => set({ text: v }, 'text')} />
             </Row>
-            <Row label={t('Größe')}>
+            <Row label={t('Size')}>
               <Segmented<number>
                 value={p.level}
                 options={[
-                  [1, 'H1', t('Groß')],
-                  [2, 'H2', t('Mittel')],
-                  [3, 'H3', t('Klein')],
+                  [1, 'H1', t('Large')],
+                  [2, 'H2', t('Medium')],
+                  [3, 'H3', t('Small')],
                 ]}
                 onChange={(v) => set({ level: v })}
               />
@@ -983,7 +983,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
       case 'image':
         return (
           <>
-            <Row label={t('Bild-Adresse')}>
+            <Row label={t('Image URL')}>
               <div className="eb-inline">
                 <PInput value={p.src} placeholder="https://…" onChange={(v) => set({ src: v }, 'src')} />
                 <button type="button" className="btn secondary small" onClick={() => pickImage((url) => set({ src: url }))}>
@@ -991,22 +991,22 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
                 </button>
               </div>
             </Row>
-            <Row label={t('Alternativtext')} hint={t('Wird angezeigt, wenn Bilder blockiert sind, und vorgelesen.')}>
+            <Row label={t('Alt text')} hint={t('Shown when images are blocked, and read out by screen readers.')}>
               <PInput value={p.alt} onChange={(v) => set({ alt: v }, 'alt')} />
             </Row>
             <Row label={t('Link (optional)')}>
               <PInput value={p.href} placeholder="https://…" onChange={(v) => set({ href: v }, 'href')} />
             </Row>
-            {styleFields(b, { color: false }, { node: <NumInput label={t('Breite (leer = volle Breite)')} value={p.width || undefined} min={20} max={1200} placeholder={t('voll')} onChange={(v) => set({ width: v ?? 0 }, 'width')} />, values: [Number(p.width) > 0] })}
+            {styleFields(b, { color: false }, { node: <NumInput label={t('Width (empty = full width)')} value={p.width || undefined} min={20} max={1200} placeholder={t('full')} onChange={(v) => set({ width: v ?? 0 }, 'width')} />, values: [Number(p.width) > 0] })}
           </>
         );
       case 'button':
         return (
           <>
-            <Row label={t('Beschriftung')}>
+            <Row label={t('Label')}>
               <PInput value={p.label} onChange={(v) => set({ label: v }, 'label')} />
             </Row>
-            <Row label={t('Link')} hint={t('https://…, mailto:… oder tel:…')}>
+            <Row label={t('Link')} hint={t('https://…, mailto:… or tel:…')}>
               <PInput value={p.href} onChange={(v) => set({ href: v }, 'href')} />
             </Row>
             {styleFields(
@@ -1016,12 +1016,12 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
                 node: (
                   <>
                     <div className="grid2">
-                      <ColorInput label={t('Button-Farbe')} value={p.background} onChange={(v) => set({ background: v || '#2563eb' }, 'btnbg')} />
-                      <ColorInput label={t('Schriftfarbe')} value={p.textColor} onChange={(v) => set({ textColor: v || '#ffffff' }, 'btnfg')} />
+                      <ColorInput label={t('Button colour')} value={p.background} onChange={(v) => set({ background: v || '#2563eb' }, 'btnbg')} />
+                      <ColorInput label={t('Text colour')} value={p.textColor} onChange={(v) => set({ textColor: v || '#ffffff' }, 'btnfg')} />
                     </div>
-                    <NumInput label={t('Ecken-Rundung')} value={p.radius} min={0} max={40} onChange={(v) => set({ radius: v ?? 0 }, 'radius')} />
+                    <NumInput label={t('Corner radius')} value={p.radius} min={0} max={40} onChange={(v) => set({ radius: v ?? 0 }, 'radius')} />
                     <label className="check">
-                      <input type="checkbox" checked={!!p.fullWidth} onChange={(e) => set({ fullWidth: e.target.checked })} /> {t('Volle Breite')}
+                      <input type="checkbox" checked={!!p.fullWidth} onChange={(e) => set({ fullWidth: e.target.checked })} /> {t('Full width')}
                     </label>
                   </>
                 ),
@@ -1033,40 +1033,40 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
       case 'divider':
         return (
           <>
-            <ColorInput label={t('Farbe')} value={p.color} onChange={(v) => set({ color: v || '#e5e7eb' }, 'color')} />
+            <ColorInput label={t('Colour')} value={p.color} onChange={(v) => set({ color: v || '#e5e7eb' }, 'color')} />
             <div className="grid2">
-              <NumInput label={t('Stärke')} value={p.thickness} min={1} max={10} onChange={(v) => set({ thickness: v ?? 1 }, 'th')} />
-              <NumInput label={t('Breite')} value={p.width} min={10} max={100} suffix="%" onChange={(v) => set({ width: v ?? 100 }, 'w')} />
+              <NumInput label={t('Weight')} value={p.thickness} min={1} max={10} onChange={(v) => set({ thickness: v ?? 1 }, 'th')} />
+              <NumInput label={t('Width')} value={p.width} min={10} max={100} suffix="%" onChange={(v) => set({ width: v ?? 100 }, 'w')} />
             </div>
             {styleFields(b, { color: false })}
           </>
         );
       case 'spacer':
-        return <NumInput label={t('Höhe')} value={p.height} min={4} max={200} onChange={(v) => set({ height: v ?? 24 }, 'h')} />;
+        return <NumInput label={t('Height')} value={p.height} min={4} max={200} onChange={(v) => set({ height: v ?? 24 }, 'h')} />;
       case 'social':
         return (
           <>
-            <Row label={t('Darstellung')}>
+            <Row label={t('Appearance')}>
               <Segmented
                 value={p.variant}
                 options={[
-                  ['icons', t('Symbole')],
-                  ['text', t('Text-Links')],
+                  ['icons', t('Icons')],
+                  ['text', t('Text links')],
                 ]}
                 onChange={(v) => set({ variant: v })}
               />
             </Row>
             {(p.items as { network: string; url: string }[]).map((it, i) => (
               <div key={i} className="eb-social-row">
-                <select value={it.network} onChange={(e) => set({ items: p.items.map((x: any, j: number) => (j === i ? { ...x, network: e.target.value } : x)) })} aria-label={t('Netzwerk')}>
+                <select value={it.network} onChange={(e) => set({ items: p.items.map((x: any, j: number) => (j === i ? { ...x, network: e.target.value } : x)) })} aria-label={t('Network')}>
                   {Object.entries(SOCIAL_NETWORKS).map(([k, n]) => (
                     <option key={k} value={k}>
                       {t(n.label)}
                     </option>
                   ))}
                 </select>
-                <input value={it.url} placeholder="https://…" onChange={(e) => set({ items: p.items.map((x: any, j: number) => (j === i ? { ...x, url: e.target.value } : x)) }, `url${i}`)} aria-label={t('Adresse')} />
-                <button type="button" className="icon-btn" aria-label={t('Entfernen')} onClick={() => set({ items: p.items.filter((_: any, j: number) => j !== i) })}>
+                <input value={it.url} placeholder="https://…" onChange={(e) => set({ items: p.items.map((x: any, j: number) => (j === i ? { ...x, url: e.target.value } : x)) }, `url${i}`)} aria-label={t('Address')} />
+                <button type="button" className="icon-btn" aria-label={t('Remove')} onClick={() => set({ items: p.items.filter((_: any, j: number) => j !== i) })}>
                   ✕
                 </button>
               </div>
@@ -1080,10 +1080,10 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
       case 'video':
         return (
           <>
-            <Row label={t('Video-Link')} hint={t('YouTube-Links bekommen das Vorschaubild automatisch.')}>
+            <Row label={t('Video link')} hint={t('YouTube links get their thumbnail automatically.')}>
               <PInput value={p.url} placeholder="https://youtube.com/watch?v=…" onChange={(v) => set({ url: v }, 'url')} />
             </Row>
-            <Row label={t('Vorschaubild (optional)')}>
+            <Row label={t('Thumbnail (optional)')}>
               <div className="eb-inline">
                 <PInput value={p.thumbnail} placeholder="https://…" onChange={(v) => set({ thumbnail: v }, 'thumb')} />
                 <button type="button" className="btn secondary small" onClick={() => pickImage((url) => set({ thumbnail: url }))}>
@@ -1091,10 +1091,10 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
                 </button>
               </div>
             </Row>
-            <Row label={t('Bildunterschrift')}>
+            <Row label={t('Caption')}>
               <PInput value={p.caption} onChange={(v) => set({ caption: v }, 'caption')} />
             </Row>
-            <Row label={t('Alternativtext')}>
+            <Row label={t('Alt text')}>
               <PInput value={p.alt} onChange={(v) => set({ alt: v }, 'alt')} />
             </Row>
             {styleFields(b, { color: false })}
@@ -1103,7 +1103,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
       case 'html':
         return (
           <>
-            <Row label="HTML" hint={t('Eigenes HTML mit Inline-Styles. Skripte, Formulare und iframes werden entfernt.')}>
+            <Row label="HTML" hint={t('Your own HTML with inline styles. Scripts, forms and iframes are removed.')}>
               <PTextarea value={p.html} onChange={(v) => set({ html: v }, 'html')} rows={12} mono />
             </Row>
             {styleFields(b, { align: false })}
@@ -1113,21 +1113,21 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
         return (
           <>
             <p className="muted small" style={{ marginTop: 0 }}>
-              {t('Pflicht in Kampagnen: Firmenname, Adresse und Abmeldelink. Der persönliche Abmeldelink wird beim Versand eingesetzt.')}
+              {t('Required in campaigns: company name, address and unsubscribe link. The personal unsubscribe link is filled in when sending.')}
             </p>
-            <Row label={t('Firma')}>
+            <Row label={t('Company')}>
               <PInput value={p.company} onChange={(v) => set({ company: v }, 'company')} />
             </Row>
-            <Row label={t('Adresse')}>
+            <Row label={t('Address')}>
               <PTextarea value={p.address} onChange={(v) => set({ address: v }, 'address')} rows={2} />
             </Row>
-            <Row label={t('Hinweistext')}>
+            <Row label={t('Notice')}>
               <PTextarea value={p.text} onChange={(v) => set({ text: v }, 'ftext')} rows={2} />
             </Row>
-            <Row label={t('Text des Abmeldelinks')}>
+            <Row label={t('Unsubscribe link text')}>
               <PInput value={p.unsubscribeLabel} onChange={(v) => set({ unsubscribeLabel: v }, 'unsub')} />
             </Row>
-            <Row label={t('Einstellungs-Link (optional)')} hint={t('Leer = „Einstellungen“, wenn das Einstellungs-Center aktiv ist.')}>
+            <Row label={t('Preferences link (optional)')} hint={t('Empty = “Settings” when the preference centre is on.')}>
               <PInput value={p.preferencesLabel} onChange={(v) => set({ preferencesLabel: v }, 'preflabel')} />
             </Row>
             {styleFields(b, { font: true })}
@@ -1138,7 +1138,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
 
   const sectionPanel = (sec: Section) => (
     <>
-      <Row label={t('Spalten')}>
+      <Row label={t('Columns')}>
         <div className="eb-layouts">
           {Object.values(LAYOUTS)
             .flat()
@@ -1151,23 +1151,23 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
             ))}
         </div>
       </Row>
-      <p className="muted small">{t('Auf dem Handy stehen die Spalten untereinander.')}</p>
-      <MoreFields key={sec.id} id="eb-section" label={t('Darstellung')} values={changedAgainst(sec.style as Record<string, unknown>, { background: '', paddingY: 0, paddingX: 0 })}>
-        <ColorInput label={t('Hintergrund')} value={sec.style.background} allowEmpty onChange={(v) => updateSection(sec.id, { background: v }, 'bg')} />
+      <p className="muted small">{t('On phones the columns are stacked.')}</p>
+      <MoreFields key={sec.id} id="eb-section" label={t('Appearance')} values={changedAgainst(sec.style as Record<string, unknown>, { background: '', paddingY: 0, paddingX: 0 })}>
+        <ColorInput label={t('Background')} value={sec.style.background} allowEmpty onChange={(v) => updateSection(sec.id, { background: v }, 'bg')} />
         <div className="grid2">
-          <NumInput label={t('Innenabstand oben/unten')} value={sec.style.paddingY} min={0} max={120} onChange={(v) => updateSection(sec.id, { paddingY: v ?? 0 }, 'py')} />
-          <NumInput label={t('Innenabstand seitlich')} value={sec.style.paddingX} min={0} max={120} onChange={(v) => updateSection(sec.id, { paddingX: v ?? 0 }, 'px')} />
+          <NumInput label={t('Inner padding top/bottom')} value={sec.style.paddingY} min={0} max={120} onChange={(v) => updateSection(sec.id, { paddingY: v ?? 0 }, 'py')} />
+          <NumInput label={t('Inner padding left/right')} value={sec.style.paddingX} min={0} max={120} onChange={(v) => updateSection(sec.id, { paddingX: v ?? 0 }, 'px')} />
         </div>
       </MoreFields>
       <div className="eb-panel-actions">
         <button type="button" className="btn secondary small" onClick={() => setModal('save-section')}>
-          <Icon name="bookmark" size={14} /> {t('Als Abschnitt speichern')}
+          <Icon name="bookmark" size={14} /> {t('Save as section')}
         </button>
         <button type="button" className="btn secondary small" onClick={() => duplicateSection(sec.id)}>
-          <Icon name="copy" size={14} /> {t('Duplizieren')}
+          <Icon name="copy" size={14} /> {t('Duplicate')}
         </button>
         <button type="button" className="btn danger small" onClick={() => removeSection(sec.id)}>
-          <Icon name="trash" size={14} /> {t('Löschen')}
+          <Icon name="trash" size={14} /> {t('Delete')}
         </button>
       </div>
     </>
@@ -1175,18 +1175,18 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
 
   const settingsPanel = (
     <>
-      <Row label={t('Vorschautext (Preheader)')} hint={t('Steht im Posteingang neben dem Betreff.')}>
-        <PInput value={s.preheader} onChange={(v) => updateSettings({ preheader: v }, 'pre')} placeholder={t('z. B. Nur diese Woche: 20 % Rabatt')} />
+      <Row label={t('Preview text (preheader)')} hint={t('Shown in the inbox next to the subject.')}>
+        <PInput value={s.preheader} onChange={(v) => updateSettings({ preheader: v }, 'pre')} placeholder={t('e.g. This week only: 20% off')} />
       </Row>
-      <MoreFields id="eb-settings" label={t('Darstellung')} values={changedAgainst(s as unknown as Record<string, unknown>, DEFAULT_SETTINGS as unknown as Record<string, unknown>, ['width', 'background', 'contentBackground', 'textColor', 'linkColor', 'fontFamily', 'fontSize'])}>
-        <NumInput label={t('Breite')} value={s.width} min={320} max={900} onChange={(v) => updateSettings({ width: v ?? 600 }, 'width')} />
+      <MoreFields id="eb-settings" label={t('Appearance')} values={changedAgainst(s as unknown as Record<string, unknown>, DEFAULT_SETTINGS as unknown as Record<string, unknown>, ['width', 'background', 'contentBackground', 'textColor', 'linkColor', 'fontFamily', 'fontSize'])}>
+        <NumInput label={t('Width')} value={s.width} min={320} max={900} onChange={(v) => updateSettings({ width: v ?? 600 }, 'width')} />
         <div className="grid2">
-          <ColorInput label={t('Hintergrund')} value={s.background} onChange={(v) => updateSettings({ background: v || '#f3f4f6' }, 'bg')} />
-          <ColorInput label={t('Inhalt')} value={s.contentBackground} onChange={(v) => updateSettings({ contentBackground: v || '#ffffff' }, 'cbg')} />
+          <ColorInput label={t('Background')} value={s.background} onChange={(v) => updateSettings({ background: v || '#f3f4f6' }, 'bg')} />
+          <ColorInput label={t('Content')} value={s.contentBackground} onChange={(v) => updateSettings({ contentBackground: v || '#ffffff' }, 'cbg')} />
           <ColorInput label={t('Text')} value={s.textColor} onChange={(v) => updateSettings({ textColor: v || '#1f2937' }, 'tc')} />
-          <ColorInput label={t('Links')} value={s.linkColor} onChange={(v) => updateSettings({ linkColor: v || '#2563eb' }, 'lc')} />
+          <ColorInput label={t('Left')} value={s.linkColor} onChange={(v) => updateSettings({ linkColor: v || '#2563eb' }, 'lc')} />
         </div>
-        <Row label={t('Schrift')}>
+        <Row label={t('Font')}>
           <select value={s.fontFamily} onChange={(e) => updateSettings({ fontFamily: e.target.value })}>
             {FONTS.map(([f, l]) => (
               <option key={f} value={f}>
@@ -1195,11 +1195,11 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
             ))}
           </select>
         </Row>
-        <NumInput label={t('Schriftgröße')} value={s.fontSize} min={10} max={24} onChange={(v) => updateSettings({ fontSize: v ?? 16 }, 'fs')} />
+        <NumInput label={t('Font size')} value={s.fontSize} min={10} max={24} onChange={(v) => updateSettings({ fontSize: v ?? 16 }, 'fs')} />
       </MoreFields>
       {issues.length > 0 && (
         <div className="eb-issues">
-          <div className="eb-sub">{t('Prüfung')}</div>
+          <div className="eb-sub">{t('Check')}</div>
           {issues.map((i, k) => (
             <p key={k} className={i.level}>
               {i.level === 'error' ? '⚠ ' : 'ℹ '}
@@ -1211,7 +1211,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
     </>
   );
 
-  const panelTitle = selBlock ? t(BLOCK_META[selBlock.block.type][1]) : selSection ? t('Abschnitt') : t('E-Mail-Einstellungen');
+  const panelTitle = selBlock ? t(BLOCK_META[selBlock.block.type][1]) : selSection ? t('Section') : t('Email settings');
 
   return (
     <InsertCtx.Provider value={insertTarget}>
@@ -1222,35 +1222,35 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
           </strong>
           {initialSubject !== undefined && (
             <div className="eb-subject">
-              <PInput value={subject} onChange={setSubject} placeholder={t('Betreff')} />
+              <PInput value={subject} onChange={setSubject} placeholder={t('Subject')} />
             </div>
           )}
           <div className="eb-tools" data-tour="eb-tools">
-            <button type="button" className="icon-btn" title={t('Rückgängig (Strg+Z)')} aria-label={t('Rückgängig')} disabled={!canUndo} onClick={undo}>
+            <button type="button" className="icon-btn" title={t('Undo (Ctrl+Z)')} aria-label={t('Undo')} disabled={!canUndo} onClick={undo}>
               <Icon name="undo" />
             </button>
-            <button type="button" className="icon-btn" title={t('Wiederholen (Strg+Y)')} aria-label={t('Wiederholen')} disabled={!canRedo} onClick={redo}>
+            <button type="button" className="icon-btn" title={t('Redo (Ctrl+Y)')} aria-label={t('Redo')} disabled={!canRedo} onClick={redo}>
               <Icon name="redo" />
             </button>
             <Segmented
               value={device}
               options={[
                 ['desktop', <Icon key="d" name="monitor" />, t('Desktop')],
-                ['mobile', <Icon key="m" name="sms" />, t('Handy')],
+                ['mobile', <Icon key="m" name="sms" />, t('Phone')],
               ]}
               onChange={setDevice}
             />
             <Segmented
               value={view}
               options={[
-                ['edit', t('Bearbeiten')],
-                ['preview', t('Vorschau')],
+                ['edit', t('Edit')],
+                ['preview', t('Preview')],
                 ['text', t('Text')],
               ]}
               onChange={setView}
             />
             {view === 'edit' && (
-              <button type="button" className="icon-btn eb-only-narrow" title={t('E-Mail-Einstellungen')} aria-label={t('E-Mail-Einstellungen')} onClick={() => (setSel(null), setPanelOpen((o) => !o || !!sel))}>
+              <button type="button" className="icon-btn eb-only-narrow" title={t('Email settings')} aria-label={t('Email settings')} onClick={() => (setSel(null), setPanelOpen((o) => !o || !!sel))}>
                 <Icon name="settings" />
               </button>
             )}
@@ -1258,11 +1258,11 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
               <Icon name="send" size={14} /> {t('Test')}
             </button>
             <button type="button" className="btn small" data-tour="eb-save" disabled={saving} onClick={save} title={errors.length ? errors.map((e) => issueText(e.text)).join('\n') : undefined}>
-              {saving ? t('Speichert…') : dirty ? t('Speichern') : t('Gespeichert ✓')}
+              {saving ? t('Saving…') : dirty ? t('Save') : t('Saved ✓')}
               {errors.length > 0 && <span className="eb-err-dot">{errors.length}</span>}
             </button>
           </div>
-          <button type="button" className="icon-btn eb-close" data-tour="eb-close" onClick={requestClose} aria-label={t('Schließen')} title={t('Schließen (Esc)')}>
+          <button type="button" className="icon-btn eb-close" data-tour="eb-close" onClick={requestClose} aria-label={t('Close')} title={t('Close (Esc)')}>
             ✕
           </button>
         </header>
@@ -1270,7 +1270,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
           {view === 'edit' && palette}
           <main data-tour="eb-canvas" className={`eb-canvas${device === 'mobile' ? ' mobile' : ''}`} style={{ background: s.background }} onClick={() => select(null)}>
             {view === 'preview' ? (
-              <iframe className="eb-preview" title={t('Vorschau')} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={previewHtml} style={{ width: device === 'mobile' ? 375 : '100%' }} />
+              <iframe className="eb-preview" title={t('Preview')} sandbox="allow-popups allow-popups-to-escape-sandbox" srcDoc={previewHtml} style={{ width: device === 'mobile' ? 375 : '100%' }} />
             ) : view === 'text' ? (
               <pre className="eb-text-preview" style={{ maxWidth: paperWidth }}>
                 {previewText}
@@ -1293,19 +1293,19 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
                       {...pressable((e) => (e.stopPropagation(), select({ kind: 'section', id: sec.id })))}
                     >
                       <div className="eb-sec-tools" onClick={(e) => e.stopPropagation()}>
-                        <span className="eb-grip" draggable onDragStart={(e) => startDrag(e, { kind: 'section', id: sec.id })} title={t('Abschnitt verschieben (ziehen)')}>
+                        <span className="eb-grip" draggable onDragStart={(e) => startDrag(e, { kind: 'section', id: sec.id })} title={t('Move section (drag)')}>
                           <Icon name="grip" size={14} />
                         </span>
-                        <button type="button" title={t('Nach oben')} aria-label={t('Abschnitt nach oben')} onClick={() => nudgeSection(sec.id, -1)}>
+                        <button type="button" title={t('Move up')} aria-label={t('Move section up')} onClick={() => nudgeSection(sec.id, -1)}>
                           <Icon name="up" size={13} />
                         </button>
-                        <button type="button" title={t('Nach unten')} aria-label={t('Abschnitt nach unten')} onClick={() => nudgeSection(sec.id, 1)}>
+                        <button type="button" title={t('Move down')} aria-label={t('Move section down')} onClick={() => nudgeSection(sec.id, 1)}>
                           <Icon name="down" size={13} />
                         </button>
-                        <button type="button" title={t('Duplizieren')} aria-label={t('Abschnitt duplizieren')} onClick={() => duplicateSection(sec.id)}>
+                        <button type="button" title={t('Duplicate')} aria-label={t('Duplicate section')} onClick={() => duplicateSection(sec.id)}>
                           <Icon name="copy" size={13} />
                         </button>
-                        <button type="button" title={t('Löschen')} aria-label={t('Abschnitt löschen')} onClick={() => removeSection(sec.id)}>
+                        <button type="button" title={t('Delete')} aria-label={t('Delete section')} onClick={() => removeSection(sec.id)}>
                           <Icon name="trash" size={13} />
                         </button>
                       </div>
@@ -1326,16 +1326,16 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
                                   {b.type === 'html' ? <HtmlBlockPreview html={renderBlockHtml(design, sec, ci, b)} /> : <div dangerouslySetInnerHTML={{ __html: renderBlockHtml(design, sec, ci, b) }} />}
                                   {sel?.id === b.id && (
                                     <div className="eb-blk-tools" onClick={(e) => e.stopPropagation()}>
-                                      <button type="button" title={t('Nach oben')} aria-label={t('Nach oben')} onClick={() => nudgeBlock(b.id, -1)}>
+                                      <button type="button" title={t('Move up')} aria-label={t('Move up')} onClick={() => nudgeBlock(b.id, -1)}>
                                         <Icon name="up" size={13} />
                                       </button>
-                                      <button type="button" title={t('Nach unten')} aria-label={t('Nach unten')} onClick={() => nudgeBlock(b.id, 1)}>
+                                      <button type="button" title={t('Move down')} aria-label={t('Move down')} onClick={() => nudgeBlock(b.id, 1)}>
                                         <Icon name="down" size={13} />
                                       </button>
-                                      <button type="button" title={t('Duplizieren')} aria-label={t('Duplizieren')} onClick={() => duplicateBlock(b.id)}>
+                                      <button type="button" title={t('Duplicate')} aria-label={t('Duplicate')} onClick={() => duplicateBlock(b.id)}>
                                         <Icon name="copy" size={13} />
                                       </button>
-                                      <button type="button" title={t('Löschen (Entf)')} aria-label={t('Löschen')} onClick={() => removeBlock(b.id)}>
+                                      <button type="button" title={t('Delete (Del)')} aria-label={t('Delete')} onClick={() => removeBlock(b.id)}>
                                         <Icon name="trash" size={13} />
                                       </button>
                                     </div>
@@ -1344,7 +1344,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
                               </Fragment>
                             ))}
                             {drop?.kind === 'block' && drop.s === si && drop.c === ci && drop.i === col.blocks.length && <div className="eb-ind" />}
-                            {!col.blocks.length && <div className="eb-col-empty">{t('Block hierher ziehen')}</div>}
+                            {!col.blocks.length && <div className="eb-col-empty">{t('Drag a block here')}</div>}
                           </div>
                         ))}
                       </div>
@@ -1354,9 +1354,9 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
                 {drop?.kind === 'section' && drop.index === design.sections.length && <div className="eb-ind" />}
                 {!design.sections.length && (
                   <div className="eb-empty">
-                    <p>{t('Ziehe Blöcke von links hierher – oder tippe sie an.')}</p>
+                    <p>{t('Drag blocks here from the left – or tap them.')}</p>
                     <button type="button" className="btn secondary small" data-tour="eb-starters" onClick={(e) => (e.stopPropagation(), setModal('starters'))}>
-                      {t('Mit einer Vorlage beginnen')}
+                      {t('Start from a template')}
                     </button>
                   </div>
                 )}
@@ -1364,11 +1364,11 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
             )}
           </main>
           {view === 'edit' && (
-            <aside className={`eb-panel${panelOpen ? ' open' : ''}`} aria-label={t('Einstellungen')} data-tour="eb-panel">
+            <aside className={`eb-panel${panelOpen ? ' open' : ''}`} aria-label={t('Settings')} data-tour="eb-panel">
               <div className="eb-panel-head">
                 <strong>{panelTitle}</strong>
                 <MergeSelect customFields={customFields} onPick={insertMerge} />
-                <button type="button" className="icon-btn" aria-label={t('Schließen')} title={sel ? t('Auswahl aufheben') : t('Schließen')} onClick={() => (sel ? select(null) : setPanelOpen(false))}>
+                <button type="button" className="icon-btn" aria-label={t('Close')} title={sel ? t('Clear selection') : t('Close')} onClick={() => (sel ? select(null) : setPanelOpen(false))}>
                   ✕
                 </button>
               </div>
@@ -1383,7 +1383,7 @@ export function EmailBuilder({ initial, subject: initialSubject, mode, onSave, o
             location={location}
             onClose={() => setModal(null)}
             onPick={(d, subj) => {
-              if (design.sections.length && !confirmAsk(t('Aktuelles Design durch die Vorlage ersetzen?'))) return;
+              if (design.sections.length && !confirmAsk(t('Replace the current design with the template?'))) return;
               edit((cur) => {
                 cur.settings = d.settings;
                 cur.sections = d.sections;
@@ -1431,24 +1431,24 @@ export function EmailDesignField({ design, subject, mode, disabled, onChange, on
     <>
       {design ? (
         <div className="eb-field">
-          <div className="eb-field-thumb" onClick={() => !disabled && setOpen(true)} onKeyDown={(e) => e.key === 'Enter' && !disabled && setOpen(true)} role="button" tabIndex={0} aria-label={t('Vorschau – öffnet den Designer')}>
-            <iframe title={t('Vorschau')} srcDoc={thumb} sandbox="" tabIndex={-1} />
+          <div className="eb-field-thumb" onClick={() => !disabled && setOpen(true)} onKeyDown={(e) => e.key === 'Enter' && !disabled && setOpen(true)} role="button" tabIndex={0} aria-label={t('Preview – opens the designer')}>
+            <iframe title={t('Preview')} srcDoc={thumb} sandbox="" tabIndex={-1} />
           </div>
           <div className="eb-field-actions">
             <button type="button" className="btn" data-tour="eb-open" disabled={disabled} onClick={() => setOpen(true)}>
-              <Icon name="edit" size={14} /> {t('Design bearbeiten')}
+              <Icon name="edit" size={14} /> {t('Edit design')}
             </button>
             {onRemove && (
-              <button type="button" className="btn ghost small" disabled={disabled} onClick={() => confirmAsk(t('Design entfernen und wieder als Text schreiben?')) && onRemove()}>
-                {t('Als Text schreiben')}
+              <button type="button" className="btn ghost small" disabled={disabled} onClick={() => confirmAsk(t('Remove the design and write plain text again?')) && onRemove()}>
+                {t('Write as text')}
               </button>
             )}
-            <small className="muted">{t('Gestaltet mit dem E-Mail-Designer. Platzhalter wie')} {'{{contact.first_name}}'} {t('werden beim Versand ersetzt.')}</small>
+            <small className="muted">{t('Designed with the email designer. Placeholders like')} {'{{contact.first_name}}'} {t('are replaced when sending.')}</small>
           </div>
         </div>
       ) : (
         <button type="button" className="btn secondary" data-tour="eb-open" disabled={disabled} onClick={() => setOpen(true)}>
-          <Icon name="template" size={14} /> {t('Mit E-Mail-Designer gestalten')}
+          <Icon name="template" size={14} /> {t('Design with the email designer')}
         </button>
       )}
       {open &&

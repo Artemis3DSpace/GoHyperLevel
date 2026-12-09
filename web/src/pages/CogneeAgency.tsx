@@ -30,7 +30,7 @@ export function CogneeAgencySetup() {
   const runTest = async () => setTest((await act(() => api.post<Json>('/api/agency/cognee/test', {}))) ?? null);
   const save = async () => {
     setBusy(true);
-    const r = await act(() => api.put<Json>('/api/agency/cognee', body()), 'Gespeichert');
+    const r = await act(() => api.put<Json>('/api/agency/cognee', body()), 'Saved');
     setBusy(false);
     if (!r) return;
     set({ secret: '' });
@@ -51,22 +51,22 @@ export function CogneeAgencySetup() {
           Der Cognee-Server antwortet ohne Anmeldung – die Zugriffskontrolle ist aus. Es wird nichts übertragen, bis <code>ENABLE_BACKEND_ACCESS_CONTROL=true</code> gesetzt ist. {v.posture.reason}
         </Note>
       )}
-      <Field label="Adresse des Cognee-Servers" hint="z. B. https://cognee.example.com – oder http://cognee:8000 im selben Docker-Netz. Ohne http:// nur im eigenen Netz.">
+      <Field label="Adresse des Cognee-Servers" hint="z. B. https://cognee.example.com – or http://cognee:8000 in selben Docker-Netz. without http:// nur in eigenen Netz.">
         <Input value={f.base_url} onChange={(x) => set({ base_url: x })} placeholder="https://cognee.example.com" autoComplete="off" />
       </Field>
-      <Field label="Anmeldung">
-        <Select value={f.auth_mode} onChange={(x) => set({ auth_mode: x, secret: '' })} options={[['password', 'E-Mail und Passwort (Cognee-Nutzer für HyperLevel)'], ['api_key', 'API-Schlüssel (Cognee → /api/v1/auth/api-keys)']]} />
+      <Field label="Sign-in">
+        <Select value={f.auth_mode} onChange={(x) => set({ auth_mode: x, secret: '' })} options={[['password', 'E-Mail and Passwort (Cognee-Nutzer for HyperLevel)'], ['api_key', 'API-Schlüssel (Cognee → /api/v1/auth/api-keys)']]} />
       </Field>
       {password && (
         <Field label="E-Mail des Cognee-Nutzers">
           <Input type="email" value={f.email} onChange={(x) => set({ email: x })} placeholder="gohigh@example.com" autoComplete="off" />
         </Field>
       )}
-      <Field label={password ? 'Passwort' : 'API-Schlüssel'} hint="Wird verschlüsselt gespeichert und nie wieder angezeigt. Leer lassen = bisherigen Wert behalten.">
+      <Field label={password ? 'Password' : 'API key'} hint="is verschlüsselt gespeichert and never wieder angezeigt. Leer lassen = bisherigen Wert behalten.">
         <Input type="password" value={f.secret} onChange={(x) => set({ secret: x })} autoComplete="new-password" placeholder={v.configured && v.secret_set && v.auth_mode === f.auth_mode ? `•••••••• ${v.hint}` : ''} />
       </Field>
       <Check checked={f.allow_private} onChange={(x) => set({ allow_private: x })} label={`Internes Netz erlauben (Cognee läuft im selben Docker-Netz oder LAN)${hostLooksInternal && !f.allow_private ? ' – vermutlich nötig' : ''}`} />
-      <Check checked={f.locations_may_enable} onChange={(x) => set({ locations_may_enable: x })} label="Sub-Account-Admins dürfen das Gedächtnis selbst einschalten (aus: nur die Agentur)" />
+      <Check checked={f.locations_may_enable} onChange={(x) => set({ locations_may_enable: x })} label="Sub-Account-Admins dürfen the Gedächtnis selbst einschalten (from: nur the Agentur)" />
       <button type="button" className="btn small ghost" onClick={() => setMore(!more)}>
         {more ? '▾' : '▸'} Weitere Einstellungen
       </button>
@@ -84,16 +84,16 @@ export function CogneeAgencySetup() {
           <button
             className="btn ghost"
             onClick={async () => {
-              if (!confirmAsk('Verbindung zu Cognee entfernen? Das geht nur, wenn kein Sub-Account mehr Daten teilt oder in Cognee liegen hat.')) return;
+              if (!confirmAsk('Verbindung to Cognee entfernen? the geht nur, wenn kein Sub-Account mehr Daten teilt or in Cognee liegen has.')) return;
               try {
                 await api.del('/api/agency/cognee');
-                toast('Entfernt');
+                toast('Removed');
                 setF(null);
                 setTest(null);
                 void s.reload();
               } catch (e) {
                 if (confirmAsk(`${(e as Error).message}\n\nTrotzdem entfernen? Die Daten bleiben dann auf dem Server und lassen sich über HyperLevel nicht mehr löschen.`)) {
-                  await act(() => api.del('/api/agency/cognee?force=1'), 'Entfernt');
+                  await act(() => api.del('/api/agency/cognee?force=1'), 'Removed');
                   setF(null);
                   setTest(null);
                   void s.reload();
@@ -122,7 +122,7 @@ function TestResult({ r }: { r: Json }) {
       <ul className="cg-steps">
         {r.steps.map((st: Json) => (
           <li key={st.key}>
-            <Badge tone={st.ok ? (st.warn ? 'yellow' : 'green') : 'red'}>{st.ok ? (st.warn ? 'unklar' : 'ok') : 'Fehler'}</Badge>
+            <Badge tone={st.ok ? (st.warn ? 'yellow' : 'green') : 'red'}>{st.ok ? (st.warn ? 'unklar' : 'ok') : 'Error'}</Badge>
             <span className="cg-step-label">{st.label}</span>
             <span className="muted small">{st.detail}</span>
           </li>
@@ -189,7 +189,7 @@ function CogneeOverview() {
                       className="btn small secondary"
                       onClick={async () => {
                         if (!confirmAsk(`Teilen für „${r.name}“ ausschalten? Es wird nichts mehr übertragen; die vorhandenen Daten in Cognee kannst du danach löschen.`)) return;
-                        const res = await act(() => api.put<Json>(`/api/agency/cognee/locations/${r.id}/settings`, { enabled: false }), 'Ausgeschaltet');
+                        const res = await act(() => api.put<Json>(`/api/agency/cognee/locations/${r.id}/settings`, { enabled: false }), 'Off');
                         if (res) {
                           const labels = Object.fromEntries((res.settings.catalog as Json[]).map((c) => [c.key, c.label]));
                           if (res.offer_delete.length) setPurge({ id: r.id, types: res.offer_delete, labels });
@@ -208,7 +208,7 @@ function CogneeOverview() {
                       Daten löschen …
                     </button>
                   )}{' '}
-                  <button className="btn small ghost" onClick={() => session.switchLocation(r.id, 'settings/memory')} title="Einstellungen → Gedächtnis dieses Sub-Accounts">
+                  <button className="btn small ghost" onClick={() => session.switchLocation(r.id, 'settings/memory')} title="Settings → Gedächtnis dieses Sub-Accounts">
                     <Icon name="settings" size={13} />
                   </button>
                 </td>
@@ -268,7 +268,7 @@ function AccountDialog({ row, onClose }: { row: Json; onClose: () => void }) {
             className="btn"
             disabled={!secret || (mode === 'password' && !email)}
             onClick={async () => {
-              if (await act(() => api.put(`/api/agency/cognee/locations/${row.id}/account`, mode === 'password' ? { auth_mode: 'password', email, password: secret } : { auth_mode: 'api_key', api_key: secret }), 'Gespeichert')) {
+              if (await act(() => api.put(`/api/agency/cognee/locations/${row.id}/account`, mode === 'password' ? { auth_mode: 'password', email, password: secret } : { auth_mode: 'api_key', api_key: secret }), 'Saved')) {
                 setSecret('');
                 setResult((await act(() => api.post<Json>(`/api/agency/cognee/locations/${row.id}/test`, {}))) ?? null);
               }
@@ -285,15 +285,15 @@ function AccountDialog({ row, onClose }: { row: Json; onClose: () => void }) {
       <p>
         Jetzt: {own ? <Badge tone="blue">eigener Zugang ({row.account_label})</Badge> : <Badge>Zugang der Agentur</Badge>}
       </p>
-      <Field label="Anmeldung">
-        <Select value={mode} onChange={setMode} options={[['password', 'E-Mail und Passwort'], ['api_key', 'API-Schlüssel']]} />
+      <Field label="Sign-in">
+        <Select value={mode} onChange={setMode} options={[['password', 'E-Mail and Passwort'], ['api_key', 'API key']]} />
       </Field>
       {mode === 'password' && (
         <Field label="E-Mail des Cognee-Nutzers">
           <Input type="email" value={email} onChange={setEmail} autoComplete="off" />
         </Field>
       )}
-      <Field label={mode === 'password' ? 'Passwort' : 'API-Schlüssel'}>
+      <Field label={mode === 'password' ? 'Password' : 'API key'}>
         <Input type="password" value={secret} onChange={setSecret} autoComplete="new-password" />
       </Field>
       {result && <TestResult r={result} />}

@@ -49,8 +49,8 @@ export const OfficeEditor = forwardRef<EditorHandle, { file: OfficeDetail; statu
       try {
         // the presentation editor saves its own format (.deckcraft): the server turns it into the file's kind
         const native = ext && ext !== file.kind;
-        await postBytes(`/api/office/files/${file.id}/versions${native ? '/convert' : ''}`, bytes, { message: t('Im Editor gespeichert'), base_version: String(version.current), ...(native ? { from: ext } : {}), ...(force ? { force: '1' } : {}) });
-        toast(t('Als neue Version gespeichert'));
+        await postBytes(`/api/office/files/${file.id}/versions${native ? '/convert' : ''}`, bytes, { message: t('Saved in the editor'), base_version: String(version.current), ...(native ? { from: ext } : {}), ...(force ? { force: '1' } : {}) });
+        toast(t('Saved as a new version'));
         onSaved();
       } catch (e) {
         if (e instanceof ApiError && e.status === 409 && !force && confirmAsk(e.message)) return store(bytes, ext, true);
@@ -78,7 +78,7 @@ export const OfficeEditor = forwardRef<EditorHandle, { file: OfficeDetail; statu
         }
       } else if (d.type === 'loaded') setPhase('ready');
       else if (d.type === 'saved' && d.bytes instanceof ArrayBuffer) {
-        if (ro.current) toast(t('Schreibgeschützt geöffnet – nicht gespeichert'));
+        if (ro.current) toast(t('Opened read-only – not saved'));
         else await store(d.bytes, String(d.ext || file.kind));
       } else if (d.type === 'exported' && d.bytes instanceof ArrayBuffer) setExported({ name: String(d.name || 'export'), bytes: d.bytes });
       else if (d.type === 'error') setProblem(String(d.message || ''));
@@ -91,12 +91,12 @@ export const OfficeEditor = forwardRef<EditorHandle, { file: OfficeDetail; statu
     if (!exported) return;
     const ext = exported.name.toLowerCase().split('.').pop() ?? '';
     if (!['docx', 'xlsx', 'pptx', 'pdf'].includes(ext)) {
-      toastError(new Error(t('Nur .docx, .xlsx, .pptx und .pdf lassen sich in Office ablegen')));
+      toastError(new Error(t('Only .docx, .xlsx, .pptx and .pdf can be kept in Office')));
       return;
     }
     try {
       await postBytes('/api/office/files', exported.bytes, { name: exported.name, kind: ext, ...(file.contact_id ? { contact_id: file.contact_id } : {}), ...(file.deal_id ? { deal_id: file.deal_id } : {}) });
-      toast(t('In Office abgelegt'));
+      toast(t('Kept in Office'));
       setExported(null);
       onExported();
     } catch (e) {
@@ -115,18 +115,18 @@ export const OfficeEditor = forwardRef<EditorHandle, { file: OfficeDetail; statu
     <div className="of-editor">
       {phase !== 'ready' && (
         <div className="of-editor-state" role="status">
-          {phase === 'error' ? t('Die Datei konnte nicht in den Editor geladen werden: {msg}', { msg: problem }) : phase === 'loading' ? t('Datei wird in den Editor geladen …') : t('Editor startet …')}
+          {phase === 'error' ? t('The file could not be loaded into the editor: {msg}', { msg: problem }) : phase === 'loading' ? t('Loading the file into the editor …') : t('Editor starting …')}
         </div>
       )}
-      {problem && phase === 'ready' && <div className="of-editor-state warn">{t('Meldung des Editors: {msg}', { msg: problem })}</div>}
+      {problem && phase === 'ready' && <div className="of-editor-state warn">{t('The editor says: {msg}', { msg: problem })}</div>}
       {exported && (
         <div className="of-editor-state">
-          {t('„{name}“ wurde heruntergeladen.', { name: exported.name })}{' '}
+          {t('“{name}” was downloaded.', { name: exported.name })}{' '}
           <button className="btn small" onClick={keepExport}>
-            {t('Auch in Office ablegen')}
+            {t('Keep it in Office too')}
           </button>{' '}
           <button className="btn small secondary" onClick={() => setExported(null)}>
-            {t('Nein, danke')}
+            {t('No, thanks')}
           </button>
         </div>
       )}

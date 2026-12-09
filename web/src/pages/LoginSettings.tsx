@@ -16,13 +16,13 @@ const MASK = '••••••';
 
 /** Presets for common identity providers: issuer hint and the claim that carries groups. */
 const PRESETS: Record<string, { label: string; issuer: string; groups: string; scopes: string; hint: string; trust?: boolean }> = {
-  keycloak: { label: 'Keycloak', issuer: 'https://sso.example.com/realms/<realm>', groups: 'groups', scopes: 'openid email profile', hint: 'Client-Typ „OpenID Connect“, Client authentication an; Gruppen über den Mapper „Group Membership“ (Token-Claim „groups“, ohne vollen Pfad).' },
-  authentik: { label: 'Authentik', issuer: 'https://auth.example.com/application/o/<slug>/', groups: 'groups', scopes: 'openid email profile', hint: 'Provider „OAuth2/OpenID“, Typ vertraulich; Gruppen stehen standardmäßig im Claim „groups“.' },
+  keycloak: { label: 'Keycloak', issuer: 'https://sso.example.com/realms/<realm>', groups: 'groups', scopes: 'openid email profile', hint: 'Client-Typ „OpenID Connect“, Client authentication to; Gruppen over the Mapper „Group Membership“ (Token-Claim „groups“, without vollen Pfad).' },
+  authentik: { label: 'Authentik', issuer: 'https://auth.example.com/application/o/<slug>/', groups: 'groups', scopes: 'openid email profile', hint: 'Provider „OAuth2/OpenID“, Typ vertraulich; Gruppen stehen standardmäßig in Claim „groups“.' },
   authelia: { label: 'Authelia', issuer: 'https://auth.example.com', groups: 'groups', scopes: 'openid email profile groups', hint: 'In identity_providers.oidc.clients eintragen, Scope „groups“ erlauben, require_pkce: true.' },
   zitadel: { label: 'Zitadel', issuer: 'https://<instanz>.zitadel.cloud', groups: 'urn:zitadel:iam:org:project:roles', scopes: 'openid email profile urn:zitadel:iam:org:project:roles', hint: 'Web-App mit „Code“ + PKCE; Projekt-Rollen im ID-Token aktivieren („Assert Roles on Authentication“).' },
   okta: { label: 'Okta', issuer: 'https://<org>.okta.com/oauth2/default', groups: 'groups', scopes: 'openid email profile groups', hint: 'App-Integration „OIDC – Web Application“; im Authorization Server einen Claim „groups“ anlegen.' },
-  azure: { label: 'Microsoft Entra ID (Azure AD)', issuer: 'https://login.microsoftonline.com/<mandanten-id>/v2.0', groups: 'groups', scopes: 'openid email profile', hint: 'Eine App-Registrierung nur für deinen Mandanten. Token-Konfiguration: optionale Claims „email“ und Gruppen-Claim (IDs). Entra liefert kein email_verified – daher „E-Mail vertrauen“.', trust: true },
-  google: { label: 'Google Workspace', issuer: 'https://accounts.google.com', groups: '', scopes: 'openid email profile', hint: 'OAuth-Client „Webanwendung“ in der Google Cloud. Unbedingt erlaubte Domains eintragen – sonst käme jedes Google-Konto durch.' },
+  azure: { label: 'Microsoft Entra ID (Azure AD)', issuer: 'https://login.microsoftonline.com/<mandanten-id>/v2.0', groups: 'groups', scopes: 'openid email profile', hint: 'a App-Registrierung nur for deinen Mandanten. Token-Konfiguration: optionale Claims „email“ and Gruppen-Claim (IDs). Entra liefert kein email_verified – daher „E-Mail vertrauen“.', trust: true },
+  google: { label: 'Google Workspace', issuer: 'https://accounts.google.com', groups: '', scopes: 'openid email profile', hint: 'OAuth-Client „Webanwendung“ in the Google Cloud. Unbedingt erlaubte Domains eintragen – otherwise käme jedes Google-Konto durch.' },
   generic: { label: 'Anderer OIDC-Anbieter', issuer: 'https://idp.example.com', groups: 'groups', scopes: 'openid email profile', hint: 'Jeder Anbieter mit OpenID Connect Discovery (/.well-known/openid-configuration).' },
 };
 
@@ -69,14 +69,14 @@ function ProviderModal({ initial, locations, base, onClose, onSaved }: { initial
   return (
     <Modal title={p.id ? `SSO: ${p.name}` : 'Neuer SSO-Anbieter'} onClose={onClose} wide footer={<button className="btn" onClick={save}>Speichern</button>}>
       <div className="grid2">
-        <Field label="Vorlage">
+        <Field label="Template">
           <Select
             value={p.preset}
             onChange={(v) => setP({ ...p, preset: v, scopes: PRESETS[v].scopes, config: { ...c, claims: { ...c.claims, groups: PRESETS[v].groups }, trust_email: !!PRESETS[v].trust } })}
             options={Object.entries(PRESETS).map(([k, x]) => [k, x.label])}
           />
         </Field>
-        <Field label="Für">
+        <Field label="For">
           <Select value={p.location_id} onChange={(v) => setP({ ...p, location_id: v, config: { ...c, default_role: v ? 'member' : c.default_role } })} options={[['', 'Agentur (alle Logins)'], ...locations.map((l) => [l.id, `Kunde: ${l.name}`] as [string, string])]} />
         </Field>
         <Field label="Name auf dem Button">
@@ -87,18 +87,18 @@ function ProviderModal({ initial, locations, base, onClose, onSaved }: { initial
         </Field>
       </div>
       <p className="muted small">{preset.hint}</p>
-      <Field label="Issuer- oder Discovery-URL">
+      <Field label="Issuer- or Discovery-URL">
         <Input value={p.issuer} onChange={(v) => set({ issuer: v })} placeholder={preset.issuer} />
       </Field>
       <div className="grid2">
-        <Field label="Client-ID">
+        <Field label="Client ID">
           <Input value={p.client_id} onChange={(v) => set({ client_id: v })} />
         </Field>
         <Field label="Client-Secret" hint="leer = öffentlicher Client (nur PKCE)">
           <Input type="password" value={p.client_secret} onChange={(v) => set({ client_secret: v })} placeholder={initial.client_secret ? '•••••• (gespeichert)' : ''} autoComplete="off" />
         </Field>
       </div>
-      <Check checked={p.enabled} onChange={(v) => set({ enabled: v })} label="Aktiv" />
+      <Check checked={p.enabled} onChange={(v) => set({ enabled: v })} label="Active" />
       <MoreFields id="login-sso-advanced" values={[domains.enforce, domains.allowed, c.group_rules, c.require_group, c.skip_2fa, c.sync_roles, c.use_userinfo, c.trust_email]}>
       <div className="grid2">
         <Field label="Scopes">
@@ -116,13 +116,13 @@ function ProviderModal({ initial, locations, base, onClose, onSaved }: { initial
         <Check checked={c.jit} onChange={(v) => setC({ jit: v })} label="Konten beim ersten Login anlegen (JIT)" />
         <Check checked={c.trust_email} onChange={(v) => setC({ trust_email: v })} label="E-Mail-Adressen vertrauen (ohne email_verified)" />
         <Check checked={c.use_userinfo} onChange={(v) => setC({ use_userinfo: v })} label="Userinfo-Endpunkt zusätzlich abfragen" />
-        <Check checked={c.skip_2fa} onChange={(v) => setC({ skip_2fa: v })} label="Anbieter prüft MFA (hier kein zweiter Faktor)" />
-        <Check checked={c.sync_roles} onChange={(v) => setC({ sync_roles: v })} label="Rolle & Sub-Accounts bei jedem Login aus Gruppen übernehmen" />
+        <Check checked={c.skip_2fa} onChange={(v) => setC({ skip_2fa: v })} label="Anbieter prüft MFA (here kein zweiter Faktor)" />
+        <Check checked={c.sync_roles} onChange={(v) => setC({ sync_roles: v })} label="Rolle & Sub-Accounts for jedem Login from Gruppen übernehmen" />
         <Check checked={c.require_group} onChange={(v) => setC({ require_group: v })} label="Nur Mitglieder zugeordneter Gruppen" />
       </div>
       <div className="grid2" style={{ marginTop: 8 }}>
-        <Field label="SSO erzwingen für Domains" hint="Diese Adressen können sich nur noch hierüber anmelden (kein Passwort, kein Link, kein Passkey).">
-          <Input value={domains.enforce} onChange={(v) => setDomains({ ...domains, enforce: v })} placeholder="firma.de" />
+        <Field label="SSO erzwingen for Domains" hint="Diese Adressen können sich nur still hierüber anmelden (kein Passwort, kein Link, kein Passkey).">
+          <Input value={domains.enforce} onChange={(v) => setDomains({ ...domains, enforce: v })} placeholder="company.com" />
         </Field>
         <Field label="Erlaubte Domains" hint="leer = jede bestätigte Adresse des Anbieters">
           <Input value={domains.allowed} onChange={(v) => setDomains({ ...domains, allowed: v })} placeholder="firma.de, firma.at" />
@@ -130,16 +130,16 @@ function ProviderModal({ initial, locations, base, onClose, onSaved }: { initial
       </div>
       <h3>Neue Konten</h3>
       <div className="grid2">
-        <Field label="Rolle">
+        <Field label="Role">
           <Select value={client ? 'member' : c.default_role} onChange={(v) => setC({ default_role: v })} options={client ? [['member', 'Kunden-Login']] : [['member', 'Mitglied (Rechte unten)'], ['admin', 'Agentur-Admin']]} />
         </Field>
         <div />
         {!client && (
-          <Field label="Sub-Accounts">
+          <Field label="Sub-accounts">
             <LocationPicks value={c.default_locations} onChange={(v) => setC({ default_locations: v })} locations={locations} />
           </Field>
         )}
-        <Field label="Bereiche">
+        <Field label="Areas">
           <PermissionPicker value={c.default_permissions} onChange={(v) => setC({ default_permissions: v })} />
         </Field>
       </div>
@@ -149,13 +149,13 @@ function ProviderModal({ initial, locations, base, onClose, onSaved }: { initial
         return (
           <div key={i} className="card login-rule">
             <div className="row" style={{ alignItems: 'flex-end' }}>
-              <Field label="Gruppe">
+              <Field label="Group">
                 <Input value={r.group} onChange={(v) => upd({ group: v })} placeholder="crm-admins" />
               </Field>
-              <Field label="Rolle">
-                <Select value={r.role ?? ''} onChange={(v) => upd({ role: v || undefined })} options={[['', '–'], ['member', 'Mitglied'], ...(client ? [] : [['admin', 'Agentur-Admin'] as [string, string]])]} />
+              <Field label="Role">
+                <Select value={r.role ?? ''} onChange={(v) => upd({ role: v || undefined })} options={[['', '–'], ['member', 'Member'], ...(client ? [] : [['admin', 'Agentur-Admin'] as [string, string]])]} />
               </Field>
-              <button className="btn small ghost" style={{ marginBottom: 12 }} aria-label="Regel entfernen" onClick={() => setC({ group_rules: c.group_rules.filter((_: any, j: number) => j !== i) })}>
+              <button className="btn small ghost" style={{ marginBottom: 12 }} aria-label="Remove rule" onClick={() => setC({ group_rules: c.group_rules.filter((_: any, j: number) => j !== i) })}>
                 ✕
               </button>
             </div>
@@ -182,7 +182,7 @@ export function LoginSettings() {
   useEffect(() => {
     if (data.data) {
       const copy = JSON.parse(JSON.stringify(data.data));
-      // Stored secrets stay on the server: empty field + "gespeichert" hint; empty means "keep".
+      // Stored secrets stay on the server: empty field + "stored" hint; empty means "keep".
       copy.social.github.client_secret = '';
       copy.social.apple.private_key = '';
       setP(copy);
@@ -230,15 +230,15 @@ export function LoginSettings() {
           <Check checked={p.passkey} onChange={(v) => set({ passkey: v })} label="Passkeys (Fingerabdruck, Gesicht, Geräte-PIN)" />
           <Check checked={p.magic_link} onChange={(v) => set({ magic_link: v })} label="Link per E-Mail (15 Minuten, einmal nutzbar)" />
           <hr />
-          <Check checked={p.require_2fa_admins} onChange={(v) => set({ require_2fa_admins: v })} label="Admins brauchen einen zweiten Faktor (Passkey oder Authenticator)" />
+          <Check checked={p.require_2fa_admins} onChange={(v) => set({ require_2fa_admins: v })} label="Admins brauchen einen zweiten Faktor (Passkey or Authenticator)" />
           <MoreFields id="login-methods" values={[p.link_by_email, p.mail_location_id]}>
           <Check checked={p.link_by_email} onChange={(v) => set({ link_by_email: v })} label="Social-Login mit bestehenden Kunden-Logins gleicher E-Mail verbinden" />
           <div className="grid2" style={{ marginTop: 8 }}>
             <Field label="Angemeldet bleiben (Tage)">
               <Input type="number" min={1} max={365} value={p.session_days} onChange={(v) => set({ session_days: Number(v) })} />
             </Field>
-            <Field label="E-Mail-Links senden über">
-              <Select value={p.mail_location_id} onChange={(v) => set({ mail_location_id: v })} options={[['', 'automatisch'], ...locations.map((l) => [l.id, l.name] as [string, string])]} />
+            <Field label="E-Mail-Links senden over">
+              <Select value={p.mail_location_id} onChange={(v) => set({ mail_location_id: v })} options={[['', 'automatic'], ...locations.map((l) => [l.id, l.name] as [string, string])]} />
             </Field>
           </div>
           </MoreFields>
@@ -252,7 +252,7 @@ export function LoginSettings() {
                 <Check checked={p.social.google.enabled} onChange={(v) => setSocial('google', { enabled: v })} label={<><ProviderIcon icon="google" size={16} /> Google</>} />
                 {status('google')}
               </div>
-              <p className="muted small">Nutzt die Google-App unter Integrationen {p.social.google.oauth_configured ? '(eingerichtet)' : '(fehlt noch)'} – dort die URI zusätzlich eintragen.</p>
+              <p className="muted small">Nutzt die Google-App unter Integrationen {p.social.google.oauth_configured ? '(eingerichtet)' : '(not ready)'} – dort die URI zusätzlich eintragen.</p>
               {uris('google')}
             </div>
             <div>
@@ -260,7 +260,7 @@ export function LoginSettings() {
                 <Check checked={p.social.microsoft.enabled} onChange={(v) => setSocial('microsoft', { enabled: v })} label={<><ProviderIcon icon="microsoft" size={16} /> Microsoft</>} />
                 {status('microsoft')}
               </div>
-              <p className="muted small">Microsoft-App unter Integrationen {p.social.microsoft.oauth_configured ? `(Mandant ${p.social.microsoft.tenant})` : '(fehlt noch)'}. Geschäftskonten werden nur mit bestätigter Domain per E-Mail verknüpft.</p>
+              <p className="muted small">Microsoft-App unter Integrationen {p.social.microsoft.oauth_configured ? `(Mandant ${p.social.microsoft.tenant})` : '(not ready)'}. Geschäftskonten werden nur mit bestätigter Domain per E-Mail verknüpft.</p>
               {uris('microsoft')}
             </div>
             <div>
@@ -271,7 +271,7 @@ export function LoginSettings() {
               </div>
               {p.social.github.enabled && (
                 <div className="grid2">
-                  <Field label="Client-ID">
+                  <Field label="Client ID">
                     <Input value={p.social.github.client_id} onChange={(v) => setSocial('github', { client_id: v })} />
                   </Field>
                   <Field label="Client-Secret">
@@ -299,8 +299,8 @@ export function LoginSettings() {
                       <Input value={p.social.apple.key_id} onChange={(v) => setSocial('apple', { key_id: v })} />
                     </Field>
                   </div>
-                  <Field label="Schlüssel (.p8-Datei)">
-                    <Textarea value={p.social.apple.private_key} onChange={(v) => setSocial('apple', { private_key: v })} rows={3} placeholder={data.data.social.apple.private_key ? '•••••• gespeichert – zum Ersetzen neuen Schlüssel einfügen' : '-----BEGIN PRIVATE KEY-----'} /> {/* oss-check: allow */}
+                  <Field label="Schlüssel (.p8-file)">
+                    <Textarea value={p.social.apple.private_key} onChange={(v) => setSocial('apple', { private_key: v })} rows={3} placeholder={data.data.social.apple.private_key ? '•••••• gespeichert – to Ersetzen neuen Schlüssel einfügen' : '-----BEGIN PRIVATE KEY-----'} /> {/* oss-check: allow */}
                   </Field>
                 </>
               )}
@@ -340,7 +340,7 @@ export function LoginSettings() {
                       <strong>{x.name}</strong> {x.enabled ? <Badge tone="green">aktiv</Badge> : <Badge>aus</Badge>}
                       <div className="muted small">{x.issuer}</div>
                     </td>
-                    <td>{x.location_id ? locations.find((l) => l.id === x.location_id)?.name ?? 'Kunde' : 'Agentur'}</td>
+                    <td>{x.location_id ? locations.find((l) => l.id === x.location_id)?.name ?? 'Customer' : 'Agency'}</td>
                     <td className="small">{x.config.enforce_domains.length ? x.config.enforce_domains.map((dm: string) => `@${dm}`).join(', ') : '–'}</td>
                     <td>{x.users}</td>
                     <td className="actions">
@@ -356,7 +356,7 @@ export function LoginSettings() {
                       <button className="btn small secondary" onClick={() => setEdit(JSON.parse(JSON.stringify(x)))}>
                         Bearbeiten
                       </button>
-                      <button className="btn small ghost" onClick={async () => confirmAsk(`„${x.name}“ löschen? Verknüpfte Logins melden sich danach anders an.`) && (await act(() => api.del(`/api/agency/sso/${x.id}`), 'Gelöscht')) && sso.reload()}>
+                      <button className="btn small ghost" onClick={async () => confirmAsk(`„${x.name}“ löschen? Verknüpfte Logins melden sich danach anders an.`) && (await act(() => api.del(`/api/agency/sso/${x.id}`), 'Deleted')) && sso.reload()}>
                         Löschen
                       </button>
                     </td>
@@ -376,16 +376,16 @@ export function LoginSettings() {
             <Select value={p.signup.mode} onChange={(v) => set({ signup: { ...p.signup, mode: v } })} options={[['closed', 'Geschlossen – nur bestehende Logins'], ['invite', 'Nur mit Einladung'], ['domains', 'Erlaubte E-Mail-Domains']]} />
           </Field>
           {p.signup.mode === 'domains' && (
-            <Field label="Domains" hint="Bestätigte Adressen dieser Domains bekommen ein Kunden-Login.">
-              <Input value={domains} onChange={setDomains} placeholder="firma.de" />
+            <Field label="Domains" hint="Bestätigte Adressen dieser Domains bekommen a Kunden-Login.">
+              <Input value={domains} onChange={setDomains} placeholder="company.com" />
             </Field>
           )}
           {p.signup.mode !== 'closed' && (
             <>
-              <Field label="Sub-Accounts für neue Konten">
+              <Field label="Sub-Accounts for new Konten">
                 <LocationPicks value={p.signup.locations} onChange={(v) => set({ signup: { ...p.signup, locations: v } })} locations={locations} />
               </Field>
-              <Field label="Bereiche">
+              <Field label="Areas">
                 <PermissionPicker value={p.signup.permissions} onChange={(v) => set({ signup: { ...p.signup, permissions: v } })} />
               </Field>
             </>
@@ -398,13 +398,13 @@ export function LoginSettings() {
                   <span style={{ flex: 1 }}>
                     {i.email} <span className="muted small">bis {d(i.expires_at)}</span>
                   </span>
-                  <button className="btn small ghost" onClick={async () => (await act(() => api.del(`/api/agency/login/invites/${encodeURIComponent(i.email)}`), 'Entfernt')) && data.reload()}>
+                  <button className="btn small ghost" onClick={async () => (await act(() => api.del(`/api/agency/login/invites/${encodeURIComponent(i.email)}`), 'Removed')) && data.reload()}>
                     Entfernen
                   </button>
                 </div>
               ))}
               <div className="row" style={{ alignItems: 'flex-end' }}>
-                <Field label="E-Mail">
+                <Field label="Email">
                   <Input type="email" value={invite.email} onChange={(v) => setInvite({ ...invite, email: v })} />
                 </Field>
                 <Check checked={invite.send} onChange={(v) => setInvite({ ...invite, send: v })} label="Link per E-Mail senden" />
@@ -412,7 +412,7 @@ export function LoginSettings() {
                   className="btn secondary"
                   style={{ marginBottom: 12 }}
                   onClick={async () => {
-                    const r = await act(() => api.post('/api/agency/login/invites', { ...invite, locations: invite.locations.length ? invite.locations : p.signup.locations, permissions: p.signup.permissions }), 'Eingeladen');
+                    const r = await act(() => api.post('/api/agency/login/invites', { ...invite, locations: invite.locations.length ? invite.locations : p.signup.locations, permissions: p.signup.permissions }), 'Invited');
                     if (r) (setInvite({ ...invite, email: '' }), data.reload());
                   }}
                 >
@@ -435,7 +435,7 @@ export function LoginSettings() {
                   <strong>{l.name}</strong> {cfg ? <Badge tone="blue">eigene Auswahl</Badge> : <span className="muted small">wie Agentur</span>}
                 </summary>
                 <div className="grid2">
-                  <Check checked={cfg?.password ?? true} onChange={(v) => upd({ password: v })} label="Passwort" />
+                  <Check checked={cfg?.password ?? true} onChange={(v) => upd({ password: v })} label="Password" />
                   <Check checked={cfg?.passkey ?? true} onChange={(v) => upd({ passkey: v })} label="Passkey" />
                   <Check checked={cfg?.magic_link ?? true} onChange={(v) => upd({ magic_link: v })} label="E-Mail-Link" />
                   <Check checked={!cfg?.providers} onChange={(v) => upd({ providers: v ? null : [] })} label="Alle Anbieter wie die Agentur" />

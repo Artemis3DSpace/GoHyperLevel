@@ -124,7 +124,7 @@ export function GoogleReviewsPanel() {
           sub={
             <>
               <Delta value={g.change?.total} unit="" since={g.change?.since} />
-              <Sparkline points={trend.map((t) => ({ day: t.day, v: t.total }))} label="Anzahl" format={(v) => String(v)} />
+              <Sparkline points={trend.map((t) => ({ day: t.day, v: t.total }))} label="Quantity" format={(v) => String(v)} />
             </>
           }
         />
@@ -152,7 +152,7 @@ export function GoogleReviewsPanel() {
                   <Badge>Google</Badge>
                   {r.contact_id && <Link to={`contacts/${r.contact_id}`}>Kontakt</Link>}
                   {!(business && String(r.review_key).startsWith('accounts/')) && (
-                    <a className="btn small secondary" href={r.link} target="_blank" rel="noopener noreferrer" title="Öffnet die Bewertung auf Google – als Inhaber des Profils kannst du dort antworten">
+                    <a className="btn small secondary" href={r.link} target="_blank" rel="noopener noreferrer" title="Öffnet the Bewertung on Google – as Inhaber des Profils kannst du dort antworten">
                       Auf Google antworten
                     </a>
                   )}
@@ -178,7 +178,7 @@ export function GoogleReviewsPanel() {
       <p className="muted small" style={{ marginBottom: 0 }}>
         {business
           ? `Über das verbundene Unternehmensprofil (${g.business.account_email}): alle Rezensionen, täglich aktualisiert. Antworten erscheinen sofort öffentlich auf Google.`
-          : 'Google gibt pro Abruf höchstens 5 Rezensionen heraus (die relevantesten); neue sammeln sich hier täglich an. Antworten geht im Google-Unternehmensprofil – oder hier, wenn es unter Einstellungen → Bewertungen verbunden ist.'}
+          : 'Google gibt pro Abruf höchstens 5 Rezensionen heraus (the relevantesten); new sammeln sich here täglich to. Antworten geht in Google-Unternehmensprofil – or here, wenn es under Settings → Bewertungen connected is.'}
       </p>
     </div>
     {business && <GooglePostsPanel />}
@@ -209,7 +209,7 @@ export function GoogleReviewSettings() {
     data.setData(r);
     if (r.sync?.error) toast(`Gespeichert, aber der Abruf klappte nicht: ${r.sync.error}`);
     else if (r.sync) toast(`Verbunden: ${String(r.sync.rating ?? '–').replace('.', ',')} ★ aus ${r.sync.total ?? 0} Bewertungen`);
-    else toast('Gespeichert');
+    else toast('Saved');
   };
   return (
     <div className="card" style={{ maxWidth: 720 }} data-tour="google-places">
@@ -223,12 +223,12 @@ export function GoogleReviewSettings() {
       <Field label="Google Places API-Schlüssel" hint={<>Google Cloud Console → APIs & Dienste → „Places API (New)“ aktivieren → Anmeldedaten → API-Schlüssel erstellen und auf die Places API beschränken. Wird verschlüsselt gespeichert. <SignupLink id="google_cloud" /></>}>
         <Input type="password" value={key} onChange={setKey} placeholder="AIza…" autoComplete="new-password" />
       </Field>
-      <Field label="Place ID" hint={s.place_name ? `${s.place_name}${s.place_address ? ` · ${s.place_address}` : ''}` : 'Mit „Place ID finden“ suchen oder direkt eintragen (beginnt meist mit ChIJ).'}>
+      <Field label="Place ID" hint={s.place_name ? `${s.place_name}${s.place_address ? ` · ${s.place_address}` : ''}` : 'with „Place ID finden“ suchen or direkt eintragen (beginnt meist with ChIJ).'}>
         <Input value={placeId} onChange={setPlaceId} placeholder="ChIJ…" />
       </Field>
       <div className="row" style={{ alignItems: 'center' }}>
         <div className="grow">
-          <Input value={query} onChange={setQuery} placeholder="Firmenname und Ort, z. B. Malerei Muster Berlin" onKeyDown={(e) => e.key === 'Enter' && query && document.getElementById('g-find')?.click()} />
+          <Input value={query} onChange={setQuery} placeholder="Firmenname and Ort, z. B. Malerei Muster Berlin" onKeyDown={(e) => e.key === 'Enter' && query && document.getElementById('g-find')?.click()} />
         </div>
         <button
           id="g-find"
@@ -279,7 +279,7 @@ export function GoogleReviewSettings() {
         {s.api_key_set && s.place_id && (
           <button
             className="btn danger"
-            onClick={async () => confirmAsk('Google-Bewertungen trennen? Gespeicherte Google-Rezensionen und der Verlauf werden gelöscht.') && (await act(() => api.del('/api/google-reviews/settings'), 'Getrennt')) && data.reload()}
+            onClick={async () => confirmAsk('Google-Bewertungen trennen? Gespeicherte Google-Rezensionen and the Verlauf are deleted.') && (await act(() => api.del('/api/google-reviews/settings'), 'Disconnected')) && data.reload()}
           >
             Trennen
           </button>
@@ -294,7 +294,7 @@ export function GoogleReviewSettings() {
       {s.write_review_url && (
         <>
           <hr />
-          <Field label="Direktlink „Bewertung schreiben“" hint="Für „Öffentliches Bewertungsprofil“ oben: zufriedene Kunden landen damit direkt im Google-Bewertungsformular.">
+          <Field label="Direktlink „Bewertung schreiben“" hint="for „Öffentliches Bewertungsprofil“ oben: zufriedene Kunden landen damit direkt in Google-Bewertungsformular.">
             <ShareLink url={s.write_review_url} title="Google-Bewertung schreiben" />
           </Field>
         </>

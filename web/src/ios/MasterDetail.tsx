@@ -33,7 +33,7 @@ export function MasterDetail({ list, detail, open, empty, className }: { list: R
     <div className={`md-wrap${className ? ` ${className}` : ''}`}>
       <div className="md" data-open={open ? '1' : '0'}>
         <div className="md-list">{listReady && list}</div>
-        <div className="md-detail">{open ? detail : <p className="muted md-empty">{empty ?? t('Wähle links einen Eintrag.')}</p>}</div>
+        <div className="md-detail">{open ? detail : <p className="muted md-empty">{empty ?? t('Choose an entry on the left.')}</p>}</div>
       </div>
     </div>
   );

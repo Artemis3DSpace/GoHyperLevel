@@ -13,8 +13,8 @@ export function FocusEnter({ place = 'side' }: { place?: 'side' | 'top' }) {
   const t = useT('focus');
   const on = useRoute()[0] === 'focus';
   const { name } = useCompanion();
-  const label = on ? t('Fokus beenden') : t('Fokus');
-  const hint = on ? t('Zurück zur normalen Ansicht') : t('Fokus-Modus mit {name}: fragen und erledigen lassen', { name });
+  const label = on ? t('Exit focus') : t('Focus');
+  const hint = on ? t('Back to the normal layout') : t('Focus mode with {name}: ask and get things done', { name });
   if (place === 'top')
     return on ? null : (
       <button type="button" className="btn secondary small fx-enter-top" onClick={enterFocus} title={hint} aria-label={hint} data-tour="focus-enter-top">
@@ -25,7 +25,7 @@ export function FocusEnter({ place = 'side' }: { place?: 'side' | 'top' }) {
     <button type="button" className="fx-enter" onClick={on ? exitFocus : enterFocus} title={hint} aria-label={hint} data-tour="focus-enter">
       <Icon name="goal" size={17} />
       <span>{label}</span>
-      {!on && <small>{t('mit {name}', { name })}</small>}
+      {!on && <small>{t('with {name}', { name })}</small>}
     </button>
   );
 }

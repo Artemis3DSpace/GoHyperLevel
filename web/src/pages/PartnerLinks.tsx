@@ -130,7 +130,7 @@ export function PartnerLinks() {
         <div className="pl-global" data-tour="partner-links-toggle">
           <Check checked={v.enabled} onChange={(enabled) => put({ enabled }, enabled ? 'Partner-Links an' : 'Nur noch normale Anmelde-Links')} label={<b>Partner-Links verwenden</b>} />
           <span className="muted small">
-            {active ? `${partners} von ${v.providers.length} Anbietern mit Partner-Link` : 'Aus – überall die normale Anmelde-Seite'} · {v.total_clicks} Klicks gesamt
+            {active ? `${partners} von ${v.providers.length} Anbietern mit Partner-Link` : 'from – überall the normale Anmelde-Seite'} · {v.total_clicks} Klicks gesamt
           </span>
         </div>
         {v.disabled_by_env && <p className="pl-warn">Auf dem Server ist <code>PGHL_REFERRALS_DISABLED=1</code> gesetzt – es werden nur normale Anmelde-Links gezeigt, egal was hier steht.</p>}
@@ -138,7 +138,7 @@ export function PartnerLinks() {
       </div>
 
       <div className="integ-toolbar" data-tour="partner-links-filter">
-        <input type="search" placeholder="Anbieter suchen …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Anbieter suchen" />
+        <input type="search" placeholder="Search Vendors" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Vendors" />
         <div className="chips">
           <button className={`chip${cat === '' ? ' on' : ''}`} onClick={() => setCat('')}>
             Alle
@@ -172,11 +172,11 @@ export function PartnerLinks() {
                 const offered = !!own || (r.env_url === null ? !!r.default_url : !!r.env_url);
                 return (
                   <tr key={r.id}>
-                    <td data-label="Anbieter">
+                    <td data-label="Provider">
                       <b>{r.name}</b>
                       <div className="muted small">{r.category}</div>
                     </td>
-                    <td data-label="Standard" className="pl-default">
+                    <td data-label="Default" className="pl-default">
                       <Fallback r={r} />
                     </td>
                     <td data-label="Eigener Link">
@@ -189,8 +189,8 @@ export function PartnerLinks() {
                         aria-label={`Eigener Link für ${r.name}`}
                       />
                     </td>
-                    <td data-label="Partner-Link">
-                      <Check checked={!plain} onChange={(on) => setLink(r.id, on ? null : '')} label={plain ? 'aus' : offered ? 'an' : 'erlaubt'} />
+                    <td data-label="Partner link">
+                      <Check checked={!plain} onChange={(on) => setLink(r.id, on ? null : '')} label={plain ? 'off' : offered ? 'on' : 'erlaubt'} />
                     </td>
                     <td data-label="Ziel jetzt" className="pl-target">
                       {r.url ? (
@@ -202,7 +202,7 @@ export function PartnerLinks() {
                         <span className="muted small">kein Link</span>
                       )}
                     </td>
-                    <td data-label="Klicks" className="num">
+                    <td data-label="Clicks" className="num">
                       <b>{r.clicks}</b>
                       {r.partner_clicks > 0 && <div className="muted small">{r.partner_clicks} als Partner-Link</div>}
                       {r.last_click_on && <div className="muted small">zuletzt {d(r.last_click_on)}</div>}
@@ -227,7 +227,7 @@ export function PartnerLinks() {
           </button>
         )}
         <span className="grow" />
-        <button className="btn ghost" disabled={!v.total_clicks || busy} onClick={async () => confirmAsk('Alle Klick-Zähler auf 0 setzen?') && (await act(() => api.del<Overview>('/api/agency/referrals/clicks'), 'Zähler zurückgesetzt').then((r) => r && s.setData(r)))}>
+        <button className="btn ghost" disabled={!v.total_clicks || busy} onClick={async () => confirmAsk('Alle Klick-Zähler on 0 setzen?') && (await act(() => api.del<Overview>('/api/agency/referrals/clicks'), 'Zähler zurückgesetzt').then((r) => r && s.setData(r)))}>
           Zähler zurücksetzen
         </button>
       </div>

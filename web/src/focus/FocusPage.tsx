@@ -34,20 +34,20 @@ import '../companion/companion.css';
  * or another agent the person picked). Typed or spoken, a question about the data becomes a view made of the Living Boards' widgets
  * (POST /api/focus/ask, read only, rules without AI); asking for something to be done goes to the companion's HyperLevel Agent right
  * here – its words, tool steps and confirmation card render in the result area, with the agent's rights, confirmations, audit log
- * and undo. "Was brennt?" and the proactive check-ins show the Brennpunkte and the next steps. One voice reads the answers (the
- * sentence of a view, the agent's final words). Voice never confirms. Esc (with an empty box and nothing open) or "Fokus beenden"
+ * and undo. "What’s burning?" and the proactive check-ins show the Brennpunkte and the next steps. One voice reads the answers (the
+ * sentence of a view, the agent's final words). Voice never confirms. Esc (with an empty box and nothing open) or "Exit focus"
  * returns to the normal layout.
  *
  * Jarvis live (1.0.54): Gesprächsmodus – after a spoken question the microphone stays open (companion/conversation.ts): the answer is
  * spoken sentence by sentence while the agent still writes, the person may talk over it (barge-in, also a click or Space) and simply
  * keeps talking in the follow-up window; "danke Jarvis" / silence / Esc / ✕ end it. A longer task gets a short filler and goes on in
  * the background (companion/tasks.ts) while the person asks the next thing; its end is announced. Proactive offers (events, the
- * initiative's suggestions) show here with their prepared draft; "ja" hands them to the agent – its confirmation card still needs a
+ * initiative's suggestions) show here with their prepared draft; "yes" hands them to the agent – its confirmation card still needs a
  * click. With the realtime engine (Gemini Live) the conversation runs through companion/realtime.ts instead.
  */
 
 /** German texts are the message ids – the chips send the question in the UI language. */
-const CHIPS = ['Was brennt?', 'Offene Deals', 'Umsatz diesen Monat', 'Was ist überfällig?', 'Termine heute', 'Neue Kontakte diese Woche', 'Ungelesene Nachrichten'];
+const CHIPS = ['What’s burning?', 'Open deals', 'Revenue this month', 'What is overdue?', 'Appointments today', 'New contacts this week', 'Unread messages'];
 const MAX_HISTORY = 8;
 const READ_KEY = 'pghl.focus.read';
 const historyKey = (loc: string) => `pghl.focus.history.${loc}`;
@@ -70,7 +70,7 @@ const saveQuestions = (loc: string, list: HistoryItem[]) => {
     /* storage blocked: the list lasts as long as the page */
   }
 };
-/** The old per-browser switch "Antworten vorlesen" – used until the person chooses in the companion settings. */
+/** The old per-browser switch "Read answers aloud" – used until the person chooses in the companion settings. */
 const loadRead = () => {
   try {
     return localStorage.getItem(READ_KEY) === '1';
@@ -83,7 +83,7 @@ const loadRead = () => {
 export function FocusFab({ open, onMenu }: { open: boolean; onMenu: () => void }) {
   const t = useT('focus');
   return (
-    <button type="button" className="fx-fab" onClick={onMenu} aria-label={t('Menü öffnen')} title={t('Menü öffnen')} aria-expanded={open} aria-controls="side-nav" data-tour="focus-menu">
+    <button type="button" className="fx-fab" onClick={onMenu} aria-label={t('Open menu')} title={t('Open menu')} aria-expanded={open} aria-controls="side-nav" data-tour="focus-menu">
       <Menu size={20} />
     </button>
   );
@@ -313,7 +313,7 @@ export function FocusPage() {
     if (r.confirm) {
       const rest = splitter.flush();
       if (rest && queue) queue.push(rest);
-      const ask = t('Soll ich das ausführen: {title}? Bitte tippe selbst auf „Ausführen“ – per Stimme bestätige ich nichts.', { title: r.confirm.title });
+      const ask = t('Shall I do this: {title}? Please tap “Ausführen” yourself – I never confirm by voice.', { title: r.confirm.title });
       if (queue) queue.push(ask);
       else return void speakOut(ask, asked);
     } else if (!r.error && queue) queue.push(splitter.flush());
@@ -330,8 +330,8 @@ export function FocusPage() {
     setBrief(null);
     setQuestion(request);
     const r = await run.send(request, undefined, request);
-    if (r.confirm) return { result: t('Wartet auf Bestätigung per Klick auf dem Bildschirm: {title}. Eine gesprochene Zustimmung bestätigt nichts.', { title: r.confirm.title }), confirm: true };
-    return { result: r.error ? `${t('Fehler')}: ${r.error}` : r.text || t('Erledigt.'), confirm: false };
+    if (r.confirm) return { result: t('Waiting for confirmation by a click on the screen: {title}. A spoken yes confirms nothing.', { title: r.confirm.title }), confirm: true };
+    return { result: r.error ? `${t('Error')}: ${r.error}` : r.text || t('Done.'), confirm: false };
   };
 
   // --- Echtzeit-Stimme (Gemini Live) ----------------------------------------------------------------------------------------
@@ -355,7 +355,7 @@ export function FocusPage() {
         setLiveOn(false);
         setPhase('idle');
         bus.set({ conv: false, micBusy: false, activity: 'idle' });
-        setNote(t('Echtzeit-Stimme gerade nicht verfügbar – ich nutze die klassische Stimme. {reason}', { reason: msg }));
+        setNote(t('The realtime voice is not available right now – I am using the classic voice. {reason}', { reason: msg }));
         if (prompt.current?.canListen()) prompt.current.start('tap');
       },
     });
@@ -390,7 +390,7 @@ export function FocusPage() {
   };
   const pickSuggestion = (sg: LiveSuggestion) => showOffer(offerFromSuggestion(sg), sg.draft || undefined, false);
 
-  /** "Was brennt?" or a check-in: the Brennpunkte and the next steps as the current view. */
+  /** "What’s burning?" or a check-in: the Brennpunkte and the next steps as the current view. */
   const showBriefing = async (o: { q?: string; checkin?: string; asked?: boolean }) => {
     const n = ++seq.current;
     stopSpeaking();
@@ -399,7 +399,7 @@ export function FocusPage() {
     setBrief(null);
     setNote('');
     setError('');
-    setQuestion(o.q ?? t('Was brennt?'));
+    setQuestion(o.q ?? t('What’s burning?'));
     setBusy(true);
     bus.set({ activity: 'thinking' });
     try {
@@ -429,10 +429,10 @@ export function FocusPage() {
     stopSpeaking();
     // a spoken question opens the conversation (follow-up window, barge-in) – only while the companion is in use
     if (asked && !conv.current?.active) void startConv();
-    // a confirmation waits: a bare "ja" never confirms (typed or spoken), a bare "nein" declines like the card's button
+    // a confirmation waits: a bare "yes" never confirms (typed or spoken), a bare "no" declines like the card's button
     if (run.confirm) {
       if (YES.test(q)) {
-        const hint = t('Bestätigen geht nur mit einem Klick auf „Ausführen“ – per Stimme oder Text bestätige ich nichts.');
+        const hint = t('Confirming only works with a click on “Ausführen” – I never confirm by voice or text.');
         setNote(hint);
         void speakOut(hint, asked);
         return;
@@ -447,7 +447,7 @@ export function FocusPage() {
         return;
       }
     }
-    // the companion offered something: "ja" hands it to the agent (which still asks before it sends), "nein" declines
+    // the companion offered something: "yes" hands it to the agent (which still asks before it sends), "no" declines
     if (offerOpen(liveStore.state.offer) && (YES.test(q) || NO.test(q))) return void answerOffer(YES.test(q), asked);
     if (isBriefingAsk(q)) return showBriefing({ q, asked });
     // the agent asked something: the next input answers it
@@ -572,9 +572,9 @@ export function FocusPage() {
     if (!answer?.tiles.length || saving) return;
     setSaving(true);
     try {
-      const name = (question || t('Fokus')).slice(0, 80);
+      const name = (question || t('Focus')).slice(0, 80);
       const board = await api.post<{ id: string; name: string }>('/api/boards', { name, scope: 'personal', icon: 'goal' });
-      await api.post(`/api/boards/${board.id}/patch`, { ops: answer.tiles.map((x) => ({ op: 'add', type: x.type, title: x.title, config: x.config, w: x.w, h: x.h })), summary: t('Aus dem Fokus-Modus gespeichert') });
+      await api.post(`/api/boards/${board.id}/patch`, { ops: answer.tiles.map((x) => ({ op: 'add', type: x.type, title: x.title, config: x.config, w: x.w, h: x.h })), summary: t('Saved from focus mode') });
       setSaved({ id: board.id, name: board.name });
     } catch (e) {
       toastError(e);
@@ -617,63 +617,63 @@ export function FocusPage() {
   }, []);
 
   const hour = new Date().getHours();
-  const hello = hour < 11 ? t('Guten Morgen') : hour < 18 ? t('Hallo') : t('Guten Abend');
+  const hello = hour < 11 ? t('Good morning') : hour < 18 ? t('Hello') : t('Good evening');
   const first = (session.user.name || '').split(/\s+/)[0];
-  const noteText = answer?.source === 'ai' ? t('Von der KI zusammengestellt') : answer?.note === 'limit' ? t('KI-Limit für diese Stunde erreicht – nach festen Regeln zusammengestellt') : t('Nach festen Regeln zusammengestellt');
+  const noteText = answer?.source === 'ai' ? t('Put together by AI') : answer?.note === 'limit' ? t('AI limit for this hour reached – put together by fixed rules') : t('Put together by fixed rules');
   const shown = mode !== 'idle' || busy || !!error;
   const wakeListening = b.wake === 'on' || b.wake === 'starting';
   const emoji = c.avatar || '✨';
   const canSpeak = canReadAloud(voice.tts || !!speechPlan(c.prefs, voice).tts);
-  const chipState = b.activity === 'hearing' ? t('hört zu …') : b.activity === 'thinking' ? t('denkt nach …') : b.activity === 'speaking' ? t('spricht …') : wakeListening ? t('wartet auf „{phrase}“', { phrase: c.wake_phrase }) : t('bereit');
+  const chipState = b.activity === 'hearing' ? t('listening …') : b.activity === 'thinking' ? t('thinking …') : b.activity === 'speaking' ? t('speaking …') : wakeListening ? t('waits for “{phrase}”', { phrase: c.wake_phrase }) : t('ready');
 
   return (
     <div className={`fx-page bd-page${shown ? ' has-answer' : ''}`}>
       <div className="fx-top">
         <span className="fx-top-title">
-          <Icon name="goal" size={15} /> {t('Fokus mit {name}', { name: c.name })}
+          <Icon name="goal" size={15} /> {t('Focus with {name}', { name: c.name })}
         </span>
-        <button type="button" className="btn secondary small fx-exit" onClick={exitFocus} title={t('Zurück zur normalen Ansicht (Esc)')} data-tour="focus-exit">
-          <X size={15} /> {t('Fokus beenden')}
+        <button type="button" className="btn secondary small fx-exit" onClick={exitFocus} title={t('Back to the normal layout (Esc)')} data-tour="focus-exit">
+          <X size={15} /> {t('Exit focus')}
         </button>
       </div>
 
-      <section className="fx-hero" aria-label={t('Frage stellen')}>
+      <section className="fx-hero" aria-label={t('Ask a question')}>
         <h1 className="fx-hello">
-          {first ? `${hello}, ${first}.` : `${hello}.`} <span>{t('Was kann {name} für dich tun?', { name: c.name })}</span>
+          {first ? `${hello}, ${first}.` : `${hello}.`} <span>{t('What can {name} do for you?', { name: c.name })}</span>
         </h1>
         <FocusPrompt busy={busy} serverStt={voice.stt} lang={lang} name={c.name} onAsk={(q, v) => void ask(q, v)} inputRef={input} controlRef={prompt} onMic={liveChosen() ? () => (void (liveOn ? endConv() : startLive()), true) : undefined} micOn={liveOn} />
         <div className="fx-opts">
           <span className={`cmp-chip s-${b.activity}${wakeListening ? ' ear' : ''}`} data-tour="companion-chip">
-            <button type="button" className="cmp-chip-main" onClick={() => setSettings(true)} aria-haspopup="dialog" aria-label={t('{name}: Companion und Check-ins einstellen', { name: c.name })} title={t('{name}: Companion und Check-ins einstellen', { name: c.name })}>
+            <button type="button" className="cmp-chip-main" onClick={() => setSettings(true)} aria-haspopup="dialog" aria-label={t('{name}: companion and check-in settings', { name: c.name })} title={t('{name}: companion and check-in settings', { name: c.name })}>
               <span className="cmp-chip-face" aria-hidden="true">
                 {emoji}
               </span>
               <span className="cmp-chip-name">{c.name}</span>
               <span className="cmp-chip-state">{chipState}</span>
-              {c.unseen > 0 && <span className="cmp-chip-badge">{t('{n} neu', { n: c.unseen })}</span>}
+              {c.unseen > 0 && <span className="cmp-chip-badge">{t('{n} new', { n: c.unseen })}</span>}
               <Settings2 size={14} aria-hidden="true" />
             </button>
             {wakeListening && (
-              <button type="button" className="cmp-chip-off" onClick={() => setWake(false)} aria-label={t('Weckwort ausschalten')} title={t('Weckwort ausschalten')}>
+              <button type="button" className="cmp-chip-off" onClick={() => setWake(false)} aria-label={t('Turn the wake word off')} title={t('Turn the wake word off')}>
                 <EarOff size={14} />
               </button>
             )}
           </span>
           {canSpeak && (
             <button type="button" className={`fx-toggle${readAll ? ' on' : ''}`} role="switch" aria-checked={readAll} onClick={toggleRead}>
-              {readAll ? <Volume2 size={15} /> : <VolumeX size={15} />} {t('Antworten vorlesen')}
+              {readAll ? <Volume2 size={15} /> : <VolumeX size={15} />} {t('Read answers aloud')}
             </button>
           )}
           {status && (
             <span className="fx-mode" title={status.reason ?? undefined}>
-              <Icon name={status.ai ? 'sparkles' : 'list'} size={13} /> {status.ai ? t('KI stellt die Ansicht zusammen') : t('Ohne KI: feste Regeln für häufige Fragen')}
+              <Icon name={status.ai ? 'sparkles' : 'list'} size={13} /> {status.ai ? t('AI puts the view together') : t('Without AI: fixed rules for common questions')}
             </span>
           )}
         </div>
         {(convOn || liveOn) && <ConvPill phase={phase} name={c.name} live={liveOn} onEnd={endConv} />}
         {liveOn && (liveText.user || liveText.model) && (
           <div className="cmp-live-text" aria-live="polite">
-            {liveText.user && <p className="fx-q">{t('„{question}“', { question: liveText.user })}</p>}
+            {liveText.user && <p className="fx-q">{t('“{question}”', { question: liveText.user })}</p>}
             {liveText.model && <p>{liveText.model}</p>}
           </div>
         )}
@@ -690,20 +690,20 @@ export function FocusPage() {
           }}
         />
         <SuggestionList list={liveState.suggestions.filter((x) => x.id !== offer?.o.suggestionId)} onPick={pickSuggestion} />
-        <div className="fx-chips" role="group" aria-label={t('Vorschläge')}>
+        <div className="fx-chips" role="group" aria-label={t('Suggestions')}>
           {CHIPS.filter((x) => !shown || !history.some((h) => h.q === t(x))).map((x) => (
-            <button key={x} type="button" className={`fx-chip${x === 'Was brennt?' ? ' cmp-hot-chip' : ''}`} onClick={() => void (x === 'Was brennt?' ? showBriefing({ q: t(x) }) : ask(t(x), false, true))} disabled={busy}>
+            <button key={x} type="button" className={`fx-chip${x === 'What’s burning?' ? ' cmp-hot-chip' : ''}`} onClick={() => void (x === 'What’s burning?' ? showBriefing({ q: t(x) }) : ask(t(x), false, true))} disabled={busy}>
               {t(x)}
             </button>
           ))}
         </div>
         {history.length > 0 && (
-          <div className="fx-history" role="group" aria-label={t('Zuletzt gefragt')}>
+          <div className="fx-history" role="group" aria-label={t('Recently asked')}>
             <span className="fx-history-label">
-              <Icon name="history" size={13} /> {t('Zuletzt')}
+              <Icon name="history" size={13} /> {t('Last')}
             </span>
             {history.map((h) => (
-              <button key={h.q} type="button" className={`fx-hist${shown && h.q === question ? ' on' : ''}`} onClick={() => jump(h)} disabled={busy} title={h.answer ? t('Antwort wieder anzeigen') : t('Noch einmal fragen')}>
+              <button key={h.q} type="button" className={`fx-hist${shown && h.q === question ? ' on' : ''}`} onClick={() => jump(h)} disabled={busy} title={h.answer ? t('Show the answer again') : t('Ask again')}>
                 {h.q}
               </button>
             ))}
@@ -722,7 +722,7 @@ export function FocusPage() {
             <div className="fx-errorbox" role="alert">
               <p>{error}</p>
               <button type="button" className="btn secondary small" onClick={() => void (mode === 'briefing' ? showBriefing({ q: question }) : ask(question))} disabled={busy || !question}>
-                {t('Noch einmal')}
+                {t('Try again')}
               </button>
             </div>
           )}
@@ -733,14 +733,14 @@ export function FocusPage() {
                   <span className="bd-spin" aria-hidden="true" />
                 </span>
                 <div>
-                  <p className="fx-q">{t('„{question}“', { question })}</p>
-                  <p className="fx-say-text muted">{mode === 'briefing' ? t('{name} schaut nach, was brennt …', { name: c.name }) : t('Ich stelle die Ansicht zusammen …')}</p>
+                  <p className="fx-q">{t('“{question}”', { question })}</p>
+                  <p className="fx-say-text muted">{mode === 'briefing' ? t('{name} is checking what’s burning …', { name: c.name }) : t('Putting the view together …')}</p>
                 </div>
               </div>
               <TileSkeleton />
             </>
           )}
-          {mode === 'agent' && !busy && <AgentInline run={run} name={c.name} emoji={emoji} busyLabel={t('{name} arbeitet …', { name: c.name })} />}
+          {mode === 'agent' && !busy && <AgentInline run={run} name={c.name} emoji={emoji} busyLabel={t('{name} is working …', { name: c.name })} />}
           {mode === 'briefing' && brief && !busy && <Briefing b={brief} name={c.name} emoji={emoji} onStep={onStep} speaking={speaking} canSpeak={canSpeak} onSpeak={() => (speaking ? stopSpeaking() : void speakOut(brief.say, false, true))} />}
           {mode === 'tiles' && answer && !busy && (
             <>
@@ -749,11 +749,11 @@ export function FocusPage() {
                   <Icon name="sparkles" size={18} />
                 </span>
                 <div className="fx-say-body">
-                  <p className="fx-q">{t('„{question}“', { question })}</p>
+                  <p className="fx-q">{t('“{question}”', { question })}</p>
                   <p className="fx-say-text">{answer.say}</p>
                 </div>
                 {canSpeak && (
-                  <button type="button" className="bd-iconbtn lg" onClick={() => (speaking ? stopSpeaking() : void speakOut(answer.say, false, true))} aria-label={speaking ? t('Vorlesen anhalten') : t('Vorlesen')} title={speaking ? t('Vorlesen anhalten') : t('Vorlesen')}>
+                  <button type="button" className="bd-iconbtn lg" onClick={() => (speaking ? stopSpeaking() : void speakOut(answer.say, false, true))} aria-label={speaking ? t('Stop reading') : t('Read aloud')} title={speaking ? t('Stop reading') : t('Read aloud')}>
                     {speaking ? <VolumeX size={17} /> : <Volume2 size={17} />}
                   </button>
                 )}
@@ -762,24 +762,24 @@ export function FocusPage() {
                 <div className="fx-action">
                   <Icon name="bot" size={18} />
                   <p>
-                    {t('Das ist eine Aufgabe – Fokus zeigt nur an und ändert nichts. Der HyperLevel Agent kann sie für dich erledigen.')}{' '}
-                    {agentReady === false && <strong>{t('Dafür braucht der Agent ein KI-Modell (Einstellungen → KI-Anbieter).')}</strong>}
+                    {t('That is a task – Focus only shows things and never changes anything. The HyperLevel Agent can do it for you.')}{' '}
+                    {agentReady === false && <strong>{t('The agent needs an AI model for that (Settings → AI providers).')}</strong>}
                   </p>
                   <button type="button" className="btn small" onClick={continueInAgent} data-tour="focus-agent">
-                    {t('Im Agent fortsetzen')}
+                    {t('Continue in Agent')}
                   </button>
                 </div>
               )}
               {answer.tiles.length > 0 && <FocusTiles tiles={answer.tiles} />}
               <footer className="fx-foot">
                 <span className="fx-foot-note">
-                  <Icon name="shieldOk" size={14} /> {noteText} · {t('Alle Zahlen live aus deinen Daten, mit deinen Rechten')}
+                  <Icon name="shieldOk" size={14} /> {noteText} · {t('All numbers live from your data, with your permissions')}
                 </span>
                 {saved ? (
                   <span className="fx-saved" role="status">
-                    <Icon name="check" size={14} /> {t('Als Board gespeichert: „{name}“', { name: saved.name })}{' '}
+                    <Icon name="check" size={14} /> {t('Saved as board: “{name}”', { name: saved.name })}{' '}
                     <Go url={`boards/${saved.id}`} className="fx-saved-link">
-                      {t('Board öffnen')}
+                      {t('Open board')}
                     </Go>
                   </span>
                 ) : (
@@ -787,7 +787,7 @@ export function FocusPage() {
                   can(session, 'dashboard') &&
                   answer.tiles.length > 0 && (
                     <button type="button" className="btn secondary small" onClick={() => void save()} disabled={saving} data-tour="focus-save">
-                      <Icon name="boards" size={14} /> {saving ? t('Wird gespeichert …') : t('Als Board speichern')}
+                      <Icon name="boards" size={14} /> {saving ? t('Saving …') : t('Save as board')}
                     </button>
                   )
                 )}

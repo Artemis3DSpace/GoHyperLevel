@@ -11,10 +11,10 @@ import { tr, useT } from '../i18n';
 const ts = tr('settings');
 
 const deviceLabel = (ua: string) => {
-  if (!ua) return ts('Unbekanntes Gerät');
-  const os = /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Mac OS/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ts('Gerät');
+  if (!ua) return ts('Unknown device');
+  const os = /iPhone|iPad/.test(ua) ? 'iPhone/iPad' : /Android/.test(ua) ? 'Android' : /Mac OS/.test(ua) ? 'Mac' : /Windows/.test(ua) ? 'Windows' : /Linux/.test(ua) ? 'Linux' : ts('Device');
   const br = /Edg\//.test(ua) ? 'Edge' : /Chrome\//.test(ua) ? 'Chrome' : /Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : ts('Browser');
-  return ts('{browser} auf {os}', { browser: br, os });
+  return ts('{browser} on {os}', { browser: br, os });
 };
 
 /** Einstellungen → Mein Konto: push notifications on this device, what triggers them, other devices. */
@@ -41,11 +41,11 @@ export function PushSettings() {
     try {
       if (want) {
         setSub(await enablePush());
-        toast(t('Benachrichtigungen sind an'));
+        toast(t('Notifications are on'));
       } else {
         await disablePush();
         setSub(null);
-        toast(t('Benachrichtigungen sind aus'));
+        toast(t('Notifications are off'));
       }
       await st.reload();
     } catch (e) {
@@ -62,7 +62,7 @@ export function PushSettings() {
   return (
     <>
       <h2 data-tour="account-push">
-        <Icon name="notify" /> {t('Benachrichtigungen')} {on ? <Badge tone="green">{t('an')}</Badge> : <Badge>{t('aus')}</Badge>}
+        <Icon name="notify" /> {t('Notifications')} {on ? <Badge tone="green">{t('on')}</Badge> : <Badge>{t('off')}</Badge>}
       </h2>
       {step !== 'on' && (
         // the texts of ios/push-flow.ts are German message ids of the settings catalog
@@ -79,16 +79,16 @@ export function PushSettings() {
           )}
           {step === 'needs-install' && (
             <button className="btn secondary" onClick={openInstallGuide}>
-              {t('Anleitung zeigen')}
+              {t('Show instructions')}
             </button>
           )}
         </div>
       )}
       {step === 'on' && (
         <>
-          <Check checked={on} onChange={(v) => !busy && void toggle(v)} label={t('Benachrichtigungen auf diesem Gerät')} />
+          <Check checked={on} onChange={(v) => !busy && void toggle(v)} label={t('Notifications on this device')} />
           <p className="muted small" style={{ marginBottom: 4 }}>
-            {t('Benachrichtigen bei (gilt für alle deine Geräte):')}
+            {t('Notify me about (applies to all your devices):')}
           </p>
           <div className="push-kinds">
             {/* the server's labels (Neue Nachrichten …) are message ids too */}
@@ -96,14 +96,14 @@ export function PushSettings() {
               <Check key={k} checked={st.data.prefs[k] !== false} onChange={(v) => setPref(k, v)} label={t(label)} />
             ))}
           </div>
-          <button className="btn small secondary" disabled={!on || busy} onClick={() => act(() => api.post('/api/push/test'), t('Test gesendet – kommt gleich an'))}>
-            {t('Test-Benachrichtigung senden')}
+          <button className="btn small secondary" disabled={!on || busy} onClick={() => act(() => api.post('/api/push/test'), t('Test sent – arriving shortly'))}>
+            {t('Send a test notification')}
           </button>
         </>
       )}
       {devices.filter((d) => d.endpoint !== sub?.endpoint).length > 0 && (
         <div style={{ marginTop: 12 }}>
-          <div className="muted small">{t('Weitere Geräte mit Benachrichtigungen')}</div>
+          <div className="muted small">{t('Other devices with notifications')}</div>
           {devices
             .filter((d) => d.endpoint !== sub?.endpoint)
             .map((d) => (
@@ -111,13 +111,13 @@ export function PushSettings() {
                 <div>
                   {deviceLabel(d.user_agent)}
                   <div className="muted small">
-                    {t('seit {date}', { date: dt(d.created_at) })}
-                    {d.last_ok_at ? ` · ${t('zuletzt zugestellt {date}', { date: dt(d.last_ok_at) })}` : ''}
-                    {d.last_error ? ` · ${t('Fehler: {error}', { error: d.last_error })}` : ''}
+                    {t('since {date}', { date: dt(d.created_at) })}
+                    {d.last_ok_at ? ` · ${t('last delivered {date}', { date: dt(d.last_ok_at) })}` : ''}
+                    {d.last_error ? ` · ${t('Error: {error}', { error: d.last_error })}` : ''}
                   </div>
                 </div>
-                <button className="btn small ghost" onClick={async () => (await act(() => api.del(`/api/push/devices/${d.id}`), t('Entfernt'))) && st.reload()}>
-                  {t('Entfernen')}
+                <button className="btn small ghost" onClick={async () => (await act(() => api.del(`/api/push/devices/${d.id}`), t('Removed'))) && st.reload()}>
+                  {t('Remove')}
                 </button>
               </div>
             ))}
@@ -126,7 +126,7 @@ export function PushSettings() {
       {install && (
         <p style={{ marginTop: 12 }}>
           <button className="btn small" onClick={() => void promptInstall()}>
-            <Icon name="install" /> {t('App installieren')}
+            <Icon name="install" /> {t('Install app')}
           </button>
         </p>
       )}

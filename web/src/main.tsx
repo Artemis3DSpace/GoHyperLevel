@@ -138,79 +138,79 @@ type NavItem = [string, IconName, string, string];
 const NAV: (['group', string] | NavItem)[] = [
   ['dashboard', 'dashboard', 'Dashboard', 'dashboard'],
   ['boards', 'boards', 'Boards', 'dashboard'],
-  ['workspace', 'workspace', 'Arbeitsfläche', 'dashboard'],
-  ['reports', 'reports', 'Berichte', 'dashboard'],
-  ['project', 'project', 'Projekt', 'dashboard'],
-  ['conversations', 'conversations', 'Konversationen', 'conversations'],
-  ['calls', 'phone', 'Anrufe', 'conversations'],
-  ['calendars', 'calendars', 'Kalender', 'calendars'],
-  ['contacts', 'contacts', 'Kontakte', 'contacts'],
-  ['companies', 'company', 'Firmen', 'contacts'],
-  ['objects', 'objects', 'Objekte', 'contacts'],
+  ['workspace', 'workspace', 'Workspace', 'dashboard'],
+  ['reports', 'reports', 'Reports', 'dashboard'],
+  ['project', 'project', 'Project', 'dashboard'],
+  ['conversations', 'conversations', 'Conversations', 'conversations'],
+  ['calls', 'phone', 'Calls', 'conversations'],
+  ['calendars', 'calendars', 'Calendar', 'calendars'],
+  ['contacts', 'contacts', 'Contacts', 'contacts'],
+  ['companies', 'company', 'Companies', 'contacts'],
+  ['objects', 'objects', 'Objects', 'contacts'],
   ['opportunities', 'opportunities', 'Opportunities', 'opportunities'],
-  ['sales', 'trophy', 'Vertrieb', 'opportunities'],
-  ['tasks', 'tasks', 'Aufgaben', 'tasks'],
-  ['pm', 'gantt', 'Projektplanung', 'tasks'],
-  ['time', 'schedule', 'Zeiterfassung', 'tasks'],
+  ['sales', 'trophy', 'Sales', 'opportunities'],
+  ['tasks', 'tasks', 'Tasks', 'tasks'],
+  ['pm', 'gantt', 'Project planning', 'tasks'],
+  ['time', 'schedule', 'Time tracking', 'tasks'],
   ['canvas', 'canvas', 'Canvas', 'canvas'],
   ['wiki', 'wiki', 'Wiki', 'wiki'],
   ['office', 'office', 'Office', 'office'],
-  ['team-chat', 'teamchat', 'Team-Chat', 'teamchat'],
+  ['team-chat', 'teamchat', 'Team chat', 'teamchat'],
   ['group', 'Service'],
   ['tickets', 'ticket', 'Tickets', 'helpdesk'],
-  ['help-center', 'kb', 'Wissensdatenbank', 'helpdesk'],
-  ['surveys', 'survey', 'Umfragen', 'helpdesk'],
+  ['help-center', 'kb', 'Knowledge base', 'helpdesk'],
+  ['surveys', 'survey', 'Surveys', 'helpdesk'],
   ['group', 'Marketing'],
-  ['campaigns', 'campaigns', 'Kampagnen', 'campaigns'],
-  ['workflows', 'workflows', 'Automationen', 'workflows'],
+  ['campaigns', 'campaigns', 'Campaigns', 'campaigns'],
+  ['workflows', 'workflows', 'Automations', 'workflows'],
   ['social', 'social', 'Social Planner', 'social'],
-  ['video-studio', 'studio', 'Video-Studio', 'social'],
-  ['ki-studio', 'sparkles', 'KI-Studio', 'social'],
+  ['video-studio', 'studio', 'Video studio', 'social'],
+  ['ki-studio', 'sparkles', 'AI studio', 'social'],
   ['attribution', 'attribution', 'Attribution', 'dashboard'],
-  ['ads', 'ads', 'Anzeigen', 'campaigns'],
-  ['lead-scoring', 'gauge', 'Lead-Scoring', 'contacts'],
-  ['webinars', 'webinar', 'Webinare', 'funnels'],
-  ['comment-dm', 'instagram', 'Kommentar-zu-DM', 'social'],
-  ['group', 'Seiten'],
-  ['funnels', 'funnels', 'Funnels & Websites', 'funnels'],
-  // Beta pill: areas/info.ts AREA_BADGE. Einfach-Modus: under "Mehr" until used (areas-model.ts promotes it).
+  ['ads', 'ads', 'Ads', 'campaigns'],
+  ['lead-scoring', 'gauge', 'Lead scoring', 'contacts'],
+  ['webinars', 'webinar', 'Webinars', 'funnels'],
+  ['comment-dm', 'instagram', 'Comment to DM', 'social'],
+  ['group', 'Pages'],
+  ['funnels', 'funnels', 'Funnels & websites', 'funnels'],
+  // Beta pill: areas/info.ts AREA_BADGE. Einfach-Modus: under "More" until used (areas-model.ts promotes it).
   ['ai-studio', 'sparkles', 'AI Studio', 'funnels'],
-  ['forms', 'forms', 'Formulare & Umfragen', 'forms'],
-  ['courses', 'courses', 'Kurse', 'courses'],
-  ['quizzes', 'award', 'Quiz & Zertifikate', 'courses'],
+  ['forms', 'forms', 'Forms & surveys', 'forms'],
+  ['courses', 'courses', 'Courses', 'courses'],
+  ['quizzes', 'award', 'Quizzes & certificates', 'courses'],
   ['community', 'community', 'Community', 'courses'],
-  ['group', 'Umsatz'],
-  ['invoices', 'invoices', 'Rechnungen & Angebote', 'payments'],
-  ['contracts', 'contracts', 'Verträge', 'payments'],
-  ['products', 'products', 'Produkte', 'payments'],
-  ['shop', 'cart', 'Online-Shop', 'payments'],
-  ['gift-cards', 'gift', 'Gutscheine', 'payments'],
-  ['payment-plans', 'repeat', 'Ratenzahlung', 'payments'],
-  ['dunning', 'push', 'Mahnwesen', 'payments'],
+  ['group', 'Revenue'],
+  ['invoices', 'invoices', 'Invoices & quotes', 'payments'],
+  ['contracts', 'contracts', 'Contracts', 'payments'],
+  ['products', 'products', 'Products', 'payments'],
+  ['shop', 'cart', 'Online store', 'payments'],
+  ['gift-cards', 'gift', 'Gift cards', 'payments'],
+  ['payment-plans', 'repeat', 'Payment plans', 'payments'],
+  ['dunning', 'push', 'Dunning', 'payments'],
   ['sepa', 'bank', 'SEPA', 'payments'],
   ['affiliates', 'affiliates', 'Affiliates', 'payments'],
-  ['calc', 'calculator', 'Gewinnrechner', 'payments'],
-  ['profit', 'trendUp', 'Rentabilität', 'payments'],
-  ['reviews', 'reviews', 'Bewertungen', 'reviews'],
-  ['group', 'Back-Office'],
-  ['accounting', 'ledger', 'Buchhaltung', 'accounting'],
-  ['inventory', 'warehouse', 'Lager & Einkauf', 'inventory'],
+  ['calc', 'calculator', 'Profit calculator', 'payments'],
+  ['profit', 'trendUp', 'Profitability', 'payments'],
+  ['reviews', 'reviews', 'Reviews', 'reviews'],
+  ['group', 'Back office'],
+  ['accounting', 'ledger', 'Accounting', 'accounting'],
+  ['inventory', 'warehouse', 'Inventory & purchasing', 'inventory'],
   // 'hr' = Personal for HR staff (area granted explicitly) and "Mein Bereich" for every employee/manager (see can()).
-  ['personal', 'hr', 'Personal', 'hr'],
+  ['personal', 'hr', 'People', 'hr'],
   ['group', ''],
-  ['agents', 'bot', 'KI-Agenten', '*'],
+  ['agents', 'bot', 'AI agents', '*'],
   // The labels are literals (the menu tests parse this list); tests/werkstatt.test.ts keeps them equal to NAMES.
-  ['werkstatt', 'hammer', 'Werkstatt', '*'],
-  ['marktplatz', 'store', 'Marktplatz', '*'],
+  ['werkstatt', 'hammer', 'Workshop', '*'],
+  ['marktplatz', 'store', 'Marketplace', '*'],
   ['apps', 'apps', 'Apps', 'settings'],
-  ['umzug', 'umzug', 'Umzug', 'settings'],
-  ['academy', 'academy', 'Akademie', '*'],
-  ['trash', 'trash', 'Papierkorb', '*'],
-  ['settings', 'settings', 'Einstellungen', 'settings'],
+  ['umzug', 'umzug', 'Switch over', 'settings'],
+  ['academy', 'academy', 'Academy', '*'],
+  ['trash', 'trash', 'Trash', '*'],
+  ['settings', 'settings', 'Settings', 'settings'],
 ];
 const NAV_ITEMS = NAV.filter((n): n is NavItem => n[0] !== 'group');
 registerNav(NAV);
-/** Entries shown below a menu item (e.g. the custom objects under "Objekte"). */
+/** Entries shown below a menu item (e.g. the custom objects under "Objects"). */
 const NAV_CHILDREN: Record<string, ComponentType<{ cur: string[] }>> = { objects: ObjectNav, marktplatz: PluginNav, werkstatt: WerkstattNav, boards: BoardsNav };
 
 /** Route → its page, to load the chunk ahead of the click (hover, idle). Page() below renders them. */
@@ -236,7 +236,7 @@ function translateNav<T extends (['group', string] | NavItem)[]>(t: TFn, entries
   return entries.map((n) => (n[0] === 'group' ? ['group', n[1] ? t(n[1]) : ''] : [n[0], n[1], t(n[2] as string), n[3]])) as T;
 }
 
-/** Whether the login is HR staff, an employee or a manager in this sub-account – decides if "Personal" shows in the menu. */
+/** Whether the login is HR staff, an employee or a manager in this sub-account – decides if "People" shows in the menu. */
 const loadHrAccess = () => api.get('/api/me/hr').then((m) => ({ is_hr: !!m.is_hr, employee: !!m.employee, is_manager: !!m.is_manager })).catch(() => null);
 
 function Search() {
@@ -257,7 +257,7 @@ function Search() {
   const deals: any[] = dealsOn ? (res?.opportunities ?? []) : [];
   return (
     <div className="search" data-tour="search">
-      <input placeholder={contactsOn && dealsOn ? t('Suchen: Kontakte, Deals…') : contactsOn ? t('Suchen: Kontakte…') : t('Suchen: Deals…')} aria-label={t('Suchen')} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => setTimeout(() => setRes(undefined), 200)} />
+      <input placeholder={contactsOn && dealsOn ? t('Search: contacts, deals…') : contactsOn ? t('Search: contacts…') : t('Search: deals…')} aria-label={t('Search')} value={q} onChange={(e) => setQ(e.target.value)} onBlur={() => setTimeout(() => setRes(undefined), 200)} />
       {res && contacts.length + deals.length > 0 && (
         <div className="results">
           {contacts.map((c: any) => (
@@ -283,10 +283,10 @@ function Page({ route, session }: { route: string[]; session: Session }) {
   // The agency lands on the overview of all projects (an admin with one company of their own on its dashboard); everyone else in their project.
   const page = p ?? (session.user.role === 'admin' ? adminHome(session.locations) : can(session, 'dashboard') ? 'dashboard' : visible[0]?.[0] ?? 'settings');
   const entry = NAV.find((n) => n[0] === page && n[0] !== 'group');
-  if (entry && !can(session, entry[3]!)) return session.saas?.blocked?.includes(entry[3]!) ? <PlanLocked /> : <p>{t('Kein Zugriff auf diesen Bereich.')}</p>;
+  if (entry && !can(session, entry[3]!)) return session.saas?.blocked?.includes(entry[3]!) ? <PlanLocked /> : <p>{t('No access to this area.')}</p>;
   switch (page) {
     case 'agency':
-      return session.user.role === 'admin' ? <Agency tab={id} /> : <p>{t('Nur für die Agentur.')}</p>;
+      return session.user.role === 'admin' ? <Agency tab={id} /> : <p>{t('For the agency only.')}</p>;
     case 'dashboard':
       return <Dashboard />;
     case 'reports':
@@ -296,7 +296,7 @@ function Page({ route, session }: { route: string[]; session: Session }) {
     case 'contacts':
       // iPad / unfolded foldable: list and contact side by side (web/src/ios/MasterDetail.tsx).
       // Nothing open: the full table with every chosen column; side by side only while a contact is open (pages/smart-lists.css).
-      return <MasterDetail open={!!id} className={id ? undefined : 'md-full-list'} list={<Contacts />} detail={id ? <ContactDetail id={id} /> : null} empty={t('Wähle links einen Kontakt.')} />;
+      return <MasterDetail open={!!id} className={id ? undefined : 'md-full-list'} list={<Contacts />} detail={id ? <ContactDetail id={id} /> : null} empty={t('Choose a contact on the left.')} />;
     case 'companies':
       return id ? <CompanyDetail id={id} /> : <Companies />;
     case 'objects':
@@ -424,7 +424,7 @@ function Page({ route, session }: { route: string[]; session: Session }) {
     case 'plugin':
       return <PluginPage />;
     default:
-      return <p>{t('Seite nicht gefunden.')}</p>;
+      return <p>{t('Page not found.')}</p>;
   }
 }
 
@@ -472,15 +472,15 @@ function Shell({ session, children }: { session: Session; children: ReactNode })
       <Sidebar session={session} cur={cur} route={route} open={open} entries={nav} childrenOf={NAV_CHILDREN} preload={preloadRoute} />
       <div className="main" data-dept={DEPT_OF_ROUTE[cur]}>
         <div className="topbar">
-          <button className="btn secondary small menu-btn" data-tour="menu" onClick={() => setOpen(!open)} aria-label={t('Menü')} aria-expanded={open} aria-controls="side-nav">
+          <button className="btn secondary small menu-btn" data-tour="menu" onClick={() => setOpen(!open)} aria-label={t('Menu')} aria-expanded={open} aria-controls="side-nav">
             <Menu size={18} />
           </button>
           <Later>
             <FocusEnter place="top" />
           </Later>
           <Search />
-          <button className="btn secondary small jump-btn" data-tour="jump" onClick={() => window.dispatchEvent(new Event('pghl:palette'))} title={t('Projekt, Seite oder Claude-Sitzung (Strg+K)')}>
-            <SearchIcon size={14} /> {t('Springen')} <kbd>{t(modKey(navigator.platform ?? '', navigator.userAgent))} K</kbd>
+          <button className="btn secondary small jump-btn" data-tour="jump" onClick={() => window.dispatchEvent(new Event('pghl:palette'))} title={t('Project, page or Claude session (Ctrl+K)')}>
+            <SearchIcon size={14} /> {t('Jump')} <kbd>{t(modKey(navigator.platform ?? '', navigator.userAgent))} K</kbd>
           </button>
           <Deferred>
             <PresenceBar nav={nav} />
@@ -571,7 +571,7 @@ function App() {
   if (state.loading) return <StartSpinner />;
   // The MCP OAuth consent screen (ChatGPT, Claude.ai, Codex …) lives outside the app shell.
   const consent = route[0] === 'oauth-consent';
-  if (!state.session) return <LoginPage needsSetup={!!state.needsSetup} onDone={load} branding={branding} hint={consent ? t('Melde dich an, um eine KI-App mit deinem Konto zu verbinden.') : undefined} />;
+  if (!state.session) return <LoginPage needsSetup={!!state.needsSetup} onDone={load} branding={branding} hint={consent ? t('Sign in to connect an AI app to your account.') : undefined} />;
   if (state.gate) return <SecurityGate branding={branding} onDone={load} onLogout={async () => (await api.post('/api/auth/logout').catch(() => null), (location.href = BASE))} />;
   const session: Session = {
     ...state.session,

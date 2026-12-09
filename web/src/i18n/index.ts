@@ -1,5 +1,6 @@
 import { use, useSyncExternalStore } from 'react';
 import { CATALOGS, LOCALES, SOURCE_LOCALE, UI_LOCALE_LOCK, type Catalog, type Locale, type Namespace, type PluralForms } from './registry';
+import { overlayEn } from './overlayEn';
 
 export { UI_LOCALE_LOCK };
 
@@ -97,9 +98,9 @@ export async function setLocale(l: Locale, { remember = true, also = [] }: { rem
       /* private mode */
     }
   }
+  if (typeof document !== 'undefined') document.documentElement.lang = next;
   if (next === current) return;
   current = next;
-  if (typeof document !== 'undefined') document.documentElement.lang = next;
   listeners.forEach((fn) => fn());
 }
 
@@ -148,7 +149,8 @@ const pluralRule = (l: Locale) => rules.get(l) ?? rules.set(l, new Intl.PluralRu
 
 function translate(l: Locale, ns: Namespace, text: string, vars?: Vars): string {
   const hit = lookup(l, ns, text);
-  return interpolate(hit === undefined ? text : typeof hit === 'string' ? hit : hit.other, vars);
+  const base = hit === undefined ? (UI_LOCALE_LOCK === 'en' ? overlayEn(text) : text) : typeof hit === 'string' ? hit : hit.other;
+  return interpolate(base, vars);
 }
 
 function plural(l: Locale, ns: Namespace, n: number, forms: PluralForms, vars?: Vars): string {
@@ -214,6 +216,8 @@ export function serverText(message: string): string {
  */
 export function intlLocale(l: Locale = current): string {
   if (l === SOURCE_LOCALE) return LOCALES[l].intl;
+  // Artemis Fusion English lock: keep number/date/money formatting on the locked locale (not the browser's German region).
+  if (UI_LOCALE_LOCK) return LOCALES[UI_LOCALE_LOCK].intl;
   const own = browserTags().find((tag) => tag.toLowerCase().startsWith(`${l}-`));
   return own ?? LOCALES[l].intl;
 }

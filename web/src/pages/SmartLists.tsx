@@ -54,7 +54,7 @@ export function useCustomFields(): CustomField[] {
 export function useColumnFields(base: Record<string, string>, available: readonly string[]): ListField[] {
   const t = useT('smartlists');
   const custom = useCustomFields();
-  const extra: Record<string, string> = { company: t('Firma'), city: t('Ort'), activity: t('Letzte Aktivität') };
+  const extra: Record<string, string> = { company: t('Company'), city: t('City'), activity: t('Last activity') };
   return [
     ...available.map((k) => ({ key: k, label: base[k] ?? k, type: 'text' as const })),
     ...EXTRA.map((k) => ({ key: k, label: extra[k], type: 'text' as const })),
@@ -70,7 +70,7 @@ export function SortTh({ k, label, sort, dir, onSort }: { k: string; label: stri
   const way = on ? dir || firstDir(k) : '';
   return (
     <th aria-sort={on ? (way === 'asc' ? 'ascending' : 'descending') : undefined}>
-      <button type="button" className={`th-sort${on ? ' on' : ''}`} title={t('Sortieren')} onClick={() => onSort(k, on ? (way === 'asc' ? 'desc' : 'asc') : firstDir(k))}>
+      <button type="button" className={`th-sort${on ? ' on' : ''}`} title={t('Sort')} onClick={() => onSort(k, on ? (way === 'asc' ? 'desc' : 'asc') : firstDir(k))}>
         {label} {on ? (way === 'asc' ? '↑' : '↓') : ''}
       </button>
     </th>
@@ -103,14 +103,14 @@ export function ExtraCells({ keys, contact, fields }: { keys: string[]; contact:
   );
 }
 
-/** "Spalten": choose and order the columns of the current view (also custom fields). */
+/** "Columns": choose and order the columns of the current view (also custom fields). */
 export function ColumnsButton({ fields, value, onChange }: { fields: ListField[]; value: string[]; onChange: (v: string[]) => void }) {
   const t = useT('smartlists');
   const [open, setOpen] = useState(false);
   return (
     <>
       <button type="button" className="btn small secondary" onClick={() => setOpen(true)}>
-        <Icon name="columns" size={14} /> {t('Spalten')}
+        <Icon name="columns" size={14} /> {t('Columns')}
       </button>
       {/* the name column always stays */}
       {open && <ColumnsModal fields={fields} value={value} onChange={(v) => onChange(v.includes('name') ? v : ['name', ...v])} onClose={() => setOpen(false)} />}
@@ -119,8 +119,8 @@ export function ColumnsButton({ fields, value, onChange }: { fields: ListField[]
 }
 
 /**
- * The quick switch above the table: "Alle Kontakte" and every list the person may see (🔒 = only mine), "Änderungen speichern"
- * when the open list was changed, "+ Smart List" to save the current view, and "Verwalten" to rename, share or delete.
+ * The quick switch above the table: "All contacts" and every list the person may see (🔒 = only mine), "Save changes"
+ * when the open list was changed, "+ Smart List" to save the current view, and "Manage" to rename, share or delete.
  */
 export function SmartListBar({ active, base, current, onApply }: { active: string; base: ContactView; current: ContactView; onApply: (l: SmartList | null) => void }) {
   const t = useT('smartlists');
@@ -134,29 +134,29 @@ export function SmartListBar({ active, base, current, onApply }: { active: strin
     const on = (l?.id ?? '') === active;
     return (
       <span key={l?.id ?? 'all'} className={`chip sl-tab${on ? ' on' : ''}`} role="presentation">
-        <button type="button" role="tab" aria-selected={on} className="sl-tab-btn" onClick={() => onApply(l)} title={l ? (l.visibility === 'private' ? t('Nur für dich sichtbar') : l.owner_name ? t('Fürs Team · von {name}', { name: l.owner_name }) : t('Fürs Team')) : undefined}>
-          {l?.visibility === 'private' && <Icon name="lock" size={12} />} {l ? l.name : t('Alle Kontakte')}
+        <button type="button" role="tab" aria-selected={on} className="sl-tab-btn" onClick={() => onApply(l)} title={l ? (l.visibility === 'private' ? t('Only visible to you') : l.owner_name ? t('For the team · by {name}', { name: l.owner_name }) : t('For the team')) : undefined}>
+          {l?.visibility === 'private' && <Icon name="lock" size={12} />} {l ? l.name : t('All contacts')}
         </button>
       </span>
     );
   };
   return (
-    <div className="views-bar sl-tabs" role="tablist" aria-label={t('Smart Lists')} data-tour="contacts-smart-lists" style={{ marginBottom: 10 }}>
+    <div className="views-bar sl-tabs" role="tablist" aria-label={t('Smart lists')} data-tour="contacts-smart-lists" style={{ marginBottom: 10 }}>
       {chip(null)}
       {all.map((l) => chip(l))}
       {dirty && cur?.can_edit && (
-        <button className="btn small secondary" onClick={() => act(() => api.patch(`/api/smart-lists/${cur.id}`, current), t('Smart List gespeichert')).then(lists.reload)}>
-          {t('Änderungen speichern')}
+        <button className="btn small secondary" onClick={() => act(() => api.patch(`/api/smart-lists/${cur.id}`, current), t('Smart list saved')).then(lists.reload)}>
+          {t('Save changes')}
         </button>
       )}
       {dirty && (
         <button className="btn small ghost" data-tour="contacts-smart-list-add" onClick={() => setSaving(true)}>
-          + {t('Smart List')}
+          + {t('Smart list')}
         </button>
       )}
       {all.length > 0 && (
         <button className="btn small ghost" onClick={() => setManaging(true)}>
-          {t('Verwalten')}
+          {t('Manage')}
         </button>
       )}
       {saving && (
@@ -189,26 +189,26 @@ function SaveModal({ view, onClose, onSaved }: { view: ContactView; onClose: () 
   const [name, setName] = useState('');
   const [visibility, setVisibility] = useState<'shared' | 'private'>('shared');
   const save = async () => {
-    const l = await act(() => api.post<SmartList>('/api/smart-lists', { ...view, name, visibility }), t('Smart List gespeichert'));
+    const l = await act(() => api.post<SmartList>('/api/smart-lists', { ...view, name, visibility }), t('Smart list saved'));
     if (l) onSaved(l);
   };
   return (
     <Modal
-      title={t('Neue Smart List')}
+      title={t('New smart list')}
       onClose={onClose}
       footer={
         <button className="btn" disabled={!name.trim()} onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <Field label={t('Name')}>
-        <Input value={name} onChange={setName} placeholder={t('z. B. Heiße Leads aus Berlin')} autoFocus />
+        <Input value={name} onChange={setName} placeholder={t('e.g. Hot leads from Berlin')} autoFocus />
       </Field>
-      <Field label={t('Sichtbar für')}>
-        <Select value={visibility} onChange={(v) => setVisibility(v === 'private' ? 'private' : 'shared')} options={[['shared', t('Das ganze Team')], ['private', t('Nur mich')]]} />
+      <Field label={t('Visible to')}>
+        <Select value={visibility} onChange={(v) => setVisibility(v === 'private' ? 'private' : 'shared')} options={[['shared', t('The whole team')], ['private', t('Only me')]]} />
       </Field>
-      <p className="muted small">{t('Gespeichert werden Suche, Filter, Spalten und Sortierung.')}</p>
+      <p className="muted small">{t('Search, filters, columns and sort order are saved.')}</p>
     </Modal>
   );
 }
@@ -217,16 +217,16 @@ function ManageModal({ lists, onClose, onChanged }: { lists: SmartList[]; onClos
   const t = useT('smartlists');
   const [names, setNames] = useState<Record<string, string>>(() => Object.fromEntries(lists.map((l) => [l.id, l.name])));
   const patch = async (l: SmartList, body: Record<string, unknown>) => {
-    if (await act(() => api.patch(`/api/smart-lists/${l.id}`, body), t('Gespeichert'))) onChanged();
+    if (await act(() => api.patch(`/api/smart-lists/${l.id}`, body), t('Saved'))) onChanged();
   };
   return (
-    <Modal title={t('Smart Lists verwalten')} onClose={onClose} wide>
+    <Modal title={t('Manage smart lists')} onClose={onClose} wide>
       <table className="t">
         <thead>
           <tr>
             <th>{t('Name')}</th>
-            <th>{t('Sichtbar für')}</th>
-            <th aria-label={t('Aktionen')} />
+            <th>{t('Visible to')}</th>
+            <th aria-label={t('Actions')} />
           </tr>
         </thead>
         <tbody>
@@ -234,35 +234,35 @@ function ManageModal({ lists, onClose, onChanged }: { lists: SmartList[]; onClos
             <tr key={l.id}>
               <td>
                 {l.can_edit ? (
-                  <Input value={names[l.id] ?? ''} onChange={(v) => setNames({ ...names, [l.id]: v })} aria-label={t('Name von „{name}“', { name: l.name })} />
+                  <Input value={names[l.id] ?? ''} onChange={(v) => setNames({ ...names, [l.id]: v })} aria-label={t('Name of “{name}”', { name: l.name })} />
                 ) : (
                   <>
                     {l.name}
-                    {l.owner_name && <div className="muted small">{t('von {name}', { name: l.owner_name })}</div>}
+                    {l.owner_name && <div className="muted small">{t('by {name}', { name: l.owner_name })}</div>}
                   </>
                 )}
               </td>
               <td>
                 {l.mine ? (
-                  <Select value={l.visibility} aria={t('Sichtbar für')} onChange={(v) => v !== l.visibility && patch(l, { visibility: v })} options={[['shared', t('Das ganze Team')], ['private', t('Nur mich')]]} />
+                  <Select value={l.visibility} aria={t('Visible to')} onChange={(v) => v !== l.visibility && patch(l, { visibility: v })} options={[['shared', t('The whole team')], ['private', t('Only me')]]} />
                 ) : (
-                  <span className="muted">{l.visibility === 'private' ? t('Nur mich') : t('Das ganze Team')}</span>
+                  <span className="muted">{l.visibility === 'private' ? t('Only me') : t('The whole team')}</span>
                 )}
               </td>
               <td style={{ whiteSpace: 'nowrap' }}>
                 {l.can_edit && (
                   <span className="actions">
                     <button className="btn small secondary" disabled={!names[l.id]?.trim() || names[l.id] === l.name} onClick={() => patch(l, { name: names[l.id] })}>
-                      {t('Umbenennen')}
+                      {t('Rename')}
                     </button>
                     <button
                       className="btn small danger"
-                      aria-label={t('Smart List „{name}“ löschen', { name: l.name })}
+                      aria-label={t('Delete smart list “{name}”', { name: l.name })}
                       onClick={async () => {
-                        if (confirmAsk(t('Smart List „{name}“ löschen?', { name: l.name })) && (await act(() => api.del(`/api/smart-lists/${l.id}`), t('Gelöscht')))) onChanged(l.id);
+                        if (confirmAsk(t('Delete smart list “{name}”?', { name: l.name })) && (await act(() => api.del(`/api/smart-lists/${l.id}`), t('Deleted')))) onChanged(l.id);
                       }}
                     >
-                      {t('Löschen')}
+                      {t('Delete')}
                     </button>
                   </span>
                 )}

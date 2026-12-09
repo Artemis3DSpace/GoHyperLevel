@@ -54,7 +54,7 @@ function TaskDialog({ title, onClose, onDone }: { title: string; onClose: () => 
             className="btn"
             disabled={!text.trim()}
             onClick={async () => {
-              const r = await act(() => api.post('/api/tasks', { title: text.trim(), due_at: due || null }), 'Aufgabe angelegt');
+              const r = await act(() => api.post('/api/tasks', { title: text.trim(), due_at: due || null }), 'Task created');
               if (r) {
                 onDone?.();
                 onClose();
@@ -66,10 +66,10 @@ function TaskDialog({ title, onClose, onDone }: { title: string; onClose: () => 
         </>
       }
     >
-      <Field label="Was ist zu tun?">
+      <Field label="What needs to be done?">
         <Input value={text} onChange={setText} maxLength={300} autoFocus />
       </Field>
-      <Field label="Fällig am (optional)">
+      <Field label="Due on (optional)">
         <Input type="date" value={due} onChange={setDue} />
       </Field>
     </Modal>
@@ -92,7 +92,7 @@ function ContactDialog({ title, onClose, onDone }: { title: string; onClose: () 
             className="btn"
             disabled={!ok}
             onClick={async () => {
-              const r = await act(() => api.post('/api/contacts', f), 'Kontakt gespeichert');
+              const r = await act(() => api.post('/api/contacts', f), 'Contact saved');
               if (r) {
                 onDone?.();
                 onClose();
@@ -105,17 +105,17 @@ function ContactDialog({ title, onClose, onDone }: { title: string; onClose: () 
       }
     >
       <div className="grid2">
-        <Field label="Vorname">
+        <Field label="First name">
           <Input value={f.first_name} onChange={(v) => setF({ ...f, first_name: v })} autoFocus />
         </Field>
-        <Field label="Nachname">
+        <Field label="Last name">
           <Input value={f.last_name} onChange={(v) => setF({ ...f, last_name: v })} />
         </Field>
       </div>
-      <Field label="E-Mail">
+      <Field label="Email">
         <Input type="email" value={f.email} onChange={(v) => setF({ ...f, email: v })} />
       </Field>
-      <Field label="Telefon">
+      <Field label="Phone">
         <Input value={f.phone} onChange={(v) => setF({ ...f, phone: v })} />
       </Field>
     </Modal>
@@ -146,7 +146,7 @@ function WorkflowDialog({ action, onClose, onDone }: { action: ActionView; onClo
             onClick={async () => {
               const r = await act(() => api.post(`/api/workflows/${action.target}/enroll`, { contact_ids: picked.map((c) => c.id) }));
               if (r) {
-                toast(r.enrolled ? `Automation für ${r.enrolled} ${r.enrolled === 1 ? 'Kontakt' : 'Kontakte'} gestartet` : 'Niemand wurde aufgenommen (läuft die Automation für diesen Kontakt schon?)');
+                toast(r.enrolled ? `Automation für ${r.enrolled} ${r.enrolled === 1 ? 'Contact' : 'Contacts'} gestartet` : 'Niemand wurde aufgenommen (läuft the Automation for diesen Kontakt already?)');
                 onDone?.();
                 onClose();
               }
@@ -157,8 +157,8 @@ function WorkflowDialog({ action, onClose, onDone }: { action: ActionView; onClo
         </>
       }
     >
-      <Field label="Für welche Kontakte?" hint="Suche nach Name, E-Mail oder Telefon.">
-        <Input value={q} onChange={setQ} placeholder="Name oder E-Mail" autoFocus />
+      <Field label="for welche Kontakte?" hint="Suche after Name, E-Mail or Telefon.">
+        <Input value={q} onChange={setQ} placeholder="Name or email" autoFocus />
       </Field>
       {found.length > 0 && (
         <ul className="bd-found">

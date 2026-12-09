@@ -27,11 +27,11 @@ export function WerkstattPage() {
   const tabs: [string, string][] = [
     ['builds', 'Aufträge'],
     ['plugins', 'Meine Plugins'],
-    ...(admin ? ([['approvals', me.data?.pending_approvals ? `Freigaben (${me.data.pending_approvals})` : 'Freigaben'], ['agency', 'Alle Plugins'], ['policy', 'Richtlinien'], ['flags', 'Funktionen'], ['core', 'Kernfeatures']] as [string, string][]) : []),
+    ...(admin ? ([['approvals', me.data?.pending_approvals ? `Freigaben (${me.data.pending_approvals})` : 'Approvals'], ['agency', 'Alle Plugins'], ['policy', 'Richtlinien'], ['flags', 'Funktionen'], ['core', 'Kernfeatures']] as [string, string][]) : []),
   ];
   return (
     <>
-      <PageHead title={NAMES.werkstatt} sub="Hier werden Wünsche gebaut – erst nur für dich, später für alle.">
+      <PageHead title={NAMES.werkstatt} sub="here are Wünsche gebaut – only nur for dich, später for alle.">
         <Link to="marktplatz" className="btn secondary">
           <Icon name="store" size={14} /> {NAMES.marktplatz}
         </Link>
@@ -62,11 +62,11 @@ function MeBar({ me }: { me: WerkstattMe }) {
     <div className="wk-me card" data-tour="wk-budget">
       <div className="grow">
         <strong>KI-Budget dieses Monats</strong>
-        <div className="wk-meter" role="progressbar" aria-label="Fortschritt" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
+        <div className="wk-meter" role="progressbar" aria-label="Progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <span style={{ width: `${pct}%` }} className={pct >= 90 ? 'hot' : ''} />
         </div>
         <span className="muted small">
-          {usd(me.budget.used_usd)} von {usd(me.budget.limit_usd)} verbraucht · Bauen darf: {{ admins: 'nur Admins', team: 'das Team', everyone: 'jede Person' }[me.who as 'admins']}
+          {usd(me.budget.used_usd)} von {usd(me.budget.limit_usd)} verbraucht · Bauen darf: {{ admins: 'nur Admins', team: 'das Team', everyone: 'anyone' }[me.who as 'admins']}
           {me.approval ? ' · mit Freigabe durch einen Admin' : ''}
         </span>
       </div>
@@ -157,7 +157,7 @@ function BuildRow({ b, admin }: { b: Build; admin?: boolean }) {
       <div className="grow">
         <strong>{b.title}</strong>
         <div className="muted small">
-          {b.kind === 'change' ? 'Änderung' : b.stage_label ? `Stufe ${b.stage} · ${b.stage_label}` : 'wird analysiert'} · {ago(b.created_at)}
+          {b.kind === 'change' ? 'Change' : b.stage_label ? `Stufe ${b.stage} · ${b.stage_label}` : 'wird analysiert'} · {ago(b.created_at)}
           {admin && b.user ? ` · ${b.user}${b.location ? ` (${b.location})` : ''}` : ''}
         </div>
       </div>
@@ -261,7 +261,7 @@ function DecideModal({ b, what, onClose, onDone }: { b: Build; what: 'approve' |
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
-    const r = await act(() => api.post(`/api/werkstatt/builds/${b.id}/${what}`, { note }), what === 'approve' ? 'Freigegeben – der Bau startet' : 'Abgelehnt');
+    const r = await act(() => api.post(`/api/werkstatt/builds/${b.id}/${what}`, { note }), what === 'approve' ? 'Freigegeben – der Bau startet' : 'Rejected');
     setBusy(false);
     if (r) onDone();
   };
@@ -276,7 +276,7 @@ function DecideModal({ b, what, onClose, onDone }: { b: Build; what: 'approve' |
             Abbrechen
           </button>
           <button className={`btn${what === 'reject' ? ' danger' : ''}`} disabled={busy} onClick={go}>
-            {what === 'approve' ? 'Freigeben und bauen' : 'Ablehnen'}
+            {what === 'approve' ? 'Freigeben and bauen' : 'Reject'}
           </button>
         </>
       }
@@ -286,7 +286,7 @@ function DecideModal({ b, what, onClose, onDone }: { b: Build; what: 'approve' |
         {b.location ? ` (${b.location})` : ''} möchte „{b.title}“ bauen lassen{est ? ` – geschätzte KI-Kosten ${usd(est)}` : ''}.
       </p>
       {what === 'approve' ? <p className="muted small">Gebaut wird mit den Rechten der Auftraggeberin bzw. des Auftraggebers, nur in deren Sub-Account. Die Berechtigungen hat sie bzw. er im Plan bestätigt.</p> : <p className="muted small">Die Person wird benachrichtigt – schreib ihr gern kurz, warum.</p>}
-      <Field label={what === 'approve' ? 'Notiz (optional)' : 'Begründung'}>
+      <Field label={what === 'approve' ? 'Note (optional)' : 'Reason'}>
         <Textarea value={note} onChange={setNote} rows={3} />
       </Field>
     </Modal>

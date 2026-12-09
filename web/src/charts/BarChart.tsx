@@ -47,8 +47,8 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
           title: cats[hover].l,
           rows: [
             ...series.map((s) => ({ label: s.label, value: fmt(s.values[hover], format), color: s.color })),
-            ...(stacked && series.length > 1 ? [{ label: tc('Summe'), value: fmt(sums[hover], format) }] : []),
-            ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format), color: 'var(--viz-muted)' }] : []),
+            ...(stacked && series.length > 1 ? [{ label: tc('Total'), value: fmt(sums[hover], format) }] : []),
+            ...(compare ? [{ label: tc('Previous period'), value: fmt(compare[hover], format), color: 'var(--viz-muted)' }] : []),
           ],
         };
   return (
@@ -103,7 +103,7 @@ export function ColumnChart({ data, height, stacked }: { data: Shaped; height: n
         </svg>
       )}
       <Tooltip tip={tip} width={width} />
-      <Legend items={[...series.map((s) => ({ label: s.label, color: s.color })), ...(compare ? [{ label: tc('Vorperiode'), color: 'var(--viz-muted)' }] : [])]} />
+      <Legend items={[...series.map((s) => ({ label: s.label, color: s.color })), ...(compare ? [{ label: tc('Previous period'), color: 'var(--viz-muted)' }] : [])]} />
     </div>
   );
 }
@@ -130,7 +130,7 @@ export function BarList({ data, height }: { data: Shaped; height: number }) {
   const tip: Tip | null =
     hover === null
       ? null
-      : { x: labelW + (Math.abs(vals[hover]) / max) * pw, y: hover * rowH, title: shown[hover].l, rows: [{ label: s.label, value: fmt(s.values[hover], format), color: s.color }, ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format), color: 'var(--viz-muted)' }] : [])] };
+      : { x: labelW + (Math.abs(vals[hover]) / max) * pw, y: hover * rowH, title: shown[hover].l, rows: [{ label: s.label, value: fmt(s.values[hover], format), color: s.color }, ...(compare ? [{ label: tc('Previous period'), value: fmt(compare[hover], format), color: 'var(--viz-muted)' }] : [])] };
   return (
     <div ref={ref} className="viz" style={{ height }}>
       {width > 0 && (
@@ -157,7 +157,7 @@ export function BarList({ data, height }: { data: Shaped; height: number }) {
           })}
         </svg>
       )}
-      {categories.length > shown.length && <div className="viz-more">{tc('+ {n} weitere (Tabelle)', { n: categories.length - shown.length })}</div>}
+      {categories.length > shown.length && <div className="viz-more">{tc('+ {n} more (table)', { n: categories.length - shown.length })}</div>}
       <Tooltip tip={tip} width={width} />
     </div>
   );

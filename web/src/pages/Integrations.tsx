@@ -27,9 +27,9 @@ interface Item {
 const STATUS: Record<Status, [string, 'green' | 'yellow' | 'gray' | 'blue']> = {
   ok: ['Eingerichtet', 'green'],
   partial: ['Unvollständig', 'yellow'],
-  missing: ['Nicht eingerichtet', 'gray'],
-  info: ['Bereit', 'blue'],
-  unavailable: ['Nicht verfügbar', 'gray'],
+  missing: ['Not set', 'gray'],
+  info: ['Ready', 'blue'],
+  unavailable: ['Not available', 'gray'],
 };
 
 const iconOf = (name: string): IconName => (name in ICONS ? (name as IconName) : 'channels');
@@ -126,7 +126,7 @@ export function IntegrationsCatalog({ agency, after }: { agency: boolean; after?
         <span>
           <b>{n('info')}</b> sofort nutzbar
         </span>
-        {agency && <span className="muted">Status je Sub-Account zusammengefasst ({data.data.locations} {data.data.locations === 1 ? 'Sub-Account' : 'Sub-Accounts'})</span>}
+        {agency && <span className="muted">Status je Sub-Account zusammengefasst ({data.data.locations} {data.data.locations === 1 ? 'Sub-account' : 'Sub-accounts'})</span>}
       </div>
       <div className="integ-toolbar" data-tour="integ-toolbar">
         <input type="search" placeholder="Suchen: Stripe, WhatsApp, Zapier …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Integrationen durchsuchen" />
@@ -162,11 +162,11 @@ export function IntegrationsCatalog({ agency, after }: { agency: boolean; after?
               <div className="integ-actions">
                 {canSetup(i) && (
                   <button className="btn small" onClick={() => navigate(setupTarget(i, agency)!)}>
-                    {i.status === 'ok' ? 'Verwalten' : 'Einrichten'}
+                    {i.status === 'ok' ? 'Manage' : 'Set up'}
                   </button>
                 )}
                 <button className="btn small secondary" onClick={() => setOpen(i)}>
-                  {i.guide?.length ? 'Anleitung' : 'Details'}
+                  {i.guide?.length ? 'Guide' : 'Details'}
                 </button>
                 <SignupLink id={i.key} />
               </div>
@@ -205,7 +205,7 @@ export function AgencyIntegrationsHub({ children }: { children: ReactNode }) {
 export function AppsPage() {
   return (
     <>
-      <PageHead title="Apps & Integrationen" sub="Was in diesem Sub-Account verbunden ist – und wie du Zapier, Make, n8n, Webhooks oder den HubSpot-Umzug einrichtest." />
+      <PageHead title="Apps & Integrationen" sub="what in diesem Sub-Account connected is – and wie du Zapier, Make, n8n, Webhooks or the HubSpot-Umzug einrichtest." />
       <IntegrationsCatalog agency={false} />
     </>
   );

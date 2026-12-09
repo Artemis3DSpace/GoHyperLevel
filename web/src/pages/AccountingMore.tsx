@@ -12,7 +12,7 @@ const thisYear = () => new Date().getFullYear();
 
 // --- bank -------------------------------------------------------------------------------------------------------------------
 
-const T_STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = { open: ['Offen', 'blue'], matched: ['Vorschlag', 'yellow'], booked: ['Gebucht', 'green'], ignored: ['Ignoriert', 'gray'] };
+const T_STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = { open: ['Open', 'blue'], matched: ['Proposal', 'yellow'], booked: ['Booked', 'green'], ignored: ['Ignoriert', 'gray'] };
 
 export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () => void }) {
   const [filter, setFilter] = useState('todo');
@@ -34,7 +34,7 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
           tour="acc-bank-import"
           onFile={async (f) => {
             const r = await api.post('/api/accounting/bank/import', { name: f.name, data: f.data });
-            toast(`${r.added} neue Umsätze, ${r.duplicates} schon bekannt, ${r.matched} zugeordnet${r.skipped ? `, ${r.skipped} übersprungen` : ''}`);
+            toast(`${r.added} new transactions, ${r.duplicates} already known, ${r.matched} matched${r.skipped ? `, ${r.skipped} skipped` : ''}`);
             refresh();
           }}
         />
@@ -42,18 +42,18 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
           <Icon name="refresh" /> Neu zuordnen
         </button>
         <div className="tabs" style={{ margin: 0, border: 0 }} data-tour="acc-bank-filter">
-          {[['todo', `Zu erledigen${list.data ? ` (${list.data.todo})` : ''}`], ['booked', 'Gebucht'], ['ignored', 'Ignoriert'], ['all', 'Alle']].map(([k, l]) => (
+          {[['todo', `Zu erledigen${list.data ? ` (${list.data.todo})` : ''}`], ['booked', 'Booked'], ['ignored', 'Ignoriert'], ['all', 'All']].map(([k, l]) => (
             <button key={k} className={k === filter ? 'on' : ''} onClick={() => setFilter(k)}>
               {l}
             </button>
           ))}
         </div>
         <div style={{ width: 200, marginLeft: 'auto' }}>
-          <Input value={q} onChange={setQ} placeholder="Suchen …" />
+          <Input value={q} onChange={setQ} placeholder="Search …" />
         </div>
       </div>
       <p className="muted small">
-        Umsätze kommen über die verbundene Bank von selbst – oder als CSV-Export der Bank bzw. CAMT.053 (XML), den du hier hochlädst; dieselbe Datei zweimal importieren erzeugt keine Dubletten. Vorschläge werden erst nach deinem Klick gebucht, auf das <strong>Bankdatum</strong>.
+        Transactions arrive from the linked bank automatically – or as a bank CSV / CAMT.053 (XML) you upload here; importing the same file twice does not create duplicates. Suggestions are only booked after you click, using the <strong>bank date</strong>.
       </p>
       {list.loading && !list.data ? (
         <Spinner />
@@ -84,7 +84,7 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
                     <Badge tone={T_STATUS[t.status]?.[1]}>{T_STATUS[t.status]?.[0] ?? t.status}</Badge>
                     {t.match && (
                       <div className="small">
-                        {t.match.kind === 'invoice' ? 'Rechnung' : 'Beleg'} <strong>{t.match.ref}</strong> {t.match.party ? `· ${t.match.party}` : ''}
+                        {t.match.kind === 'invoice' ? 'Invoice' : 'Receipt'} <strong>{t.match.ref}</strong> {t.match.party ? `· ${t.match.party}` : ''}
                         <div className="muted">{t.match.partial ? 'Teilzahlung · ' : ''}{t.match.score} Punkte</div>
                       </div>
                     )}
@@ -93,8 +93,8 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
                     {['open', 'matched'].includes(t.status) && (
                       <>
                         {t.match && (
-                          <button className="btn small" onClick={() => run(() => api.post(`/api/accounting/bank/txns/${t.id}/confirm`, {}), 'Gebucht')}>
-                            Bestätigen
+                          <button className="btn small" onClick={() => run(() => api.post(`/api/accounting/bank/txns/${t.id}/confirm`, {}), 'Booked')}>
+                            Confirm
                           </button>
                         )}{' '}
                         <button className="btn small secondary" onClick={() => setPick(t)}>
@@ -110,7 +110,7 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
                     )}
                     {t.status === 'ignored' && (
                       <button className="btn small secondary" onClick={() => run(() => api.post(`/api/accounting/bank/txns/${t.id}/reset`, {}))}>
-                        Zurücksetzen
+                        Reset
                       </button>
                     )}
                   </td>
@@ -120,7 +120,7 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
           </table>
         </div>
       ) : (
-        <Empty>{filter === 'todo' ? 'Alles erledigt – oder noch kein Kontoauszug importiert.' : 'Keine Umsätze.'}</Empty>
+        <Empty>{filter === 'todo' ? 'All done – or no statement imported yet.' : 'No transactions.'}</Empty>
       )}
       {pick && <PickModal txn={pick} onClose={() => setPick(undefined)} onDone={() => (setPick(undefined), refresh())} />}
       {book && <BookModal txn={book} accounts={accounts} onClose={() => setBook(undefined)} onDone={() => (setBook(undefined), refresh())} />}
@@ -137,7 +137,7 @@ function PickModal({ txn, onClose, onDone }: { txn: any; onClose: () => void; on
       <p className="muted">
         {germanDate(txn.booking_date)} · {txn.counterparty} · <strong>{money(txn.amount_cents)}</strong>
       </p>
-      <Input value={q} onChange={setQ} placeholder="Nummer oder Name suchen" />
+      <Input value={q} onChange={setQ} placeholder="Nummer or Name suchen" />
       <div style={{ maxHeight: 340, overflowY: 'auto', marginTop: 10 }}>
         {cands.loading ? (
           <Spinner />
@@ -152,7 +152,7 @@ function PickModal({ txn, onClose, onDone }: { txn: any; onClose: () => void; on
                   </td>
                   <td className="num">{money(c.amount_cents)}</td>
                   <td style={{ textAlign: 'right' }}>
-                    <button className="btn small" onClick={async () => (await act(() => api.post(`/api/accounting/bank/txns/${txn.id}/confirm`, { kind: c.kind, id: c.id }), 'Gebucht')) && onDone()}>
+                    <button className="btn small" onClick={async () => (await act(() => api.post(`/api/accounting/bank/txns/${txn.id}/confirm`, { kind: c.kind, id: c.id }), 'Booked')) && onDone()}>
                       Zuordnen
                     </button>
                   </td>
@@ -161,7 +161,7 @@ function PickModal({ txn, onClose, onDone }: { txn: any; onClose: () => void; on
             </tbody>
           </table>
         ) : (
-          <Empty>Keine offenen {txn.amount_cents > 0 ? 'Rechnungen' : 'Belege'}.</Empty>
+          <Empty>Keine offenen {txn.amount_cents > 0 ? 'Invoices' : 'Receipts'}.</Empty>
         )}
       </div>
     </Modal>
@@ -181,7 +181,7 @@ function BookModal({ txn, accounts, onClose, onDone }: { txn: any; accounts: any
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>Abbrechen</button>
-          <button className="btn" onClick={async () => (await act(() => api.post(`/api/accounting/bank/txns/${txn.id}/book`, { account, tax_code: tax, text }), 'Gebucht')) && onDone()}>
+          <button className="btn" onClick={async () => (await act(() => api.post(`/api/accounting/bank/txns/${txn.id}/book`, { account, tax_code: tax, text }), 'Booked')) && onDone()}>
             Buchen
           </button>
         </>
@@ -193,9 +193,9 @@ function BookModal({ txn, accounts, onClose, onDone }: { txn: any; accounts: any
         {txn.purpose}
       </p>
       <Field label={txn.amount_cents > 0 ? 'Ertragskonto / Gegenkonto' : 'Aufwandskonto / Gegenkonto'} hint={name}>
-        <Input list="acc-accounts" value={account} onChange={setAccount} placeholder="z. B. 4970 für Bankgebühren" />
+        <Input list="acc-accounts" value={account} onChange={setAccount} placeholder="z. B. 4970 for bank fees" />
       </Field>
-      <Field label="Steuer" hint="Bei Umsatz-/Vorsteuer-Schlüsseln ist der Bankbetrag brutto; die Steuer wird herausgerechnet.">
+      <Field label="Tax" hint="For sales/input VAT keys the bank amount is gross; tax is backed out.">
         <Select value={tax} onChange={setTax} options={(codes.data ?? [{ code: 'none', label: 'ohne Steuer' }]).map((c: any) => [c.code, c.label] as [string, string])} />
       </Field>
       <Field label="Buchungstext (optional)">
@@ -208,7 +208,7 @@ function BookModal({ txn, accounts, onClose, onDone }: { txn: any; accounts: any
 // --- reports --------------------------------------------------------------------------------------------------------------
 
 const REPORTS: [string, string][] = [
-  ['euer', 'EÜR'],
+  ['euer', 'Cash method of accounting'],
   ['ustva', 'USt-Voranmeldung'],
   ['susa', 'SuSa'],
   ['bwa', 'BWA'],
@@ -225,12 +225,12 @@ export function ReportsTab() {
       {['euer', 'susa', 'bwa'].includes(rep) && (
         <div className="row" style={{ alignItems: 'flex-end' }} data-tour="acc-range">
           <div style={{ width: 150 }}>
-            <Field label="Von">
+            <Field label="From">
               <Input type="date" value={from} onChange={setFrom} />
             </Field>
           </div>
           <div style={{ width: 150 }}>
-            <Field label="Bis">
+            <Field label="To">
               <Input type="date" value={to} onChange={setTo} />
             </Field>
           </div>
@@ -241,7 +241,7 @@ export function ReportsTab() {
       {rep === 'susa' && <Susa from={from} to={to} />}
       {rep === 'bwa' && <Bwa from={from} to={to} />}
       {rep === 'open' && <OpenItems />}
-      <p className="muted small">Übersicht zur Vorbereitung für den Steuerberater – keine Steuererklärung, keine Übermittlung an das Finanzamt.</p>
+      <p className="muted small">Overview to prepare for your tax adviser – not a tax return, no submission to the tax office.</p>
     </>
   );
 }
@@ -278,7 +278,7 @@ function Euer({ from, to }: { from: string; to: string }) {
   );
   return (
     <div data-tour="acc-euer">
-      <p className="muted small">{x.method} · {x.vat_mode === 'small' ? 'Kleinunternehmer (ohne Umsatzsteuer)' : 'Regelbesteuerung: Umsatzsteuer und Vorsteuer sind Einnahmen bzw. Ausgaben'}</p>
+      <p className="muted small">{x.method} · {x.vat_mode === 'small' ? 'Kleinunternehmer (ohne Umsatzsteuer)' : 'Regelbesteuerung: Umsatzsteuer and Vorsteuer are Einnahmen or. Ausgaben'}</p>
       {block('Betriebseinnahmen', x.income, [['Vereinnahmte Umsatzsteuer', x.income.vat_collected_cents], ['Erstattete Umsatzsteuer', x.income.vat_refunded_cents]])}
       {block('Betriebsausgaben', x.expenses, [['Gezahlte Vorsteuer', x.expenses.vat_paid_cents], ['An das Finanzamt gezahlte Umsatzsteuer', x.expenses.vat_to_tax_office_cents]])}
       <SortableGrid id="accounting-more.stats" className="stats">
@@ -288,7 +288,7 @@ function Euer({ from, to }: { from: string; to: string }) {
           <div className="muted small">ohne Steuerposten {money(x.profit_net_cents)}</div>
         </div>
         <div className="card stat">
-          <div className="muted">Anlagekäufe (netto)</div>
+          <div className="muted">Asset purchases (net)</div>
           <div className="stat-value">{money(x.investments_cents)}</div>
           <div className="muted small">keine Abschreibungsplanung</div>
         </div>
@@ -338,25 +338,25 @@ function Ustva() {
     <div data-tour="acc-ustva">
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 150 }}>
-          <Field label="Zeitraum">
-            <Select value={kind} onChange={setKind} options={[['month', 'Monat'], ['quarter', 'Quartal'], ['year', 'Jahr']]} />
+          <Field label="Period">
+            <Select value={kind} onChange={setKind} options={[['month', 'Month'], ['quarter', 'Quarter'], ['year', 'Year']]} />
           </Field>
         </div>
         <div style={{ width: 100 }}>
-          <Field label="Jahr">
+          <Field label="Year">
             <Input type="number" value={year} onChange={setYear} />
           </Field>
         </div>
         {kind === 'month' && (
           <div style={{ width: 150 }}>
-            <Field label="Monat">
+            <Field label="Month">
               <Select value={month} onChange={setMonth} options={Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), new Date(2000, i, 1).toLocaleDateString('de-DE', { month: 'long' })] as [string, string])} />
             </Field>
           </div>
         )}
         {kind === 'quarter' && (
           <div style={{ width: 120 }}>
-            <Field label="Quartal">
+            <Field label="Quarter">
               <Select value={quarter} onChange={setQuarter} options={['1', '2', '3', '4'].map((q) => [q, `${q}. Quartal`] as [string, string])} />
             </Field>
           </div>
@@ -366,7 +366,7 @@ function Ustva() {
         r.error ? <p style={{ color: 'var(--red)' }}>{r.error}</p> : <Spinner />
       ) : (
         <>
-          <p className="muted small">{x.label} · {x.method}{x.small_business ? ' · Kleinunternehmer: keine Umsatzsteuer-Voranmeldung nötig' : ''}</p>
+          <p className="muted small">{x.label} · {x.method}{x.small_business ? ' · small-business VAT: no VAT return needed' : ''}</p>
           <div className="table-wrap">
             <table className="t">
               <thead>
@@ -418,7 +418,7 @@ function Susa({ from, to }: { from: string; to: string }) {
         <thead>
           <tr>
             <th>Konto</th>
-            <th className="num">Eröffnung</th>
+            <th className="num">Opening</th>
             <th className="num">Soll</th>
             <th className="num">Haben</th>
             <th className="num">Saldo</th>
@@ -498,12 +498,12 @@ function OpenItems() {
     <div data-tour="acc-open-items">
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 200 }}>
-          <Field label="Art">
+          <Field label="Type">
             <Select value={type} onChange={setType} options={[['receivable', 'Forderungen (Kunden)'], ['payable', 'Verbindlichkeiten (Lieferanten)']]} />
           </Field>
         </div>
         <div style={{ width: 150 }}>
-          <Field label="Stand">
+          <Field label="Status">
             <Input type="date" value={asof} onChange={setAsof} />
           </Field>
         </div>
@@ -514,20 +514,20 @@ function OpenItems() {
         <>
           <SortableGrid id="accounting-more.stats-2" className="stats">
             <div className="card stat"><div className="muted">Offen gesamt</div><div className="stat-value">{money(x.total_cents)}</div></div>
-            <div className="card stat"><div className="muted">Nicht fällig</div><div className="stat-value">{money(x.aging.current_cents)}</div></div>
-            <div className="card stat"><div className="muted">1–30 Tage überfällig</div><div className="stat-value">{money(x.aging.d1_30_cents)}</div></div>
-            <div className="card stat"><div className="muted">über 30 Tage</div><div className="stat-value">{money(x.aging.d31_60_cents + x.aging.d61_plus_cents)}</div></div>
+            <div className="card stat"><div className="muted">Not due</div><div className="stat-value">{money(x.aging.current_cents)}</div></div>
+            <div className="card stat"><div className="muted">1–30 days overdue</div><div className="stat-value">{money(x.aging.d1_30_cents)}</div></div>
+            <div className="card stat"><div className="muted">Over 30 days</div><div className="stat-value">{money(x.aging.d31_60_cents + x.aging.d61_plus_cents)}</div></div>
           </SortableGrid>
           <div className="table-wrap">
             <table className="t">
               <thead>
                 <tr>
                   <th>Beleg</th>
-                  <th>{type === 'receivable' ? 'Kunde' : 'Lieferant'}</th>
+                  <th>{type === 'receivable' ? 'Customer' : 'Supplier'}</th>
                   <th>Datum</th>
-                  <th>Fällig</th>
+                  <th>Due</th>
                   <th className="num">Offen</th>
-                  <th className="num">Überfällig</th>
+                  <th className="num">Overdue</th>
                 </tr>
               </thead>
               <tbody>
@@ -566,15 +566,15 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
   return (
     <>
       <div className="card" data-tour="acc-datev">
-        <h2>DATEV-Export für den Steuerberater</h2>
+        <h2>DATEV export for your tax adviser</h2>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div style={{ width: 150 }}>
-            <Field label="Von">
+            <Field label="From">
               <Input type="date" value={from} onChange={setFrom} />
             </Field>
           </div>
           <div style={{ width: 150 }}>
-            <Field label="Bis">
+            <Field label="To">
               <Input type="date" value={to} onChange={setTo} />
             </Field>
           </div>
@@ -603,17 +603,17 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
           </a>
         </div>
         <p className="muted small">
-          Format: EXTF 700, Buchungsstapel (Kategorie 21, Formatversion 13), Windows-1252, Semikolon, Steuer über BU-Schlüssel, Beleglink (BEDI) zu den Belegen. Das Beleg-ZIP enthält die DATEV-<code>document.xml</code> (Belegtransfer / Unternehmen online) mit Rechnungseingang und -ausgang. Keine Kostenstellen. Bitte den Import vorab mit dem Steuerberater testen – der Export ist nicht DATEV-zertifiziert.
+          Format: EXTF 700, booking batch (category 21, format version 13), Windows-1252, semicolon, tax via BU key, document link (BEDI) to receipts. The receipt ZIP includes DATEV <code>document.xml</code> (document transfer / Unternehmen online) with incoming and outgoing invoices. No cost centres. Please test the import with your tax adviser first – this export is not DATEV-certified.
         </p>
       </div>
       <div className="card" data-tour="acc-lock">
         <h2>Festschreibung</h2>
         <p className="muted">
-          Festgeschriebene Monate sind abgeschlossen: Dort lässt sich nichts mehr buchen, auch kein Storno – Korrekturen kommen in den laufenden Monat. <strong>Das kann nicht rückgängig gemacht werden.</strong>
+          Locked months are closed: nothing else can be booked there, including reversals – corrections go into the current month. <strong>This cannot be undone.</strong>
         </p>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div style={{ width: 110 }}>
-            <Field label="Jahr">
+            <Field label="Year">
               <Input type="number" value={year} onChange={(v) => setYear(Number(v) || thisYear())} />
             </Field>
           </div>
@@ -635,11 +635,11 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
             className="btn danger"
             disabled={!through}
             onClick={async () => {
-              if (!confirmAsk(`Alle Monate bis einschließlich ${through.slice(5)}/${through.slice(0, 4)} festschreiben? Das lässt sich nicht rückgängig machen.`)) return;
+              if (!confirmAsk(`Lock all months through ${through.slice(5)}/${through.slice(0, 4)}? This cannot be undone.`)) return;
               if (await act(() => api.post('/api/accounting/periods/lock', { through }), 'Festgeschrieben')) (setThrough(''), void periods.reload(), onChange());
             }}
           >
-            <Icon name="lock" /> {through ? `Bis ${through.slice(5)}/${through.slice(0, 4)} festschreiben` : 'Monat wählen'}
+            <Icon name="lock" /> {through ? `Bis ${through.slice(5)}/${through.slice(0, 4)} festschreiben` : 'Choose month ...'}
           </button>
           <span className="muted small" style={{ marginLeft: 10 }}>{lockedCount} von 12 Monaten {year} sind festgeschrieben.</span>
         </div>
@@ -650,7 +650,7 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
 
 // --- chart of accounts -------------------------------------------------------------------------------------------------------
 
-const A_TYPE: Record<string, string> = { asset: 'Aktiva', liability: 'Passiva', equity: 'Eigenkapital', income: 'Ertrag', expense: 'Aufwand' };
+const A_TYPE: Record<string, string> = { asset: 'Aktiva', liability: 'Passiva', equity: 'Eigenkapital', income: 'Ertrag', expense: 'Expenses' };
 
 export function AccountsTab({ onChange }: { onChange: () => void }) {
   const [q, setQ] = useState('');
@@ -662,13 +662,13 @@ export function AccountsTab({ onChange }: { onChange: () => void }) {
     <>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 220 }}>
-          <Field label="Suche">
-            <Input value={q} onChange={setQ} placeholder="Nummer oder Name" />
+          <Field label="Search">
+            <Input value={q} onChange={setQ} placeholder="Nummer or Name" />
           </Field>
         </div>
         <div style={{ width: 160 }}>
-          <Field label="Art">
-            <Select value={type} onChange={setType} placeholder="Alle" options={Object.entries(A_TYPE)} />
+          <Field label="Type">
+            <Select value={type} onChange={setType} placeholder="All" options={Object.entries(A_TYPE)} />
           </Field>
         </div>
         <div style={{ marginLeft: 'auto', marginBottom: 12 }}>
@@ -720,7 +720,7 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
   const [f, setF] = useState({ number: '', name: '', type: 'expense', grp: '' });
   return (
     <Modal
-      title="Konto anlegen"
+      title="Create account"
       onClose={onClose}
       footer={
         <>
@@ -733,7 +733,7 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
         <Field label="Kontonummer (4–8 Ziffern)">
           <Input value={f.number} onChange={(v) => setF({ ...f, number: v })} />
         </Field>
-        <Field label="Art">
+        <Field label="Type">
           <Select value={f.type} onChange={(v) => setF({ ...f, type: v })} options={Object.entries(A_TYPE)} />
         </Field>
       </div>
@@ -763,19 +763,19 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
   const nest = (k: string, kk: string, v: any) => setF((x: any) => ({ ...x, [k]: { ...x[k], [kk]: v } }));
   const save = async () => {
     const body = { ...f, fy_start_month: Number(f.fy_start_month), datev: { ...f.datev, account_length: Number(f.datev.account_length) }, receipts: { auto_extract: f.receipts.auto_extract, allowed_senders: f.receipts.allowed_senders.split(/[\s,;]+/).filter(Boolean) } };
-    if (await act(() => api.put('/api/accounting/settings', body), 'Gespeichert')) (void s.reload(), onChange());
+    if (await act(() => api.put('/api/accounting/settings', body), 'Saved')) (void s.reload(), onChange());
   };
   return (
     <>
       <div className="card">
         <h2>Umsatzsteuer und Wirtschaftsjahr</h2>
-        <p className="muted small">Kontenrahmen: <strong>{s.data.standard.toUpperCase()}</strong> (nach der ersten Buchung nicht mehr änderbar).</p>
+        <p className="muted small">Chart of accounts: <strong>{s.data.standard.toUpperCase()}</strong> (cannot be changed after the first booking).</p>
         <div className="grid3">
-          <Field label="Umsatzsteuer">
+          <Field label="VAT">
             <Select value={f.vat_mode} onChange={(v) => set('vat_mode', v)} options={[['regular', 'Regelbesteuerung'], ['small', 'Kleinunternehmer (§ 19)']]} />
           </Field>
           <Field label="Versteuerung" hint="Soll: nach Rechnungsdatum. Ist: erst bei Zahlung.">
-            <Select value={f.vat_method} onChange={(v) => set('vat_method', v)} options={[['soll', 'Soll-Versteuerung'], ['ist', 'Ist-Versteuerung']]} />
+            <Select value={f.vat_method} onChange={(v) => set('vat_method', v)} options={[['soll', 'Soll-Versteuerung'], ['is', 'Ist-Versteuerung']]} />
           </Field>
           <Field label="Wirtschaftsjahr beginnt im">
             <Select value={f.fy_start_month} onChange={(v) => set('fy_start_month', v)} options={Array.from({ length: 12 }, (_, i) => [String(i + 1), new Date(2000, i, 1).toLocaleDateString('de-DE', { month: 'long' })] as [string, string])} />
@@ -784,15 +784,15 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
       </div>
       <div className="card" data-tour="acc-autopost">
         <h2>Automatisch buchen</h2>
-        <p className="muted small">Was HyperLevel selbst bucht – jede Buchung hat einen eindeutigen Schlüssel und entsteht nie doppelt.</p>
-        <Check checked={f.autopost.invoices} onChange={(v) => nest('autopost', 'invoices', v)} label="Rechnungen beim Versand (Forderung, Erlös, Umsatzsteuer; Storno bei stornierten Rechnungen)" />
-        <Check checked={f.autopost.payments} onChange={(v) => nest('autopost', 'payments', v)} label="Zahlungen auf Rechnungen (Bank oder Stripe-Verrechnungskonto)" />
-        <Check checked={f.autopost.stripe} onChange={(v) => nest('autopost', 'stripe', v)} label="Stripe: Auszahlungen, Gebühren und Rückerstattungen" />
-        <Check checked={f.autopost.skip_linked} onChange={(v) => nest('autopost', 'skip_linked', v)} label="Rechnungen überspringen, die mit Norman verknüpft sind (sonst doppelt gebucht)" />
+        <p className="muted small">What HyperLevel books automatically – each booking has a unique key and is never created twice.</p>
+        <Check checked={f.autopost.invoices} onChange={(v) => nest('autopost', 'invoices', v)} label="Invoices on send (receivable, revenue, VAT; reverse cancelled invoices)" />
+        <Check checked={f.autopost.payments} onChange={(v) => nest('autopost', 'payments', v)} label="Zahlungen on invoices (Bank or Stripe-Verrechnungskonto)" />
+        <Check checked={f.autopost.stripe} onChange={(v) => nest('autopost', 'stripe', v)} label="Stripe: payouts, fees and refunds" />
+        <Check checked={f.autopost.skip_linked} onChange={(v) => nest('autopost', 'skip_linked', v)} label="Skip invoices linked to Norman (otherwise booked twice)" />
       </div>
       <div className="card" data-tour="acc-mapping">
         <h2>Wichtige Konten</h2>
-        <p className="muted small">Diese Konten nutzen die automatischen Buchungen. Die Vorgabe passt zum gewählten Kontenrahmen.</p>
+        <p className="muted small">Automatic bookings use these accounts. Defaults match the selected chart of accounts.</p>
         <div className="grid3">
           {Object.entries(labels).map(([k, label]) => (
             <Field key={k} label={label}>
@@ -810,7 +810,7 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
           <Field label="Mandantennummer">
             <Input value={f.datev.mandant} onChange={(v) => nest('datev', 'mandant', v)} />
           </Field>
-          <Field label="Sachkontenlänge" hint="Meist 4. Kontonummern werden mit Nullen aufgefüllt.">
+          <Field label="GL account length" hint="Usually 4. Account numbers are zero-padded.">
             <Input type="number" value={f.datev.account_length} onChange={(v) => nest('datev', 'account_length', v)} />
           </Field>
           <Field label="Bezeichnung des Stapels (max. 30 Zeichen)">
@@ -820,20 +820,20 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
       </div>
       <div className="card" data-tour="acc-inbound">
         <h2>Belegeingang</h2>
-        <Check checked={f.receipts.auto_extract} onChange={(v) => nest('receipts', 'auto_extract', v)} label="Fotos und PDFs automatisch von der KI auslesen (braucht eine KI-Verbindung mit Bilderkennung)" />
-        <Field label="Erlaubte Absender (eine Adresse oder @domain pro Zeile; leer = jeder mit dem Schlüssel)">
+        <Check checked={f.receipts.auto_extract} onChange={(v) => nest('receipts', 'auto_extract', v)} label="Fotos and PDFs automatisch von the KI auslesen (braucht a KI-Verbindung with image recognition)" />
+        <Field label="Allowed senders (one address or @domain per line; empty = anyone with the key)">
           <Textarea value={f.receipts.allowed_senders} onChange={(v) => nest('receipts', 'allowed_senders', v)} rows={3} />
         </Field>
         <p className="muted small">
-          Weiterleitung per E-Mail: Ein Weiterleitungsdienst (Cloudflare Email Workers, Make, Zapier, n8n …) sendet Anhänge als JSON an diese Adresse. Der Schlüssel gehört nur dir – bei Verdacht erneuern.
+          Email forwarding: a forwarding service (Cloudflare Email Workers, Make, Zapier, n8n …) posts attachments as JSON to this address. The key is yours alone – rotate it if compromised.
         </p>
         {inbound.data && (
           <div className="row" style={{ alignItems: 'center' }}>
             <div className="grow">
               <CodeBox text={inbound.data.url} />
             </div>
-            <button className="btn secondary" onClick={async () => confirmAsk('Neuen Schlüssel erzeugen? Die alte Adresse funktioniert dann nicht mehr.') && (await act(() => api.post('/api/accounting/inbound/rotate'), 'Erneuert')) && void inbound.reload()}>
-              Schlüssel erneuern
+            <button className="btn secondary" onClick={async () => confirmAsk('Generate a new key? The old address will stop working.') && (await act(() => api.post('/api/accounting/inbound/rotate'), 'Rotated')) && void inbound.reload()}>
+              Rotate key
             </button>
           </div>
         )}

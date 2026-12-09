@@ -95,7 +95,7 @@ export function Progress({ b }: { b: Pick<Build, 'progress' | 'status'> }) {
   );
 }
 
-const BLOCK_LABEL: Record<string, string> = { object_type: 'Objekt', workflow: 'Automation', custom_field: 'Kontaktfeld', property: 'Feld', report: 'Bericht', dashboard: 'Dashboard', agent: 'KI-Agent', template: 'Vorlage', form: 'Formular', pipeline: 'Pipeline', tag: 'Tag' };
+const BLOCK_LABEL: Record<string, string> = { object_type: 'Objekt', workflow: 'Automation', custom_field: 'Contact field', property: 'Field', report: 'Report', dashboard: 'Dashboard', agent: 'AI agent', template: 'Template', form: 'Form', pipeline: 'Pipeline', tag: 'Day' };
 
 export function StatusBadge({ b }: { b: Pick<Build, 'status' | 'status_label'> }) {
   return <Badge tone={STATUS_TONE[b.status] ?? 'gray'}>{b.status_label}</Badge>;
@@ -121,10 +121,10 @@ export function LogView({ log }: { log: NonNullable<Build['log']> }) {
 function ManifestSummary({ m }: { m: any }) {
   const parts: string[] = [];
   if (m.entries?.page) parts.push(`Seite im Menü: „${m.entries.page.title}“`);
-  for (const p of m.entries?.panels ?? []) parts.push(`Panel auf der ${p.on === 'contact' ? 'Kontakt' : 'Deal'}-Seite: „${p.title}“`);
+  for (const p of m.entries?.panels ?? []) parts.push(`Panel auf der ${p.on === 'contact' ? 'Contact' : 'Deal'}-Seite: „${p.title}“`);
   for (const w of m.entries?.widgets ?? []) parts.push(`Dashboard-Widget: „${w.title}“`);
   for (const a of m.entries?.actions ?? []) parts.push(`Automations-Schritt: „${a.label}“`);
-  for (const j of m.entries?.jobs ?? []) parts.push(`Geplanter Job: „${j.label}“ (${{ hourly: 'stündlich', daily: 'täglich', weekly: 'wöchentlich' }[j.every as 'daily']}${j.at ? ` um ${j.at}` : ''})`);
+  for (const j of m.entries?.jobs ?? []) parts.push(`Geplanter Job: „${j.label}“ (${{ hourly: 'stündlich', daily: 'daily', weekly: 'weekly' }[j.every as 'daily']}${j.at ? ` um ${j.at}` : ''})`);
   return (
     <div className="wk-manifest">
       <strong>{m.name}</strong>
@@ -208,7 +208,7 @@ export function PlanView({ b, me, onChange }: { b: Build; me?: WerkstattMe; onCh
       )}
       {b.status === 'planned' && (
         <div className="wk-confirm">
-          <Check checked={ok} onChange={setOk} label="Ich habe gelesen, was gebaut wird und welche Berechtigungen es braucht." tour="wk-consent" />
+          <Check checked={ok} onChange={setOk} label="Ich habe gelesen, what gebaut is and welche Berechtigungen es braucht." tour="wk-consent" />
           {me?.needs_approval && <p className="muted small">Ein Admin muss den Bau danach noch freigeben.</p>}
           <div className="actions">
             <button className="btn secondary" onClick={() => act(() => api.post(`/api/werkstatt/builds/${b.id}/cancel`)).then(onChange)}>
@@ -254,7 +254,7 @@ export function ResultView({ b, onChange }: { b: Build; onChange: () => void }) 
             ))}
           </ul>
           {b.undoable && (
-            <button className="btn secondary small" disabled={busy} onClick={async () => (setBusy(true), await act(() => api.post(`/api/werkstatt/builds/${b.id}/undo`), 'Rückgängig gemacht'), setBusy(false), onChange())}>
+            <button className="btn secondary small" disabled={busy} onClick={async () => (setBusy(true), await act(() => api.post(`/api/werkstatt/builds/${b.id}/undo`), 'Undone'), setBusy(false), onChange())}>
               <Icon name="undo" size={14} /> Alles rückgängig machen
             </button>
           )}
@@ -362,8 +362,8 @@ function BuildModal({ init, onClose }: { init: { wishId?: string; title?: string
       {!b ? (
         <>
           {init.wishId && <p className="muted small">Gebaut wird der Wunsch aus der Wunschliste – du kannst den Text unten ergänzen.</p>}
-          <Field label="Was soll gebaut werden?" hint="Ein bis zwei Sätze reichen: „Ich möchte …“. Die KI schlägt zuerst einen Plan vor – gebaut wird erst nach deiner Bestätigung.">
-            <Textarea value={text} onChange={setText} rows={5} placeholder="z. B. Ich möchte vor Geburtstagen meiner Kontakte erinnert werden." />
+          <Field label="Was soll gebaut werden?" hint="a until zwei Sätze reichen: „Ich möchte …“. the KI schlägt zuerst einen Plan vor – gebaut is only after deiner Bestätigung.">
+            <Textarea value={text} onChange={setText} rows={5} placeholder="z. B. Ich möchte vor Geburtstagen meiner Kontakte erinnert are." />
           </Field>
           {m && !m.can_build && <div className="card notice-card">{m.reason}</div>}
           {m?.can_build && m.ai_problem && (
@@ -373,7 +373,7 @@ function BuildModal({ init, onClose }: { init: { wishId?: string; title?: string
             </div>
           )}
           {m?.can_build && !m.ai_problem && m.budget_problem && <div className="card notice-card">{m.budget_problem}</div>}
-          {m?.can_build && !m.ai_problem && !m.budget_problem && <p className="muted small">KI: {m.ai.label} · {m.ai.model}{m.needs_approval ? ' · Ein Admin gibt den Bau nach deiner Bestätigung frei.' : ''}</p>}
+          {m?.can_build && !m.ai_problem && !m.budget_problem && <p className="muted small">KI: {m.ai.label} · {m.ai.model}{m.needs_approval ? ' · a Admin gibt the Bau after deiner Bestätigung frei.' : ''}</p>}
           <p className="muted small">
             Alles gilt nur für diesen Sub-Account. Ein Wunsch wird zuerst ein privates Plugin, das nur du siehst – später kann es für den Sub-Account, die ganze Agentur oder den {NAMES.marktplatz} freigegeben werden.
           </p>

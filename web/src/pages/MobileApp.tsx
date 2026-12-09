@@ -16,28 +16,28 @@ export function AppDevices() {
   const devices = useLoad(() => api.get<any[]>('/api/mobile/devices'), []);
   const release = useLoad(() => api.get<any>('/api/mobile/app').catch((e) => (e instanceof ApiError && e.status === 404 ? null : Promise.reject(e))), []);
   const revoke = async (d: any) => {
-    if (!confirmAsk(t('„{name}“ abmelden? Die App auf diesem Gerät muss sich danach neu anmelden.', { name: d.name }))) return;
-    if (await act(() => api.del(`/api/mobile/devices/${d.id}`), t('Gerät abgemeldet'))) devices.reload();
+    if (!confirmAsk(t('Sign out “{name}”? The app on that device has to sign in again afterwards.', { name: d.name }))) return;
+    if (await act(() => api.del(`/api/mobile/devices/${d.id}`), t('Device signed out'))) devices.reload();
   };
   return (
     <>
       <div className="app-card" data-tour="app-card">
         <Icon name="mobile" size={28} />
         <div style={{ flex: 1 }}>
-          <strong>{t('App fürs Handy')}</strong>
+          <strong>{t('App for your phone')}</strong>
           <div className="muted small">
-            {release.data ? `${t('Android-App')} ${release.data.version_name} · ${mb(release.data.size)}` : release.loading ? t('Android-App') : t('Die Android-App ist noch nicht hochgeladen.')}
+            {release.data ? `${t('Android app')} ${release.data.version_name} · ${mb(release.data.size)}` : release.loading ? t('Android app') : t('The Android app has not been uploaded yet.')}
           </div>
         </div>
         <a className="btn small" href="/android" target="_blank" rel="noopener">
-          <Icon name="download" /> {t('Zur App')}
+          <Icon name="download" /> {t('Get the app')}
         </a>
       </div>
-      <h2 data-tour="app-devices">{t('Geräte (App)')}</h2>
+      <h2 data-tour="app-devices">{t('Devices (app)')}</h2>
       {!devices.data ? (
         <Spinner />
       ) : !devices.data.length ? (
-        <p className="muted small">{t('Noch kein Handy mit der App gekoppelt – App installieren und dort anmelden.')}</p>
+        <p className="muted small">{t('No phone paired with the app yet – install the app and sign in there.')}</p>
       ) : (
         devices.data.map((d) => (
           <div key={d.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -45,12 +45,12 @@ export function AppDevices() {
               {d.name} {d.platform && <Badge>{d.platform === 'android' ? 'Android' : d.platform}</Badge>}
               <div className="muted small">
                 {d.app_version ? `App ${d.app_version} · ` : '' /* i18n-ignore */}
-                {t('zuletzt {date}', { date: dt(d.last_used_at ?? d.created_at) })}
-                {d.last_ip ? ` · ${d.last_ip}` : ''} · {t('gekoppelt {date}', { date: dt(d.created_at) })}
+                {t('last {date}', { date: dt(d.last_used_at ?? d.created_at) })}
+                {d.last_ip ? ` · ${d.last_ip}` : ''} · {t('paired {date}', { date: dt(d.created_at) })}
               </div>
             </div>
             <button className="btn small ghost" onClick={() => revoke(d)}>
-              {t('Abmelden')}
+              {t('Sign out')}
             </button>
           </div>
         ))
@@ -70,7 +70,7 @@ function ApkUpload({ current, onDone }: { current: any; onDone: () => void }) {
   const [cert, setCert] = useState<string | null>(null);
   const upload = async () => {
     const apk = file.current?.files?.[0];
-    if (!apk) return toastError(new Error('Bitte die APK-Datei wählen'));
+    if (!apk) return toastError(new Error('Please the APK-Datei wählen'));
     setBusy(true);
     try {
       const r = await fetch('/api/mobile/app', {
@@ -117,22 +117,22 @@ function ApkUpload({ current, onDone }: { current: any; onDone: () => void }) {
           <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder="1.0.0" />
         </Field>
       </div>
-      <Field label="Was ist neu?">
+      <Field label="What's new?">
         <Textarea value={f.changelog} onChange={(v) => setF({ ...f, changelog: v })} rows={3} />
       </Field>
       <button className="btn" disabled={busy || !f.code || !f.name} onClick={upload}>
-        {busy ? 'Lädt hoch…' : 'Hochladen'}
+        {busy ? 'Uploading…' : 'Upload'}
       </button>
       {cfg.data && (
         <>
           <hr />
-          <Field label="App Links: SHA-256 des Signatur-Zertifikats" hint={cfg.data.effective_cert_sha256.length ? `Wirksam: ${cfg.data.effective_cert_sha256.join(', ')}` : 'Noch keins – App Links sind aus, bis du den Fingerabdruck deines Signatur-Zertifikats einträgst.'}>
+          <Field label="App Links: SHA-256 des Signatur-Zertifikats" hint={cfg.data.effective_cert_sha256.length ? `Wirksam: ${cfg.data.effective_cert_sha256.join(', ')}` : 'still keins – App Links are from, until du the Fingerabdruck deines Signatur-Zertifikats einträgst.'}>
             <Input value={cert ?? cfg.data.cert_sha256} onChange={setCert} placeholder="AB:CD:EF:… (keytool -list -v -keystore …)" />
           </Field>
           <button
             className="btn small secondary"
             onClick={async () => {
-              const r = await act(() => api.put('/api/agency/mobile-app', { cert_sha256: cert ?? cfg.data.cert_sha256 }), 'Gespeichert');
+              const r = await act(() => api.put('/api/agency/mobile-app', { cert_sha256: cert ?? cfg.data.cert_sha256 }), 'Saved');
               if (r) (cfg.setData(r), setCert(null));
             }}
           >

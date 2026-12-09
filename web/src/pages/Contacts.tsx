@@ -36,22 +36,22 @@ const { ContactDupeBanner, ContactSequences } = lazyPages(() => import('./Contac
 
 /** [field, German label] – the labels are message ids of the contacts catalog (shown through t()). */
 const FIELDS: [string, string][] = [
-  ['first_name', 'Vorname'],
-  ['last_name', 'Nachname'],
-  ['email', 'E-Mail'],
-  ['phone', 'Telefon'],
-  ['company', 'Firma'],
-  ['website', 'Webseite'],
-  ['address', 'Adresse'],
-  ['postal_code', 'PLZ'],
-  ['city', 'Ort'],
-  ['country', 'Land'],
-  ['date_of_birth', 'Geburtstag'],
-  ['source', 'Quelle'],
+  ['first_name', 'First name'],
+  ['last_name', 'Last name'],
+  ['email', 'Email'],
+  ['phone', 'Phone'],
+  ['company', 'Company'],
+  ['website', 'Website'],
+  ['address', 'Address'],
+  ['postal_code', 'Postcode'],
+  ['city', 'City'],
+  ['country', 'Country'],
+  ['date_of_birth', 'Birthday'],
+  ['source', 'Source'],
 ];
 
-const OPP_STATUS: Record<string, string> = { open: 'offen', won: 'gewonnen', lost: 'verloren', abandoned: 'aufgegeben' };
-const APPT_STATUS: Record<string, string> = { confirmed: 'bestätigt', cancelled: 'abgesagt', showed: 'erschienen', noshow: 'nicht erschienen', blocked: 'blockiert' };
+const OPP_STATUS: Record<string, string> = { open: 'open', won: 'won', lost: 'lost', abandoned: 'abandoned' };
+const APPT_STATUS: Record<string, string> = { confirmed: 'confirmed', cancelled: 'cancelled', showed: 'showed', noshow: 'no-show', blocked: 'blocked' };
 
 export { useTags };
 
@@ -60,11 +60,11 @@ function NewContact({ onClose, onSaved }: { onClose: () => void; onSaved: (c: an
   const [c, setC] = useState<any>({ tags: [] });
   const tags = useTags();
   const save = async () => {
-    const r = await act(() => api.post('/api/contacts', c), t('Kontakt gespeichert'));
+    const r = await act(() => api.post('/api/contacts', c), t('Contact saved'));
     if (r) onSaved(r);
   };
   return (
-    <Modal title={t('Neuer Kontakt')} onClose={onClose} footer={<button className="btn" onClick={save}>{t('Speichern')}</button>}>
+    <Modal title={t('New contact')} onClose={onClose} footer={<button className="btn" onClick={save}>{t('Save')}</button>}>
       <div className="grid2">
         {FIELDS.slice(0, 5).map(([k, l]) => (
           <Field key={k} label={t(l)} tour={`contact-${k}`}>
@@ -72,9 +72,9 @@ function NewContact({ onClose, onSaved }: { onClose: () => void; onSaved: (c: an
           </Field>
         ))}
       </div>
-      {/* Einfach-Modus: website and tags behind "Weitere Felder" (inline in Profi) */}
+      {/* Einfach-Modus: website and tags behind "More fields" (inline in Profi) */}
       <MoreFields id="contact-new" values={[c.website, c.tags]} count={2}>
-        <Field label={t('Webseite')} tour="contact-website">
+        <Field label={t('Website')} tour="contact-website">
           <Input value={c.website} onChange={(v) => setC({ ...c, website: v })} />
         </Field>
         <Field label={t('Tags')}>
@@ -94,47 +94,47 @@ function ImportCsv({ onClose, onDone }: { onClose: () => void; onDone: () => voi
   const [res, setRes] = useState<any>();
   return (
     <Modal
-      title={t('Kontakte importieren (CSV)')}
+      title={t('Import contacts (CSV)')}
       onClose={onClose}
       footer={
         res ? (
           <button className="btn" onClick={() => (onDone(), onClose())}>
-            {t('Fertig')}
+            {t('Done')}
           </button>
         ) : (
           <button className="btn" disabled={!csv || (cons.consent === 'confirmed' && !cons.consent_note.trim())} onClick={async () => setRes(await act(() => api.post('/api/contacts/import', { csv, tags, triggerWorkflows: wf, ...cons })))}>
-            {t('Importieren')}
+            {t('Import')}
           </button>
         )
       }
     >
       {res ? (
         <p>
-          {t('{created} neu, {updated} aktualisiert, {skipped} übersprungen.', { created: res.created, updated: res.updated, skipped: res.skipped })}
+          {t('{created} new, {updated} updated, {skipped} skipped.', { created: res.created, updated: res.updated, skipped: res.skipped })}
           {res.consent && (
             <>
               <br />
               <span className="muted">
-                {t('Einwilligung:')} {res.consent.mode === 'doi' ? t('Bestätigungs-Mails werden verschickt') : res.consent.mode === 'confirmed' ? t('als nachgewiesen vermerkt') : t('Altbestand ohne Nachweis vermerkt')} ({t.plural(res.consent.contacts, { one: '{n} Kontakt', other: '{n} Kontakte' })}).
+                {t('Consent:')} {res.consent.mode === 'doi' ? t('confirmation emails are being sent') : res.consent.mode === 'confirmed' ? t('recorded as proven') : t('recorded as existing data without proof')} ({t.plural(res.consent.contacts, { one: '{n} Kontakt', other: '{n} contacts' })}).
               </span>
             </>
           )}
           <br />
-          <span className="muted">{t('Erkannte Spalten: {list}', { list: res.mapped.join(', ') })}</span>
+          <span className="muted">{t('Recognised columns: {list}', { list: res.mapped.join(', ') })}</span>
         </p>
       ) : (
         <>
-          <p className="muted">{t('Kopfzeile mit z. B. Vorname, Nachname, E-Mail, Telefon, Firma, Tags. GHL-Exporte werden erkannt. Doppelte E-Mails/Telefonnummern werden zusammengeführt.')}</p>
-          <Field label={t('Datei')}>
+          <p className="muted">{t('A header row with e.g. first name, last name, email, phone, company, tags (German or English column names). GHL exports are recognised. Duplicate emails/phone numbers are merged.')}</p>
+          <Field label={t('File')}>
             <input type="file" accept=".csv,text/csv" onChange={async (e) => { const f = e.target.files?.[0]; setCsv(f ? await readCsvFile(f) : ''); }} />
           </Field>
-          <Field label={t('…oder einfügen')}>
-            <Textarea value={csv} onChange={setCsv} rows={6} placeholder={t('Vorname,Nachname,E-Mail')} />
+          <Field label={t('…or paste')}>
+            <Textarea value={csv} onChange={setCsv} rows={6} placeholder={t('First name,Last name,Email')} />
           </Field>
-          <Field label={t('Allen diese Tags geben (Komma-getrennt)')}>
+          <Field label={t('Give all of them these tags (comma-separated)')}>
             <Input value={tags} onChange={setTags} placeholder="import-2026" />
           </Field>
-          <Check checked={wf} onChange={setWf} label={t('Workflows auslösen (z. B. Willkommens-Mail)')} />
+          <Check checked={wf} onChange={setWf} label={t('Trigger workflows (e.g. welcome email)')} />
           <ImportConsentFields value={cons} onChange={setCons} />
         </>
       )}
@@ -149,46 +149,46 @@ function BulkBar({ ids, onDone, workflows }: { ids: string[]; onDone: () => void
   const bulk = async (action: string, extra: any = {}) => {
     const r = await act(() => api.post('/api/contacts/bulk', { ids, action, tag, ...extra }));
     if (r) {
-      toast(t.plural(r.count, { one: '{n} Kontakt aktualisiert', other: '{n} Kontakte aktualisiert' }));
+      toast(t.plural(r.count, { one: '{n} Kontakt aktualisiert', other: '{n} contacts updated' }));
       onDone();
     }
   };
   return (
     <div className="card row" style={{ marginBottom: 12, alignItems: 'center' }}>
-      <strong>{t('{n} ausgewählt', { n: ids.length })}</strong>
+      <strong>{t('{n} selected', { n: ids.length })}</strong>
       <div style={{ width: 160 }}>
-        <Input value={tag} onChange={setTag} placeholder={t('Tag')} aria-label={t('Tag')} />
+        <Input value={tag} onChange={setTag} placeholder={t('Day')} aria-label={t('Day')} />
       </div>
       <button className="btn small secondary" disabled={!tag} onClick={() => bulk('add_tag')}>
-        + {t('Tag')}
+        + {t('Day')}
       </button>
       <button className="btn small secondary" disabled={!tag} onClick={() => bulk('remove_tag')}>
-        − {t('Tag')}
+        − {t('Day')}
       </button>
-      {/* Einfach-Modus: workflow and "Nicht stören" behind one "Mehr" */}
+      {/* Einfach-Modus: workflow and "Do not disturb" behind one "More" */}
       <span className="filter-fold">
-        <MoreFields id="contacts-bulk" label={t('Mehr')}>
+        <MoreFields id="contacts-bulk" label={t('More')}>
           <div style={{ width: 200 }}>
-            <Select value={wf} onChange={setWf} placeholder={t('In Workflow aufnehmen…')} options={workflows.filter((w) => w.status === 'active').map((w) => [w.id, w.name])} />
+            <Select value={wf} onChange={setWf} placeholder={t('Add to workflow…')} options={workflows.filter((w) => w.status === 'active').map((w) => [w.id, w.name])} />
           </div>
           <button
             className="btn small secondary"
             disabled={!wf}
             onClick={async () => {
               const r = await act(() => api.post(`/api/workflows/${wf}/enroll`, { contact_ids: ids }));
-              if (r) toast(t('{n} aufgenommen', { n: r.enrolled }));
+              if (r) toast(t('{n} added', { n: r.enrolled }));
             }}
           >
-            {t('Starten')}
+            {t('Start')}
           </button>
           <ContactBulkOwner ids={ids} onDone={onDone} />
           <button className="btn small secondary" onClick={() => bulk('dnd', { value: true })}>
-            {t('Nicht stören')}
+            {t('Do not disturb')}
           </button>
         </MoreFields>
       </span>
-      <button className="btn small danger" onClick={() => confirmAsk(t.plural(ids.length, { one: '{n} Kontakt löschen?', other: '{n} Kontakte löschen?' })) && bulk('delete')}>
-        {t('Löschen')}
+      <button className="btn small danger" onClick={() => confirmAsk(t.plural(ids.length, { one: '{n} Kontakt delete?', other: 'Delete {n} contacts?' })) && bulk('delete')}>
+        {t('Delete')}
       </button>
     </div>
   );
@@ -210,11 +210,11 @@ export function Contacts() {
   const [active, setActive] = useState('');
   const [cols, setCols] = useState<string[] | null>(null);
   const [health, setHealth] = useState('');
-  // Contacts put aside until a date ("Wiedervorlage") are out of the list until then.
+  // Contacts put aside until a date ("Follow-up") are out of the list until then.
   const [followUp, setFollowUp] = useState<FollowUpView>('hide');
   const [page, setPage] = useState(0);
   const [sel, setSel] = useState<string[]>([]);
-  // `?import=1` (welcome wizard, "Erste Schritte"): the CSV import opens right away
+  // `?import=1` (welcome wizard, "First steps"): the CSV import opens right away
   const importNow = useIntent('import');
   const [modal, setModal] = useState<'' | 'new' | 'import'>(importNow ? 'import' : '');
   const tags = useTags();
@@ -229,15 +229,15 @@ export function Contacts() {
   const all = data?.contacts ?? [];
   const leadScores = useLeadScores(all.map((c: any) => c.id));
   const scores = useHealthScores(all.map((c: any) => c.id));
-  // Einfach-Modus: name, e-mail, phone and tags; the rest via the "Spalten" picker (web/src/areas/easy-core.ts).
+  // Einfach-Modus: name, e-mail, phone and tags; the rest via the "Columns" picker (web/src/areas/easy-core.ts).
   const columns = useSimpleColumns(
     'contacts',
     CONTACT_COLUMNS.filter((k) => k !== 'score' || leadScores.enabled),
     CONTACT_ESSENTIAL,
-    { name: t('Name'), email: t('E-Mail'), phone: t('Telefon'), tags: t('Tags'), score: t('Lead-Score'), source: t('Quelle'), health: t('Health'), created: t('Angelegt') },
+    { name: t('Name'), email: t('Email'), phone: t('Phone'), tags: t('Tags'), score: t('Lead score'), source: t('Source'), health: t('Health'), created: t('Created') },
   );
   const fields = useColumnFields(
-    { name: t('Name'), email: t('E-Mail'), phone: t('Telefon'), tags: t('Tags'), score: t('Lead-Score'), source: t('Quelle'), health: t('Health'), created: t('Angelegt') },
+    { name: t('Name'), email: t('Email'), phone: t('Phone'), tags: t('Tags'), score: t('Lead score'), source: t('Source'), health: t('Health'), created: t('Created') },
     CONTACT_COLUMNS.filter((k) => k !== 'score' || leadScores.enabled),
   );
   const visible = cols ?? columns.visible;
@@ -259,12 +259,12 @@ export function Contacts() {
     setCols(l ? l.columns : null);
     setPage(0);
   };
-  // Filters beyond search and tag: one "Weitere Filter" in Einfach-Modus – open when one is set, its count shown when folded.
+  // Filters beyond search and tag: one "More filters" in Einfach-Modus – open when one is set, its count shown when folded.
   const extraFilters = [attrQs(attr), companyQs(company), scoreQs(score), health, followUp === 'hide' ? '' : followUp].filter(Boolean).length;
 
   return (
     <>
-      <PageHead title={t('Kontakte')} sub={data ? t.plural(data.total, { one: '{n} Kontakt', other: '{n} Kontakte' }) : undefined}>
+      <PageHead title={t('Contacts')} sub={data ? t.plural(data.total, { one: '{n} Kontakt', other: '{n} contacts' }) : undefined}>
         <button className="btn secondary" data-tour="contacts-import" onClick={() => setModal('import')}>
           {t('Import')}
         </button>
@@ -272,19 +272,19 @@ export function Contacts() {
           {t('Export')}
         </a>
         <button className="btn" data-tour="contacts-new" onClick={() => setModal('new')}>
-          + {t('Kontakt')}
+          + {t('Contact')}
         </button>
       </PageHead>
       <SmartListBar active={active} base={{ filter: { q: '', tags: [] }, columns: columns.visible, sort: '', sort_dir: '' }} current={view} onApply={apply} />
       <div className="row" style={{ marginBottom: 12 }}>
         <div className="grow" data-tour="contacts-search">
-          <Input value={q} onChange={(v) => (setQ(v), setPage(0))} placeholder={t('Name, E-Mail, Telefon, Firma…')} aria-label={t('Kontakte durchsuchen')} />
+          <Input value={q} onChange={(v) => (setQ(v), setPage(0))} placeholder={t('Name, email, phone, company…')} aria-label={t('Search contacts')} />
         </div>
         <div style={{ width: 200 }} data-tour="contacts-tags">
-          <Select value={tag} onChange={(v) => (setTag(v), setPage(0))} placeholder={t('Alle Tags')} aria={t('Nach Tag filtern')} options={tags} />
+          <Select value={tag} onChange={(v) => (setTag(v), setPage(0))} placeholder={t('All tags')} aria={t('Filter by tag')} options={tags} />
         </div>
         <span className="filter-fold">
-          <MoreFields id="contacts-filters" label={t('Weitere Filter')} values={[extraFilters || '']} count={extraFilters}>
+          <MoreFields id="contacts-filters" label={t('More filters')} values={[extraFilters || '']} count={extraFilters}>
             <AttributionFilter value={attr} onChange={(v) => (setAttr(v), setPage(0))} />
             <CompanyFilter value={company} onChange={(v) => (setCompany(v), setPage(0))} />
             <LeadScoreFilter value={score} onChange={(v) => (setScore(v), setPage(0))} />
@@ -303,22 +303,22 @@ export function Contacts() {
             <thead>
               <tr>
                 <th style={{ width: 30 }}>
-                  <input type="checkbox" checked={sel.length === all.length} onChange={(e) => setSel(e.target.checked ? all.map((c: any) => c.id) : [])} aria-label={t('Alle wählen')} />
+                  <input type="checkbox" checked={sel.length === all.length} onChange={(e) => setSel(e.target.checked ? all.map((c: any) => c.id) : [])} aria-label={t('Select all')} />
                 </th>
                 <SortTh k="name" label={t('Name')} sort={sort} dir={dir} onSort={onSort} />
-                {col('email') && <SortTh k="email" label={t('E-Mail')} sort={sort} dir={dir} onSort={onSort} />}
-                {col('phone') && <SortTh k="phone" label={t('Telefon')} sort={sort} dir={dir} onSort={onSort} />}
+                {col('email') && <SortTh k="email" label={t('Email')} sort={sort} dir={dir} onSort={onSort} />}
+                {col('phone') && <SortTh k="phone" label={t('Phone')} sort={sort} dir={dir} onSort={onSort} />}
                 {col('tags') && <th>{t('Tags')}</th>}
                 {col('score') && (
                   <th>
                     <button type="button" className={`th-sort${sort === 'score' ? ' on' : ''}`} onClick={() => onSort(sort === 'score' ? '' : 'score', '')}>
-                      {t('Lead-Score')} {sort === 'score' ? '↓' : ''}
+                      {t('Lead score')} {sort === 'score' ? '↓' : ''}
                     </button>
                   </th>
                 )}
-                {col('source') && <SortTh k="source" label={t('Quelle')} sort={sort} dir={dir} onSort={onSort} />}
+                {col('source') && <SortTh k="source" label={t('Source')} sort={sort} dir={dir} onSort={onSort} />}
                 {col('health') && <th>{t('Health')}</th>}
-                {col('created') && <SortTh k="created" label={t('Angelegt')} sort={sort} dir={dir} onSort={onSort} />}
+                {col('created') && <SortTh k="created" label={t('Created')} sort={sort} dir={dir} onSort={onSort} />}
                 <ExtraHeads keys={visible} fields={fields} sort={sort} dir={dir} onSort={onSort} />
               </tr>
             </thead>
@@ -326,7 +326,7 @@ export function Contacts() {
               {all.map((c: any) => (
                 <tr key={c.id} className={`click${c.id === openId ? ' on' : ''}`} aria-selected={c.id === openId || undefined} {...pressable(() => navigate(`contacts/${c.id}`))}>
                   <td onClick={(e) => e.stopPropagation()}>
-                    <input type="checkbox" checked={sel.includes(c.id)} onChange={(e) => setSel(e.target.checked ? [...sel, c.id] : sel.filter((x) => x !== c.id))} aria-label={t('Wählen')} />
+                    <input type="checkbox" checked={sel.includes(c.id)} onChange={(e) => setSel(e.target.checked ? [...sel, c.id] : sel.filter((x) => x !== c.id))} aria-label={t('Choose')} />
                   </td>
                   <td>
                     <strong>{name(c)}</strong> {c.dnd ? <Badge tone="red">DND</Badge> : null}
@@ -353,18 +353,18 @@ export function Contacts() {
         </div>
       ) : (
         <>
-          <Empty learn action={<button className="btn" onClick={() => setModal('new')}>{t('Ersten Kontakt anlegen')}</button>}>{t('Keine Kontakte gefunden.')}</Empty>
+          <Empty learn action={<button className="btn" onClick={() => setModal('new')}>{t('Create the first contact')}</button>}>{t('No contacts found.')}</Empty>
           <ElsewhereHint kind="contacts" />
         </>
       )}
       {data && data.total > 50 && (
         <div className="row" style={{ marginTop: 12, justifyContent: 'center' }}>
           <button className="btn small secondary" disabled={!page} onClick={() => setPage(page - 1)}>
-            ← {t('Zurück')}
+            ← {t('Back')}
           </button>
-          <span className="muted">{t('Seite {page} von {pages}', { page: page + 1, pages: Math.ceil(data.total / 50) })}</span>
+          <span className="muted">{t('Page {page} of {pages}', { page: page + 1, pages: Math.ceil(data.total / 50) })}</span>
           <button className="btn small secondary" disabled={(page + 1) * 50 >= data.total} onClick={() => setPage(page + 1)}>
-            {t('Weiter')} →
+            {t('Next')} →
           </button>
         </div>
       )}
@@ -393,12 +393,12 @@ export function Composer({ contact, onSent, templates, chat, addon, extra, initi
   const tpl = (templates ?? []).filter((x) => x.channel === channel);
   const send = async () => {
     setBusy(true);
-    const r = await act(() => api.post('/api/messages', { contact_id: contact.id, channel, subject, body, ignoreDnd: contact.dnd && channel !== 'chat' ? confirmAsk(t('Kontakt hat „Nicht stören“. Trotzdem senden?')) : false }));
+    const r = await act(() => api.post('/api/messages', { contact_id: contact.id, channel, subject, body, ignoreDnd: contact.dnd && channel !== 'chat' ? confirmAsk(t('This contact has “Do not disturb” on. Send anyway?')) : false }));
     setBusy(false);
     if (r) {
-      if (r.status === 'failed') toast(t('Nicht gesendet: {error}', { error: r.error }));
+      if (r.status === 'failed') toast(t('Not sent: {error}', { error: r.error }));
       else {
-        toast(r.status === 'logged' ? t('Gespeichert (kein Versand-Anbieter eingerichtet)') : t('Gesendet'));
+        toast(r.status === 'logged' ? t('Saved (no sending provider set up)') : t('Sent'));
         if (draft && draft.channel === channel) await finishDraft(draft.id);
       }
       setBody('');
@@ -411,12 +411,12 @@ export function Composer({ contact, onSent, templates, chat, addon, extra, initi
       {draft && <DraftNote draft={draft} available={draftOk} onDiscarded={onSent} />}
       {fill.offer && <DraftOffer onTake={fill.take} />}
       <div className="row" style={{ alignItems: 'center' }}>
-        <Tabs tabs={[...(chat ? [['chat', t('Chat')] as [string, string]] : []), ['email', t('E-Mail')], ['sms', t('SMS')], ...(extra ?? []).map((x) => [x.key, x.label] as [string, string])]} value={channel} onChange={setChannel} />
+        <Tabs tabs={[...(chat ? [['chat', t('Chat')] as [string, string]] : []), ['email', t('Email')], ['sms', t('SMS')], ...(extra ?? []).map((x) => [x.key, x.label] as [string, string])]} value={channel} onChange={setChannel} />
         {tpl.length > 0 && (
           <div style={{ width: 200 }}>
             <Select
               value=""
-              placeholder={t('Vorlage einfügen…')}
+              placeholder={t('Insert template…')}
               options={tpl.map((x) => [x.id, x.name])}
               onChange={(v) => {
                 const hit = tpl.find((x) => x.id === v);
@@ -430,14 +430,14 @@ export function Composer({ contact, onSent, templates, chat, addon, extra, initi
         )}
         {!ext && addon?.({ channel, setDraft: (b, s) => (setBody(b), s && setSubject(s)) })}
       </div>
-      {channel === 'email' && <Input value={subject} onChange={setSubject} placeholder={t('Betreff')} aria-label={t('Betreff')} />}
+      {channel === 'email' && <Input value={subject} onChange={setSubject} placeholder={t('Subject')} aria-label={t('Subject')} />}
       {ext?.render(onSent, draft?.channel === channel ? draft : undefined)}
-      {!ext && <Textarea value={body} onChange={setBody} placeholder={channel === 'chat' ? t('Antwort im Website-Chat') : channel === 'email' ? t('Nachricht an {to}', { to: contact.email || t('(keine E-Mail)') }) : t('SMS an {to}', { to: contact.phone || t('(keine Nummer)') })} aria-label={t('Nachricht')} rows={4} />}
+      {!ext && <Textarea value={body} onChange={setBody} placeholder={channel === 'chat' ? t('Reply in the website chat') : channel === 'email' ? t('Message to {to}', { to: contact.email || t('(no email)') }) : t('SMS to {to}', { to: contact.phone || t('(no number)') })} aria-label={t('Message')} rows={4} />}
       {!ext && <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         {/* the placeholder warning only when someone actually types one */}
-        <small className="muted">{channel === 'sms' ? t('{chars} Zeichen · {sms} SMS', { chars: body.length, sms: Math.max(1, Math.ceil(body.length / 160)) }) : body.includes('{{') ? t('Platzhalter wie {{contact.first_name}} gehen hier nicht – nur in Workflows/Kampagnen.') : null}</small>
+        <small className="muted">{channel === 'sms' ? t('{chars} characters · {sms} SMS', { chars: body.length, sms: Math.max(1, Math.ceil(body.length / 160)) }) : body.includes('{{') ? t('Placeholders like {{contact.first_name}} do not work here – only in workflows/campaigns.') : null}</small>
         <button className="btn" disabled={!body || busy} onClick={send}>
-          {t('Senden')}
+          {t('Send')}
         </button>
       </div>}
     </div>
@@ -452,7 +452,7 @@ function PrivacyErase({ contact, onClose }: { contact: any; onClose: () => void 
   const want = String(contact.email || contact.id).toLowerCase();
   const run = async () => {
     setBusy(true);
-    const r = await act(() => api.post(`/api/contacts/${contact.id}/erase`, { confirm }), t('Kontakt nach DSGVO gelöscht'));
+    const r = await act(() => api.post(`/api/contacts/${contact.id}/erase`, { confirm }), t('Contact erased (GDPR)'));
     setBusy(false);
     if (r) {
       onClose();
@@ -461,22 +461,22 @@ function PrivacyErase({ contact, onClose }: { contact: any; onClose: () => void 
   };
   return (
     <Modal
-      title={t('Kontakt nach DSGVO löschen')}
+      title={t('Erase contact (GDPR)')}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn danger" disabled={busy || confirm.trim().toLowerCase() !== want} onClick={run}>
-            {t('Endgültig löschen')}
+            {t('Delete permanently')}
           </button>
         </>
       }
     >
-      <p>{t('Löscht {name} in allen Bereichen: Nachrichten, Termine, Formulare und hochgeladene Dateien, Tickets, Community, Kurse, Partnerdaten, Tracking. Das lässt sich nicht rückgängig machen.', { name: contact.name })}</p>
-      <p className="muted">{t('Rechnungen, unterschriebene Verträge und versandte Mahnungen bleiben erhalten (gesetzliche Aufbewahrung), ebenso Projekte, Retainer und Ratenpläne – nur ohne Verknüpfung zum Kontakt.')}</p>
-      <Field label={contact.email ? t('Zur Bestätigung die E-Mail-Adresse eingeben') : t('Zur Bestätigung die Kontakt-ID eingeben')} hint={want}>
+      <p>{t('Erases {name} in every area: messages, appointments, forms and uploaded files, tickets, community, courses, affiliate data, tracking. This cannot be undone.', { name: contact.name })}</p>
+      <p className="muted">{t('Invoices, signed contracts and sent payment reminders are kept (legal retention), and so are projects, retainers and payment plans – just without the link to the contact.')}</p>
+      <Field label={contact.email ? t('Enter the email address to confirm') : t('Enter the contact ID to confirm')} hint={want}>
         <Input value={confirm} onChange={setConfirm} autoFocus />
       </Field>
     </Modal>
@@ -504,7 +504,7 @@ export function ContactDetail({ id }: { id: string }) {
   if (!c) return <Spinner />;
 
   const save = async (patch: any) => {
-    const r = await act(() => api.patch(`/api/contacts/${id}`, patch), t('Gespeichert'));
+    const r = await act(() => api.patch(`/api/contacts/${id}`, patch), t('Saved'));
     if (r) setData({ ...c, ...r });
   };
   const isMain = (k: string) => (CONTACT_MAIN_FIELDS as readonly string[]).includes(k);
@@ -516,24 +516,24 @@ export function ContactDetail({ id }: { id: string }) {
 
   return (
     <>
-      <PageHead title={c.name} sub={t('Angelegt {date} · Quelle: {source}', { date: dt(c.created_at), source: c.source || '–' })}>
+      <PageHead title={c.name} sub={t('Created {date} · Source: {source}', { date: dt(c.created_at), source: c.source || '–' })}>
         <Link to="contacts" className="btn secondary">
-          ← {t('Kontakte')}
+          ← {t('Contacts')}
         </Link>
         <CanvasPin kind="contact" id={id} name={c.name} />
-        <a className="btn secondary" data-tour="contact-privacy-export" href={`/api/contacts/${encodeURIComponent(id)}/privacy-export?locationId=${encodeURIComponent(localStorage.getItem('pghl.location') ?? '')}`} title={t('Alle gespeicherten Daten dieser Person als Datei (Art. 15 DSGVO)')}>
-          {t('DSGVO-Auskunft')}
+        <a className="btn secondary" data-tour="contact-privacy-export" href={`/api/contacts/${encodeURIComponent(id)}/privacy-export?locationId=${encodeURIComponent(localStorage.getItem('pghl.location') ?? '')}`} title={t('All data stored about this person as a file (Art. 15 GDPR)')}>
+          {t('GDPR export')}
         </a>
-        <button className="btn secondary" data-tour="contact-privacy-erase" onClick={() => setErase(true)} title={t('In allen Bereichen löschen (Art. 17 DSGVO)')}>
-          {t('DSGVO-Löschung')}
+        <button className="btn secondary" data-tour="contact-privacy-erase" onClick={() => setErase(true)} title={t('Erase in every area (Art. 17 GDPR)')}>
+          {t('GDPR erasure')}
         </button>
         <button
           className="btn danger"
           onClick={async () => {
-            if (confirmAsk(t('Kontakt endgültig löschen?')) && (await act(() => api.del(`/api/contacts/${id}`), t('Gelöscht')))) navigate('contacts');
+            if (confirmAsk(t('Delete this contact permanently?')) && (await act(() => api.del(`/api/contacts/${id}`), t('Deleted')))) navigate('contacts');
           }}
         >
-          {t('Löschen')}
+          {t('Delete')}
         </button>
       </PageHead>
       {erase && <PrivacyErase contact={c} onClose={() => setErase(false)} />}
@@ -543,26 +543,26 @@ export function ContactDetail({ id }: { id: string }) {
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div className="card" style={{ flex: '1 1 300px', maxWidth: 380 }} data-tour="contact-card">
           <div className="row" style={{ justifyContent: 'space-between' }}>
-            <h2>{t('Kontaktdaten')}</h2>
+            <h2>{t('Contact details')}</h2>
             {edit ? (
               <div className="actions">
                 <button className="btn small secondary" onClick={() => setEdit(null)}>
-                  {t('Abbrechen')}
+                  {t('Cancel')}
                 </button>
                 <button className="btn small" onClick={async () => (await save(edit), setEdit(null))}>
-                  {t('Speichern')}
+                  {t('Save')}
                 </button>
               </div>
             ) : (
               <button className="btn small secondary" onClick={() => setEdit({ ...Object.fromEntries(FIELDS.map(([k]) => [k, c[k] ?? ''])), custom: { ...c.custom } })}>
-                {t('Bearbeiten')}
+                {t('Edit')}
               </button>
             )}
           </div>
           {edit ? (
             <>
               {FIELDS.filter(([k]) => isMain(k)).map(([k, l]) => fieldInput(k, l))}
-              {/* Einfach-Modus: address, birthday, source and custom fields behind "Weitere Felder" – open when one holds a value
+              {/* Einfach-Modus: address, birthday, source and custom fields behind "More fields" – open when one holds a value
                   (the source does not count: forms and imports set it, and the page head shows it anyway) */}
               <MoreFields id="contact-edit" values={[...FIELDS.filter(([k]) => !isMain(k) && k !== 'source').map(([k]) => edit[k]), ...Object.values(edit.custom ?? {})]} count={FIELDS.filter(([k]) => !isMain(k)).length + (fields.data ?? []).length}>
                 {FIELDS.filter(([k]) => !isMain(k)).map(([k, l]) => fieldInput(k, l))}
@@ -605,16 +605,16 @@ export function ContactDetail({ id }: { id: string }) {
           <Field label={t('Tags')} tour="contact-tags">
             <ContactTagInput value={c.tags} onChange={(v) => save({ tags: v })} suggestions={tags} />
           </Field>
-          <Check checked={!!c.dnd} onChange={(v) => save({ dnd: v })} label={t('Nicht stören (keine Kampagnen/Workflows)')} />
+          <Check checked={!!c.dnd} onChange={(v) => save({ dnd: v })} label={t('Do not disturb (no campaigns/workflows)')} />
           <hr />
-          <MoreFields id="contact-automation" label={t('Workflows & Sequenzen')}>
-          <Field label={t('In Workflow aufnehmen')} tour="contact-workflow">
+          <MoreFields id="contact-automation" label={t('Workflows & sequences')}>
+          <Field label={t('Add to workflow')} tour="contact-workflow">
             <div className="row">
               <div className="grow">
-                <Select value={wf} onChange={setWf} placeholder={t('Workflow wählen…')} options={(workflows.data ?? []).filter((w) => w.status === 'active').map((w) => [w.id, w.name])} />
+                <Select value={wf} onChange={setWf} placeholder={t('Choose a workflow…')} options={(workflows.data ?? []).filter((w) => w.status === 'active').map((w) => [w.id, w.name])} />
               </div>
-              <button className="btn secondary" disabled={!wf} onClick={() => act(() => api.post(`/api/workflows/${wf}/enroll`, { contact_ids: [id] }), t('Aufgenommen')).then(reload)}>
-                {t('Start')}
+              <button className="btn secondary" disabled={!wf} onClick={() => act(() => api.post(`/api/workflows/${wf}/enroll`, { contact_ids: [id] }), t('Added')).then(reload)}>
+                {t('Home')}
               </button>
             </div>
           </Field>
@@ -624,14 +624,14 @@ export function ContactDetail({ id }: { id: string }) {
           </MoreFields>
           <div className="actions" data-tour="contact-actions">
             <CallButton contactId={id} phone={c.phone} onStarted={() => (msgs.reload(), reload())} />
-            <button className="btn small secondary" onClick={() => act(() => api.post('/api/reviews/request', { contact_id: id }), t('Bewertungsanfrage gesendet')).then(() => msgs.reload())}>
-              <Icon name="reviews" /> {t('Bewertung anfragen')}
+            <button className="btn small secondary" onClick={() => act(() => api.post('/api/reviews/request', { contact_id: id }), t('Review request sent')).then(() => msgs.reload())}>
+              <Icon name="reviews" /> {t('Request a review')}
             </button>
             <button className="btn small secondary" onClick={async () => {
-              const inv = await act(() => api.post('/api/invoices', { contact_id: id, items: [{ name: t('Leistung'), qty: 1, price_cents: 0 }] }));
+              const inv = await act(() => api.post('/api/invoices', { contact_id: id, items: [{ name: t('Service'), qty: 1, price_cents: 0 }] }));
               if (inv) navigate(`invoices/${inv.id}`);
             }}>
-              <Icon name="invoices" /> {t('Rechnung')}
+              <Icon name="invoices" /> {t('Invoice')}
             </button>
           </div>
         </div>
@@ -641,11 +641,11 @@ export function ContactDetail({ id }: { id: string }) {
             <div style={{ padding: '6px 14px 0' }}>
               <Tabs
                 tabs={[
-                  ['activity', t('Aktivität')],
-                  ['messages', t('Nachrichten ({n})', { n: msgs.data?.length ?? 0 })],
-                  ['notes', t('Notizen ({n})', { n: c.notes.length })],
-                  ['tasks', t('Aufgaben ({n})', { n: c.tasks.filter((x: any) => !x.done).length })],
-                  ['consent', t('Einwilligung')],
+                  ['activity', t('Activity')],
+                  ['messages', t('Messages ({n})', { n: msgs.data?.length ?? 0 })],
+                  ['notes', t('Notes ({n})', { n: c.notes.length })],
+                  ['tasks', t('Tasks ({n})', { n: c.tasks.filter((x: any) => !x.done).length })],
+                  ['consent', t('Consent')],
                 ]}
                 value={tab}
                 onChange={setTab}
@@ -685,7 +685,7 @@ export function ContactDetail({ id }: { id: string }) {
                         </div>
                       </div>
                     ))}
-                    {!msgs.data?.length && <p className="muted">{t('Noch keine Nachrichten.')}</p>}
+                    {!msgs.data?.length && <p className="muted">{t('No messages yet.')}</p>}
                   </div>
                   {meta.ready && <Composer key={c.id} contact={c} onSent={() => (msgs.reload(), reload())} templates={templates.data} extra={meta.extra} initial={meta.initial} addon={(a) => <AiComposerAddon contactId={c.id} {...a} />} />}
                 </>
@@ -700,17 +700,17 @@ export function ContactDetail({ id }: { id: string }) {
                 <>
                   <div className="row">
                     <div className="grow">
-                      <Input value={task.title} onChange={(v) => setTask({ ...task, title: v })} placeholder={t('Neue Aufgabe')} aria-label={t('Neue Aufgabe')} />
+                      <Input value={task.title} onChange={(v) => setTask({ ...task, title: v })} placeholder={t('New task')} aria-label={t('New task')} />
                     </div>
                     <div style={{ width: 170 }}>
-                      <Input type="date" value={task.due_at} onChange={(v) => setTask({ ...task, due_at: v })} aria-label={t('Fällig am')} />
+                      <Input type="date" value={task.due_at} onChange={(v) => setTask({ ...task, due_at: v })} aria-label={t('Due on')} />
                     </div>
-                    <button className="btn" disabled={!task.title} aria-label={t('Aufgabe anlegen')} onClick={() => act(() => api.post('/api/tasks', { ...task, contact_id: id, due_at: task.due_at ? new Date(task.due_at).toISOString() : null })).then(() => (setTask({ title: '', due_at: '' }), reload()))}>
+                    <button className="btn" disabled={!task.title} aria-label={t('Create task')} onClick={() => act(() => api.post('/api/tasks', { ...task, contact_id: id, due_at: task.due_at ? new Date(task.due_at).toISOString() : null })).then(() => (setTask({ title: '', due_at: '' }), reload()))}>
                       +
                     </button>
                   </div>
                   {c.tasks.map((x: any) => (
-                    <Check key={x.id} checked={!!x.done} onChange={(v) => act(() => api.patch(`/api/tasks/${x.id}`, { done: v })).then(reload)} label={<span style={{ textDecoration: x.done ? 'line-through' : '' }}>{x.title} {x.due_at && <span className="muted small">{t('bis {date}', { date: d(x.due_at) })}</span>}</span>} />
+                    <Check key={x.id} checked={!!x.done} onChange={(v) => act(() => api.patch(`/api/tasks/${x.id}`, { done: v })).then(reload)} label={<span style={{ textDecoration: x.done ? 'line-through' : '' }}>{x.title} {x.due_at && <span className="muted small">{t('until {date}', { date: d(x.due_at) })}</span>}</span>} />
                   ))}
                 </>
               )}
@@ -724,7 +724,7 @@ export function ContactDetail({ id }: { id: string }) {
             <div className="row" style={{ justifyContent: 'space-between' }}>
               <h2>{t('Opportunities')}</h2>
               {pipelines.data?.[0] && (
-                <button className="btn small secondary" aria-label={t('Opportunity anlegen')} onClick={() => act(() => api.post('/api/opportunities', { pipeline_id: pipelines.data![0].id, contact_id: id }), t('Angelegt')).then(() => opps.reload())}>
+                <button className="btn small secondary" aria-label={t('Create opportunity')} onClick={() => act(() => api.post('/api/opportunities', { pipeline_id: pipelines.data![0].id, contact_id: id }), t('Created')).then(() => opps.reload())}>
                   +
                 </button>
               )}
@@ -740,12 +740,12 @@ export function ContactDetail({ id }: { id: string }) {
                 </div>
               );
             })}
-            {!opps.data?.length && <p className="muted">{t('Keine.')}</p>}
+            {!opps.data?.length && <p className="muted">{t('None.')}</p>}
           </div>
           {/* no appointments: no card saying so */}
           {(appts.data ?? []).length > 0 && (
             <div className="card">
-              <h2>{t('Termine')}</h2>
+              <h2>{t('Appointments')}</h2>
               {(appts.data ?? []).map((a) => (
                 <div key={a.id} style={{ marginBottom: 8 }}>
                   {dt(a.start_at)} <Badge tone={a.status === 'cancelled' || a.status === 'noshow' ? 'red' : a.status === 'showed' ? 'green' : 'blue'}>{APPT_STATUS[a.status] ? t(APPT_STATUS[a.status]) : a.status}</Badge>
@@ -756,9 +756,9 @@ export function ContactDetail({ id }: { id: string }) {
           )}
           <ContactFollowUp contactId={id} />
           {!simple && <ContactLeadScore contactId={id} />}
-          <AssociationsPanel type="contact" id={id} title={t('Firmen & Verknüpfungen')} exclude={['opportunity', 'task']} onChange={reload} />
+          <AssociationsPanel type="contact" id={id} title={t('Companies & associations')} exclude={['opportunity', 'task']} onChange={reload} />
           {/* Einfach-Modus: lead score, service, courses and origin behind one toggle (Profi: in place, as always) */}
-          <MoreFields id="contact-side" label={t('Mehr zum Kontakt')}>
+          <MoreFields id="contact-side" label={t('More about this contact')}>
             {simple && <ContactLeadScore contactId={id} />}
             <ContactService contactId={id} />
             <ContactCourses contactId={id} />

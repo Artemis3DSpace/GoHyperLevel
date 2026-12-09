@@ -2,6 +2,7 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { fileURLToPath } from 'node:url';
 import { iosHeadPlugin } from './scripts/vite-ios-head';
+import { fusionEnglishLiteralsPlugin } from './scripts/vite-fusion-english';
 
 type ModuleInfo = { importedIds: readonly string[] } | null;
 const ENTRY = fileURLToPath(new URL('./web/src/main.tsx', import.meta.url)).replace(/\\/g, '/');
@@ -47,9 +48,33 @@ function manualChunks(id: string, { getModuleInfo }: { getModuleInfo: (id: strin
   return undefined;
 }
 
+const jsxEn = fileURLToPath(new URL('./web/src/i18n/jsx-runtime-en.ts', import.meta.url));
+const jsxDevEn = fileURLToPath(new URL('./web/src/i18n/jsx-dev-runtime-en.ts', import.meta.url));
+
+/** Artemis Fusion English lock: app JSX goes through overlay; the wrappers keep the real react jsx runtimes. */
+function fusionJsxEnglishPlugin() {
+  return {
+    name: 'fusion-jsx-english',
+    enforce: 'pre' as const,
+    resolveId(id: string, importer?: string) {
+      if (!importer) return null;
+      const imp = importer.replace(/\\/g, '/');
+      if (id === 'react/jsx-runtime') {
+        if (imp.includes('/i18n/jsx-runtime-en.')) return null;
+        return jsxEn;
+      }
+      if (id === 'react/jsx-dev-runtime') {
+        if (imp.includes('/i18n/jsx-dev-runtime-en.')) return null;
+        return jsxDevEn;
+      }
+      return null;
+    },
+  };
+}
+
 export default defineConfig({
   root: 'web',
-  plugins: [react(), iosHeadPlugin()],
+  plugins: [fusionJsxEnglishPlugin(), fusionEnglishLiteralsPlugin(), react(), iosHeadPlugin()],
   build: {
     outDir: '../dist-web',
     emptyOutDir: true,

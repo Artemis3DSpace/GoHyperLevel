@@ -45,7 +45,7 @@ function NewWebinar({ onClose }: { onClose: () => void }) {
           if (title.trim() && !busy) void create();
         }}
       >
-        <Field label="Titel *" hint="Video, Termine und Texte richtest du danach im Editor ein. Ein neues Webinar ist erst ein Entwurf – niemand sieht es.">
+        <Field label="Titel *" hint="Video, Termine and Texte richtest du danach in Editor a. a neues Webinar is only a Entwurf – niemand sieht es.">
           <Input value={title} onChange={setTitle} autoFocus maxLength={160} placeholder="Mehr Kunden mit automatisierten Webinaren" data-tour="webinar-new-title" />
         </Field>
         <Field label="Vortragende:r (optional)">
@@ -70,11 +70,11 @@ function WebinarList() {
   };
   const remove = async (w: any) => {
     if (!confirmAsk(`„${w.title}“ mit allen Anmeldungen und Auswertungen löschen?`)) return;
-    if (await act(() => api.del(`/api/webinars/${w.id}`), 'Gelöscht')) reload();
+    if (await act(() => api.del(`/api/webinars/${w.id}`), 'Deleted')) reload();
   };
   return (
     <>
-      <PageHead title="Webinare" sub="Das Video läuft zum Termin – für alle Angemeldeten zur gleichen Zeit. Mit Anmeldeseite, Erinnerungen, Fragen, Umfragen und Angebot.">
+      <PageHead title="Webinars" sub="the Video läuft to Termin – for alle Angemeldeten zur gleichen Zeit. with Anmeldeseite, Erinnerungen, Fragen, Umfragen and Angebot.">
         <button className="btn" data-tour="webinars-new" onClick={() => setCreating(true)}>
           <Icon name="webinar" /> Neues Webinar
         </button>

@@ -1,7 +1,7 @@
 import type { PackDef } from '../../icons';
 
 /**
- * Icon pack "Gefüllt": hand-drawn solid glyphs for the menu (24×24, `currentColor`). Loaded on demand when a
+ * Icon pack "Double-flowered": hand-drawn solid glyphs for the menu (24×24, `currentColor`). Loaded on demand when a
  * person picks the pack (theme/store.ts); icons that are not in this list keep their Lucide drawing.
  * Cut-outs are real holes (fill-rule evenodd), so the glyphs sit on any background; softer secondary shapes
  * use opacity. To add a glyph: draw it on the 24 grid and add it under the icon's name (docs/theming.md).

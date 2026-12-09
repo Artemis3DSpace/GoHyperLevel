@@ -19,29 +19,29 @@ const EVENTS: Record<string, string> = {
   trial_started: 'Testphase gestartet',
   trial_converted: 'Testphase → Abo',
   trial_expired: 'Testphase abgelaufen',
-  trial_extended: 'Testphase verlängert',
+  trial_extended: 'Trial period extended.',
   subscribed: 'Abo abgeschlossen',
   checkout_started: 'Bezahlseite geöffnet',
-  payment_failed: 'Zahlung fehlgeschlagen',
+  payment_failed: 'Payment failed',
   payment_recovered: 'Zahlung nachgeholt',
-  reactivated: 'Wieder freigeschaltet',
-  read_only: 'Schreibgeschützt',
-  canceled: 'Abo beendet',
-  cancel_scheduled: 'Gekündigt',
-  cancel_undone: 'Kündigung zurückgenommen',
-  plan_changed: 'Tarif geändert',
+  reactivated: 'Access restored',
+  read_only: 'Read Only',
+  canceled: 'Subscription ended',
+  cancel_scheduled: 'Cancelled',
+  cancel_undone: 'Cancellation withdrawn',
+  plan_changed: 'Plan changed',
   comped: 'Tarif geschenkt',
   comp_ended: 'Geschenk ausgelaufen',
-  deletion_scheduled: 'Löschung geplant',
-  deletion_undone: 'Löschung zurückgenommen',
-  deleted: 'Gelöscht',
+  deletion_scheduled: 'Deletion scheduled',
+  deletion_undone: 'Deletion withdrawn',
+  deleted: 'Deleted',
   export: 'Daten exportiert',
   support_consent: 'Support-Freigabe',
-  support_open: 'Support hat geöffnet',
+  support_open: 'Support has geöffnet',
   member_invited: 'Nutzer eingeladen',
   member_removed: 'Nutzer entfernt',
   client_created: 'Kunden-Account angelegt',
-  client_deleted: 'Kunden-Account gelöscht',
+  client_deleted: 'Kunden-Account deleted',
   branding_changed: 'White-Label geändert',
   domain_changed: 'Domain geändert',
   legal_accepted: 'Bedingungen bestätigt',
@@ -50,10 +50,10 @@ const EVENTS: Record<string, string> = {
   signup_blocked: 'Anmeldung blockiert',
   b2b_confirmed: 'Unternehmer bestätigt',
   abuse_reported: 'Missbrauch gemeldet',
-  abuse_sending_paused: 'Versand pausiert',
+  abuse_sending_paused: 'Sending paused',
   abuse_sending_resumed: 'Versand wieder frei',
-  abuse_sites_offline: 'Websites offline',
-  abuse_sites_online: 'Websites wieder online',
+  abuse_sites_offline: 'Sites offline',
+  abuse_sites_online: 'Put sites back online',
   abuse_suspended: 'Konto gesperrt',
   abuse_unsuspended: 'Sperre aufgehoben',
 };
@@ -63,14 +63,14 @@ const PLANS: [string, string][] = [
   ['agency', 'Cloud Agentur'],
 ];
 const PHASES: [string, string][] = [
-  ['', 'Alle Status'],
+  ['', 'All statuses'],
   ['trial', 'Testphase'],
-  ['active', 'Aktiv'],
+  ['active', 'Active'],
   ['comped', 'Geschenkt'],
-  ['past_due', 'Zahlung offen'],
-  ['read_only', 'Schreibgeschützt'],
-  ['canceled', 'Gekündigt'],
-  ['deletion_scheduled', 'Löschung geplant'],
+  ['past_due', 'Payment pending'],
+  ['read_only', 'Read Only'],
+  ['canceled', 'Cancelled'],
+  ['deletion_scheduled', 'Deletion scheduled'],
 ];
 
 const pct = (n: number | null | undefined) => (n === null || n === undefined ? '–' : `${String(n).replace('.', ',')} %`);
@@ -81,25 +81,25 @@ function Overview({ go }: { go: (t: string) => void }) {
   if (!x) return <Spinner />;
   const h = x.health;
   const checks: [boolean, string, string?][] = [
-    [h.stripe_connected, 'Stripe ist verbunden', 'Schlüssel unter Agentur → SaaS → Einstellungen'],
+    [h.stripe_connected, 'Stripe ist verbunden', 'Schlüssel under Agentur → SaaS → Settings'],
     [h.webhook_set, 'Webhook-Secret ist hinterlegt', 'ohne Webhook entstehen keine Konten nach der Zahlung'],
-    [h.signup_open, 'Anmeldung ist offen', 'Einstellungen → Anmeldung'],
-    [h.mail_ready, 'System-Mails werden wirklich verschickt (Absender mit SMTP oder Mail-Dienst, nicht „nur speichern“)', 'Einstellungen → Domain & Mail'],
-    [!h.legal_open, 'Rechtstexte sind vollständig ausgefüllt', `${h.legal_open} Dokument(e) mit offenen Platzhaltern`],
-    [!!h.cloud_domain, 'Cloud-Domain für <name>.domain gesetzt', 'optional – sonst pfadbasiert'],
-    [!h.saas_signup_open, 'Die SaaS-Anmeldeseite (/signup) ist aus', 'im Cloud-Modus laufen Anmeldungen über /start'],
-    [!!h.sites_domain, 'Eigene Domain für Kunden-Websites gesetzt (PGHL_CLOUD_SITES_DOMAIN)', 'sonst sind Kunden-Websites nur über ihre eigene, bestätigte Domain erreichbar – nie unter der Login-Adresse'],
-    [!!h.offsite_backup, 'Off-site-Backup ist eingerichtet', 'PGHL_BACKUP_S3_* und PGHL_BACKUP_KEY – Status unter Agentur → System'],
+    [h.signup_open, 'Anmeldung ist offen', 'Settings → Anmeldung'],
+    [h.mail_ready, 'System-Mails are wirklich verschickt (Absender with SMTP or Mail-Dienst, not „nur speichern“)', 'Settings → Domain & Mail'],
+    [!h.legal_open, 'Rechtstexte are vollständig ausgefüllt', `${h.legal_open} Dokument(e) mit offenen Platzhaltern`],
+    [!!h.cloud_domain, 'Cloud-Domain for <name>.domain gesetzt', 'optional – sonst pfadbasiert'],
+    [!h.saas_signup_open, 'Die SaaS-Anmeldeseite (/signup) ist aus', 'in Cloud-Modus laufen Anmeldungen over /start'],
+    [!!h.sites_domain, 'Eigene Domain for Kunden-Websites gesetzt (PGHL_CLOUD_SITES_DOMAIN)', 'otherwise are Kunden-Websites nur over ihre eigene, bestätigte Domain erreichbar – never under the Login-Adresse'],
+    [!!h.offsite_backup, 'Off-site-Backup ist eingerichtet', 'PGHL_BACKUP_S3_* and PGHL_BACKUP_KEY – Status under Agentur → System'],
   ];
   return (
     <>
       <SortableGrid id="cloud-stats" className="stats" data-tour="cloud-stats">
         <Stat label="MRR" value={money(x.mrr_cents, x.currency)} sub={`ARR ${money(x.arr_cents, x.currency)}`} />
         <Stat label="Zahlende Kunden" value={x.paying} sub={`${x.total} Konten gesamt, ${x.new_30d} neu in 30 Tagen`} />
-        <Stat label="Testphasen" value={x.counts.trial} sub="noch ohne Umsatz" />
+        <Stat label="Testphasen" value={x.counts.trial} sub="No sales yet" />
         <Stat label="Testphase → Abo" value={pct(x.trial.conversion_percent)} sub={`${x.trial.converted_90d} umgestiegen, ${x.trial.expired_90d} abgelaufen (90 Tage)`} />
         <Stat label="Churn (30 Tage)" value={pct(x.churn.rate_percent)} sub={`${x.churn.lost_30d} beendet`} />
-        <Stat label="Zahlung offen" value={x.counts.past_due + x.counts.read_only} sub={`${x.counts.read_only} davon schreibgeschützt`} />
+        <Stat label="Payment pending" value={x.counts.past_due + x.counts.read_only} sub={`${x.counts.read_only} davon schreibgeschützt`} />
       </SortableGrid>
       <SortableGrid id="cloud.cards" className="grid2 saas-grid">
         <div className="card" data-tour="cloud-health">
@@ -195,7 +195,7 @@ function TenantModal({ id, onClose, onChange }: { id: string; onClose: () => voi
     }
   };
   return (
-    <Modal title={x ? x.name : 'Kunde'} wide onClose={onClose}>
+    <Modal title={x ? x.name : 'Customer'} wide onClose={onClose}>
       {!x ? (
         <Spinner />
       ) : (
@@ -203,7 +203,7 @@ function TenantModal({ id, onClose, onChange }: { id: string; onClose: () => voi
           <div className="row">
             <div className="grow">
               <p>
-                <Badge tone={PHASE_TONE[x.phase] ?? 'gray'}>{x.phase_label}</Badge> {x.plan.name} · {x.plan.interval === 'year' ? 'jährlich' : 'monatlich'} · {x.billing === 'stripe' ? 'Stripe' : 'ohne Stripe'}
+                <Badge tone={PHASE_TONE[x.phase] ?? 'gray'}>{x.phase_label}</Badge> {x.plan.name} · {x.plan.interval === 'year' ? 'yearly' : 'monthly'} · {x.billing === 'stripe' ? 'Stripe' : 'ohne Stripe'}
               </p>
               <p className="muted small">
                 {x.email} · angelegt {d(x.created_at)}
@@ -226,7 +226,7 @@ function TenantModal({ id, onClose, onChange }: { id: string; onClose: () => voi
             <button
               className="btn"
               disabled={!x.support.active}
-              title={x.support.active ? 'Konto im Support öffnen' : 'Der Kunde hat den Support-Zugriff nicht freigegeben'}
+              title={x.support.active ? 'Konto in Support öffnen' : 'Der Kunde hat den Support-Zugriff nicht freigegeben'}
               onClick={async () => {
                 const r = await act(() => api.post<{ location_id: string }>(`/api/cloud/console/tenants/${id}/open`, { reason: 'Support' }));
                 if (r?.location_id) {
@@ -239,18 +239,18 @@ function TenantModal({ id, onClose, onChange }: { id: string; onClose: () => voi
             </button>
           </div>
           <div className="grid2">
-            <Field label="Testphase verlängern (Tage)">
+            <Field label="Testphase verlängern (days)">
               <div className="row" style={{ flexWrap: 'nowrap' }}>
                 <Input value={days} onChange={setDays} />
-                <button className="btn secondary" onClick={() => run(() => api.post(`/api/cloud/console/tenants/${id}/extend-trial`, { days: Number(days) }), 'Testphase verlängert')}>
+                <button className="btn secondary" onClick={() => run(() => api.post(`/api/cloud/console/tenants/${id}/extend-trial`, { days: Number(days) }), 'Trial period extended.')}>
                   Verlängern
                 </button>
               </div>
             </Field>
-            <Field label="Tarif ändern">
+            <Field label="Change plan">
               <div className="row" style={{ flexWrap: 'nowrap' }}>
                 <Select value={plan} onChange={setPlan} options={PLANS} />
-                <button className="btn secondary" onClick={() => run(() => api.post(`/api/cloud/console/tenants/${id}/plan`, { plan }), 'Tarif geändert')}>
+                <button className="btn secondary" onClick={() => run(() => api.post(`/api/cloud/console/tenants/${id}/plan`, { plan }), 'Plan changed')}>
                   Ändern
                 </button>
               </div>
@@ -263,10 +263,10 @@ function TenantModal({ id, onClose, onChange }: { id: string; onClose: () => voi
                 </button>
               </div>
             </Field>
-            <Field label="Notiz (nur für dich)">
+            <Field label="Notiz (nur for dich)">
               <div className="row" style={{ flexWrap: 'nowrap' }}>
                 <Input value={notes ?? x.notes} onChange={setNotes} />
-                <button className="btn secondary" disabled={notes === null} onClick={() => run(() => api.patch(`/api/cloud/console/tenants/${id}`, { notes }), 'Gespeichert')}>
+                <button className="btn secondary" disabled={notes === null} onClick={() => run(() => api.patch(`/api/cloud/console/tenants/${id}`, { notes }), 'Saved')}>
                   Speichern
                 </button>
               </div>
@@ -298,7 +298,7 @@ function TenantModal({ id, onClose, onChange }: { id: string; onClose: () => voi
                   className="btn danger"
                   disabled={confirm !== x.name}
                   onClick={async () => {
-                    if (await act(() => api.post(`/api/cloud/console/tenants/${id}/delete`, { confirm }), 'Gelöscht')) {
+                    if (await act(() => api.post(`/api/cloud/console/tenants/${id}/delete`, { confirm }), 'Deleted')) {
                       onChange();
                       onClose();
                     }
@@ -326,7 +326,7 @@ function Customers() {
     <div className="card" data-tour="cloud-customers">
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div className="grow">
-          <Field label="Suchen">
+          <Field label="Search">
             <Input value={q} onChange={setQ} placeholder="Firma, E-Mail …" />
           </Field>
         </div>
@@ -336,7 +336,7 @@ function Customers() {
           </Field>
         </div>
         <div>
-          <Field label="Tarif">
+          <Field label="Plan">
             <Select value={plan} onChange={setPlan} options={[['', 'Alle Tarife'], ...PLANS]} />
           </Field>
         </div>
@@ -368,7 +368,7 @@ function Customers() {
                 </td>
                 <td>
                   {r.plan_name}
-                  <div className="muted small">{r.interval === 'year' ? 'jährlich' : 'monatlich'}</div>
+                  <div className="muted small">{r.interval === 'year' ? 'yearly' : 'monthly'}</div>
                 </td>
                 <td>
                   <Badge tone={PHASE_TONE[r.phase] ?? 'gray'}>{r.phase_label}</Badge> {r.cancel_at_period_end && <Badge tone="yellow">gekündigt</Badge>} {r.support && <Badge tone="purple">Support frei</Badge>}
@@ -417,7 +417,7 @@ function Legal() {
                 className="btn"
                 disabled={edit[x.doc] === undefined || edit[x.doc] === x.body}
                 onClick={async () => {
-                  if (await act(() => api.put(`/api/cloud/console/legal/${x.doc}`, { body: edit[x.doc] }), 'Neue Version veröffentlicht')) {
+                  if (await act(() => api.put(`/api/cloud/console/legal/${x.doc}`, { body: edit[x.doc] }), 'new Version veröffentlicht')) {
                     setEdit({ ...edit, [x.doc]: undefined as any });
                     void l.reload();
                   }
@@ -492,9 +492,9 @@ export function CloudConsole() {
       <div className="saas-subtabs">
         <Tabs
           tabs={[
-            ['overview', 'Übersicht'],
-            ['customers', 'Kunden'],
-            ['settings', 'Einstellungen'],
+            ['overview', 'Overview'],
+            ['customers', 'Customers'],
+            ['settings', 'Settings'],
             ['legal', 'Rechtliches'],
             ['signups', 'Anmeldungen'],
             ['abuse', 'Missbrauch'],

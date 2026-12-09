@@ -42,11 +42,11 @@ export function useEditorMode(): [EditorMode, (m: EditorMode) => void] {
 export function EditorToggle({ mode, onChange }: { mode: EditorMode; onChange: (m: EditorMode) => void }) {
   const t = useT('wfcanvas');
   const opts: [EditorMode, IconName, string][] = [
-    ['list', 'list', t('Liste')],
+    ['list', 'list', t('List')],
     ['canvas', 'canvas', 'Canvas'],
   ];
   return (
-    <div className="wfc-toggle" role="group" aria-label={t('Ansicht des Editors')} data-tour="wf-editor-toggle">
+    <div className="wfc-toggle" role="group" aria-label={t('Editor view')} data-tour="wf-editor-toggle">
       {opts.map(([m, icon, label]) => (
         <button key={m} type="button" className={mode === m ? 'on' : ''} aria-pressed={mode === m} onClick={() => onChange(m)}>
           <Icon name={icon} size={14} /> {label}
@@ -89,14 +89,14 @@ export function IssueNote({ issues }: { issues?: Issue[] }) {
 /** After a save: how many settings are still missing (the steps show them in red). */
 export function announceIssues(n: number) {
   const t = tr('wfcanvas');
-  if (n) toast(t.plural(n, { one: 'Eine Angabe fehlt noch – rot markiert', other: '{n} Angaben fehlen noch – rot markiert' }));
+  if (n) toast(t.plural(n, { one: 'Eine Angabe fehlt noch – rot markiert', other: '{n} settings are still missing – marked in red' }));
 }
 
 /** Activating with incomplete steps asks first (saving a draft never does). */
 export function confirmActivate(stepsWithIssues: number): boolean {
   if (!stepsWithIssues) return true;
   const t = tr('wfcanvas');
-  return confirmAsk(t.plural(stepsWithIssues, { one: 'Ein Schritt ist unvollständig und würde beim Ausführen fehlschlagen. Trotzdem aktivieren?', other: '{n} Schritte sind unvollständig und würden beim Ausführen fehlschlagen. Trotzdem aktivieren?' }));
+  return confirmAsk(t.plural(stepsWithIssues, { one: 'a Schritt is unvollständig and würde beim Ausführen fehlschlagen. Trotzdem aktivieren?', other: '{n} steps are incomplete and would fail when they run. Activate anyway?' }));
 }
 
 // --- operations ----------------------------------------------------------------------------------------
@@ -144,7 +144,7 @@ export function useStepOps({ workflowId, steps, onSteps, onSelect }: { workflowI
       const step = findStep(steps, id);
       if (!step) return;
       const n = await act(() => copySteps(workflowId, [step]));
-      if (n) toast(t.plural(n, { one: 'Schritt kopiert – in diesem oder einem anderen Workflow einfügen', other: '{n} Schritte kopiert – in diesem oder einem anderen Workflow einfügen' }));
+      if (n) toast(t.plural(n, { one: 'Schritt kopiert – in diesem or einem anderen Workflow einfügen', other: '{n} steps copied – paste them in this or another workflow' }));
     },
     duplicate: (id) => {
       const r = duplicateStep(steps, id);
@@ -158,12 +158,12 @@ export function useStepOps({ workflowId, steps, onSteps, onSelect }: { workflowI
       if (!moving) return;
       const next = moveStep(steps, moving, slot);
       setMoving(null);
-      if (!next) return void toast(t('Ein Schritt kann nicht in sich selbst verschoben werden.'));
+      if (!next) return void toast(t('A step cannot be moved into itself.'));
       onSteps(next);
       onSelect?.(moving);
     },
     remove: (id, ask = true) => {
-      if (ask && !confirmAsk(t('Schritt entfernen?'))) return;
+      if (ask && !confirmAsk(t('Remove this step?'))) return;
       onSteps(removeStep(steps, id));
     },
     toggle: (id) => onSteps(togglePaused(steps, id)),
@@ -173,7 +173,7 @@ export function useStepOps({ workflowId, steps, onSteps, onSelect }: { workflowI
       onSteps(insertAt(steps, slot, r.steps));
       if (r.steps[0]) onSelect?.(r.steps[0].id);
       if (r.warnings.length) setWarnings(r.warnings);
-      else toast(t.plural(countSteps(r.steps), { one: 'Schritt eingefügt – Speichern nicht vergessen', other: '{n} Schritte eingefügt – Speichern nicht vergessen' }));
+      else toast(t.plural(countSteps(r.steps), { one: 'Schritt eingefügt – Speichern not vergessen', other: '{n} steps pasted – don’t forget to save' }));
     },
     warnings,
     clearWarnings: () => setWarnings([]),
@@ -187,15 +187,15 @@ export function StepOpsLayer({ ops, banner = true }: { ops: StepOps; banner?: bo
     <>
       {banner && ops.moving && (
         <div className="wfc-move-banner" role="status">
-          <Icon name="move" size={15} /> {t('Verschieben: an der gewünschten Stelle „Hierher verschieben“ wählen – Esc bricht ab.')}
+          <Icon name="move" size={15} /> {t('Move: choose “Move here” at the place you want – Esc cancels.')}
           <button type="button" className="btn small secondary" onClick={ops.cancelMove}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
         </div>
       )}
       {ops.warnings.length > 0 && (
-        <Modal title={t('Eingefügt – bitte prüfen')} onClose={ops.clearWarnings} footer={<button className="btn" onClick={ops.clearWarnings}>{t('Verstanden')}</button>}>
-          <p className="muted">{t('Die Schritte sind eingefügt (noch nicht gespeichert). Diese Verweise gibt es hier nicht – bitte in den Schritten neu wählen:')}</p>
+        <Modal title={t('Pasted – please check')} onClose={ops.clearWarnings} footer={<button className="btn" onClick={ops.clearWarnings}>{t('Got it')}</button>}>
+          <p className="muted">{t('The steps are pasted (not saved yet). These references do not exist here – please choose them again in the steps:')}</p>
           <ul className="wfc-warn-list">
             {ops.warnings.map((w, i) => (
               <li key={i}>{w}</li>
@@ -281,17 +281,17 @@ export function PopMenu({ items, at, onClose, label }: { items: MenuItem[]; at: 
 
 export const isMac = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
 
-/** The context menu of a step: copy, duplicate, move, pause/resume, delete (plus `extra` items such as "Bearbeiten"). */
+/** The context menu of a step: copy, duplicate, move, pause/resume, delete (plus `extra` items such as "Edit"). */
 export function useStepMenu() {
   const t = useT('wfcanvas');
-  const mod = isMac ? '⌘' : `${t('Strg')}+`;
+  const mod = isMac ? '⌘' : `${t('Ctrl')}+`;
   return (ops: StepOps, step: Step, extra: MenuItem[] = []): MenuItem[] => [
     ...extra,
-    { key: 'copy', label: t('Kopieren'), icon: 'copy', hint: `${mod}C`, onSelect: () => void ops.copy(step.id) },
-    { key: 'duplicate', label: t('Duplizieren'), icon: 'layers', hint: `${mod}D`, onSelect: () => ops.duplicate(step.id) },
-    { key: 'move', label: t('Verschieben …'), icon: 'move', onSelect: () => ops.startMove(step.id) },
-    { key: 'pause', label: step.disabled ? t('Fortsetzen') : t('Pausieren'), icon: step.disabled ? 'play' : 'pause', hint: 'P', onSelect: () => ops.toggle(step.id) },
-    { key: 'delete', label: t('Löschen'), icon: 'trash', hint: t('Entf'), danger: true, onSelect: () => ops.remove(step.id) },
+    { key: 'copy', label: t('Copy'), icon: 'copy', hint: `${mod}C`, onSelect: () => void ops.copy(step.id) },
+    { key: 'duplicate', label: t('Duplicate'), icon: 'layers', hint: `${mod}D`, onSelect: () => ops.duplicate(step.id) },
+    { key: 'move', label: t('Move …'), icon: 'move', onSelect: () => ops.startMove(step.id) },
+    { key: 'pause', label: step.disabled ? t('Continue') : t('Pause'), icon: step.disabled ? 'play' : 'pause', hint: 'P', onSelect: () => ops.toggle(step.id) },
+    { key: 'delete', label: t('Delete'), icon: 'trash', hint: t('Del'), danger: true, onSelect: () => ops.remove(step.id) },
   ];
 }
 
@@ -304,8 +304,8 @@ export function PauseSwitch({ paused, onToggle, label }: { paused: boolean; onTo
       role="switch"
       aria-checked={!paused}
       className={`wfc-switch${paused ? ' off' : ''}`}
-      title={paused ? t('Pausiert – wird übersprungen. Klicken zum Fortsetzen.') : t('Aktiv – klicken zum Pausieren (der Schritt wird dann übersprungen).')}
-      aria-label={label ?? t('Schritt aktiv')}
+      title={paused ? t('Paused – it is skipped. Click to resume.') : t('Active – click to pause (the step is then skipped).')}
+      aria-label={label ?? t('Step active')}
       onClick={(e) => {
         e.stopPropagation();
         onToggle();
@@ -323,12 +323,12 @@ export function StepActions({ ops, step }: { ops: StepOps; step: Step }) {
   const [at, setAt] = useState<{ x: number; y: number } | null>(null);
   return (
     <>
-      {step.disabled && <span className="wfc-paused-badge">{t('pausiert')}</span>}
+      {step.disabled && <span className="wfc-paused-badge">{t('paused')}</span>}
       <PauseSwitch paused={!!step.disabled} onToggle={() => ops.toggle(step.id)} />
       <button
         type="button"
         className="icon-btn wfc-kebab"
-        aria-label={t('Weitere Aktionen')}
+        aria-label={t('More actions')}
         aria-haspopup="menu"
         aria-expanded={!!at}
         onClick={(e) => {
@@ -339,7 +339,7 @@ export function StepActions({ ops, step }: { ops: StepOps; step: Step }) {
       >
         ⋮
       </button>
-      {at && <PopMenu items={menu(ops, step)} at={at} label={t('Aktionen des Schritts')} onClose={() => setAt(null)} />}
+      {at && <PopMenu items={menu(ops, step)} at={at} label={t('Step actions')} onClose={() => setAt(null)} />}
     </>
   );
 }
@@ -351,7 +351,7 @@ export function SlotTools({ ops, slot, children }: { ops: StepOps; slot: Slot; c
     return ops.canMoveTo(slot) ? (
       <div className="wf-add">
         <button type="button" className="btn small wfc-drop" onClick={(e) => (e.stopPropagation(), ops.moveTo(slot))}>
-          <Icon name="move" size={14} /> {t('Hierher verschieben')}
+          <Icon name="move" size={14} /> {t('Move here')}
         </button>
       </div>
     ) : null;
@@ -360,8 +360,8 @@ export function SlotTools({ ops, slot, children }: { ops: StepOps; slot: Slot; c
     <div className="wfc-slot">
       {children}
       {ops.clip && (
-        <button type="button" className="btn small ghost" title={ops.clip.source?.workflow ? t('Aus „{name}“', { name: ops.clip.source.workflow }) : undefined} onClick={(e) => (e.stopPropagation(), void ops.paste(slot))}>
-          <Icon name="copy" size={14} /> {t.plural(countSteps(ops.clip.steps), { one: 'Einfügen', other: '{n} Schritte einfügen' })}
+        <button type="button" className="btn small ghost" title={ops.clip.source?.workflow ? t('From “{name}”', { name: ops.clip.source.workflow }) : undefined} onClick={(e) => (e.stopPropagation(), void ops.paste(slot))}>
+          <Icon name="copy" size={14} /> {t.plural(countSteps(ops.clip.steps), { one: 'Paste', other: 'Paste {n} steps' })}
         </button>
       )}
     </div>

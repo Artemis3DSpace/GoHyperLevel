@@ -56,7 +56,7 @@ async function call<T = any>(method: string, path: string, body?: unknown): Prom
     announce(method, path, r.status, message);
     throw new ApiError(r.status, message, data);
   }
-  // The undo journal names every change it recorded in the headers: the app offers "Rückgängig" (undo/Undo.tsx).
+  // The undo journal names every change it recorded in the headers: the app offers "Undo" (undo/Undo.tsx).
   const undoId = method !== 'GET' ? r.headers.get('x-undo-id') : null;
   if (undoId && typeof window !== 'undefined') {
     const dec = (v: string | null) => {
@@ -95,17 +95,17 @@ export const amount = (v: number, currency = 'EUR') => fmtMoney((v || 0) * 100, 
 export const euro = (v: number) => fmtMoney((v || 0) * 100, 'EUR', { maximumFractionDigits: 0 });
 export const dt = (s?: string | null) => (s ? fmtDateTime(s, { day: '2-digit', month: '2-digit', year: '2-digit', hour: '2-digit', minute: '2-digit' }) : '–');
 export const d = (s?: string | null) => (s ? fmtDate(s) : '–');
-export const name = (c: any) => [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || c?.phone || t('Unbekannt');
+export const name = (c: any) => [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || c?.phone || t('Unknown');
 export const ago = (s?: string | null) => {
   if (!s) return '';
   const m = Math.round((Date.now() - new Date(s).getTime()) / 60000);
-  if (m < 1) return t('gerade');
-  if (m < 60) return t('vor {n} Min.', { n: m });
-  if (m < 1440) return t('vor {n} Std.', { n: Math.round(m / 60) });
-  return t('vor {n} T.', { n: Math.round(m / 1440) });
+  if (m < 1) return t('just now');
+  if (m < 60) return t('{n} min ago', { n: m });
+  if (m < 1440) return t('{n} h ago', { n: Math.round(m / 60) });
+  return t('{n} d ago', { n: Math.round(m / 1440) });
 };
 
-const MSG_STATUS: Record<string, string> = { queued: 'wartet', sent: 'gesendet', delivered: 'zugestellt', read: 'gelesen', logged: 'gespeichert (kein Versand)', failed: 'fehlgeschlagen', bounced: 'unzustellbar', complained: 'als Spam gemeldet', received: 'empfangen', draft: 'Entwurf', spam: 'Spam (blockiert)',
+const MSG_STATUS: Record<string, string> = { queued: 'waiting', sent: 'sent', delivered: 'delivered', read: 'read', logged: 'saved (not sent)', failed: 'failed', bounced: 'bounced', complained: 'marked as spam', received: 'received', draft: 'Draft', spam: 'spam (blocked)',
   // calls (channel "call")
-  initiated: 'wird aufgebaut', ringing: 'klingelt', 'in-progress': 'läuft', completed: 'angenommen', missed: 'verpasst', voicemail: 'Voicemail', busy: 'besetzt', 'no-answer': 'nicht erreicht', canceled: 'abgebrochen' };
+  initiated: 'connecting', ringing: 'ringing', 'in-progress': 'running', completed: 'accepted', missed: 'missed', voicemail: 'Voicemail', busy: 'busy', 'no-answer': 'no answer', canceled: 'cancelled' };
 export const msgStatus = (s: string) => (MSG_STATUS[s] ? t(MSG_STATUS[s]) : s);

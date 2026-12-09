@@ -172,22 +172,22 @@ export const OPS: Record<FieldType, string[]> = {
 // --- date ranges --------------------------------------------------------------------------------
 
 export const RANGE_PRESETS: Record<string, string> = {
-  today: 'Heute',
-  yesterday: 'Gestern',
-  this_week: 'Diese Woche',
-  last_week: 'Letzte Woche',
-  last_7_days: 'Letzte 7 Tage',
-  last_30_days: 'Letzte 30 Tage',
-  last_90_days: 'Letzte 90 Tage',
-  last_365_days: 'Letzte 365 Tage',
-  this_month: 'Dieser Monat',
-  last_month: 'Letzter Monat',
-  this_quarter: 'Dieses Quartal',
-  last_quarter: 'Letztes Quartal',
-  this_year: 'Dieses Jahr',
-  last_year: 'Letztes Jahr',
-  last_12_months: 'Letzte 12 Monate',
-  all: 'Gesamter Zeitraum',
+  today: 'Today',
+  yesterday: 'Yesterday',
+  this_week: 'This week',
+  last_week: 'Last week',
+  last_7_days: 'Last 7 days',
+  last_30_days: 'Last 30 days',
+  last_90_days: 'Last 90 days',
+  last_365_days: 'Last 365 days',
+  this_month: 'This month',
+  last_month: 'Last month',
+  this_quarter: 'This quarter',
+  last_quarter: 'Last quarter',
+  this_year: 'This year',
+  last_year: 'Last year',
+  last_12_months: 'Last 12 months',
+  all: 'All time',
 };
 
 export interface RangeInfo {
@@ -221,7 +221,7 @@ const deDate = (ymd: string) => {
 };
 
 function info(fromYmd: string | null, toYmd: string | null, tz: string, label: string): RangeInfo {
-  const dates = fromYmd && toYmd ? (daysBetween(fromYmd, toYmd) <= 1 ? deDate(fromYmd) : `${deDate(fromYmd)} – ${deDate(addDaysYmd(toYmd, -1))}`) : 'alle Daten';
+  const dates = fromYmd && toYmd ? (daysBetween(fromYmd, toYmd) <= 1 ? deDate(fromYmd) : `${deDate(fromYmd)} – ${deDate(addDaysYmd(toYmd, -1))}`) : 'all data';
   return {
     from: fromYmd ? zonedToUtc(fromYmd, '00:00', tz).toISOString() : null,
     to: toYmd ? zonedToUtc(toYmd, '00:00', tz).toISOString() : null,

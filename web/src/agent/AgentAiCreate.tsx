@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 import { Bubble, Chips, Working, usd } from '../pages/site/ai-kit';
 
 /**
- * KI-Agenten → "Mit KI erstellen" (Agent Studio's "Build with AI"): describe the agent, review the generated config (tools from
+ * KI-Agenten → "Create with AI" (Agent Studio's "Build with AI"): describe the agent, review the generated config (tools from
  * the real catalogue, knowledge, safety mode, schedule) and save it as a draft agent – private, schedule off.
  */
 
@@ -27,23 +27,23 @@ export function AgentAiCreate({ onClose, onCreated }: { onClose(): void; onCreat
   const [prompt, setPrompt] = useState('');
   const [busy, setBusy] = useState('');
   const [res, setRes] = useState<Result | null>(null);
-  const MODE: Record<string, string> = { read: t('Nur lesen'), ask: t('Fragt vor Änderungen'), auto: t('Autonom') };
-  const KNOW: Record<string, string> = { agent: t('Agent-Wissen'), ai: t('KI-Assistent'), kb: t('Hilfe-Artikel'), docs: t('Dokumente'), project: t('Projektprofil') };
-  const CAD: Record<string, string> = { daily: t('täglich'), weekdays: t('werktags'), weekly: t('wöchentlich'), monthly: t('monatlich') };
+  const MODE: Record<string, string> = { read: t('Read only'), ask: t('Asks before changes'), auto: t('Autonomous') };
+  const KNOW: Record<string, string> = { agent: t('Agent knowledge'), ai: t('AI assistant'), kb: t('Help articles'), docs: t('Documents'), project: t('Project profile') };
+  const CAD: Record<string, string> = { daily: t('daily'), weekdays: t('on weekdays'), weekly: t('weekly'), monthly: t('monthly') };
   const generate = async () => {
-    setBusy(t('Ich entwerfe den Agenten …'));
+    setBusy(t('Designing the agent …'));
     const r = await act(() => api.post<Result>('/api/agent-ai/generate', { prompt }));
     setBusy('');
     if (r) setRes(r);
   };
   const save = async () => {
     if (!res) return;
-    const a = await act(() => api.post(`/api/agent-ai/runs/${res.run_id}/apply`, {}), t('Als Entwurf gespeichert – privat, Zeitplan aus'));
+    const a = await act(() => api.post(`/api/agent-ai/runs/${res.run_id}/apply`, {}), t('Saved as a draft – private, schedule off'));
     if (a) onCreated(a);
   };
   return (
     <Modal
-      title={t('KI-Agent mit KI erstellen')}
+      title={t('Build an AI agent with AI')}
       onClose={onClose}
       wide
       className="ai-scope"
@@ -51,15 +51,15 @@ export function AgentAiCreate({ onClose, onCreated }: { onClose(): void; onCreat
         res ? (
           <>
             <button className="btn secondary" disabled={!!busy} onClick={generate}>
-              {t('Neu entwerfen')}
+              {t('Design again')}
             </button>
             <button className="btn ai" disabled={!!busy} onClick={save}>
-              {t('Als Entwurf speichern')}
+              {t('Save as draft')}
             </button>
           </>
         ) : (
           <button className="btn ai" disabled={!!busy || prompt.trim().length < 12 || !status.data?.ready} onClick={generate}>
-            <Icon name="ai" size={15} /> {t('Agent entwerfen')}
+            <Icon name="ai" size={15} /> {t('Design agent')}
           </button>
         )
       }
@@ -68,7 +68,7 @@ export function AgentAiCreate({ onClose, onCreated }: { onClose(): void; onCreat
         <Spinner />
       ) : !status.data.ready ? (
         <Bubble>
-          <p>{t('Die KI ist für diesen Sub-Account noch nicht bereit:')}</p>
+          <p>{t('The AI is not ready for this sub-account yet:')}</p>
           <p>
             <b>{status.data.reason}</b>
           </p>
@@ -76,10 +76,10 @@ export function AgentAiCreate({ onClose, onCreated }: { onClose(): void; onCreat
       ) : !res ? (
         <>
           <Bubble>
-            <p>{t('Beschreib mir deinen KI-Mitarbeiter: Was soll er tun, wann und was darf er? Ich wähle die passenden Werkzeuge aus dem Katalog und schlage Anweisungen, Sicherheitsmodus und einen Zeitplan vor.')}</p>
+            <p>{t('Describe your AI employee: what should it do, when, and what may it do? I pick the matching tools from the catalogue and suggest instructions, a safety mode and a schedule.')}</p>
           </Bubble>
-          <Chips label={t('Vorschläge')} items={status.data.examples.map((e, i) => [String(i), e])} onPick={(i) => setPrompt(status.data!.examples[Number(i)])} />
-          <Textarea value={prompt} onChange={setPrompt} rows={4} autoFocus aria-label={t('Beschreibung des Agenten')} />
+          <Chips label={t('Suggestions')} items={status.data.examples.map((e, i) => [String(i), e])} onPick={(i) => setPrompt(status.data!.examples[Number(i)])} />
+          <Textarea value={prompt} onChange={setPrompt} rows={4} autoFocus aria-label={t('Description of the agent')} />
           <div className="ai-cost">
             <span>
               {status.data.provider.label}
@@ -104,37 +104,37 @@ export function AgentAiCreate({ onClose, onCreated }: { onClose(): void; onCreat
               </ul>
             )}
           </Bubble>
-          <div className="ai-label">{t('Anweisungen')}</div>
+          <div className="ai-label">{t('Instructions')}</div>
           <pre className="ai-bubble" style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', maxHeight: 220, overflow: 'auto', margin: 0 }}>
             {res.config.instructions}
           </pre>
-          <div className="ai-label">{t('Werkzeuge ({n})', { n: res.tools.length })}</div>
+          <div className="ai-label">{t('Tools ({n})', { n: res.tools.length })}</div>
           <div className="ai-chips">
             {res.tools.map((x) => (
               <span key={x.name} className="ai-chip" title={x.name}>
-                {x.title} <Badge tone={x.klass === 'read' ? 'gray' : x.klass === 'sensitive' ? 'red' : 'purple'}>{x.klass === 'read' ? t('liest') : x.klass === 'sensitive' ? t('versendet/löscht') : t('ändert')}</Badge>
+                {x.title} <Badge tone={x.klass === 'read' ? 'gray' : x.klass === 'sensitive' ? 'red' : 'purple'}>{x.klass === 'read' ? t('reads') : x.klass === 'sensitive' ? t('sends/deletes') : t('changes')}</Badge>
               </span>
             ))}
           </div>
           <div className="ai-cost">
             <span>
-              {t('Modus:')} <b>{MODE[res.config.mode] ?? res.config.mode}</b>
+              {t('Mode:')} <b>{MODE[res.config.mode] ?? res.config.mode}</b>
             </span>
             <span>
-              {t('Schritte:')} <b>{res.config.max_steps}</b>
+              {t('Steps:')} <b>{res.config.max_steps}</b>
             </span>
             <span>
-              {t('Wissen:')} <b>{res.config.knowledge.sources.map((s) => KNOW[s] ?? s).join(', ') || '–'}</b>
+              {t('Knowledge:')} <b>{res.config.knowledge.sources.map((s) => KNOW[s] ?? s).join(', ') || '–'}</b>
             </span>
             {res.config.model && (
               <span>
-                {t('Modell:')} <b>{res.config.model}</b>
+                {t('Model:')} <b>{res.config.model}</b>
               </span>
             )}
           </div>
           {res.config.schedule && (
             <p className="small">
-              {t('Zeitplan (gespeichert, aber ausgeschaltet):')} <b>{CAD[res.config.schedule.cadence] ?? res.config.schedule.cadence}</b> {res.config.schedule.time} – {res.config.schedule.prompt}
+              {t('Schedule (saved, but switched off):')} <b>{CAD[res.config.schedule.cadence] ?? res.config.schedule.cadence}</b> {res.config.schedule.time} – {res.config.schedule.prompt}
             </p>
           )}
           {res.warnings.length > 0 && (
@@ -146,9 +146,9 @@ export function AgentAiCreate({ onClose, onCreated }: { onClose(): void; onCreat
           )}
           <div className="ai-cost">
             <span>
-              {t('Kosten:')} <b>{usd(res.cost_usd)}</b>
+              {t('Cost:')} <b>{usd(res.cost_usd)}</b>
             </span>
-            {res.attempts > 1 && <span>{t('{n} Versuche', { n: res.attempts })}</span>}
+            {res.attempts > 1 && <span>{t('{n} attempts', { n: res.attempts })}</span>}
           </div>
         </>
       )}

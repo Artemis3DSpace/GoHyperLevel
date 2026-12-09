@@ -24,7 +24,7 @@ export const readAsDataUrl = (file: Blob) =>
     fr.onload = () => res(String(fr.result));
     fr.onerror = () => {
       const t = tr('collab');
-      rej(fr.error ?? new Error(t('Datei konnte nicht gelesen werden')));
+      rej(fr.error ?? new Error(t('The file could not be read')));
     };
     fr.readAsDataURL(file);
   });
@@ -35,7 +35,7 @@ export const readAsText = (file: Blob) =>
     fr.onload = () => res(String(fr.result));
     fr.onerror = () => {
       const t = tr('collab');
-      rej(fr.error ?? new Error(t('Datei konnte nicht gelesen werden')));
+      rej(fr.error ?? new Error(t('The file could not be read')));
     };
     fr.readAsText(file);
   });
@@ -63,8 +63,8 @@ export function dayLabel(iso: string) {
   const d = new Date(iso);
   const day = (x: Date) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(new Date()) - day(d)) / 864e5);
-  if (diff === 0) return t('Heute');
-  if (diff === 1) return t('Gestern');
+  if (diff === 0) return t('Today');
+  if (diff === 1) return t('Yesterday');
   return d.toLocaleDateString(intlLocale(), { weekday: 'short', day: '2-digit', month: '2-digit', year: 'numeric' });
 }
 
@@ -250,7 +250,7 @@ export interface EmbedCard {
 }
 
 /** German labels (message ids of the collab catalog), shown through t(). */
-export const KIND_LABEL: Record<string, string> = { contact: 'Kontakt', company: 'Firma', deal: 'Deal', pipeline: 'Pipeline', task: 'Aufgabe', ticket: 'Ticket', canvas: 'Canvas-Board', doc: 'Dokument', wiki: 'Wiki-Seite' };
+export const KIND_LABEL: Record<string, string> = { contact: 'Contact', company: 'Company', deal: 'Deal', pipeline: 'Pipeline', task: 'Task', ticket: 'Ticket', canvas: 'Canvas board', doc: 'Document', wiki: 'Wiki page' };
 
 /** Looks cards up in batches (one request for everything a page or a chat window asks for within a moment) and keeps them. */
 export class CardStore {
@@ -293,9 +293,9 @@ export class CardStore {
     const next = new Map(this.cards);
     try {
       const r = await api.post(this.endpoint, { refs: keys.map((k) => ({ kind: k.slice(0, k.indexOf(':')), id: k.slice(k.indexOf(':') + 1) })) });
-      for (const k of keys) next.set(k, (r.cards?.[k] as EmbedCard | undefined) ?? { ok: false, kind: k.split(':')[0], error: t('Nicht gefunden') });
+      for (const k of keys) next.set(k, (r.cards?.[k] as EmbedCard | undefined) ?? { ok: false, kind: k.split(':')[0], error: t('Not found') });
     } catch {
-      for (const k of keys) next.set(k, { ok: false, kind: k.split(':')[0], error: t('Konnte nicht geladen werden') });
+      for (const k of keys) next.set(k, { ok: false, kind: k.split(':')[0], error: t('Could not be loaded') });
     } finally {
       for (const k of keys) this.inflight.delete(k);
     }
@@ -321,12 +321,12 @@ export function EmbedCardView({ store, kind, id }: { store: CardStore; kind: str
   const t = useT('collab');
   const card = useCard(store, kind, id);
   const label = KIND_LABEL[kind] ? t(KIND_LABEL[kind]) : kind;
-  if (!card) return <div className="ck-embed loading">{label} {t('wird geladen …')}</div>;
+  if (!card) return <div className="ck-embed loading">{label} {t('loading …')}</div>;
   if (!card.ok)
     return (
       <div className="ck-embed err">
         <div className="ck-embed-top">{label}</div>
-        {(card.error && t(card.error)) || t('Nicht verfügbar')}
+        {(card.error && t(card.error)) || t('Not available')}
       </div>
     );
   const href = safeCardHref(card);
@@ -535,7 +535,7 @@ export const AutoTextarea = forwardRef<HTMLTextAreaElement, AutoProps>(function 
       const cands = people.filter((p) => p.name.toLowerCase().includes(q));
       cands.sort((a, b) => Number(b.name.toLowerCase().startsWith(q)) - Number(a.name.toLowerCase().startsWith(q)) || a.name.localeCompare(b.name));
       const items: PopItem[] = cands.slice(0, 8).map((p) => ({ key: p.id, label: p.name, insert: `[@${cleanName(p.name)}](user:${p.id}) ` }));
-      if (groupMention && 'alle'.startsWith(q)) items.push({ key: '@alle', label: 'alle', insert: '@alle ', sub: t('ganzer Kanal') });
+      if (groupMention && 'all'.startsWith(q)) items.push({ key: '@alle', label: 'all', insert: '@alle ', sub: t('whole channel') });
       if (items.length) {
         const from = pos - mm[2].length - 1;
         const c = caretXY(el, from);
@@ -680,20 +680,20 @@ export interface Picked {
 }
 // German labels (message ids of the collab catalog), shown through t()
 const PICK_KINDS: [string, string][] = [
-  ['contact', 'Kontakte'],
-  ['company', 'Firmen'],
+  ['contact', 'Contacts'],
+  ['company', 'Companies'],
   ['deal', 'Deals'],
-  ['task', 'Aufgaben'],
+  ['task', 'Tasks'],
   ['ticket', 'Tickets'],
-  ['canvas', 'Canvas-Boards'],
-  ['doc', 'Dokumente'],
-  ['wiki', 'Wiki-Seiten'],
+  ['canvas', 'Canvas boards'],
+  ['doc', 'Documents'],
+  ['wiki', 'Wiki pages'],
 ];
 
 /** Choose a record, board, document or wiki page (read with the caller's own rights on the server). */
 export function RecordPicker({ title: titleProp, kinds, onPick, onClose }: { title?: string; kinds?: string[]; onPick: (p: Picked) => void; onClose: () => void }) {
   const t = useT('collab');
-  const title = titleProp ?? t('Datensatz einfügen');
+  const title = titleProp ?? t('Insert record');
   const list = PICK_KINDS.filter(([k]) => !kinds || kinds.includes(k));
   const [kind, setKind] = useState(list[0][0]);
   const [q, setQ] = useState('');
@@ -721,11 +721,11 @@ export function RecordPicker({ title: titleProp, kinds, onPick, onClose }: { tit
           </button>
         ))}
       </div>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Suchen …')} aria-label={t('Suchen')} />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search …')} aria-label={t('Search')} />
       <div className="ck-pick-list">
         {rows === null && <Spinner />}
         {err && <p className="muted">{err}</p>}
-        {rows?.length === 0 && !err && <p className="muted">{t('Nichts gefunden.')}</p>}
+        {rows?.length === 0 && !err && <p className="muted">{t('Nothing found.')}</p>}
         {rows?.map((r) => (
           <button key={r.id} type="button" onClick={() => onPick({ kind, id: r.id, label: r.label, sub: r.sub })}>
             <b>{r.label}</b>

@@ -14,10 +14,10 @@ export function LimitsEditor({ s, setS }: { s: any; setS: SetS }) {
       <h3>Buchungslimits</h3>
       <p className="muted small">Ist das Limit erreicht, verschwindet der Tag (oder die ganze Woche) von der Buchungsseite – abgesagte Termine zählen nicht. 0 = unbegrenzt. Gilt für Einzeltermine; Team-Typen richten sich nach den Zeiten ihrer Mitglieder.</p>
       <div className="grid2">
-        <Field label="Höchstens … Buchungen pro Tag">
+        <Field label="Höchstens … bookings pro Tag">
           <Input type="number" min={0} max={500} value={s.limit_day ?? 0} onChange={(v) => setS({ limit_day: Number(v) || 0 })} />
         </Field>
-        <Field label="Höchstens … Buchungen pro Woche (Mo–So)">
+        <Field label="Höchstens … bookings pro Woche (Mo–So)">
           <Input type="number" min={0} max={500} value={s.limit_week ?? 0} onChange={(v) => setS({ limit_week: Number(v) || 0 })} />
         </Field>
       </div>
@@ -47,8 +47,8 @@ export function OverridesEditor({ s, setS }: { s: any; setS: SetS }) {
               <span className="override-windows">
                 {w.map((win, i) => (
                   <span className="row" key={i} style={{ alignItems: 'center', gap: 4 }}>
-                    <input type="time" value={win[0]} aria-label="von" onChange={(e) => set({ ...ov, [d]: w.map((x, j) => (j === i ? [e.target.value, x[1]] : x)) })} />–
-                    <input type="time" value={win[1]} aria-label="bis" onChange={(e) => set({ ...ov, [d]: w.map((x, j) => (j === i ? [x[0], e.target.value] : x)) })} />
+                    <input type="time" value={win[0]} aria-label="from" onChange={(e) => set({ ...ov, [d]: w.map((x, j) => (j === i ? [e.target.value, x[1]] : x)) })} />–
+                    <input type="time" value={win[1]} aria-label="to" onChange={(e) => set({ ...ov, [d]: w.map((x, j) => (j === i ? [x[0], e.target.value] : x)) })} />
                     <button type="button" className="icon-btn" disabled={w.length < 2} aria-label="Zeitfenster entfernen" onClick={() => set({ ...ov, [d]: w.filter((_, j) => j !== i) })}>
                       ✕
                     </button>
@@ -66,7 +66,7 @@ export function OverridesEditor({ s, setS }: { s: any; setS: SetS }) {
         );
       })}
       <div className="row" style={{ alignItems: 'center', gap: 8, marginTop: 8 }}>
-        <input type="date" value={day} min={today} aria-label="Datum" onChange={(e) => setDay(e.target.value)} />
+        <input type="date" value={day} min={today} aria-label="Date" onChange={(e) => setDay(e.target.value)} />
         <button type="button" className="btn small secondary" disabled={!day || day < today || !!ov[day]} onClick={() => (set({ ...ov, [day]: [] }), setDay(''))}>
           + Tag hinzufügen
         </button>
@@ -75,7 +75,7 @@ export function OverridesEditor({ s, setS }: { s: any; setS: SetS }) {
   );
 }
 
-/** Several reminders (24 h and 1 h before …), each by e-mail and/or SMS. Without a list the calendar keeps its single "Erinnerung" of before. */
+/** Several reminders (24 h and 1 h before …), each by e-mail and/or SMS. Without a list the calendar keeps its single "Reminder" of before. */
 export function RemindersEditor({ s, setS }: { s: any; setS: SetS }) {
   const loc = useLoad(() => api.get('/api/location').catch(() => null), []);
   const provider = loc.data?.settings?.sms?.provider;
@@ -101,9 +101,9 @@ export function RemindersEditor({ s, setS }: { s: any; setS: SetS }) {
             <input type="number" min={0.25} max={720} step={0.25} value={r.hours} aria-label="Stunden vorher" onChange={(e) => set(list.map((x, j) => (j === i ? { ...x, hours: Number(e.target.value) } : x)))} />
             <span>Std. vorher</span>
           </span>
-          <Check checked={!!r.email} onChange={(v) => set(list.map((x, j) => (j === i ? { ...x, email: v } : x)))} label="E-Mail" />
+          <Check checked={!!r.email} onChange={(v) => set(list.map((x, j) => (j === i ? { ...x, email: v } : x)))} label="Email" />
           <Check checked={!!r.sms} onChange={(v) => set(list.map((x, j) => (j === i ? { ...x, sms: v } : x)))} label={smsReady ? 'SMS' : 'SMS (kein Anbieter)'} />
-          <button type="button" className="icon-btn" aria-label="Erinnerung entfernen" onClick={() => set(list.filter((_, j) => j !== i))}>
+          <button type="button" className="icon-btn" aria-label="Remove reminder" onClick={() => set(list.filter((_, j) => j !== i))}>
             ✕
           </button>
         </div>
@@ -121,7 +121,7 @@ export function RemindersEditor({ s, setS }: { s: any; setS: SetS }) {
           <Field label="E-Mail: Text">
             <Textarea value={s.reminder_body} onChange={(v) => setS({ reminder_body: v })} rows={5} />
           </Field>
-          <Field label="SMS: Text" hint="Kurz halten (bis 480 Zeichen). Leer = Standardtext mit Termin und Verwaltungslink.">
+          <Field label="SMS: Text" hint="Kurz halten (until 480 Zeichen). Leer = Standardtext with Termin and Verwaltungslink.">
             <Textarea value={s.reminder_sms_body} onChange={(v) => setS({ reminder_sms_body: v })} rows={2} maxLength={480} placeholder="Erinnerung: {{calendar.name}} am {{appointment.start_text}}. Absagen/verschieben: {{appointment.manage_url}}" />
           </Field>
         </>
@@ -133,14 +133,14 @@ export function RemindersEditor({ s, setS }: { s: any; setS: SetS }) {
 const AFTER = {
   followup: {
     title: 'Nachfassen nach dem Termin',
-    hint: 'Eine Danke-Nachricht einige Stunden nach dem Ende – für bestätigte und als „erschienen“ markierte Termine, nicht für abgesagte oder verpasste. Gilt erst für Termine, die nach dem Einschalten enden. „Nicht stören“ wird beachtet.',
-    subject: 'Danke für den Termin: {{calendar.name}}',
-    body: 'Hallo {{contact.first_name|du}},\n\nvielen Dank für unseren Termin „{{calendar.name}}“ am {{appointment.start_text}}. Wenn du Fragen hast, antworte einfach auf diese Nachricht.\n\n{{location.name}}',
-    sms: 'Danke für den Termin „{{calendar.name}}“ am {{appointment.start_text}}. Bei Fragen melde dich gern. {{location.name}}',
+    hint: 'a Danke-Nachricht einige Stunden after the Ende – for bestätigte and as „erschienen“ markierte Termine, not for abgesagte or verpasste. Gilt only for Termine, the after the Einschalten enden. „not stören“ is beachtet.',
+    subject: 'Danke for the Termin: {{calendar.name}}',
+    body: 'Hallo {{contact.first_name|du}},\n\nvielen Dank for unseren Termin „{{calendar.name}}“ am {{appointment.start_text}}. Wenn du Fragen hast, antworte einfach on diese Nachricht.\n\n{{location.name}}',
+    sms: 'Danke for the Termin „{{calendar.name}}“ am {{appointment.start_text}}. for Fragen melde dich gern. {{location.name}}',
   },
   noshow: {
-    title: 'Nicht erschienen',
-    hint: 'Geht sofort raus, wenn du einen Termin auf „nicht erschienen“ setzt – einmal je Termin, mit dem Link für eine neue Buchung ({{appointment.booking_url}}). „Nicht stören“ wird beachtet.',
+    title: 'No-show',
+    hint: 'Geht immediately raus, wenn du einen Termin on „not erschienen“ setzt – einmal je Termin, with the Link for a new booking ({{appointment.booking_url}}). „not stören“ is beachtet.',
     subject: 'Schade, wir haben dich vermisst',
     body: 'Hallo {{contact.first_name|du}},\n\nbei deinem Termin „{{calendar.name}}“ am {{appointment.start_text}} haben wir dich leider nicht erreicht. Hier kannst du einen neuen Termin buchen: {{appointment.booking_url}}\n\n{{location.name}}',
     sms: 'Wir haben dich beim Termin am {{appointment.start_text}} vermisst. Neuen Termin buchen: {{appointment.booking_url}} – {{location.name}}',
@@ -165,8 +165,8 @@ export function AfterEditor({ kind, s, setS }: { kind: 'followup' | 'noshow'; s:
             </Field>
           )}
           <div className="row" style={{ gap: 16 }}>
-            <Check checked={v.email !== false} onChange={(x) => set({ email: x })} label="E-Mail" />
-            <Check checked={!!v.sms} onChange={(x) => set({ sms: x })} label="SMS (nur mit eingerichtetem SMS-Anbieter und Telefonnummer)" />
+            <Check checked={v.email !== false} onChange={(x) => set({ email: x })} label="Email" />
+            <Check checked={!!v.sms} onChange={(x) => set({ sms: x })} label="SMS (nur with eingerichtetem SMS-Anbieter and Telefonnummer)" />
           </div>
           <Field label="E-Mail: Betreff">
             <Input value={v.subject} onChange={(x) => set({ subject: x })} placeholder={d.subject} />

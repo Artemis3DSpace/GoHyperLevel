@@ -51,9 +51,9 @@ function Tile({ x, height, span, sortKey }: { x: FocusTile; height: number; span
       <div className="fx-card">
         <WidgetCard w={{ id: x.id, type: x.type, title: x.title, config: x.config, layout: { lg: { x: 0, y: 0, w: x.w, h: x.h } } }} data={x.data} loading={false} part={part} edit={false} selected={false} onSettings={noop} onRemove={noop} onRefresh={noop} />
       </div>
-      <Go url={x.source.url} className="fx-src" label={t('Quelle: {source} – öffnen', { source: x.source.label })}>
+      <Go url={x.source.url} className="fx-src" label={t('Source: {source} – open', { source: x.source.label })}>
         <span className="fx-src-text" title={x.source.hint || undefined}>
-          {t('Quelle')}: {x.source.label}
+          {t('Source')}: {x.source.label}
         </span>
         <Icon name="external" size={12} />
       </Go>

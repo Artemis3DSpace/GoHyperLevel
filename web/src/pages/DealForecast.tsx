@@ -5,7 +5,7 @@ import { Spinner, useLoad } from '../ui';
 import './crm-gaps.css';
 
 /**
- * Opportunities → "Prognose & Risiken" (modules/deal-forecast.ts): weighted forecast per close month and the cards that make it
+ * Opportunities → "Forecast & risks" (modules/deal-forecast.ts): weighted forecast per close month and the cards that make it
  * unreliable (no close date, overdue, no activity for 14 days, no owner). Folded by default; the open state is remembered.
  */
 
@@ -38,10 +38,10 @@ export function DealForecastPanel({ pipelineId }: { pipelineId: string }) {
   const max = Math.max(1, ...(f?.months ?? []).map((m) => m.value));
   const month = (ym: string) => fmtDate(`${ym}-15`, { month: 'short', year: '2-digit' });
   const CARDS: [keyof Forecast['risks'], string][] = [
-    ['overdue', 'Abschluss überfällig'],
-    ['no_close_date', 'Ohne Abschlussdatum'],
-    ['stale', 'Seit 14 Tagen ohne Aktivität'],
-    ['no_owner', 'Ohne Zuständigen'],
+    ['overdue', 'Close overdue'],
+    ['no_close_date', 'No close date'],
+    ['stale', 'No activity for 14 days'],
+    ['no_owner', 'No owner'],
   ];
   return (
     <details
@@ -59,16 +59,16 @@ export function DealForecastPanel({ pipelineId }: { pipelineId: string }) {
       data-tour="opps-forecast"
     >
       <summary>
-        <strong>{t('Prognose & Risiken')}</strong>
-        {f && <span className="muted small"> · {t('{n} offen · {v} · gewichtet {w}', { n: f.open.count, v: amount(f.open.value), w: amount(f.open.weighted) })}</span>}
+        <strong>{t('Forecast & risks')}</strong>
+        {f && <span className="muted small"> · {t('{n} open · {v} · weighted {w}', { n: f.open.count, v: amount(f.open.value), w: amount(f.open.weighted) })}</span>}
       </summary>
       {open && !f ? (
         <Spinner />
       ) : f ? (
         <div className="forecast-body">
-          <div className="forecast-months" role="table" aria-label={t('Gewichtete Prognose je Abschlussmonat')}>
+          <div className="forecast-months" role="table" aria-label={t('Weighted forecast per close month')}>
             {f.months.map((m) => (
-              <div key={m.month} className="forecast-month" role="row" title={t('{n} Deals · {v} · gewichtet {w}', { n: m.count, v: amount(m.value), w: amount(m.weighted) })}>
+              <div key={m.month} className="forecast-month" role="row" title={t('{n} deals · {v} · weighted {w}', { n: m.count, v: amount(m.value), w: amount(m.weighted) })}>
                 <div className="forecast-bar" aria-hidden="true">
                   <span className="all" style={{ height: `${(m.value / max) * 100}%` }} />
                   <span className="weighted" style={{ height: `${(m.weighted / max) * 100}%` }} />
@@ -83,7 +83,7 @@ export function DealForecastPanel({ pipelineId }: { pipelineId: string }) {
               </div>
             ))}
           </div>
-          <p className="muted small">{t('Balken: Summe der Deals (hell) und gewichtet nach Stufen-Wahrscheinlichkeit (kräftig). Überfällige zählen im aktuellen Monat; später: {v}.', { v: amount(f.later.value) })}</p>
+          <p className="muted small">{t('Bars: total of the deals (light) and weighted by stage probability (strong). Overdue deals count in the current month; later: {v}.', { v: amount(f.later.value) })}</p>
           <div className="forecast-risks">
             {CARDS.map(([k, label]) => {
               const c = f.risks[k];

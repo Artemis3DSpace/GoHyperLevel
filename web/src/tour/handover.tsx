@@ -30,7 +30,7 @@ const off = (detail: string) => ({ state: 'off' as const, detail });
 const CHECKS: Check[] = [
   {
     key: 'email',
-    label: 'E-Mail-Versand',
+    label: 'Sending email',
     scope: 'location',
     to: 'settings/messaging',
     load: async () => {
@@ -41,7 +41,7 @@ const CHECKS: Check[] = [
   },
   {
     key: 'sms',
-    label: 'SMS-Versand',
+    label: 'Sending SMS',
     scope: 'location',
     to: 'settings/messaging',
     optional: true,
@@ -59,7 +59,7 @@ const CHECKS: Check[] = [
     load: async () => {
       const l = await api.get('/api/location');
       const s = l.settings?.invoices ?? {};
-      return s.iban && (s.tax_id || s.small_business) ? ok('IBAN und Steuerangaben hinterlegt') : missing(!s.iban ? 'IBAN fehlt' : 'Steuernummer / USt-ID fehlt');
+      return s.iban && (s.tax_id || s.small_business) ? ok('IBAN and Steuerangaben hinterlegt') : missing(!s.iban ? 'IBAN fehlt' : 'Steuernummer / USt-ID fehlt');
     },
   },
   {
@@ -71,7 +71,7 @@ const CHECKS: Check[] = [
     load: async () => {
       const m = await api.get('/api/settings/meta');
       const on = [m.whatsapp?.configured && 'WhatsApp', m.messenger?.configured && 'Messenger', m.instagram?.configured && 'Instagram'].filter(Boolean);
-      return on.length ? ok(on.join(', ')) : off('Nicht verbunden');
+      return on.length ? ok(on.join(', ')) : off('Not connected');
     },
   },
   {
@@ -82,7 +82,7 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/calls/status');
-      return s.ready ? ok((s.numbers ?? []).join(', ') || 'bereit') : off(s.missing?.length ? `Fehlt: ${s.missing.join(', ')}` : 'Nicht eingerichtet');
+      return s.ready ? ok((s.numbers ?? []).join(', ') || 'ready') : off(s.missing?.length ? `Fehlt: ${s.missing.join(', ')}` : 'Not set');
     },
   },
   {
@@ -93,30 +93,30 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/phone/status');
-      return s.enabled && s.ready ? ok('bereit') : off(s.enabled ? `Fehlt: ${(s.missing ?? []).join(', ')}` : 'Aus');
+      return s.enabled && s.ready ? ok('ready') : off(s.enabled ? `Fehlt: ${(s.missing ?? []).join(', ')}` : 'Off');
     },
   },
   {
     key: 'ai',
-    label: 'KI-Assistent',
+    label: 'AI assistant',
     scope: 'location',
     to: 'settings/ai',
     optional: true,
     load: async () => {
       const s = await api.get('/api/ai/status');
-      return s.enabled ? ok(s.assistant_name || 'an') : off('Aus oder kein Anthropic-Schlüssel');
+      return s.enabled ? ok(s.assistant_name || 'on') : off('from or kein Anthropic-Schlüssel');
     },
   },
   {
     key: 'voice',
-    label: 'KI-Telefonagent',
+    label: 'AI phone agent',
     scope: 'location',
     to: 'settings/telephony',
     optional: true,
     load: async () => {
       const s = await api.get('/api/voice-ai/settings');
       const mode = s.settings?.mode ?? 'off';
-      return mode !== 'off' ? (s.ai_ready && s.telephony_ready ? ok(`Modus: ${mode}`) : missing(s.ai_problem || 'Telefonie nicht bereit')) : off('Aus');
+      return mode !== 'off' ? (s.ai_ready && s.telephony_ready ? ok(`Modus: ${mode}`) : missing(s.ai_problem || 'Telefonie nicht bereit')) : off('Off');
     },
   },
   {
@@ -127,8 +127,8 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/stripe');
-      if (!s.connected) return off('Nicht verbunden');
-      return s.webhook_set ? ok(`${s.account?.name ?? 'verbunden'}${s.live ? ' · Live' : ' · Testmodus'}`) : missing('Webhook-Signing-Secret fehlt – Zahlungen werden nicht verbucht');
+      if (!s.connected) return off('Not connected');
+      return s.webhook_set ? ok(`${s.account?.name ?? 'connected'}${s.live ? ' · Live' : ' · Testmodus'}`) : missing('Webhook-Signing-Secret fehlt – Zahlungen werden nicht verbucht');
     },
   },
   {
@@ -140,18 +140,18 @@ const CHECKS: Check[] = [
     load: async () => {
       const [b, p] = await Promise.all([api.get('/api/google-reviews/business').catch(() => ({})), api.get('/api/google-reviews/settings').catch(() => ({}))]);
       if (b.connected) return b.needs_reconnect ? missing('Unternehmensprofil neu verbinden') : ok(b.location_title || 'Unternehmensprofil verbunden');
-      return p.api_key_set && p.place_id ? ok(p.place_name || 'Places API') : off('Nicht verbunden');
+      return p.api_key_set && p.place_id ? ok(p.place_name || 'Places API') : off('Not connected');
     },
   },
   {
     key: 'livechat',
-    label: 'Website-Chat',
+    label: 'Website chat',
     scope: 'location',
     to: 'settings/chat',
     optional: true,
     load: async () => {
       const s = await api.get('/api/livechat');
-      return s.enabled ? ok('an') : off('Aus');
+      return s.enabled ? ok('on') : off('Off');
     },
   },
   {
@@ -162,7 +162,7 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/social');
-      return s.configured ? (s.channels?.length ? ok(`${s.channels.length} Kanäle`) : missing('Postiz verbunden, aber keine Kanäle')) : off('Postiz nicht verbunden');
+      return s.configured ? (s.channels?.length ? ok(`${s.channels.length} Kanäle`) : missing('Postiz connected, aber no Kanäle')) : off('Postiz nicht verbunden');
     },
   },
   {
@@ -176,7 +176,7 @@ const CHECKS: Check[] = [
       const s = h.settings ?? {};
       const on = [
         s.assignment?.mode && s.assignment.mode !== 'manual' && 'automatische Zuweisung',
-        s.email_to_ticket?.mode && s.email_to_ticket.mode !== 'off' && 'E-Mail → Ticket',
+        s.email_to_ticket?.mode && s.email_to_ticket.mode !== 'off' && 'Email → ticket',
         s.help_center?.enabled && 'Hilfe-Center öffentlich',
       ].filter(Boolean);
       if (open.total) return missing(`${open.total} offene Tickets ohne Zuständige`);
@@ -193,7 +193,7 @@ const CHECKS: Check[] = [
       const s = await api.get('/api/import/hubspot');
       const job = s.job;
       if (job?.status === 'running') return ok('Import läuft gerade');
-      if (job && job.status !== 'done') return missing('Import unterbrochen – unter Einstellungen → Import fortsetzen');
+      if (job && job.status !== 'done') return missing('Import unterbrochen – under Settings → Import fortsetzen');
       if (job) return ok(`Importiert am ${d(job.finished_at ?? job.updated_at)}${s.connection?.connected ? ' · Token noch verbunden (nach dem Umzug trennen)' : ''}`);
       return s.connection?.connected ? missing('Verbunden, aber noch nicht importiert') : off('Kein Umzug aus HubSpot');
     },
@@ -206,7 +206,7 @@ const CHECKS: Check[] = [
     load: async () => {
       const b = await api.get('/api/agency/branding');
       const dom = b.app_domain ? `${b.app_domain}${b.app_domain_status?.status === 'active' ? '' : ' (noch nicht aktiv)'}` : 'keine eigene Domain';
-      return b.name && b.name !== 'HyperLevel' ? ok(`${b.name} · ${dom}`) : missing('Name und Logo der Agentur fehlen');
+      return b.name && b.name !== 'HyperLevel' ? ok(`${b.name} · ${dom}`) : missing('Name and Logo the Agentur fehlen');
     },
   },
   {
@@ -255,7 +255,7 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/agency/supabase');
-      return s.enabled && s.key_set ? ok(s.url) : off('Aus');
+      return s.enabled && s.key_set ? ok(s.url) : off('Off');
     },
   },
   {
@@ -266,7 +266,7 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/agency/todoist');
-      return s.enabled && s.token_set ? ok(s.account?.name ?? 'an') : off('Aus');
+      return s.enabled && s.token_set ? ok(s.account?.name ?? 'on') : off('Off');
     },
   },
   {
@@ -277,7 +277,7 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/saas/settings');
-      return s.connected ? (s.webhook_set ? ok(`${s.account?.name ?? 'verbunden'}${s.live ? ' · Live' : ' · Testmodus'}`) : missing('Webhook-Signing-Secret fehlt')) : off('Nicht genutzt');
+      return s.connected ? (s.webhook_set ? ok(`${s.account?.name ?? 'connected'}${s.live ? ' · Live' : ' · Testmodus'}`) : missing('Webhook-Signing-Secret fehlt')) : off('Nicht genutzt');
     },
   },
   {
@@ -316,7 +316,7 @@ const CHECKS: Check[] = [
       if (!release) return off('Die App ist noch nicht hochgeladen');
       const list: any[] = Array.isArray(devices) ? devices : [];
       const version = release.version_name ? ` · App ${release.version_name}` : '';
-      return list.length ? ok(`${list.length} ${list.length === 1 ? 'Handy' : 'Handys'} gekoppelt${version}`) : off(`Noch kein Handy gekoppelt${version}`);
+      return list.length ? ok(`${list.length} ${list.length === 1 ? 'Phone' : 'Handys'} gekoppelt${version}`) : off(`Noch kein Handy gekoppelt${version}`);
     },
   },
 ];
@@ -334,7 +334,7 @@ export function Handover() {
     setRes({});
     for (const c of CHECKS)
       c.load()
-        .catch(() => ({ state: 'unknown' as const, detail: 'Konnte nicht geprüft werden' }))
+        .catch(() => ({ state: 'unknown' as const, detail: 'Konnte not geprüft are' }))
         .then((r) => setRes((cur) => ({ ...cur, [c.key]: r })));
     api.get<any[]>('/api/users').then(setUsers).catch(() => setUsers([]));
     api.get<any[]>('/api/agency/projects').then(setProjects).catch(() => setProjects([]));
@@ -368,10 +368,10 @@ export function Handover() {
         <span className="ho-ico" aria-label={st}>{r ? ICON[st] : '…'}</span>
         <span className="grow">
           {c.label}
-          <small>{r ? r.detail : 'wird geprüft …'}</small>
+          <small>{r ? r.detail : 'is geprüft …'}</small>
         </span>
         <Link to={c.to} className="small">
-          {st === 'ok' ? 'Ansehen' : 'Einrichten'}
+          {st === 'ok' ? 'View' : 'Set up'}
         </Link>
       </li>
     );

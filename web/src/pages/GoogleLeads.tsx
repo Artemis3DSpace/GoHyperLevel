@@ -10,7 +10,7 @@ export function GoogleLeadsCard() {
   const [key, setKey] = useState('');
   if (!s.data) return null;
   const d = s.data;
-  const copy = (v: string) => navigator.clipboard?.writeText(v).then(() => toast(t('Kopiert')));
+  const copy = (v: string) => navigator.clipboard?.writeText(v).then(() => toast(t('Copied')));
   const enable = async () => {
     const r = await act(() => api.post('/api/ads/google-leads/enable'));
     if (r) {
@@ -22,33 +22,33 @@ export function GoogleLeadsCard() {
     <div className="card" data-tour="google-leads">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <h2 style={{ margin: 0 }}>
-          {t('Leads aus Google-Lead-Formularen')} {d.enabled && <Badge tone="green">{t('verbunden')}</Badge>}
+          {t('Leads from Google lead forms')} {d.enabled && <Badge tone="green">{t('connected')}</Badge>}
         </h2>
         <div className="row" style={{ gap: 6 }}>
-          <button className="btn small" onClick={async () => (!d.enabled || confirmAsk(t('Neuen Schlüssel erzeugen? Der alte gilt dann nicht mehr.'))) && enable()}>
-            {d.enabled ? t('Neuer Schlüssel') : t('Verbinden')}
+          <button className="btn small" onClick={async () => (!d.enabled || confirmAsk(t('Create a new key? The old one stops working.'))) && enable()}>
+            {d.enabled ? t('New key') : t('Connect')}
           </button>
           {d.enabled && (
             <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/ads/google-leads/disable'))) && s.reload()}>
-              {t('Trennen')}
+              {t('Disconnect')}
             </button>
           )}
         </div>
       </div>
-      <p className="muted small">{t('In Google Ads beim Lead-Formular unter „Webhook-Integration“ URL und Schlüssel eintragen – jeder Lead wird zum Kontakt und startet „Neuer Lead aus Anzeige“.')}</p>
+      <p className="muted small">{t('In Google Ads, enter URL and key under “Webhook integration” of the lead form – every lead becomes a contact and starts “New lead from ad”.')}</p>
       {d.enabled && (
         <p className="small">
-          {t('Webhook-URL:')} <code style={{ overflowWrap: 'anywhere' }}>{d.url}</code>{' '}
+          {t('Webhook URL:')} <code style={{ overflowWrap: 'anywhere' }}>{d.url}</code>{' '}
           <button className="btn small secondary" onClick={() => copy(d.url)}>
-            {t('Kopieren')}
+            {t('Copy')}
           </button>
         </p>
       )}
       {key && (
         <p className="small">
-          {t('Schlüssel (nur jetzt sichtbar):')} <code>{key}</code>{' '}
+          {t('Key (shown only now):')} <code>{key}</code>{' '}
           <button className="btn small secondary" onClick={() => copy(key)}>
-            {t('Kopieren')}
+            {t('Copy')}
           </button>
         </p>
       )}

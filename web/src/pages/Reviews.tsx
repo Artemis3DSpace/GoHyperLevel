@@ -22,7 +22,7 @@ export function Reviews() {
   const max = Math.max(1, ...stats.distribution);
   return (
     <>
-      <PageHead title="Bewertungen" sub="Zufriedene Kunden landen auf deinem Google-Profil, Kritik bleibt intern">
+      <PageHead title="Reviews" sub="Zufriedene Kunden landen auf deinem Google-Profil, Kritik bleibt intern">
         <Link to="settings/reviews" className="btn secondary">
           Einstellungen
         </Link>
@@ -32,7 +32,7 @@ export function Reviews() {
       </PageHead>
       <SortableGrid id="reviews-stats" className="stats" data-tour="reviews-stats">
         <Stat label="Durchschnitt" value={stats.average ? `${stats.average} ★` : '–'} />
-        <Stat label="Antworten" value={stats.responses} sub={`von ${stats.sent} Anfragen`} />
+        <Stat label="Reply" value={stats.responses} sub={`von ${stats.sent} Anfragen`} />
         <div className="card">
           {[5, 4, 3, 2, 1].map((n) => (
             <div key={n} className="row" style={{ alignItems: 'center', gap: 6 }}>
@@ -47,7 +47,7 @@ export function Reviews() {
       </SortableGrid>
       <GoogleReviewsPanel />
       <Slot name="reviews.panel" />
-      <MoreFields id="reviews-widget" label="Bewertungs-Widget für deine Webseite">
+      <MoreFields id="reviews-widget" label="Review widget for your website">
         <div className="card" data-tour="reviews-widget">
           <h2>Bewertungs-Widget für deine Webseite</h2>
           <p className="muted">Zeigt Bewertungen ab 4★, deren Verfasser zugestimmt haben – und, wenn verbunden, Google und die weiteren Plattformen.</p>
@@ -80,12 +80,12 @@ export function Reviews() {
         {!requests.length && <Empty>Noch keine Anfragen. Tipp: Workflow-Vorlage „Nach dem Termin: Bewertung anfragen“.</Empty>}
       </div>
       {modal && (
-        <Modal title="Bewertung anfragen" onClose={() => setModal(false)}>
-          <Field label="Kanal">
-            <Select value={channel} onChange={setChannel} options={[['email', 'E-Mail'], ['sms', 'SMS']]} />
+        <Modal title="Request a review" onClose={() => setModal(false)}>
+          <Field label="Channel">
+            <Select value={channel} onChange={setChannel} options={[['email', 'Email'], ['sms', 'SMS']]} />
           </Field>
-          <Field label="Kontakt">
-            <Input value={q} onChange={setQ} placeholder="Name oder E-Mail…" autoFocus />
+          <Field label="Contact">
+            <Input value={q} onChange={setQ} placeholder="Name or E-Mail…" autoFocus />
           </Field>
           {found.map((c) => (
             <div key={c.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>

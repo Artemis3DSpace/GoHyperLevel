@@ -6,7 +6,7 @@ import { euros, fmtDuration, fmtSession, percent } from './WebinarKit';
 import type { TabProps } from './WebinarTabs';
 import { SortableGrid } from '../sortable/Sortable';
 
-/** Tab "Auswertung": numbers per webinar and session, the drop-off curve, polls, registrations and questions. */
+/** Tab "Analytics": numbers per webinar and session, the drop-off curve, polls, registrations and questions. */
 
 /** The curve of how many attendees were in the room at each point of the video, as plain SVG (theme colours, no library). */
 export function DropoffChart({ points, duration }: { points: { at_s: number; viewers: number; share: number }[]; duration: number }) {
@@ -19,7 +19,7 @@ export function DropoffChart({ points, duration }: { points: { at_s: number; vie
   const area = points.length ? `${line} L${x(points[points.length - 1].at_s).toFixed(1)} ${y(0)} L${x(points[0].at_s).toFixed(1)} ${y(0)} Z` : '';
   const ticks = [0, 0.25, 0.5, 0.75, 1];
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} className="wb-chart" role="img" aria-label="Zuschauer im Raum über die Länge des Videos">
+    <svg viewBox={`0 0 ${W} ${H}`} className="wb-chart" role="img" aria-label="Zuschauer in Raum over the Länge des Videos">
       {ticks.map((t) => (
         <g key={t}>
           <line x1={pad.l} x2={W - pad.r} y1={y(t)} y2={y(t)} className="grid" />
@@ -63,10 +63,10 @@ export function StatsTab({ form, w }: TabProps) {
         <Stat label="Teilgenommen" value={totals.attended} sub={`Show-up-Rate ${percent(totals.show_up_rate)}`} />
         <Stat label="Ø Sehdauer" value={fmtDuration(totals.avg_watch_s)} sub={`${totals.avg_watch_pct} % des Videos`} />
         <Stat label="Klicks aufs Angebot" value={totals.cta_clicks} sub={`${totals.cta_unique} Personen`} />
-        <Stat label="Käufe" value={totals.purchases} sub={`Abschlussquote ${percent(totals.conversion_rate)}`} />
-        <Stat label="Umsatz" value={euros(totals.revenue_cents)} />
-        <Stat label="Aufzeichnung" value={totals.replay_views} sub="Aufrufe" />
-        <Stat label="Fragen" value={totals.questions} />
+        <Stat label="Purchases" value={totals.purchases} sub={`Abschlussquote ${percent(totals.conversion_rate)}`} />
+        <Stat label="Revenue" value={euros(totals.revenue_cents)} />
+        <Stat label="Aufzeichnung" value={totals.replay_views} sub="Views" />
+        <Stat label="Ask" value={totals.questions} />
       </SortableGrid>
 
       <div className="card" style={{ marginBottom: 14 }}>
@@ -138,7 +138,7 @@ export function StatsTab({ form, w }: TabProps) {
       <h3>Angemeldete</h3>
       <div className="actions" style={{ marginBottom: 10 }}>
         <Select value={session} onChange={setSession} placeholder="Alle Termine" options={sessionOptions} />
-        <Select value={filter} onChange={setFilter} placeholder="Alle" options={[['yes', 'Nur Teilnehmende'], ['no', 'Nur Nicht-Erschienene']]} />
+        <Select value={filter} onChange={setFilter} placeholder="All" options={[['yes', 'Nur Teilnehmende'], ['no', 'Nur Nicht-Erschienene']]} />
         <span className="muted small">{regs.data ? `${regs.data.total} Einträge` : ''}</span>
       </div>
       {regs.data?.registrations.length ? (

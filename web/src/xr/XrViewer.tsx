@@ -11,7 +11,7 @@ import { warmUpMicrophone } from './engine/voice';
 import './viewer.css';
 
 /**
- * "In XR öffnen": the 3D view of a Living Board or a Canvas. A full-screen layer with a canvas: the browser preview (orbit with the
+ * "Open in XR": the 3D view of a Living Board or a Canvas. A full-screen layer with a canvas: the browser preview (orbit with the
  * mouse, move panels by dragging) – and, where the browser offers WebXR, the buttons that start the immersive session on the same
  * scene. It is a chunk of its own (the renderer, the scene, the painters) that loads only when somebody opens it.
  */
@@ -47,7 +47,7 @@ export function readTheme(): XrTheme {
 export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 'canvas'; id: string; name: string; onClose: () => void }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const runtime = useRef<Runtime | null>(null);
-  const [status, setStatus] = useState('Lädt …');
+  const [status, setStatus] = useState('Loading …');
   const [error, setError] = useState('');
   const [support, setSupport] = useState<XrSupport>({ vr: false, ar: false });
   const [inSession, setInSession] = useState(false);
@@ -79,7 +79,7 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
     const common = { scene: rt.scene, onStatus: (t: string) => !closed && setStatus(t), onError: (t: string) => !closed && setError(t), onExit: () => (rt.immersive ? void rt.end() : exit.current()) };
     (kind === 'board' ? openBoardXr({ ...common, boardId: id }) : openCanvasXr({ ...common, canvasId: id, name }))
       .then((c) => (closed ? c.close() : (content = c)))
-      .catch((e: Error) => !closed && setError(e.message || 'Das lässt sich nicht öffnen.'));
+      .catch((e: Error) => !closed && setError(e.message || 'the lässt sich not öffnen.'));
     el.focus({ preventScroll: true });
     return () => {
       closed = true;
@@ -138,7 +138,7 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
             </button>
           )}
           {kind === 'board' && canRecord() && (
-            <button type="button" className="btn secondary" onClick={async () => setMic((await warmUpMicrophone()) ?? 'Mikrofon ist erlaubt.')} title="Für die Sprachsteuerung im Headset: den Browser jetzt fragen, nicht erst im Raum">
+            <button type="button" className="btn secondary" onClick={async () => setMic((await warmUpMicrophone()) ?? 'Mikrofon ist erlaubt.')} title="for the Sprachsteuerung in Headset: the Browser jetzt fragen, not only in Raum">
               <Icon name="mic" size={16} /> Mikrofon erlauben
             </button>
           )}
@@ -146,7 +146,7 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
             <Icon name="reset" size={16} /> Ansicht
           </button>
         </div>
-        <button type="button" className="icon-btn xr-close" onClick={onClose} aria-label="Schließen">
+        <button type="button" className="icon-btn xr-close" onClick={onClose} aria-label="Close">
           ✕
         </button>
       </header>

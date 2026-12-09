@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { api } from '../api';
 
 /**
- * Unread counter next to "Team-Chat" in the menu. Asked once, then once a minute while the tab is visible;
+ * Unread counter next to "Team chat" in the menu. Asked once, then once a minute while the tab is visible;
  * the chat page itself pushes the exact numbers (pghl:chat-unread) while it is open, so the menu follows live.
  */
 export function ChatBadge() {

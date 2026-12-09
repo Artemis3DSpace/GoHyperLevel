@@ -259,36 +259,36 @@ export function TeamChat({ id }: { id?: string }) {
       <a key={c.id} href={`/app/team-chat/${c.id}`} className={`tc-ch${isOn ? ' on' : ''}${c.unread || c.mentions ? ' unread' : ''}${!c.joined ? ' dim' : ''}`} onClick={(e) => (e.metaKey || e.ctrlKey ? undefined : (e.preventDefault(), navigate(`team-chat/${c.id}`)))} aria-current={isOn ? 'page' : undefined}>
         {c.kind === 'public' ? <Hash size={16} /> : c.kind === 'private' ? <Lock size={15} /> : c.kind === 'dm' ? <Avatar name={other?.name ?? c.label} size={22} online={!!other && online.has(other.id)} /> : <Users size={16} />}
         <span className="tc-name">{c.kind === 'public' || c.kind === 'private' ? c.name : c.label}</span>
-        {c.scope === 'agency' && (c.kind === 'public' || c.kind === 'private') && <span className="muted small">{t('Agentur')}</span>}
-        {c.muted && <BellOff size={13} aria-label={t('Stumm')} />}
-        {c.mentions > 0 ? <span className="tc-count mention" aria-label={t.plural(c.mentions, { other: '{n} Erwähnungen' })}>{c.mentions}</span> : c.unread > 0 ? <span className={`tc-count${c.muted ? ' muted' : ''}`} aria-label={t('{n} ungelesen', { n: c.unread })}>{c.unread > 99 ? '99+' : c.unread}</span> : null}
+        {c.scope === 'agency' && (c.kind === 'public' || c.kind === 'private') && <span className="muted small">{t('Agency')}</span>}
+        {c.muted && <BellOff size={13} aria-label={t('Muted')} />}
+        {c.mentions > 0 ? <span className="tc-count mention" aria-label={t.plural(c.mentions, { other: '{n} mentions' })}>{c.mentions}</span> : c.unread > 0 ? <span className={`tc-count${c.muted ? ' muted' : ''}`} aria-label={t('{n} unread', { n: c.unread })}>{c.unread > 99 ? '99+' : c.unread}</span> : null}
       </a>
     );
   };
 
   return (
     <div className={`tc${id ? ' in-chat' : ''}`} data-tour="chat-page">
-      <aside className="tc-side" aria-label={t('Kanäle und Direktnachrichten')}>
+      <aside className="tc-side" aria-label={t('Channels and direct messages')}>
         <div className="tc-side-head">
           <div className="ck-row">
-            <h1>{t('Team-Chat')}</h1>
-            <span className={`small ${status === 'online' ? '' : 'muted'}`} title={status === 'online' ? t('Verbunden – Nachrichten kommen sofort an') : status === 'connecting' ? t('Verbindet …') : t('Keine Verbindung – wird neu aufgebaut')} role="status" style={{ color: status === 'online' ? 'var(--green)' : undefined }}>
+            <h1>{t('Team chat')}</h1>
+            <span className={`small ${status === 'online' ? '' : 'muted'}`} title={status === 'online' ? t('Connected – messages arrive instantly') : status === 'connecting' ? t('Connecting …') : t('No connection – reconnecting')} role="status" style={{ color: status === 'online' ? 'var(--green)' : undefined }}>
               ●
             </span>
             <Menu
-              title={t('Neu')}
+              title={t('New')}
               trigger={<Plus size={16} />}
               tour="chat-new"
               items={[
-                { label: t('Neuer Kanal …'), icon: <Hash size={15} />, onClick: () => setDlg('channel') },
-                { label: t('Neue Direktnachricht …'), icon: <MessageSquareText size={15} />, onClick: () => setDlg('dm') },
+                { label: t('New channel …'), icon: <Hash size={15} />, onClick: () => setDlg('channel') },
+                { label: t('New direct message …'), icon: <MessageSquareText size={15} />, onClick: () => setDlg('dm') },
                 { sep: true, label: '' },
-                { label: t('Chat-Einstellungen …'), icon: <Settings2 size={15} />, onClick: () => setDlg('chat') },
+                { label: t('Chat settings …'), icon: <Settings2 size={15} />, onClick: () => setDlg('chat') },
               ]}
             />
           </div>
           <form onSubmit={doSearch} role="search" data-tour="chat-search">
-            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Nachrichten suchen …')} aria-label={t('Nachrichten suchen')} />
+            <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search messages …')} aria-label={t('Search messages')} />
           </form>
         </div>
         <div className="tc-scroll" data-tour="chat-channels">
@@ -297,21 +297,21 @@ export function TeamChat({ id }: { id?: string }) {
           {chans && (
             <>
               <div className="tc-sec">
-                <span>{t('Kanäle')}</span>
-                <button className="icon-btn" aria-label={t('Neuer Kanal')} title={t('Neuer Kanal')} onClick={() => setDlg('channel')}>
+                <span>{t('Channels')}</span>
+                <button className="icon-btn" aria-label={t('New channel')} title={t('New channel')} onClick={() => setDlg('channel')}>
                   <Plus size={14} />
                 </button>
               </div>
               {channels.map(row)}
-              {!channels.length && <p className="muted small" style={{ padding: '2px 10px' }}>{t('Noch keine Kanäle.')}</p>}
+              {!channels.length && <p className="muted small" style={{ padding: '2px 10px' }}>{t('No channels yet.')}</p>}
               <div className="tc-sec" data-tour="chat-dms">
-                <span>{t('Direktnachrichten')}</span>
-                <button className="icon-btn" aria-label={t('Neue Direktnachricht')} title={t('Neue Direktnachricht')} onClick={() => setDlg('dm')}>
+                <span>{t('Direct messages')}</span>
+                <button className="icon-btn" aria-label={t('New direct message')} title={t('New direct message')} onClick={() => setDlg('dm')}>
                   <Plus size={14} />
                 </button>
               </div>
               {dms.map(row)}
-              {!dms.length && <p className="muted small" style={{ padding: '2px 10px' }}>{t('Schreibe einer Person direkt – mit „+“.')}</p>}
+              {!dms.length && <p className="muted small" style={{ padding: '2px 10px' }}>{t('Write to someone directly – with “+”.')}</p>}
             </>
           )}
         </div>
@@ -340,12 +340,12 @@ export function TeamChat({ id }: { id?: string }) {
           />
         ) : chans && id ? (
           <div className="tc-empty">
-            <Empty action={<button className="btn secondary" onClick={() => navigate('team-chat')}>{t('Zur Übersicht')}</button>}>{t('Diesen Kanal gibt es nicht (mehr) oder du hast keinen Zugriff.')}</Empty>
+            <Empty action={<button className="btn secondary" onClick={() => navigate('team-chat')}>{t('Go to the overview')}</button>}>{t('This channel does not exist (any more) or you have no access.')}</Empty>
           </div>
         ) : chans ? (
           <div className="tc-empty">
             <MessageSquareText size={34} />
-            <p>{t('Wähle links einen Kanal oder eine Unterhaltung.')}</p>
+            <p>{t('Choose a channel or conversation on the left.')}</p>
           </div>
         ) : (
           <Spinner />
@@ -423,7 +423,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
       const r = await api.get(`/api/team-chat/channels/${ch.id}/messages?limit=50`);
       setMsgs(r.messages);
       setMore(r.has_more);
-      // the "Neu" line stays where it was when the channel was opened
+      // the "New" line stays where it was when the channel was opened
       if (initial) setLastRead(r.last_read_at);
       setErr('');
     } catch (e) {
@@ -474,7 +474,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
     const el = feed.current;
     if (el) el.scrollTop = el.scrollHeight;
   };
-  /** Opening a channel: down to the end – or, with more unread than fits, to the "Neu" line. Cards and images grow
+  /** Opening a channel: down to the end – or, with more unread than fits, to the "New" line. Cards and images grow
    *  after the first paint, so the position is kept for a moment (until the person scrolls). */
   const settleUntil = useRef(0);
   const place = () => {
@@ -536,7 +536,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
     }
   }, [older, more, msgs, ch.id]);
 
-  // jump to a message (search hit, link, "Zur Nachricht springen")
+  // jump to a message (search hit, link, "Jump to message")
   const tries = useRef(0);
   useEffect(() => {
     if (!jump || loading) return;
@@ -553,13 +553,13 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
       void loadOlder();
     } else {
       tries.current = 0;
-      toast(t('Diese Nachricht ist nicht mehr da oder sehr alt.'));
+      toast(t('This message is gone or very old.'));
       onJumped();
     }
   }, [jump, loading, msgs.length, more]);
 
   const typers = [...Object.values(typing[`${ch.id}|`] ?? {})].map((x) => x.name);
-  const typingText = typers.length === 0 ? '' : typers.length === 1 ? t('{name} tippt …', { name: typers[0] }) : typers.length === 2 ? t('{a} und {b} tippen …', { a: typers[0], b: typers[1] }) : t('Mehrere Personen tippen …');
+  const typingText = typers.length === 0 ? '' : typers.length === 1 ? t('{name} is typing …', { name: typers[0] }) : typers.length === 2 ? t('{a} and {b} are typing …', { a: typers[0], b: typers[1] }) : t('Several people are typing …');
   const setNotify = async (notify: string) => {
     try {
       await api.patch(`/api/team-chat/channels/${ch.id}`, { notify });
@@ -573,37 +573,37 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
   return (
     <>
       <header className="tc-head">
-        <button className="btn secondary small tc-back" onClick={() => navigate('team-chat')} aria-label={t('Zurück zur Liste')}>
+        <button className="btn secondary small tc-back" onClick={() => navigate('team-chat')} aria-label={t('Back to the list')}>
           <ArrowLeft size={16} />
         </button>
         {ch.kind === 'public' ? <Hash size={18} /> : ch.kind === 'private' ? <Lock size={17} /> : ch.kind === 'dm' ? <Avatar name={other?.name ?? ch.label} size={28} online={!!other && online.has(other.id)} /> : <Users size={18} />}
         <div className="ck-grow">
           <h2>
             {ch.kind === 'public' || ch.kind === 'private' ? ch.name : ch.label}
-            {ch.scope === 'agency' && !direct && <span className="badge blue" style={{ marginLeft: 8 }}>{t('Agentur')}</span>}
-            {ch.archived && <span className="badge gray" style={{ marginLeft: 8 }}>{t('archiviert')}</span>}
+            {ch.scope === 'agency' && !direct && <span className="badge blue" style={{ marginLeft: 8 }}>{t('Agency')}</span>}
+            {ch.archived && <span className="badge gray" style={{ marginLeft: 8 }}>{t('archived')}</span>}
           </h2>
           {(ch.topic || direct) && (
             <span className="tc-topic">
-              {ch.topic || (ch.kind === 'dm' ? (other && online.has(other.id) ? t('online') : t('Direktnachricht')) : t.plural(ch.member_count, { other: '{n} Personen' }))}
+              {ch.topic || (ch.kind === 'dm' ? (other && online.has(other.id) ? t('online') : t('Direct message')) : t.plural(ch.member_count, { other: '{n} people' }))}
             </span>
           )}
         </div>
-        <button className="btn secondary small" onClick={() => setPanel(panel?.kind === 'pins' ? null : { kind: 'pins' })} title={t('Angepinnte Nachrichten')} aria-label={t('Angepinnte Nachrichten')} aria-pressed={panel?.kind === 'pins'} data-tour="chat-pins">
+        <button className="btn secondary small" onClick={() => setPanel(panel?.kind === 'pins' ? null : { kind: 'pins' })} title={t('Pinned messages')} aria-label={t('Pinned messages')} aria-pressed={panel?.kind === 'pins'} data-tour="chat-pins">
           <Pin size={15} />
         </button>
         {ch.joined && (
           <Menu
-            title={t('Benachrichtigungen')}
+            title={t('Notifications')}
             trigger={ch.muted ? <BellOff size={15} /> : <Bell size={15} />}
             items={[
-              { label: `${ch.notify === 'all' || (!ch.notify && direct) ? '✓ ' : ''}${t('Alle Nachrichten')}`, onClick: () => void setNotify('all') },
-              { label: `${ch.notify === 'mentions' || (!ch.notify && !direct) ? '✓ ' : ''}${t('Nur Erwähnungen')}`, onClick: () => void setNotify('mentions') },
-              { label: `${ch.notify === 'none' ? '✓ ' : ''}${t('Stumm')}`, onClick: () => void setNotify('none') },
+              { label: `${ch.notify === 'all' || (!ch.notify && direct) ? '✓ ' : ''}${t('All messages')}`, onClick: () => void setNotify('all') },
+              { label: `${ch.notify === 'mentions' || (!ch.notify && !direct) ? '✓ ' : ''}${t('Mentions only')}`, onClick: () => void setNotify('mentions') },
+              { label: `${ch.notify === 'none' ? '✓ ' : ''}${t('Muted')}`, onClick: () => void setNotify('none') },
             ]}
           />
         )}
-        <button className="btn secondary small" onClick={onSettings} title={direct ? t('Teilnehmer') : t('Mitglieder und Einstellungen')} aria-label={t('Mitglieder und Einstellungen')} data-tour="chat-settings">
+        <button className="btn secondary small" onClick={onSettings} title={direct ? t('Students') : t('Members and settings')} aria-label={t('Members and settings')} data-tour="chat-settings">
           <Users size={15} /> {ch.member_count}
         </button>
       </header>
@@ -628,15 +628,15 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
           {more && !loading && (
             <div className="tc-more">
               <button className="btn secondary small" onClick={() => void loadOlder()} disabled={older}>
-                {older ? t('Lädt …') : t('Ältere Nachrichten laden')}
+                {older ? t('Loading …') : t('Load older messages')}
               </button>
             </div>
           )}
           {!loading && !more && !err && (
             <div className="tc-empty" style={{ padding: '24px 10px' }}>
-              {msgs.length ? t('Anfang von {name}.', { name: ch.label }) : direct ? t('Schreibe die erste Nachricht an {name}.', { name: ch.label }) : t('Hier ist noch nichts los. Schreibe die erste Nachricht in {name}.', { name: ch.label })}
+              {msgs.length ? t('Beginning of {name}.', { name: ch.label }) : direct ? t('Write the first message to {name}.', { name: ch.label }) : t('Nothing here yet. Write the first message in {name}.', { name: ch.label })}
               <br />
-              <span className="small">{t('Tipp: „/aufgabe …“ legt eine Aufgabe an, „/kontakt …“ teilt einen Kontakt, „/agent …“ fragt den KI-Agenten.')}</span>
+              <span className="small">{t('Tip: “/aufgabe …” creates a task, “/kontakt …” shares a contact, “/agent …” asks the AI agent.')}</span>
             </div>
           )}
           {msgs.map((m, i) => {
@@ -648,7 +648,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
                 {newDay && <div className="tc-day">{dayLabel(m.created_at)}</div>}
                 {m.id === firstNew && (
                   <div className="tc-new" id="tc-new">
-                    {t('Neu')}
+                    {t('New')}
                   </div>
                 )}
                 <MessageView m={m} cont={cont} ch={ch} me={me} store={store} selected={sel === m.id} onSelect={() => setSel(sel === m.id ? null : m.id)} onChange={change} onThread={(x) => setPanel({ kind: 'thread', id: x.id })} onNote={onNote} />
@@ -666,7 +666,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
               toBottom();
             }}
           >
-            <ArrowDown size={14} /> {unseen} {t('neue')} {unseen === 1 ? t('Nachricht') : t('Nachrichten')}
+            <ArrowDown size={14} /> {unseen} {t('new')} {unseen === 1 ? t('Message') : t('Inbox')}
           </button>
         )}
       </div>
@@ -700,7 +700,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
       )}
       {panel?.kind === 'pins' && <PinsPanel ch={ch} me={me} store={store} onClose={() => setPanel(null)} onJump={(m) => (setPanel(null), setTimeout(() => onJumpTo(m), 50))} />}
       {panel?.kind === 'search' && <SearchPanel q={panel.q} onClose={() => setPanel(null)} onOpen={(h) => (setPanel(null), openHit(h))} />}
-      {slackOn && ch.slack_mirror && <span className="ck-sr">{t('Nachrichten dieses Kanals werden auch nach Slack gespiegelt.')}</span>}
+      {slackOn && ch.slack_mirror && <span className="ck-sr">{t('Messages of this channel are also mirrored to Slack.')}</span>}
     </>
   );
 

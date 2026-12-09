@@ -103,29 +103,29 @@ export function PmCalendar({ project, tasks, filters, meta, reload, openTask }: 
     <div className="pm-calview" data-tour="pm-calendar">
       <div className="pm-cal-bar">
         <div className="actions">
-          <button type="button" className="btn small secondary" aria-label={t('Zurück')} onClick={() => step(-1)}>
+          <button type="button" className="btn small secondary" aria-label={t('Back')} onClick={() => step(-1)}>
             ‹
           </button>
           <button type="button" className="btn small secondary" onClick={() => setAnchor(today)}>
-            {t('Heute')}
+            {t('Today')}
           </button>
-          <button type="button" className="btn small secondary" aria-label={t('Weiter')} onClick={() => step(1)}>
+          <button type="button" className="btn small secondary" aria-label={t('Next')} onClick={() => step(1)}>
             ›
           </button>
         </div>
         <h3 className="pm-cal-title">{mode === 'week' ? `${fmtShort(weeks[0][0])} – ${fmtShort(weeks[0][6])}` : fmtMonth(anchor)}</h3>
         <span className="grow" />
-        <div className="pm-seg" role="group" aria-label={t('Darstellung')}>
+        <div className="pm-seg" role="group" aria-label={t('Appearance')}>
           <button type="button" className={mode === 'month' ? 'on' : ''} aria-pressed={mode === 'month'} onClick={() => setMode('month')}>
-            {t('Monat')}
+            {t('Month')}
           </button>
           <button type="button" className={mode === 'week' ? 'on' : ''} aria-pressed={mode === 'week'} onClick={() => setMode('week')}>
-            {t('Woche')}
+            {t('Week')}
           </button>
         </div>
       </div>
       <div className="pm-cal-layout">
-        <div className="pm-cal" role="grid" aria-label={t('Kalender')}>
+        <div className="pm-cal" role="grid" aria-label={t('Calendar')}>
           <div className="pm-cal-head" role="row">
             {weeks[0].map((d) => (
               <span key={d} role="columnheader">
@@ -150,7 +150,7 @@ export function PmCalendar({ project, tasks, filters, meta, reload, openTask }: 
                     >
                       <span className="pm-cal-num">
                         {d.slice(8) === '01' || d === week[0] ? fmtShort(d) : Number(d.slice(8))}
-                        <button type="button" className="pm-cal-add" aria-label={t('Aufgabe am {date} hinzufügen', { date: fmtShort(d) })} onClick={() => setAdding(adding === d ? null : d)}>
+                        <button type="button" className="pm-cal-add" aria-label={t('Add a task on {date}', { date: fmtShort(d) })} onClick={() => setAdding(adding === d ? null : d)}>
                           +
                         </button>
                       </span>
@@ -183,12 +183,12 @@ export function PmCalendar({ project, tasks, filters, meta, reload, openTask }: 
                     <strong className="small">{fmtShort(adding)}</strong>
                     <QuickAdd
                       small
-                      placeholder={t('Neue Aufgabe…')}
+                      placeholder={t('New task…')}
                       onAdd={async (title) => {
                         if (await taskApi.create({ title, project_id: project.id, due_at: adding })) (setAdding(null), await reload());
                       }}
                     />
-                    <button type="button" className="icon-btn" aria-label={t('Schließen')} onClick={() => setAdding(null)}>
+                    <button type="button" className="icon-btn" aria-label={t('Close')} onClick={() => setAdding(null)}>
                       ✕
                     </button>
                   </div>
@@ -197,9 +197,9 @@ export function PmCalendar({ project, tasks, filters, meta, reload, openTask }: 
             );
           })}
         </div>
-        <aside className="pm-cal-undated" aria-label={t('Aufgaben ohne Datum')}>
-          <h4>{t('Ohne Datum (')}{undated.length})</h4>
-          <p className="muted small">{t('Auf einen Tag ziehen, um ein Fälligkeitsdatum zu setzen.')}</p>
+        <aside className="pm-cal-undated" aria-label={t('Tasks without a date')}>
+          <h4>{t('No date (')}{undated.length})</h4>
+          <p className="muted small">{t('Drag onto a day to set a due date.')}</p>
           {undated.slice(0, 40).map((tk) => (
             <button
               key={tk.id}
@@ -217,7 +217,7 @@ export function PmCalendar({ project, tasks, filters, meta, reload, openTask }: 
               {tk.title}
             </button>
           ))}
-          {!undated.length && <p className="muted small">{t('Alle Aufgaben haben ein Datum.')}</p>}
+          {!undated.length && <p className="muted small">{t('All tasks have a date.')}</p>}
         </aside>
       </div>
     </div>

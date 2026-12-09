@@ -21,35 +21,35 @@ import { LookStyle } from './LookStyle';
 
 const ACCENTS = ['#2563eb', '#0ea5e9', '#06b6d4', '#14b8a6', '#16a34a', '#84cc16', '#eab308', '#f97316', '#ef4444', '#ec4899', '#a855f7', '#6366f1', '#475569'];
 const MODE_LABEL: [Mode, string][] = [
-  ['light', 'Hell'],
-  ['dark', 'Dunkel'],
-  ['system', 'Wie das System'],
+  ['light', 'Light'],
+  ['dark', 'Dark'],
+  ['system', 'How the system works'],
 ];
-const DEPT_LEVEL_LABEL: Record<DeptLevel, string> = { off: 'Aus', subtle: 'Dezent', clear: 'Klar', vibrant: 'Vibrant' };
+const DEPT_LEVEL_LABEL: Record<DeptLevel, string> = { off: 'Off', subtle: 'Subtle', clear: 'Klar', vibrant: 'Vibrant' };
 const DEPT_LEVEL_HINT: Record<DeptLevel, string> = {
   off: 'Keine Bereichsfarben – alles in der Akzentfarbe.',
-  subtle: 'Farbige Symbole, ein Streifen an der offenen Seite und am Seitenkopf.',
-  clear: 'Getönte Menüpunkte und ein getönter Seitenkopf.',
-  vibrant: 'Verlauf im offenen Menüpunkt und im Seitenkopf.',
+  subtle: 'Farbige Symbole, a Streifen to the offenen Seite and am Seitenkopf.',
+  clear: 'Getönte Menüpunkte and a getönter Seitenkopf.',
+  vibrant: 'Verlauf in offenen Menüpunkt and in Seitenkopf.',
 };
 const PALETTE_LABEL: Record<DeptPalette, [string, string]> = {
   harmonic: ['Harmonisch', 'Farben rund um deine Akzentfarbe – ein ruhiges Gesamtbild.'],
-  rainbow: ['Regenbogen', 'Gleichmäßig verteilt und kräftig – am leichtesten zu unterscheiden.'],
-  muted: ['Gedeckt', 'Dieselbe Verteilung, aber zurückgenommen.'],
+  rainbow: ['Regenbogen', 'Gleichmäßig verteilt and kräftig – am leichtesten to unterscheiden.'],
+  muted: ['Gedeckt', 'the same Verteilung, aber zurückgenommen.'],
 };
 const PACKS: Record<IconPackId, [string, string]> = {
   line: ['Linien', 'Der Standard: klare Linien.'],
   fine: ['Fein', 'Dünne, leichte Linien.'],
-  bold: ['Kräftig', 'Dicke, abgerundete Linien.'],
-  square: ['Eckig', 'Kantig wie ein Pixel-Raster.'],
-  duotone: ['Duotone', 'Linien mit zarter Farbfläche in der Bereichsfarbe.'],
-  solid: ['Gefüllt', 'Handgezeichnete, gefüllte Symbole für das Menü.'],
+  bold: ['Strong', 'Dicke, abgerundete Linien.'],
+  square: ['Square', 'Kantig wie ein Pixel-Raster.'],
+  duotone: ['Duotone', 'Linien with zarter Farbfläche in the Bereichsfarbe.'],
+  solid: ['Double-flowered', 'Handgezeichnete, gefüllte Symbole for the Menü.'],
 };
 const SAMPLE_ICONS: IconName[] = ['dashboard', 'contacts', 'calendars', 'invoices', 'settings'];
 
 function Lock({ on }: { on?: boolean }) {
   return on ? (
-    <span className="ap-lock" title="Von deiner Agentur festgelegt">
+    <span className="ap-lock" title="Set by your agency">
       <Icon name="lock" size={13} /> Festgelegt
     </span>
   ) : null;
@@ -162,7 +162,7 @@ function AccentPicker({ p, lock }: { p: Prefs; lock: boolean }) {
         <span className="tag">Tag</span>
         <input type="text" defaultValue="Fokus-Ring" style={{ width: 150 }} aria-label="Beispiel-Eingabefeld" />
         <span className="muted small">
-          Text auf der Farbe: {a.on === '#ffffff' ? 'Weiß' : 'Schwarz'} ({contrast(a.on, a.brand).toFixed(1)}:1) – Links {contrast(a.text, k.panel).toFixed(1)}:1
+          Text auf der Farbe: {a.on === '#ffffff' ? 'White' : 'Schwarz'} ({contrast(a.on, a.brand).toFixed(1)}:1) – Links {contrast(a.text, k.panel).toFixed(1)}:1
         </span>
       </div>
     </>
@@ -174,7 +174,7 @@ function DeptSection({ p, lock }: { p: Prefs; lock: boolean }) {
   const dark = resolveDark(p.mode);
   return (
     <Section title="Bereichsfarben" tour="appearance-dept" lock={lock} hint="Jeder Bereich hat seine eigene Farbe, damit du dich auf einen Blick zurechtfindest.">
-      <Seg label="Intensität" value={p.dept} options={DEPT_LEVELS.map((l) => [l, DEPT_LEVEL_LABEL[l]] as [DeptLevel, string])} onChange={(v) => void update({ dept: v })} disabled={lock} />
+      <Seg label="Intensity" value={p.dept} options={DEPT_LEVELS.map((l) => [l, DEPT_LEVEL_LABEL[l]] as [DeptLevel, string])} onChange={(v) => void update({ dept: v })} disabled={lock} />
       <p className="muted small">{DEPT_LEVEL_HINT[p.dept]}</p>
       <div className="ap-pal" role="radiogroup" aria-label="Palette">
         {DEPT_PALETTES.map((id) => {
@@ -192,7 +192,7 @@ function DeptSection({ p, lock }: { p: Prefs; lock: boolean }) {
           );
         })}
       </div>
-      <Check checked={p.dept_tint} onChange={(v) => void update({ dept_tint: v })} label="Auch Buttons, Links und Reiter auf den Seiten eines Bereichs in dessen Farbe" tour="appearance-dept-tint" />
+      <Check checked={p.dept_tint} onChange={(v) => void update({ dept_tint: v })} label="also Buttons, Links and Reiter on the Seiten a Bereichs in dessen Farbe" tour="appearance-dept-tint" />
       <div className="ap-dept-row">
         {DEPTS.map((d) => (
           <span key={d.id} className="ap-dept-chip" data-dept={d.id}>
@@ -272,7 +272,7 @@ function Modules({ p, lock }: { p: Prefs; lock: boolean }) {
           Alle einblenden
         </button>
         <button className="btn secondary small" onClick={() => setShowAll(!look.showAll)}>
-          {look.showAll ? 'Ausgeblendete im Menü verbergen' : 'Im Menü vorübergehend alles zeigen'}
+          {look.showAll ? 'Ausgeblendete in Menü verbergen' : 'in Menü vorübergehend alles zeigen'}
         </button>
       </div>
     </Section>
@@ -289,30 +289,30 @@ export function Appearance() {
 
       <GoalCard goals={p.goals} locked={!!L.modules} />
 
-      <Section title="Theme" tour="appearance-theme" lock={L.theme} hint="Jedes Theme gibt es hell und dunkel; links die helle, rechts die dunkle Ansicht.">
+      <Section title="Theme" tour="appearance-theme" lock={L.theme} hint="Jedes Theme gibt es hell and dunkel; links the helle, rechts the dunkle Ansicht.">
         <div data-tour="appearance-mode" style={{ marginBottom: 12 }}>
-          <Seg label="Modus" value={p.mode} options={MODE_LABEL} onChange={(v) => void update({ mode: v })} disabled={L.theme} />
+          <Seg label="Mode" value={p.mode} options={MODE_LABEL} onChange={(v) => void update({ mode: v })} disabled={L.theme} />
         </div>
         <Themes p={p} lock={!!L.theme} />
       </Section>
 
-      <Section title="Stil & Fenster" tour="appearance-style" lock={L.style} hint="Wie Fenster, Karten, Leisten und Hintergrund aussehen – unabhängig von den Farben. Ein Klick auf eine Voreinstellung, darunter fein abstimmen.">
+      <Section title="Stil & Fenster" tour="appearance-style" lock={L.style} hint="Wie Fenster, Karten, Leisten and Hintergrund aussehen – unabhängig von the Farben. a click on a Voreinstellung, darunter fein abstimmen.">
         <LookStyle p={p} lock={!!L.style} />
       </Section>
 
-      <Section title="Akzentfarbe" tour="appearance-accent" lock={L.accent} hint="Für Buttons, Links, Auswahl und Fokus. Hover-Farbe und lesbare Schrift (schwarz oder weiß) werden automatisch abgeleitet.">
+      <Section title="Akzentfarbe" tour="appearance-accent" lock={L.accent} hint="for Buttons, Links, Auswahl and Fokus. Hover-Farbe and lesbare Schrift (schwarz or weiß) are automatisch abgeleitet.">
         <AccentPicker p={p} lock={!!L.accent} />
       </Section>
 
       <DeptSection p={p} lock={!!L.dept} />
 
-      <Section title="Seitenleiste" tour="appearance-sidebar" lock={L.sidebar} hint="„Nur Symbole“ macht die Leiste schmal – Namen erscheinen beim Darüberfahren. Umschalten mit Strg B (⌘ B). Am Handy bleibt das ausklappbare Menü.">
+      <Section title="Sidebar" tour="appearance-sidebar" lock={L.sidebar} hint="„Nur Symbole“ macht the Leiste schmal – Namen erscheinen beim Darüberfahren. Umschalten with Strg B (⌘ B). Am phone bleibt the ausklappbare Menü.">
         <Seg
-          label="Seitenleiste"
+          label="Sidebar"
           value={p.sidebar}
           options={[
             ['full', 'Voll'],
-            ['rail', 'Nur Symbole'],
+            ['rail', 'Icons Only'],
           ]}
           onChange={(v) => void update({ sidebar: v })}
           disabled={L.sidebar}
@@ -331,7 +331,7 @@ export function Appearance() {
         </div>
       </Section>
 
-      <Section title="Dichte und Schrift" tour="appearance-density" lock={L.density}>
+      <Section title="Density and font" tour="appearance-density" lock={L.density}>
         <div className="row">
           <div>
             <div className="small muted" style={{ marginBottom: 4 }}>
@@ -354,13 +354,13 @@ export function Appearance() {
               Schriftgröße
             </div>
             <Seg
-              label="Schriftgröße"
+              label="Font size"
               value={p.font}
               options={[
-                ['small', 'Klein'],
+                ['small', 'Small'],
                 ['normal', 'Normal'],
-                ['large', 'Groß'],
-                ['xlarge', 'Sehr groß'],
+                ['large', 'Large'],
+                ['xlarge', 'Extra Large'],
               ]}
               onChange={(v) => void update({ font: v })}
               disabled={L.density}

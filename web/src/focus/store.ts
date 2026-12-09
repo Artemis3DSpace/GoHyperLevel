@@ -5,7 +5,7 @@ import './shell.css';
 /**
  * Fokus-Modus in the shell (docs/living-boards.md#fokus-modus): the route `focus` is the mode – sidebar, top bar and bottom bar
  * step aside, a round button opens the menu as a drawer. The browser remembers that the person is in it, so opening the app on
- * its bare address (a reload, the next morning) comes back to it; leaving it – "Fokus beenden", Esc, a menu entry, a link in a
+ * its bare address (a reload, the next morning) comes back to it; leaving it – "Exit focus", Esc, a menu entry, a link in a
  * tile – forgets it again. Storage can be blocked (private mode): then the mode simply is not remembered.
  */
 
@@ -39,7 +39,7 @@ export function resumeFocus() {
   history.replaceState(null, '', `${BASE}/focus`);
 }
 
-/** Into focus mode, remembering the page it was entered from (where "Fokus beenden" leads back to). */
+/** Into focus mode, remembering the page it was entered from (where "Exit focus" leads back to). */
 export function enterFocus() {
   const here = location.pathname + location.search;
   if (!here.startsWith(`${BASE}/focus`)) set(FROM, here, session);

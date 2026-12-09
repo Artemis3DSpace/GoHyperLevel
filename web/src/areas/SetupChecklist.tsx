@@ -8,7 +8,7 @@ import { missingSetup, type SetupFacts, type SetupKey } from './setup-model';
 import './settings-easy.css';
 
 /**
- * "Was muss ich einrichten?" – at the top of Einstellungen in the Einfach-Modus: only the steps that are still missing
+ * "What do I need to set up?" – at the top of Einstellungen in the Einfach-Modus: only the steps that are still missing
  * (rules: ./setup-model.ts), each a link to the section that fixes it. Nothing missing → no card. ✕ hides it in this
  * browser for this sub-account.
  */
@@ -60,12 +60,12 @@ export function SetupChecklist() {
   const steps = missingSetup(facts);
   if (!steps.length) return null;
   const TEXT: Record<SetupKey, [string, string]> = {
-    company: [t('Firmendaten ergänzen'), t('Name, E-Mail und Adresse – stehen in E-Mails, Rechnungen und im Impressum.')],
-    email: [t('E-Mail-Versand einrichten'), t('Noch geht keine E-Mail raus („Nur speichern“). Postfach verbinden oder SMTP eintragen.')],
-    ai: [t('KI verbinden'), t('Einen KI-Schlüssel eintragen, damit Assistent und Agenten arbeiten können.')],
-    invoice: [t('Rechnungsangaben ergänzen'), t('Anschrift und Steuernummer – Pflicht auf jeder Rechnung.')],
-    payments: [t('Online-Zahlung verbinden'), t('Stripe, PayPal oder Mollie, damit Kunden direkt bezahlen können.')],
-    twofactor: [t('Zwei-Faktor-Login einschalten'), t('Schützt dein Admin-Konto mit einem Code aus einer App.')],
+    company: [t('Complete your company details'), t('Name, email and address – they appear in emails, invoices and the legal notice.')],
+    email: [t('Set up email sending'), t('No email goes out yet ("Only save"). Connect a mailbox or enter SMTP.')],
+    ai: [t('Connect AI'), t('Enter an AI key so the assistant and agents can work.')],
+    invoice: [t('Complete your invoice details'), t('Address and tax number – required on every invoice.')],
+    payments: [t('Connect online payment'), t('Stripe, PayPal or Mollie, so customers can pay right away.')],
+    twofactor: [t('Turn on two-factor login'), t('Protects your admin account with a code from an app.')],
   };
   const hide = () => {
     setHidden(true);
@@ -78,8 +78,8 @@ export function SetupChecklist() {
   return (
     <div className="card setup-card" data-tour="settings-setup">
       <div className="setup-card-head">
-        <h2>{t('Was muss ich einrichten?')}</h2>
-        <button type="button" className="icon-btn" onClick={hide} aria-label={t('Ausblenden')} title={t('Ausblenden')}>
+        <h2>{t('What do I need to set up?')}</h2>
+        <button type="button" className="icon-btn" onClick={hide} aria-label={t('Hide')} title={t('Hide')}>
           ✕
         </button>
       </div>

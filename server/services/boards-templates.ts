@@ -34,12 +34,12 @@ export interface Starter {
 }
 
 export const TEMPLATE_CATEGORIES: [string, string][] = [
-  ['vertrieb', 'Vertrieb'],
+  ['vertrieb', 'Sales'],
   ['service', 'Service'],
-  ['projekte', 'Projekte'],
+  ['projekte', 'Projects'],
   ['marketing', 'Marketing'],
-  ['agentur', 'Agentur'],
-  ['sonstiges', 'Sonstiges'],
+  ['agentur', 'Agency'],
+  ['sonstiges', 'Other'],
 ];
 
 const w = (type: string, x: number, y: number, ww: number, h: number, config: Record<string, unknown> = {}, title = ''): TemplateWidget => ({ type, x, y, w: ww, h, config, ...(title ? { title } : {}) });
@@ -48,8 +48,8 @@ const kpi = (preset: string, x: number, extra: Record<string, unknown> = {}) => 
 export const STARTERS: Starter[] = [
   {
     key: 'solo-cockpit',
-    name: 'Solo-Cockpit',
-    description: 'Alles für den Tag auf einen Blick: Kennzahlen, deine Aufgaben, Termine, Posteingang und Schnellaktionen.',
+    name: 'Solo cockpit',
+    description: 'Your whole day at a glance: KPIs, your tasks, appointments, inbox and quick actions.',
     icon: 'house',
     accent: 'blau',
     widgets: [
@@ -57,18 +57,18 @@ export const STARTERS: Starter[] = [
       kpi('new_contacts', 3),
       kpi('open_tasks', 6),
       kpi('paid_revenue', 9),
-      w('tasks', 0, 2, 4, 4, { due: 'today_overdue', mine: true }, 'Meine Aufgaben heute'),
+      w('tasks', 0, 2, 4, 4, { due: 'today_overdue', mine: true }, 'My tasks today'),
       w('agenda', 4, 2, 4, 4, { days: 7 }),
       w('inbox', 8, 2, 4, 4, { limit: 6 }),
       w('chart', 0, 6, 6, 4, { preset: 'revenue_by_month' }),
-      w('actions', 6, 6, 6, 2, { actions: [{ label: 'Neue Aufgabe', kind: 'task' }, { label: 'Neuer Kontakt', kind: 'contact' }, { label: 'Kalender', kind: 'page', page: 'calendars' }, { label: 'Rechnungen', kind: 'page', page: 'invoices' }] }, 'Schnellaktionen'),
-      w('notes', 6, 8, 6, 2, { text: '**Heute im Fokus**\n\n- Wichtigstes Gespräch führen\n- Offene Angebote nachfassen\n- Eine Sache abschließen, die seit Tagen liegt' }, 'Heute im Fokus'),
+      w('actions', 6, 6, 6, 2, { actions: [{ label: 'New task', kind: 'task' }, { label: 'New contact', kind: 'contact' }, { label: 'Calendar', kind: 'page', page: 'calendars' }, { label: 'Invoices', kind: 'page', page: 'invoices' }] }, 'Quick actions'),
+      w('notes', 6, 8, 6, 2, { text: '**Focus today**\n\n- Have the most important conversation\n- Follow up open quotes\n- Finish one thing that has been sitting for days' }, 'Focus today'),
     ],
   },
   {
     key: 'vertrieb',
-    name: 'Vertrieb',
-    description: 'Pipeline, Prognose, Win-Rate und die Deals, die Aufmerksamkeit brauchen.',
+    name: 'Sales',
+    description: 'Pipeline, forecast, win rate and the deals that need attention.',
     icon: 'deal',
     accent: 'grün',
     widgets: [
@@ -77,35 +77,35 @@ export const STARTERS: Starter[] = [
       kpi('win_rate', 6),
       kpi('won_revenue', 9),
       w('pipeline', 0, 2, 12, 5, { status: 'open', cards: 3 }),
-      w('list', 0, 7, 6, 4, { entity: 'deals', status: 'open', stale_days: 14, sort: 'oldest', limit: 8 }, 'Deals, die liegen bleiben'),
+      w('list', 0, 7, 6, 4, { entity: 'deals', status: 'open', stale_days: 14, sort: 'oldest', limit: 8 }, 'Stale deals'),
       w('chart', 6, 7, 6, 4, { preset: 'won_by_month' }),
-      w('tasks', 0, 11, 6, 4, { due: 'today_overdue', mine: true }, 'Meine Aufgaben'),
-      w('list', 6, 11, 6, 4, { entity: 'deals', status: 'open', min_value: 5000, sort: 'value', limit: 8 }, 'Große offene Deals'),
+      w('tasks', 0, 11, 6, 4, { due: 'today_overdue', mine: true }, 'My tasks'),
+      w('list', 6, 11, 6, 4, { entity: 'deals', status: 'open', min_value: 5000, sort: 'value', limit: 8 }, 'Large open deals'),
     ],
   },
   {
     key: 'agentur',
-    name: 'Agentur-Übersicht',
-    description: 'Kunden, Umsatz und Auslastung im Blick: Kontakte, Rechnungen, Abos, Tickets und die neuesten Gespräche.',
+    name: 'Agency overview',
+    description: 'Clients, revenue and load at a glance: contacts, invoices, subscriptions, tickets and latest conversations.',
     icon: 'company',
     accent: 'violett',
-    widgets: [kpi('new_contacts', 0), kpi('open_invoices', 3), kpi('mrr', 6), kpi('tickets_open', 9), w('chart', 0, 2, 6, 4, { preset: 'revenue_by_month' }), w('chart', 6, 2, 6, 4, { preset: 'leads_by_source', viz: 'donut' }), w('list', 0, 6, 6, 4, { entity: 'deals', status: 'open', sort: 'recent', limit: 8 }, 'Aktuelle Deals'), w('inbox', 6, 6, 6, 4, { limit: 7 }), w('tasks', 0, 10, 6, 4, { due: 'overdue', mine: false }, 'Überfällige Aufgaben im Team'), w('list', 6, 10, 6, 4, { entity: 'tickets', ticket_state: 'open', sort: 'priority', limit: 8 })],
+    widgets: [kpi('new_contacts', 0), kpi('open_invoices', 3), kpi('mrr', 6), kpi('tickets_open', 9), w('chart', 0, 2, 6, 4, { preset: 'revenue_by_month' }), w('chart', 6, 2, 6, 4, { preset: 'leads_by_source', viz: 'donut' }), w('list', 0, 6, 6, 4, { entity: 'deals', status: 'open', sort: 'recent', limit: 8 }, 'Current deals'), w('inbox', 6, 6, 6, 4, { limit: 7 }), w('tasks', 0, 10, 6, 4, { due: 'overdue', mine: false }, 'Overdue team tasks'), w('list', 6, 10, 6, 4, { entity: 'tickets', ticket_state: 'open', sort: 'priority', limit: 8 })],
   },
   {
     key: 'service',
     name: 'Service',
-    description: 'Tickets, Fristen und Zufriedenheit: was offen ist, was brennt und wie es läuft.',
+    description: 'Tickets, deadlines and satisfaction: what is open, what is burning and how it is going.',
     icon: 'ticket',
     accent: 'orange',
-    widgets: [kpi('tickets_open', 0), kpi('ticket_sla', 3), kpi('csat', 6), kpi('unread_conversations', 9), w('list', 0, 2, 6, 5, { entity: 'tickets', ticket_state: 'open', sort: 'priority', limit: 10 }, 'Offene Tickets'), w('chart', 6, 2, 6, 5, { preset: 'tickets_by_week' }), w('inbox', 0, 7, 6, 4, { limit: 6, only_unread: true }), w('chart', 6, 7, 3, 4, { preset: 'tickets_by_kind' }), w('notes', 9, 7, 3, 4, { text: '**Regeln für dringende Tickets**\n\n1. Innerhalb einer Stunde antworten\n2. Bei Ausfall: Team informieren\n3. Nach der Lösung nachfragen' }, 'Eskalation')],
+    widgets: [kpi('tickets_open', 0), kpi('ticket_sla', 3), kpi('csat', 6), kpi('unread_conversations', 9), w('list', 0, 2, 6, 5, { entity: 'tickets', ticket_state: 'open', sort: 'priority', limit: 10 }, 'Open tickets'), w('chart', 6, 2, 6, 5, { preset: 'tickets_by_week' }), w('inbox', 0, 7, 6, 4, { limit: 6, only_unread: true }), w('chart', 6, 7, 3, 4, { preset: 'tickets_by_kind' }), w('notes', 9, 7, 3, 4, { text: '**Rules for urgent tickets**\n\n1. Reply within one hour\n2. On outage: inform the team\n3. Follow up after the fix' }, 'Escalation')],
   },
   {
     key: 'projekte',
-    name: 'Projekte',
-    description: 'Aufgaben, Termine und Fristen der Projektplanung – wer hat was, was ist überfällig.',
+    name: 'Projects',
+    description: 'Tasks, appointments and deadlines from project planning — who has what, what is overdue.',
     icon: 'project',
     accent: 'türkis',
-    widgets: [kpi('open_tasks', 0), kpi('overdue_tasks', 3), kpi('tasks_done', 6), kpi('appointments', 9), w('tasks', 0, 2, 6, 5, { due: 'week', mine: false, limit: 10 }, 'Fällig in den nächsten 7 Tagen'), w('chart', 6, 2, 6, 5, { preset: 'tasks_by_user' }), w('agenda', 0, 7, 6, 4, { days: 10 }), w('tasks', 6, 7, 6, 4, { due: 'today_overdue', mine: true }, 'Meine Aufgaben')],
+    widgets: [kpi('open_tasks', 0), kpi('overdue_tasks', 3), kpi('tasks_done', 6), kpi('appointments', 9), w('tasks', 0, 2, 6, 5, { due: 'week', mine: false, limit: 10 }, 'Due in the next 7 days'), w('chart', 6, 2, 6, 5, { preset: 'tasks_by_user' }), w('agenda', 0, 7, 6, 4, { days: 10 }), w('tasks', 6, 7, 6, 4, { due: 'today_overdue', mine: true }, 'My tasks')],
   },
 ];
 
@@ -113,7 +113,7 @@ export const starterByKey = (key: string) => STARTERS.find((s) => s.key === key)
 
 /** The state a new board gets from template widgets, through the patch engine (up to 25 widgets per round). */
 export function stateFromTemplate(t: { name: string; icon: string; accent: string; widgets: TemplateWidget[] }, p: PatchEnv): { state: BoardState; errors: string[] } {
-  let state: BoardState = { name: cleanLine(t.name, LIMITS.name) || 'Neues Board', icon: cleanIcon(t.icon), accent: cleanAccent(t.accent) ?? '', spec: emptySpec() };
+  let state: BoardState = { name: cleanLine(t.name, LIMITS.name) || 'New board', icon: cleanIcon(t.icon), accent: cleanAccent(t.accent) ?? '', spec: emptySpec() };
   const errors: string[] = [];
   const ops: Op[] = t.widgets.slice(0, LIMITS.widgets).map((x) => ({ op: 'add', type: x.type, ...(x.title ? { title: x.title } : {}), config: x.config ?? {}, x: x.x, y: x.y, w: x.w, h: x.h }));
   for (let i = 0; i < ops.length; i += LIMITS.ops) {
@@ -153,21 +153,21 @@ export const integrityOf = (t: { name: string; icon: string; accent: string; wid
 
 /** What the report sources of kpi and chart presets belong to, in the person's words. */
 const SOURCE_AREA: Record<string, string> = {
-  contacts: 'Kontakte & Aufgaben',
-  tasks: 'Kontakte & Aufgaben',
+  contacts: 'Contacts & tasks',
+  tasks: 'Contacts & tasks',
   opportunities: 'Opportunities',
-  appointments: 'Kalender',
-  messages: 'Konversationen',
-  conversations: 'Konversationen',
-  calls: 'Konversationen',
-  invoices: 'Rechnungen & Produkte',
-  invoice_items: 'Rechnungen & Produkte',
-  subscriptions: 'Rechnungen & Produkte',
-  form_submissions: 'Formulare',
+  appointments: 'Calendar',
+  messages: 'Conversations',
+  conversations: 'Conversations',
+  calls: 'Conversations',
+  invoices: 'Invoices & products',
+  invoice_items: 'Invoices & products',
+  subscriptions: 'Invoices & products',
+  form_submissions: 'Forms',
   tickets: 'Service',
   csat_responses: 'Service',
 };
-const ENTITY_AREA: Record<string, string> = { deals: 'Opportunities', contacts: 'Kontakte & Aufgaben', tasks: 'Kontakte & Aufgaben', tickets: 'Service' };
+const ENTITY_AREA: Record<string, string> = { deals: 'Opportunities', contacts: 'Contacts & tasks', tasks: 'Contacts & tasks', tickets: 'Service' };
 
 export interface TemplateReview {
   verdict: 'ok' | 'warn' | 'fail';
@@ -204,7 +204,7 @@ export function reviewTemplate(t: { widgets: TemplateWidget[] }, p: { reg: Widge
       const source = (cfg.config.query as { source?: string } | null)?.source ?? preset?.query.source;
       if (source) areas.add(SOURCE_AREA[source] ?? source);
     }
-    if (def.type === 'list') areas.add(ENTITY_AREA[String(cfg.config.entity)] ?? 'Daten des Sub-Accounts');
+    if (def.type === 'list') areas.add(ENTITY_AREA[String(cfg.config.entity)] ?? 'Sub-account data');
     if (def.type === 'embed' && cfg.config.url) {
       const h = p.hostOf(String(cfg.config.url));
       if (h) hosts.add(h);

@@ -6,21 +6,21 @@ import { Badge, Check, CodeBox, Field, Input, Select, Spinner, TagInput, act, co
 /** Workflow trigger "Webhook empfangen": secret URL, test data, field mapping, signature, rate limit. */
 
 const TARGETS: [string, string][] = [
-  ['email', 'E-Mail'],
-  ['phone', 'Telefon'],
-  ['first_name', 'Vorname'],
-  ['last_name', 'Nachname'],
-  ['name', 'Name (wird geteilt)'],
-  ['company', 'Firma'],
-  ['address', 'Adresse'],
-  ['city', 'Ort'],
-  ['postal_code', 'PLZ'],
-  ['country', 'Land'],
+  ['email', 'Email'],
+  ['phone', 'Phone'],
+  ['first_name', 'First name'],
+  ['last_name', 'Last name'],
+  ['name', 'Name (will be shared)'],
+  ['company', 'Company'],
+  ['address', 'Address'],
+  ['city', 'City'],
+  ['postal_code', 'Postcode'],
+  ['country', 'Country'],
   ['website', 'Website'],
-  ['source', 'Quelle'],
-  ['date_of_birth', 'Geburtstag'],
+  ['source', 'Source'],
+  ['date_of_birth', 'Birthday'],
   ['tags', 'Tags'],
-  ['dnd', 'Nicht stören'],
+  ['dnd', 'Do not disturb'],
 ];
 
 /** Suggests a target for a payload path from its last segment. */
@@ -71,7 +71,7 @@ export function InboundWebhookTrigger({ workflowId }: { workflowId: string }) {
   const cap = c.captures[Math.min(capture, c.captures.length - 1)];
   const fields: { path: string; sample: string }[] = cap?.fields ?? [];
   const targets: [string, string][] = [...TARGETS, ...c.custom_fields.map((f: any) => [`custom.${f.key}`, `Eigenes Feld: ${f.label}`] as [string, string])];
-  const save = async (patch: any, ok = 'Gespeichert') => {
+  const save = async (patch: any, ok = 'Saved') => {
     const r = await act(() => api.put(`/api/inbound-webhooks/${workflowId}`, patch), ok);
     if (r) cfg.setData(r);
     return r;
@@ -89,9 +89,9 @@ export function InboundWebhookTrigger({ workflowId }: { workflowId: string }) {
       </Field>
       <div className="row inbound-meta">
         <span className="muted small">
-          {c.hits ? `${c.hits} ${c.hits === 1 ? 'Aufruf' : 'Aufrufe'} · zuletzt ${dt(c.last_at)}: ${c.last_status}` : 'Noch nicht aufgerufen'}
+          {c.hits ? `${c.hits} ${c.hits === 1 ? 'Call to action' : 'Views'} · zuletzt ${dt(c.last_at)}: ${c.last_status}` : 'Noch nicht aufgerufen'}
         </span>
-        <button className="btn small ghost" onClick={() => confirmAsk('Neue URL erzeugen? Die alte funktioniert dann nicht mehr.') && act(() => api.post(`/api/inbound-webhooks/${workflowId}/rotate`, {}), 'Neue URL').then((r) => r && cfg.setData(r))}>
+        <button className="btn small ghost" onClick={() => confirmAsk('Generate a new URL? The old one then stops working.') && act(() => api.post(`/api/inbound-webhooks/${workflowId}/rotate`, {}), 'Neue URL').then((r) => r && cfg.setData(r))}>
           Neue URL
         </button>
       </div>
@@ -106,7 +106,7 @@ export function InboundWebhookTrigger({ workflowId }: { workflowId: string }) {
               {waiting ? 'Warte auf Anfrage …' : 'Auf Test-Daten warten'}
             </button>
             {c.captures.length > 0 && (
-              <button className="btn small ghost" aria-label="Test-Daten löschen" onClick={() => act(() => api.del(`/api/inbound-webhooks/${workflowId}/captures`)).then((r) => r && cfg.setData(r))}>
+              <button className="btn small ghost" aria-label="Test-Daten delete" onClick={() => act(() => api.del(`/api/inbound-webhooks/${workflowId}/captures`)).then((r) => r && cfg.setData(r))}>
                 <Icon name="trash" />
               </button>
             )}
@@ -153,7 +153,7 @@ export function InboundWebhookTrigger({ workflowId }: { workflowId: string }) {
         <button className="btn small ghost" onClick={() => setMapping([...mapping, { from: '', to: '' }])}>
           + Zuordnung
         </button>
-        <Field label="Zusätzliche Tags für jeden Kontakt">
+        <Field label="Zusätzliche Tags for jeden Kontakt">
           <TagInput value={tags} onChange={setTags} />
         </Field>
         <div className="row" style={{ gap: 6 }}>

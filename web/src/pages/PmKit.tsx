@@ -196,7 +196,7 @@ export function useStored<T extends string>(key: string, initial: T): [T, (v: T)
 
 export const PRIORITY_COLORS = ['var(--muted)', '#64748b', '#2563eb', '#ea580c', '#dc2626'];
 /** German labels (message ids of the pm catalog); prioLabel() shows one in the UI language. */
-export const PRIORITY_LABELS = ['Keine', 'Niedrig', 'Normal', 'Hoch', 'Dringend'];
+export const PRIORITY_LABELS = ['None', 'Low', 'Normal', 'Up', 'Urgent'];
 export const prioLabel = (p: number) => {
   const t = tr('pm');
   return t(PRIORITY_LABELS[p] ?? '');
@@ -206,7 +206,7 @@ export function PriorityFlag({ value, label }: { value: number; label?: boolean 
   const t = useT('pm');
   if (!value) return label ? <span className="muted small">–</span> : null;
   return (
-    <span className="pm-prio" style={{ color: PRIORITY_COLORS[value] }} title={t('Priorität: {label}', { label: prioLabel(value) })}>
+    <span className="pm-prio" style={{ color: PRIORITY_COLORS[value] }} title={t('Priority: {label}', { label: prioLabel(value) })}>
       <Icon name="flag" size={13} />
       {label && <span>{prioLabel(value)}</span>}
     </span>
@@ -318,8 +318,8 @@ export function Pop({ button, children, width = 260, label, className, disabled 
 
 export function PeoplePicker({ team, value, onChange, label: labelProp, single, empty: emptyProp, disabled }: { team: Person[]; value: string[]; onChange: (ids: string[]) => void; label?: string; single?: boolean; empty?: string; disabled?: boolean }) {
   const t = useT('pm');
-  const label = labelProp ?? t('Zuständige');
-  const empty = emptyProp ?? t('Zuweisen');
+  const label = labelProp ?? t('Assignees');
+  const empty = emptyProp ?? t('Assign');
   const [q, setQ] = useState('');
   const chosen = team.filter((p) => value.includes(p.id));
   return (
@@ -331,7 +331,7 @@ export function PeoplePicker({ team, value, onChange, label: labelProp, single, 
         chosen.length ? (
           <>
             <AvatarStack people={chosen} max={4} />
-            <span className="pm-people-names">{chosen.length === 1 ? chosen[0].name : t.plural(chosen.length, { other: '{n} Personen' })}</span>
+            <span className="pm-people-names">{chosen.length === 1 ? chosen[0].name : t.plural(chosen.length, { other: '{n} people' })}</span>
           </>
         ) : (
           <span className="muted">{empty}</span>
@@ -340,7 +340,7 @@ export function PeoplePicker({ team, value, onChange, label: labelProp, single, 
     >
       {(close) => (
         <div className="pm-people">
-          {team.length > 6 && <input type="search" placeholder={t('Person suchen…')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Person suchen')} />}
+          {team.length > 6 && <input type="search" placeholder={t('Search people…')} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t('Search people')} />}
           <div className="pm-people-list">
             {team
               .filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()))
@@ -362,11 +362,11 @@ export function PeoplePicker({ team, value, onChange, label: labelProp, single, 
                   </label>
                 );
               })}
-            {!team.length && <p className="muted small">{t('Noch niemand im Team.')}</p>}
+            {!team.length && <p className="muted small">{t('Nobody in the team yet.')}</p>}
           </div>
           {value.length > 0 && (
             <button type="button" className="btn small secondary" onClick={() => (onChange([]), close())}>
-              {t('Niemand')}
+              {t('Nobody')}
             </button>
           )}
         </div>
@@ -414,9 +414,9 @@ export function DueChip({ task, tz, today }: { task: Pick<Task, 'due_at' | 'star
   if (!due && !start) return null;
   const late = !task.done && !!due && due < today;
   const soon = !task.done && !!due && due === today;
-  const text = start && due && start !== due ? `${fmtShort(start)} – ${fmtShort(due)}` : due ? relDay(due, today) : t('ab {date}', { date: fmtShort(start!) });
+  const text = start && due && start !== due ? `${fmtShort(start)} – ${fmtShort(due)}` : due ? relDay(due, today) : t('from {date}', { date: fmtShort(start!) });
   return (
-    <span className={`pm-due${late ? ' late' : soon ? ' today' : ''}`} title={due ? (timeOf(task.due_at, tz) ? t('Fällig {date}, {time} Uhr', { date: fmtFull(due), time: timeOf(task.due_at, tz) }) : t('Fällig {date}', { date: fmtFull(due) })) : undefined}>
+    <span className={`pm-due${late ? ' late' : soon ? ' today' : ''}`} title={due ? (timeOf(task.due_at, tz) ? t('Due {date}, {time}', { date: fmtFull(due), time: timeOf(task.due_at, tz) }) : t('Due {date}', { date: fmtFull(due) })) : undefined}>
       <Icon name={task.milestone ? 'flag' : 'schedule'} size={12} /> {text}
     </span>
   );
@@ -464,7 +464,7 @@ export function LinkPicker({ type, label, value, onChange }: { type: 'contact' |
     return (
       <div className="pm-linkval">
         <span>{value.name}</span>
-        <button type="button" className="icon-btn" onClick={() => onChange(null)} aria-label={t('{label} entfernen', { label })}>
+        <button type="button" className="icon-btn" onClick={() => onChange(null)} aria-label={t('Remove {label}', { label })}>
           ✕
         </button>
       </div>
@@ -474,8 +474,8 @@ export function LinkPicker({ type, label, value, onChange }: { type: 'contact' |
       <input
         type="search"
         value={q}
-        placeholder={t('{label} suchen…', { label })}
-        aria-label={t('{label} suchen', { label })}
+        placeholder={t('Search {label}…', { label })}
+        aria-label={t('Search {label}', { label })}
         onFocus={() => setOpen(true)}
         onChange={(e) => (setQ(e.target.value), setOpen(true))}
         onBlur={() => setTimeout(() => setOpen(false), 150)}
@@ -498,7 +498,7 @@ export function LinkPicker({ type, label, value, onChange }: { type: 'contact' |
 
 export function QuickAdd({ placeholder: placeholderProp, onAdd, small, tour }: { placeholder?: string; onAdd: (title: string) => Promise<unknown> | unknown; small?: boolean; tour?: string }) {
   const t = useT('pm');
-  const placeholder = placeholderProp ?? t('Aufgabe hinzufügen…');
+  const placeholder = placeholderProp ?? t('Add a task…');
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async () => {
@@ -526,7 +526,7 @@ export function QuickAdd({ placeholder: placeholderProp, onAdd, small, tour }: {
       />
       {text.trim() && (
         <button type="button" className="btn small" onClick={submit} disabled={busy}>
-          {t('Hinzufügen')}
+          {t('Add')}
         </button>
       )}
     </div>
@@ -560,8 +560,8 @@ export const taskApi = {
   dates: async (id: string, body: { start?: string | null; due?: string | null; cascade?: boolean }) => {
     const r = await act(() => api.patch<{ task: Task; shifted: Task[]; blocked: string[] }>(`/api/pm/tasks/${id}/dates`, body));
     const t = tr('pm');
-    if (r?.shifted?.length) toast(t.plural(r.shifted.length, { one: '{n} abhängige Aufgabe mitverschoben', other: '{n} abhängige Aufgaben mitverschoben' }));
-    if (r?.blocked?.length) toast(t.plural(r.blocked.length, { one: '{n} erledigte Aufgabe bleibt unverändert', other: '{n} erledigte Aufgaben bleiben unverändert' }));
+    if (r?.shifted?.length) toast(t.plural(r.shifted.length, { one: '{n} abhängige Aufgabe mitverschoben', other: '{n} dependent tasks moved along' }));
+    if (r?.blocked?.length) toast(t.plural(r.blocked.length, { one: '{n} erledigte Aufgabe bleibt unverändert', other: '{n} completed tasks stay unchanged' }));
     return r;
   },
 };
@@ -613,7 +613,7 @@ export const isFiltered = (f: Filters) => !!(f.q || f.assignee || f.status || f.
 export function FilterBar({ value, onChange, team, statuses, tags, tour }: { value: Filters; onChange: (f: Filters) => void; team: Person[]; statuses: Status[]; tags: string[]; tour?: string }) {
   const t = useT('pm');
   const set = (patch: Partial<Filters>) => onChange({ ...value, ...patch });
-  // On a phone only the search shows; the rest opens with "Filter".
+  // On a phone only the search shows; the rest opens with "Filters".
   const [narrow, setNarrow] = useState(() => window.matchMedia('(max-width: 860px)').matches);
   const [open, setOpen] = useState(false);
   useEffect(() => {
@@ -626,18 +626,18 @@ export function FilterBar({ value, onChange, team, statuses, tags, tour }: { val
   const expanded = !narrow || open;
   return (
     <div className="pm-filters" data-tour={tour}>
-      <input type="search" value={value.q} onChange={(e) => set({ q: e.target.value })} placeholder={t('Suchen…')} aria-label={t('Aufgaben suchen')} className="pm-q" />
+      <input type="search" value={value.q} onChange={(e) => set({ q: e.target.value })} placeholder={t('Search…')} aria-label={t('Search tasks')} className="pm-q" />
       {narrow && (
         <button type="button" className="btn small secondary" aria-expanded={open} onClick={() => setOpen(!open)}>
-          <Icon name="filter" size={13} /> {t('Filter')}{active ? ` (${active})` : ''}
+          <Icon name="filter" size={13} /> {t('Filters')}{active ? ` (${active})` : ''}
         </button>
       )}
       {expanded && (
         <>
-          <select value={value.assignee} onChange={(e) => set({ assignee: e.target.value })} aria-label={t('Zuständig')}>
-            <option value="">{t('Alle Personen')}</option>
-            <option value="me">{t('Meine')}</option>
-            <option value="none">{t('Nicht zugewiesen')}</option>
+          <select value={value.assignee} onChange={(e) => set({ assignee: e.target.value })} aria-label={t('Owner')}>
+            <option value="">{t('All people')}</option>
+            <option value="me">{t('Mine')}</option>
+            <option value="none">{t('Unassigned')}</option>
             {team.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -645,35 +645,35 @@ export function FilterBar({ value, onChange, team, statuses, tags, tour }: { val
             ))}
           </select>
           <select value={value.status} onChange={(e) => set({ status: e.target.value })} aria-label="Status">
-            <option value="">{t('Alle Status')}</option>
-            <option value="todo">{t('Zu erledigen')}</option>
-            <option value="active">{t('In Arbeit')}</option>
-            <option value="done">{t('Erledigt')}</option>
+            <option value="">{t('All statuses')}</option>
+            <option value="todo">{t('To do')}</option>
+            <option value="active">{t('In progress')}</option>
+            <option value="done">{t('Done')}</option>
             {statuses.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
               </option>
             ))}
           </select>
-          <select value={value.priority} onChange={(e) => set({ priority: e.target.value })} aria-label={t('Priorität')}>
-            <option value="">{t('Alle Prioritäten')}</option>
+          <select value={value.priority} onChange={(e) => set({ priority: e.target.value })} aria-label={t('Priority')}>
+            <option value="">{t('All priorities')}</option>
             {[4, 3, 2, 1, 0].map((p) => (
               <option key={p} value={p}>
                 {prioLabel(p)}
               </option>
             ))}
           </select>
-          <select value={value.due} onChange={(e) => set({ due: e.target.value })} aria-label={t('Fällig')}>
-            <option value="">{t('Jede Fälligkeit')}</option>
-            <option value="overdue">{t('Überfällig')}</option>
-            <option value="today">{t('Heute')}</option>
-            <option value="week">{t('Nächste 7 Tage')}</option>
-            <option value="month">{t('Nächste 30 Tage')}</option>
-            <option value="none">{t('Ohne Datum')}</option>
+          <select value={value.due} onChange={(e) => set({ due: e.target.value })} aria-label={t('Due')}>
+            <option value="">{t('Any due date')}</option>
+            <option value="overdue">{t('Overdue')}</option>
+            <option value="today">{t('Today')}</option>
+            <option value="week">{t('Next 7 days')}</option>
+            <option value="month">{t('Next 30 days')}</option>
+            <option value="none">{t('No date')}</option>
           </select>
           {tags.length > 0 && (
-            <select value={value.tag} onChange={(e) => set({ tag: e.target.value })} aria-label="Tag">
-              <option value="">{t('Alle Tags')}</option>
+            <select value={value.tag} onChange={(e) => set({ tag: e.target.value })} aria-label="Day">
+              <option value="">{t('All tags')}</option>
               {tags.map((tag) => (
                 <option key={tag} value={tag}>
                   {tag}
@@ -682,13 +682,13 @@ export function FilterBar({ value, onChange, team, statuses, tags, tour }: { val
             </select>
           )}
           <label className="check pm-check-inline">
-            <input type="checkbox" checked={value.done} onChange={(e) => set({ done: e.target.checked })} /> {t('Erledigte zeigen')}
+            <input type="checkbox" checked={value.done} onChange={(e) => set({ done: e.target.checked })} /> {t('Show completed')}
           </label>
         </>
       )}
       {isFiltered(value) && (
         <button type="button" className="btn small secondary" onClick={() => onChange(NO_FILTERS)}>
-          {t('Zurücksetzen')}
+          {t('Reset')}
         </button>
       )}
     </div>

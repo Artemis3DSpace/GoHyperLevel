@@ -223,13 +223,13 @@ export function drawView(ctx: Ctx, r: Rect, view: View | undefined, loading: boo
     case 'locked':
       return quiet(ctx, inner, t, `Gesperrt – ${view.reason}`, t.muted);
     case 'embed':
-      return quiet(ctx, inner, t, 'Eingebettete Seite: in XR nicht darstellbar. Im Browser öffnen.');
+      return quiet(ctx, inner, t, 'Eingebettete Seite: in XR not darstellbar. in Browser öffnen.');
     case 'frame':
-      return quiet(ctx, inner, t, 'Plugin-Ansicht: in XR nicht darstellbar. Im Browser öffnen.');
+      return quiet(ctx, inner, t, 'Plugin-Ansicht: in XR not darstellbar. in Browser öffnen.');
     case 'actions':
       return quiet(ctx, inner, t, 'Schnellaktionen gibt es im Browser. In XR sprichst du mit dem Board.');
     default:
-      return quiet(ctx, inner, t, 'Dieses Widget lässt sich hier nicht darstellen.');
+      return quiet(ctx, inner, t, 'Dieses Widget lässt sich here not darstellen.');
   }
 }
 
@@ -444,7 +444,7 @@ function kanban(ctx: Ctx, r: Rect, t: XrTheme, v: Extract<View, { kind: 'kanban'
 }
 
 function agenda(ctx: Ctx, r: Rect, t: XrTheme, v: Extract<View, { kind: 'agenda' }>) {
-  if (!v.days.length) return quiet(ctx, r, t, v.empty ?? 'Keine Termine.');
+  if (!v.days.length) return quiet(ctx, r, t, v.empty ?? 'No appointments.');
   let y = r.y;
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
@@ -523,7 +523,7 @@ function report(ctx: Ctx, r: Rect, t: XrTheme, viz: string, result: any) {
     if (viz === 'kpi') return bigNumber(ctx, r, t, { kind: 'number', value: typeof v === 'number' ? v : null, label: result?.measures?.[0]?.label, format: (result?.measures?.[0]?.format ?? 'number') as NumberFormat });
   }
   const { points, format, measure } = reportPoints(result);
-  if (!points.length) return quiet(ctx, r, t, 'Keine Daten im Zeitraum.');
+  if (!points.length) return quiet(ctx, r, t, 'No data in this period.');
   const top = r.y + 24;
   const bottom = r.y + r.h - 34;
   const left = r.x + 6;
@@ -598,7 +598,7 @@ export interface HudState {
   /** What was understood, what happened, an error. */
   message?: string;
   messageTone?: 'normal' | 'error' | 'good';
-  /** A proposal that waits for "Übernehmen". */
+  /** A proposal that waits for "Apply". */
   proposal?: { summary: string; risk: string } | null;
   /** The buttons this panel shows (the board: mic + reset + exit; the canvas: refresh + exit). */
   buttons: HudButton[];
@@ -606,7 +606,7 @@ export interface HudState {
   hover?: HudButton | null;
 }
 
-const BUTTON_LABEL: Record<HudButton, string> = { mic: 'Sprechen', apply: 'Übernehmen', reject: 'Verwerfen', reset: 'Neu anordnen', exit: 'Beenden', refresh: 'Aktualisieren', theme: 'Hell / Dunkel' };
+const BUTTON_LABEL: Record<HudButton, string> = { mic: 'Voice', apply: 'Apply', reject: 'Discard', reset: 'Neu anordnen', exit: 'End', refresh: 'Update', theme: 'Hell / Dunkel' };
 
 /** Draws the control panel and returns where its buttons are (texture pixels), for pointing at them. */
 export function drawHud(ctx: Ctx, W: number, H: number, s: HudState, t: XrTheme): HudRegion[] {
@@ -643,7 +643,7 @@ export function drawHud(ctx: Ctx, W: number, H: number, s: HudState, t: XrTheme)
   } else {
     ctx.font = font(16, 400);
     ctx.fillStyle = t.muted;
-    const hint = s.readOnly ? 'Nur Ansicht: du darfst dieses Board nicht ändern.' : s.mic === 'off' && s.buttons.includes('mic') ? 'Sprachsteuerung: erst unter Einstellungen → Stimme einrichten.' : s.buttons.includes('mic') ? 'Halte „Sprechen“ und sag z. B. „Zeig mir die offenen Angebote“.' : 'Panel greifen und ziehen: verschieben.';
+    const hint = s.readOnly ? 'Nur Ansicht: du darfst dieses Board not ändern.' : s.mic === 'off' && s.buttons.includes('mic') ? 'Sprachsteuerung: only under Settings → Stimme einrichten.' : s.buttons.includes('mic') ? 'Halte „Sprechen“ and sag z. B. „Zeig mir the offenen Angebote“.' : 'Panel greifen and ziehen: verschieben.';
     wrapText(ctx, hint, w - 40, 2).forEach((l, i) => ctx.fillText(l, 20, 66 + i * 23));
   }
   // buttons
@@ -675,7 +675,7 @@ export function drawHud(ctx: Ctx, W: number, H: number, s: HudState, t: XrTheme)
     ctx.fillStyle = recording || primary ? '#ffffff' : t.text;
     ctx.font = font(18, 700);
     ctx.textAlign = 'center';
-    const label = id === 'mic' ? (s.mic === 'recording' ? 'Ich höre zu …' : s.mic === 'working' ? 'Ich schreibe mit …' : '🎤 Sprechen') : BUTTON_LABEL[id];
+    const label = id === 'mic' ? (s.mic === 'recording' ? 'Listening …' : s.mic === 'working' ? 'Transcribing …' : '🎤 Sprechen') : BUTTON_LABEL[id];
     ctx.fillText(ellipsize(ctx, label, bw - 14), x + bw / 2, y + bh / 2 + 6);
     regions.push({ id, x: x * DESIGN_SCALE, y: y * DESIGN_SCALE, w: bw * DESIGN_SCALE, h: bh * DESIGN_SCALE });
     x += bw + gap;

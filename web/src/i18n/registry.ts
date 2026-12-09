@@ -27,12 +27,7 @@ export const LOCALES = {
 export type Locale = keyof typeof LOCALES;
 export const SOURCE_LOCALE = 'de' satisfies Locale;
 
-/**
- * Artemis Fusion: lock the customer UI to English until multilingual work is explicitly authorised.
- * German remains the in-code source locale (message ids); catalogs for `en` still load. UI switchers hide
- * when this is set.
- */
-export const UI_LOCALE_LOCK: Locale | null = 'en';
+export { UI_LOCALE_LOCK } from './lock-flag';
 
 /**
  * Namespaces: the texts of a group of files (paths relative to web/src). `complete: true` means every text in those files
@@ -48,7 +43,7 @@ export const NAMESPACES = {
   shell: {
     complete: true,
     // `file#A,B` = only those components of a file (the top-bar buttons of areas that are not translated yet)
-    files: ['main.tsx', 'nav.tsx', 'nav-palette.tsx', 'theme/Sidebar.tsx', 'ios/TabBar.tsx', 'ios/tabs.ts', 'ios/MasterDetail.tsx', 'pages/PmGlobal.tsx', 'demo.tsx', 'undo/Undo.tsx#ToastView,HistoryButton', 'agent/Panel.tsx#AgentButton', 'pages/Feedback.tsx#FeedbackButton'],
+    files: ['main.tsx', 'nav.tsx', 'nav-palette.tsx', 'theme/Sidebar.tsx', 'ios/TabBar.tsx', 'ios/tabs.ts', 'ios/MasterDetail.tsx', 'ios/IosLayer.tsx#ShortcutSheet,Shortcuts', 'ios/shortcuts.ts', 'pages/PmGlobal.tsx', 'demo.tsx', 'undo/Undo.tsx#ToastView,HistoryButton', 'agent/Panel.tsx#AgentButton', 'pages/Feedback.tsx#FeedbackButton'],
   },
   login: { complete: true, files: ['pages/Login.tsx', 'webauthn.ts'] },
   dashboard: { complete: true, files: ['pages/Dashboard.tsx'] },
@@ -57,6 +52,8 @@ export const NAMESPACES = {
     // the list's filters and badges that live in their areas' files
     files: ['pages/Contacts.tsx', 'pages/ObjectKit.tsx#CompanyFilter', 'pages/LeadScoring.tsx#LeadScoreFilter', 'pages/HealthScore.tsx#HealthBadge,HealthFilter,ContactService', 'pages/Attribution.tsx#AttributionFilter,ContactAttribution', 'pages/ContactFollowUp.tsx'],
   },
+  // companies list + company page (Artemis Fusion English lock – was still German source-only)
+  companies: { complete: true, files: ['pages/Companies.tsx'] },
   deals: { complete: true, files: ['pages/Opportunities.tsx', 'pages/DealBoard.tsx', 'pages/deal-kit.ts', 'pages/DealList.tsx'] },
   inbox: { complete: true, files: ['pages/Conversations.tsx', 'pages/MsgDrafts.tsx', 'pages/TeamInboxKit.tsx', 'pages/MetaInbox.tsx#ChannelFilter', 'pages/Tickets.tsx#TicketFromConversation'] },
   calendar: { complete: true, files: ['pages/Calendars.tsx', 'pages/OAuthConnect.tsx#CalendarConnectionInfo'] },
@@ -127,7 +124,8 @@ export const NAMESPACES = {
   // tag colours and categories (settings card, the shared chip component)
   tags: { complete: true, files: ['pages/TagMeta.tsx', 'tag-chip.tsx', 'color-pick.tsx'] },
   // the shared list-view building block: smart-list tabs, column picker, filter rows, table with selection, bulk bar, pager
-  lists: { complete: true, files: ['pages/ListKit.tsx'] },
+  // + ObjectKit saved views / CSV import / pager used by companies and custom objects
+  lists: { complete: true, files: ['pages/ListKit.tsx', 'pages/ObjectKit.tsx#ViewsBar,Pager,CsvImportModal'] },
   // mark as spam and block sender (conversation header)
   spam: { complete: true, files: ['pages/InboxSpam.tsx'] },
   // call scripts: the panel in the browser phone and power dialer, the editor under Anrufe → Leitfäden
@@ -196,6 +194,7 @@ export const CATALOGS: { [L in Exclude<Locale, typeof SOURCE_LOCALE>]: Partial<R
     login: () => import('./en/login'),
     dashboard: () => import('./en/dashboard'),
     contacts: () => import('./en/contacts'),
+    companies: () => import('./en/companies'),
     deals: () => import('./en/deals'),
     inbox: () => import('./en/inbox'),
     calendar: () => import('./en/calendar'),

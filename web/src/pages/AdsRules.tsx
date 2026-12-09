@@ -11,7 +11,7 @@ const METRICS: [string, string, string][] = [
   ['cpc', 'Kosten pro Klick', '€'],
   ['ctr', 'Klickrate (CTR)', '%'],
   ['spend', 'Ausgaben', '€'],
-  ['leads', 'Leads', 'Stück'],
+  ['leads', 'Leads', 'pcs'],
 ];
 
 export function AdsRules() {
@@ -47,7 +47,7 @@ export function AdsRules() {
       </div>
       {test && (
         <div className="card">
-          <strong>Probelauf:</strong> {test.checked} Kampagnen geprüft, {test.hits.length ? `${test.hits.length} würden auslösen:` : 'keine würde auslösen.'}
+          <strong>Probelauf:</strong> {test.checked} Kampagnen geprüft, {test.hits.length ? `${test.hits.length} würden auslösen:` : 'no würde auslösen.'}
           <ul>
             {test.hits.map((h: any, i: number) => (
               <li key={i}>
@@ -82,12 +82,12 @@ export function AdsRules() {
                   <td className="muted">{r.times_triggered ? `${r.times_triggered}× · zuletzt ${dt(r.last_triggered_at)}` : '–'}</td>
                   <td className="ads-actions">
                     <button className="btn small secondary" onClick={async () => (await act(() => api.patch(`/api/ads/rules/${r.id}`, { enabled: !r.enabled })), reload())}>
-                      {r.enabled ? 'Ausschalten' : 'Einschalten'}
+                      {r.enabled ? 'Turn off' : 'Einschalten'}
                     </button>
                     <button className="btn small secondary" onClick={() => setEdit(r)}>
                       Ändern
                     </button>
-                    <button className="btn small ghost" onClick={async () => confirmAsk(`Regel „${r.name}“ löschen?`) && (await act(() => api.del(`/api/ads/rules/${r.id}`), 'Gelöscht'), reload())}>
+                    <button className="btn small ghost" onClick={async () => confirmAsk(`Regel „${r.name}“ löschen?`) && (await act(() => api.del(`/api/ads/rules/${r.id}`), 'Deleted'), reload())}>
                       Löschen
                     </button>
                   </td>
@@ -150,13 +150,13 @@ function RuleModal({ rule, onClose, onDone }: { rule: any; onClose: () => void; 
   const save = async () => {
     setBusy(true);
     const body = { name: f.name, platform: f.platform, metric: f.metric, op: f.op, value: money(f.metric) ? toCents(f.value) : Number(String(f.value).replace(',', '.')), window_days: Number(f.window_days), min_spend_cents: toCents(f.min_spend), action: f.action, enabled: f.enabled };
-    const r = await act(() => (rule.id ? api.patch(`/api/ads/rules/${rule.id}`, body) : api.post('/api/ads/rules', body)), 'Gespeichert');
+    const r = await act(() => (rule.id ? api.patch(`/api/ads/rules/${rule.id}`, body) : api.post('/api/ads/rules', body)), 'Saved');
     setBusy(false);
     if (r) onDone();
   };
   return (
     <AdsModal
-      title={rule.id ? 'Regel ändern' : 'Neue Regel'}
+      title={rule.id ? 'Change rule' : 'Neue Regel'}
       onClose={onClose}
       footer={
         <>
@@ -170,21 +170,21 @@ function RuleModal({ rule, onClose, onDone }: { rule: any; onClose: () => void; 
       }
     >
       <div className="grid3">
-        <Field label="Wenn">
+        <Field label="If">
           <Select value={f.metric} onChange={(v) => set('metric', v)} options={METRICS.map(([k, l]) => [k, l] as [string, string])} />
         </Field>
-        <Field label="ist">
-          <Select value={f.op} onChange={(v) => set('op', v)} options={[['>', 'größer als'], ['<', 'kleiner als']]} />
+        <Field label="is">
+          <Select value={f.op} onChange={(v) => set('op', v)} options={[['>', 'greater than'], ['<', 'less than']]} />
         </Field>
         <Field label={`Wert (${unit})`}>
           <Input inputMode="decimal" value={f.value} onChange={(v) => set('value', v)} />
         </Field>
       </div>
       <div className="grid2">
-        <Field label="Dann">
+        <Field label="In such">
           <Select value={f.action} onChange={(v) => set('action', v)} options={[['pause', 'Kampagne pausieren'], ['notify', 'Nur melden (Protokoll, Ereignis)']]} />
         </Field>
-        <Field label="Für">
+        <Field label="For">
           <Select value={f.platform} onChange={(v) => set('platform', v)} options={[['all', 'alle aktiven Kampagnen (Meta & Google)'], ['meta', 'alle aktiven Meta-Kampagnen'], ['google', 'alle aktiven Google-Kampagnen']]} />
         </Field>
       </div>
@@ -192,7 +192,7 @@ function RuleModal({ rule, onClose, onDone }: { rule: any; onClose: () => void; 
       {/* Einfach-Modus: name, time window and minimum spend keep their defaults behind one toggle */}
       <MoreFields id="ads-rule" values={[f.name, f.window_days !== '3' && f.window_days, f.min_spend && Number(String(f.min_spend).replace(',', '.')) > 0]}>
         <Field label="Name (optional)">
-          <Input value={f.name} onChange={(v) => set('name', v)} placeholder="z. B. CPL über 25 € pausieren" />
+          <Input value={f.name} onChange={(v) => set('name', v)} placeholder="z. B. CPL over 25 € pausieren" />
         </Field>
         <div className="grid2">
           <Field label="Zeitraum (Tage)" hint="Die letzten 1–30 Tage">

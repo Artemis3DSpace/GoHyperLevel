@@ -49,9 +49,9 @@ function Projects() {
   };
   return (
     <div className="studio">
-      <PageHead title={t('AI Studio')} sub={t('Apps und Websites im Chat bauen – mit deinem eigenen KI-Anbieter.')}>
+      <PageHead title={t('AI Studio')} sub={t('Build apps and websites in a chat – with your own AI provider.')}>
         <button className="primary" onClick={() => setOpen(true)}>
-          {t('Neues Projekt')}
+          {t('New project')}
         </button>
       </PageHead>
       {setup.data && !setup.data.ai_ready && <ConnectKey />}
@@ -59,7 +59,7 @@ function Projects() {
         <Spinner />
       ) : !list.data.length ? (
         <>
-          <Empty>{t('Noch keine Projekte. Starte mit einem Beispiel:')}</Empty>
+          <Empty>{t('No projects yet. Start with an example:')}</Empty>
           <Examples onPick={(e) => void create(t(e.title), e.stack, t(e.prompt))} />
         </>
       ) : (
@@ -68,18 +68,18 @@ function Projects() {
             <button key={p.id} className="card studio-card" onClick={() => navigate(`ai-studio/${p.id}`)}>
               <b>{p.name}</b>
               <span className="muted small">
-                {p.stack === 'html' ? 'HTML' : t('React')} · {t('{n} Tokens', { n: p.input_tokens + p.output_tokens })} · ${p.cost_usd.toFixed(4)}
+                {p.stack === 'html' ? 'HTML' : t('React')} · {t('{n} tokens', { n: p.input_tokens + p.output_tokens })} · ${p.cost_usd.toFixed(4)}
               </span>
             </button>
           ))}
         </SortableGrid>
       )}
       {open && (
-        <Modal title={t('Neues Projekt')} onClose={() => setOpen(false)} footer={<button className="primary" disabled={!name.trim()} onClick={() => void create()}>{t('Anlegen')}</button>}>
+        <Modal title={t('New project')} onClose={() => setOpen(false)} footer={<button className="primary" disabled={!name.trim()} onClick={() => void create()}>{t('Create')}</button>}>
           <Field label="Name">
             <Input value={name} onChange={setName} autoFocus />
           </Field>
-          <Field label={t('Vorlage')}>
+          <Field label={t('Template')}>
             <Select value={stack} onChange={setStack} options={[['react', 'React (Vite)'], ['html', 'HTML']]} />
           </Field>
         </Modal>
@@ -106,21 +106,21 @@ function Editor({ id }: { id: string }) {
     setFrame((n) => n + 1);
   };
   const restore = async (n: string) => {
-    if (await act(() => api.post(`/api/ai-studio/projects/${id}/versions/${n}/restore`), t('Version wiederhergestellt'))) {
+    if (await act(() => api.post(`/api/ai-studio/projects/${id}/versions/${n}/restore`), t('Version restored'))) {
       data.reload();
       setFrame((n) => n + 1);
     }
   };
   return (
     <div className="studio">
-      <PageHead title={project.name} sub={t('{tokens} Tokens · {cost} $ · Monatslimit {used} von {limit} $', { tokens: project.input_tokens + project.output_tokens, cost: project.cost_usd.toFixed(4), used: budget.used_usd.toFixed(2), limit: budget.limit_usd })}>
-        <Select value={project.connection_id} onChange={(v) => act(() => api.patch(`/api/ai-studio/projects/${id}`, { connection_id: v })).then(data.reload)} options={[['', t('Standard-Modell')], ...connections.map((c: any) => [c.id, `${c.label} · ${c.model}`] as [string, string])]} aria={t('Modell')} />
-        <Select value="" onChange={restore} placeholder={t('Versionen')} options={versions.map((v: any) => [String(v.n), `v${v.n} · ${v.label}`] as [string, string])} aria={t('Versionen')} />
+      <PageHead title={project.name} sub={t('{tokens} tokens · ${cost} · monthly limit ${used} of ${limit}', { tokens: project.input_tokens + project.output_tokens, cost: project.cost_usd.toFixed(4), used: budget.used_usd.toFixed(2), limit: budget.limit_usd })}>
+        <Select value={project.connection_id} onChange={(v) => act(() => api.patch(`/api/ai-studio/projects/${id}`, { connection_id: v })).then(data.reload)} options={[['', t('Default model')], ...connections.map((c: any) => [c.id, `${c.label} · ${c.model}`] as [string, string])]} aria={t('Model')} />
+        <Select value="" onChange={restore} placeholder={t('Versions')} options={versions.map((v: any) => [String(v.n), `v${v.n} · ${v.label}`] as [string, string])} aria={t('Versions')} />
         <a className="btn" href={`/api/ai-studio/projects/${id}/export`}>
-          {t('ZIP exportieren')}
+          {t('Export ZIP')}
         </a>
         <button className="primary" data-tour="studio-publish" onClick={() => setPublish(true)}>
-          {t('Veröffentlichen')}
+          {t('Publish')}
         </button>
       </PageHead>
       {publish && <PublishDialog id={id} onClose={() => setPublish(false)} />}
@@ -131,10 +131,10 @@ function Editor({ id }: { id: string }) {
           {turns.map((turn: any) => (
             <div key={turn.id} className="studio-turn">
               <p className="studio-prompt">{turn.prompt}</p>
-              <p className="muted small">{t('Nachgedacht: {s} s', { s: Math.max(1, Math.round(turn.thought_ms / 1000)) })}</p>
+              <p className="muted small">{t('Thought for {s}s', { s: Math.max(1, Math.round(turn.thought_ms / 1000)) })}</p>
               {turn.tools.length > 0 && (
                 <details>
-                  <summary>{t('{n} Werkzeuge genutzt', { n: turn.tools.length })}</summary>
+                  <summary>{t('{n} tools used', { n: turn.tools.length })}</summary>
                   {turn.tools.map((c: any) => (
                     <div key={c.id} className={`studio-tool${c.ok ? '' : ' err'}`}>
                       <code>{c.name}</code> {String(c.args?.path ?? c.args?.query ?? '')} <span className="muted small">{c.summary}</span>
@@ -144,19 +144,19 @@ function Editor({ id }: { id: string }) {
               )}
               {turn.files.map((f: any, i: number) => (
                 <div key={i} className="muted small">
-                  {f.action === 'write' ? t('geändert') : t('gelöscht')}: {f.path}
+                  {f.action === 'write' ? t('changed') : t('deleted')}: {f.path}
                 </div>
               ))}
               {turn.error ? <p className="studio-error">{turn.error}</p> : <p>{turn.reply}</p>}
-              <p className="muted small">{t('{i} ein / {o} aus · {cost} $', { i: turn.input_tokens, o: turn.output_tokens, cost: turn.cost_usd.toFixed(4) })}</p>
+              <p className="muted small">{t('{i} in / {o} out · ${cost}', { i: turn.input_tokens, o: turn.output_tokens, cost: turn.cost_usd.toFixed(4) })}</p>
             </div>
           ))}
-          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('Beschreibe, was gebaut oder geändert werden soll …')} aria-label={t('Nachricht')} rows={4} />
+          <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} placeholder={t('Describe what to build or change …')} aria-label={t('Message')} rows={4} />
           <button className="primary" disabled={busy || !prompt.trim()} onClick={send}>
-            {busy ? t('Arbeitet …') : t('Senden')}
+            {busy ? t('Working …') : t('Send')}
           </button>
         </section>
-        <iframe key={frame} className="studio-preview" data-tour="studio-preview" title={t('Vorschau')} src={preview_url} sandbox="allow-scripts allow-forms" />
+        <iframe key={frame} className="studio-preview" data-tour="studio-preview" title={t('Preview')} src={preview_url} sandbox="allow-scripts allow-forms" />
       </div>
     </div>
   );

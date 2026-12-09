@@ -14,8 +14,8 @@ import './presence.css';
  * Live-Zusammenarbeit überall – the visible parts (docs/collaboration.md), one lazy chunk a moment after the page:
  *   PresenceLayer  the tab's connection, "Anna hat hier gerade gespeichert" and "bearbeitet das gerade auch" above the
  *                  page, and other people's cursors (relative to the page content or a page's own surface)
- *   PresenceBar    avatars of the people on this page in the top bar + the "Team ist hier" popover with the switches
- *   NavDots        avatars next to a menu entry where colleagues are (sidebar, "Team im Menü zeigen"), with
+ *   PresenceBar    avatars of the people on this page in the top bar + the "Team is here" popover with the switches
+ *   NavDots        avatars next to a menu entry where colleagues are (sidebar, "Show the team in the menu"), with
  *   NavPeopleKey   the same for the keyboard: a button right after the menu link, visible while it has the focus
  * Pages with realtime of their own (inbox conversations, Canvas, Team-Chat, Living Boards) keep only the avatars.
  */
@@ -37,7 +37,7 @@ const useLabels = (nav: NavEntry[]) => useMemo(() => new Map(nav.filter((n) => n
 function whereLabel(t: TFn, labels: Map<string, string>, p: { page: string | null }) {
   if (!p.page) return t('online');
   const r = routeOf(p.page);
-  return labels.get(r) ?? (r === 'agency' ? t('Agentur') : p.page);
+  return labels.get(r) ?? (r === 'agency' ? t('Agency') : p.page);
 }
 
 const go = (page: string) => navigate(`${BASE}${page === '/' ? '' : page}`);
@@ -91,7 +91,7 @@ function Banners() {
   const saved = s.saved && s.saved.page === s.page ? s.saved : null;
   const collide = s.editing && editing.length > 0 && quiet !== s.page;
   if (!saved && !collide) return null;
-  const names = editing.map((p) => p.name).join(` ${t('und')} `);
+  const names = editing.map((p) => p.name).join(` ${t('and')} `);
   const dismissSaved = () => setPresence({ saved: null });
   const esc = (fn: () => void) => (e: React.KeyboardEvent) => e.key === 'Escape' && (e.stopPropagation(), fn());
   return (
@@ -99,7 +99,7 @@ function Banners() {
       {saved && (
         <div className="pz-banner saved" role="status" aria-live="polite" onKeyDown={esc(dismissSaved)} data-tour="presence-saved">
           <span className="pz-dot" aria-hidden="true" />
-          <span className="pz-banner-text">{t('{name} hat hier gerade gespeichert.', { name: saved.name })}</span>
+          <span className="pz-banner-text">{t('{name} just saved here.', { name: saved.name })}</span>
           <button
             type="button"
             className="btn small"
@@ -109,9 +109,9 @@ function Banners() {
               window.dispatchEvent(new Event('pghl:refresh'));
             }}
           >
-            {t('Neu laden')}
+            {t('Reload')}
           </button>
-          <button type="button" className="icon-btn" onClick={dismissSaved} aria-label={t('Hinweis schließen')}>
+          <button type="button" className="icon-btn" onClick={dismissSaved} aria-label={t('Close notice')}>
             ✕
           </button>
         </div>
@@ -120,9 +120,9 @@ function Banners() {
         <div className="pz-banner typing" role="status" aria-live="polite" onKeyDown={esc(() => setQuiet(s.page))} data-tour="presence-collision">
           <span className="pz-dot" aria-hidden="true" />
           <span className="pz-banner-text">
-            <strong>{names}</strong> {t.plural(editing.length, { one: 'bearbeitet das gerade auch – stimmt euch ab, damit nichts überschrieben wird.', other: 'bearbeiten das gerade auch – stimmt euch ab, damit nichts überschrieben wird.' })}
+            <strong>{names}</strong> {t.plural(editing.length, { one: 'bearbeitet the gerade also – stimmt euch ab, damit nichts überschrieben is.', other: 'are editing this too – agree on who saves so nothing gets overwritten.' })}
           </span>
-          <button type="button" className="icon-btn" onClick={() => setQuiet(s.page)} aria-label={t('Hinweis schließen')}>
+          <button type="button" className="icon-btn" onClick={() => setQuiet(s.page)} aria-label={t('Close notice')}>
             ✕
           </button>
         </div>
@@ -191,11 +191,11 @@ export function PresenceBar({ nav }: { nav: NavEntry[] }) {
   if (!s.enabled && !manage) return null;
   const here = s.live ? people(s.peers.filter((p) => p.page && p.page === s.page)) : [];
   const online = s.live ? people(s.peers) : [];
-  const tip = (p: Peer) => (p.editing ? t('{name} – bearbeitet gerade', { name: p.name }) : t('{name} – ist auch auf dieser Seite', { name: p.name }));
+  const tip = (p: Peer) => (p.editing ? t('{name} – editing right now', { name: p.name }) : t('{name} – also on this page', { name: p.name }));
   return (
     <div className="pz-bar" data-tour="presence-bar">
       {here.length > 0 && (
-        <span className="pz-stack" role="group" aria-label={t('Auch auf dieser Seite')}>
+        <span className="pz-stack" role="group" aria-label={t('Also on this page')}>
           {here.slice(0, 4).map((p) => (
             <span key={p.user_id} className="pz-stack-item" title={tip(p)} aria-label={tip(p)} role="img">
               <Avatar p={p} />
@@ -214,8 +214,8 @@ export function PresenceBar({ nav }: { nav: NavEntry[] }) {
         onClick={() => setOpen(!open)}
         aria-expanded={open}
         aria-haspopup="dialog"
-        aria-label={online.length ? t.plural(online.length, { one: 'Team ist hier: {n} Person online', other: 'Team ist hier: {n} Personen online' }) : t('Team ist hier')}
-        title={t('Team ist hier')}
+        aria-label={online.length ? t.plural(online.length, { one: 'Team ist hier: {n} Person online', other: 'Team is here: {n} people online' }) : t('Team is here')}
+        title={t('Team is here')}
       >
         <Users size={14} />
         {online.length > 0 && <span className="pz-count">{online.length}</span>}
@@ -279,19 +279,19 @@ function TeamPopover({ nav, manage, onClose }: { nav: NavEntry[]; manage: boolea
   };
 
   return (
-    <div ref={ref} tabIndex={-1} className="pz-pop" role="dialog" aria-label={t('Team ist hier')} data-tour="presence-team">
+    <div ref={ref} tabIndex={-1} className="pz-pop" role="dialog" aria-label={t('Team is here')} data-tour="presence-team">
       <div className="pz-pop-head">
-        <strong>{t('Team ist hier')}</strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Schließen')}>
+        <strong>{t('Team is here')}</strong>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close')}>
           ✕
         </button>
       </div>
       {!s.enabled ? (
-        <p className="muted small">{t('Live-Zusammenarbeit ist in diesem Sub-Account ausgeschaltet.')}</p>
+        <p className="muted small">{t('Live collaboration is switched off in this sub-account.')}</p>
       ) : list === null ? (
-        <p className="muted small">{t('Lädt')}</p>
+        <p className="muted small">{t('Loading')}</p>
       ) : list.length === 0 ? (
-        <p className="muted small">{t('Gerade ist niemand sonst online.')}</p>
+        <p className="muted small">{t('Nobody else is online right now.')}</p>
       ) : (
         <ul className="pz-list">
           {list.map((p) => (
@@ -301,7 +301,7 @@ function TeamPopover({ nav, manage, onClose }: { nav: NavEntry[]; manage: boolea
                 <b>{p.name}</b>
                 <span className="muted small">
                   {whereLabel(t, labels, p)}
-                  {p.editing ? ` · ${t('bearbeitet gerade')}` : ''}
+                  {p.editing ? ` · ${t('editing right now')}` : ''}
                 </span>
               </span>
               {p.page && p.page !== s.page && (
@@ -312,9 +312,9 @@ function TeamPopover({ nav, manage, onClose }: { nav: NavEntry[]; manage: boolea
                     onClose();
                     go(p.page!);
                   }}
-                  aria-label={t('Zu {name} gehen', { name: p.name })}
+                  aria-label={t('Go to {name}', { name: p.name })}
                 >
-                  {t('Hingehen')}
+                  {t('Go there')}
                 </button>
               )}
             </li>
@@ -322,18 +322,18 @@ function TeamPopover({ nav, manage, onClose }: { nav: NavEntry[]; manage: boolea
         </ul>
       )}
       <div className="pz-prefs">
-        <Check checked={s.prefs.menu} onChange={(v) => void savePrefs({ menu: v })} label={t('Team im Menü zeigen')} />
+        <Check checked={s.prefs.menu} onChange={(v) => void savePrefs({ menu: v })} label={t('Show the team in the menu')} />
         <label className="pz-field">
-          <span>{t('Mauszeiger anderer zeigen')}</span>
+          <span>{t('Show other people\'s cursors')}</span>
           <select value={s.prefs.cursors} onChange={(e) => void savePrefs({ cursors: e.target.value as CursorMode })}>
-            <option value="boards">{t('Nur auf Boards und Canvas')}</option>
-            <option value="all">{t('Auf allen Seiten')}</option>
-            <option value="off">{t('Aus')}</option>
+            <option value="boards">{t('Only on boards and Canvas')}</option>
+            <option value="all">{t('On every page')}</option>
+            <option value="off">{t('Off')}</option>
           </select>
         </label>
-        <Check checked={s.prefs.invisible} onChange={(v) => void savePrefs({ invisible: v })} label={t('Unsichtbar – die anderen sehen mich nicht')} />
-        {manage && <Check checked={s.enabled} onChange={(v) => void setEnabled(v)} label={t('Live-Zusammenarbeit in diesem Sub-Account')} />}
-        <p className="muted small">{t('Nur der Live-Zustand: kein Verlauf, keine Protokolle. Dein Mauszeiger geht nur an Leute, die ihre Zeiger auch teilen.')}</p>
+        <Check checked={s.prefs.invisible} onChange={(v) => void savePrefs({ invisible: v })} label={t('Invisible – the others don\'t see me')} />
+        {manage && <Check checked={s.enabled} onChange={(v) => void setEnabled(v)} label={t('Live collaboration in this sub-account')} />}
+        <p className="muted small">{t('Live state only: no history, no logs. Your cursor only goes to people who share theirs too.')}</p>
       </div>
     </div>
   );
@@ -350,7 +350,7 @@ const besides = (el: HTMLElement) => {
 /**
  * Avatars of the colleagues on a menu entry's pages, inside the menu link (the link stays one element for keyboard and
  * screen reader – it names who is there; NavPeopleKey right after the link opens the same details by keyboard, and
- * everybody is also listed with "Hingehen" in the top bar's "Team ist hier"). A click on an avatar shows who and where
+ * everybody is also listed with "Go there" in the top bar's "Team is here"). A click on an avatar shows who and where
  * instead of following the link.
  */
 export function NavDots({ peers, label, rail }: { peers: Peer[]; label: string; rail: boolean }) {
@@ -360,13 +360,13 @@ export function NavDots({ peers, label, rail }: { peers: Peer[]; label: string; 
   const names = peers.map((p) => p.name).join(', ');
   return (
     <span className={`pz-nav${rail ? ' rail' : ''}`} data-tour="presence-nav">
-      <span className="pz-sr">{t.plural(peers.length, { one: '{names} ist hier', other: '{names} sind hier' }, { names })}</span>
+      <span className="pz-sr">{t.plural(peers.length, { one: '{names} ist hier', other: '{names} are here' }, { names })}</span>
       {peers.slice(0, max).map((p) => (
         <span
           key={p.user_id}
           className="pz-nav-av pz-opener"
           aria-hidden="true"
-          title={t('{name} ist bei {where}', { name: p.name, where: label })}
+          title={t('{name} is in {where}', { name: p.name, where: label })}
           onClick={(e) => {
             e.preventDefault();
             e.stopPropagation();
@@ -404,7 +404,7 @@ export function NavPeopleKey({ peers, label, rail }: { peers: Peer[]; label: str
         aria-haspopup="dialog"
         aria-expanded={!!open}
         aria-controls={open ? id : undefined}
-        aria-label={t('Wer ist bei {where}: {names}', { where: label, names })}
+        aria-label={t('Who is in {where}: {names}', { where: label, names })}
         onClick={(e) => setOpen(open ? null : besides(e.currentTarget))}
       >
         <span className="pz-nav-key-avs" aria-hidden="true">
@@ -437,7 +437,7 @@ function PeoplePopover({ id, people: list, where, x, y, onClose }: { id?: string
         ) : (
           <strong>{where}</strong>
         )}
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Schließen')}>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close')}>
           ✕
         </button>
       </div>
@@ -453,7 +453,7 @@ function PeoplePopover({ id, people: list, where, x, y, onClose }: { id?: string
             {where}
             {p.page && <span className="muted pz-path"> {p.page}</span>}
           </p>
-          {p.editing && <p className="small muted">{t('bearbeitet gerade')}</p>}
+          {p.editing && <p className="small muted">{t('editing right now')}</p>}
           {p.page && p.page !== here && (
             <button
               type="button"
@@ -462,9 +462,9 @@ function PeoplePopover({ id, people: list, where, x, y, onClose }: { id?: string
                 onClose();
                 go(p.page!);
               }}
-              aria-label={one ? undefined : t('Zu {name} gehen', { name: p.name })}
+              aria-label={one ? undefined : t('Go to {name}', { name: p.name })}
             >
-              {t('Hingehen')}
+              {t('Go there')}
             </button>
           )}
         </div>

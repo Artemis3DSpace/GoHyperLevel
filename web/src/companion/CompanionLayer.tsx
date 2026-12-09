@@ -14,7 +14,7 @@ import './companion.css';
 /**
  * Fokus-Modus mit Companion on every page (mounted once by the shell, a chunk of its own): the edge button on the right (summons the
  * companion – focus mode with it listening), the shortcut Alt+J (hold to talk, tap for hands-free), the wake word (only when switched
- * on for this device and only while the tab is visible; an always-visible "hört zu" mark on the edge button or in focus mode's chip
+ * on for this device and only while the tab is visible; an always-visible "listening" mark on the edge button or in focus mode's chip
  * with a one-click off) and the proactive check-ins (polled while the tab is visible; a card next to the edge button, optionally
  * read aloud). Inside focus mode the prompt's own microphone is the companion – the edge button steps aside there, so there are
  * never two microphones on screen.
@@ -167,7 +167,7 @@ export function CompanionLayer() {
       if (!top || shown.current.has(top.id)) return;
       shown.current.add(top.id);
       const first = top.hotspots?.[0];
-      setCheckin({ id: top.id, title: first ? t('{name}: {n} Brennpunkte', { name: c.name, n: top.hotspots.length }) : t('{name}: alles ruhig', { name: c.name }), body: first ? `${first.title} – ${first.detail}` : top.say });
+      setCheckin({ id: top.id, title: first ? t('{name}: {n} hotspots', { name: c.name, n: top.hotspots.length }) : t('{name}: all calm', { name: c.name }), body: first ? `${first.title} – ${first.detail}` : top.say });
       if (c.prefs.checkin.speak) {
         const [{ readAloud }, { companionSpeech }] = await Promise.all([import('../focus/speech'), import('./voice')]);
         void readAloud(top.say, { ...(await companionSpeech(c.prefs, locale === 'en' ? 'en' : 'de')), lang: locale === 'en' ? 'en' : 'de' });
@@ -195,7 +195,7 @@ export function CompanionLayer() {
     const stop = startLivePoll();
     const off = liveStore.onEvent((e) => {
       const o = offerFrom(e);
-      // focus mode is open: it shows and speaks the offer (and listens for "ja" when a conversation runs)
+      // focus mode is open: it shows and speaks the offer (and listens for "yes" when a conversation runs)
       if (focusTakesOffers()) return openOffer(o);
       setOffer(o);
       liveStore.set({ offer: o });
@@ -236,14 +236,14 @@ export function CompanionLayer() {
   const state = b.activity !== 'idle' ? b.activity : listening ? 'wake' : 'idle';
   const label =
     state === 'hearing'
-      ? t('{name} hört zu …', { name: c.name })
+      ? t('{name} is listening …', { name: c.name })
       : state === 'thinking'
-        ? t('{name} denkt nach …', { name: c.name })
+        ? t('{name} is thinking …', { name: c.name })
         : state === 'speaking'
-          ? t('{name} spricht – klicken zum Unterbrechen', { name: c.name })
+          ? t('{name} is speaking – click to interrupt', { name: c.name })
           : listening
-            ? t('{name} wartet auf „{phrase}“ – klicken zum Sprechen', { name: c.name, phrase: c.wake_phrase })
-            : t('Mit {name} sprechen (Alt+J)', { name: c.name });
+            ? t('{name} waits for “{phrase}” – click to speak', { name: c.name, phrase: c.wake_phrase })
+            : t('Talk to {name} (Alt+J)', { name: c.name });
 
   return (
     <>
@@ -260,19 +260,19 @@ export function CompanionLayer() {
               </span>
             )}
             {running > 0 && (
-              <span className="cmp-edge-task" title={t('{n} Aufgaben laufen', { n: running })}>
+              <span className="cmp-edge-task" title={t('{n} tasks running', { n: running })}>
                 <Loader2 size={11} className="cmp-spin-ico" aria-hidden="true" />
               </span>
             )}
             {c.unseen > 0 && <span className="cmp-edge-badge">{c.unseen > 9 ? '9+' : c.unseen}</span>}
           </button>
           {b.conv && (
-            <button type="button" className="cmp-edge-off" onClick={() => endConversation()} aria-label={t('Gespräch beenden (Esc)')} title={t('Mikro an – klicken zum Beenden')}>
+            <button type="button" className="cmp-edge-off" onClick={() => endConversation()} aria-label={t('End the conversation (Esc)')} title={t('Microphone on – click to end')}>
               <X size={14} />
             </button>
           )}
           {listening && (
-            <button type="button" className="cmp-edge-off" onClick={() => setWake(false)} aria-label={t('Weckwort ausschalten')} title={t('Hört auf „{phrase}“ – klicken zum Ausschalten', { phrase: c.wake_phrase })}>
+            <button type="button" className="cmp-edge-off" onClick={() => setWake(false)} aria-label={t('Turn the wake word off')} title={t('Listens for “{phrase}” – click to turn off', { phrase: c.wake_phrase })}>
               <EarOff size={14} />
             </button>
           )}
@@ -293,7 +293,7 @@ export function CompanionLayer() {
           >
             <strong>{offer.title}</strong>
             <span>{offer.say}</span>
-            <em>{t('Ja, bitte')}</em>
+            <em>{t('Yes, please')}</em>
           </button>
           <button
             type="button"
@@ -302,8 +302,8 @@ export function CompanionLayer() {
               declineOffer(offer);
               setOffer(null);
             }}
-            aria-label={t('Nein danke')}
-            title={t('Nein danke')}
+            aria-label={t('No, thanks')}
+            title={t('No, thanks')}
           >
             <X size={15} />
           </button>
@@ -317,9 +317,9 @@ export function CompanionLayer() {
           <button type="button" className="cmp-card-main" onClick={openCard}>
             <strong>{checkin.title}</strong>
             <span>{checkin.body}</span>
-            <em>{t('Ansehen')}</em>
+            <em>{t('View')}</em>
           </button>
-          <button type="button" className="icon-btn cmp-card-x" onClick={dismissCard} aria-label={t('Später')} title={t('Später')}>
+          <button type="button" className="icon-btn cmp-card-x" onClick={dismissCard} aria-label={t('Later')} title={t('Later')}>
             <X size={15} />
           </button>
         </div>

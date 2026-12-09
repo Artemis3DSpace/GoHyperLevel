@@ -63,8 +63,8 @@ function QuotaEditor({ data, onClose, onSaved }: { data: any; onClose: () => voi
           ))}
         </tbody>
       </table>
-      <Field label="Wer sieht die Zahlen der anderen?" hint="Ohne Auswahl: alle – außer Personen, deren Deals durch Datensatz-Zugriff eingeschränkt sind (sie sehen nur sich).">
-        <Select value={lb} onChange={setLb} options={[['', 'Standard'], ['all', 'Alle sehen alle'], ['own', 'Jeder sieht nur sich (und sein Team)'], ['off', 'Niemand (nur Admins)']]} />
+      <Field label="Wer sieht die Zahlen der anderen?" hint="without Auswahl: alle – außer Personen, deren Deals durch Datensatz-Zugriff eingeschränkt are (sie sehen nur sich).">
+        <Select value={lb} onChange={setLb} options={[['', 'Default'], ['all', 'Alle sehen alle'], ['own', 'Every sieht nur sich (and sein Team)'], ['off', 'Niemand (nur Admins)']]} />
       </Field>
     </Modal>
   );
@@ -102,14 +102,14 @@ export function SalesQuotas() {
           {list.map((r) => (
             <tr key={`${r.scope}${r.subject_id}`}>
               <td data-label="Name"><b>{r.name}</b></td>
-              <td className="r" data-label="Ziel">{fmt(r.target)}</td>
+              <td className="r" data-label="Goal">{fmt(r.target)}</td>
               <td className="r" data-label="Erreicht">{fmt(r.achieved)}</td>
               <td data-label="Erreichung">
                 <Bar pct={r.attainment_pct} tone={BAR_TONE[r.pace]} /> <span className="small" style={{ whiteSpace: 'nowrap' }}>{r.attainment_pct === null ? '–' : `${r.attainment_pct} %`}</span>
               </td>
-              <td data-label="Stand"><Badge tone={PACE_TONE[r.pace]}>{r.pace_label}</Badge></td>
+              <td data-label="Status"><Badge tone={PACE_TONE[r.pace]}>{r.pace_label}</Badge></td>
               <td className="r" data-label="Pipeline">{money ? eur(r.weighted_pipeline * 100, data.currency) : '–'}</td>
-              <td className="r" data-label="Fehlt noch">{r.gap === null ? '–' : fmt(r.gap)}</td>
+              <td className="r" data-label="still missing">{r.gap === null ? '–' : fmt(r.gap)}</td>
             </tr>
           ))}
         </tbody>
@@ -119,7 +119,7 @@ export function SalesQuotas() {
   return (
     <div data-tour="quota-page">
       <div className="sales-bar">
-        <Tabs tabs={[['month', 'Monat'], ['quarter', 'Quartal']]} value={kind} onChange={(v) => (setKind(v), setStart(''))} />
+        <Tabs tabs={[['month', 'Month'], ['quarter', 'Quarter']]} value={kind} onChange={(v) => (setKind(v), setStart(''))} />
         {data && (
           <>
             <button className="btn secondary" onClick={() => setStart(data.period.prev)} aria-label="Vorige Periode">‹</button>
@@ -130,7 +130,7 @@ export function SalesQuotas() {
         )}
         <span className="grow" />
         <div style={{ flex: '1 1 210px', maxWidth: 260 }}>
-          <Select value={metric} onChange={setMetric} options={Object.entries<string>(data?.metric_labels ?? { won_value: 'Gewonnener Umsatz', won_count: 'Gewonnene Deals' })} />
+          <Select value={metric} onChange={setMetric} options={Object.entries<string>(data?.metric_labels ?? { won_value: 'Won revenue', won_count: 'Won deals' })} />
         </div>
         {data?.can_edit && (
           <button className="btn" onClick={() => setEdit(true)} data-tour="quota-edit">
@@ -146,7 +146,7 @@ export function SalesQuotas() {
             <Empty>Die Quoten sind in diesem Sub-Account ausgeschaltet.</Empty>
           ) : (
             <>
-              <Section title="Personen" tour="quota-table">{rows('user').length ? table(rows('user')) : <Empty action={data.can_edit && <button className="btn" onClick={() => setEdit(true)}>Quoten festlegen</button>}>Für diese Periode gibt es noch keine Quoten und nichts Gewonnenes.</Empty>}</Section>
+              <Section title="People" tour="quota-table">{rows('user').length ? table(rows('user')) : <Empty action={data.can_edit && <button className="btn" onClick={() => setEdit(true)}>Quoten festlegen</button>}>Für diese Periode gibt es noch keine Quoten und nichts Gewonnenes.</Empty>}</Section>
               {rows('team').length > 0 && <Section title="Teams">{table(rows('team'))}</Section>}
               <Section title="Rangliste" tour="quota-board">
                 {!board.length ? (

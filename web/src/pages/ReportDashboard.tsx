@@ -110,7 +110,7 @@ function Grid<T extends Cell>({ cells, edit, onChange, render }: { cells: T[]; e
         list.map((c) => {
           const h = c.h * ROW + (c.h - 1) * GAP;
           const handle = edit ? (
-            <button type="button" className="rpt-handle" aria-label={t('Verschieben (Pfeiltasten, mit Umschalt: Größe)')} onPointerDown={(e) => start(e, c, 'move')} onKeyDown={(e) => key(e, c)}>
+            <button type="button" className="rpt-handle" aria-label={t('Move (arrow keys, with Shift: size)')} onPointerDown={(e) => start(e, c, 'move')} onKeyDown={(e) => key(e, c)}>
               <Icon name="grip" />
             </button>
           ) : null;
@@ -152,25 +152,25 @@ function WidgetCard({ w, data, handle, height, edit, onRemove, onRename, dashId,
     <div className={`card rpt-widget${loading ? ' loading' : ''}${viz === 'kpi' ? ' kpi' : ''}${page ? ' tile-link' : ''}`} {...(page ? tileLink(page) : {})}>
       <div className="rpt-widget-head">
         {handle}
-        {edit ? <input className="rpt-widget-title-input" value={w.title} onChange={(e) => onRename(e.target.value)} aria-label={t('Titel')} /> : <h3 title={t(w.title)}>{t(w.title)}</h3>}
+        {edit ? <input className="rpt-widget-title-input" value={w.title} onChange={(e) => onRename(e.target.value)} aria-label={t('Title')} /> : <h3 title={t(w.title)}>{t(w.title)}</h3>}
         <div className="rpt-widget-tools">
           {!edit && viz !== 'kpi' && viz !== 'table' && data?.result && (
-            <button className="icon-btn" onClick={() => setTable(!table)} title={table ? t('Diagramm') : t('Tabelle')} aria-label={table ? t('Diagramm zeigen') : t('Tabelle zeigen')}>
+            <button className="icon-btn" onClick={() => setTable(!table)} title={table ? t('Chart') : t('Table')} aria-label={table ? t('Show chart') : t('Show table')}>
               <Icon name={table ? 'vizBar' : 'vizTable'} size={15} />
             </button>
           )}
           {w.config && (
-            <button className="icon-btn" onClick={() => navigate(`reports/new?dashboard=${dashId}&widget=${w.id}`)} title={t('Im Builder bearbeiten')} aria-label={t('Im Builder bearbeiten')}>
+            <button className="icon-btn" onClick={() => navigate(`reports/new?dashboard=${dashId}&widget=${w.id}`)} title={t('Edit in the builder')} aria-label={t('Edit in the builder')}>
               <Icon name="edit" size={15} />
             </button>
           )}
           {w.report_id && !w.config && (
-            <button className="icon-btn" onClick={() => navigate(`reports/r/${w.report_id}`)} title={t('Gespeicherten Bericht öffnen')} aria-label={t('Bericht öffnen')}>
+            <button className="icon-btn" onClick={() => navigate(`reports/r/${w.report_id}`)} title={t('Open saved report')} aria-label={t('Open report')}>
               <Icon name="external" size={15} />
             </button>
           )}
           {edit && (
-            <button className="icon-btn" onClick={onRemove} aria-label={t('Widget entfernen')} title={t('Entfernen')}>
+            <button className="icon-btn" onClick={onRemove} aria-label={t('Remove widget')} title={t('Remove')}>
               ✕
             </button>
           )}
@@ -190,21 +190,21 @@ function ShareModal({ dash, onClose, onSaved, isDefault }: { dash: any; onClose:
   const [vis, setVis] = useState(dash.visibility);
   return (
     <Modal
-      title={t('Teilen')}
+      title={t('Share')}
       onClose={onClose}
       footer={
-        <button className="btn" disabled={!dash.is_owner} onClick={async () => (await act(() => api.patch(`/api/reports/dashboards/${dash.id}`, { visibility: vis }), t('Freigabe gespeichert'))) && (onSaved(), onClose())}>
-          {t('Speichern')}
+        <button className="btn" disabled={!dash.is_owner} onClick={async () => (await act(() => api.patch(`/api/reports/dashboards/${dash.id}`, { visibility: vis }), t('Sharing saved'))) && (onSaved(), onClose())}>
+          {t('Save')}
         </button>
       }
     >
-      <Field label={t('Wer darf dieses Dashboard sehen?')} hint={t('Alle sehen nur Zahlen aus den Sub-Accounts und Bereichen, auf die sie selbst Zugriff haben.')}>
+      <Field label={t('Who may see this dashboard?')} hint={t('Everyone only sees numbers from the sub-accounts and areas they have access to themselves.')}>
         <Select value={vis} onChange={setVis} options={VISIBILITY.map(([k, l]) => [k, t(l)] as [string, string])} />
       </Field>
-      {!dash.is_owner && <p className="muted small">{t('Nur die Person, die das Dashboard angelegt hat, ändert die Freigabe.')}</p>}
+      {!dash.is_owner && <p className="muted small">{t('Only the person who created the dashboard changes the sharing.')}</p>}
       <hr />
-      <button className="btn secondary" onClick={async () => (await act(() => api.put('/api/reports/default', { dashboard_id: isDefault ? null : dash.id }), isDefault ? t('Kein Standard mehr') : t('Ist jetzt dein Standard-Dashboard'))) && onSaved()}>
-        <Icon name="pin" /> {isDefault ? t('Nicht mehr mein Standard') : t('Als mein Standard-Dashboard')}
+      <button className="btn secondary" onClick={async () => (await act(() => api.put('/api/reports/default', { dashboard_id: isDefault ? null : dash.id }), isDefault ? t('No longer the default') : t('Is now your default dashboard'))) && onSaved()}>
+        <Icon name="pin" /> {isDefault ? t('No longer my default') : t('As my default dashboard')}
       </button>
     </Modal>
   );
@@ -214,10 +214,10 @@ function ScheduleModal({ dash, onClose }: { dash: any; onClose: () => void }) {
   const t = useT('reports');
   const [s, setS] = useState({ frequency: 'weekly', weekday: '1', monthday: '1', hour: '8', recipients: '', range: '' });
   const save = async () => {
-    const r = await act(() => api.post('/api/reports/schedules', { dashboard_id: dash.id, ...s, weekday: Number(s.weekday), monthday: Number(s.monthday), hour: Number(s.hour) }), t('Zeitplan angelegt'));
+    const r = await act(() => api.post('/api/reports/schedules', { dashboard_id: dash.id, ...s, weekday: Number(s.weekday), monthday: Number(s.monthday), hour: Number(s.hour) }), t('Schedule created'));
     if (r) onClose();
   };
-  return <ScheduleForm title={t('Per E-Mail senden: {name}', { name: dash.name })} s={s} setS={setS} onClose={onClose} onSave={save} />;
+  return <ScheduleForm title={t('Send by email: {name}', { name: dash.name })} s={s} setS={setS} onClose={onClose} onSave={save} />;
 }
 
 export function ScheduleForm({ title, s, setS, onClose, onSave }: { title: string; s: any; setS: (s: any) => void; onClose: () => void; onSave: () => void }) {
@@ -228,33 +228,33 @@ export function ScheduleForm({ title, s, setS, onClose, onSave }: { title: strin
       onClose={onClose}
       footer={
         <button className="btn" onClick={onSave}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <div className="grid2">
-        <Field label={t('Wie oft')}>
-          <Select value={s.frequency} onChange={(frequency) => setS({ ...s, frequency })} options={[['daily', t('Täglich')], ['weekly', t('Wöchentlich')], ['monthly', t('Monatlich')]]} />
+        <Field label={t('How often')}>
+          <Select value={s.frequency} onChange={(frequency) => setS({ ...s, frequency })} options={[['daily', t('Daily')], ['weekly', t('Weekly')], ['monthly', t('Monthly')]]} />
         </Field>
         {s.frequency === 'weekly' && (
-          <Field label={t('Wochentag')}>
-            <Select value={String(s.weekday)} onChange={(weekday) => setS({ ...s, weekday })} options={[t('Montag'), t('Dienstag'), t('Mittwoch'), t('Donnerstag'), t('Freitag'), t('Samstag'), t('Sonntag')].map((d, i) => [String(i + 1), d])} />
+          <Field label={t('Weekday')}>
+            <Select value={String(s.weekday)} onChange={(weekday) => setS({ ...s, weekday })} options={[t('Monday'), t('Tuesday'), t('Wednesday'), t('Thursday'), t('Friday'), t('Saturday'), t('Sunday')].map((d, i) => [String(i + 1), d])} />
           </Field>
         )}
         {s.frequency === 'monthly' && (
-          <Field label={t('Am')}>
+          <Field label={t('On')}>
             <Select value={String(s.monthday)} onChange={(monthday) => setS({ ...s, monthday })} options={Array.from({ length: 28 }, (_, i) => [String(i + 1), `${i + 1}.`])} />
           </Field>
         )}
-        <Field label={t('Uhrzeit')}>
+        <Field label={t('Time')}>
           <Select value={String(s.hour)} onChange={(hour) => setS({ ...s, hour })} options={Array.from({ length: 24 }, (_, i) => [String(i), `${i}:00 Uhr`])} />
         </Field>
-        <Field label={t('Zeitraum im Bericht')}>
-          <Select value={s.range} onChange={(range) => setS({ ...s, range })} options={[['', t('Passend (gestern / letzte Woche / letzter Monat)')], ['last_7_days', t('Letzte 7 Tage')], ['last_30_days', t('Letzte 30 Tage')], ['this_month', t('Dieser Monat')], ['last_month', t('Letzter Monat')], ['this_quarter', t('Dieses Quartal')], ['this_year', t('Dieses Jahr')]]} />
+        <Field label={t('Period in the report')}>
+          <Select value={s.range} onChange={(range) => setS({ ...s, range })} options={[['', t('Matching (yesterday / last week / last month)')], ['last_7_days', t('Last 7 days')], ['last_30_days', t('Last 30 days')], ['this_month', t('This month')], ['last_month', t('Last month')], ['this_quarter', t('This quarter')], ['this_year', t('This year')]]} />
         </Field>
       </div>
-      <Field label={t('Empfänger')} hint={t('E-Mail-Adressen, mit Komma getrennt. Versand über den E-Mail-Versand des Sub-Accounts.')}>
-        <Input value={Array.isArray(s.recipients) ? s.recipients.join(', ') : s.recipients} onChange={(recipients) => setS({ ...s, recipients })} placeholder={t('chef@firma.de, vertrieb@firma.de')} />
+      <Field label={t('Recipients')} hint={t('Email addresses, separated by commas. Sent through the sub-account’s email sending.')}>
+        <Input value={Array.isArray(s.recipients) ? s.recipients.join(', ') : s.recipients} onChange={(recipients) => setS({ ...s, recipients })} placeholder={t('boss@company.com, sales@company.com')} />
       </Field>
     </Modal>
   );
@@ -264,11 +264,11 @@ function AddWidgetModal({ dashId, onClose, onAdd }: { dashId: string; onClose: (
   const t = useT('reports');
   const { data } = useLoad(() => api.get('/api/reports/library'));
   return (
-    <Modal title={t('Widget hinzufügen')} onClose={onClose}>
+    <Modal title={t('Add widget')} onClose={onClose}>
       <button className="btn" onClick={() => navigate(`reports/new?dashboard=${dashId}`)}>
-        <Icon name="vizBar" /> {t('Neuen Bericht bauen')}
+        <Icon name="vizBar" /> {t('Build a new report')}
       </button>
-      <h3 style={{ margin: '18px 0 8px' }}>{t('Aus der Bibliothek')}</h3>
+      <h3 style={{ margin: '18px 0 8px' }}>{t('From the library')}</h3>
       {!data ? (
         <Spinner />
       ) : data.length ? (
@@ -281,7 +281,7 @@ function AddWidgetModal({ dashId, onClose, onAdd }: { dashId: string; onClose: (
           ))}
         </div>
       ) : (
-        <p className="muted">{t('Noch keine gespeicherten Berichte.')}</p>
+        <p className="muted">{t('No saved reports yet.')}</p>
       )}
     </Modal>
   );
@@ -355,7 +355,7 @@ export function DashboardView({ id, meta, defaultId, onListChange, switcher }: {
     };
   }, [tv]);
 
-  if (notFound) return <p className="muted">{t('Dieses Dashboard gibt es nicht (mehr) oder es ist nicht für dich freigegeben.')}</p>;
+  if (notFound) return <p className="muted">{t('This dashboard does not exist (any more) or is not shared with you.')}</p>;
   if (!dash) return <Spinner />;
 
   const saveWidgets = async (widgets: Widget[]) => {
@@ -392,9 +392,9 @@ export function DashboardView({ id, meta, defaultId, onListChange, switcher }: {
         <div className="rpt-tv-head">
           <h1>{dash.name}</h1>
           <span className="muted">
-            {meta.ranges[typeof filters.range === 'string' ? filters.range : ''] ?? t('Benutzerdefiniert')} {t('· aktualisiert')} {updated?.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
+            {meta.ranges[typeof filters.range === 'string' ? filters.range : ''] ?? t('Custom')} {t('· updated')} {updated?.toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' })}
           </span>
-          <button className="icon-btn" onClick={() => setTv(false)} aria-label={t('TV-Modus beenden')}>
+          <button className="icon-btn" onClick={() => setTv(false)} aria-label={t('Exit TV mode')}>
             ✕
           </button>
         </div>
@@ -408,13 +408,13 @@ export function DashboardView({ id, meta, defaultId, onListChange, switcher }: {
       <div className="rpt-dash-head" data-tour="report-dash-head">
         <div className="rpt-dash-title">
           {switcher}
-          {defaultId === dash.id && <span className="badge blue">{t('Standard')}</span>}
+          {defaultId === dash.id && <span className="badge blue">{t('Default')}</span>}
           {dash.visibility !== 'private' && <span className="badge gray">{dash.visibility === 'team' ? 'Team' : t('Admins')}</span>}
         </div>
         <div className="actions">
           {dash.can_edit && (
             <button className={`btn small ${edit ? '' : 'secondary'}`} onClick={() => setEdit(!edit)}>
-              <Icon name={edit ? 'ok' : 'edit'} /> {edit ? t('Fertig') : t('Bearbeiten')}
+              <Icon name={edit ? 'ok' : 'edit'} /> {edit ? t('Done') : t('Edit')}
             </button>
           )}
           {edit && (
@@ -423,58 +423,58 @@ export function DashboardView({ id, meta, defaultId, onListChange, switcher }: {
             </button>
           )}
           <button className="btn small secondary" data-tour="report-share" onClick={() => setModal('share')}>
-            <Icon name="social" /> {t('Teilen')}
+            <Icon name="social" /> {t('Share')}
           </button>
           <button className="btn small secondary" data-tour="report-schedule" onClick={() => setModal('schedule')}>
-            <Icon name="schedule" /> {t('Per E-Mail')}
+            <Icon name="schedule" /> {t('By email')}
           </button>
           <button className="btn small secondary" onClick={() => setTv(true)}>
-            <Icon name="tv" /> {t('TV-Modus')}
+            <Icon name="tv" /> {t('TV mode')}
           </button>
           {(dash.is_owner || dash.can_edit) && edit && (
             <button
               className="btn small danger"
               onClick={async () => {
-                if (!confirmAsk(t('Dashboard „{name}“ löschen?', { name: dash.name }))) return;
-                if (await act(() => api.del(`/api/reports/dashboards/${dash.id}`), t('Dashboard gelöscht'))) {
+                if (!confirmAsk(t('Delete dashboard “{name}”?', { name: dash.name }))) return;
+                if (await act(() => api.del(`/api/reports/dashboards/${dash.id}`), t('Dashboard deleted'))) {
                   onListChange();
                   navigate('reports');
                 }
               }}
             >
-              {t('Löschen')}
+              {t('Delete')}
             </button>
           )}
         </div>
       </div>
       <div className="rpt-filters" data-tour="report-filters">
         <RangePicker value={filters.range} onChange={(range) => setFilter({ range })} ranges={meta.ranges} />
-        {meta.canAgency && <Select value={filters.scope} onChange={(scope) => setFilter({ scope })} aria={t('Sub-Accounts')} options={[['location', t('Dieser Sub-Account')], ['all', t('Alle Sub-Accounts')]]} />}
+        {meta.canAgency && <Select value={filters.scope} onChange={(scope) => setFilter({ scope })} aria={t('Sub-accounts')} options={[['location', t('This sub-account')], ['all', t('All sub-accounts')]]} />}
         {dash.can_edit && (
           <Select
-            aria={t('Auto-Update')}
+            aria={t('Auto refresh')}
             value={String(dash.settings?.refresh ?? 0)}
             onChange={async (v) => {
               const r = await act(() => api.patch(`/api/reports/dashboards/${dash.id}`, { settings: { refresh: Number(v) } }));
               if (r) setDash(r);
             }}
-            options={[['0', t('Auto-Update aus')], ['60', t('Auto-Update: 1 Min.')], ['300', t('Auto-Update: 5 Min.')], ['900', t('Auto-Update: 15 Min.')], ['3600', t('Auto-Update: stündlich')]]}
+            options={[['0', t('Auto refresh off')], ['60', t('Auto refresh: 1 min')], ['300', t('Auto refresh: 5 min')], ['900', t('Auto refresh: 15 min')], ['3600', t('Auto refresh: hourly')]]}
           />
         )}
-        <Check checked={filters.compare} onChange={(compare) => setFilter({ compare })} label={t('Mit Vorperiode')} />
-        <button className="icon-btn" onClick={() => void refresh()} aria-label={t('Neu laden')} title={updated ? t('Aktualisiert {time}', { time: updated.toLocaleTimeString(intlLocale()) }) : t('Neu laden')}>
+        <Check checked={filters.compare} onChange={(compare) => setFilter({ compare })} label={t('With previous period')} />
+        <button className="icon-btn" onClick={() => void refresh()} aria-label={t('Reload')} title={updated ? t('Updated {time}', { time: updated.toLocaleTimeString(intlLocale()) }) : t('Reload')}>
           <Icon name="refresh" />
         </button>
-        {edit && <span className="muted small">{t('Ziehen am Griff verschiebt, die Ecke unten rechts ändert die Größe.')}</span>}
+        {edit && <span className="muted small">{t('Drag the handle to move, the bottom-right corner to resize.')}</span>}
       </div>
       {dash.widgets.length ? (
         grid
       ) : (
         <div className="card empty">
-          <p>{t('Noch keine Widgets auf diesem Dashboard.')}</p>
+          <p>{t('No widgets on this dashboard yet.')}</p>
           {dash.can_edit && (
             <button className="btn" onClick={() => setModal('add')}>
-              {t('+ Widget hinzufügen')}
+              {t('+ Add widget')}
             </button>
           )}
         </div>

@@ -18,7 +18,7 @@ const readLast = (): string[] => {
 
 /**
  * The quick menu behind the logo (top left): Einfach/Profi mode, light/dark/system design and language in one place, plus links to
- * the full design settings and the Academy. "Profi" shows every area (goal "Alles"); "Einfach" restores the goals chosen last.
+ * the full design settings and the Academy. "Pro" shows every area (goal "Everything"); "Simple" restores the goals chosen last.
  * It opens in a portal at the button's position, so the sidebar's scroll box never clips it; a click outside closes it.
  */
 export function QuickMenu({ onClose, anchor }: { onClose: () => void; anchor?: DOMRect }) {
@@ -49,30 +49,30 @@ export function QuickMenu({ onClose, anchor }: { onClose: () => void; anchor?: D
     <button type="button" className={`qm-seg${on ? ' on' : ''}`} aria-pressed={on} onClick={click} disabled={disabled}>{label}</button>
   );
   return createPortal(
-    <div className="qm-pop" ref={box} role="dialog" aria-modal="true" aria-label={t('Schnelleinstellungen')} style={{ top, left }}>
+    <div className="qm-pop" ref={box} role="dialog" aria-modal="true" aria-label={t('Quick settings')} style={{ top, left }}>
       <div className="qm-head">
-        <strong>{t('Schnelleinstellungen')}</strong>
-        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Schließen')}>✕</button>
+        <strong>{t('Quick settings')}</strong>
+        <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close')}>✕</button>
       </div>
       <div className="qm-row">
-        <span className="qm-label">{t('Modus')}</span>
+        <span className="qm-label">{t('Mode')}</span>
         <div className="qm-segs" role="group">
-          {seg(t('Einfach'), simple, () => setMode(false), !!look.locks.modules)}
-          {seg(t('Profi'), !simple, () => setMode(true), !!look.locks.modules)}
+          {seg(t('Simple'), simple, () => setMode(false), !!look.locks.modules)}
+          {seg(t('Pro'), !simple, () => setMode(true), !!look.locks.modules)}
         </div>
       </div>
       <div className="qm-row">
         <span className="qm-label">{t('Design')}</span>
         <div className="qm-segs" role="group">
-          {seg(t('Hell'), look.prefs.mode === 'light', () => void update({ mode: 'light' }), look.locks.theme)}
-          {seg(t('Dunkel'), look.prefs.mode === 'dark', () => void update({ mode: 'dark' }), look.locks.theme)}
+          {seg(t('Light'), look.prefs.mode === 'light', () => void update({ mode: 'light' }), look.locks.theme)}
+          {seg(t('Dark'), look.prefs.mode === 'dark', () => void update({ mode: 'dark' }), look.locks.theme)}
           {seg(t('System'), look.prefs.mode !== 'light' && look.prefs.mode !== 'dark', () => void update({ mode: 'system' }), look.locks.theme)}
         </div>
       </div>
       {/* Artemis Fusion: language switch hidden while UI_LOCALE_LOCK=en */}
       <div className="qm-links">
-        <button type="button" className="btn secondary" onClick={() => go('settings/appearance')}>{t('Design anpassen …')}</button>
-        <button type="button" className="btn secondary" onClick={() => go('academy')}>{t('Academy starten')}</button>
+        <button type="button" className="btn secondary" onClick={() => go('settings/appearance')}>{t('Customize design …')}</button>
+        <button type="button" className="btn secondary" onClick={() => go('academy')}>{t('Start the Academy')}</button>
       </div>
     </div>,
     document.body,

@@ -166,7 +166,7 @@ export function Calc({ id }: { id?: string }) {
   }, []);
 
   const reset = () => {
-    if (!confirmAsk('Alle Eingaben auf die Standardwerte zurücksetzen?')) return;
+    if (!confirmAsk('Alle Eingaben on the Standardwerte zurücksetzen?')) return;
     setInput(defaultInput());
     setPresetKey(null);
     setScenario(null);
@@ -183,7 +183,7 @@ export function Calc({ id }: { id?: string }) {
   const copyJson = async () => {
     try {
       await navigator.clipboard.writeText(JSON.stringify(input, null, 2));
-      toast('Eingabe als JSON kopiert – für die API oder den Agenten');
+      toast('Eingabe as JSON kopiert – for the API or the Agenten');
     } catch (e) {
       toastError(e);
     }
@@ -196,18 +196,18 @@ export function Calc({ id }: { id?: string }) {
   return (
     <CalcContext.Provider value={ctx}>
       <div className="calc" data-pane={pane}>
-        <PageHead title="Gewinnrechner" sub="Was bleibt bei welchem Preis und wie vielen Kunden nach Steuern, Gebühren und Kosten übrig? Werte ändern – die Tabelle rechnet sofort.">
+        <PageHead title="Profit calculator" sub="what bleibt for welchem Preis and wie vielen Kunden after Steuern, Gebühren and Kosten übrig? values ändern – the Tabelle rechnet immediately.">
           <div className="calc-actions">
             <button type="button" className="btn secondary small" onClick={() => setModal('scenarios')} data-tour="calc-scenarios">
               Szenarien{list.data?.length ? ` (${list.data.length})` : ''}
             </button>
             <button type="button" className="btn small" onClick={() => setModal('save')} data-tour="calc-save">
-              {scenario ? (dirty ? 'Speichern *' : 'Speichern') : 'Als Szenario speichern'}
+              {scenario ? (dirty ? 'Save' : 'Save') : 'Als Szenario speichern'}
             </button>
             <button type="button" className="btn secondary small" onClick={exportCsv} disabled={!res} data-tour="calc-export">
               CSV
             </button>
-            <button type="button" className="btn ghost small" onClick={copyJson} title="Die Eingabe als JSON – zum Einfügen in die API oder für den Agenten">
+            <button type="button" className="btn ghost small" onClick={copyJson} title="the Eingabe as JSON – to Einfügen in the API or for the Agenten">
               JSON
             </button>
           </div>
@@ -217,7 +217,7 @@ export function Calc({ id }: { id?: string }) {
           <strong>{DISCLAIMER}.</strong> Die Zahlen sind eine Rechenhilfe mit vereinfachten Annahmen; die Steuern ersetzen keine Beratung.
         </p>
 
-        <div className="calc-presets" data-tour="calc-presets" role="group" aria-label="Vorlagen">
+        <div className="calc-presets" data-tour="calc-presets" role="group" aria-label="Templates">
           <span className="muted small">Vorlage:</span>
           {PRESETS.map((p) => (
             <button key={p.key} type="button" className={`chip${presetKey === p.key ? ' on' : ''}`} onClick={() => loadPreset(p.key)} title={p.description} aria-pressed={presetKey === p.key}>
@@ -232,7 +232,7 @@ export function Calc({ id }: { id?: string }) {
           </p>
         )}
 
-        <div className="calc-pane-switch seg" role="group" aria-label="Ansicht">
+        <div className="calc-pane-switch seg" role="group" aria-label="View">
           <button type="button" className={pane === 'inputs' ? 'on' : ''} onClick={() => setPane('inputs')} aria-pressed={pane === 'inputs'}>
             Eingaben
           </button>
@@ -242,7 +242,7 @@ export function Calc({ id }: { id?: string }) {
         </div>
 
         <div className="calc-grid">
-          <aside className="calc-inputs card" aria-label="Eingaben">
+          <aside className="calc-inputs card" aria-label="Input">
             <div className="calc-inputs-head">
               <h3>Eingaben</h3>
               <button type="button" className="btn ghost small" onClick={reset}>
@@ -272,7 +272,7 @@ export function Calc({ id }: { id?: string }) {
               <p className="muted small">Der Agent und externe KI-Clients (Claude, ChatGPT, Codex über MCP) benutzen genau diesen Rechner: Fragen stellen, Szenarien speichern, vergleichen. Ein Klick legt die Frage in den Agenten.</p>
               <div className="calc-agent-chips">
                 {[
-                  'Was bleibt bei 300 Kunden im HyperLevel Standort-Modell nach allen Kosten und Steuern übrig?',
+                  'what bleibt for 300 Kunden in HyperLevel Standort-Modell after allen Kosten and Steuern übrig?',
                   'Ab wie vielen Kunden bin ich mit der HyperLevel Staffel im Plus?',
                   'Welcher Grundpreis bringt bei 200 Kunden 5.000 € Nettogewinn im Monat?',
                   'Vergleiche meine gespeicherten Szenarien im Gewinnrechner.',
@@ -355,7 +355,7 @@ function SaveModal({ input, presetKey, scenario, onClose, onSaved }: { input: Ca
             Abbrechen
           </button>
           <button className="btn" onClick={save} disabled={busy || !name.trim()}>
-            {update ? 'Aktualisieren' : 'Speichern'}
+            {update ? 'Update' : 'Save'}
           </button>
         </>
       }
@@ -373,7 +373,7 @@ function SaveModal({ input, presetKey, scenario, onClose, onSaved }: { input: Ca
       <Field label="Name">
         <Input value={name} onChange={setName} maxLength={80} placeholder="z. B. Standort-Modell, 300 Kunden" autoFocus />
       </Field>
-      <Field label="Notiz (optional)" hint="Wofür ist das Szenario? Wer hat es geprüft?">
+      <Field label="Note (optional)" hint="Wofür is the Szenario? who has es geprüft?">
         <Textarea value={note} onChange={setNote} rows={3} maxLength={500} />
       </Field>
       <p className="muted small">Gespeichert wird die komplette Eingabe für diesen Sub-Account. Der Agent und die API finden das Szenario unter diesem Namen.</p>
@@ -393,7 +393,7 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
   };
   const remove = async (s: ScenarioItem) => {
     if (!confirmAsk(`Szenario „${s.name}“ löschen?`)) return;
-    if (await act(() => api.del(`/api/calc/scenarios/${s.id}`), 'Szenario gelöscht')) {
+    if (await act(() => api.del(`/api/calc/scenarios/${s.id}`), 'Szenario deleted')) {
       setPicked((p) => p.filter((x) => x !== s.id));
       onDeleted(s.id);
       onChanged();
@@ -413,13 +413,13 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
             <table className="t calc-scn">
               <thead>
                 <tr>
-                  <th aria-label="Zum Vergleich wählen" />
+                  <th aria-label="to Vergleich wählen" />
                   <th>Name</th>
                   <th className="num">Kunden</th>
                   <th className="num">Nettogewinn/Monat</th>
                   <th className="num">Break-even</th>
                   <th>Geändert</th>
-                  <th aria-label="Aktionen" />
+                  <th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
@@ -443,7 +443,7 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
                       <button className="btn secondary small" onClick={() => onOpen(s.id)}>
                         Öffnen
                       </button>
-                      <button className="icon-btn" onClick={() => remove(s)} aria-label={`${s.name} löschen`} title="Löschen">
+                      <button className="icon-btn" onClick={() => remove(s)} aria-label={`${s.name} löschen`} title="Delete">
                         ✕
                       </button>
                     </td>
@@ -454,7 +454,7 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
           </div>
           <div className="calc-scn-foot">
             <button className="btn" onClick={compare} disabled={picked.length < 2}>
-              {picked.length < 2 ? 'Zum Vergleich mindestens zwei wählen' : `${picked.length} Szenarien vergleichen`}
+              {picked.length < 2 ? 'to Vergleich mindestens zwei wählen' : `${picked.length} Szenarien vergleichen`}
             </button>
             <span className="muted small">Bis zu sechs nebeneinander.</span>
           </div>

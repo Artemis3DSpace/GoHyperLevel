@@ -45,33 +45,33 @@ export function TagSettings() {
       <h2>{t('Tags')}</h2>
       <div className="row" style={{ flexWrap: 'nowrap' }}>
         <div className="grow" style={{ minWidth: 0 }}>
-          <Input value={tag} onChange={setTag} placeholder={t('Neuer Tag')} aria-label={t('Neuer Tag')} />
+          <Input value={tag} onChange={setTag} placeholder={t('New tag')} aria-label={t('New tag')} />
         </div>
         {cats.length > 0 && (
           <div style={{ width: 150, flex: 'none' }}>
-            <Select value={tagCat} onChange={setTagCat} placeholder={t('Ohne Kategorie')} aria={t('Kategorie des neuen Tags')} options={cats.map((c) => [c.id, c.name] as [string, string])} />
+            <Select value={tagCat} onChange={setTagCat} placeholder={t('No category')} aria={t('Category of the new tag')} options={cats.map((c) => [c.id, c.name] as [string, string])} />
           </div>
         )}
-        <button className="btn" aria-label={t('Tag anlegen')} disabled={!tag.trim()} onClick={addTag}>
+        <button className="btn" aria-label={t('Create tag')} disabled={!tag.trim()} onClick={addTag}>
           +
         </button>
       </div>
       <details className="tag-meta-cats" open={cats.length > 0} data-tour="settings-tag-categories">
-        <summary>{t('Kategorien ({n})', { n: cats.length })}</summary>
+        <summary>{t('Categories ({n})', { n: cats.length })}</summary>
         {cats.map((c, i) => (
           <div key={c.id} className="tag-meta-row">
             <span className="tm-tools">
               <ColorPick value={c.color} label={c.name} onChange={(color) => patchCat(c.id, { color })} />
-              <Input value={c.name} aria-label={t('Name der Kategorie')} onChange={(v) => meta.setData({ ...m, categories: cats.map((x) => (x.id === c.id ? { ...x, name: v } : x)) })} onBlur={(e) => e.target.value.trim() && patchCat(c.id, { name: e.target.value })} />
+              <Input value={c.name} aria-label={t('Category name')} onChange={(v) => meta.setData({ ...m, categories: cats.map((x) => (x.id === c.id ? { ...x, name: v } : x)) })} onBlur={(e) => e.target.value.trim() && patchCat(c.id, { name: e.target.value })} />
             </span>
             <span className="tm-tools">
-              <button className="icon-btn" disabled={!i} onClick={() => move(c, -1)} aria-label={t('Nach oben')}>
+              <button className="icon-btn" disabled={!i} onClick={() => move(c, -1)} aria-label={t('Move up')}>
                 ↑
               </button>
-              <button className="icon-btn" disabled={i === cats.length - 1} onClick={() => move(c, 1)} aria-label={t('Nach unten')}>
+              <button className="icon-btn" disabled={i === cats.length - 1} onClick={() => move(c, 1)} aria-label={t('Move down')}>
                 ↓
               </button>
-              <button className="icon-btn" onClick={() => confirmAsk(t('Kategorie „{name}“ löschen? Die Tags bleiben erhalten.', { name: c.name })) && act(() => api.del(`/api/tag-categories/${c.id}`)).then(reload)} aria-label={t('Kategorie {name} löschen', { name: c.name })}>
+              <button className="icon-btn" onClick={() => confirmAsk(t('Delete the category “{name}”? The tags are kept.', { name: c.name })) && act(() => api.del(`/api/tag-categories/${c.id}`)).then(reload)} aria-label={t('Delete category {name}', { name: c.name })}>
                 ✕
               </button>
             </span>
@@ -79,10 +79,10 @@ export function TagSettings() {
         ))}
         <div className="row">
           <div className="grow">
-            <Input value={cat} onChange={setCat} placeholder={t('Neue Kategorie, z. B. Interessen')} aria-label={t('Neue Kategorie')} />
+            <Input value={cat} onChange={setCat} placeholder={t('New category, e.g. Interests')} aria-label={t('New category')} />
           </div>
           <button className="btn secondary" disabled={!cat.trim()} onClick={() => act(() => api.post('/api/tag-categories', { name: cat, color: TAG_COLORS[cats.length % TAG_COLORS.length] })).then(() => (setCat(''), reload()))}>
-            + {t('Kategorie')}
+            + {t('Category')}
           </button>
         </div>
       </details>
@@ -91,7 +91,7 @@ export function TagSettings() {
           <div key={g?.id ?? 'none'}>
             {cats.length > 0 && (
               <div className="tag-meta-cat small" style={g?.color ? ({ '--cc': g.color } as React.CSSProperties) : undefined}>
-                <strong>{g ? g.name : t('Ohne Kategorie')}</strong> <span className="muted">· {list.length}</span>
+                <strong>{g ? g.name : t('No category')}</strong> <span className="muted">· {list.length}</span>
               </div>
             )}
             {list.map((x) => {
@@ -103,10 +103,10 @@ export function TagSettings() {
                     {x.name}
                   </span>
                   <span className="tm-tools muted small">
-                    <span title={t('Kontakte mit diesem Tag')}>{x.count}</span>
+                    <span title={t('Contacts with this tag')}>{x.count}</span>
                     <ColorPick value={own?.color ?? ''} label={x.name} onChange={(c) => patchTag(x.id, { color: c })} />
-                    {cats.length > 0 && <Select value={own?.category_id ?? ''} onChange={(v) => patchTag(x.id, { category_id: v || null })} placeholder={t('Ohne Kategorie')} aria={t('Kategorie von {name}', { name: x.name })} options={cats.map((c) => [c.id, c.name] as [string, string])} />}
-                    <button className="icon-btn" onClick={() => confirmAsk(t('Tag „{name}“ überall entfernen?', { name: x.name })) && act(() => api.del(`/api/tags/${x.id}`)).then(reload)} aria-label={t('Tag {name} löschen', { name: x.name })}>
+                    {cats.length > 0 && <Select value={own?.category_id ?? ''} onChange={(v) => patchTag(x.id, { category_id: v || null })} placeholder={t('No category')} aria={t('Category of {name}', { name: x.name })} options={cats.map((c) => [c.id, c.name] as [string, string])} />}
+                    <button className="icon-btn" onClick={() => confirmAsk(t('Remove the tag “{name}” everywhere?', { name: x.name })) && act(() => api.del(`/api/tags/${x.id}`)).then(reload)} aria-label={t('Delete tag {name}', { name: x.name })}>
                       ✕
                     </button>
                   </span>

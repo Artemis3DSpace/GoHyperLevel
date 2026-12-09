@@ -1,5 +1,6 @@
 import { RefreshCw } from 'lucide-react';
 import { Fragment, useEffect, useRef, useState } from 'react';
+import { useT } from '../i18n';
 import { Modal } from '../ui';
 import { InstallSheet } from './InstallSheet';
 import { HOLD_HINT_MS, matchShortcut, modKey, primaryAction, shortcutRows } from './shortcuts';
@@ -14,22 +15,24 @@ import './ios-sheet.css';
 const mod = () => modKey(navigator.platform ?? '', navigator.userAgent);
 
 function ShortcutSheet({ onClose }: { onClose: () => void }) {
-  const m = mod();
+  const t = useT('shell');
+  const raw = mod();
+  const m = raw === 'Ctrl' ? t('Ctrl') : raw;
   return (
-    <Modal title="Tastaturkürzel" onClose={onClose} className="kb-sheet">
+    <Modal title={t('Keyboard shortcuts')} onClose={onClose} className="kb-sheet">
       <table className="kb-table" data-tour="shortcuts-sheet">
         <tbody>
           {shortcutRows(m).map((g) => (
             <Fragment key={g.group}>
               <tr>
-                <th colSpan={2}>{g.group}</th>
+                <th colSpan={2}>{t(g.group)}</th>
               </tr>
               {g.rows.map((r) => (
                 <tr key={g.group + r.keys}>
                   <td>
                     <kbd>{r.keys}</kbd>
                   </td>
-                  <td>{r.text}</td>
+                  <td>{t(r.text)}</td>
                 </tr>
               ))}
             </Fragment>
@@ -42,6 +45,7 @@ function ShortcutSheet({ onClose }: { onClose: () => void }) {
 
 /** ⌘N → the page's main action, ⌘/ → the overview; holding ⌘ (or Strg) for about a second shows the short list. */
 function Shortcuts() {
+  const t = useT('shell');
   const [help, setHelp] = useState(false);
   const [hint, setHint] = useState(false);
   useEffect(() => {
@@ -80,7 +84,8 @@ function Shortcuts() {
       window.removeEventListener('blur', stop);
     };
   }, []);
-  const m = mod();
+  const raw = mod();
+  const m = raw === 'Ctrl' ? t('Ctrl') : raw;
   return (
     <>
       {hint && !help && (
@@ -88,7 +93,7 @@ function Shortcuts() {
           {shortcutRows(m)[0].rows.slice(0, 5).map((r) => (
             <div key={r.keys}>
               <kbd>{r.keys}</kbd>
-              <span>{r.text}</span>
+              <span>{t(r.text)}</span>
             </div>
           ))}
         </div>
@@ -161,7 +166,7 @@ function PullToRefresh() {
   }, []);
   if (!pull && !busy) return null;
   return (
-    <div className={`ptr${busy ? ' spin' : ''}`} style={{ opacity: busy ? 1 : Math.min(1, pull / 40), transform: busy ? undefined : `translateY(${pull - 40}px) rotate(${pull * 4}deg)` }} role="status" aria-label="Aktualisieren">
+    <div className={`ptr${busy ? ' spin' : ''}`} style={{ opacity: busy ? 1 : Math.min(1, pull / 40), transform: busy ? undefined : `translateY(${pull - 40}px) rotate(${pull * 4}deg)` }} role="status" aria-label="Update">
       <RefreshCw size={18} />
     </div>
   );

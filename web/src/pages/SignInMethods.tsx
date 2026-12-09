@@ -26,7 +26,7 @@ export function PasskeyList({ onChange, compact }: { onChange?: () => void; comp
         throw new Error(passkeyError(e));
       }
       await api.post('/api/me/passkeys', { challenge_id: o.challenge_id, name, credential });
-      toast(ts('Passkey gespeichert'));
+      toast(ts('Passkey saved'));
       setName('');
       await list.reload();
       onChange?.();
@@ -40,7 +40,7 @@ export function PasskeyList({ onChange, compact }: { onChange?: () => void; comp
   return (
     <div data-tour="account-passkeys">
       <H>{t('Passkeys')}</H>
-      <p className="muted small">{t('Anmelden mit Fingerabdruck, Gesicht oder Geräte-PIN – ohne Passwort. Ein Passkey gilt für die Adresse, auf der du ihn anlegst ({host}).', { host: location.hostname })}</p>
+      <p className="muted small">{t('Sign in with your fingerprint, face or device PIN – without a password. A passkey works for the address you create it on ({host}).', { host: location.hostname })}</p>
       {!list.data ? (
         <Spinner />
       ) : (
@@ -51,26 +51,26 @@ export function PasskeyList({ onChange, compact }: { onChange?: () => void; comp
               {edit && edit.id === k.id ? (
                 <div className="row" style={{ gap: 6 }}>
                   <Input value={edit.name} onChange={(v) => setEdit({ id: k.id, name: v })} aria-label={t('Name')} autoFocus />
-                  <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/me/passkeys/${k.id}`, { name: edit.name }), t('Umbenannt'))) && (setEdit(null), list.reload())}>
-                    {t('Speichern')}
+                  <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/me/passkeys/${k.id}`, { name: edit.name }), t('Renamed'))) && (setEdit(null), list.reload())}>
+                    {t('Save')}
                   </button>
                 </div>
               ) : (
                 <strong>{k.name}</strong>
               )}{' '}
-              {k.backed_up && <Badge tone="blue">{t('synchronisiert')}</Badge>} {!k.here && <Badge>{k.rp_id}</Badge>}
+              {k.backed_up && <Badge tone="blue">{t('synced')}</Badge>} {!k.here && <Badge>{k.rp_id}</Badge>}
               <div className="muted small">
-                {t('angelegt {date}', { date: dt(k.created_at) })}
-                {k.last_used_at ? ` · ${t('zuletzt {date}', { date: dt(k.last_used_at) })}` : ''}
+                {t('created {date}', { date: dt(k.created_at) })}
+                {k.last_used_at ? ` · ${t('last {date}', { date: dt(k.last_used_at) })}` : ''}
               </div>
             </div>
             {edit?.id !== k.id && (
               <span className="actions">
                 <button className="btn small ghost" onClick={() => setEdit({ id: k.id, name: k.name })}>
-                  {t('Umbenennen')}
+                  {t('Rename')}
                 </button>
-                <button className="btn small ghost" onClick={async () => confirmAsk(t('Passkey „{name}“ entfernen?', { name: k.name })) && (await act(() => api.del(`/api/me/passkeys/${k.id}`), t('Entfernt'))) && list.reload()}>
-                  {t('Entfernen')}
+                <button className="btn small ghost" onClick={async () => confirmAsk(t('Remove the passkey “{name}”?', { name: k.name })) && (await act(() => api.del(`/api/me/passkeys/${k.id}`), t('Removed'))) && list.reload()}>
+                  {t('Remove')}
                 </button>
               </span>
             )}
@@ -80,14 +80,14 @@ export function PasskeyList({ onChange, compact }: { onChange?: () => void; comp
       {passkeysSupported() ? (
         <div className="row" style={{ alignItems: 'flex-end', marginTop: 8 }}>
           <Field label={t('Name (optional)')}>
-            <Input value={name} onChange={setName} placeholder={t('z. B. MacBook, iPhone')} />
+            <Input value={name} onChange={setName} placeholder={t('e.g. MacBook, iPhone')} />
           </Field>
           <button className="btn" disabled={busy} onClick={add} style={{ marginBottom: 12 }}>
-            <ProviderIcon icon="passkey" size={16} /> {t('Passkey hinzufügen')}
+            <ProviderIcon icon="passkey" size={16} /> {t('Add passkey')}
           </button>
         </div>
       ) : (
-        <p className="muted small">{t('Dieser Browser kann keine Passkeys anlegen. In einem aktuellen Chrome, Safari, Edge oder Firefox geht es.')}</p>
+        <p className="muted small">{t('This browser cannot create passkeys. A current Chrome, Safari, Edge or Firefox can.')}</p>
       )}
     </div>
   );
@@ -103,7 +103,7 @@ export function SignInMethods() {
   const poll = async () => {
     const r = await api.post('/api/auth/sso/poll').catch(() => null);
     if (r?.linked) {
-      toast(ts('{provider} ist verknüpft', { provider: r.linked }));
+      toast(ts('{provider} is linked', { provider: r.linked }));
       void data.reload();
     } else if (r?.error) toastError(new Error(r.error));
     return !!r?.pending;
@@ -130,42 +130,42 @@ export function SignInMethods() {
   const d = data.data;
   return (
     <div data-tour="account-signin">
-      <h2>{t('Anmelden mit')}</h2>
-      {d.enforced && <p className="muted small">{t('Deine Firma meldet dich über „{provider}“ an.', { provider: d.enforced.label })}</p>}
+      <h2>{t('Sign in with')}</h2>
+      {d.enforced && <p className="muted small">{t('Your company signs you in with “{provider}”.', { provider: d.enforced.label })}</p>}
       {d.identities.map((i: any) => (
         <div key={i.id} className="signin-row">
           <ProviderIcon icon={i.icon} />
           <div className="signin-main">
             <strong>{i.label}</strong> <span className="muted">{i.email}</span>
             <div className="muted small">
-              {t('verknüpft {date}', { date: dt(i.created_at) })}
-              {i.last_login_at ? ` · ${t('zuletzt {date}', { date: dt(i.last_login_at) })}` : ''}
+              {t('linked {date}', { date: dt(i.created_at) })}
+              {i.last_login_at ? ` · ${t('last {date}', { date: dt(i.last_login_at) })}` : ''}
             </div>
           </div>
-          <button className="btn small ghost" onClick={async () => confirmAsk(t('{provider} ({email}) trennen?', { provider: i.label, email: i.email })) && (await act(() => api.del(`/api/me/identities/${i.id}`), t('Getrennt'))) && data.reload()}>
-            {t('Trennen')}
+          <button className="btn small ghost" onClick={async () => confirmAsk(t('Disconnect {provider} ({email})?', { provider: i.label, email: i.email })) && (await act(() => api.del(`/api/me/identities/${i.id}`), t('Disconnected'))) && data.reload()}>
+            {t('Disconnect')}
           </button>
         </div>
       ))}
-      {!d.identities.length && <p className="muted small">{t('Noch kein Konto verknüpft.')}</p>}
+      {!d.identities.length && <p className="muted small">{t('No account linked yet.')}</p>}
       {d.available.some((p: any) => !d.identities.some((i: any) => i.provider === p.id)) && (
         <div className="actions" style={{ marginTop: 8 }}>
           {d.available.filter((p: any) => !d.identities.some((i: any) => i.provider === p.id)).map((p: any) => (
             <button key={p.id} className="btn small secondary" onClick={() => link(p.id)}>
-              <ProviderIcon icon={p.icon} size={15} /> {t('{provider} verknüpfen', { provider: p.label })}
+              <ProviderIcon icon={p.icon} size={15} /> {t('Link {provider}', { provider: p.label })}
             </button>
           ))}
         </div>
       )}
       {!d.password_set && (
         <div style={{ marginTop: 12 }}>
-          <p className="muted small">{t('Du meldest dich bisher ohne Passwort an. Optional kannst du eins festlegen.')}</p>
+          <p className="muted small">{t('You sign in without a password so far. You can set one if you like.')}</p>
           <div className="row" style={{ alignItems: 'flex-end' }}>
-            <Field label={t('Passwort festlegen')}>
+            <Field label={t('Set a password')}>
               <Input type="password" value={pw} onChange={setPw} autoComplete="new-password" />
             </Field>
-            <button className="btn secondary" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.post('/api/me/password/set', { password: pw }), t('Passwort gespeichert'))) && (setPw(''), data.reload())}>
-              {t('Speichern')}
+            <button className="btn secondary" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.post('/api/me/password/set', { password: pw }), t('Password saved'))) && (setPw(''), data.reload())}>
+              {t('Save')}
             </button>
           </div>
         </div>

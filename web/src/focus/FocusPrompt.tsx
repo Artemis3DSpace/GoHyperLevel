@@ -57,7 +57,7 @@ export function FocusPrompt({ busy, serverStt, lang, name, onAsk, inputRef, cont
     } else if (rec === 'working') bus.set({ micBusy: true });
     else {
       bus.set({ micBusy: false });
-      // only the prompt's own listening ends here – the wake-word listener's "hört zu" stays until it heard the command
+      // only the prompt's own listening ends here – the wake-word listener's "listening" stays until it heard the command
       if (own.current && bus.state.activity === 'hearing') bus.set({ activity: 'idle' });
       own.current = false;
     }
@@ -113,7 +113,7 @@ export function FocusPrompt({ busy, serverStt, lang, name, onAsk, inputRef, cont
             if (heard) void finishRef.current();
             else {
               cancel();
-              setError(t('Ich habe nichts gehört – tippe auf das Mikrofon und sprich.'));
+              setError(t('I did not hear anything – tap the microphone and speak.'));
             }
           },
         },
@@ -136,7 +136,7 @@ export function FocusPrompt({ busy, serverStt, lang, name, onAsk, inputRef, cont
       const blob = await h.stop();
       if (!blob) return;
       const said = (await transcribe(blob)).text.trim();
-      if (!said) return setError(t('Ich habe nichts verstanden – bitte noch einmal sprechen.'));
+      if (!said) return setError(t('I did not catch that – please speak again.'));
       send(said, true);
     } catch (e) {
       setError((e as Error).message);
@@ -191,16 +191,16 @@ export function FocusPrompt({ busy, serverStt, lang, name, onAsk, inputRef, cont
   });
 
   const placeholder = wakeHearing
-    ? b.partial || t('{name} hört zu …', { name })
+    ? b.partial || t('{name} is listening …', { name })
     : rec === 'recording'
       ? server
-        ? t('Ich höre zu … {s} s', { s: Math.floor(recMs / 1000) })
-        : t('Ich höre zu …')
+        ? t('Listening … {s} s', { s: Math.floor(recMs / 1000) })
+        : t('Listening …')
       : rec === 'working'
-        ? t('Ich schreibe mit …')
+        ? t('Transcribing …')
         : narrow
-          ? t('Frag {name} …', { name })
-          : t('Frag {name} – z. B. „Was brennt?“ oder „Erinnere Anna an die Rechnung“', { name });
+          ? t('Ask {name} …', { name })
+          : t('Ask {name} – e.g. “What’s burning?” or “Remind Anna of the invoice”', { name });
   return (
     <div className="fx-prompt-wrap">
       <form
@@ -224,7 +224,7 @@ export function FocusPrompt({ busy, serverStt, lang, name, onAsk, inputRef, cont
             }
           }}
           placeholder={placeholder}
-          aria-label={t('Deine Frage')}
+          aria-label={t('Your question')}
           maxLength={1000}
           disabled={rec !== 'idle' || wakeHearing}
           autoComplete="off"
@@ -248,17 +248,17 @@ export function FocusPrompt({ busy, serverStt, lang, name, onAsk, inputRef, cont
               }
             }}
             disabled={busy || rec === 'working' || wakeHearing}
-            aria-label={rec === 'recording' ? t('Aufnahme beenden') : t('Sprechen (Taste halten oder tippen)')}
+            aria-label={rec === 'recording' ? t('Stop recording') : t('Speak (hold the button or tap)')}
             aria-pressed={rec === 'recording'}
-            title={t('Sprechen: Taste halten oder tippen – oder Alt+J')}
+            title={t('Speak: hold the button or tap – or Alt+J')}
             data-tour="focus-mic"
           >
             <Icon name={rec === 'recording' || wakeHearing || micOn ? 'micOff' : 'mic'} size={19} />
           </button>
         )}
-        <button type="submit" className="btn fx-send" disabled={busy || !text.trim() || rec !== 'idle'} aria-label={t('Fragen')}>
+        <button type="submit" className="btn fx-send" disabled={busy || !text.trim() || rec !== 'idle'} aria-label={t('Ask')}>
           {busy ? <span className="bd-spin" aria-hidden="true" /> : <Icon name="send" size={16} />}
-          <span className="fx-send-text">{t('Fragen')}</span>
+          <span className="fx-send-text">{t('Ask')}</span>
         </button>
       </form>
       {error && (

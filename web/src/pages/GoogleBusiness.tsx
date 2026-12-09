@@ -9,11 +9,11 @@ import { SuggestBar, isAiDraft, type ReplyCfg } from './ReviewReplies';
 /** Google Business Profile: connection (Einstellungen → Bewertungen), replies, posts and the workflow step. */
 
 const CTA: [string, string][] = [
-  ['LEARN_MORE', 'Mehr erfahren'],
-  ['BOOK', 'Buchen'],
+  ['LEARN_MORE', 'Learn more'],
+  ['BOOK', 'Book'],
   ['ORDER', 'Bestellen'],
   ['SHOP', 'Kaufen'],
-  ['SIGN_UP', 'Registrieren'],
+  ['SIGN_UP', 'Sign up'],
   ['CALL', 'Anrufen'],
 ];
 
@@ -86,7 +86,7 @@ export function GoogleBusinessSettings() {
             <div className="row" style={{ alignItems: 'flex-end' }}>
               <div className="grow">
                 <Field label="Standort">
-                  <Select value={pick} onChange={setPick} placeholder="– wählen –" options={locs.map((l) => [`${l.account}|${l.name}`, `${l.title}${l.address ? ` – ${l.address}` : ''}${locs.some((x) => x.account !== l.account) ? ` (${l.account_title})` : ''}`])} />
+                  <Select value={pick} onChange={setPick} placeholder="– choose –" options={locs.map((l) => [`${l.account}|${l.name}`, `${l.title}${l.address ? ` – ${l.address}` : ''}${locs.some((x) => x.account !== l.account) ? ` (${l.account_title})` : ''}`])} />
                 </Field>
               </div>
               <button className="btn" disabled={!pick || busy} onClick={choose} style={{ marginBottom: 12 }}>
@@ -106,13 +106,13 @@ export function GoogleBusinessSettings() {
             ) : (
               !locs && (
                 <button className="btn secondary" disabled={busy} onClick={loadLocations}>
-                  {v.location ? 'Standort ändern' : 'Standort wählen'}
+                  {v.location ? 'Standort ändern' : 'Select a country'}
                 </button>
               )
             )}
             <button
               className="btn danger"
-              onClick={async () => confirmAsk('Unternehmensprofil trennen? Gespeicherte Bewertungen bleiben, Antworten und Beiträge gehen dann nur noch bei Google.') && (await act(() => api.del(`/api/oauth/connections/${v.connection.id}`), 'Getrennt')) && s.reload()}
+              onClick={async () => confirmAsk('Unternehmensprofil trennen? Gespeicherte Bewertungen bleiben, Antworten and Beiträge gehen then nur still for Google.') && (await act(() => api.del(`/api/oauth/connections/${v.connection.id}`), 'Disconnected')) && s.reload()}
             >
               Trennen
             </button>
@@ -126,7 +126,7 @@ export function GoogleBusinessSettings() {
   );
 }
 
-/** Reply box under a Google review (Business Profile connected). A KI suggestion lands here as an editable draft – only "Öffentlich antworten" posts. */
+/** Reply box under a Google review (Business Profile connected). A KI suggestion lands here as an editable draft – only "Reply publicly" posts. */
 export function GoogleReply({ review, onSaved, cfg }: { review: any; onSaved: (r: any) => void; cfg?: ReplyCfg | null }) {
   const draft: string = review.reply_draft ?? '';
   const [edit, setEdit] = useState(!review.reply_text && !!draft);
@@ -134,7 +134,7 @@ export function GoogleReply({ review, onSaved, cfg }: { review: any; onSaved: (r
   const [busy, setBusy] = useState(false);
   const save = async () => {
     setBusy(true);
-    const r = await act(() => api.post(`/api/google-reviews/${review.id}/reply`, { comment: text }), 'Antwort veröffentlicht');
+    const r = await act(() => api.post(`/api/google-reviews/${review.id}/reply`, { comment: text }), 'Reply published');
     setBusy(false);
     if (r) {
       setEdit(false);
@@ -143,7 +143,7 @@ export function GoogleReply({ review, onSaved, cfg }: { review: any; onSaved: (r
   };
   const saveDraft = async () => {
     setBusy(true);
-    const r = await act(() => api.put(`/api/google-reviews/${review.id}/reply-draft`, { text }), 'Entwurf gespeichert');
+    const r = await act(() => api.put(`/api/google-reviews/${review.id}/reply-draft`, { text }), 'Draft saved');
     setBusy(false);
     if (r) onSaved(r);
   };
@@ -160,8 +160,8 @@ export function GoogleReply({ review, onSaved, cfg }: { review: any; onSaved: (r
     }
   };
   const remove = async () => {
-    if (!confirmAsk('Antwort bei Google löschen?')) return;
-    const r = await act(() => api.del(`/api/google-reviews/${review.id}/reply`), 'Antwort gelöscht');
+    if (!confirmAsk('Antwort for Google delete?')) return;
+    const r = await act(() => api.del(`/api/google-reviews/${review.id}/reply`), 'Antwort deleted');
     if (r) {
       setText('');
       onSaved(r);
@@ -175,7 +175,7 @@ export function GoogleReply({ review, onSaved, cfg }: { review: any; onSaved: (r
             {isAiDraft(review, text) ? <Badge tone="purple">KI-Entwurf – bitte prüfen</Badge> : <Badge>Entwurf</Badge>} Noch nicht veröffentlicht.
           </div>
         )}
-        <Textarea value={text} onChange={setText} rows={4} placeholder={`Hallo ${review.author.split(' ')[0]}, danke für …`} autoFocus aria-label="Antwort auf die Bewertung" />
+        <Textarea value={text} onChange={setText} rows={4} placeholder={`Hallo ${review.author.split(' ')[0]}, danke für …`} autoFocus aria-label="Reply to the review" />
         <div className="actions" style={{ marginTop: 6 }}>
           <button className="btn small" disabled={busy || !text.trim()} onClick={save}>
             Öffentlich antworten
@@ -185,7 +185,7 @@ export function GoogleReply({ review, onSaved, cfg }: { review: any; onSaved: (r
               Entwurf speichern
             </button>
           )}
-          <SuggestBar review={review} cfg={cfg} hasText={!!text.trim() && text !== review.reply_text} onText={(t, r) => (setText(t), onSaved(r))} label={text.trim() ? 'Neuer KI-Vorschlag' : 'KI-Antwort vorschlagen'} />
+          <SuggestBar review={review} cfg={cfg} hasText={!!text.trim() && text !== review.reply_text} onText={(t, r) => (setText(t), onSaved(r))} label={text.trim() ? 'Neuer KI-Vorschlag' : 'Suggest AI reply'} />
           {!review.reply_text && draft && (
             <button className="btn small ghost" onClick={dropDraft}>
               Entwurf verwerfen
@@ -231,7 +231,7 @@ export function GooglePostsPanel() {
   const [busy, setBusy] = useState(false);
   const publish = async () => {
     setBusy(true);
-    const r = await act(() => api.post('/api/google-reviews/posts', f), 'Beitrag veröffentlicht');
+    const r = await act(() => api.post('/api/google-reviews/posts', f), 'Post published');
     setBusy(false);
     if (r) {
       setF(empty);
@@ -247,14 +247,14 @@ export function GooglePostsPanel() {
         <Textarea value={f.summary} onChange={(v) => setF({ ...f, summary: v })} rows={4} placeholder="Neu bei uns: …" />
       </Field>
       <div className="grid3">
-        <Field label="Bild-URL (optional)" hint="öffentlich erreichbar, https://">
+        <Field label="Bild-URL (optional)" hint="Publicly accessible, https://">
           <Input value={f.image_url} onChange={(v) => setF({ ...f, image_url: v })} placeholder="https://…/bild.jpg" />
         </Field>
         <Field label="Button">
-          <Select value={f.cta_type} onChange={(v) => setF({ ...f, cta_type: v })} placeholder="kein Button" options={CTA} />
+          <Select value={f.cta_type} onChange={(v) => setF({ ...f, cta_type: v })} placeholder="No Button" options={CTA} />
         </Field>
         {f.cta_type && f.cta_type !== 'CALL' && (
-          <Field label="Button-Link">
+          <Field label="Button link">
             <Input value={f.cta_url} onChange={(v) => setF({ ...f, cta_url: v })} placeholder="https://…" />
           </Field>
         )}
@@ -279,13 +279,13 @@ export function GooglePostsPanel() {
                   </div>
                 </td>
                 <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
-                  <Badge tone={p.state === 'LIVE' ? 'green' : p.state === 'REJECTED' ? 'red' : 'gray'}>{p.state === 'LIVE' ? 'online' : p.state === 'REJECTED' ? 'abgelehnt' : p.state || 'gesendet'}</Badge>{' '}
+                  <Badge tone={p.state === 'LIVE' ? 'green' : p.state === 'REJECTED' ? 'red' : 'gray'}>{p.state === 'LIVE' ? 'online' : p.state === 'REJECTED' ? 'rejected' : p.state || 'sent'}</Badge>{' '}
                   {p.search_url && (
                     <a className="btn small ghost" href={p.search_url} target="_blank" rel="noopener noreferrer" aria-label="Auf Google ansehen">
                       <Icon name="external" size={14} />
                     </a>
                   )}
-                  <button className="btn small ghost" onClick={async () => confirmAsk('Beitrag bei Google löschen?') && (await act(() => api.del(`/api/google-reviews/posts/${p.id}`), 'Gelöscht')) && posts.reload()}>
+                  <button className="btn small ghost" onClick={async () => confirmAsk('Beitrag for Google delete?') && (await act(() => api.del(`/api/google-reviews/posts/${p.id}`), 'Deleted')) && posts.reload()}>
                     Löschen
                   </button>
                 </td>
@@ -300,19 +300,19 @@ export function GooglePostsPanel() {
   );
 }
 
-/** Workflow step "Google-Beitrag erstellen". */
+/** Workflow step "Create Google post". */
 export function GooglePostStep({ step, set }: { step: any; set: (patch: any) => void }) {
   return (
     <>
       <Field label="Beitragstext" hint={`${(step.body ?? '').length}/1500 Zeichen`}>
         <Textarea value={step.body} onChange={(v) => set({ body: v })} rows={6} />
       </Field>
-      <Field label="Bild-URL (optional)" hint="öffentlich erreichbar, https://">
+      <Field label="Bild-URL (optional)" hint="Publicly accessible, https://">
         <Input value={step.image_url} onChange={(v) => set({ image_url: v })} placeholder="https://…/bild.jpg" />
       </Field>
       <div className="grid2">
         <Field label="Button">
-          <Select value={step.cta_type ?? ''} onChange={(v) => set({ cta_type: v })} placeholder="kein Button" options={CTA} />
+          <Select value={step.cta_type ?? ''} onChange={(v) => set({ cta_type: v })} placeholder="No Button" options={CTA} />
         </Field>
         {step.cta_type && step.cta_type !== 'CALL' && (
           <Field label="Button-Link (Platzhalter erlaubt)">

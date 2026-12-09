@@ -8,7 +8,7 @@ import './crm-gaps.css';
 
 /**
  * Smart Tags on deal cards (modules/deal-smart-tags.ts): the chips a card shows (one board request per pipeline, shared by all
- * cards through a small store) and the rule editor behind the "Smart Tags" button of the board.
+ * cards through a small store) and the rule editor behind the "Smart tags" button of the board.
  */
 
 type Chip = { id: string; name: string; color: string };
@@ -53,12 +53,12 @@ export function DealSmartChips({ dealId, pipelineId }: { dealId: string; pipelin
 }
 
 const KIND_LABELS: [string, string][] = [
-  ['value_min', 'Wert ab'],
-  ['overdue', 'Abschlussdatum überschritten'],
-  ['no_close_date', 'Ohne Abschlussdatum'],
-  ['no_owner', 'Ohne Zuständigen'],
-  ['stage_days', 'Länger in einer Stufe als (Tage)'],
-  ['stale_days', 'Keine Aktivität seit (Tagen)'],
+  ['value_min', 'Value from'],
+  ['overdue', 'Close date passed'],
+  ['no_close_date', 'No close date'],
+  ['no_owner', 'No owner'],
+  ['stage_days', 'In one stage longer than (days)'],
+  ['stale_days', 'No activity for (days)'],
 ];
 const NEEDS_VALUE = ['value_min', 'stage_days', 'stale_days'];
 
@@ -68,7 +68,7 @@ export function SmartTagsButton() {
   return (
     <>
       <button className="btn secondary" data-tour="opps-smart-tags" onClick={() => setOpen(true)}>
-        {t('Smart Tags')}
+        {t('Smart tags')}
       </button>
       {open && <SmartTagsModal onClose={() => (setOpen(false), void refreshSmartTags())} />}
     </>
@@ -86,8 +86,8 @@ function SmartTagsModal({ onClose }: { onClose: () => void }) {
     if (r) (setDraft({ ...draft, name: '' }), rules.reload());
   };
   return (
-    <Modal title={t('Smart Tags auf Deal-Karten')} onClose={onClose}>
-      <p className="muted small">{t('Regeln färben offene Deals mit einem Chip – z. B. „Verrottet“ ohne Aktivität seit 14 Tagen.')}</p>
+    <Modal title={t('Smart tags on deal cards')} onClose={onClose}>
+      <p className="muted small">{t('Rules mark open deals with a chip – e.g. “Rotting” with no activity for 14 days.')}</p>
       {list.map((r) => (
         <div key={r.id} className="tag-meta-row">
           <span className={`tag${r.color ? ' tc' : ''}`} style={chipStyle(r.color)}>
@@ -97,28 +97,28 @@ function SmartTagsModal({ onClose }: { onClose: () => void }) {
             {label(r.rule.kind)}
             {r.rule.value !== undefined ? ` ${r.rule.value}` : ''}
             <ColorPick value={r.color} label={r.name} onChange={(color) => act(() => api.patch(`/api/deal-smart-tags/${r.id}`, { color })).then(rules.reload)} />
-            <button type="button" className="icon-btn" aria-label={t('{name} löschen', { name: r.name })} onClick={() => confirmAsk(t('Smart Tag „{name}“ löschen?', { name: r.name })) && act(() => api.del(`/api/deal-smart-tags/${r.id}`)).then(rules.reload)}>
+            <button type="button" className="icon-btn" aria-label={t('Delete {name}', { name: r.name })} onClick={() => confirmAsk(t('Delete the smart tag “{name}”?', { name: r.name })) && act(() => api.del(`/api/deal-smart-tags/${r.id}`)).then(rules.reload)}>
               ✕
             </button>
           </span>
         </div>
       ))}
-      {!list.length && <p className="muted small">{t('Noch keine Smart Tags.')}</p>}
+      {!list.length && <p className="muted small">{t('No smart tags yet.')}</p>}
       <div className="tag-bulk-bar">
         <div style={{ width: 150 }}>
-          <Input value={draft.name} onChange={(name) => setDraft({ ...draft, name })} placeholder={t('Name, z. B. Verrottet')} aria-label={t('Name des Smart Tags')} maxLength={40} />
+          <Input value={draft.name} onChange={(name) => setDraft({ ...draft, name })} placeholder={t('Name, e.g. Rotting')} aria-label={t('Smart tag name')} maxLength={40} />
         </div>
         <div style={{ width: 230 }}>
-          <Select value={draft.kind} onChange={(kind) => setDraft({ ...draft, kind })} aria={t('Regel')} options={KIND_LABELS.map(([k, l]) => [k, t(l)] as [string, string])} />
+          <Select value={draft.kind} onChange={(kind) => setDraft({ ...draft, kind })} aria={t('Rule')} options={KIND_LABELS.map(([k, l]) => [k, t(l)] as [string, string])} />
         </div>
         {NEEDS_VALUE.includes(draft.kind) && (
           <div style={{ width: 90 }}>
-            <Input type="number" min={draft.kind === 'value_min' ? 0 : 1} value={draft.value} onChange={(value) => setDraft({ ...draft, value })} aria-label={draft.kind === 'value_min' ? t('Mindestwert') : t('Tage')} />
+            <Input type="number" min={draft.kind === 'value_min' ? 0 : 1} value={draft.value} onChange={(value) => setDraft({ ...draft, value })} aria-label={draft.kind === 'value_min' ? t('Minimum value') : t('Days')} />
           </div>
         )}
-        <ColorPick value={draft.color} label={t('Neuer Smart Tag')} onChange={(color) => setDraft({ ...draft, color })} />
+        <ColorPick value={draft.color} label={t('New smart tag')} onChange={(color) => setDraft({ ...draft, color })} />
         <button type="button" className="btn small" disabled={!draft.name.trim() || (NEEDS_VALUE.includes(draft.kind) && !draft.value)} onClick={add}>
-          {t('Hinzufügen')}
+          {t('Add')}
         </button>
       </div>
     </Modal>

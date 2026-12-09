@@ -45,14 +45,14 @@ export function HelpButton() {
 
   return (
     <div className="help-wrap" ref={ref}>
-      <button className="btn secondary small help-btn" data-tour="help" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Hilfe und Touren" title="Hilfe: geführte Tour für diese Seite">
+      <button className="btn secondary small help-btn" data-tour="help" onClick={() => setOpen(!open)} aria-expanded={open} aria-label="Hilfe and Touren" title="Hilfe: geführte Tour for diese Seite">
         <Icon name="help" size={16} />
       </button>
       {open && (
-        <div className="help-pop" role="dialog" aria-label="Hilfe">
+        <div className="help-pop" role="dialog" aria-label="Help">
           <div className="help-head">
             <strong>Hilfe zu dieser Seite</strong>
-            <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Schließen">
+            <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close">
               ✕
             </button>
           </div>
@@ -131,7 +131,7 @@ export function SandboxBanner() {
     <div className="sandbox-banner" data-tour="sandbox-banner">
       <Icon name="academy" size={16} />
       <span className="grow">
-        <strong>{t('Übungs-Firma:')}</strong> {t('Hier ist alles erfunden – probier ruhig alles aus.')}<span className="sb-more"> {t('E-Mails und SMS werden nur gespeichert, nie verschickt.')}</span>
+        <strong>{t('Practice company:')}</strong> {t('Everything here is made up – try anything you like.')}<span className="sb-more"> {t('Emails and texts are only saved, never sent.')}</span>
       </span>
       <a
         href="/app/academy"
@@ -140,7 +140,7 @@ export function SandboxBanner() {
           navigate('academy');
         }}
       >
-        {t('Zur Akademie')}
+        {t('To the Academy')}
       </a>
     </div>
   );

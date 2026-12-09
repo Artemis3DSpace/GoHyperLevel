@@ -7,26 +7,26 @@ const MODES: Record<string, [string, string][]> = {
   sections: [
     ['auto', 'Eigener Abschnitt (automatisch)'],
     ['existing', 'Vorhandener Abschnitt …'],
-    ['off', 'Nicht abgleichen'],
+    ['off', 'No Sync'],
   ],
   projects: [
     ['auto', 'Eigenes Projekt (automatisch)'],
     ['existing', 'Vorhandenes Projekt …'],
-    ['off', 'Nicht abgleichen'],
+    ['off', 'No Sync'],
   ],
 };
 const COUNT_LABELS: [string, string][] = [
   ['created', 'neu in Todoist'],
   ['pushed', 'geändert in Todoist'],
-  ['deleted', 'gelöscht in Todoist'],
-  ['imported', 'aus Todoist übernommen'],
-  ['pulled', 'aus Todoist geändert'],
+  ['deleted', 'deleted in Todoist'],
+  ['imported', 'from Todoist übernommen'],
+  ['pulled', 'from Todoist geändert'],
   ['closed_here', 'hier erledigt'],
-  ['conflicts', 'Konflikte'],
-  ['errors', 'Fehler'],
+  ['conflicts', 'Conflicts'],
+  ['errors', 'Error'],
 ];
 const LEVEL_TONE: Record<string, 'gray' | 'yellow' | 'red' | 'purple'> = { info: 'gray', warn: 'yellow', error: 'red', conflict: 'purple' };
-const LEVEL_LABEL: Record<string, string> = { info: 'Info', warn: 'Hinweis', error: 'Fehler', conflict: 'Konflikt' };
+const LEVEL_LABEL: Record<string, string> = { info: 'Info', warn: 'Note', error: 'Error', conflict: 'Conflict' };
 const LOAD = '__load';
 
 type Pick = { id: string; name: string; inbox?: boolean };
@@ -45,7 +45,7 @@ export function TodoistSync() {
   const v = s.data;
   const st = v.state ?? {};
   const bySections = v.layout === 'sections';
-  const save = async (patch: any, ok = 'Gespeichert') => {
+  const save = async (patch: any, ok = 'Saved') => {
     const r = await act(() => api.patch('/api/agency/todoist', patch), ok);
     if (r) s.setData(r);
     return r;
@@ -65,7 +65,7 @@ export function TodoistSync() {
       return bySections ? loadSections() : loadProjects();
     }
     setPicking({ ...picking, [loc.id]: false });
-    const r = await act(() => api.put(`/api/agency/todoist/mapping/${loc.id}`, { mode }), 'Gespeichert');
+    const r = await act(() => api.put(`/api/agency/todoist/mapping/${loc.id}`, { mode }), 'Saved');
     if (r) s.setData(r);
   };
   const pickExisting = async (loc: any, id: string) => {
@@ -112,7 +112,7 @@ export function TodoistSync() {
         Aufgaben in beide Richtungen mit deinem Todoist abgleichen: Titel, Beschreibung (mit Link zurück), Fälligkeit, Erledigt und Löschen. Standard: ein Projekt „HyperLevel“ mit einem Abschnitt je Sub-Account. Alle 3 Minuten Änderungen, einmal am Tag alles; was du hier änderst, geht nach wenigen Sekunden raus.
       </p>
       <div className="grid2">
-        <Field label="Persönlicher API-Token" hint="Todoist → Einstellungen → Integrationen → Entwickler → API-Token kopieren (bleibt verschlüsselt hier)">
+        <Field label="Persönlicher API-Token" hint="Todoist → Settings → Integrationen → Entwickler → API-Token kopieren (bleibt verschlüsselt here)">
           <Input type="password" value={token} onChange={setToken} placeholder={v.token_set ? `•••••••• ${v.token_hint} (gespeichert)` : ''} autoComplete="off" />
         </Field>
         <div className="todoist-conn">
@@ -128,7 +128,7 @@ export function TodoistSync() {
         </div>
       </div>
       <p className="actions">
-        <button className="btn" disabled={!token.trim()} onClick={async () => (await save({ token }, 'Verbunden')) && setToken('')}>
+        <button className="btn" disabled={!token.trim()} onClick={async () => (await save({ token }, 'Connected')) && setToken('')}>
           Speichern & testen
         </button>
         {v.token_set && (
@@ -136,7 +136,7 @@ export function TodoistSync() {
             className="btn ghost"
             onClick={async () => {
               if (!confirmAsk('Todoist trennen? Die Aufgaben bleiben in beiden Systemen, der Abgleich stoppt.')) return;
-              const r = await act(() => api.del('/api/agency/todoist'), 'Getrennt');
+              const r = await act(() => api.del('/api/agency/todoist'), 'Disconnected');
               if (r) s.setData(r);
             }}
           >
@@ -157,7 +157,7 @@ export function TodoistSync() {
                   'Ein Projekt, darin ein Abschnitt je Sub-Account – passt auch in den kostenlosen Plan (max. 5 Projekte, 20 Abschnitte je Projekt).'
                 ) : (
                   <span className={v.account?.premium === false ? 'todoist-err' : ''}>
-                    {v.account?.premium === false ? 'Kostenloser Plan: höchstens 5 Projekte – bei mehr Sub-Accounts „Ein Projekt mit Abschnitten“ nehmen.' : 'Ein Projekt je Sub-Account unter einem übergeordneten Projekt.'}
+                    {v.account?.premium === false ? 'Kostenloser Plan: höchstens 5 Projekte – for mehr Sub-Accounts „a Projekt with Abschnitten“ nehmen.' : 'a Projekt je Sub-Account under einem übergeordneten Projekt.'}
                   </span>
                 )
               }
@@ -165,7 +165,7 @@ export function TodoistSync() {
               <Select value={v.layout} onChange={(layout) => (setPicking({}), save({ layout }))} options={[['sections', 'Ein Projekt mit Abschnitten (empfohlen)'], ['projects', 'Ein Projekt je Sub-Account']]} />
             </Field>
             {bySections ? (
-              <Field label="Todoist-Projekt" hint={v.home.picked ? 'Abschnitte werden in diesem Projekt angelegt' : v.home.id ? `Angelegt – die Abschnitte liegen in „${v.home.name}“` : 'Wird beim ersten Abgleich angelegt (oder ein vorhandenes gleichen Namens genommen)'}>
+              <Field label="Todoist-Projekt" hint={v.home.picked ? 'Abschnitte werden in diesem Projekt angelegt' : v.home.id ? `Angelegt – die Abschnitte liegen in „${v.home.name}“` : 'is beim ersten Abgleich angelegt (or a vorhandenes gleichen Namens genommen)'}>
                 <Select value={v.home.picked ? v.home.id : ''} onChange={pickHome} options={homeOptions} />
               </Field>
             ) : (
@@ -183,14 +183,14 @@ export function TodoistSync() {
                 <Select value={v.unsectioned_location_id ?? ''} onChange={(id) => save({ unsectioned_location_id: id })} options={[['', 'Ignorieren'], ...v.locations.map((l: any) => [l.id, `→ ${l.name}`] as [string, string])]} />
               </Field>
             )}
-            <Field label="Richtung">
+            <Field label="Direction">
               <Select value={v.direction} onChange={(direction) => save({ direction })} options={[['both', 'Beide Richtungen'], ['push', 'Nur HyperLevel → Todoist']]} />
             </Field>
             <Field label="Welche Aufgaben" hint="Bereits verknüpfte Aufgaben bleiben verknüpft">
-              <Select value={v.scope} onChange={(scope) => save({ scope })} options={[['all', 'Alle Aufgaben'], ['mine', 'Nur mir zugewiesene']]} />
+              <Select value={v.scope} onChange={(scope) => save({ scope })} options={[['all', 'All tasks'], ['mine', 'Nur mir zugewiesene']]} />
             </Field>
             <Field label="Sub-Accounts ohne eigene Einstellung">
-              <Select value={v.default_mode} onChange={(default_mode) => save({ default_mode })} options={[['auto', bySections ? 'Abschnitt automatisch anlegen' : 'Projekt automatisch anlegen'], ['off', 'Nicht abgleichen']]} />
+              <Select value={v.default_mode} onChange={(default_mode) => save({ default_mode })} options={[['auto', bySections ? 'Abschnitt automatisch anlegen' : 'Projekt automatisch anlegen'], ['off', 'No Sync']]} />
             </Field>
           </div>
           <Check checked={v.label} onChange={(label) => save({ label })} label={<>Label <code>ghp</code> an Aufgaben, die von hier kommen</>} />
@@ -255,7 +255,7 @@ export function TodoistSync() {
           {counts.length > 0 && !st.last_error && <p className="muted small">Letzter Lauf: {counts.join(', ')}</p>}
           <p className="actions">
             <button className="btn secondary" disabled={!v.enabled || busy} onClick={() => runNow(false)}>
-              {busy ? 'Gleiche ab …' : 'Jetzt abgleichen'}
+              {busy ? 'Gleiche ab …' : 'Sync now'}
             </button>
             <button className="btn ghost" disabled={!v.enabled || busy} onClick={() => runNow(true)}>
               Komplett abgleichen
@@ -271,7 +271,7 @@ export function TodoistSync() {
               Ohne Webhook holt der Abgleich Änderungen alle 3 Minuten. Für sofortige Übernahme: in der Todoist App Console (Einstellungen → Integrationen → Entwickler → App Console) eine App anlegen, als Webhook-URL die Adresse unten eintragen, die Ereignisse <code>item:*</code> wählen und das Client Secret hier speichern.
             </p>
             <div className="grid2">
-              <Field label="Webhook-URL">
+              <Field label="Webhook URL">
                 <div className="actions">
                   <code className="todoist-url">{v.webhook_url}</code>
                   <Copy text={v.webhook_url} />
@@ -286,7 +286,7 @@ export function TodoistSync() {
                 Secret speichern
               </button>
               {v.webhook_secret_set && (
-                <button className="btn ghost" onClick={() => save({ webhook_secret: '' }, 'Entfernt')}>
+                <button className="btn ghost" onClick={() => save({ webhook_secret: '' }, 'Removed')}>
                   Webhook entfernen
                 </button>
               )}

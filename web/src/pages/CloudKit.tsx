@@ -64,7 +64,7 @@ export function MeterBar({ label, m, unit = '' }: { label: string; m: Meter; uni
         <strong>
           {m.used.toLocaleString('de-DE')}
           {unit}
-          <span className="muted"> / {unlimited ? 'unbegrenzt' : passThrough ? 'zum Selbstkostenpreis' : `${m.limit!.toLocaleString('de-DE')}${unit}`}</span>
+          <span className="muted"> / {unlimited ? 'unlimited' : passThrough ? 'zum Selbstkostenpreis' : `${m.limit!.toLocaleString('de-DE')}${unit}`}</span>
         </strong>
       </div>
       {!unlimited && !passThrough && (
@@ -72,7 +72,7 @@ export function MeterBar({ label, m, unit = '' }: { label: string; m: Meter; uni
           <div style={{ width: `${pct}%` }} />
         </div>
       )}
-      {!unlimited && pct >= 100 && !passThrough && <small className="muted">Fair-Use-Grenze erreicht – {m.overage === 'bill' ? 'darüber hinaus wird zum Selbstkostenpreis berechnet.' : 'bitte melde dich, wenn du mehr brauchst.'}</small>}
+      {!unlimited && pct >= 100 && !passThrough && <small className="muted">Fair-Use-Grenze erreicht – {m.overage === 'bill' ? 'darüber hinaus is to Selbstkostenpreis berechnet.' : 'bitte melde dich, wenn du mehr brauchst.'}</small>}
     </div>
   );
 }

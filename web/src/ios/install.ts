@@ -1,9 +1,9 @@
 import { type NavLike, installMethod, isNativeShell, isStandalone, type InstallMethod } from './platform';
 
 /**
- * When to offer "Zum Home-Bildschirm hinzufügen" on iPhone and iPad (pure logic, tests: tests/ios-logic.test.ts).
- * Never inside the installed app, in the Android app or on other systems; after "Später" it stays away for 2 weeks, then
- * for 2 months; "Nicht mehr zeigen" (or a third "Später") ends it for good. Remembered per person on this device.
+ * When to offer "to Home-Bildschirm hinzufügen" on iPhone and iPad (pure logic, tests: tests/ios-logic.test.ts).
+ * Never inside the installed app, in the Android app or on other systems; after "Later" it stays away for 2 weeks, then
+ * for 2 months; "Nicht mehr zeigen" (or a third "Later") ends it for good. Remembered per person on this device.
  */
 
 export interface InstallState {
@@ -15,7 +15,7 @@ export interface InstallState {
 }
 
 const DAY = 864e5;
-/** Pauses after the first, second … "Später". */
+/** Pauses after the first, second … "Later". */
 export const SNOOZE_DAYS = [14, 60];
 export const MAX_CLOSES = 3;
 export const EMPTY_STATE: InstallState = { closed: 0, until: 0, never: false };
@@ -52,7 +52,7 @@ export function installOffer(env: InstallEnv, state: InstallState, now: number):
 
 /** The steps, as words (the sheet draws the share icon next to the first). `ipad`: the share button sits at the top there. */
 export function installSteps(method: InstallMethod, ipad: boolean): string[] {
-  if (method === 'in-app') return ['Öffne diese Seite in Safari (Link kopieren oder „In Safari öffnen“ im Menü dieser App).', 'Danach: Teilen → „Zum Home-Bildschirm“.'];
-  const share = method === 'safari' ? (ipad ? 'Tippe oben rechts auf Teilen (Quadrat mit Pfeil nach oben).' : 'Tippe unten auf Teilen (Quadrat mit Pfeil nach oben). Fehlt es, steht es unter ⋯.') : 'Tippe im Browser auf Teilen (Quadrat mit Pfeil nach oben) oder ⋯.';
-  return [share, 'Wische nach unten und wähle „Zum Home-Bildschirm“.', 'Lass „Als Web-App öffnen“ eingeschaltet und tippe auf „Hinzufügen“.', 'Öffne die App künftig vom Home-Bildschirm – nur dort gibt es Mitteilungen und Badge.'];
+  if (method === 'in-app') return ['Open this page in Safari (copy the link or “Open in Safari” in the menu of this app).', 'Then: Share → “Add to Home Screen”.'];
+  const share = method === 'safari' ? (ipad ? 'Tap Share at the top right (square with an arrow pointing up).' : 'Tap Share at the bottom (square with an arrow pointing up). If it is missing, it is under ⋯.') : 'In the browser, tap Share (square with an arrow pointing up) or ⋯.';
+  return [share, 'Swipe down and choose “Add to Home Screen”.', 'Leave “Open as Web App” on and tap “Add”.', 'From now on, open the app from the home screen – only there do notifications and the badge work.'];
 }

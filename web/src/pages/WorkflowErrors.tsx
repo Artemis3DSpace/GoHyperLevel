@@ -5,13 +5,13 @@ import { useT } from '../i18n';
 
 /** Workflow error handling in the editor: the step option, the workflow's reaction to a failed step, and repeating stopped runs. Docs: docs/workflow-actions.md → Fehlerbehandlung. */
 
-/** "Fehler ignorieren und weiter" on one step. */
+/** "Ignore errors and go on" on one step. */
 export function ContinueOnError({ step, set }: { step: any; set: (patch: Record<string, unknown>) => void }) {
   const t = useT('workflows');
   return (
     <div data-tour="wf-step-ignore" style={{ marginTop: 10 }}>
-      <Check checked={step.continue_on_error === true} onChange={(v) => set({ continue_on_error: v ? true : undefined })} label={t('Fehler ignorieren und weiter')} />
-      <small className="muted">{t('Der Fehler steht nur im Protokoll, der Ablauf geht weiter.')}</small>
+      <Check checked={step.continue_on_error === true} onChange={(v) => set({ continue_on_error: v ? true : undefined })} label={t('Ignore errors and go on')} />
+      <small className="muted">{t('The error only goes into the log, the flow goes on.')}</small>
     </div>
   );
 }
@@ -26,13 +26,13 @@ export function ErrorSettings({ w, update }: { w: any; update: (patch: Record<st
   const missing = s.on_error_workflow_id && !others.some((x) => x.id === s.on_error_workflow_id);
   return (
     <div className="qw-box" data-tour="wf-error-settings" style={{ marginTop: 14 }}>
-      <h3>{t('Wenn ein Schritt fehlschlägt')}</h3>
-      <Field label={t('Bei Fehler: anderen Workflow starten')} hint={t('Der gewählte Workflow läuft für denselben Kontakt; {{event.error.message}}, {{event.error.step}} und {{event.error.workflow}} stehen dort zur Verfügung. Er muss aktiv sein und sollte den Auslöser „Manuell“ haben.')}>
-        <Select value={s.on_error_workflow_id ?? ''} onChange={(v) => set({ on_error_workflow_id: v })} placeholder={t('– keinen –')} options={[...others.map((x) => [x.id, x.status === 'active' ? x.name : t('{name} (nicht aktiv)', { name: x.name })] as [string, string]), ...(missing ? ([[s.on_error_workflow_id, t('(gelöschter Workflow)')]] as [string, string][]) : [])]} />
+      <h3>{t('When a step fails')}</h3>
+      <Field label={t('On error: start another workflow')} hint={t('The chosen workflow runs for the same contact; {{event.error.message}}, {{event.error.step}} and {{event.error.workflow}} are available there. It must be active and should have the trigger “Manual”.')}>
+        <Select value={s.on_error_workflow_id ?? ''} onChange={(v) => set({ on_error_workflow_id: v })} placeholder={t('– none –')} options={[...others.map((x) => [x.id, x.status === 'active' ? x.name : t('{name} (not active)', { name: x.name })] as [string, string]), ...(missing ? ([[s.on_error_workflow_id, t('(deleted workflow)')]] as [string, string][]) : [])]} />
       </Field>
-      <Check checked={!!s.error_bell} onChange={(v) => set({ error_bell: v })} label={t('Team per Glocke benachrichtigen (Push-Mitteilung mit dem fehlgeschlagenen Schritt)')} />
-      <Check checked={!!s.error_email} onChange={(v) => set({ error_email: v })} label={t('Team per E-Mail benachrichtigen (an die Firmen-E-Mail, mit Schritt, Fehler und Kontakt)')} />
-      <small className="muted">{t('Höchstens 10 Meldungen je Stunde; Push unter Mein Konto → „Workflow-Fehler“ einschalten.')}</small>
+      <Check checked={!!s.error_bell} onChange={(v) => set({ error_bell: v })} label={t('Notify the team by bell (push notification with the failed step)')} />
+      <Check checked={!!s.error_email} onChange={(v) => set({ error_email: v })} label={t('Notify the team by email (to the company email, with step, error and contact)')} />
+      <small className="muted">{t('At most 10 notifications per hour; turn on push under My account → “Workflow errors”.')}</small>
     </div>
   );
 }
@@ -45,14 +45,14 @@ export function RetryButton({ run, onDone }: { run: { id: string; status: string
     <button
       className="btn small secondary"
       data-tour="wf-retry"
-      title={t('Setzt den Lauf beim fehlgeschlagenen Schritt fort – Schritte davor laufen nicht noch einmal')}
+      title={t('Continues the run at the failed step – the steps before it do not run again')}
       onClick={async () => {
         const r = await act(() => api.post(`/api/workflow-runs/${run.id}/retry`));
-        if (r) toast(r.status === 'failed' ? t('Wieder fehlgeschlagen – siehe Protokoll') : t('Lauf fortgesetzt'));
+        if (r) toast(r.status === 'failed' ? t('Failed again – see the log') : t('Run continued'));
         onDone();
       }}
     >
-      {t('Ab Fehler wiederholen')}
+      {t('Retry from the error')}
     </button>
   );
 }
@@ -63,16 +63,16 @@ export function RetryAll({ workflowId, count, onDone }: { workflowId: string; co
   if (!count) return null;
   return (
     <div className="qw-box" style={{ marginBottom: 10 }}>
-      <strong>{t.plural(count, { one: '1 Lauf ist fehlgeschlagen.', other: '{n} Läufe sind fehlgeschlagen.' })}</strong>{' '}
+      <strong>{t.plural(count, { one: '1 Lauf ist fehlgeschlagen.', other: '{n} runs have failed.' })}</strong>{' '}
       <button
         className="btn small"
         onClick={async () => {
           const r = await act(() => api.post(`/api/workflows/${workflowId}/retry-failed`));
-          if (r) toast(r.failed_again ? t('{n} wiederholt, {failed} wieder fehlgeschlagen', { n: r.retried, failed: r.failed_again }) : t('{n} wiederholt', { n: r.retried }));
+          if (r) toast(r.failed_again ? t('{n} retried, {failed} failed again', { n: r.retried, failed: r.failed_again }) : t('{n} retried', { n: r.retried }));
           onDone();
         }}
       >
-        {t('Alle ab dem Fehler wiederholen')}
+        {t('Retry all from the error')}
       </button>
     </div>
   );

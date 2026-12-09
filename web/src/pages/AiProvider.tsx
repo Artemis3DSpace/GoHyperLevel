@@ -32,7 +32,7 @@ function ModelPicker({ value, onChange, models, fallback }: { value: string; onC
 
 function OpenAiKeyField({ info, keyValue, setKey, onClear }: { info: any; keyValue: string; setKey: (v: string) => void; onClear: () => void }) {
   const [edit, setEdit] = useState(false);
-  const source: Record<string, string> = { agency: 'Schlüssel der Agentur', server: 'Schlüssel des Servers (PGHL_OPENAI_API_KEY)' };
+  const source: Record<string, string> = { agency: 'Agency key', server: 'Schlüssel des Servers (PGHL_OPENAI_API_KEY)' };
   return (
     <Field
       label="OpenAI-API-Schlüssel"
@@ -86,7 +86,7 @@ export function AiProviderCard({ onChange, onPick, onDraft, version = 0 }: { onC
   const d = p.data;
   const label = (id: string) => d.providers.find((x: any) => x.id === id)?.label ?? id;
   const save = async (extra: any = {}) => {
-    const r = await act(() => api.put('/api/ai/provider', { provider, openai_model: model, ...(key.trim() ? { openai_key: key.trim() } : {}), ...extra }), 'Gespeichert');
+    const r = await act(() => api.put('/api/ai/provider', { provider, openai_model: model, ...(key.trim() ? { openai_key: key.trim() } : {}), ...extra }), 'Saved');
     if (r) (p.setData(r), setKey(''), onChange());
   };
   return (
@@ -102,7 +102,7 @@ export function AiProviderCard({ onChange, onPick, onDraft, version = 0 }: { onC
       {effective === 'openai' && (
         <div className="grid2">
           <OpenAiKeyField info={d.openai} keyValue={key} setKey={setKey} onClear={() => save({ openai_key: null })} />
-          <Field label="OpenAI-Modell" tour="ai-openai-model" hint="GPT-5 mini reicht für fast alles; eigene Modell-IDs (auch feinjustierte) gehen als Freitext.">
+          <Field label="OpenAI-Modell" tour="ai-openai-model" hint="GPT-5 mini reicht for fast alles; eigene Modell-IDs (also feinjustierte) gehen as Freitext.">
             <ModelPicker value={model} onChange={setModel} models={d.openai.models} fallback={d.openai.default_model} />
           </Field>
         </div>
@@ -140,7 +140,7 @@ export function AgencyAiProvider() {
   }, [p.data]);
   if (!p.data) return <Spinner />;
   const save = async (extra: any = {}) => {
-    const r = await act(() => api.put('/api/agency/ai-provider', { provider, openai_model: model, ...(key.trim() ? { openai_key: key.trim() } : {}), ...extra }), 'Gespeichert');
+    const r = await act(() => api.put('/api/agency/ai-provider', { provider, openai_model: model, ...(key.trim() ? { openai_key: key.trim() } : {}), ...extra }), 'Saved');
     if (r) (p.setData(r), setKey(''));
   };
   return (
@@ -149,7 +149,7 @@ export function AgencyAiProvider() {
         <Icon name="ai" size={18} /> KI-Anbieter (Standard für alle Sub-Accounts)
       </h2>
       <p className="muted small">Gilt für den KI-Assistenten jedes Sub-Accounts, der unter Einstellungen → KI-Assistent nichts Eigenes gewählt hat. Ein Agentur-Schlüssel für OpenAI wird dann von allen genutzt – Limits und Protokoll bleiben je Sub-Account.</p>
-      <Field label="Anbieter">
+      <Field label="Provider">
         <Select value={provider} onChange={setProvider} options={[['anthropic', 'Anthropic (Claude)'], ['openai', 'OpenAI (GPT)']]} />
       </Field>
       {provider === 'openai' && (

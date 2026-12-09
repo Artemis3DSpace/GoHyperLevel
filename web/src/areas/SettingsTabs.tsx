@@ -7,7 +7,7 @@ import './settings-easy.css';
 
 /**
  * The tab bars of Einstellungen and Agentur. Einfach-Modus: the essential sections (rules: ./settings-nav.ts) plus a
- * "Weitere Einstellungen" / "Weitere Bereiche" button – a small dialog with every other section, grouped, and a search over
+ * "More settings" / "More sections" button – a small dialog with every other section, grouped, and a search over
  * all sections (labels and search words such as SMTP, IBAN, Webhook). ✕, Esc and a click beside it close it. Profi: the
  * plain tabs, exactly as before.
  */
@@ -21,7 +21,7 @@ export function SettingsTabs(props: TabsProps) {
     props.tabs.map(([k]) => k),
     { goals, current: props.value },
   );
-  return <FoldedTabs {...props} split={split} groups={SETTINGS_GROUPS} keywords={SETTINGS_KEYWORDS} title={t('Weitere Einstellungen')} tour="settings-more" />;
+  return <FoldedTabs {...props} split={split} groups={SETTINGS_GROUPS} keywords={SETTINGS_KEYWORDS} title={t('More settings')} tour="settings-more" />;
 }
 
 export function AgencyTabs(props: TabsProps) {
@@ -31,7 +31,7 @@ export function AgencyTabs(props: TabsProps) {
     props.tabs.map(([k]) => k),
     { goals, current: props.value },
   );
-  return <FoldedTabs {...props} split={split} groups={AGENCY_GROUPS} keywords={AGENCY_KEYWORDS} title={t('Weitere Bereiche')} tour="agency-more" />;
+  return <FoldedTabs {...props} split={split} groups={AGENCY_GROUPS} keywords={AGENCY_KEYWORDS} title={t('More sections')} tour="agency-more" />;
 }
 
 function FoldedTabs({ tabs, value, onChange, split, groups, keywords, title, tour }: TabsProps & { split: { main: string[]; more: string[] }; groups: readonly TabGroup[]; keywords: Readonly<Record<string, string>>; title: string; tour: string }) {
@@ -70,18 +70,18 @@ function MoreTabs({ tabs, more, groups, keywords, title, onPick, onClose }: { ta
   useFocusLayer(box, onClose, { first: 'input' });
   const label = Object.fromEntries(tabs) as Record<string, string>;
   const GROUP: Record<string, string> = {
-    messages: t('Nachrichten & Kanäle'),
-    money: t('Rechnungen & Zahlungen'),
-    ai: t('KI'),
+    messages: t('Messages & channels'),
+    money: t('Invoices & payments'),
+    ai: t('AI'),
     service: t('Service'),
-    data: t('Daten, Recht & Schnittstellen'),
-    account: t('Konto & Team'),
-    overview: t('Über alle Projekte'),
-    clients: t('Kunden & Vorlagen'),
-    brand: t('Marke & Anmeldung'),
-    connect: t('Integrationen, API & KI'),
-    system: t('Protokoll & System'),
-    other: t('Sonstiges'),
+    data: t('Data, legal & integrations'),
+    account: t('Account & team'),
+    overview: t('Across all projects'),
+    clients: t('Clients & templates'),
+    brand: t('Brand & sign-in'),
+    connect: t('Integrations, API & AI'),
+    system: t('Log & system'),
+    other: t('Other'),
   };
   const hits = q.trim() ? searchTabs(q, tabs, keywords) : null;
   const item = (k: string) => (
@@ -97,14 +97,14 @@ function MoreTabs({ tabs, more, groups, keywords, title, onPick, onClose }: { ta
       <div ref={box} className="set-more-menu" role="dialog" aria-modal="true" aria-label={title}>
         <div className="set-more-head">
           <strong>{title}</strong>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Schließen')}>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label={t('Close')}>
             ✕
           </button>
         </div>
-        <input className="set-more-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Suchen …')} aria-label={t('Suchen …')} />
+        <input className="set-more-search" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search …')} aria-label={t('Search …')} />
         <div className="set-more-body">
           {hits ? (
-            hits.length ? <ul>{hits.map(item)}</ul> : <p className="muted small">{t('Nichts gefunden.')}</p>
+            hits.length ? <ul>{hits.map(item)}</ul> : <p className="muted small">{t('Nothing found.')}</p>
           ) : (
             groupTabs(more, groups).map((g) => (
               <section key={g.id}>

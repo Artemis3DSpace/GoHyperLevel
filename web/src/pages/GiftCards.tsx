@@ -14,9 +14,9 @@ import { SortableGrid } from '../sortable/Sortable';
  */
 
 const TONE: Record<string, 'gray' | 'green' | 'red' | 'yellow'> = { active: 'green', used: 'gray', expired: 'yellow', disabled: 'red' };
-const stateLabel = (t: TFn, s: string) => ({ active: t('Aktiv'), used: t('Aufgebraucht'), expired: t('Abgelaufen'), disabled: t('Gesperrt') })[s] ?? s;
-const kindLabel = (t: TFn, k: string) => ({ issue: t('Ausgegeben'), redeem: t('Eingelöst'), refund: t('Zurückgebucht'), adjust: t('Korrektur') })[k] ?? k;
-const sourceLabel = (t: TFn, s: string) => ({ manual: t('von Hand'), store: t('Online-Shop') })[s] ?? s;
+const stateLabel = (t: TFn, s: string) => ({ active: t('Active'), used: t('Used up'), expired: t('Expired'), disabled: t('Blocked') })[s] ?? s;
+const kindLabel = (t: TFn, k: string) => ({ issue: t('Issued'), redeem: t('Redeemed'), refund: t('Refunded'), adjust: t('Correction') })[k] ?? k;
+const sourceLabel = (t: TFn, s: string) => ({ manual: t('by hand'), store: t('Online store') })[s] ?? s;
 
 function NewCard({ onClose, onSaved }: { onClose: () => void; onSaved: () => void }) {
   const t = useT('store');
@@ -24,35 +24,35 @@ function NewCard({ onClose, onSaved }: { onClose: () => void; onSaved: () => voi
   const set = (k: keyof typeof f) => (v: string | boolean) => setF({ ...f, [k]: v });
   const cents = parseCents(f.amount);
   const save = async () => {
-    const r = await act(() => api.post('/api/gift-cards', { amount_cents: cents, recipient_name: f.recipient_name, recipient_email: f.recipient_email, message: f.message, expires_at: f.expires_at || null, note: f.note, send: f.send && !!f.recipient_email }), t('Gutschein ausgestellt'));
+    const r = await act(() => api.post('/api/gift-cards', { amount_cents: cents, recipient_name: f.recipient_name, recipient_email: f.recipient_email, message: f.message, expires_at: f.expires_at || null, note: f.note, send: f.send && !!f.recipient_email }), t('Gift card issued'));
     if (r) onSaved();
   };
   return (
-    <Modal title={t('Gutschein ausstellen')} onClose={onClose} footer={<button className="btn" onClick={save} disabled={!cents || cents < 100}>{t('Ausstellen')}</button>}>
+    <Modal title={t('Issue gift card')} onClose={onClose} footer={<button className="btn" onClick={save} disabled={!cents || cents < 100}>{t('Issue')}</button>}>
       <div className="row">
-        <Field label={t('Betrag (€)')}>
+        <Field label={t('Amount (€)')}>
           <Input value={f.amount} onChange={set('amount')} inputMode="decimal" autoFocus />
         </Field>
-        <Field label={t('Gültig bis (optional)')}>
+        <Field label={t('Valid until (optional)')}>
           <Input type="date" value={f.expires_at} onChange={set('expires_at')} />
         </Field>
       </div>
       <div className="row">
-        <Field label={t('Für (Name)')}>
+        <Field label={t('For (name)')}>
           <Input value={f.recipient_name} onChange={set('recipient_name')} />
         </Field>
-        <Field label={t('E-Mail der beschenkten Person')}>
+        <Field label={t('Recipient’s e-mail')}>
           <Input type="email" value={f.recipient_email} onChange={set('recipient_email')} />
         </Field>
       </div>
-      <Field label={t('Nachricht (steht in der E-Mail)')}>
+      <Field label={t('Message (in the e-mail)')}>
         <Textarea value={f.message} onChange={set('message')} rows={2} />
       </Field>
-      <Field label={t('Interne Notiz')}>
+      <Field label={t('Internal note')}>
         <Input value={f.note} onChange={set('note')} />
       </Field>
-      <Check checked={f.send && !!f.recipient_email} onChange={set('send')} label={t('Code per E-Mail schicken')} />
-      <p className="muted small">{t('Gutscheine gelten als Mehrzweck-Gutscheine: Die Umsatzsteuer entsteht erst beim Einlösen (§ 3 Abs. 15 UStG).')}</p>
+      <Check checked={f.send && !!f.recipient_email} onChange={set('send')} label={t('Send the code by e-mail')} />
+      <p className="muted small">{t('Gift cards count as multi-purpose vouchers: VAT arises only when they are redeemed (§ 3 (15) UStG).')}</p>
     </Modal>
   );
 }
@@ -68,35 +68,35 @@ function CardModal({ id, onClose, onChanged }: { id: string; onClose: () => void
   const adjust = async () => {
     const cents = parseCents(amount);
     if (!cents) return;
-    if (await act(() => api.post(`/api/gift-cards/${id}/adjust`, { amount_cents: sign === '-' ? -cents : cents, note }), t('Guthaben korrigiert'))) {
+    if (await act(() => api.post(`/api/gift-cards/${id}/adjust`, { amount_cents: sign === '-' ? -cents : cents, note }), t('Balance corrected'))) {
       setAmount('');
       setNote('');
       done();
     }
   };
   return (
-    <Modal title={d ? d.code : t('Gutschein')} onClose={onClose} wide>
+    <Modal title={d ? d.code : t('Gift card')} onClose={onClose} wide>
       {!d ? (
         <Spinner />
       ) : (
         <>
           <p>
-            <Badge tone={TONE[d.state]}>{stateLabel(t, d.state)}</Badge> <strong>{money(d.balance_cents, d.currency)}</strong> <span className="muted">{t('von {amount}', { amount: money(d.initial_cents, d.currency) })}</span>
-            {d.available_cents < d.balance_cents && <span className="muted small"> · {t('{amount} in laufenden Zahlungen reserviert', { amount: money(d.balance_cents - d.available_cents, d.currency) })}</span>}
+            <Badge tone={TONE[d.state]}>{stateLabel(t, d.state)}</Badge> <strong>{money(d.balance_cents, d.currency)}</strong> <span className="muted">{t('of {amount}', { amount: money(d.initial_cents, d.currency) })}</span>
+            {d.available_cents < d.balance_cents && <span className="muted small"> · {t('{amount} held by running payments', { amount: money(d.balance_cents - d.available_cents, d.currency) })}</span>}
           </p>
           <p className="muted small">
             {sourceLabel(t, d.source)} · {dt(d.created_at)}
-            {d.expires_at ? ` · ${t('gültig bis {date}', { date: new Date(d.expires_at).toLocaleDateString() })}` : ` · ${t('ohne Ablauf')}`}
+            {d.expires_at ? ` · ${t('valid until {date}', { date: new Date(d.expires_at).toLocaleDateString() })}` : ` · ${t('no expiry')}`}
             {d.contact_name ? ` · ${d.contact_name}` : ''}
-            {d.recipient_email ? ` · ${t('für {who}', { who: d.recipient_name || d.recipient_email })}` : ''}
+            {d.recipient_email ? ` · ${t('for {who}', { who: d.recipient_name || d.recipient_email })}` : ''}
           </p>
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Datum')}</th>
-                <th>{t('Buchung')}</th>
-                <th>{t('Bezug')}</th>
-                <th className="num">{t('Betrag')}</th>
+                <th>{t('Date')}</th>
+                <th>{t('Entry')}</th>
+                <th>{t('Reference')}</th>
+                <th className="num">{t('Amount')}</th>
               </tr>
             </thead>
             <tbody>
@@ -111,33 +111,33 @@ function CardModal({ id, onClose, onChanged }: { id: string; onClose: () => void
             </tbody>
           </table>
           <section className="card">
-            <h4>{t('Guthaben korrigieren')}</h4>
+            <h4>{t('Correct balance')}</h4>
             <div className="row">
-              <Field label={t('Richtung')}>
-                <Select value={sign} onChange={setSign} options={[['-', t('abziehen')], ['+', t('aufladen')]]} />
+              <Field label={t('Direction')}>
+                <Select value={sign} onChange={setSign} options={[['-', t('deduct')], ['+', t('top up')]]} />
               </Field>
-              <Field label={t('Betrag (€)')}>
+              <Field label={t('Amount (€)')}>
                 <Input value={amount} onChange={setAmount} inputMode="decimal" />
               </Field>
-              <Field label={t('Grund')}>
-                <Input value={note} onChange={setNote} placeholder={t('z. B. im Laden eingelöst')} />
+              <Field label={t('Reason')}>
+                <Input value={note} onChange={setNote} placeholder={t('e.g. redeemed in the shop')} />
               </Field>
             </div>
             <button className="btn secondary" onClick={adjust} disabled={!parseCents(amount) || !note.trim()}>
-              {t('Buchen')}
+              {t('Book')}
             </button>
           </section>
           <div className="row shop-actions">
-            <button className="btn secondary" onClick={() => act(() => api.post(`/api/gift-cards/${id}/send`, {}), t('E-Mail gesendet'))}>
-              {t('Code erneut schicken')}
+            <button className="btn secondary" onClick={() => act(() => api.post(`/api/gift-cards/${id}/send`, {}), t('E-mail sent'))}>
+              {t('Send code again')}
             </button>
             {d.status === 'active' ? (
-              <button className="btn danger" onClick={async () => confirmAsk(t('Gutschein sperren? Er lässt sich dann nicht mehr einlösen.')) && (await act(() => api.patch(`/api/gift-cards/${id}`, { status: 'disabled' }), t('Gesperrt'))) && done()}>
-                {t('Sperren')}
+              <button className="btn danger" onClick={async () => confirmAsk(t('Block the gift card? It can no longer be redeemed.')) && (await act(() => api.patch(`/api/gift-cards/${id}`, { status: 'disabled' }), t('Blocked'))) && done()}>
+                {t('Block')}
               </button>
             ) : (
-              <button className="btn secondary" onClick={async () => (await act(() => api.patch(`/api/gift-cards/${id}`, { status: 'active' }), t('Entsperrt'))) && done()}>
-                {t('Entsperren')}
+              <button className="btn secondary" onClick={async () => (await act(() => api.patch(`/api/gift-cards/${id}`, { status: 'active' }), t('Unblocked'))) && done()}>
+                {t('Unblock')}
               </button>
             )}
           </div>
@@ -157,27 +157,27 @@ export function GiftCards() {
   const list = useLoad(() => api.get<any>(`/api/gift-cards${qs ? `?${qs}` : ''}`), [qs]);
   return (
     <div className="shop">
-      <PageHead title={t('Gutscheine')} sub={t('Gutscheine mit Code und Guthaben – einlösbar im Online-Shop, auf Rechnungen und bei Terminbuchungen.')}>
+      <PageHead title={t('Gift cards')} sub={t('Gift cards with a code and a balance – redeemable in the online store, on invoices and in bookings.')}>
         <button className="btn" onClick={() => setAdding(true)}>
-          {t('Gutschein ausstellen')}
+          {t('Issue gift card')}
         </button>
       </PageHead>
       {list.data && (
         <SortableGrid id="gift-cards.stats" className="shop-stats">
-          <Stat label={t('Gutscheine')} value={list.data.count} />
-          <Stat label={t('Offenes Guthaben')} value={money(list.data.outstanding_cents)} sub={t('noch nicht eingelöst – in der Bilanz eine Verbindlichkeit')} />
+          <Stat label={t('Gift cards')} value={list.data.count} />
+          <Stat label={t('Outstanding balance')} value={money(list.data.outstanding_cents)} sub={t('not redeemed yet – a liability on the balance sheet')} />
         </SortableGrid>
       )}
       <div className="row shop-filter">
-        <Select value={status} onChange={setStatus} aria={t('Filter')} options={[['', t('Alle')], ['active', t('Aktiv')], ['used', t('Aufgebraucht')], ['disabled', t('Gesperrt')]]} />
+        <Select value={status} onChange={setStatus} aria={t('Filters')} options={[['', t('All')], ['active', t('Active')], ['used', t('Used up')], ['disabled', t('Blocked')]]} />
         <div className="grow">
-          <Input value={q} onChange={setQ} placeholder={t('Suchen: Code, Name, E-Mail')} aria-label={t('Gutscheine suchen')} />
+          <Input value={q} onChange={setQ} placeholder={t('Search: code, name, e-mail')} aria-label={t('Search gift cards')} />
         </div>
       </div>
       {!list.data ? (
         <Spinner />
       ) : !list.data.cards.length ? (
-        <Empty>{t('Noch keine Gutscheine. Stelle einen von Hand aus oder verkaufe Gutscheine im Online-Shop (Produktart „Gutschein“).')}</Empty>
+        <Empty>{t('No gift cards yet. Issue one by hand or sell gift cards in the online store (product type “Gift card”).')}</Empty>
       ) : (
         <div className="card shop-scroll">
           <table className="t">
@@ -185,11 +185,11 @@ export function GiftCards() {
               <tr>
                 <th>{t('Code')}</th>
                 <th>{t('Status')}</th>
-                <th className="num">{t('Guthaben')}</th>
-                <th className="num">{t('Wert')}</th>
-                <th>{t('Für')}</th>
-                <th>{t('Gültig bis')}</th>
-                <th>{t('Herkunft')}</th>
+                <th className="num">{t('Balance')}</th>
+                <th className="num">{t('Value')}</th>
+                <th>{t('For')}</th>
+                <th>{t('Valid until')}</th>
+                <th>{t('Source')}</th>
               </tr>
             </thead>
             <tbody>

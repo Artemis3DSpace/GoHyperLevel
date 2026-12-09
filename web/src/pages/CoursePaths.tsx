@@ -27,31 +27,31 @@ function PathMembers({ path, onClose, onChanged }: { path: Path; onClose: () => 
   const list = useLoad(() => api.get<any[]>(`/api/courses/paths/${path.id}/members`), [path.id]);
   const [email, setEmail] = useState('');
   const add = async () => {
-    const r = await act(() => api.post(`/api/courses/paths/${path.id}/members`, { email }), t('Lernpfad freigeschaltet'));
+    const r = await act(() => api.post(`/api/courses/paths/${path.id}/members`, { email }), t('Learning path unlocked'));
     if (r) (setEmail(''), void list.reload(), onChanged());
   };
   return (
-    <Modal title={t('Teilnehmer: {name}', { name: path.title })} onClose={onClose} wide>
+    <Modal title={t('Students: {name}', { name: path.title })} onClose={onClose} wide>
       <div className="cd">
         <div className="row" style={{ alignItems: 'center', gap: 8 }}>
-          <Input type="email" value={email} onChange={setEmail} placeholder={t('E-Mail der Person')} aria-label={t('E-Mail')} onKeyDown={(e) => e.key === 'Enter' && email.includes('@') && void add()} />
+          <Input type="email" value={email} onChange={setEmail} placeholder={t('Their email')} aria-label={t('Email')} onKeyDown={(e) => e.key === 'Enter' && email.includes('@') && void add()} />
           <button className="btn" disabled={!email.includes('@')} onClick={add}>
-            {t('Freischalten')}
+            {t('Grant access')}
           </button>
         </div>
-        <p className="cd-hint">{t('Schaltet alle Kurse des Lernpfads frei. Entziehst du den Lernpfad, gehen nur die Zugänge weg, die über ihn kamen.')}</p>
+        <p className="cd-hint">{t('Grants access to all courses in the learning path. If you revoke the learning path, only the access that came through it is removed.')}</p>
         {!list.data ? (
           <Spinner />
         ) : !list.data.length ? (
-          <Empty>{t('Noch niemand im Lernpfad.')}</Empty>
+          <Empty>{t('No one in the learning path yet.')}</Empty>
         ) : (
           <div className="table-wrap">
             <table className="t">
               <thead>
                 <tr>
                   <th>{t('Person')}</th>
-                  <th>{t('Quelle')}</th>
-                  <th>{t('Fortschritt')}</th>
+                  <th>{t('Source')}</th>
+                  <th>{t('Progress')}</th>
                   <th />
                 </tr>
               </thead>
@@ -62,17 +62,17 @@ function PathMembers({ path, onClose, onChanged }: { path: Path; onClose: () => 
                       {name(m)} <span className="muted small">{m.email}</span>
                     </td>
                     <td className="muted small">
-                      {m.source === 'tag' ? t('Tag') : m.source === 'purchase' ? t('Kauf') : m.source === 'api' ? 'API' : t('manuell')} {t('· seit {date}', { date: d(m.enrolled_at) })}
+                      {m.source === 'tag' ? t('Day') : m.source === 'purchase' ? t('Purchase') : m.source === 'api' ? 'API' : t('manual')} {t('· since {date}', { date: d(m.enrolled_at) })}
                     </td>
                     <td style={{ minWidth: 180 }}>
-                      <div className="cd-meter green" title={(m.steps ?? []).map((s: any) => `${s.title}: ${s.state === 'done' ? t('fertig') : s.state === 'locked' ? t('gesperrt') : getLocale() === SOURCE_LOCALE ? `${s.percent ?? 0} %` : `${s.percent ?? 0}%`}`).join('\n')}>
+                      <div className="cd-meter green" title={(m.steps ?? []).map((s: any) => `${s.title}: ${s.state === 'done' ? t('done') : s.state === 'locked' ? t('locked') : getLocale() === SOURCE_LOCALE ? `${s.percent ?? 0} %` : `${s.percent ?? 0}%`}`).join('\n')}>
                         <span style={{ width: `${m.percent}%` }} />
                       </div>
-                      <span className="muted small">{m.percent} %{m.completed_at ? t(' · abgeschlossen') : ''}</span>
+                      <span className="muted small">{m.percent} %{m.completed_at ? t(' · completed') : ''}</span>
                     </td>
                     <td>
-                      <button className="btn small ghost" onClick={async () => confirmAsk(t('{name} den Lernpfad entziehen?', { name: name(m) })) && (await act(() => api.del(`/api/courses/paths/${path.id}/members/${m.contact_id}`), t('Entzogen'))) && (void list.reload(), onChanged())}>
-                        {t('Entziehen')}
+                      <button className="btn small ghost" onClick={async () => confirmAsk(t('Revoke the learning path for {name}?', { name: name(m) })) && (await act(() => api.del(`/api/courses/paths/${path.id}/members/${m.contact_id}`), t('Revoked'))) && (void list.reload(), onChanged())}>
+                        {t('Revoke')}
                       </button>
                     </td>
                   </tr>
@@ -108,64 +108,64 @@ function PathEditor({ path, courses, onClose, onSaved }: { path?: Path; courses:
   };
   const save = async () => {
     const body = { title: f.title, description: f.description, status: f.status, sequential: f.sequential, unlock_percent: f.unlock_percent, items: f.items, access: { tags: f.tags, product_ids: f.product_ids } };
-    const r = await act(() => (path ? api.patch(`/api/courses/paths/${path.id}`, body) : api.post('/api/courses/paths', body)), t('Lernpfad gespeichert'));
+    const r = await act(() => (path ? api.patch(`/api/courses/paths/${path.id}`, body) : api.post('/api/courses/paths', body)), t('Learning path saved'));
     if (r) onSaved();
   };
   const free = courses.filter((c) => !f.items.includes(c.id));
   return (
-    <Modal title={path ? t('Lernpfad bearbeiten') : t('Neuer Lernpfad')} onClose={onClose} wide>
+    <Modal title={path ? t('Edit learning path') : t('New learning path')} onClose={onClose} wide>
       <div className="cd">
         <div className="grid2">
           <div>
-            <Field label={t('Titel')}>
+            <Field label={t('Title')}>
               <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} autoFocus />
             </Field>
-            <Field label={t('Beschreibung')}>
+            <Field label={t('Description')}>
               <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={3} maxLength={3000} />
             </Field>
             <Field label={t('Status')}>
-              <Select value={f.status} onChange={(v) => setF({ ...f, status: v as 'draft' | 'published' })} options={[['draft', t('Entwurf (Mitglieder sehen ihn nicht)')], ['published', t('Veröffentlicht')]]} />
+              <Select value={f.status} onChange={(v) => setF({ ...f, status: v as 'draft' | 'published' })} options={[['draft', t('Draft (members can’t see it)')], ['published', t('Published')]]} />
             </Field>
           </div>
           <div>
-            <Field label={t('Kurse in diesem Lernpfad')} hint={t('Die Reihenfolge ist die Lernreihenfolge.')}>
+            <Field label={t('Courses in this learning path')} hint={t('The order is the learning order.')}>
               {f.items.length ? (
                 <ol className="cd-path-items">
                   {f.items.map((id, i) => (
                     <li key={id}>
                       <span className="n">{i + 1}</span>
                       <span className="grow">{title(id)}</span>
-                      <button type="button" className="icon-btn" disabled={!i} onClick={() => move(i, -1)} aria-label={t('Nach oben')}>
+                      <button type="button" className="icon-btn" disabled={!i} onClick={() => move(i, -1)} aria-label={t('Move up')}>
                         ↑
                       </button>
-                      <button type="button" className="icon-btn" disabled={i === f.items.length - 1} onClick={() => move(i, 1)} aria-label={t('Nach unten')}>
+                      <button type="button" className="icon-btn" disabled={i === f.items.length - 1} onClick={() => move(i, 1)} aria-label={t('Move down')}>
                         ↓
                       </button>
-                      <button type="button" className="icon-btn" onClick={() => setF({ ...f, items: f.items.filter((x) => x !== id) })} aria-label={t('Entfernen')}>
+                      <button type="button" className="icon-btn" onClick={() => setF({ ...f, items: f.items.filter((x) => x !== id) })} aria-label={t('Remove')}>
                         ✕
                       </button>
                     </li>
                   ))}
                 </ol>
               ) : (
-                <span className="muted small">{t('Noch kein Kurs gewählt.')}</span>
+                <span className="muted small">{t('No course selected yet.')}</span>
               )}
             </Field>
-            {!!free.length && <Select value="" onChange={(v) => v && setF({ ...f, items: [...f.items, v] })} placeholder={t('+ Kurs hinzufügen')} options={free.map((c) => [c.id, c.title])} />}
+            {!!free.length && <Select value="" onChange={(v) => v && setF({ ...f, items: [...f.items, v] })} placeholder={t('+ Add course')} options={free.map((c) => [c.id, c.title])} />}
           </div>
         </div>
-        <h3>{t('Freischalt-Regel')}</h3>
-        <Check checked={f.sequential} onChange={(v) => setF({ ...f, sequential: v })} label={t('Der Reihe nach: der nächste Kurs öffnet erst, wenn der davor weit genug ist')} />
+        <h3>{t('Unlock rule')}</h3>
+        <Check checked={f.sequential} onChange={(v) => setF({ ...f, sequential: v })} label={t('In sequence: the next course opens only once the previous one is far enough along')} />
         {f.sequential && (
-          <Field label={t('… das heißt ab wie viel Prozent?')} hint={t('100 = Kurs ganz abgeschlossen. Gilt nur für Zugänge, die über den Lernpfad kamen – wer einen Kurs separat gekauft hat, ist nie gesperrt.')}>
+          <Field label={t('… meaning from what percentage?')} hint={t('100 = course fully completed. Applies only to access that came through the learning path – anyone who bought a course separately is never locked.')}>
             <Input type="number" min={1} max={100} value={f.unlock_percent} onChange={(v) => setF({ ...f, unlock_percent: Math.min(100, Math.max(1, Number(v) || 100)) })} />
           </Field>
         )}
-        <h3>{t('Zugang')}</h3>
-        <Field label={t('Zugang mit diesen Tags')} hint={path ? t('Wer einen dieser Tags bekommt, hat den Lernpfad sofort.') : t('Ohne eigene Tags vergibt der Lernpfad „pfad:<adresse>“.')}>
+        <h3>{t('Access')}</h3>
+        <Field label={t('Access with these tags')} hint={path ? t('Anyone who gets one of these tags gets the learning path right away.') : t('Without tags of its own, the learning path assigns “pfad:<address>”.')}>
           <TagInput value={f.tags} onChange={(v) => setF({ ...f, tags: v })} suggestions={(tags.data ?? []).map((tag: any) => tag.name)} />
         </Field>
-        <Field label={t('Zugang beim Kauf dieser Produkte')}>
+        <Field label={t('Access when these products are purchased')}>
           {(products.data ?? []).length ? (
             <div className="check-list">
               {(products.data ?? []).map((p: any) => (
@@ -173,15 +173,15 @@ function PathEditor({ path, courses, onClose, onSaved }: { path?: Path; courses:
               ))}
             </div>
           ) : (
-            <span className="muted small">{t('Noch keine Produkte angelegt (Umsatz → Produkte).')}</span>
+            <span className="muted small">{t('No products created yet (Revenue → Products).')}</span>
           )}
         </Field>
         <div className="actions">
           <button className="btn" disabled={!f.title.trim()} onClick={save}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
           <button className="btn ghost" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
         </div>
       </div>
@@ -199,23 +199,23 @@ export function LearningPaths() {
     <div className="cd" data-tour="learning-paths">
       <div className="cd-bar">
         <button className="btn" onClick={() => setEdit('new')} disabled={!courses.data?.length}>
-          {t('+ Lernpfad')}
+          {t('+ Learning path')}
         </button>
-        <span className="muted small grow">{t('Ein Lernpfad bündelt mehrere Kurse zu einem Programm – zum Beispiel „Grundlagen → Aufbau → Praxis“ –, optional mit fester Reihenfolge.')}</span>
+        <span className="muted small grow">{t('A learning path bundles several courses into one program – for example “Basics → Advanced → Practice” – optionally in a fixed order.')}</span>
       </div>
       {!list.data ? (
         <Spinner />
       ) : !list.data.length ? (
-        <Empty>{courses.data?.length ? t('Noch keine Lernpfade.') : t('Lege zuerst Kurse an – ein Lernpfad besteht aus Kursen.')}</Empty>
+        <Empty>{courses.data?.length ? t('No learning paths yet.') : t('Create courses first – a learning path is made of courses.')}</Empty>
       ) : (
         <SortableGrid id="course-paths" className="cd-grid">
           {list.data.map((p) => (
             <div key={p.id} className="cd-card">
               <h3>{p.title}</h3>
               <div className="cd-badges">
-                <Badge tone={p.status === 'published' ? 'green' : 'gray'}>{p.status === 'published' ? t('Veröffentlicht') : t('Entwurf')}</Badge>
-                <Badge>{p.items.length} {t('Kurs')}{p.items.length === 1 ? '' : 'e'}</Badge>
-                {p.sequential && <Badge tone="blue">{t('der Reihe nach')}</Badge>}
+                <Badge tone={p.status === 'published' ? 'green' : 'gray'}>{p.status === 'published' ? t('Published') : t('Draft')}</Badge>
+                <Badge>{p.items.length} {t('Course')}{p.items.length === 1 ? '' : 'e'}</Badge>
+                {p.sequential && <Badge tone="blue">{t('in sequence')}</Badge>}
               </div>
               <ol className="muted small" style={{ margin: 0, paddingLeft: 18 }}>
                 {p.items.map((i) => (
@@ -223,17 +223,17 @@ export function LearningPaths() {
                 ))}
               </ol>
               <div className="muted small">
-                {t.plural(p.members, { other: '{n} Teilnehmer, {done} fertig' }, { done: p.completed })}
+                {t.plural(p.members, { other: '{n} students, {done} finished' }, { done: p.completed })}
               </div>
               <div className="actions" style={{ marginTop: 'auto' }}>
                 <button className="btn small secondary" onClick={() => setMembers(p)}>
-                  {t('Teilnehmer')}
+                  {t('Students')}
                 </button>
                 <button className="btn small ghost" onClick={() => setEdit(p)}>
-                  {t('Bearbeiten')}
+                  {t('Edit')}
                 </button>
-                <button className="btn small ghost danger-text" onClick={async () => confirmAsk(t('Lernpfad „{title}“ löschen? Die Kurse und die Zugänge bleiben bestehen.', { title: p.title })) && (await act(() => api.del(`/api/courses/paths/${p.id}`), t('Lernpfad gelöscht'))) && void list.reload()}>
-                  {t('Löschen')}
+                <button className="btn small ghost danger-text" onClick={async () => confirmAsk(t('Delete learning path “{title}”? The courses and access stay in place.', { title: p.title })) && (await act(() => api.del(`/api/courses/paths/${p.id}`), t('Learning path deleted'))) && void list.reload()}>
+                  {t('Delete')}
                 </button>
               </div>
             </div>

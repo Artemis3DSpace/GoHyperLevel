@@ -11,19 +11,19 @@ import { SortableGrid } from '../sortable/Sortable';
  */
 
 const ON_DEFAULT: [string, string][] = [
-  ['pause', 'Zugang pausieren (kommt zurück, sobald bezahlt wird)'],
+  ['pause', 'Zugang pausieren (kommt zurück, sobald bezahlt is)'],
   ['revoke', 'Zugang entziehen'],
   ['keep', 'Zugang behalten (nur benachrichtigen)'],
 ];
 const FILTERS: [string, string][] = [
-  ['', 'Alle Käufe'],
+  ['', 'View All Purchases'],
   ['active', 'Laufend'],
   ['defaulted', 'Ausgefallen'],
-  ['completed', 'Abgeschlossen'],
-  ['canceled', 'Beendet'],
+  ['completed', 'Completed'],
+  ['canceled', 'Ended'],
 ];
 
-const every = (interval: string, n: number) => (interval === 'week' ? (n === 1 ? 'wöchentlich' : `alle ${n} Wochen`) : n === 1 ? 'monatlich' : n === 12 ? 'jährlich' : `alle ${n} Monate`);
+const every = (interval: string, n: number) => (interval === 'week' ? (n === 1 ? 'weekly' : `alle ${n} Wochen`) : n === 1 ? 'monthly' : n === 12 ? 'yearly' : `alle ${n} Monate`);
 
 function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: any; products: any[]; productId?: string; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({
@@ -44,7 +44,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
   const count = Math.round(Number(f.interval_count));
   const prod = products.find((p) => p.id === f.product_id);
   const problem = !prod
-    ? 'Bitte ein Produkt wählen.'
+    ? 'Please a Produkt wählen.'
     : !(n >= 2 && n <= 60)
       ? 'Raten: 2 bis 60.'
       : !(count >= 1 && count <= (f.interval === 'week' ? 52 : 12))
@@ -52,7 +52,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
         : amount === null || amount < 50
           ? 'Rate: mindestens 0,50 €.'
           : f.first.trim() && (first === null || first < 50)
-            ? 'Erste Rate: mindestens 0,50 € – oder leer lassen.'
+            ? 'Erste Rate: mindestens 0,50 € – or leer lassen.'
             : '';
   const total = amount === null || !(n >= 2) ? null : (first ?? amount) + (n - 1) * amount;
   const price = prod ? Math.round(prod.price_cents * (1 + (Number(prod.tax_rate) || 0) / 100)) : null;
@@ -80,7 +80,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
       }
     >
       {plan && <Callout tone="info">Bestehende Käufe behalten die Bedingungen, zu denen sie gekauft wurden. Die Änderung gilt für neue Käufe.</Callout>}
-      <Field label="Produkt *" hint="Ratenzahlung gibt es für Einmal-Produkte, nicht für Abos.">
+      <Field label="Produkt *" hint="Ratenzahlung gibt es for Einmal-Produkte, not for Abos.">
         <Select value={f.product_id} onChange={(v) => set({ product_id: v })} options={products.map((p) => [p.id, `${p.name} · ${money(p.price_cents, p.currency)}`] as [string, string])} />
       </Field>
       <Field label="Name (optional)" hint="Erscheint auf der Kaufseite statt der Standard-Beschreibung, z. B. „Bequem in 3 Raten“.">
@@ -95,14 +95,14 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
         </Field>
       </div>
       <div className="cr-form-row">
-        <Field label="Abstand">
+        <Field label="Spacer">
           <Input type="number" min={1} max={f.interval === 'week' ? 52 : 12} value={f.interval_count} onChange={(v) => set({ interval_count: v })} />
         </Field>
-        <Field label="Einheit">
+        <Field label="Unit">
           <Select value={f.interval} onChange={(v) => set({ interval: v })} options={[['month', 'Monat(e)'], ['week', 'Woche(n)']]} />
         </Field>
       </div>
-      <Field label="Erste Rate abweichend (optional)" hint="Zum Beispiel eine höhere Anzahlung. Leer = alle Raten gleich.">
+      <Field label="Erste Rate abweichend (optional)" hint="to Beispiel a höhere Anzahlung. Leer = alle Raten gleich.">
         <Input inputMode="decimal" value={f.first} onChange={(v) => set({ first: v })} placeholder="150,00" />
       </Field>
       <Field label="Wenn eine Rate nicht eingezogen werden kann">
@@ -175,17 +175,17 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
     >
       <Facts
         rows={[
-          ['Kontakt', s.contact_id ? <Link to={`contacts/${s.contact_id}`}>{s.contact?.name || 'Kontakt öffnen'}</Link> : 'noch nicht zugeordnet'],
-          ['Produkt', s.product_name],
+          ['Contact', s.contact_id ? <Link to={`contacts/${s.contact_id}`}>{s.contact?.name || 'Open Contact'}</Link> : 'noch nicht zugeordnet'],
+          ['Product', s.product_name],
           ['Plan', s.label],
           ['Status', <StatusBadge key="s" status={s.status} />],
-          ['Zugang', ACCESS_LABEL[s.access] ?? s.access],
-          ['Bezahlt', `${s.paid_count} von ${s.installments} Raten · ${money(s.paid_cents, s.currency)} von ${money(s.total_cents, s.currency)}`],
-          ['Offen', money(s.open_cents, s.currency)],
-          ['Gestartet', d(s.started_at)],
-          ['Abgeschlossen', s.completed_at ? d(s.completed_at) : ''],
+          ['Access', ACCESS_LABEL[s.access] ?? s.access],
+          ['Paid', `${s.paid_count} von ${s.installments} Raten · ${money(s.paid_cents, s.currency)} von ${money(s.total_cents, s.currency)}`],
+          ['Open', money(s.open_cents, s.currency)],
+          ['Started', d(s.started_at)],
+          ['Completed', s.completed_at ? d(s.completed_at) : ''],
           ['Fehlversuche', s.failed_count ? `${s.failed_count} (zuletzt ${dt(s.last_failed_at)})` : ''],
-          ['Grund', s.default_reason],
+          ['Reason', s.default_reason],
         ]}
       />
       <Progress value={s.paid_count} max={s.installments} label="Bezahlte Raten" />
@@ -255,13 +255,13 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
   };
   const remove = async (p: any) => {
     if (!confirmAsk(`Den Plan „${p.name || p.label}“ löschen? Bestehende Käufe laufen mit ihren Bedingungen weiter.`)) return;
-    if (await act(() => api.del(`/api/payment-plans/${p.id}`), 'Plan gelöscht')) refresh();
+    if (await act(() => api.del(`/api/payment-plans/${p.id}`), 'Plan deleted')) refresh();
   };
   const byProduct = oneTime.map((p) => ({ product: p, plans: (plans.data ?? []).filter((x) => x.product_id === p.id) }));
 
   return (
     <div className="cr cr-plans">
-      <PageHead title="Ratenzahlung" sub="Kunden zahlen in Raten – Stripe zieht ein und hört nach der letzten Rate von selbst auf. Der Zugang folgt der Zahlung.">
+      <PageHead title="Payment plans" sub="Kunden zahlen in Raten – Stripe zieht a and hört after the letzten Rate von selbst on. the Zugang folgt the payment.">
         <button className="btn" data-tour="plans-new" disabled={!oneTime.length} onClick={() => setEditing({})}>
           <Icon name="repeat" /> Neuer Ratenplan
         </button>
@@ -273,20 +273,20 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
       )}
       <SortableGrid id="plans-stats" className="stats" data-tour="plans-stats">
         <Stat label="Laufende Käufe" value={count('active')} />
-        <Stat label="Ausgefallen" value={count('defaulted')} sub={count('defaulted') ? 'Zahlung klären' : undefined} />
-        <Stat label="Abgeschlossen" value={count('completed')} />
+        <Stat label="Ausgefallen" value={count('defaulted')} sub={count('defaulted') ? 'payment klären' : undefined} />
+        <Stat label="Completed" value={count('completed')} />
         <Stat label="Noch offen (laufend + ausgefallen)" value={money(openCents)} />
       </SortableGrid>
       <Tabs
         tabs={[
           ['purchases', `Käufe${all.data ? ` (${all.data.length})` : ''}`],
-          ['plans', 'Pläne'],
+          ['plans', 'Blueprints'],
         ]}
         value={tab}
         onChange={setTab}
       />
       {tab === 'purchases' && (
-        <Panel title="Ratenkäufe" sub="Wer zahlt wie weit? Ein Klick zeigt die bezahlten Raten." wide tour="plans-purchases" actions={<Select value={status} onChange={setStatus} aria="Status" options={FILTERS} />}>
+        <Panel title="Installment purchases" sub="Wer zahlt wie weit? Ein Klick zeigt die bezahlten Raten." wide tour="plans-purchases" actions={<Select value={status} onChange={setStatus} aria="Status" options={FILTERS} />}>
           {subs.loading && !subs.data ? (
             <Spinner />
           ) : subs.data?.length ? (
@@ -312,7 +312,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
               ))}
             </div>
           ) : (
-            <Empty>{status ? 'Keine Käufe mit diesem Status.' : 'Noch kein Kauf mit Ratenzahlung. Lege einen Plan an – er erscheint dann auf der Kaufseite des Produkts.'}</Empty>
+            <Empty>{status ? 'No Käufe with diesem Status.' : 'Noch kein Kauf mit Ratenzahlung. Lege einen Plan an – er erscheint dann auf der Kaufseite des Produkts.'}</Empty>
           )}
         </Panel>
       )}

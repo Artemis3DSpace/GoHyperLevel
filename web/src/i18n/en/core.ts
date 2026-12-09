@@ -57,6 +57,9 @@ export default {
   // the language switch
   'Sprache: {name}': 'Language: {name}',
   Sprache: 'Language',
+  Englisch: 'English',
+  'Artemis Fusion ist vorerst nur auf Englisch. Mehrsprachigkeit kommt später.':
+    'Artemis Fusion is English-only for now. Multilingual UI will return later.',
   'Gilt für dich auf allen Geräten. Bereiche, die noch nicht übersetzt sind, bleiben vorerst Deutsch.': 'Applies to you on every device. Areas that are not translated yet stay German for now.',
   // canvas/pin.tsx – "Aufs Canvas" on record pages and editors
   'Aufs Canvas': 'To canvas',

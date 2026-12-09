@@ -16,13 +16,13 @@ type Save = (patch: { role?: CompanionPrefs['role']; growth?: Partial<CompanionP
 export function RoleField({ p, save }: { p: CompanionPrefs; save: Save }) {
   const t = useT('companion');
   return (
-    <Field label={t('Rolle')} hint={p.role === 'business_developer' ? t('Denkt ans ganze Geschäft – Umsatz, Leads, Kunden, Marketing, Engpässe – antwortet mit Zahlen und schlägt 1–3 Schritte vor, die er vorbereitet.') : t('Beantwortet Fragen und erledigt Aufgaben, ohne von sich aus aufs Geschäft zu schauen.')}>
+    <Field label={t('Role')} hint={p.role === 'business_developer' ? t('Thinks about the whole business – revenue, leads, customers, marketing, bottlenecks – answers with numbers and suggests 1–3 steps it prepares.') : t('Answers questions and does tasks without looking at the business on its own.')}>
       <Select
         value={p.role}
         onChange={(v) => void save({ role: v as CompanionPrefs['role'] })}
         options={[
-          ['business_developer', t('Business Developer (Standard)')],
-          ['assistant', t('Assistent')],
+          ['business_developer', t('Business developer (default)')],
+          ['assistant', t('Assistant')],
         ]}
       />
     </Field>
@@ -45,18 +45,18 @@ export function GrowthBriefingFields({ p, save, name, onClose }: { p: CompanionP
   return (
     <>
       <h3 className="cmp-set-h">
-        <TrendingUp size={15} /> {t('Wachstums-Briefing')}
+        <TrendingUp size={15} /> {t('Growth briefing')}
       </h3>
       {/* opt-in: off until the person switches it on; the Wochenbilanz follows the switch */}
       <div className="cmp-row">
-        <Check checked={g.daily} onChange={(v) => void save({ growth: { daily: v } })} label={g.daily ? t('Täglich um') : t('Wachstums-Briefing einschalten')} />
-        {g.daily && <input type="time" defaultValue={g.time} aria-label={t('Uhrzeit des Wachstums-Briefings')} onBlur={(e) => e.target.value && e.target.value !== g.time && void save({ growth: { time: e.target.value } })} />}
+        <Check checked={g.daily} onChange={(v) => void save({ growth: { daily: v } })} label={g.daily ? t('Daily at') : t('Turn the growth briefing on')} />
+        {g.daily && <input type="time" defaultValue={g.time} aria-label={t('Time of the growth briefing')} onBlur={(e) => e.target.value && e.target.value !== g.time && void save({ growth: { time: e.target.value } })} />}
       </div>
-      {g.daily && <Check checked={g.weekly} onChange={(v) => void save({ growth: { weekly: v } })} label={t('Montags die Wochenbilanz (Kennzahlen zur Vorwoche)')} />}
-      <p className="cmp-note">{t('Top-3-Chancen und -Risiken mit Euro-Betrag und eine Wachstumsidee aus deinen Zahlen – nur wenn es Neues gibt, nie in der Ruhezeit. {name} bereitet Entwürfe vor, gesendet wird nur per Klick.', { name })}</p>
+      {g.daily && <Check checked={g.weekly} onChange={(v) => void save({ growth: { weekly: v } })} label={t('On Mondays the weekly review (KPIs vs. last week)')} />}
+      <p className="cmp-note">{t('Top 3 opportunities and risks with their euro amount and one growth idea from your numbers – only when there is something new, never in the quiet hours. {name} prepares drafts; nothing is sent without your click.', { name })}</p>
       <div className="cmp-actions">
         <button type="button" className="btn secondary small" onClick={() => void tryNow()} disabled={busy}>
-          {busy ? t('Wird erstellt …') : t('Wachstums-Briefing jetzt ansehen')}
+          {busy ? t('Creating …') : t('Show the growth briefing now')}
         </button>
       </div>
     </>
@@ -77,14 +77,14 @@ export function GrowthKpis({ g, locale }: { g: GrowthView; locale: string }) {
   const t = useT('companion');
   const k = g.kpis;
   const rows: [string, string, number | null][] = [
-    [t('Umsatz (7 Tage)'), money(k.revenue, locale), g.deltas.revenue],
-    [t('Neue Leads'), String(k.leads ?? 0), g.deltas.leads],
-    [t('Gewonnen'), `${k.won_count ?? 0} · ${money(k.won_value, locale)}`, g.deltas.won_value],
-    [t('Abschlussquote'), k.win_rate === null || k.win_rate === undefined ? '–' : `${Math.round(Number(k.win_rate) * 100)} %`, null],
-    [t('Offene Pipeline'), money(k.pipeline, locale), null],
+    [t('Revenue (7 days)'), money(k.revenue, locale), g.deltas.revenue],
+    [t('New leads'), String(k.leads ?? 0), g.deltas.leads],
+    [t('Won'), `${k.won_count ?? 0} · ${money(k.won_value, locale)}`, g.deltas.won_value],
+    [t('Completion rate'), k.win_rate === null || k.win_rate === undefined ? '–' : `${Math.round(Number(k.win_rate) * 100)} %`, null],
+    [t('Open pipeline'), money(k.pipeline, locale), null],
   ];
   return (
-    <section className="cmp-growth" aria-label={g.kind === 'weekly' ? t('Wochenbilanz') : t('Wachstums-Briefing')}>
+    <section className="cmp-growth" aria-label={g.kind === 'weekly' ? t('Weekly review') : t('Growth briefing')}>
       <dl className="cmp-growth-kpis">
         {rows.map(([label, value, d]) => (
           <div key={label}>

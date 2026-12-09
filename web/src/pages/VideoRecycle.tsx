@@ -7,7 +7,7 @@ import { ChannelAvatar } from './Social';
 
 /**
  * Video-Studio: Content-Recycling (tab "Recycling" of a finished job), the Autopilot (feeds →
- * shorts → planner) and the workflow step "Video recyceln". The AI writes, people decide: every
+ * shorts → planner) and the workflow step "Recycle video". The AI writes, people decide: every
  * piece stays a suggestion until someone clicks „Übernehmen“.
  */
 
@@ -26,15 +26,15 @@ export const RECYCLE_KINDS: [string, string, IconName][] = [
 ];
 const ICON = Object.fromEntries(RECYCLE_KINDS.map(([k, , i]) => [k, i])) as Record<string, IconName>;
 const PLATFORMS: Record<string, string[]> = { linkedin: ['linkedin', 'linkedin-page'], x_thread: ['x'], instagram: ['instagram', 'instagram-standalone'], facebook: ['facebook'] };
-const STATUS: Record<string, [string, Tone]> = { generating: ['Wird geschrieben …', 'blue'], ready: ['Vorschlag', 'yellow'], applied: ['Übernommen', 'green'], failed: ['Fehlgeschlagen', 'red'] };
+const STATUS: Record<string, [string, Tone]> = { generating: ['Wird geschrieben …', 'blue'], ready: ['Proposal', 'yellow'], applied: ['Adopted', 'green'], failed: ['Failed', 'red'] };
 const DAYS: [string, string][] = [
-  ['mon', 'Mo'],
-  ['tue', 'Di'],
-  ['wed', 'Mi'],
-  ['thu', 'Do'],
-  ['fri', 'Fr'],
-  ['sat', 'Sa'],
-  ['sun', 'So'],
+  ['mon', 'Mon'],
+  ['tue', 'Tue'],
+  ['wed', 'Wed'],
+  ['thu', 'Thu'],
+  ['fri', 'Fri'],
+  ['sat', 'Sat'],
+  ['sun', 'Sun'],
 ];
 
 interface Kind {
@@ -171,11 +171,11 @@ function RecycleItem({ item, data, focus, onEdit, onChange, onRegenerate }: { it
   const busy = item.status === 'generating';
   const [label, tone] = STATUS[item.status] ?? [item.status, 'gray'];
   const regen = () => {
-    if ((item.edited || item.status === 'applied') && !confirmAsk(item.status === 'applied' ? 'Neu erzeugen? Das Übernommene bleibt, wo es ist; hier steht danach der neue Text.' : 'Neu erzeugen? Deine Änderungen werden ersetzt.')) return;
+    if ((item.edited || item.status === 'applied') && !confirmAsk(item.status === 'applied' ? 'Neu erzeugen? the Übernommene bleibt, wo es is; here steht danach the new Text.' : 'Neu erzeugen? Deine Änderungen are ersetzt.')) return;
     onRegenerate();
   };
   const del = async () => {
-    if (confirmAsk(`„${item.label}“ aus dem Recycling entfernen? Bereits Übernommenes bleibt bestehen.`) && (await act(() => api.del(`/api/video-studio/recycle/${item.id}`), 'Entfernt'))) onChange();
+    if (confirmAsk(`„${item.label}“ aus dem Recycling entfernen? Bereits Übernommenes bleibt bestehen.`) && (await act(() => api.del(`/api/video-studio/recycle/${item.id}`), 'Removed'))) onChange();
   };
   return (
     <div className={`card vr-item${focus ? ' focus' : ''}`} id={`item-${item.id}`}>
@@ -187,7 +187,7 @@ function RecycleItem({ item, data, focus, onEdit, onChange, onRegenerate }: { it
           <strong>{item.label}</strong>
           <span className="muted small">
             {ago(item.updated_at)}
-            {item.origin && item.origin !== 'manuell' ? ` · über ${item.origin}` : ''}
+            {item.origin && item.origin !== 'manual' ? ` · über ${item.origin}` : ''}
             {item.edited ? ' · bearbeitet' : ''}
           </span>
         </div>
@@ -210,7 +210,7 @@ function RecycleItem({ item, data, focus, onEdit, onChange, onRegenerate }: { it
         <button className="btn small ghost" onClick={regen} disabled={busy || !!data.ai}>
           <Icon name="refresh" /> Neu erzeugen
         </button>
-        <button className="btn small ghost" onClick={del} disabled={busy} title="Entfernen" aria-label="Entfernen">
+        <button className="btn small ghost" onClick={del} disabled={busy} title="Remove" aria-label="Remove">
           <Icon name="trash" />
         </button>
       </div>
@@ -263,7 +263,7 @@ function Apply({ item, data, onDone }: { item: Item; data: RecycleData; onDone: 
     const r = await act(() => api.post<Item>(`/api/video-studio/recycle/${item.id}/apply`, body));
     setBusy(false);
     if (r) {
-      toast(r.applied_label ?? 'Übernommen');
+      toast(r.applied_label ?? 'Adopted');
       setMore(false);
       onDone();
     }
@@ -317,13 +317,13 @@ function Apply({ item, data, onDone }: { item: Item; data: RecycleData; onDone: 
       body = <div className="vs-inline">{btn('Ins YouTube-Studio übernehmen', () => go({}))}</div>;
       break;
     case 'shownotes':
-      body = <div className="vs-inline">{btn('Als Dokument im Projekt speichern', () => go({}), !data.public_base)}</div>;
+      body = <div className="vs-inline">{btn('Save as a document in the project', () => go({}), !data.public_base)}</div>;
       break;
     case 'community':
       body = t.groups.length ? (
         <div className="vs-inline">
           <Select value={group} onChange={setGroup} options={t.groups.map((g) => [g.id, g.name] as [string, string])} />
-          {btn('In der Community posten', () => go({ group_id: group }, 'Der Beitrag erscheint sofort für die Mitglieder der Gruppe. Jetzt posten?'), !group)}
+          {btn('In der Community posten', () => go({ group_id: group }, 'the Beitrag erscheint immediately for the Mitglieder the Gruppe. Jetzt posten?'), !group)}
         </div>
       ) : (
         <p className="muted small">Noch keine Community-Gruppe.</p>
@@ -383,13 +383,13 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
       <Textarea value={c[`_${key}`] ?? lines(c[key])} onChange={(v) => set({ [`_${key}`]: v, [key]: toLines(v) })} rows={rows} />
     </Field>
   );
-  const chapters = (label = 'Kapitel') => (
+  const chapters = (label = 'Chapters') => (
     <Field label={label} hint="je Zeile „00:00 Titel“ – das erste Kapitel beginnt bei 00:00">
       <Textarea value={c._chapters ?? chapterLines(c.chapters)} onChange={(v) => set({ _chapters: v, chapters: toChapters(v) })} rows={6} />
     </Field>
   );
   const tags = (key = 'hashtags', label = 'Hashtags') => (
-    <Field label={label} hint="mit Leerzeichen trennen">
+    <Field label={label} hint="Separate with spaces">
       <Input value={c[`_${key}`] ?? (c[key] ?? []).join(' ')} onChange={(v) => set({ [`_${key}`]: v, [key]: v.split(/[\s,]+/).filter(Boolean) })} />
     </Field>
   );
@@ -398,9 +398,9 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
     case 'blog':
       form = (
         <>
-          {text('title', 'Titel')}
-          {text('excerpt', 'Kurzbeschreibung', 2)}
-          {text('markdown', 'Text (Markdown, Zwischenüberschriften mit ##)', 16)}
+          {text('title', 'Title')}
+          {text('excerpt', 'Summary', 2)}
+          {text('markdown', 'Text (Markdown, Zwischenüberschriften with ##)', 16)}
           <div className="grid2">
             {text('seo_title', 'SEO-Titel', 0, `${String(c.seo_title ?? '').length}/60`)}
             {tags('tags', 'Tags')}
@@ -413,10 +413,10 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
       form = (
         <>
           <div className="grid2">
-            {text('subject', 'Betreff', 0, `${String(c.subject ?? '').length}/60`)}
-            {text('preheader', 'Vorschautext')}
+            {text('subject', 'Subject', 0, `${String(c.subject ?? '').length}/60`)}
+            {text('preheader', 'Preview text')}
           </div>
-          {text('headline', 'Überschrift')}
+          {text('headline', 'Heading')}
           {text('intro', 'Einleitung (nach „Hallo Vorname,“)', 4)}
           <h3>Die wichtigsten Punkte</h3>
           {(c.takeaways ?? []).map((t: any, i: number) => (
@@ -426,7 +426,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
             </div>
           ))}
           <div className="grid2">
-            {text('cta_label', 'Button-Text')}
+            {text('cta_label', 'Button text')}
             {text('cta_url', 'Button-Link (leer = Video)')}
           </div>
         </>
@@ -443,7 +443,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
             <Field key={i} label={`Post ${i + 1}`} hint={<span className={t.length > 280 ? 'vs-error-text' : undefined}>{t.length}/280</span>}>
               <div className="vr-tweet">
                 <Textarea value={t} onChange={(v) => set({ tweets: c.tweets.map((x: string, j: number) => (j === i ? v : x)) })} rows={3} />
-                <button type="button" className="btn small ghost" aria-label="Post entfernen" onClick={() => set({ tweets: c.tweets.filter((_: string, j: number) => j !== i) })}>
+                <button type="button" className="btn small ghost" aria-label="Remove post" onClick={() => set({ tweets: c.tweets.filter((_: string, j: number) => j !== i) })}>
                   <Icon name="trash" />
                 </button>
               </div>
@@ -476,8 +476,8 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
     case 'shownotes':
       form = (
         <>
-          {text('title', 'Titel')}
-          {text('summary', 'Zusammenfassung', 5)}
+          {text('title', 'Title')}
+          {text('summary', 'Summary', 5)}
           {chapters()}
           {listField('key_points', 'Kernaussagen')}
           {listField('quotes', 'Zitate', 3)}
@@ -487,7 +487,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
     case 'community':
       form = (
         <>
-          {text('title', 'Titel')}
+          {text('title', 'Title')}
           {text('body', 'Text (Markdown)', 12)}
         </>
       );
@@ -495,7 +495,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
     case 'lesson':
       form = (
         <>
-          {text('title', 'Überschrift')}
+          {text('title', 'Heading')}
           {text('teaser', 'Teaser', 4)}
         </>
       );
@@ -503,7 +503,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
   }
   const save = async () => {
     const content = Object.fromEntries(Object.entries(c).filter(([k]) => !k.startsWith('_')));
-    if (await act(() => api.patch(`/api/video-studio/recycle/${item.id}`, { content }), 'Gespeichert')) onSaved();
+    if (await act(() => api.patch(`/api/video-studio/recycle/${item.id}`, { content }), 'Saved')) onSaved();
   };
   return (
     <Modal
@@ -597,7 +597,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
   const websites = (funnels.data ?? []).filter((f: any) => f.kind === 'website');
   const save = async (patch: any = {}) => {
     setBusy(true);
-    const r = await act(() => api.put<any>('/api/video-studio/autopilot', { ...s, ...patch }), 'Gespeichert');
+    const r = await act(() => api.put<any>('/api/video-studio/autopilot', { ...s, ...patch }), 'Saved');
     setBusy(false);
     if (r) {
       setS(r.settings);
@@ -611,7 +611,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
     if (r) ap.reload();
   };
   const setMode = (mode: string) => {
-    if (mode === 'auto' && !confirmAsk('Automatisch einplanen: Clips und Social-Texte gehen ohne Freigabe zu den Zeiten raus. Blog und Newsletter bleiben Entwürfe. Einschalten?')) return;
+    if (mode === 'auto' && !confirmAsk('Automatisch einplanen: Clips and Social-Texte gehen without Freigabe to the Zeiten raus. Blog and Newsletter bleiben Entwürfe. Einschalten?')) return;
     set({ mode });
   };
   const feeds: any[] = s.feeds ?? [];
@@ -624,7 +624,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
           <h2>
             <Icon name="rss" /> Autopilot
           </h2>
-          <Check checked={s.enabled} onChange={(v) => set({ enabled: v })} label={<strong>{s.enabled ? 'Aktiv' : 'Aus'}</strong>} />
+          <Check checked={s.enabled} onChange={(v) => set({ enabled: v })} label={<strong>{s.enabled ? 'Active' : 'Off'}</strong>} />
         </div>
         <p className="muted small">Neue Videos eines YouTube-Kanals oder Podcasts werden automatisch zu Shorts. Die besten Clips und die Recycling-Inhalte landen im Social Planner – verteilt auf die nächsten Tage.</p>
         {ap.data.ai && <AiHint text={ap.data.ai} />}
@@ -633,7 +633,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
         {feeds.map((f, i) => (
           <div className="vr-feed" key={f.id ?? i}>
             <Select value={f.type} onChange={(v) => setFeed(i, { type: v })} options={[['youtube', 'YouTube-Kanal'], ['podcast', 'Podcast (RSS)']]} />
-            <Input value={f.url} onChange={(v) => setFeed(i, { url: v })} placeholder={f.type === 'podcast' ? 'https://…/feed.xml' : 'Kanal-ID UC… oder https://www.youtube.com/channel/UC…'} />
+            <Input value={f.url} onChange={(v) => setFeed(i, { url: v })} placeholder={f.type === 'podcast' ? 'https://…/feed.xml' : 'Kanal-ID UC… or https://www.youtube.com/channel/UC…'} />
             <Input value={f.label} onChange={(v) => setFeed(i, { label: v })} placeholder="Name" />
             <button type="button" className="btn small ghost" aria-label="Quelle entfernen" onClick={() => set({ feeds: feeds.filter((_, j) => j !== i) })}>
               <Icon name="trash" />
@@ -680,7 +680,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
           <Field label="Clips je Job (OpenShorts)">
             <Select value={String(s.options?.clips ?? '')} onChange={(v) => set({ options: { ...s.options, clips: v ? Number(v) : undefined } })} options={[['', 'KI entscheidet'], ...Array.from({ length: 10 }, (_, i) => [String(i + 1), String(i + 1)] as [string, string])]} />
           </Field>
-          <Field label="Untertitel">
+          <Field label="Captions">
             <Select value={s.options?.subtitles ?? 'default'} onChange={(v) => set({ options: { ...s.options, subtitles: v } })} options={subtitles} />
           </Field>
           <Field label="Layout">
@@ -690,7 +690,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
             <Input value={s._times ?? (s.times ?? []).join(', ')} onChange={(v) => set({ _times: v, times: v.split(/[\s,;]+/).filter(Boolean) })} />
           </Field>
         </div>
-        <Field label="Wochentage">
+        <Field label="Weekdays">
           <div className="vr-days">
             {DAYS.map(([k, l]) => {
               const on = (s.days ?? []).includes(k);
@@ -702,7 +702,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
             })}
           </div>
         </Field>
-        <Field label="Kanäle" hint="Clips gehen an Kanäle mit Video (YouTube Shorts, TikTok, Instagram …), Texte an die passende Plattform">
+        <Field label="Channels" hint="Clips gehen to Kanäle with Video (YouTube Shorts, TikTok, Instagram …), Texte to the passende Plattform">
           {channels.length ? (
             <div className="social-pick">
               {channels.map((c) => {
@@ -715,7 +715,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
               })}
             </div>
           ) : (
-            <p className="muted small">{social.data?.configured ? 'Noch keine Kanäle im Social Planner.' : 'Der Social Planner ist nicht verbunden – Clips bleiben dann im Video-Studio.'}</p>
+            <p className="muted small">{social.data?.configured ? 'still no Kanäle in Social Planner.' : 'Der Social Planner ist nicht verbunden – Clips bleiben dann im Video-Studio.'}</p>
           )}
         </Field>
         {!publicBase && <p className="vs-warn">Postiz holt die Clips bei HyperLevel ab – dafür muss HyperLevel öffentlich per https erreichbar sein.</p>}
@@ -733,8 +733,8 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
             );
           })}
         </div>
-        <Field label="Blog-Entwürfe in" hint="Newsletter und Social-Texte werden immer als Entwurf übernommen; YouTube, Shownotes, Community und Lektion warten im Tab „Recycling“ des Jobs.">
-          <Select value={s.funnel_id ?? ''} onChange={(v) => set({ funnel_id: v || null })} placeholder="– Blog nicht übernehmen –" options={websites.map((f: any) => [f.id, f.name] as [string, string])} />
+        <Field label="Blog-Entwürfe in" hint="Newsletter and Social-Texte are immer as Entwurf übernommen; YouTube, Shownotes, Community and Lektion warten in Tab „Recycling“ des Jobs.">
+          <Select value={s.funnel_id ?? ''} onChange={(v) => set({ funnel_id: v || null })} placeholder="– Blog not übernehmen –" options={websites.map((f: any) => [f.id, f.name] as [string, string])} />
         </Field>
 
         <h3>Benachrichtigen</h3>
@@ -753,7 +753,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
       </div>
       <div className="card vr-ap-state">
         <h2>Stand</h2>
-        <p className="muted small">{state.last_run ? `Zuletzt geprüft ${ago(state.last_run)} · alle 10 Minuten` : 'Noch nicht geprüft.'}</p>
+        <p className="muted small">{state.last_run ? `Zuletzt geprüft ${ago(state.last_run)} · alle 10 Minuten` : 'still not geprüft.'}</p>
         {(ap.data.settings.feeds ?? []).map((f: any) => {
           const fs = state.feeds?.[f.id] ?? {};
           return (
@@ -762,7 +762,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
               <span>
                 <strong>{f.label}</strong>
                 <span className="muted small">
-                  {fs.last_checked ? `geprüft ${ago(fs.last_checked)}` : 'noch nicht geprüft'}
+                  {fs.last_checked ? `geprüft ${ago(fs.last_checked)}` : 'not checked yet'}
                   {fs.last_item ? ` · zuletzt „${fs.last_item}“` : ''}
                 </span>
                 {fs.last_error && <span className="small vs-error-text">{fs.last_error}</span>}
@@ -793,13 +793,13 @@ export function RecycleStep({ step, set }: { step: any; set: (patch: any) => voi
   const kinds: string[] = step.kinds ?? [];
   return (
     <>
-      <Field label="Job" hint="Nach dem Auslöser „Shorts fertig“ passt {{event.jobId}}">
+      <Field label="Job" hint="after the Auslöser „Shorts fertig“ passt {{event.jobId}}">
         <Input value={step.job_id ?? '{{event.jobId}}'} onChange={(v) => set({ job_id: v })} />
       </Field>
-      <Field label="… oder Video-Link (Platzhalter erlaubt)" hint="Ohne fertigen Job: erst Shorts, dann Recycling">
+      <Field label="… or Video-Link (Platzhalter erlaubt)" hint="Ohne fertigen Job: erst Shorts, dann Recycling">
         <Input value={step.url} onChange={(v) => set({ url: v })} placeholder="{{contact.custom.video_url}}" />
       </Field>
-      <Field label="Inhalte" hint="Nichts gewählt = alles, was im Sub-Account passt">
+      <Field label="Content" hint="Nichts gewählt = alles, what in Sub-Account passt">
         <div className="vr-kinds">
           {RECYCLE_KINDS.map(([k, l, icon]) => (
             <label key={k} className={`vr-kind${kinds.includes(k) ? ' on' : ''}`}>

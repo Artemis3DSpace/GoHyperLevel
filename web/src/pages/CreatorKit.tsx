@@ -95,26 +95,26 @@ export function Fold({ title, children, open: start = false, tour }: { title: Re
 }
 
 export const STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow' | 'purple']> = {
-  active: ['läuft', 'blue'],
-  completed: ['abgeschlossen', 'green'],
+  active: ['running', 'blue'],
+  completed: ['completed', 'green'],
   defaulted: ['ausgefallen', 'red'],
-  canceled: ['beendet', 'gray'],
-  open: ['offen', 'yellow'],
+  canceled: ['ended', 'gray'],
+  open: ['open', 'yellow'],
   failed: ['gescheitert', 'red'],
   recovered: ['wieder bezahlt', 'green'],
-  closed: ['geschlossen', 'gray'],
-  pending: ['wartet auf Freigabe', 'yellow'],
-  sent: ['gesendet', 'green'],
-  dismissed: ['verworfen', 'gray'],
-  queued: ['wartet', 'gray'],
-  done: ['erledigt', 'green'],
-  skipped: ['übersprungen', 'gray'],
+  closed: ['closed', 'gray'],
+  pending: ['awaiting approval', 'yellow'],
+  sent: ['sent', 'green'],
+  dismissed: ['discarded', 'gray'],
+  queued: ['waiting', 'gray'],
+  done: ['done', 'green'],
+  skipped: ['skipped', 'gray'],
   rate_limited: ['gebremst', 'yellow'],
-  submitted: ['abgegeben', 'yellow'],
-  approved: ['bestanden', 'green'],
-  rejected: ['überarbeiten', 'red'],
+  submitted: ['submitted', 'yellow'],
+  approved: ['passed', 'green'],
+  rejected: ['reworked.', 'red'],
   graded: ['ausgewertet', 'green'],
-  revoked: ['widerrufen', 'red'],
+  revoked: ['revoked', 'red'],
 };
 
 export function StatusBadge({ status }: { status: string }) {
@@ -122,7 +122,7 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={tone}>{label}</Badge>;
 }
 
-export const ACCESS_LABEL: Record<string, string> = { active: 'Zugang aktiv', paused: 'Zugang pausiert', revoked: 'Zugang entzogen' };
+export const ACCESS_LABEL: Record<string, string> = { active: 'Zugang aktiv', paused: 'Zugang pausiert', revoked: 'Access revoked' };
 
 /** Opens a file from an admin route (PDF, hand-in) in a new tab – or saves it under `saveAs`: the request carries the session, a plain link would not. */
 export async function openAuthed(path: string, saveAs?: string) {

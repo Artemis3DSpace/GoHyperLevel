@@ -56,7 +56,7 @@ export function SpatialSuggest() {
       <button type="button" className="btn secondary small" onClick={close}>
         Nein danke
       </button>
-      <button type="button" className="icon-btn" onClick={close} aria-label="Schließen">
+      <button type="button" className="icon-btn" onClick={close} aria-label="Close">
         ✕
       </button>
     </div>

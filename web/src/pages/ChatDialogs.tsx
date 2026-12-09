@@ -23,7 +23,7 @@ export interface PersonRow extends Person {
 function PeoplePick({ people, value, onChange, max }: { people: PersonRow[]; value: string[]; onChange: (v: string[]) => void; max?: number }) {
   const t = useT('collab');
   return (
-    <div className="ck-people" role="group" aria-label={t('Personen')}>
+    <div className="ck-people" role="group" aria-label={t('People')}>
       {people.map((p) => (
         <label key={p.id}>
           <input
@@ -35,7 +35,7 @@ function PeoplePick({ people, value, onChange, max }: { people: PersonRow[]; val
           <Avatar name={p.name} size={20} online={p.online} /> {p.name}
         </label>
       ))}
-      {!people.length && <span className="muted small">{t('Keine weiteren Personen in diesem Sub-Account.')}</span>}
+      {!people.length && <span className="muted small">{t('No other people in this sub-account.')}</span>}
     </div>
   );
 }
@@ -52,55 +52,55 @@ export function NewChannelDialog({ me, people, onCreated, onClose }: { me: Me; p
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
-    const r = await act(() => api.post('/api/team-chat/channels', { name, topic, kind, scope, members: kind === 'private' ? members : [] }), t('Kanal angelegt'));
+    const r = await act(() => api.post('/api/team-chat/channels', { name, topic, kind, scope, members: kind === 'private' ? members : [] }), t('Channel created'));
     setBusy(false);
     if (r) onCreated(r);
   };
   return (
     <Dialog
-      title={t('Neuer Kanal')}
+      title={t('New channel')}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" disabled={busy || name.trim().length < 2} onClick={create}>
-            {t('Kanal anlegen')}
+            {t('Create channel')}
           </button>
         </>
       }
     >
-      <Field label="Name" hint={t('Kleinbuchstaben, Ziffern und Bindestriche – z. B. vertrieb oder projekt-müller.')}>
-        <Input value={name} onChange={setName} maxLength={40} placeholder={t('z. B. vertrieb')} />
+      <Field label="Name" hint={t('Lower-case letters, digits and hyphens – e.g. sales or project-miller.')}>
+        <Input value={name} onChange={setName} maxLength={40} placeholder={t('e.g. sales')} />
       </Field>
-      <Field label={t('Thema (optional)')}>
-        <Input value={topic} onChange={setTopic} maxLength={250} placeholder={t('Worum geht es hier?')} />
+      <Field label={t('Topic (optional)')}>
+        <Input value={topic} onChange={setTopic} maxLength={250} placeholder={t('What is this about?')} />
       </Field>
-      <Field label={t('Wer darf mitlesen?')}>
+      <Field label={t('Who may read along?')}>
         <Select
           value={kind}
           onChange={(v) => setKind(v as 'public' | 'private')}
           options={[
-            ['public', t('Öffentlich – alle im Team können beitreten und mitlesen')],
-            ['private', t('Privat – nur eingeladene Personen (auch die Agentur sieht ihn nicht)')],
+            ['public', t('Public – everyone in the team can join and read along')],
+            ['private', t('Private – only invited people (the agency cannot see it either)')],
           ]}
         />
       </Field>
       {me.admin && (
-        <Field label={t('Gilt für')} hint={t('Ein Agentur-Kanal erscheint in allen Sub-Accounts – für das Agentur-Team und eingeladene Personen, die über Projekte hinweg arbeiten.')}>
+        <Field label={t('Applies to')} hint={t('An agency channel appears in all sub-accounts – for the agency team and invited people who work across projects.')}>
           <Select
             value={scope}
             onChange={(v) => setScope(v as 'location' | 'agency')}
             options={[
-              ['location', t('Diesen Sub-Account')],
-              ['agency', t('Die ganze Agentur')],
+              ['location', t('This sub-account')],
+              ['agency', t('The whole agency')],
             ]}
           />
         </Field>
       )}
       {kind === 'private' && (
-        <Field label={t('Mitglieder einladen')}>
+        <Field label={t('Invite members')}>
           <PeoplePick people={people.filter((p) => !p.me)} value={members} onChange={setMembers} />
         </Field>
       )}
@@ -120,21 +120,21 @@ export function NewDmDialog({ people, onOpened, onClose }: { people: PersonRow[]
   };
   return (
     <Dialog
-      title={t('Neue Direktnachricht')}
+      title={t('New direct message')}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" disabled={busy || !sel.length} onClick={open}>
-            {sel.length > 1 ? t('Gruppe öffnen') : t('Unterhaltung öffnen')}
+            {sel.length > 1 ? t('Open group') : t('Open conversation')}
           </button>
         </>
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Wähle eine Person – oder mehrere (bis 8) für eine Gruppe. Direktnachrichten lesen nur die Beteiligten, auch Agentur-Admins nicht.')}
+        {t('Choose a person – or several (up to 8) for a group. Only the participants read direct messages, not even agency admins.')}
       </p>
       <PeoplePick people={people.filter((p) => !p.me)} value={sel} onChange={setSel} max={7} />
     </Dialog>
@@ -161,7 +161,7 @@ export function ChannelSettingsDialog({ ch, me, people, slack, onChanged, onLeft
     setBusy(true);
     const body: Record<string, unknown> = { name, topic, archived };
     if (slack && ch.scope === 'location') body.slack_mirror = mirror;
-    const r = await act(() => api.patch(`/api/team-chat/channels/${ch.id}`, body), t('Gespeichert'));
+    const r = await act(() => api.patch(`/api/team-chat/channels/${ch.id}`, body), t('Saved'));
     setBusy(false);
     if (r) {
       onChanged();
@@ -170,7 +170,7 @@ export function ChannelSettingsDialog({ ch, me, people, slack, onChanged, onLeft
   };
   return (
     <Dialog
-      title={direct ? t('Unterhaltung') : t('Kanal {name}', { name: ch.label })}
+      title={direct ? t('Conversation') : t('Channel {name}', { name: ch.label })}
       onClose={onClose}
       wide
       footer={
@@ -180,36 +180,36 @@ export function ChannelSettingsDialog({ ch, me, people, slack, onChanged, onLeft
               className="btn secondary small"
               style={{ marginRight: 'auto' }}
               onClick={async () => {
-                if (!confirmAsk(direct ? t('Diese Unterhaltung verlassen? Sie verschwindet aus deiner Liste.') : t('„{name}“ verlassen?', { name: ch.label }))) return;
-                if (await act(() => api.post(`/api/team-chat/channels/${ch.id}/leave`, {}), t('Verlassen'))) onLeft();
+                if (!confirmAsk(direct ? t('Leave this conversation? It disappears from your list.') : t('Leave “{name}”?', { name: ch.label }))) return;
+                if (await act(() => api.post(`/api/team-chat/channels/${ch.id}/leave`, {}), t('Leave'))) onLeft();
               }}
             >
-              {t('Verlassen')}
+              {t('Leave')}
             </button>
           )}
           <button className="btn secondary" onClick={onClose}>
-            {t('Schließen')}
+            {t('Close')}
           </button>
           {manage && (
             <button className="btn" disabled={busy} onClick={save}>
-              {t('Speichern')}
+              {t('Save')}
             </button>
           )}
         </>
       }
     >
       {ch.joined && (
-        <Field label={t('Benachrichtigungen für dich')} hint={t('Direktnachrichten und Erwähnungen melden sich immer, wenn nicht „Stumm“ gewählt ist.')}>
+        <Field label={t('Notifications for you')} hint={t('Direct messages and mentions always notify you unless “Muted” is chosen.')}>
           <Select
             value={notify}
             onChange={async (v) => {
               setNotify(v);
-              if (await act(() => api.patch(`/api/team-chat/channels/${ch.id}`, { notify: v }), t('Gespeichert'))) onChanged();
+              if (await act(() => api.patch(`/api/team-chat/channels/${ch.id}`, { notify: v }), t('Saved'))) onChanged();
             }}
             options={[
-              ['all', t('Alle Nachrichten')],
-              ['mentions', t('Nur Erwähnungen')],
-              ['none', t('Stumm')],
+              ['all', t('All messages')],
+              ['mentions', t('Mentions only')],
+              ['none', t('Muted')],
             ]}
           />
         </Field>
@@ -219,17 +219,17 @@ export function ChannelSettingsDialog({ ch, me, people, slack, onChanged, onLeft
           <Field label="Name">
             <Input value={name} onChange={setName} maxLength={40} />
           </Field>
-          <Field label={t('Thema')}>
+          <Field label={t('Topic')}>
             <Input value={topic} onChange={setTopic} maxLength={250} />
           </Field>
           {slack && ch.scope === 'location' && (
-            <CheckBox checked={mirror} onChange={setMirror} label={t('Neue Nachrichten zusätzlich in Slack spiegeln (nur eine Richtung: Chat → Slack)')} />
+            <CheckBox checked={mirror} onChange={setMirror} label={t('Also mirror new messages to Slack (one direction only: chat → Slack)')} />
           )}
-          <CheckBox checked={archived} onChange={setArchived} label={t('Kanal archivieren (bleibt lesbar, niemand kann mehr schreiben)')} />
+          <CheckBox checked={archived} onChange={setArchived} label={t('Archive the channel (stays readable, nobody can write any more)')} />
         </>
       )}
       {!manage && !direct && ch.topic && <p className="muted">{ch.topic}</p>}
-      <h3 style={{ margin: '14px 0 6px' }}>{t('Mitglieder (')}{members.length || ch.member_count})</h3>
+      <h3 style={{ margin: '14px 0 6px' }}>{t('Members (')}{members.length || ch.member_count})</h3>
       {info.loading ? (
         <Spinner />
       ) : (
@@ -238,15 +238,15 @@ export function ChannelSettingsDialog({ ch, me, people, slack, onChanged, onLeft
             <div key={m.id}>
               <Avatar name={m.name} size={26} online={people.find((p) => p.id === m.id)?.online} />
               <span className="ck-grow">
-                {m.name} {m.id === me.id && <span className="muted">{t('(du)')}</span>} {m.role === 'owner' && !direct && <span className="badge blue">{t('Besitzer:in')}</span>}
+                {m.name} {m.id === me.id && <span className="muted">{t('(you)')}</span>} {m.role === 'owner' && !direct && <span className="badge blue">{t('Owner')}</span>}
               </span>
               {ch.kind !== 'dm' && (ch.kind !== 'public' || ch.scope === 'agency') && (ch.can.manage || m.id === me.id) && m.id !== me.id && (
                 <button
                   className="icon-btn"
-                  aria-label={t('{name} entfernen', { name: m.name })}
+                  aria-label={t('Remove {name}', { name: m.name })}
                   onClick={async () => {
-                    if (!confirmAsk(t('{name} aus dem Kanal entfernen?', { name: m.name }))) return;
-                    if (await act(() => api.del(`/api/team-chat/channels/${ch.id}/members/${m.id}`), t('Entfernt'))) {
+                    if (!confirmAsk(t('Remove {name} from the channel?', { name: m.name }))) return;
+                    if (await act(() => api.del(`/api/team-chat/channels/${ch.id}/members/${m.id}`), t('Removed'))) {
                       void info.reload();
                       onChanged();
                     }
@@ -261,36 +261,36 @@ export function ChannelSettingsDialog({ ch, me, people, slack, onChanged, onLeft
       )}
       {ch.kind !== 'dm' && (ch.kind !== 'public' || ch.scope === 'agency') && (ch.joined || ch.can.manage) && candidates.length > 0 && (
         <>
-          <h3 style={{ margin: '14px 0 6px' }}>{t('Personen hinzufügen')}</h3>
+          <h3 style={{ margin: '14px 0 6px' }}>{t('Add people')}</h3>
           <PeoplePick people={candidates} value={add} onChange={setAdd} />
           <button
             className="btn small"
             style={{ marginTop: 8 }}
             disabled={!add.length}
             onClick={async () => {
-              if (await act(() => api.post(`/api/team-chat/channels/${ch.id}/members`, { user_ids: add }), t('Hinzugefügt'))) {
+              if (await act(() => api.post(`/api/team-chat/channels/${ch.id}/members`, { user_ids: add }), t('Added'))) {
                 setAdd([]);
                 void info.reload();
                 onChanged();
               }
             }}
           >
-            {t('Hinzufügen')}
+            {t('Add')}
           </button>
         </>
       )}
-      {ch.kind === 'public' && ch.scope !== 'agency' && <p className="muted small">{t('Öffentliche Kanäle kann jede Person des Teams betreten – dafür braucht es keine Einladung.')}</p>}
-      {ch.kind === 'public' && ch.scope === 'agency' && <p className="muted small">{t('Dieser Agentur-Kanal steht der Agentur offen; andere Personen sehen ihn erst, wenn sie hinzugefügt wurden.')}</p>}
+      {ch.kind === 'public' && ch.scope !== 'agency' && <p className="muted small">{t('Anyone in the team can join public channels – no invitation needed.')}</p>}
+      {ch.kind === 'public' && ch.scope === 'agency' && <p className="muted small">{t('This agency channel is open to the agency; other people only see it once they have been added.')}</p>}
       {manage && ch.role === 'owner' && (
         <div style={{ marginTop: 16 }}>
           <button
             className="btn danger small"
             onClick={async () => {
-              if (!confirmAsk(t('Kanal „{name}“ mit allen Nachrichten und Dateien endgültig löschen?', { name: ch.label }))) return;
-              if (await act(() => api.del(`/api/team-chat/channels/${ch.id}`), t('Kanal gelöscht'))) onLeft();
+              if (!confirmAsk(t('Delete channel “{name}” with all messages and files permanently?', { name: ch.label }))) return;
+              if (await act(() => api.del(`/api/team-chat/channels/${ch.id}`), t('Channel deleted'))) onLeft();
             }}
           >
-            {t('Kanal löschen')}
+            {t('Delete channel')}
           </button>
         </div>
       )}
@@ -307,26 +307,26 @@ export function ChatSettingsDialog({ me, onClose }: { me: Me; onClose: () => voi
   const [days, setDays] = useState<number | null>(null);
   useEffect(() => setDays(null), [scope]);
   const value = days ?? s.data?.retention_days ?? 0;
-  const label = (n: number) => (n === 0 ? t('Unbegrenzt aufbewahren') : n === 365 ? t('1 Jahr') : t.plural(n, { other: '{n} Tage' }));
+  const label = (n: number) => (n === 0 ? t('Keep indefinitely') : n === 365 ? t('1 year') : t.plural(n, { other: '{n} days' }));
   return (
     <Dialog
-      title={t('Chat-Einstellungen')}
+      title={t('Chat settings')}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Schließen')}
+            {t('Close')}
           </button>
           {s.data?.can_edit && (
             <button
               className="btn"
               disabled={days === null}
               onClick={async () => {
-                if (value > 0 && !confirmAsk(t('Nachrichten, die älter als {age} sind, werden regelmäßig endgültig gelöscht (angepinnte bleiben). Fortfahren?', { age: label(value) }))) return;
-                if (await act(() => api.put(`/api/team-chat/settings${scope === 'agency' ? '?scope=agency' : ''}`, { retention_days: value }), t('Gespeichert'))) onClose();
+                if (value > 0 && !confirmAsk(t('Messages older than {age} are deleted permanently on a regular basis (pinned ones stay). Continue?', { age: label(value) }))) return;
+                if (await act(() => api.put(`/api/team-chat/settings${scope === 'agency' ? '?scope=agency' : ''}`, { retention_days: value }), t('Saved'))) onClose();
               }}
             >
-              {t('Speichern')}
+              {t('Save')}
             </button>
           )}
         </>
@@ -335,21 +335,21 @@ export function ChatSettingsDialog({ me, onClose }: { me: Me; onClose: () => voi
       {me.admin && (
         <div className="tabs">
           <button className={scope === 'location' ? 'on' : ''} onClick={() => setScope('location')}>
-            {t('Dieser Sub-Account')}
+            {t('This sub-account')}
           </button>
           <button className={scope === 'agency' ? 'on' : ''} onClick={() => setScope('agency')}>
-            {t('Agentur-Kanäle')}
+            {t('Agency channels')}
           </button>
         </div>
       )}
       {s.loading ? (
         <Spinner />
       ) : (
-        <Field label={t('Aufbewahrung von Nachrichten')} hint={t('Ältere Nachrichten und ihre Dateien werden automatisch gelöscht. Angepinnte Nachrichten bleiben. Das gilt für alle Kanäle und Direktnachrichten dieses Bereichs.')}>
+        <Field label={t('Message retention')} hint={t('Older messages and their files are deleted automatically. Pinned messages stay. This applies to all channels and direct messages of this area.')}>
           <Select value={String(value)} onChange={(v) => setDays(Number(v))} options={(s.data?.choices ?? [0, 30, 90, 180, 365]).map((n) => [String(n), label(n)] as [string, string])} />
         </Field>
       )}
-      {s.data && !s.data.can_edit && <p className="muted small">{t('Das ändert, wer die Einstellungen des Sub-Accounts verwalten darf.')}</p>}
+      {s.data && !s.data.can_edit && <p className="muted small">{t('Whoever may manage the sub-account’s settings changes this.')}</p>}
     </Dialog>
   );
 }
@@ -372,24 +372,24 @@ export function NoteDialog({ msg, onClose }: { msg: Msg; onClose: () => void }) 
       live = false;
     };
   }, [dq]);
-  const nm = (c: any) => [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Kontakt';
+  const nm = (c: any) => [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Contact';
   return (
-    <Dialog title={t('Als Notiz an einem Kontakt speichern')} onClose={onClose}>
+    <Dialog title={t('Save as a note on a contact')} onClose={onClose}>
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Die Nachricht wird als interne Notiz am Kontakt abgelegt – für alle sichtbar, die den Kontakt sehen.')}
+        {t('The message is stored as an internal note on the contact – visible to everyone who sees the contact.')}
       </p>
       <blockquote className="muted" style={{ margin: '0 0 12px', borderLeft: '3px solid var(--line)', paddingLeft: 10 }}>
         {msg.text.slice(0, 240)}
       </blockquote>
-      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Kontakt suchen (Name, E-Mail, Telefon)')} aria-label={t('Kontakt suchen')} />
+      <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search contacts (name, email, phone)')} aria-label={t('Find contact')} />
       <div className="ck-pick-list">
         {rows === null && dq.length >= 2 && <Spinner />}
-        {rows?.length === 0 && <p className="muted">{t('Kein Kontakt gefunden.')}</p>}
+        {rows?.length === 0 && <p className="muted">{t('No contact found.')}</p>}
         {rows?.map((c) => (
           <button
             key={c.id}
             onClick={async () => {
-              if (await act(() => api.post(`/api/team-chat/messages/${msg.id}/note`, { contact_id: c.id }), t('Notiz an {name} gespeichert', { name: nm(c) }))) onClose();
+              if (await act(() => api.post(`/api/team-chat/messages/${msg.id}/note`, { contact_id: c.id }), t('Note saved on {name}', { name: nm(c) }))) onClose();
             }}
           >
             <b>{nm(c)}</b>
@@ -408,7 +408,7 @@ function PanelHead({ title, onClose }: { title: string; onClose: () => void }) {
   return (
     <div className="tc-panel-head">
       <h3>{title}</h3>
-      <button className="icon-btn" onClick={onClose} aria-label={t('Schließen')}>
+      <button className="icon-btn" onClick={onClose} aria-label={t('Close')}>
         ✕
       </button>
     </div>
@@ -470,7 +470,7 @@ export function ThreadPanel({ ch, me, parentId, people, store, bus, onClose, onN
           <>
             <MessageView m={parent} cont={false} ch={ch} me={me} store={store} mode="thread" onChange={(m) => (setParent(m), onParentChange(m))} onNote={onNote} />
             <div className="tc-day">
-              {t.plural(replies.length, { one: '{n} Antwort', other: '{n} Antworten' })}
+              {t.plural(replies.length, { one: '{n} Antwort', other: '{n} replies' })}
             </div>
             {replies.map((m, i) => (
               <MessageView key={m.id} m={m} cont={i > 0 && replies[i - 1].author.id === m.author.id && !replies[i - 1].deleted && Date.parse(m.created_at) - Date.parse(replies[i - 1].created_at) < 300_000} ch={ch} me={me} store={store} mode="thread" onChange={(x) => setReplies((l) => upsertMsg(l, x))} onNote={onNote} />
@@ -478,7 +478,7 @@ export function ThreadPanel({ ch, me, parentId, people, store, bus, onClose, onN
           </>
         )}
       </div>
-      {parent && !parent.deleted && <Composer ch={ch} threadId={parentId} people={people} onPosted={(ms) => setReplies((l) => ms.reduce((acc, m) => upsertMsg(acc, m), l))} placeholder={t('Im Thread antworten …')} autoFocus />}
+      {parent && !parent.deleted && <Composer ch={ch} threadId={parentId} people={people} onPosted={(ms) => setReplies((l) => ms.reduce((acc, m) => upsertMsg(acc, m), l))} placeholder={t('Reply in thread …')} autoFocus />}
     </aside>
   );
 }
@@ -488,16 +488,16 @@ export function PinsPanel({ ch, me, store, onClose, onJump }: { ch: Chan; me: Me
   useEscape(onClose);
   const list = useLoad<Msg[]>(() => api.get(`/api/team-chat/channels/${ch.id}/pins`), [ch.id]);
   return (
-    <aside className="tc-panel" aria-label={t('Angepinnte Nachrichten')}>
-      <PanelHead title={t('Angepinnt')} onClose={onClose} />
+    <aside className="tc-panel" aria-label={t('Pinned messages')}>
+      <PanelHead title={t('Pinned')} onClose={onClose} />
       <div className="tc-panel-body">
         {list.loading && <Spinner />}
-        {!list.loading && !list.data?.length && <Empty>{t('Noch nichts angepinnt. Über „…“ an einer Nachricht lässt sie sich oben festhalten.')}</Empty>}
+        {!list.loading && !list.data?.length && <Empty>{t('Nothing pinned yet. Use “…” on a message to pin it at the top.')}</Empty>}
         {list.data?.map((m) => (
           <div key={m.id} style={{ marginBottom: 8 }}>
             <MessageView m={m} cont={false} ch={ch} me={me} store={store} mode="pins" onChange={(x) => list.setData((l) => (x.pinned ? l?.map((y) => (y.id === x.id ? x : y)) : l?.filter((y) => y.id !== x.id)))} />
             <button className="btn small ghost" onClick={() => onJump(m)}>
-              {t('Zur Nachricht springen')}
+              {t('Jump to message')}
             </button>
           </div>
         ))}
@@ -512,12 +512,12 @@ export function SearchPanel({ q, onClose, onOpen }: { q: string; onClose: () => 
   useEscape(onClose);
   const res = useLoad<any[]>(() => api.get(`/api/team-chat/search?q=${encodeURIComponent(q)}`), [q]);
   return (
-    <aside className="tc-panel" aria-label={t('Suchergebnisse')} data-tour="chat-search-results">
-      <PanelHead title={t('Suche: {q}', { q })} onClose={onClose} />
+    <aside className="tc-panel" aria-label={t('Search results')} data-tour="chat-search-results">
+      <PanelHead title={t('Search: {q}', { q })} onClose={onClose} />
       <div className="tc-panel-body">
         {res.loading && <Spinner />}
         {res.error && <p className="muted">{res.error}</p>}
-        {!res.loading && !res.error && !res.data?.length && <Empty>{t('Keine Nachricht gefunden.')}</Empty>}
+        {!res.loading && !res.error && !res.data?.length && <Empty>{t('No message found.')}</Empty>}
         {res.data?.map((h) => (
           <button key={h.id} className="tc-hitrow" onClick={() => onOpen(h)}>
             <b>{h.channel}</b>

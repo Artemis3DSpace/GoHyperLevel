@@ -7,17 +7,17 @@ import './creator.css';
 import { tr, useT } from '../i18n';
 
 /**
- * KI-Workflow-Builder: "Mit KI erstellen" (Workflow-Liste) and "Mit KI ändern" (Editor). The person describes what should happen,
+ * KI-Workflow-Builder: "Create with AI" (Workflow-Liste) and "Change with AI" (Editor). The person describes what should happen,
  * the AI proposes a workflow checked against the catalogue, the dialog shows it with what is new or changed – and saves it as a
  * DRAFT. Nothing here publishes or activates a workflow. Docs: docs/workflow-ai.md.
  */
 
 /** Badge per change (German labels = message ids of the workflows catalog). */
 const TAG: Record<string, [string, 'green' | 'yellow' | 'red' | 'blue' | 'gray']> = {
-  added: ['neu', 'green'],
-  changed: ['geändert', 'yellow'],
-  removed: ['entfernt', 'red'],
-  moved: ['verschoben', 'blue'],
+  added: ['new', 'green'],
+  changed: ['changed', 'yellow'],
+  removed: ['removed', 'red'],
+  moved: ['moved', 'blue'],
   same: ['', 'gray'],
 };
 const SKIP = new Set(['id', 'type', 'name', 'then', 'else', 'each']);
@@ -25,12 +25,12 @@ const short = (v: unknown, max = 70): string => {
   const s = typeof v === 'string' ? v : JSON.stringify(v);
   return s.length > max ? `${s.slice(0, max)}…` : s;
 };
-const OPS: Record<string, string> = { has: 'hat', not_has: 'hat nicht', equals: '=', not_equals: '≠', contains: 'enthält', empty: 'ist leer', not_empty: 'ist nicht leer', gt: '>', lt: '<', gte: '≥', lte: '≤', starts_with: 'beginnt mit', ends_with: 'endet mit', in: 'in', not_in: 'nicht in', between: 'zwischen', regex: 'passt auf', date_before: 'vor', date_after: 'nach' };
+const OPS: Record<string, string> = { has: 'has', not_has: 'does not have', equals: '=', not_equals: '≠', contains: 'contains', empty: 'is empty', not_empty: 'is not empty', gt: '>', lt: '<', gte: '≥', lte: '≤', starts_with: 'starts with', ends_with: 'ends with', in: 'in', not_in: 'not in', between: 'between', regex: 'matches', date_before: 'before', date_after: 'after' };
 /** One value as people read it: ids become names, conditions become sentences. */
 function show(v: unknown, names: Map<string, string>, max = 60): string {
   const t = tr('workflows');
   if (typeof v === 'string') return short(names.get(v) ?? v, max);
-  if (Array.isArray(v) && v.length && v.every((c) => c && typeof c === 'object' && 'op' in c && 'field' in c)) return short(v.map((c: any) => `${c.field === 'tag' ? 'Tag' : c.field} ${OPS[c.op] ? t(OPS[c.op]) : c.op}${c.value !== undefined ? ` ${t('„{value}“', { value: c.value })}` : ''}`).join(` ${t('und')} `), max + 20);
+  if (Array.isArray(v) && v.length && v.every((c) => c && typeof c === 'object' && 'op' in c && 'field' in c)) return short(v.map((c: any) => `${c.field === 'tag' ? 'Day' : c.field} ${OPS[c.op] ? t(OPS[c.op]) : c.op}${c.value !== undefined ? ` ${t('“{value}”', { value: c.value })}` : ''}`).join(` ${t('and')} `), max + 20);
   if (Array.isArray(v) && v.every((x) => typeof x === 'string')) return short(v.map((x) => names.get(x) ?? x).join(', '), max);
   return short(v, max);
 }
@@ -43,7 +43,7 @@ function detail(step: any, names: Map<string, string>): string {
     .join(' · ');
 }
 
-/** Names of the things a step points at (pipelines, stages, forms …), so the preview shows "Verkauf" instead of an id. */
+/** Names of the things a step points at (pipelines, stages, forms …), so the preview shows "Sale" instead of an id. */
 function useNames() {
   const lists = useLoad(async () => {
     const get = (p: string) => api.get<any[]>(p).catch(() => [] as any[]);
@@ -77,10 +77,10 @@ function Diff({ diff, workflow, label }: { diff: any; workflow: any; label: Retu
   return (
     <div data-tour="wfai-diff">
       <div className="cr-list">
-        <Item tone={diff.trigger.changed ? 'warn' : undefined} side={diff.trigger.changed ? <Badge tone="yellow">{t('geändert')}</Badge> : undefined}>
-          <strong>{t('Auslöser:')} {label.trigger(trig.type)}</strong>
+        <Item tone={diff.trigger.changed ? 'warn' : undefined} side={diff.trigger.changed ? <Badge tone="yellow">{t('changed')}</Badge> : undefined}>
+          <strong>{t('Trigger:')} {label.trigger(trig.type)}</strong>
           {Object.keys(trig.config ?? {}).length > 0 && <div className="cr-sub">{detail(trig.config, names)}</div>}
-          {diff.trigger.changed && diff.trigger.before && <div className="cr-sub">{t('vorher: {name}', { name: label.trigger(diff.trigger.before.type) })}</div>}
+          {diff.trigger.changed && diff.trigger.before && <div className="cr-sub">{t('before: {name}', { name: label.trigger(diff.trigger.before.type) })}</div>}
         </Item>
         {live.map((s: any) => {
           const depth = Math.floor(s.path.split('/').length / 2);
@@ -101,7 +101,7 @@ function Diff({ diff, workflow, label }: { diff: any; workflow: any; label: Retu
           );
         })}
         {removed.map((s: any) => (
-          <Item key={s.id} tone="bad" side={<Badge tone="red">{t('entfernt')}</Badge>}>
+          <Item key={s.id} tone="bad" side={<Badge tone="red">{t('removed')}</Badge>}>
             <strong style={{ textDecoration: 'line-through' }}>{t(s.label)}</strong>
             {detail(s.before, names) && <div className="cr-sub">{detail(s.before, names)}</div>}
           </Item>
@@ -147,17 +147,17 @@ function Dialog({ mode, workflowId, dirty, onClose, onApplied }: { mode: 'create
   if (res)
     return (
       <Modal
-        title={edit ? t('Änderungsvorschlag für „{name}“', { name: res.base?.name ?? '' }) : t('Vorschlag: {name}', { name: res.workflow.name })}
+        title={edit ? t('Suggested changes to “{name}”', { name: res.base?.name ?? '' }) : t('Suggestion: {name}', { name: res.workflow.name })}
         wide
         className="cr"
         onClose={onClose}
         footer={
           <>
             <button className="btn secondary" onClick={() => setRes(null)} disabled={busy === 'apply'}>
-              {t('Anders formulieren')}
+              {t('Rephrase')}
             </button>
             <button className="btn" onClick={apply} disabled={busy === 'apply'} data-tour="wfai-apply">
-              {busy === 'apply' ? t('Speichert …') : edit ? t('Als Entwurf speichern') : t('Als Entwurf anlegen')}
+              {busy === 'apply' ? t('Saving …') : edit ? t('Save as draft') : t('Create as draft')}
             </button>
           </>
         }
@@ -165,14 +165,14 @@ function Dialog({ mode, workflowId, dirty, onClose, onApplied }: { mode: 'create
         <div data-tour="wfai-preview">
           <Callout tone="info">
             <p>
-              <strong>{t('Das hat die KI gebaut')}</strong>
+              <strong>{t('This is what the AI built')}</strong>
             </p>
-            <p>{res.summary || t('Keine Zusammenfassung.')}</p>
-            {res.attempts > 1 && <p className="small muted">{t.plural(res.attempts - 1, { other: 'Die KI hat sich {n}× selbst korrigiert, bis der Entwurf zum Katalog passte.' })}</p>}
+            <p>{res.summary || t('No summary.')}</p>
+            {res.attempts > 1 && <p className="small muted">{t.plural(res.attempts - 1, { other: 'The AI corrected itself {n} times until the draft matched the catalogue.' })}</p>}
           </Callout>
           {res.notes.length > 0 && (
             <Callout tone="warn">
-              <strong>{t('Vorher einrichten oder prüfen')}</strong>
+              <strong>{t('Set up or check first')}</strong>
               <ul>
                 {res.notes.map((n: string) => (
                   <li key={n}>{n}</li>
@@ -182,7 +182,7 @@ function Dialog({ mode, workflowId, dirty, onClose, onApplied }: { mode: 'create
           )}
           {res.warnings.length > 0 && (
             <Callout tone="warn">
-              <strong>{t('Hinweise')}</strong>
+              <strong>{t('Notes')}</strong>
               <ul>
                 {res.warnings.slice(0, 8).map((n: string) => (
                   <li key={n}>{n}</li>
@@ -191,12 +191,12 @@ function Dialog({ mode, workflowId, dirty, onClose, onApplied }: { mode: 'create
             </Callout>
           )}
           <p className="muted small" style={{ margin: '0 0 8px' }}>
-            {[t('{n} neu', { n: res.diff.counts.added }), t('{n} geändert', { n: res.diff.counts.changed }), t('{n} entfernt', { n: res.diff.counts.removed }), ...(res.diff.counts.moved ? [t('{n} verschoben', { n: res.diff.counts.moved })] : [])].join(' · ')}
+            {[t('{n} new', { n: res.diff.counts.added }), t('{n} changed', { n: res.diff.counts.changed }), t('{n} removed', { n: res.diff.counts.removed }), ...(res.diff.counts.moved ? [t('{n} moved', { n: res.diff.counts.moved })] : [])].join(' · ')}
           </p>
           <Diff diff={res.diff} workflow={res.workflow} label={label} />
-          {edit && res.base?.has_draft && <Callout tone="warn">{t('Der Workflow hat schon einen Entwurf. Er wird durch diesen Vorschlag ersetzt – der Vorschlag baut auf dem bisherigen Entwurf auf.')}</Callout>}
+          {edit && res.base?.has_draft && <Callout tone="warn">{t('The workflow already has a draft. This suggestion replaces it – it builds on the existing draft.')}</Callout>}
           <Callout tone="info">
-            <strong>{t('Nichts geht live.')}</strong> {edit ? t('Die Änderung wird als Entwurf des Workflows gespeichert. Du prüfst sie im Editor und veröffentlichst selbst.') : t('Der Workflow wird als Entwurf angelegt – inaktiv. Prüfe ihn, probiere den Testlauf und aktiviere ihn selbst.')}
+            <strong>{t('Nothing goes live.')}</strong> {edit ? t('The change is saved as a draft of the workflow. You review it in the editor and publish it yourself.') : t('The workflow is created as a draft – inactive. Review it, try a test run and activate it yourself.')}
           </Callout>
         </div>
       </Modal>
@@ -204,32 +204,32 @@ function Dialog({ mode, workflowId, dirty, onClose, onApplied }: { mode: 'create
 
   return (
     <Modal
-      title={edit ? t('Workflow mit KI ändern') : t('Workflow mit KI erstellen')}
+      title={edit ? t('Change workflow with AI') : t('Create workflow with AI')}
       wide
       className="cr"
       onClose={onClose}
       footer={
         <button className="btn" onClick={generate} disabled={busy === 'generate' || prompt.trim().length < 8 || (st && !st.ready)} data-tour="wfai-generate">
-          {busy === 'generate' ? t('Die KI baut …') : <><Icon name="ai" /> {edit ? t('Änderung vorschlagen') : t('Entwurf erstellen')}</>}
+          {busy === 'generate' ? t('The AI is building …') : <><Icon name="ai" /> {edit ? t('Suggest changes') : t('Create draft')}</>}
         </button>
       }
     >
       {st && !st.ready && (
         <Callout tone="warn" tour="wfai-setup">
-          <strong>{t('Die KI ist noch nicht eingerichtet.')}</strong> {st.reason} {t('Hinterlege einen Schlüssel unter')} <Link to="settings/ai">{t('Einstellungen → KI-Assistent')}</Link> {t('oder verbinde unter')} <Link to="settings/ai-providers">{t('KI-Anbieter (BYOK)')}</Link>{' '}
+          <strong>{t('The AI is not set up yet.')}</strong> {st.reason} {t('Add a key under')} <Link to="settings/ai">{t('Settings → AI assistant')}</Link> {t('or connect a provider of your choice under')} <Link to="settings/ai-providers">{t('AI providers (BYOK)')}</Link>{' '}
           {/* the English catalog moves "a provider of your choice" into the fragment before the link */}
-          {t('einen Anbieter deiner Wahl – dort kannst du die Verwendung „Workflows“ einem Modell zuweisen.')}
+          {t('– there you can assign the “Workflows” use to a model.')}
         </Callout>
       )}
-      {edit && dirty && <Callout tone="warn">{t('Du hast ungespeicherte Änderungen im Editor. Die KI baut auf dem gespeicherten Stand auf – speichere zuerst, wenn sie einfließen sollen.')}</Callout>}
+      {edit && dirty && <Callout tone="warn">{t('You have unsaved changes in the editor. The AI builds on the saved version – save first if they should be included.')}</Callout>}
       <p className="cr-hint" style={{ marginTop: 0 }}>
-        {edit ? t('Beschreibe, was sich ändern soll – zum Beispiel „Warte drei statt zwei Tage und schicke vorher eine SMS“.') : t('Beschreibe in ein bis zwei Sätzen, was passieren soll – wann es startet und was dann geschieht.')}
+        {edit ? t('Describe what should change – for example “Wait three days instead of two and send an SMS before that”.') : t('Describe in one or two sentences what should happen – when it starts and what happens then.')}
       </p>
-      <Textarea value={prompt} onChange={setPrompt} rows={5} maxLength={4000} autoFocus data-tour="wfai-prompt" placeholder={edit ? t('Was soll sich ändern?') : t('Wenn jemand das Kontaktformular ausfüllt, …')} aria-label={t('Auftrag an die KI')} />
+      <Textarea value={prompt} onChange={setPrompt} rows={5} maxLength={4000} autoFocus data-tour="wfai-prompt" placeholder={edit ? t('What should change?') : t('When someone fills in the contact form, …')} aria-label={t('Instructions for the AI')} />
       {!edit && st?.examples?.length > 0 && (
         <>
           <p className="muted small" style={{ margin: '12px 0 6px' }}>
-            {t('Beispiele zum Anklicken:')}
+            {t('Examples to click:')}
           </p>
           <div className="cr-chips" data-tour="wfai-examples">
             {st.examples.map((x: string) => (
@@ -243,12 +243,12 @@ function Dialog({ mode, workflowId, dirty, onClose, onApplied }: { mode: 'create
       {error && <p className="cr-err" role="alert">{error}</p>}
       {busy === 'generate' && (
         <div className="cr-line" style={{ marginTop: 12 }} role="status">
-          <Spinner /> <span className="muted">{t('Das dauert bis zu einer Minute. Passt der Entwurf nicht zum Katalog, korrigiert sich die KI bis zu zweimal selbst.')}</span>
+          <Spinner /> <span className="muted">{t('This takes up to a minute. If the draft does not match the catalogue, the AI corrects itself up to twice.')}</span>
         </div>
       )}
       <p className="muted small" style={{ marginTop: 14 }}>
-        {st ? `${t(st.provider.byok ? 'Läuft über {provider} – dein eigener Schlüssel.' : 'Läuft über {provider}.', { provider: `${st.provider.label}${st.provider.model ? ` (${st.provider.model})` : ''}` })} ` : ''}
-        {edit ? t('Gesendet werden nur dein Auftrag, der Workflow-Katalog, die Namen von Pipelines, Formularen, Kursen und Ähnlichem und der bisherige Workflow – keine Kontaktdaten.') : t('Gesendet werden nur dein Auftrag, der Workflow-Katalog, die Namen von Pipelines, Formularen, Kursen und Ähnlichem – keine Kontaktdaten.')}
+        {st ? `${t(st.provider.byok ? 'Runs on {provider} – your own key.' : 'Runs on {provider}.', { provider: `${st.provider.label}${st.provider.model ? ` (${st.provider.model})` : ''}` })} ` : ''}
+        {edit ? t('Only your instructions, the workflow catalogue, the names of pipelines, forms, courses and the like and the existing workflow are sent – no contact data.') : t('Only your instructions, the workflow catalogue and the names of pipelines, forms, courses and the like are sent – no contact data.')}
       </p>
     </Modal>
   );
@@ -261,7 +261,7 @@ export function WorkflowAiButton({ mode, workflowId, dirty, onApplied }: { mode:
   return (
     <>
       <button className="btn secondary wfai-btn" style={{ minHeight: 44 }} data-tour={mode === 'create' ? 'wfai-open' : 'wfai-open-edit'} onClick={() => setOpen(true)}>
-        <Icon name="ai" /> {mode === 'create' ? t('Mit KI erstellen') : t('Mit KI ändern')}
+        <Icon name="ai" /> {mode === 'create' ? t('Create with AI') : t('Change with AI')}
       </button>
       {open && <Dialog mode={mode} workflowId={workflowId} dirty={dirty} onClose={() => setOpen(false)} onApplied={onApplied} />}
     </>

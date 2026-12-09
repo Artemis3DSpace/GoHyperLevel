@@ -27,12 +27,12 @@ export function ThrottleBox({ data, remaining, live, onChange }: { data: any; re
   };
   return (
     <div className="qw-box" data-tour="campaign-speed">
-      <h3>{t('Versandgeschwindigkeit')}</h3>
-      <Field label={t('Nachrichten pro Stunde')}>
-        <Select value={mode} onChange={pick} options={[['', t('Standard (ca. {n} pro Stunde)', { n: de(th.default_per_hour) })], ...SPEEDS.map((s) => [String(s), s <= 100 ? t('{n} pro Stunde – zum Aufwärmen', { n: de(s) }) : t('{n} pro Stunde', { n: de(s) })] as [string, string]), ['custom', t('Eigener Wert …')]]} />
+      <h3>{t('Sending speed')}</h3>
+      <Field label={t('Messages per hour')}>
+        <Select value={mode} onChange={pick} options={[['', t('Default (about {n} per hour)', { n: de(th.default_per_hour) })], ...SPEEDS.map((s) => [String(s), s <= 100 ? t('{n} per hour – for warming up', { n: de(s) }) : t('{n} per hour', { n: de(s) })] as [string, string]), ['custom', t('Custom value …')]]} />
       </Field>
       {mode === 'custom' && (
-        <Field label={t('Eigener Wert (10 bis 50.000 pro Stunde)')} hint={invalid ? t('Bitte eine ganze Zahl zwischen 10 und 50.000 eingeben.') : undefined}>
+        <Field label={t('Custom value (10 to 50,000 per hour)')} hint={invalid ? t('Please enter a whole number between 10 and 50,000.') : undefined}>
           <Input
             type="number"
             min={10}
@@ -47,12 +47,12 @@ export function ThrottleBox({ data, remaining, live, onChange }: { data: any; re
         </Field>
       )}
       <p className="small" style={{ margin: '4px 0' }}>
-        {remaining > 0 ? etaText(remaining, perHour) : live ? t('Nichts mehr zu senden.') : t('Sobald Empfänger feststehen, steht hier die Dauer.')}
-        {live && th.eta_minutes !== null && <span className="muted"> {t('(jetzt noch {n} offen, {duration})', { n: de(remaining), duration: durationText(th.eta_minutes) })}</span>}
+        {remaining > 0 ? etaText(remaining, perHour) : live ? t('Nothing left to send.') : t('Once the recipients are set, the duration shows here.')}
+        {live && th.eta_minutes !== null && <span className="muted"> {t('({n} still to go, {duration})', { n: de(remaining), duration: durationText(th.eta_minutes) })}</span>}
       </p>
       <p className="muted small" style={{ margin: '4px 0' }}>
-        {speed ? t('Entspricht etwa {n} Nachrichten alle {s} Sekunden.', { n: de(th.batch_per_tick), s: th.tick_seconds }) : t('Standard: {n} Nachrichten alle {s} Sekunden (Einstellung des Sub-Accounts).', { n: de(th.batch_per_tick), s: th.tick_seconds })}{' '}
-        {t('Die Zeit ist eine Schätzung – langsame Mailserver oder Fehler verlängern sie.')}
+        {speed ? t('That is about {n} messages every {s} seconds.', { n: de(th.batch_per_tick), s: th.tick_seconds }) : t('Default: {n} messages every {s} seconds (sub-account setting).', { n: de(th.batch_per_tick), s: th.tick_seconds })}{' '}
+        {t('The time is an estimate – slow mail servers or errors make it longer.')}
       </p>
       {data.warmup?.advice && (
         <p className={`qw-hint ${data.warmup.level === 'warn' && perHour > data.warmup.recommended_per_hour ? 'warn' : ''}`} role="note">

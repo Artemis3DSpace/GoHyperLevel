@@ -141,7 +141,7 @@ export const BUILTIN_SOURCES: ReportSource[] = [
     ],
     calcs: [
       { key: 'deal_rate', label: 'Lead → Deal', sql: '100.0 * SUM(CASE WHEN EXISTS (SELECT 1 FROM opportunities xo WHERE xo.contact_id = c.id) THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)', format: 'percent', description: 'Anteil der Kontakte mit mindestens einer Opportunity' },
-      { key: 'customer_rate', label: 'Lead → Kunde', sql: `100.0 * SUM(CASE WHEN EXISTS (SELECT 1 FROM invoices xi WHERE xi.contact_id = c.id AND xi.status = 'paid') THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)`, format: 'percent' },
+      { key: 'customer_rate', label: 'Lead → customer', sql: `100.0 * SUM(CASE WHEN EXISTS (SELECT 1 FROM invoices xi WHERE xi.contact_id = c.id AND xi.status = 'paid') THEN 1 ELSE 0 END) / NULLIF(COUNT(*), 0)`, format: 'percent' },
     ],
   },
   {

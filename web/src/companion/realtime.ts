@@ -6,7 +6,7 @@ import { downsample, floatToPcm16, pcm16ToFloat, pcmBytes } from './pcm';
  * The Gemini Live implementation talks to our server only (POST /api/companion/live/session → a one-time ticket → WebSocket
  * /ws/companion-live), which holds the sub-account's Gemini key and relays to Google; the key never reaches the browser. The model's
  * tool calls ("hyperlevel_agent") come back here and run through the same HyperLevel Agent path as everything in focus mode – with its
- * rights and its confirmation card; the engine only reports back what happened (a write waits for the click, never for a "ja").
+ * rights and its confirmation card; the engine only reports back what happened (a write waits for the click, never for a "yes").
  * When the server cannot reach Gemini or there is no key, `onFallback` says why and the classic voice takes over.
  */
 

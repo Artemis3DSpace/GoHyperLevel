@@ -48,7 +48,7 @@ function writeClip(data: ClipData) {
     localStorage.setItem(CLIP_KEY, JSON.stringify(data));
   } catch {
     const t = tr('wfcanvas');
-    throw new Error(t('Die Zwischenablage ist voll oder gesperrt (Browser-Speicher).'));
+    throw new Error(t('The clipboard is full or blocked (browser storage).'));
   }
   window.dispatchEvent(new Event(EVENT));
 }
@@ -77,7 +77,7 @@ export async function copySteps(workflowId: string, steps: Step[]): Promise<numb
 export async function pasteSteps(workflowId: string, existingIds: string[]): Promise<{ steps: Step[]; warnings: string[] }> {
   const data = readClip();
   const t = tr('wfcanvas');
-  if (!data) throw new Error(t('Die Zwischenablage ist leer.'));
+  if (!data) throw new Error(t('The clipboard is empty.'));
   return api.post(`/api/workflows/${workflowId}/paste`, { data, existing_ids: existingIds });
 }
 

@@ -86,7 +86,7 @@ export function whenIdle(fn: () => void, { delay = 0, timeout = 2000, always = f
 export function PageSkeleton() {
   const t = useT('core');
   return (
-    <div className="page-skeleton" data-suspense="page" aria-busy="true" aria-label={t('Lädt')}>
+    <div className="page-skeleton" data-suspense="page" aria-busy="true" aria-label={t('Loading')}>
       <div className="sk sk-title" />
       <div className="sk-row">
         <div className="sk sk-card" />
@@ -110,9 +110,9 @@ class ChunkBoundary extends Component<{ children: ReactNode; quiet?: boolean }, 
     const t = tr('core');
     return (
       <div className="empty" role="alert">
-        <p>{t('Dieser Bereich konnte nicht geladen werden – vielleicht gibt es gerade eine neue Version.')}</p>
+        <p>{t('This area could not be loaded – maybe a new version was just released.')}</p>
         <button className="btn" onClick={() => location.reload()}>
-          {t('Neu laden')}
+          {t('Reload')}
         </button>
       </div>
     );

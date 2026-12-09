@@ -9,17 +9,17 @@ import { ContactDocuments, NoteFiles } from './ContactDocuments';
 
 /**
  * Better notes (modules/notes-plus.ts): the notes tab of a contact with title, colour, pinning and Markdown (rendered and
- * sanitised by the server), search in this contact's or in all notes, and the extra fields of the workflow step "Notiz".
+ * sanitised by the server), search in this contact's or in all notes, and the extra fields of the workflow step "Note".
  */
 
 const COLORS: [string, string][] = [
-  ['', 'Ohne Farbe'],
-  ['yellow', 'Gelb'],
-  ['green', 'Grün'],
-  ['blue', 'Blau'],
-  ['red', 'Rot'],
-  ['purple', 'Lila'],
-  ['gray', 'Grau'],
+  ['', 'No colour'],
+  ['yellow', 'Yellow'],
+  ['green', 'Green'],
+  ['blue', 'Blue'],
+  ['red', 'Red'],
+  ['purple', 'Purple'],
+  ['gray', 'Grey'],
 ];
 
 interface Note {
@@ -41,7 +41,7 @@ interface Note {
 function ColorChips({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const t = useT('notes');
   return (
-    <span className="note-colors" role="group" aria-label={t('Farbe')}>
+    <span className="note-colors" role="group" aria-label={t('Colour')}>
       {COLORS.map(([k, l]) => (
         <button key={k || 'none'} type="button" className={`note-color note-${k || 'none'}`} aria-pressed={value === k} aria-label={t(l)} title={t(l)} onClick={() => onChange(k)} />
       ))}
@@ -54,21 +54,21 @@ function NoteForm({ note, onSave, onCancel }: { note?: Note; onSave: (v: { title
   const [v, setV] = useState({ title: note?.title ?? '', body: note?.body ?? '', color: note?.color ?? '', pinned: note?.pinned ?? false });
   return (
     <div className={`note-form note-${v.color || 'none'}`}>
-      <Input value={v.title} onChange={(title) => setV({ ...v, title })} placeholder={t('Titel (optional)')} aria-label={t('Titel')} maxLength={200} />
-      <MarkdownEditor value={v.body} onChange={(body) => setV({ ...v, body })} rows={4} placeholder={t('Notiz… (Markdown: **fett**, - Liste, [Link](https://…))')} label={t('Notiz')} />
+      <Input value={v.title} onChange={(title) => setV({ ...v, title })} placeholder={t('Title (optional)')} aria-label={t('Title')} maxLength={200} />
+      <MarkdownEditor value={v.body} onChange={(body) => setV({ ...v, body })} rows={4} placeholder={t('Note… (Markdown: **bold**, - list, [link](https://…))')} label={t('Note')} />
       <div className="row" style={{ alignItems: 'center', justifyContent: 'space-between' }}>
         <span className="row" style={{ alignItems: 'center', gap: 12 }}>
           <ColorChips value={v.color} onChange={(color) => setV({ ...v, color })} />
-          <Check checked={v.pinned} onChange={(pinned) => setV({ ...v, pinned })} label={t('Oben anheften')} />
+          <Check checked={v.pinned} onChange={(pinned) => setV({ ...v, pinned })} label={t('Pin to top')} />
         </span>
         <span className="row" style={{ gap: 6 }}>
           {onCancel && (
             <button type="button" className="btn small ghost" onClick={onCancel}>
-              {t('Abbrechen')}
+              {t('Cancel')}
             </button>
           )}
           <button type="button" className="btn small" disabled={!v.body.trim()} onClick={async () => (await onSave(v)) && !note && setV({ title: '', body: '', color: '', pinned: false })}>
-            {note ? t('Speichern') : t('Notiz speichern')}
+            {note ? t('Save') : t('Save note')}
           </button>
         </span>
       </div>
@@ -87,15 +87,15 @@ export function NotesPanel({ contactId, onChanged }: { contactId: string; onChan
   const patch = (n: Note, body: Record<string, unknown>) => act(() => api.patch(`/api/notes/${n.id}`, body)).then((r) => (r && done(), r));
   return (
     <div className="notes-plus" data-tour="contact-notes">
-      <NoteForm onSave={(v) => act(() => api.post('/api/notes', { contact_id: contactId, ...v }), t('Notiz gespeichert')).then((r) => (r && done(), r))} />
+      <NoteForm onSave={(v) => act(() => api.post('/api/notes', { contact_id: contactId, ...v }), t('Note saved')).then((r) => (r && done(), r))} />
       <ContactDocuments contactId={contactId} notes={notes.data ?? []} />
       <div className="row notes-search" style={{ alignItems: 'center' }}>
         <div className="grow">
-          <Input value={q} onChange={setQ} placeholder={t('Notizen durchsuchen…')} aria-label={t('Notizen durchsuchen')} />
+          <Input value={q} onChange={setQ} placeholder={t('Search notes…')} aria-label={t('Search notes')} />
         </div>
-        <Check checked={everywhere} onChange={setEverywhere} label={t('In allen Kontakten')} />
+        <Check checked={everywhere} onChange={setEverywhere} label={t('In all contacts')} />
       </div>
-      {notes.data?.length === 0 && <p className="muted">{q ? t('Keine Notiz gefunden.') : t('Noch keine Notizen.')}</p>}
+      {notes.data?.length === 0 && <p className="muted">{q ? t('No note found.') : t('No notes yet.')}</p>}
       {(notes.data ?? []).map((n) =>
         edit === n.id ? (
           <NoteForm key={n.id} note={n} onCancel={() => setEdit('')} onSave={(v) => patch(n, v).then((r) => (r && setEdit(''), r))} />
@@ -106,13 +106,13 @@ export function NotesPanel({ contactId, onChanged }: { contactId: string; onChan
                 {n.pinned && <Icon name="pin" size={13} />} {n.title || (n.contact_id !== contactId ? name(n) : '')}
               </strong>
               <span className="note-tools">
-                <button type="button" className="icon-btn" aria-pressed={n.pinned} aria-label={n.pinned ? t('Lösen') : t('Oben anheften')} title={n.pinned ? t('Lösen') : t('Oben anheften')} onClick={() => patch(n, { pinned: !n.pinned })}>
+                <button type="button" className="icon-btn" aria-pressed={n.pinned} aria-label={n.pinned ? t('Unpin') : t('Pin to top')} title={n.pinned ? t('Unpin') : t('Pin to top')} onClick={() => patch(n, { pinned: !n.pinned })}>
                   <Icon name="pin" size={14} />
                 </button>
-                <button type="button" className="icon-btn" aria-label={t('Bearbeiten')} title={t('Bearbeiten')} onClick={() => setEdit(n.id)}>
+                <button type="button" className="icon-btn" aria-label={t('Edit')} title={t('Edit')} onClick={() => setEdit(n.id)}>
                   <Icon name="edit" size={14} />
                 </button>
-                <button type="button" className="icon-btn" aria-label={t('Löschen')} title={t('Löschen')} onClick={() => confirmAsk(t('Notiz löschen?')) && act(() => api.del(`/api/notes/${n.id}`)).then(done)}>
+                <button type="button" className="icon-btn" aria-label={t('Delete')} title={t('Delete')} onClick={() => confirmAsk(t('Delete note?')) && act(() => api.del(`/api/notes/${n.id}`)).then(done)}>
                   ✕
                 </button>
               </span>
@@ -127,7 +127,7 @@ export function NotesPanel({ contactId, onChanged }: { contactId: string; onChan
                 </>
               )}
               {n.user_name ?? t('Automation')} · {dt(n.created_at)}
-              {n.updated_at && n.updated_at.slice(0, 16) !== n.created_at.slice(0, 16) ? ` · ${t('bearbeitet')}` : ''}
+              {n.updated_at && n.updated_at.slice(0, 16) !== n.created_at.slice(0, 16) ? ` · ${t('edited')}` : ''}
             </div>
           </article>
         ),
@@ -136,21 +136,21 @@ export function NotesPanel({ contactId, onChanged }: { contactId: string; onChan
   );
 }
 
-/** The workflow step "Notiz hinzufügen": text plus title, colour and pinning. */
+/** The workflow step "Add note": text plus title, colour and pinning. */
 export function NoteStepFields({ step, set }: { step: any; set: (p: any) => void }) {
   const t = useT('notes');
   return (
     <>
-      <Field label={t('Titel (optional)')}>
+      <Field label={t('Title (optional)')}>
         <Input value={step.title ?? ''} onChange={(title) => set({ title })} />
       </Field>
-      <Field label={t('Notiz')} hint={t('Markdown und Platzhalter wie {{contact.first_name}} sind erlaubt.')}>
+      <Field label={t('Note')} hint={t('Markdown and placeholders like {{contact.first_name}} are allowed.')}>
         <Textarea value={step.body} onChange={(body) => set({ body })} />
       </Field>
-      <Field label={t('Farbe')}>
+      <Field label={t('Colour')}>
         <Select value={step.color ?? ''} onChange={(color) => set({ color })} options={COLORS.map(([k, l]) => [k, t(l)] as [string, string])} />
       </Field>
-      <Check checked={!!step.pinned} onChange={(pinned) => set({ pinned })} label={t('Oben anheften')} />
+      <Check checked={!!step.pinned} onChange={(pinned) => set({ pinned })} label={t('Pin to top')} />
     </>
   );
 }

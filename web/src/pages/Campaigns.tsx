@@ -23,18 +23,18 @@ const { EmailGallery, GalleryPicker } = lazyPages(() => import('./EmailGallery')
 const { Deliverability } = lazyPages(() => import('./Deliverability'), 'Deliverability');
 
 // German labels (message ids of the campaigns catalog), shown through t()
-const STATUS: Record<string, [string, any]> = { draft: ['Entwurf', 'gray'], scheduled: ['geplant', 'yellow'], testing: ['A/B-Test läuft', 'purple'], sending: ['wird gesendet', 'blue'], sent: ['gesendet', 'green'] };
-const CHANNEL: Record<string, string> = { email: 'E-Mail', sms: 'SMS', whatsapp: 'WhatsApp' };
+const STATUS: Record<string, [string, any]> = { draft: ['Draft', 'gray'], scheduled: ['scheduled', 'yellow'], testing: ['A/B test running', 'purple'], sending: ['sending', 'blue'], sent: ['sent', 'green'] };
+const CHANNEL: Record<string, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp' };
 /** Recipient states of the sending loop: held = waits for the winner of an A/B test. */
-const RECIPIENT: Record<string, [string, any]> = { sent: ['gesendet', 'green'], failed: ['Fehler', 'red'], pending: ['ausstehend', 'gray'], sending: ['wird gesendet', 'blue'], held: ['wartet auf Gewinner', 'purple'], skipped: ['übersprungen', 'gray'] };
-const TABS: [string, string][] = [['campaigns', 'Kampagnen'], ['segments', 'Segmente'], ['gallery', 'Vorlagengalerie'], ['templates', 'Vorlagen'], ['deliverability', 'Zustellbarkeit'], ['links', 'Trigger-Links']];
+const RECIPIENT: Record<string, [string, any]> = { sent: ['sent', 'green'], failed: ['Error', 'red'], pending: ['pending', 'gray'], sending: ['sending', 'blue'], held: ['waiting for the winner', 'purple'], skipped: ['skipped', 'gray'] };
+const TABS: [string, string][] = [['campaigns', 'Campaigns'], ['segments', 'Segments'], ['gallery', 'Template gallery'], ['templates', 'Templates'], ['deliverability', 'Deliverability'], ['links', 'Trigger links']];
 
 function Templates() {
   const t = useT('campaigns');
   const list = useLoad(() => api.get<any[]>('/api/templates'), []);
   const [edit, setEdit] = useState<any>(null);
   const save = async () => {
-    const r = await act(() => (edit.id ? api.patch(`/api/templates/${edit.id}`, edit) : api.post('/api/templates', edit)), t('Vorlage gespeichert'));
+    const r = await act(() => (edit.id ? api.patch(`/api/templates/${edit.id}`, edit) : api.post('/api/templates', edit)), t('Template saved'));
     if (r) {
       setEdit(null);
       list.reload();
@@ -44,54 +44,54 @@ function Templates() {
     <>
       <p>
         <button className="btn" data-tour="templates-new" onClick={() => setEdit({ name: '', channel: 'email', subject: '', body: '' })}>
-          {t('+ Vorlage')}
+          {t('+ Template')}
         </button>
       </p>
       {(list.data ?? []).map((tpl) => (
         <div key={tpl.id} className="card row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <div>
-            <strong>{tpl.name}</strong> <Badge>{t(CHANNEL[tpl.channel] ?? 'E-Mail')}</Badge> {tpl.design && <Badge tone="purple">{t('Designer')}</Badge>}
+            <strong>{tpl.name}</strong> <Badge>{t(CHANNEL[tpl.channel] ?? 'Email')}</Badge> {tpl.design && <Badge tone="purple">{t('Designer')}</Badge>}
             <div className="muted small">{tpl.subject || tpl.body.slice(0, 80)}</div>
           </div>
           <div className="actions">
             <button className="btn small secondary" onClick={() => setEdit(tpl)}>
-              {t('Bearbeiten')}
+              {t('Edit')}
             </button>
-            <button className="btn small ghost" onClick={() => confirmAsk(t('Löschen?')) && act(() => api.del(`/api/templates/${tpl.id}`)).then(list.reload)}>
-              {t('Löschen')}
+            <button className="btn small ghost" onClick={() => confirmAsk(t('Delete?')) && act(() => api.del(`/api/templates/${tpl.id}`)).then(list.reload)}>
+              {t('Delete')}
             </button>
           </div>
         </div>
       ))}
-      {!list.data?.length && <Empty>{t('Vorlagen sparen Tipparbeit im Posteingang und in Workflows.')}</Empty>}
+      {!list.data?.length && <Empty>{t('Templates save typing in the inbox and in workflows.')}</Empty>}
       {edit && (
-        <Modal title={t('Vorlage')} onClose={() => setEdit(null)} footer={<button className="btn" onClick={save}>{t('Speichern')}</button>}>
+        <Modal title={t('Template')} onClose={() => setEdit(null)} footer={<button className="btn" onClick={save}>{t('Save')}</button>}>
           <div className="grid2">
             <Field label="Name" tour="template-name">
               <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
             </Field>
-            <Field label={t('Kanal')}>
-              <Select value={edit.channel} onChange={(v) => setEdit({ ...edit, channel: v })} options={[['email', t('E-Mail')], ['sms', 'SMS']]} />
+            <Field label={t('Channel')}>
+              <Select value={edit.channel} onChange={(v) => setEdit({ ...edit, channel: v })} options={[['email', t('Email')], ['sms', 'SMS']]} />
             </Field>
           </div>
           {edit.channel === 'email' && (
-            <Field label={t('Betreff')}>
+            <Field label={t('Subject')}>
               <Input value={edit.subject} onChange={(v) => setEdit({ ...edit, subject: v })} />
             </Field>
           )}
           {edit.channel === 'email' && (
             <div className="field" data-tour="template-design">
-              <span>{t('Inhalt')}</span>
+              <span>{t('Content')}</span>
               <EmailDesignField
                 design={edit.design}
                 subject={edit.subject ?? ''}
                 mode="template"
                 onChange={async (r) => {
-                  const body = { name: edit.name || t('Neue Vorlage'), channel: 'email', subject: r.subject, design: r.design };
+                  const body = { name: edit.name || t('New template'), channel: 'email', subject: r.subject, design: r.design };
                   const saved = edit.id ? await api.patch(`/api/templates/${edit.id}`, body) : await api.post('/api/templates', body);
                   setEdit(saved);
                   list.reload();
-                  toast(t('Vorlage gespeichert'));
+                  toast(t('Template saved'));
                 }}
                 onRemove={() => setEdit({ ...edit, design: null, body: designPlainText(edit.body_text), is_html: 0 })}
               />
@@ -119,23 +119,23 @@ function Engagement({ id }: { id: string }) {
   const note = (n: number) =>
     n > 0 ? (
       <div className="muted small mail-machine" title={hint}>
-        {t('+{n} maschinell', { n })}
+        {t('+{n} automated', { n })}
       </div>
     ) : null;
   return (
     <div className="card" data-tour="campaign-engagement">
-      <h2>{t('Öffnungen & Klicks')}</h2>
+      <h2>{t('Opens & clicks')}</h2>
       <div className="row">
         <div className="grow">
-          <div className="muted small">{t('Geöffnet')}</div>
+          <div className="muted small">{t('Opened')}</div>
           <div className="stat-value">{e.data.open_rate}%</div>
-          <div className="muted small">{t('{n} von {total}', { n: e.data.opened, total: e.data.sent })}</div>
+          <div className="muted small">{t('{n} of {total}', { n: e.data.opened, total: e.data.sent })}</div>
           {note(e.data.machine_opened)}
         </div>
         <div className="grow">
-          <div className="muted small">{t('Geklickt')}</div>
+          <div className="muted small">{t('Clicked')}</div>
           <div className="stat-value">{e.data.click_rate}%</div>
-          <div className="muted small">{t.plural(e.data.clicked, { other: '{n} Personen' })}</div>
+          <div className="muted small">{t.plural(e.data.clicked, { other: '{n} people' })}</div>
           {note(e.data.machine_clicked)}
         </div>
       </div>
@@ -150,7 +150,7 @@ function Engagement({ id }: { id: string }) {
                   {l.machine_clicks > 0 && (
                     <span className="muted small mail-machine" title={t(MACHINE_HINT)}>
                       {' '}
-                      {t('+{n} maschinell', { n: l.machine_clicks })}
+                      {t('+{n} automated', { n: l.machine_clicks })}
                     </span>
                   )}
                 </td>
@@ -160,7 +160,7 @@ function Engagement({ id }: { id: string }) {
         </table>
       )}
       <p className="muted small" title={t(MACHINE_HINT)}>
-        {t('Nur Aufrufe von Personen; Apple Mail, Gmail-Proxy und Scanner zählen als „maschinell“. Richtwerte.')}
+        {t('People only; Apple Mail, the Gmail proxy and scanners count as “automated”. Estimates.')}
       </p>
     </div>
   );
@@ -174,26 +174,26 @@ function TriggerLinks() {
   return (
     <>
       <p className="muted">
-        {t('Kurzlinks, die bei Klick Tags vergeben und Workflows starten (Auslöser „Trigger-Link geklickt“).')}
+        {t('Short links that add tags and start workflows on click (trigger “Trigger link clicked”).')}
       </p>
       <div className="card row" style={{ alignItems: 'flex-end' }}>
         <div className="grow">
           <Field label="Name">
-            <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder={t('Webinar-Anmeldung')} />
+            <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder={t('Webinar sign-up')} />
           </Field>
         </div>
         <div className="grow">
-          <Field label={t('Ziel-URL')}>
+          <Field label={t('Target URL')}>
             <Input value={f.url} onChange={(v) => setF({ ...f, url: v })} placeholder="https://…" />
           </Field>
         </div>
         <div className="grow">
-          <Field label={t('Tags bei Klick')}>
+          <Field label={t('Tags on click')}>
             <TagInput value={f.tags} onChange={(v) => setF({ ...f, tags: v })} suggestions={tags} />
           </Field>
         </div>
-        <button className="btn" style={{ marginBottom: 12 }} disabled={!f.name || !f.url} onClick={() => act(() => api.post('/api/trigger-links', f), t('Link angelegt')).then(() => (setF({ name: '', url: '', tags: [] }), list.reload()))}>
-          {t('Anlegen')}
+        <button className="btn" style={{ marginBottom: 12 }} disabled={!f.name || !f.url} onClick={() => act(() => api.post('/api/trigger-links', f), t('Link created')).then(() => (setF({ name: '', url: '', tags: [] }), list.reload()))}>
+          {t('Create')}
         </button>
       </div>
       {(list.data ?? []).map((l) => (
@@ -206,14 +206,14 @@ function TriggerLinks() {
               </div>
             </div>
             <div className="muted">
-              {[t.plural(l.clicks, { other: '{n} Klicks' }), t.plural(l.unique_contacts, { other: '{n} Kontakte' })].join(' · ')}{' '}
-              <button className="btn small ghost" onClick={() => confirmAsk(t('Link löschen?')) && act(() => api.del(`/api/trigger-links/${l.id}`)).then(list.reload)}>
-                {t('Löschen')}
+              {[t.plural(l.clicks, { other: '{n} clicks' }), t.plural(l.unique_contacts, { other: '{n} contacts' })].join(' · ')}{' '}
+              <button className="btn small ghost" onClick={() => confirmAsk(t('Delete this link?')) && act(() => api.del(`/api/trigger-links/${l.id}`)).then(list.reload)}>
+                {t('Delete')}
               </button>
             </div>
           </div>
           <div style={{ marginTop: 8 }}>
-            <ShareLink url={l.short_url} title={t('Trigger-Link {name}', { name: l.name })} />
+            <ShareLink url={l.short_url} title={t('Trigger link {name}', { name: l.name })} />
           </div>
         </div>
       ))}
@@ -231,16 +231,16 @@ export function Campaigns({ tab: initial }: { tab?: string }) {
   const list = useLoad(() => api.get<any[]>('/api/campaigns'), []);
   return (
     <>
-      <PageHead title={t('Kampagnen')} sub={t('E-Mail-, SMS- und WhatsApp-Kampagnen an Tags, Smart Lists oder Segmente')}>
+      <PageHead title={t('Campaigns')} sub={t('Email, SMS and WhatsApp campaigns to tags, smart lists or segments')}>
         <button
           className="btn"
           data-tour="campaigns-new"
           onClick={async () => {
-            const r = await act(() => api.post('/api/campaigns', { name: t('Neue Kampagne') }));
+            const r = await act(() => api.post('/api/campaigns', { name: t('New campaign') }));
             if (r) navigate(`campaigns/${r.id}`);
           }}
         >
-          {t('+ Kampagne')}
+          {t('+ Campaign')}
         </button>
       </PageHead>
       <Tabs tabs={TABS.map(([k, l]) => [k, t(l)] as [string, string])} value={tab} onChange={setTab} />
@@ -262,10 +262,10 @@ export function Campaigns({ tab: initial }: { tab?: string }) {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>{t('Kanal')}</th>
+                <th>{t('Channel')}</th>
                 <th>Status</th>
-                <th>{t('Gesendet / Fehler')}</th>
-                <th>{t('Datum')}</th>
+                <th>{t('Sent / failed')}</th>
+                <th>{t('Date')}</th>
               </tr>
             </thead>
             <tbody>
@@ -282,17 +282,17 @@ export function Campaigns({ tab: initial }: { tab?: string }) {
                     {c.parent_id ? (
                       <>
                         {' '}
-                        <Badge>{t('Erinnerung')}</Badge>
+                        <Badge>{t('Reminder')}</Badge>
                       </>
                     ) : null}
                   </td>
-                  <td>{t(CHANNEL[c.channel] ?? 'E-Mail')}</td>
+                  <td>{t(CHANNEL[c.channel] ?? 'Email')}</td>
                   <td>
                     <Badge tone={STATUS[c.status]?.[1]}>{STATUS[c.status] ? t(STATUS[c.status][0]) : c.status}</Badge>
                   </td>
                   <td>
                     {c.stats.sent ?? 0} / {c.stats.failed ?? 0}
-                    {c.stats.held ? <span className="muted small"> · {t('{n} warten', { n: c.stats.held })}</span> : null}
+                    {c.stats.held ? <span className="muted small"> · {t('{n} waiting', { n: c.stats.held })}</span> : null}
                   </td>
                   <td className="muted">{dt(c.sent_at || c.scheduled_at || c.created_at)}</td>
                 </tr>
@@ -301,7 +301,7 @@ export function Campaigns({ tab: initial }: { tab?: string }) {
           </table>
         </div>
       ) : (
-        <Empty learn>{t('Noch keine Kampagnen.')}</Empty>
+        <Empty learn>{t('No campaigns yet.')}</Empty>
       )}
     </>
   );
@@ -355,7 +355,7 @@ export function CampaignEditor({ id }: { id: string }) {
           resend: email ? data.resend ?? null : null,
           wa_template: data.channel === 'whatsapp' ? data.wa_template ?? null : null,
         }),
-      t('Gespeichert'),
+      t('Saved'),
     );
   const stats = data.stats ?? {};
   const more = campaignMoreValues(data);
@@ -364,24 +364,24 @@ export function CampaignEditor({ id }: { id: string }) {
     <>
       <PageHead title={data.name} sub={<Badge tone={STATUS[data.status]?.[1]}>{STATUS[data.status] ? t(STATUS[data.status][0]) : data.status}</Badge>}>
         <Link to="campaigns" className="btn secondary">
-          {t('← Kampagnen')}
+          {t('← Campaigns')}
         </Link>
         {!locked && (
           <button className="btn secondary" onClick={save}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         )}
         {data.status === 'draft' && (
-          <button className="btn danger" onClick={async () => confirmAsk(t('Entwurf löschen?')) && (await act(() => api.del(`/api/campaigns/${id}`))) && navigate('campaigns')}>
-            {t('Löschen')}
+          <button className="btn danger" onClick={async () => confirmAsk(t('Delete the draft?')) && (await act(() => api.del(`/api/campaigns/${id}`))) && navigate('campaigns')}>
+            {t('Delete')}
           </button>
         )}
       </PageHead>
       {data.parent_id && (
         <p className="mk-note">
-          {t('Das ist die Erinnerung an alle, die')} <Link to={`campaigns/${data.parent_id}`}>{t('die erste Kampagne')}</Link>
+          {t('This is the reminder to everyone who did not open')} <Link to={`campaigns/${data.parent_id}`}>{t('the first campaign')}</Link>
           {/* the English catalog moves "did not open" before the link */}
-          {t(' nicht geöffnet haben.')}
+          {t('.')}
         </p>
       )}
       <div className="row" style={{ alignItems: 'flex-start' }}>
@@ -391,18 +391,18 @@ export function CampaignEditor({ id }: { id: string }) {
               <Field label="Name" tour="campaign-name">
                 <Input value={data.name} onChange={(v) => set({ name: v })} disabled={locked} />
               </Field>
-              <Field label={t('Kanal')} tour="campaign-channel">
-                <Select value={data.channel} onChange={(v) => set({ channel: v })} options={[['email', t('E-Mail')], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']]} />
+              <Field label={t('Channel')} tour="campaign-channel">
+                <Select value={data.channel} onChange={(v) => set({ channel: v })} options={[['email', t('Email')], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']]} />
               </Field>
             </div>
             {email && (
-              <Field label={t('Betreff')} tour="campaign-subject">
+              <Field label={t('Subject')} tour="campaign-subject">
                 <Input value={data.subject} onChange={(v) => set({ subject: v })} disabled={locked} />
               </Field>
             )}
             {email && (
               <div className="field" data-tour="campaign-design">
-                <span>{t('Inhalt')}</span>
+                <span>{t('Content')}</span>
                 <EmailDesignField
                   design={data.design}
                   subject={data.subject}
@@ -412,14 +412,14 @@ export function CampaignEditor({ id }: { id: string }) {
                     const res = await api.patch(`/api/campaigns/${id}`, { name: data.name, subject: r.subject, filter: data.filter, design: r.design });
                     // The page keeps what has not been saved yet (test setup, follow-up, send time).
                     c.setData({ ...data, ...res, ab: data.ab, resend: data.resend, send_mode: data.send_mode, sender_name: data.sender_name });
-                    toast(t('Kampagne gespeichert'));
+                    toast(t('Campaign saved'));
                   }}
                   onRemove={() => set({ design: null, body: designPlainText(data.body_text), is_html: 0 })}
                 />
                 {!locked && (
                   <div className="mk-actions" style={{ marginTop: 8 }}>
                     <button type="button" className="btn secondary" style={{ minHeight: 44 }} data-tour="campaign-gallery" onClick={async () => (await save()) && setGallery(true)}>
-                      {t('Aus der Galerie wählen')}
+                      {t('Choose from the gallery')}
                     </button>
                   </div>
                 )}
@@ -437,17 +437,17 @@ export function CampaignEditor({ id }: { id: string }) {
             {email && (
               <MoreFields id="campaign-content" values={more.content}>
                 <SenderField data={data} set={set} locked={locked} />
-                {!data.design && <Check checked={!!data.is_html} onChange={(v) => set({ is_html: v })} label={t('Text ist HTML')} />}
+                {!data.design && <Check checked={!!data.is_html} onChange={(v) => set({ is_html: v })} label={t('Text is HTML')} />}
               </MoreFields>
             )}
             {email && (
               <p className="muted small">
-                {data.design ? t('Im Designer ist ein Footer mit Firmenadresse und Abmeldelink Pflicht (DSGVO/UWG).') : t('Jede E-Mail bekommt automatisch Absender-Adresse und Abmeldelink (DSGVO/UWG).')} <Link to="settings/consent">{t('Einwilligung')}</Link>
+                {data.design ? t('In the designer a footer with the company address and an unsubscribe link is required (GDPR/UWG).') : t('Every email automatically gets the sender address and an unsubscribe link (GDPR/UWG).')} <Link to="settings/consent">{t('Consent')}</Link>
               </p>
             )}
           </div>
           {email && !locked && (
-            <MoreFields id="campaign-extras" label={t('A/B-Test & Erinnerung an Nicht-Öffner')} values={more.extras}>
+            <MoreFields id="campaign-extras" label={t('A/B test & reminder to non-openers')} values={more.extras}>
               <AbSetup data={data} set={set} locked={locked} />
               <ResendCard data={data} set={set} locked={locked} reload={c.reload} />
             </MoreFields>
@@ -457,36 +457,36 @@ export function CampaignEditor({ id }: { id: string }) {
         </div>
         <div style={{ flex: '1 1 300px' }}>
           <div className="card" data-tour="campaign-audience">
-            <h2>{t('Empfänger')}</h2>
-            <Field label={t('Smart List')}>
+            <h2>{t('Recipients')}</h2>
+            <Field label={t('Smart list')}>
               <Select value={f.smart_list_id} onChange={(v) => set({ filter: { ...f, smart_list_id: v } })} placeholder="–" options={(lists.data ?? []).map((l) => [l.id, l.name])} />
             </Field>
-            <Field label={t('Mit allen Tags')}>
+            <Field label={t('With all tags')}>
               <TagInput value={f.tags ?? []} onChange={(v) => set({ filter: { ...f, tags: v } })} suggestions={tags} />
             </Field>
             <MoreFields id="campaign-audience" values={more.audience}>
               <SegmentPick filter={f} onChange={(nf) => set({ filter: nf })} disabled={locked} />
-              <Field label={t('Mit einem dieser Tags')}>
+              <Field label={t('With any of these tags')}>
                 <TagInput value={f.anyTags ?? []} onChange={(v) => set({ filter: { ...f, anyTags: v } })} suggestions={tags} />
               </Field>
-              <Field label={t('Ohne Tags')}>
+              <Field label={t('Without tags')}>
                 <TagInput value={f.excludeTags ?? []} onChange={(v) => set({ filter: { ...f, excludeTags: v } })} suggestions={tags} />
               </Field>
             </MoreFields>
-            {data.parent_id && <p className="muted small">{t('Empfänger: alle, die die erste Kampagne bekommen und nicht geöffnet haben (bei Versand ermittelt).')}</p>}
+            {data.parent_id && <p className="muted small">{t('Recipients: everyone who got the first campaign and did not open it (worked out when sending).')}</p>}
             {aud && (
               <p>
-                <strong>{aud.reachable}</strong> {t('erreichbar')} <span className="muted">{t(email ? 'von {total} (ohne DND / fehlende E-Mail)' : 'von {total} (ohne DND / fehlende Nummer)', { total: aud.total })}</span>
+                <strong>{aud.reachable}</strong> {t('reachable')} <span className="muted">{t(email ? 'of {total} (without DND / missing email)' : 'of {total} (without DND / missing number)', { total: aud.total })}</span>
                 {aud.no_consent > 0 && (
                   <span className="muted" data-tour="campaign-no-consent">
                     {' '}
-                    · <strong>{aud.no_consent}</strong> {t('ohne gültige Einwilligung werden übersprungen')} (<Link to="settings/consent">{t('Versandregel')}</Link>)
+                    · <strong>{aud.no_consent}</strong> {t('without valid consent are skipped')} (<Link to="settings/consent">{t('sending rule')}</Link>)
                   </span>
                 )}
                 {aud.bad_address > 0 && (
                   <span className="muted">
                     {' '}
-                    · <strong>{aud.bad_address}</strong> {t('mit ungültiger Adresse werden übersprungen')} (<Link to="campaigns/deliverability">{t('Adressprüfung')}</Link>)
+                    · <strong>{aud.bad_address}</strong> {t('with an invalid address are skipped')} (<Link to="campaigns/deliverability">{t('Address check')}</Link>)
                   </span>
                 )}
               </p>
@@ -494,13 +494,13 @@ export function CampaignEditor({ id }: { id: string }) {
           </div>
           {!locked && (
             <div className="card" data-tour="campaign-send">
-              <h2>{t('Testen')}</h2>
-              <Field label={t('Testkontakt (ID oder E-Mail suchen)')}>
-                <Input value={testQ} onChange={setTestQ} placeholder={t('deine@email.de')} />
+              <h2>{t('Test')}</h2>
+              <Field label={t('Test contact (search by ID or email)')}>
+                <Input value={testQ} onChange={setTestQ} placeholder={t('you@example.com')} />
               </Field>
               {data.ab?.enabled && (
-                <Field label={t('Variante')}>
-                  <Select value={testVariant || 'A'} onChange={setTestVariant} options={data.ab.variants.map((v: any) => [v.key, v.key === 'A' ? t('A (Original)') : t('Variante {key}', { key: v.key })] as [string, string])} />
+                <Field label={t('Variant')}>
+                  <Select value={testVariant || 'A'} onChange={setTestVariant} options={data.ab.variants.map((v: any) => [v.key, v.key === 'A' ? t('A (original)') : t('Variant {key}', { key: v.key })] as [string, string])} />
                 </Field>
               )}
               <button
@@ -509,20 +509,20 @@ export function CampaignEditor({ id }: { id: string }) {
                 onClick={async () => {
                   if (!(await save())) return;
                   const r = await api.get(`/api/contacts?q=${encodeURIComponent(testQ)}&limit=1`);
-                  if (!r.contacts[0]) return act(() => Promise.reject(new Error(t('Kontakt nicht gefunden – erst anlegen'))));
-                  await act(() => api.post(`/api/campaigns/${id}/test`, { contact_id: r.contacts[0].id, ...(data.ab?.enabled ? { variant: testVariant || 'A' } : {}) }), t('Test an {name} gesendet', { name: name(r.contacts[0]) }));
+                  if (!r.contacts[0]) return act(() => Promise.reject(new Error(t('Contact not found – create it first'))));
+                  await act(() => api.post(`/api/campaigns/${id}/test`, { contact_id: r.contacts[0].id, ...(data.ab?.enabled ? { variant: testVariant || 'A' } : {}) }), t('Test sent to {name}', { name: name(r.contacts[0]) }));
                 }}
               >
-                {t('Test senden')}
+                {t('Send test')}
               </button>
               <hr />
-              <h2>{t('Versand')}</h2>
+              <h2>{t('Shipping')}</h2>
               {email && <MailBanner />}
               <SenderHealth data={data} reach={aud?.reachable} />
-              <Field label={t('Geplant für (leer = sofort)')}>
+              <Field label={t('Scheduled for (empty = now)')}>
                 <Input type="datetime-local" value={when} onChange={setWhen} />
               </Field>
-              <MoreFields id="campaign-sending" label={t('Sendezeit je Kontakt & Geschwindigkeit')} values={more.sending}>
+              <MoreFields id="campaign-sending" label={t('Send time per contact & speed')} values={more.sending}>
                 <SendTimeCard data={data} set={set} locked={locked} beforePreview={save} />
                 <ThrottleBox data={data} remaining={aud?.reachable ?? data.throttle?.remaining ?? 0} onChange={(speed) => set({ speed_per_hour: speed })} />
               </MoreFields>
@@ -530,24 +530,24 @@ export function CampaignEditor({ id }: { id: string }) {
                 className="btn"
                 onClick={async () => {
                   const warn = email ? await mailWarning() : '';
-                  const test = data.ab?.enabled ? `\n\n${t('A/B-Test: {pct} % bekommen die Varianten, der Rest die Gewinner-Variante nach {hours} Stunden.', { pct: data.ab.test_percent, hours: data.ab.wait_hours })}` : '';
-                  const question = when ? t('Kampagne für {date} planen?', { date: fmtDateTime(when) }) : aud?.reachable != null ? t.plural(aud.reachable, { other: 'Jetzt an {n} Kontakte senden?' }) : t('Jetzt an {n} Kontakte senden?', { n: '?' });
+                  const test = data.ab?.enabled ? `\n\n${t('A/B test: {pct}% get the variants, the rest gets the winning variant after {hours} hours.', { pct: data.ab.test_percent, hours: data.ab.wait_hours })}` : '';
+                  const question = when ? t('Schedule the campaign for {date}?', { date: fmtDateTime(when) }) : aud?.reachable != null ? t.plural(aud.reachable, { other: 'Send to {n} contacts now?' }) : t('Send to {n} contacts now?', { n: '?' });
                   if (!confirmAsk(`${warn ? `${warn}\n\n` : ''}${question}${test}`)) return;
                   if (!(await save())) return;
-                  const r = await act(() => api.post(`/api/campaigns/${id}/send`, when ? { scheduled_at: new Date(when).toISOString() } : {}), when ? t('Geplant') : t('Versand gestartet'));
+                  const r = await act(() => api.post(`/api/campaigns/${id}/send`, when ? { scheduled_at: new Date(when).toISOString() } : {}), when ? t('Scheduled') : t('Sending started'));
                   if (r) {
                     c.reload();
                     rec.reload();
                   }
                 }}
               >
-                {when ? t('Planen') : t('Jetzt senden')}
+                {when ? t('Schedule') : t('Send now')}
               </button>
               {data.status === 'scheduled' && (
                 <p className="muted">
-                  {t('Geplant:')} {dt(data.scheduled_at)}{' '}
+                  {t('Scheduled:')} {dt(data.scheduled_at)}{' '}
                   <a href="#" onClick={(e) => (e.preventDefault(), act(() => api.post(`/api/campaigns/${id}/cancel`)).then(c.reload))}>
-                    {t('abbrechen')}
+                    {t('cancel')}
                   </a>
                 </p>
               )}
@@ -556,24 +556,24 @@ export function CampaignEditor({ id }: { id: string }) {
           {locked && <Engagement id={id} />}
           {locked && (
             <div className="card">
-              <h2>{t('Ergebnis')}</h2>
+              <h2>{t('Result')}</h2>
               <p>
-                <Icon name="ok" color="var(--green)" /> {t('{n} gesendet', { n: stats.sent ?? 0 })} · <Icon name="fail" color="var(--red)" /> {t('{n} Fehler', { n: stats.failed ?? 0 })} · <Icon name="pending" /> {t('{n} ausstehend', { n: stats.pending ?? 0 })}
-                {stats.held ? <> · {t('{n} warten auf den Gewinner', { n: stats.held })}</> : null}
+                <Icon name="ok" color="var(--green)" /> {t('{n} sent', { n: stats.sent ?? 0 })} · <Icon name="fail" color="var(--red)" /> {t('{n} errors', { n: stats.failed ?? 0 })} · <Icon name="pending" /> {t('{n} pending', { n: stats.pending ?? 0 })}
+                {stats.held ? <> · {t('{n} waiting for the winner', { n: stats.held })}</> : null}
               </p>
               {['sending', 'testing'].includes(data.status) && (
                 <>
                   {data.status === 'sending' && <SenderHealth data={data} />}
                   {data.status === 'sending' && (
-                    <ThrottleBox data={data} remaining={stats.pending ?? 0} live onChange={(speed) => act(() => api.put(`/api/campaigns/${id}/speed`, { speed_per_hour: speed }), speed ? t('Geschwindigkeit geändert') : t('Standard-Geschwindigkeit')).then((r) => r && c.setData({ ...data, ...r }))} />
+                    <ThrottleBox data={data} remaining={stats.pending ?? 0} live onChange={(speed) => act(() => api.put(`/api/campaigns/${id}/speed`, { speed_per_hour: speed }), speed ? t('Speed changed') : t('Default speed')).then((r) => r && c.setData({ ...data, ...r }))} />
                   )}
                   <button className="btn small secondary" onClick={() => act(() => api.post(`/api/campaigns/${id}/cancel`)).then(c.reload)}>
-                    {t('Abbrechen')}
+                    {t('Cancel')}
                   </button>
                 </>
               )}
               <button className="btn small ghost" onClick={() => (c.reload(), rec.reload())}>
-                {t('Aktualisieren')}
+                {t('Update')}
               </button>
             </div>
           )}
@@ -584,10 +584,10 @@ export function CampaignEditor({ id }: { id: string }) {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Empfänger')}</th>
-                {data.ab?.enabled && <th>{t('Variante')}</th>}
+                <th>{t('Recipients')}</th>
+                {data.ab?.enabled && <th>{t('Variant')}</th>}
                 <th>Status</th>
-                <th>{t('Zeit')}</th>
+                <th>{t('Time')}</th>
               </tr>
             </thead>
             <tbody>
@@ -599,7 +599,7 @@ export function CampaignEditor({ id }: { id: string }) {
                   {data.ab?.enabled && <td>{r.variant || '–'}</td>}
                   <td>
                     <Badge tone={RECIPIENT[r.status]?.[1] ?? 'gray'}>{RECIPIENT[r.status] ? t(RECIPIENT[r.status][0]) : r.status}</Badge> <span className="muted small">{r.error}</span>
-                    {r.send_at && r.status === 'pending' && <span className="muted small"> · {t('geplant {date}', { date: dt(r.send_at) })}</span>}
+                    {r.send_at && r.status === 'pending' && <span className="muted small"> · {t('scheduled {date}', { date: dt(r.send_at) })}</span>}
                   </td>
                   <td className="muted">{dt(r.sent_at)}</td>
                 </tr>

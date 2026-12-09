@@ -25,12 +25,12 @@ type Mod = { id: string; title: string; drip_days: number; published: number; le
 export const useCourses = () => useLoad(() => api.get<any[]>('/api/courses'), []);
 
 // German labels (message ids of the courses catalog), shown through t()
-const SOURCE: Record<string, string> = { manual: 'manuell', tag: 'Tag', workflow: 'Workflow', purchase: 'Kauf', api: 'API', community: 'Community-Level' };
+const SOURCE: Record<string, string> = { manual: 'manual', tag: 'Day', workflow: 'workflow', purchase: 'Purchase', api: 'API', community: 'community level' };
 
 function Progress({ p }: { p: { done: number; total: number; percent: number } }) {
   const t = useT('courses');
   return (
-    <div className="course-progress" title={t.plural(p.total, { other: '{done} von {n} Lektionen' }, { done: p.done })}>
+    <div className="course-progress" title={t.plural(p.total, { other: '{done} of {n} lessons' }, { done: p.done })}>
       <div className="bar">
         <div style={{ width: `${p.percent}%` }} />
       </div>
@@ -44,7 +44,7 @@ function videoKind(url: string): string {
   if (/youtu\.?be/i.test(url)) return 'YouTube';
   if (/vimeo\.com/i.test(url)) return 'Vimeo';
   if (/loom\.com/i.test(url)) return 'Loom';
-  if (/\.(mp4|webm|m4v|mov|ogg)(\?|$)/i.test(url)) return 'Videodatei'; // German label (message id of the courses catalog), shown through t()
+  if (/\.(mp4|webm|m4v|mov|ogg)(\?|$)/i.test(url)) return 'video file'; // German label (message id of the courses catalog), shown through t()
   return '';
 }
 
@@ -56,12 +56,12 @@ function useLoginLink() {
     const r = await act(() => api.post(`/api/courses/${courseId}/enrollments/${contactId}/login-link`));
     if (!r) return;
     if (r.link) setLink(r.link);
-    else toast(r.status === 'sent' ? t('Login-Link gesendet') : t('Login-Link gespeichert (kein E-Mail-Versand eingerichtet)'));
+    else toast(r.status === 'sent' ? t('Login link sent') : t('Login link saved (no email sending set up)'));
   };
   const modal = link ? (
-    <Modal title={t('Login-Link')} onClose={() => setLink('')}>
+    <Modal title={t('Login link')} onClose={() => setLink('')}>
       <p className="muted" style={{ marginTop: 0 }}>
-        {t('Es ist noch kein E-Mail-Versand eingerichtet (Einstellungen → E-Mail & SMS), deshalb ging keine Mail raus. Zum Testen kannst du diesen Link öffnen – er gilt 30 Minuten und nur einmal.')}
+        {t('Email sending isn’t set up yet (Settings → Email & SMS), so no email went out. To test, you can open this link – it is valid for 30 minutes and works only once.')}
       </p>
       <CodeBox text={link} />
     </Modal>
@@ -90,7 +90,7 @@ function LessonEditor({ course, lesson, modules, onSaved, onDeleted, onDirty }: 
     setDirty(true);
   };
   const save = async () => {
-    const r = await act(() => api.patch(`/api/courses/${course.id}/lessons/${l.id}`, { title: l.title, module_id: l.module_id, video_url: l.video_url, body: l.body, downloads: l.downloads, duration_min: l.duration_min, drip_days: l.drip_days, published: !!l.published, video_id: l.video_id ?? null, chapters, complete_percent: l.complete_percent ?? 0 }), t('Lektion gespeichert'));
+    const r = await act(() => api.patch(`/api/courses/${course.id}/lessons/${l.id}`, { title: l.title, module_id: l.module_id, video_url: l.video_url, body: l.body, downloads: l.downloads, duration_min: l.duration_min, drip_days: l.drip_days, published: !!l.published, video_id: l.video_id ?? null, chapters, complete_percent: l.complete_percent ?? 0 }), t('Lesson saved'));
     if (r) {
       setDirty(false);
       onSaved(r);
@@ -101,24 +101,24 @@ function LessonEditor({ course, lesson, modules, onSaved, onDeleted, onDirty }: 
     <div className="card">
       <div className="row" style={{ alignItems: 'center', marginBottom: 12 }}>
         <h2 style={{ margin: 0 }} className="grow">
-          <Icon name="lesson" /> {t('Lektion')}
+          <Icon name="lesson" /> {t('Lesson')}
         </h2>
         <button className="btn secondary small" onClick={async () => setPreview(await api.text('POST', `/api/courses/${course.id}/lessons/${l.id}/preview`, { ...l, chapters }))}>
-          {t('Vorschau')}
+          {t('Preview')}
         </button>
         <button className="btn small" disabled={!dirty} onClick={save}>
-          {dirty ? t('Speichern') : t('Gespeichert ✓')}
+          {dirty ? t('Save') : t('Saved ✓')}
         </button>
       </div>
-      <Field label={t('Titel')}>
+      <Field label={t('Title')}>
         <Input value={l.title} onChange={(v) => set({ title: v })} />
       </Field>
-      <Field label={t('Video')} hint={kind ? t('✓ {kind} wird im Mitgliederbereich eingebettet', { kind: t(kind) }) : l.video_url ? t('Kein bekanntes Format – Mitglieder bekommen einen Link zum Video.') : t('YouTube-, Vimeo- oder Loom-Link oder eine MP4-Datei (https://…)')}>
+      <Field label={t('Video')} hint={kind ? t('✓ {kind} will be embedded in the member portal', { kind: t(kind) }) : l.video_url ? t('Unrecognized format – members get a link to the video.') : t('YouTube, Vimeo or Loom link, or an MP4 file (https://…)')}>
         <Input value={l.video_url} onChange={(v) => set({ video_url: v })} placeholder="https://youtu.be/…" />
       </Field>
-      <Check checked={!!l.published} onChange={(v) => set({ published: v ? 1 : 0 })} label={t('Veröffentlicht (für Mitglieder sichtbar)')} />
+      <Check checked={!!l.published} onChange={(v) => set({ published: v ? 1 : 0 })} label={t('Published (visible to members)')} />
       <Field label={t('Text')}>
-        <MarkdownEditor value={l.body} onChange={(v) => set({ body: v })} rows={12} placeholder={t('Worum geht es in dieser Lektion?')} />
+        <MarkdownEditor value={l.body} onChange={(v) => set({ body: v })} rows={12} placeholder={t('What is this lesson about?')} />
       </Field>
       <Field label={t('Downloads')}>
         <DownloadsField value={l.downloads ?? []} onChange={(v) => set({ downloads: v })} />
@@ -138,25 +138,25 @@ function LessonEditor({ course, lesson, modules, onSaved, onDeleted, onDirty }: 
           />
         </PageSuspense>
         <div className="grid3">
-          <Field label={t('Dauer (Minuten)')}>
+          <Field label={t('Duration (minutes)')}>
             <Input type="number" min={0} value={l.duration_min || ''} onChange={(v) => set({ duration_min: Number(v) || 0 })} />
           </Field>
-          <Field label={t('Freischalten nach … Tagen')} hint={t('ab Kursbeginn des Mitglieds')}>
-            <Input type="number" min={0} value={l.drip_days || ''} onChange={(v) => set({ drip_days: Number(v) || 0 })} placeholder={t('sofort')} />
+          <Field label={t('Unlock after … days')} hint={t('from the member’s course start')}>
+            <Input type="number" min={0} value={l.drip_days || ''} onChange={(v) => set({ drip_days: Number(v) || 0 })} placeholder={t('immediately')} />
           </Field>
-          <Field label={t('Modul')}>
+          <Field label={t('Module')}>
             <Select value={l.module_id} onChange={(v) => set({ module_id: v })} options={modules.map((m) => [m.id, m.title])} />
           </Field>
         </div>
       </MoreFields>
       <div className="actions">
-        <button className="btn ghost small" onClick={async () => confirmAsk(t('Lektion „{title}“ löschen? Der Fortschritt dazu geht verloren.', { title: l.title })) && (await act(() => api.del(`/api/courses/${course.id}/lessons/${l.id}`), t('Gelöscht'))) && onDeleted()}>
-          {t('Lektion löschen')}
+        <button className="btn ghost small" onClick={async () => confirmAsk(t('Delete lesson “{title}”? Progress on it will be lost.', { title: l.title })) && (await act(() => api.del(`/api/courses/${course.id}/lessons/${l.id}`), t('Deleted'))) && onDeleted()}>
+          {t('Delete lesson')}
         </button>
       </div>
       {preview && (
-        <Modal title={t('Vorschau: {title}', { title: l.title })} onClose={() => setPreview('')} wide>
-          <iframe className="preview-frame" srcDoc={preview} title={t('Vorschau')} sandbox="allow-scripts" />
+        <Modal title={t('Preview: {title}', { title: l.title })} onClose={() => setPreview('')} wide>
+          <iframe className="preview-frame" srcDoc={preview} title={t('Preview')} sandbox="allow-scripts" />
         </Modal>
       )}
     </div>
@@ -167,25 +167,25 @@ function ModuleEditor({ course, mod, onSaved, onDeleted }: { course: any; mod: M
   const t = useT('courses');
   const [m, setM] = useState(mod);
   useEffect(() => setM(mod), [mod.id]);
-  const save = async () => (await act(() => api.patch(`/api/courses/${course.id}/modules/${m.id}`, { title: m.title, drip_days: m.drip_days, published: !!m.published }), t('Modul gespeichert'))) && onSaved();
+  const save = async () => (await act(() => api.patch(`/api/courses/${course.id}/modules/${m.id}`, { title: m.title, drip_days: m.drip_days, published: !!m.published }), t('Module saved'))) && onSaved();
   return (
     <div className="card">
       <h2>
-        <Icon name="layers" /> {t('Modul')}
+        <Icon name="layers" /> {t('Module')}
       </h2>
-      <Field label={t('Titel')}>
+      <Field label={t('Title')}>
         <Input value={m.title} onChange={(v) => setM({ ...m, title: v })} />
       </Field>
-      <Field label={t('Freischalten nach … Tagen')} hint={t('Gilt für alle Lektionen des Moduls (z. B. 7 = eine Woche nach Kursbeginn). Lektionen können zusätzlich später kommen.')}>
-        <Input type="number" min={0} value={m.drip_days || ''} onChange={(v) => setM({ ...m, drip_days: Number(v) || 0 })} placeholder={t('sofort')} />
+      <Field label={t('Unlock after … days')} hint={t('Applies to all lessons in the module (e.g. 7 = one week after course start). Individual lessons can unlock even later.')}>
+        <Input type="number" min={0} value={m.drip_days || ''} onChange={(v) => setM({ ...m, drip_days: Number(v) || 0 })} placeholder={t('immediately')} />
       </Field>
-      <Check checked={!!m.published} onChange={(v) => setM({ ...m, published: v ? 1 : 0 })} label={t('Veröffentlicht')} />
+      <Check checked={!!m.published} onChange={(v) => setM({ ...m, published: v ? 1 : 0 })} label={t('Published')} />
       <div className="actions" style={{ marginTop: 12 }}>
         <button className="btn" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
-        <button className="btn ghost" onClick={async () => confirmAsk(t.plural(mod.lessons.length, { other: 'Modul „{title}“ mit {n} Lektionen löschen?' }, { title: m.title })) && (await act(() => api.del(`/api/courses/${course.id}/modules/${m.id}`), t('Gelöscht'))) && onDeleted()}>
-          {t('Modul löschen')}
+        <button className="btn ghost" onClick={async () => confirmAsk(t.plural(mod.lessons.length, { other: 'Delete module “{title}” with {n} lessons?' }, { title: m.title })) && (await act(() => api.del(`/api/courses/${course.id}/modules/${m.id}`), t('Deleted'))) && onDeleted()}>
+          {t('Delete module')}
         </button>
       </div>
     </div>
@@ -200,7 +200,7 @@ function Content({ course, reload }: { course: any; reload: () => Promise<void> 
   const [dirty, setDirty] = useState(false);
   const setSel = (next: { kind: 'lesson' | 'module'; id: string } | null) => {
     if (next?.id === sel?.id) return;
-    if (dirty && next && !confirmAsk(t('Die Lektion hat ungespeicherte Änderungen. Verwerfen?'))) return;
+    if (dirty && next && !confirmAsk(t('The lesson has unsaved changes. Discard them?'))) return;
     setDirty(false);
     setSelState(next);
   };
@@ -226,14 +226,14 @@ function Content({ course, reload }: { course: any; reload: () => Promise<void> 
     void reorder(a);
   };
   const addLesson = async (m: Mod) => {
-    const l = await act(() => api.post(`/api/courses/${course.id}/lessons`, { module_id: m.id, title: t('Lektion {n}', { n: m.lessons.length + 1 }) }));
+    const l = await act(() => api.post(`/api/courses/${course.id}/lessons`, { module_id: m.id, title: t('Lesson {n}', { n: m.lessons.length + 1 }) }));
     if (l) {
       await reload();
       setSel({ kind: 'lesson', id: l.id });
     }
   };
   const addModule = async () => {
-    const m = await act(() => api.post(`/api/courses/${course.id}/modules`, { title: t('Modul {n}', { n: mods.length + 1 }) }));
+    const m = await act(() => api.post(`/api/courses/${course.id}/modules`, { title: t('Module {n}', { n: mods.length + 1 }) }));
     if (m) {
       await reload();
       setSel({ kind: 'module', id: m.id });
@@ -251,13 +251,13 @@ function Content({ course, reload }: { course: any; reload: () => Promise<void> 
               <Icon name="layers" />
               <span className="grow">
                 {m.title}
-                {m.drip_days > 0 && <span className="muted small"> {t('· ab Tag {n}', { n: m.drip_days })}</span>}
+                {m.drip_days > 0 && <span className="muted small"> {t('· from day {n}', { n: m.drip_days })}</span>}
               </span>
-              {!m.published && <Badge>{t('Entwurf')}</Badge>}
-              <button className="icon-btn" disabled={!mi} onClick={(e) => (e.stopPropagation(), moveModule(mi, -1))} aria-label={t('Modul hoch')}>
+              {!m.published && <Badge>{t('Draft')}</Badge>}
+              <button className="icon-btn" disabled={!mi} onClick={(e) => (e.stopPropagation(), moveModule(mi, -1))} aria-label={t('Move module up')}>
                 ↑
               </button>
-              <button className="icon-btn" disabled={mi === mods.length - 1} onClick={(e) => (e.stopPropagation(), moveModule(mi, 1))} aria-label={t('Modul runter')}>
+              <button className="icon-btn" disabled={mi === mods.length - 1} onClick={(e) => (e.stopPropagation(), moveModule(mi, 1))} aria-label={t('Move module down')}>
                 ↓
               </button>
             </div>
@@ -265,24 +265,24 @@ function Content({ course, reload }: { course: any; reload: () => Promise<void> 
               <div key={l.id} className={`outline-lesson${sel?.id === l.id ? ' on' : ''}`} {...pressable(() => setSel({ kind: 'lesson', id: l.id }))}>
                 <Icon name={l.video_url || l.video_id ? 'video' : 'text'} size={14} />
                 <span className="grow">{l.title}</span>
-                {l.drip_days > 0 && <Icon name="lock" size={13} aria-label={t('ab Tag {n}', { n: l.drip_days })} />}
-                {!l.published && <Badge>{t('Entwurf')}</Badge>}
+                {l.drip_days > 0 && <Icon name="lock" size={13} aria-label={t('from day {n}', { n: l.drip_days })} />}
+                {!l.published && <Badge>{t('Draft')}</Badge>}
                 {l.duration_min > 0 && <span className="muted small">{l.duration_min}′</span>}
-                <button className="icon-btn" disabled={!mi && !li} onClick={(e) => (e.stopPropagation(), moveLesson(mi, li, -1))} aria-label={t('Lektion hoch')}>
+                <button className="icon-btn" disabled={!mi && !li} onClick={(e) => (e.stopPropagation(), moveLesson(mi, li, -1))} aria-label={t('Move lesson up')}>
                   ↑
                 </button>
-                <button className="icon-btn" disabled={mi === mods.length - 1 && li === m.lessons.length - 1} onClick={(e) => (e.stopPropagation(), moveLesson(mi, li, 1))} aria-label={t('Lektion runter')}>
+                <button className="icon-btn" disabled={mi === mods.length - 1 && li === m.lessons.length - 1} onClick={(e) => (e.stopPropagation(), moveLesson(mi, li, 1))} aria-label={t('Move lesson down')}>
                   ↓
                 </button>
               </div>
             ))}
             <button className="btn small ghost outline-add" onClick={() => addLesson(m)}>
-              {t('+ Lektion')}
+              {t('+ Lesson')}
             </button>
           </div>
         ))}
         <button className="btn secondary" onClick={addModule}>
-          {t('+ Modul')}
+          {t('+ Module')}
         </button>
       </div>
       <div>
@@ -291,7 +291,7 @@ function Content({ course, reload }: { course: any; reload: () => Promise<void> 
         ) : mod ? (
           <ModuleEditor key={mod.id} course={course} mod={mod} onSaved={() => void reload()} onDeleted={() => (setSelState(null), void reload())} />
         ) : (
-          <Empty>{t('Links eine Lektion oder ein Modul wählen.')}</Empty>
+          <Empty>{t('Pick a lesson or module on the left.')}</Empty>
         )}
       </div>
     </div>
@@ -313,14 +313,14 @@ function AddMember({ course, onClose, onAdded }: { course: any; onClose: () => v
   const grant = async (body: any) => {
     const r = await act(() => api.post(`/api/courses/${course.id}/enrollments`, body));
     if (r) {
-      toast(r.changed ? t('Zugang freigeschaltet') : t('Hatte schon Zugang'));
+      toast(r.changed ? t('Access granted') : t('Already had access'));
       onAdded();
     }
   };
   return (
-    <Modal title={t('Teilnehmer hinzufügen')} onClose={onClose}>
-      <Field label={t('Kontakt suchen')}>
-        <Input value={q} onChange={setQ} placeholder={t('Name oder E-Mail')} autoFocus />
+    <Modal title={t('Add student')} onClose={onClose}>
+      <Field label={t('Find contact')}>
+        <Input value={q} onChange={setQ} placeholder={t('Name or email')} autoFocus />
       </Field>
       {res.map((c) => (
         <div key={c.id} className="row" style={{ alignItems: 'center', marginBottom: 6 }}>
@@ -328,16 +328,16 @@ function AddMember({ course, onClose, onAdded }: { course: any; onClose: () => v
             {name(c)} <span className="muted small">{c.email}</span>
           </span>
           <button className="btn small" onClick={() => grant({ contact_id: c.id })}>
-            {t('Freischalten')}
+            {t('Grant access')}
           </button>
         </div>
       ))}
       <hr />
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Oder neu per E-Mail (legt den Kontakt an, falls es ihn noch nicht gibt):')}
+        {t('Or add someone new by email (creates the contact if it doesn’t exist yet):')}
       </p>
       <div className="grid2">
-        <Field label={t('E-Mail')}>
+        <Field label={t('Email')}>
           <Input type="email" value={email} onChange={setEmail} />
         </Field>
         <Field label={t('Name (optional)')}>
@@ -345,7 +345,7 @@ function AddMember({ course, onClose, onAdded }: { course: any; onClose: () => v
         </Field>
       </div>
       <button className="btn" disabled={!email.includes('@')} onClick={() => grant({ email, name: nm })}>
-        {t('Freischalten')}
+        {t('Grant access')}
       </button>
     </Modal>
   );
@@ -363,12 +363,12 @@ function Members({ course, onChange }: { course: any; onChange: () => void }) {
     <>
       <div className="row" style={{ marginBottom: 12, alignItems: 'center' }} data-tour="course-members">
         <button className="btn" onClick={() => setAdding(true)}>
-          {t('+ Teilnehmer')}
+          {t('+ Student')}
         </button>
         <div style={{ width: 200 }}>
-          <Select value={filter} onChange={setFilter} placeholder={t('Alle')} options={[['active', t('Mit Zugang')], ['revoked', t('Zugang entzogen')]]} />
+          <Select value={filter} onChange={setFilter} placeholder={t('All')} options={[['active', t('With access')], ['revoked', t('Access revoked')]]} />
         </div>
-        <span className="muted small">{t('Zugang kommt auch automatisch über Tags, Käufe und Workflows (Einstellungen & Zugang).')}</span>
+        <span className="muted small">{t('Access is also granted automatically through tags, purchases and workflows (Settings & access).')}</span>
       </div>
       {list.loading && !list.data ? (
         <Spinner />
@@ -377,11 +377,11 @@ function Members({ course, onChange }: { course: any; onChange: () => void }) {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Teilnehmer')}</th>
-                <th>{t('Über')}</th>
-                <th>{t('Seit')}</th>
-                <th>{t('Fortschritt')}</th>
-                <th>{t('Zuletzt aktiv')}</th>
+                <th>{t('Students')}</th>
+                <th>{t('Via')}</th>
+                <th>{t('Since')}</th>
+                <th>{t('Progress')}</th>
+                <th>{t('Last active')}</th>
                 <th />
               </tr>
             </thead>
@@ -399,22 +399,22 @@ function Members({ course, onChange }: { course: any; onChange: () => void }) {
                   <td className="muted">{d(e.enrolled_at)}</td>
                   <td style={{ minWidth: 150 }}>
                     <Progress p={e.progress} />
-                    {e.completed_at && <Badge tone="green">{t('abgeschlossen')}</Badge>}
+                    {e.completed_at && <Badge tone="green">{t('completed')}</Badge>}
                   </td>
-                  <td className="muted">{e.last_seen_at ? ago(e.last_seen_at) : t('noch nie')}</td>
+                  <td className="muted">{e.last_seen_at ? ago(e.last_seen_at) : t('never')}</td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     {e.status === 'active' ? (
                       <>
-                        <button className="btn small secondary" onClick={() => login.send(course.id, e.contact_id)} disabled={!e.email} title={t('Login-Link per E-Mail senden')}>
-                          {t('Login-Link')}
+                        <button className="btn small secondary" onClick={() => login.send(course.id, e.contact_id)} disabled={!e.email} title={t('Send login link by email')}>
+                          {t('Login link')}
                         </button>{' '}
-                        <button className="btn small ghost" onClick={async () => confirmAsk(t('Zugang für {name} entziehen?', { name: name(e) })) && (await act(() => api.del(`/api/courses/${course.id}/enrollments/${e.contact_id}`), t('Zugang entzogen'))) && refresh()}>
-                          {t('Entziehen')}
+                        <button className="btn small ghost" onClick={async () => confirmAsk(t('Revoke access for {name}?', { name: name(e) })) && (await act(() => api.del(`/api/courses/${course.id}/enrollments/${e.contact_id}`), t('Access revoked'))) && refresh()}>
+                          {t('Revoke')}
                         </button>
                       </>
                     ) : (
-                      <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/courses/${course.id}/enrollments`, { contact_id: e.contact_id }), t('Wieder freigeschaltet'))) && refresh()}>
-                        {t('Wieder freischalten')}
+                      <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/courses/${course.id}/enrollments`, { contact_id: e.contact_id }), t('Access restored'))) && refresh()}>
+                        {t('Restore access')}
                       </button>
                     )}
                   </td>
@@ -424,7 +424,7 @@ function Members({ course, onChange }: { course: any; onChange: () => void }) {
           </table>
         </div>
       ) : (
-        <Empty action={<button className="btn" onClick={() => setAdding(true)}>{t('Ersten Teilnehmer freischalten')}</button>}>{filter === 'revoked' ? t('Niemandem wurde der Zugang entzogen.') : t('Noch keine Teilnehmer.')}</Empty>
+        <Empty action={<button className="btn" onClick={() => setAdding(true)}>{t('Add your first student')}</button>}>{filter === 'revoked' ? t('No one’s access has been revoked.') : t('No students yet.')}</Empty>
       )}
       {adding && <AddMember course={course} onClose={() => setAdding(false)} onAdded={() => (setAdding(false), refresh())} />}
       {login.modal}
@@ -446,36 +446,36 @@ function CourseSettings({ course, onSaved }: { course: any; onSaved: () => void 
   const save = async () => {
     const r = await act(() => api.patch(`/api/courses/${course.id}`, { title: c.title, slug: c.slug, description: c.description, cover_image: c.cover_image, status: c.status, access: c.access }));
     if (r) {
-      toast(r.synced ? t.plural(r.synced, { other: 'Gespeichert – {n} Kontakt(e) mit dem Tag haben jetzt Zugang' }) : t('Gespeichert'));
+      toast(r.synced ? t.plural(r.synced, { other: 'Saved – {n} contacts with the tag now have access' }) : t('Saved'));
       onSaved();
     }
   };
   return (
     <div className="grid2 course-settings">
       <div className="card">
-        <h2>{t('Kurs')}</h2>
-        <Field label={t('Titel')}>
+        <h2>{t('Course')}</h2>
+        <Field label={t('Title')}>
           <Input value={c.title} onChange={(v) => setC({ ...c, title: v })} />
         </Field>
-        <Field label={t('Adresse im Mitgliederbereich')} hint={course.url}>
+        <Field label={t('Address in the member portal')} hint={course.url}>
           <Input value={c.slug} onChange={(v) => setC({ ...c, slug: v })} />
         </Field>
-        <Field label={t('Beschreibung')} hint={t('Markdown erlaubt (**fett**, Listen, Links)')}>
+        <Field label={t('Description')} hint={t('Markdown allowed (**bold**, lists, links)')}>
           <Textarea value={c.description} onChange={(v) => setC({ ...c, description: v })} rows={5} />
         </Field>
-        <Field label={t('Titelbild (16:9)')}>
+        <Field label={t('Cover image (16:9)')}>
           <ImagePicker value={c.cover_image} onChange={(v) => setC({ ...c, cover_image: v })} />
         </Field>
         <Field label={t('Status')}>
-          <Select value={c.status} onChange={(v) => setC({ ...c, status: v })} options={[['draft', t('Entwurf (Mitglieder sehen ihn nicht)')], ['published', t('Veröffentlicht')]]} />
+          <Select value={c.status} onChange={(v) => setC({ ...c, status: v })} options={[['draft', t('Draft (members can’t see it)')], ['published', t('Published')]]} />
         </Field>
       </div>
       <div className="card" data-tour="course-access">
-        <h2>{t('Zugang')}</h2>
-        <Field label={t('Zugang mit diesen Tags')} hint={t('Wer einen dieser Tags bekommt (Formular, Workflow, Import, Kauf), ist sofort freigeschaltet – z. B. kurs:mein-kurs oder kauf:produkt.')}>
+        <h2>{t('Access')}</h2>
+        <Field label={t('Access with these tags')} hint={t('Anyone who gets one of these tags (form, workflow, import, purchase) has access right away – e.g. course:my-course or purchase:product.')}>
           <TagInput value={a.tags ?? []} onChange={(v) => setA({ tags: v })} suggestions={(tags.data ?? []).map((tag) => tag.name)} />
         </Field>
-        <Field label={t('Zugang beim Kauf dieser Produkte')}>
+        <Field label={t('Access when these products are purchased')}>
           {(products.data ?? []).length ? (
             <div className="check-list">
               {(products.data ?? []).map((p) => (
@@ -483,28 +483,28 @@ function CourseSettings({ course, onSaved }: { course: any; onSaved: () => void 
               ))}
             </div>
           ) : (
-            <span className="muted small">{t('Noch keine Produkte angelegt (Umsatz → Produkte).')}</span>
+            <span className="muted small">{t('No products created yet (Revenue → Products).')}</span>
           )}
         </Field>
         <MoreFields id="course-access" values={[a.revoke_on_tag_removal === false]}>
-          <Check checked={a.revoke_on_tag_removal !== false} onChange={(v) => setA({ revoke_on_tag_removal: v })} label={t('Tag entfernt → Zugang wieder weg (nur wenn er über den Tag kam)')} />
-          <p className="muted small">{t('Außerdem: von Hand unter „Teilnehmer“, über die Workflow-Aktion „Kurszugang geben“ oder per API/MCP.')}</p>
+          <Check checked={a.revoke_on_tag_removal !== false} onChange={(v) => setA({ revoke_on_tag_removal: v })} label={t('Tag removed → access removed too (only if it came through the tag)')} />
+          <p className="muted small">{t('Also: manually under “Students”, with the workflow action “Grant course access” or via API/MCP.')}</p>
         </MoreFields>
         <hr />
-        <Check checked={!!a.welcome_email} onChange={(v) => setA({ welcome_email: v })} label={t('Willkommens-E-Mail bei Freischaltung senden')} />
+        <Check checked={!!a.welcome_email} onChange={(v) => setA({ welcome_email: v })} label={t('Send a welcome email when access is granted')} />
         {a.welcome_email && (
           <>
-            <Field label={t('Betreff')}>
+            <Field label={t('Subject')}>
               <Input value={a.welcome_subject} onChange={(v) => setA({ welcome_subject: v })} placeholder={course.defaults?.welcome_subject} />
             </Field>
-            <Field label={t('Text')} hint={t('Platzhalter: {{contact.first_name}}, {{course.title}}, {{portal_url}}, {{location.name}}')}>
+            <Field label={t('Text')} hint={t('Placeholders: {{contact.first_name}}, {{course.title}}, {{portal_url}}, {{location.name}}')}>
               <Textarea value={a.welcome_body} onChange={(v) => setA({ welcome_body: v })} rows={8} placeholder={course.defaults?.welcome_body} />
             </Field>
           </>
         )}
       </div>
       <div style={{ gridColumn: '1 / -1' }}>
-        <MoreFields id="course-depth" label={t('Diskussion, Bewertungen, Cohorts')} values={[cs.comments_enabled === false, cs.reviews_enabled === false, cs.reviews_moderation === false, cs.reviews_min_percent !== undefined && cs.reviews_min_percent !== 30, cs.cohort_mode === 'auto']}>
+        <MoreFields id="course-depth" label={t('Discussion, reviews, cohorts')} values={[cs.comments_enabled === false, cs.reviews_enabled === false, cs.reviews_moderation === false, cs.reviews_min_percent !== undefined && cs.reviews_min_percent !== 30, cs.cohort_mode === 'auto']}>
           <PageSuspense>
             <CourseDepthSettings course={course} onSaved={onSaved} />
           </PageSuspense>
@@ -512,24 +512,24 @@ function CourseSettings({ course, onSaved }: { course: any; onSaved: () => void 
       </div>
       <div className="actions" style={{ gridColumn: '1 / -1' }}>
         <button className="btn" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
         {session.locations.length > 1 && (
           <div style={{ width: 240 }}>
             <Select
               value=""
-              placeholder={t('In anderen Kunden kopieren…')}
+              placeholder={t('Copy to another client…')}
               options={session.locations.filter((l) => l.id !== session.locationId).map((l) => [l.id, l.name])}
               onChange={async (target) => {
                 if (!target) return;
                 const r = await act(() => api.post(`/api/courses/${course.id}/copy`, { location_id: target }));
-                if (r) toast(t('Kopiert nach {name} – mit allen Modulen und Lektionen, ohne Teilnehmer', { name: session.locations.find((l) => l.id === target)?.name ?? '' }));
+                if (r) toast(t('Copied to {name} – with all modules and lessons, without students', { name: session.locations.find((l) => l.id === target)?.name ?? '' }));
               }}
             />
           </div>
         )}
-        <button className="btn danger" onClick={async () => confirmAsk(t('Kurs „{title}“ mit allen Lektionen, Teilnehmern und Fortschritten löschen?', { title: course.title })) && (await act(() => api.del(`/api/courses/${course.id}`), t('Kurs gelöscht'))) && navigate('courses')}>
-          {t('Kurs löschen')}
+        <button className="btn danger" onClick={async () => confirmAsk(t('Delete course “{title}” with all lessons, students and progress?', { title: course.title })) && (await act(() => api.del(`/api/courses/${course.id}`), t('Course deleted'))) && navigate('courses')}>
+          {t('Delete course')}
         </button>
       </div>
     </div>
@@ -540,37 +540,37 @@ export function CourseEditor({ id }: { id: string }) {
   const t = useT('courses');
   const course = useLoad(() => api.get(`/api/courses/${id}`), [id]);
   const [tab, setTab] = useState('content');
-  if (course.error) return <Empty action={<Link to="courses" className="btn">{t('Zu den Kursen')}</Link>}>{course.error}</Empty>;
+  if (course.error) return <Empty action={<Link to="courses" className="btn">{t('Back to courses')}</Link>}>{course.error}</Empty>;
   if (!course.data) return <Spinner />;
   const c = course.data;
-  const publish = (status: string) => act(() => api.patch(`/api/courses/${id}`, { status }), status === 'published' ? t('Kurs veröffentlicht') : t('Kurs ist wieder Entwurf')).then(() => course.reload());
+  const publish = (status: string) => act(() => api.patch(`/api/courses/${id}`, { status }), status === 'published' ? t('Course published') : t('Course is a draft again')).then(() => course.reload());
   return (
     <>
       <PageHead
         title={c.title}
         sub={
           <>
-            <Badge tone={c.status === 'published' ? 'green' : 'gray'}>{c.status === 'published' ? t('Veröffentlicht') : t('Entwurf')}</Badge> · {t.plural(c.lessons, { other: '{n} Lektionen ·' })} {t.plural(c.members, { other: '{n} Teilnehmer ·' })}{' '}
+            <Badge tone={c.status === 'published' ? 'green' : 'gray'}>{c.status === 'published' ? t('Published') : t('Draft')}</Badge> · {t.plural(c.lessons, { other: '{n} lessons ·' })} {t.plural(c.members, { other: '{n} students ·' })}{' '}
             <a href={c.url} target="_blank" rel="noreferrer">
-              {t('im Mitgliederbereich ↗')}
+              {t('in the member portal ↗')}
             </a>
           </>
         }
       >
         <Link to="courses" className="btn secondary">
-          {t('← Kurse')}
+          {t('← Courses')}
         </Link>
         {c.status === 'published' ? (
           <button className="btn secondary" onClick={() => publish('draft')}>
-            {t('Auf Entwurf setzen')}
+            {t('Set to draft')}
           </button>
         ) : (
           <button className="btn" data-tour="course-publish" onClick={() => publish('published')}>
-            {t('Veröffentlichen')}
+            {t('Publish')}
           </button>
         )}
       </PageHead>
-      <Tabs tabs={[['content', t('Inhalt')], ['members', t('Teilnehmer ({n})', { n: c.members })], ['discussion', t('Diskussion')], ['reviews', t('Bewertungen')], ['cohorts', t('Cohorts')], ['analytics', t('Auswertung')], ['settings', t('Einstellungen & Zugang')]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['content', t('Content')], ['members', t('Students ({n})', { n: c.members })], ['discussion', t('Discussion')], ['reviews', t('Reviews')], ['cohorts', t('Cohorts')], ['analytics', t('Analytics')], ['settings', t('Settings & access')]]} value={tab} onChange={setTab} />
       {tab === 'content' && <Content course={c} reload={course.reload} />}
       {tab === 'members' && <Members course={c} onChange={() => void course.reload()} />}
       {tab === 'settings' && <CourseSettings course={c} onSaved={() => void course.reload()} />}
@@ -598,43 +598,43 @@ function PortalSettings() {
   const s = p.settings;
   const setS = (patch: any) => setP({ ...p, settings: { ...s, ...patch } });
   const save = async () => {
-    const r = await act(() => api.patch('/api/courses/portal', { slug: p.slug, settings: s }), t('Gespeichert'));
+    const r = await act(() => api.patch('/api/courses/portal', { slug: p.slug, settings: s }), t('Saved'));
     if (r) setP(r);
   };
   return (
     <div className="grid2 course-settings">
       <div className="card" data-tour="portal-settings">
-        <h2>{t('Mitgliederbereich')}</h2>
-        <Field label={t('Adresse')}>
+        <h2>{t('Member portal')}</h2>
+        <Field label={t('Address')}>
           <CodeBox text={p.url} />
         </Field>
         <p className="muted small" style={{ marginTop: -4 }}>
           <a href={p.url} target="_blank" rel="noreferrer">
-            {t('Öffnen ↗')}
+            {t('Open ↗')}
           </a>{' '}
-          {t('· Mitglieder melden sich mit ihrer E-Mail an und bekommen einen Login-Link (30 Minuten gültig, nur einmal nutzbar) – ganz ohne Passwort. Dafür muss unter Einstellungen → E-Mail & SMS ein Versand eingerichtet sein.')}
+          {t('· Members sign in with their email and get a login link (valid for 30 minutes, single use) – no password needed. This requires email sending to be set up under Settings → Email & SMS.')}
         </p>
-        <Field label={t('Eigene Kurz-Adresse (optional)')} hint={t('z. B. akademie → /portal/akademie')}>
-          <Input value={p.slug} onChange={(v) => setP({ ...p, slug: v })} placeholder={t('akademie')} />
+        <Field label={t('Custom short address (optional)')} hint={t('e.g. academy → /portal/academy')}>
+          <Input value={p.slug} onChange={(v) => setP({ ...p, slug: v })} placeholder={t('academy')} />
         </Field>
-        <Field label={t('Titel')}>
+        <Field label={t('Title')}>
           <Input value={s.title} onChange={(v) => setS({ title: v })} placeholder={p.defaults.title} />
         </Field>
-        <Field label={t('Begrüßung')} hint={t('Steht auf der Anmeldeseite und über den Kursen.')}>
+        <Field label={t('Greeting')} hint={t('Shown on the sign-in page and above the courses.')}>
           <Textarea value={s.welcome} onChange={(v) => setS({ welcome: v })} rows={3} />
         </Field>
       </div>
       <div className="card">
-        <h2>{t('Aussehen')}</h2>
+        <h2>{t('Appearance')}</h2>
         <p className="muted small" style={{ marginTop: 0 }}>
-          {t('Leer = Branding des Sub-Accounts (Logo und Farbe aus der Agentur-Einstellung).')}
+          {t('Empty = the sub-account’s branding (logo and color from the agency settings).')}
         </p>
-        <Field label={t('Farbe')}>
+        <Field label={t('Colour')}>
           <div className="row" style={{ alignItems: 'center' }}>
             <input type="color" value={s.color || p.defaults.color} onChange={(e) => setS({ color: e.target.value })} style={{ width: 64, height: 36, padding: 2 }} />
             {s.color && (
               <button className="btn small ghost" onClick={() => setS({ color: '' })}>
-                {t('Zurücksetzen')}
+                {t('Reset')}
               </button>
             )}
           </div>
@@ -642,14 +642,14 @@ function PortalSettings() {
         <Field label={t('Logo')}>
           <ImagePicker value={s.logo_url} onChange={(v) => setS({ logo_url: v })} />
         </Field>
-        {!s.logo_url && p.defaults.logo_url && <p className="muted small">{t('Aktuell: Logo des Sub-Accounts.')}</p>}
-        <Field label={t('Support-E-Mail')} hint={t('Wird Mitgliedern bei Fragen angezeigt.')}>
+        {!s.logo_url && p.defaults.logo_url && <p className="muted small">{t('Currently: the sub-account’s logo.')}</p>}
+        <Field label={t('Support email')} hint={t('Shown to members for questions.')}>
           <Input type="email" value={s.support_email} onChange={(v) => setS({ support_email: v })} placeholder={p.defaults.support_email} />
         </Field>
       </div>
       <div className="actions" style={{ gridColumn: '1 / -1' }}>
         <button className="btn" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </div>
       <Slot name="portal.settings" />
@@ -670,16 +670,16 @@ export function Courses() {
   };
   return (
     <>
-      <PageHead title={t('Kurse')} sub={t('Online-Kurse mit Mitgliederbereich – Zugang per Tag, Kauf, Workflow oder von Hand')}>
+      <PageHead title={t('Courses')} sub={t('Online courses with a member portal – access via tag, purchase, workflow or manually')}>
         <button className="btn secondary" data-tour="course-videos" onClick={() => setLibrary(true)}>
-          {t('Video-Bibliothek')}
+          {t('Video library')}
         </button>
         <CourseAiButton />
         <button className="btn" data-tour="courses-new" onClick={() => setModal(true)}>
-          {t('+ Neuer Kurs')}
+          {t('+ New course')}
         </button>
       </PageHead>
-      <Tabs tabs={[['courses', t('Kurse')], ['paths', t('Lernpfade')], ['portal', t('Mitgliederbereich')]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['courses', t('Courses')], ['paths', t('Learning paths')], ['portal', t('Member portal')]]} value={tab} onChange={setTab} />
       {library && (
         <PageSuspense>
           <VideoLibrary onClose={() => setLibrary(false)} />
@@ -699,37 +699,37 @@ export function Courses() {
             <div key={c.id} className="card course-card" {...pressable(() => navigate(`courses/${c.id}`))}>
               <div className="course-cover" style={c.cover_image ? { backgroundImage: `url("${c.cover_image}")` } : undefined}>
                 {!c.cover_image && <Icon name="courses" size={34} />}
-                <Badge tone={c.status === 'published' ? 'green' : 'gray'}>{c.status === 'published' ? t('Live') : t('Entwurf')}</Badge>
+                <Badge tone={c.status === 'published' ? 'green' : 'gray'}>{c.status === 'published' ? t('Live') : t('Draft')}</Badge>
               </div>
               <div className="course-body">
                 <h3>{c.title}</h3>
                 <div className="muted small">
-                  {t.plural(c.modules, { other: '{n} Module ·' })} {t.plural(c.lessons, { other: '{n} Lektionen' })}{c.minutes ? t(' · {n} Min.', { n: c.minutes }) : ''}
+                  {t.plural(c.modules, { other: '{n} modules ·' })} {t.plural(c.lessons, { other: '{n} lessons' })}{c.minutes ? t(' · {n} min', { n: c.minutes }) : ''}
                 </div>
                 <div className="small">
-                  <Icon name="contacts" size={14} /> {t.plural(c.members, { other: '{n} Teilnehmer' })}{c.completed ? t(' · {n} abgeschlossen', { n: c.completed }) : ''}
+                  <Icon name="contacts" size={14} /> {t.plural(c.members, { other: '{n} students' })}{c.completed ? t(' · {n} completed', { n: c.completed }) : ''}
                 </div>
               </div>
             </div>
           ))}
         </SortableGrid>
       ) : (
-        <Empty action={<button className="btn" onClick={() => setModal(true)}>{t('Ersten Kurs anlegen')}</button>}>
-          {t('Noch keine Kurse. Lege Module und Lektionen mit Video, Text und Downloads an – Mitglieder lernen im eigenen Mitgliederbereich.')}
+        <Empty action={<button className="btn" onClick={() => setModal(true)}>{t('Create your first course')}</button>}>
+          {t('No courses yet. Create modules and lessons with video, text and downloads – members learn in their own member portal.')}
         </Empty>
       )}
       {modal && (
         <Modal
-          title={t('Neuer Kurs')}
+          title={t('New course')}
           onClose={() => setModal(false)}
           footer={
             <button className="btn" disabled={!title.trim()} onClick={create}>
-              {t('Anlegen')}
+              {t('Create')}
             </button>
           }
         >
-          <Field label={t('Titel')} hint={t('Startet als Entwurf mit einem ersten Modul und einer Lektion.')} tour="course-title">
-            <Input value={title} onChange={setTitle} autoFocus placeholder={t('z. B. Social Media Kickstart')} />
+          <Field label={t('Title')} hint={t('Starts as a draft with a first module and one lesson.')} tour="course-title">
+            <Input value={title} onChange={setTitle} autoFocus placeholder={t('e.g. Social Media Kickstart')} />
           </Field>
         </Modal>
       )}
@@ -745,10 +745,10 @@ export function CourseStep({ step, set }: { step: any; set: (p: any) => void }) 
   const list = useCourses();
   return (
     <>
-      <Field label={t('Kurs')}>
-        <Select value={step.course_id} onChange={(v) => set({ course_id: v })} placeholder={t('wählen…')} options={(list.data ?? []).map((c) => [c.id, `${c.title}${c.status === 'published' ? '' : ' (Entwurf)'}`])} />
+      <Field label={t('Course')}>
+        <Select value={step.course_id} onChange={(v) => set({ course_id: v })} placeholder={t('choose…')} options={(list.data ?? []).map((c) => [c.id, `${c.title}${c.status === 'published' ? '' : ' (Entwurf)'}`])} />
       </Field>
-      <p className="muted small">{step.type === 'course_revoke' ? t('Nimmt dem Kontakt den Zugang; sein Fortschritt bleibt gespeichert.') : t('Schaltet den Kurs für den Kontakt frei. Er meldet sich im Mitgliederbereich mit seiner E-Mail an.')}</p>
+      <p className="muted small">{step.type === 'course_revoke' ? t('Removes the contact’s access; their progress stays saved.') : t('Grants the contact access to the course. They sign in to the member portal with their email.')}</p>
     </>
   );
 }
@@ -758,13 +758,13 @@ export function CourseTriggerFilter({ value, onChange }: { value: string | undef
   const t = useT('courses');
   const list = useCourses();
   return (
-    <Field label={t('Kurs')}>
-      <Select value={value} onChange={onChange} placeholder={t('jeder Kurs')} options={(list.data ?? []).map((c) => [c.id, c.title])} />
+    <Field label={t('Course')}>
+      <Select value={value} onChange={onChange} placeholder={t('any course')} options={(list.data ?? []).map((c) => [c.id, c.title])} />
     </Field>
   );
 }
 
-/** "Kurse" card on the contact page: enrollments with progress, grant / revoke, login link. */
+/** "Courses" card on the contact page: enrollments with progress, grant / revoke, login link. */
 export function ContactCourses({ contactId }: { contactId: string }) {
   const t = useT('courses');
   const mine = useLoad(() => api.get<any[]>(`/api/contacts/${contactId}/courses`), [contactId]);
@@ -776,42 +776,42 @@ export function ContactCourses({ contactId }: { contactId: string }) {
   const options = (all.data ?? []).filter((c) => !has.has(c.id)).map((c) => [c.id, c.title] as [string, string]);
   return (
     <div className="card">
-      <h2>{t('Kurse')}</h2>
+      <h2>{t('Courses')}</h2>
       {(mine.data ?? []).map((e) => (
         <div key={e.id} style={{ marginBottom: 12 }}>
           <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
             <Link to={`courses/${e.course_id}`}>{e.course_title}</Link>
-            {e.status === 'active' ? e.completed_at ? <Badge tone="green">{t('abgeschlossen')}</Badge> : <Badge tone="blue">{t('aktiv')}</Badge> : <Badge tone="red">{t('entzogen')}</Badge>}
+            {e.status === 'active' ? e.completed_at ? <Badge tone="green">{t('completed')}</Badge> : <Badge tone="blue">{t('active')}</Badge> : <Badge tone="red">{t('revoked')}</Badge>}
           </div>
           <Progress p={e.progress} />
           <div className="muted small">
-            {t.plural(e.progress.total, { other: '{done}/{n} Lektionen ·' }, { done: e.progress.done })} {e.last_seen_at ? t('zuletzt {time}', { time: ago(e.last_seen_at) }) : t('noch nicht angemeldet')} {t('· über {source}', { source: SOURCE[e.source] ? t(SOURCE[e.source]) : e.source })}
+            {t.plural(e.progress.total, { other: '{done}/{n} lessons ·' }, { done: e.progress.done })} {e.last_seen_at ? t('last seen {time}', { time: ago(e.last_seen_at) }) : t('not signed in yet')} {t('· via {source}', { source: SOURCE[e.source] ? t(SOURCE[e.source]) : e.source })}
           </div>
           <div className="actions" style={{ marginTop: 4 }}>
             {e.status === 'active' ? (
               <>
                 <a href="#" className="small" onClick={(ev) => (ev.preventDefault(), void login.send(e.course_id, contactId))}>
-                  {t('Login-Link senden')}
+                  {t('Send login link')}
                 </a>
-                <a href="#" className="small" onClick={async (ev) => (ev.preventDefault(), confirmAsk(t('Zugang zu „{title}“ entziehen?', { title: e.course_title })) && (await act(() => api.del(`/api/courses/${e.course_id}/enrollments/${contactId}`), t('Zugang entzogen'))) && mine.reload())}>
-                  {t('entziehen')}
+                <a href="#" className="small" onClick={async (ev) => (ev.preventDefault(), confirmAsk(t('Revoke access to “{title}”?', { title: e.course_title })) && (await act(() => api.del(`/api/courses/${e.course_id}/enrollments/${contactId}`), t('Access revoked'))) && mine.reload())}>
+                  {t('revoke')}
                 </a>
               </>
             ) : (
-              <a href="#" className="small" onClick={async (ev) => (ev.preventDefault(), (await act(() => api.post(`/api/courses/${e.course_id}/enrollments`, { contact_id: contactId }), t('Wieder freigeschaltet'))) && mine.reload())}>
-                {t('wieder freischalten')}
+              <a href="#" className="small" onClick={async (ev) => (ev.preventDefault(), (await act(() => api.post(`/api/courses/${e.course_id}/enrollments`, { contact_id: contactId }), t('Access restored'))) && mine.reload())}>
+                {t('restore access')}
               </a>
             )}
           </div>
         </div>
       ))}
-      {!mine.data?.length && <p className="muted">{t('Keine.')}</p>}
+      {!mine.data?.length && <p className="muted">{t('None.')}</p>}
       {options.length > 0 && (
         <div className="row" style={{ alignItems: 'center' }}>
           <div className="grow">
-            <Select value={pick} onChange={setPick} placeholder={t('Kurs freischalten…')} options={options} />
+            <Select value={pick} onChange={setPick} placeholder={t('Grant course access…')} options={options} />
           </div>
-          <button className="btn small secondary" disabled={!pick} aria-label={t('Kurs freischalten')} onClick={async () => (await act(() => api.post(`/api/courses/${pick}/enrollments`, { contact_id: contactId }), t('Zugang freigeschaltet'))) && (setPick(''), mine.reload())}>
+          <button className="btn small secondary" disabled={!pick} aria-label={t('Grant course access')} onClick={async () => (await act(() => api.post(`/api/courses/${pick}/enrollments`, { contact_id: contactId }), t('Access granted'))) && (setPick(''), mine.reload())}>
             +
           </button>
         </div>

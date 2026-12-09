@@ -149,7 +149,7 @@ export function saveOrder(grid: string, visible: string[], natural: string[]) {
   else setGrid(grid, merged);
 }
 
-/** Back to the natural order ("Reihenfolge zurücksetzen"). */
+/** Back to the natural order ("Reset order"). */
 export const resetOrder = (grid: string) => setGrid(grid, null);
 
 function setGrid(grid: string, list: string[] | null) {

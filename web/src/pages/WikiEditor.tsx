@@ -17,13 +17,13 @@ const MAX_UPLOAD = 8 * 1024 * 1024;
 // German labels (message ids of the collab catalog), shown and inserted through t()
 const CALLOUTS: [string, string][] = [
   ['INFO', 'Info'],
-  ['TIP', 'Tipp'],
-  ['WARNING', 'Warnung'],
-  ['DANGER', 'Achtung'],
-  ['SUCCESS', 'Erfolg'],
+  ['TIP', 'Tip'],
+  ['WARNING', 'Warning'],
+  ['DANGER', 'Caution'],
+  ['SUCCESS', 'Success'],
 ];
 // German (a message id of the collab catalog); block(t(TABLE), 2, 8) selects the first heading
-const TABLE = '| Spalte 1 | Spalte 2 | Spalte 3 |\n| --- | --- | --- |\n| | | |\n| | | |';
+const TABLE = '| Column 1 | Column 2 | Column 3 |\n| --- | --- | --- |\n| | | |\n| | | |';
 
 export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: { value: string; onChange: (v: string) => void; store: CardStore; people: Person[]; onAi?: (selection: string) => void; readOnly?: boolean }) {
   const t = useT('collab');
@@ -95,7 +95,7 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
     edit((v, s, e) => ({ v: v.slice(0, s) + text + v.slice(e), s: s + text.length, e: s + text.length }));
   const link = () =>
     edit((v, s, e) => {
-      const sel = v.slice(s, e) || t('Linktext');
+      const sel = v.slice(s, e) || t('link text');
       const text = `[${sel}](https://)`;
       const urlAt = s + sel.length + 3;
       return { v: v.slice(0, s) + text + v.slice(e), s: urlAt, e: urlAt + 8 };
@@ -106,16 +106,16 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
   const upload = async (files: File[]) => {
     for (const f of files) {
       if (!UPLOAD.test(f.type)) {
-        toastError(new Error(t('„{name}“: Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Text/CSV, Office-Dokumente und ZIP.', { name: f.name })));
+        toastError(new Error(t('“{name}”: images (PNG, JPG, GIF, WebP), PDF, text/CSV, Office documents and ZIP are allowed.', { name: f.name })));
         continue;
       }
       if (f.size > MAX_UPLOAD) {
-        toastError(new Error(t('„{name}“ ist größer als 8 MB.', { name: f.name })));
+        toastError(new Error(t('“{name}” is larger than 8 MB.', { name: f.name })));
         continue;
       }
       setUploading((n) => n + 1);
       try {
-        const r = await api.post('/api/wiki/media', { name: f.name || t('Datei'), data: await readAsDataUrl(f) });
+        const r = await api.post('/api/wiki/media', { name: f.name || t('File'), data: await readAsDataUrl(f) });
         insertInline(`${r.markdown}\n`);
       } catch (e) {
         toastError(e);
@@ -162,19 +162,19 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
   };
 
   const slash: SlashItem[] = [
-    { key: 'h2', label: t('Überschrift 2'), insert: '## ' },
-    { key: 'h3', label: t('Überschrift 3'), insert: '### ' },
-    { key: 'liste', label: t('Aufzählung'), insert: '- ' },
-    { key: 'nummern', label: t('Nummerierte Liste'), insert: '1. ' },
-    { key: 'checkliste', label: t('Checkliste'), insert: '- [ ] ' },
-    { key: 'zitat', label: t('Zitat'), insert: '> ' },
-    ...CALLOUTS.map(([k, de]) => [k, t(de)]).map(([k, l]) => ({ key: `hinweis-${k.toLowerCase()}`, label: t('Hinweis: {kind}', { kind: l }), insert: `> [!${k}] ${l}\n> ${CARET}` })),
-    { key: 'code', label: t('Codeblock'), insert: `\`\`\`\n${CARET}\n\`\`\`` },
-    { key: 'tabelle', label: t('Tabelle'), insert: t(TABLE) },
-    { key: 'trenner', label: t('Trennlinie'), insert: '---\n' },
-    { key: 'karte', label: t('Datensatz oder Seite einbetten …'), sub: t('Karte'), insert: '', run: () => setPicker(true) },
-    { key: 'bild', label: t('Bild oder Datei hochladen …'), sub: t('Datei'), insert: '', run: () => file.current?.click() },
-    ...(onAi ? [{ key: 'ki', label: t('KI-Schreibhilfe …'), sub: t('KI'), insert: '', run: () => onAi(selectionText()) }] : []),
+    { key: 'h2', label: t('Heading 2'), insert: '## ' },
+    { key: 'h3', label: t('Heading 3'), insert: '### ' },
+    { key: 'liste', label: t('Bulleted list'), insert: '- ' },
+    { key: 'nummern', label: t('Numbered list'), insert: '1. ' },
+    { key: 'checkliste', label: t('Checklist'), insert: '- [ ] ' },
+    { key: 'zitat', label: t('Quote'), insert: '> ' },
+    ...CALLOUTS.map(([k, de]) => [k, t(de)]).map(([k, l]) => ({ key: `hinweis-${k.toLowerCase()}`, label: t('Callout: {kind}', { kind: l }), insert: `> [!${k}] ${l}\n> ${CARET}` })),
+    { key: 'code', label: t('Code block'), insert: `\`\`\`\n${CARET}\n\`\`\`` },
+    { key: 'tabelle', label: t('Table'), insert: t(TABLE) },
+    { key: 'trenner', label: t('Divider'), insert: '---\n' },
+    { key: 'karte', label: t('Embed a record or page …'), sub: t('Card'), insert: '', run: () => setPicker(true) },
+    { key: 'bild', label: t('Upload image or file …'), sub: t('File'), insert: '', run: () => file.current?.click() },
+    ...(onAi ? [{ key: 'ki', label: t('AI writing help …'), sub: t('AI'), insert: '', run: () => onAi(selectionText()) }] : []),
   ];
   const selectionText = () => {
     const el = ta.current;
@@ -190,50 +190,50 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
 
   return (
     <div className="wke" data-tour="wiki-editor">
-      <div className="wke-tools" role="toolbar" aria-label={t('Formatierung')} data-tour="wiki-toolbar">
-        {tb(t('Überschrift 2'), <Heading2 size={16} />, () => prefixLines('## '))}
-        {tb(t('Überschrift 3'), <Heading3 size={16} />, () => prefixLines('### '))}
+      <div className="wke-tools" role="toolbar" aria-label={t('Formatting')} data-tour="wiki-toolbar">
+        {tb(t('Heading 2'), <Heading2 size={16} />, () => prefixLines('## '))}
+        {tb(t('Heading 3'), <Heading3 size={16} />, () => prefixLines('### '))}
         <span className="sep" />
-        {tb(t('Fett (Strg+B)'), <Bold size={16} />, () => wrap('**'))}
-        {tb(t('Kursiv (Strg+I)'), <Italic size={16} />, () => wrap('*'))}
-        {tb(t('Durchgestrichen'), <Strikethrough size={16} />, () => wrap('~~'))}
+        {tb(t('Bold (Ctrl+B)'), <Bold size={16} />, () => wrap('**'))}
+        {tb(t('Italic (Ctrl+I)'), <Italic size={16} />, () => wrap('*'))}
+        {tb(t('Strikethrough'), <Strikethrough size={16} />, () => wrap('~~'))}
         {tb(t('Code'), <Code size={16} />, () => wrap('`', '`', 'code'))}
-        {tb(t('Link (Strg+K)'), <LinkIcon size={16} />, link)}
+        {tb(t('Link (Ctrl+K)'), <LinkIcon size={16} />, link)}
         <span className="sep" />
-        {tb(t('Aufzählung'), <List size={16} />, () => prefixLines('- '))}
-        {tb(t('Nummerierte Liste'), <ListOrdered size={16} />, () => prefixLines((i) => `${i + 1}. `))}
-        {tb(t('Checkliste'), <CheckSquare size={16} />, () => prefixLines('- [ ] '))}
-        {tb(t('Zitat'), <Quote size={16} />, () => prefixLines('> '))}
+        {tb(t('Bulleted list'), <List size={16} />, () => prefixLines('- '))}
+        {tb(t('Numbered list'), <ListOrdered size={16} />, () => prefixLines((i) => `${i + 1}. `))}
+        {tb(t('Checklist'), <CheckSquare size={16} />, () => prefixLines('- [ ] '))}
+        {tb(t('Quote'), <Quote size={16} />, () => prefixLines('> '))}
         <Menu
-          title={t('Hinweis einfügen')}
+          title={t('Insert callout')}
           className=""
           trigger={<Info size={16} />}
           left
           items={CALLOUTS.map(([k, de]) => [k, t(de)]).map(([k, l]) => ({ label: l, onClick: () => callout(k, l) }))}
         />
-        {tb(t('Codeblock'), <SquareCode size={16} />, () => block('```\n\n```', 4))}
-        {tb(t('Tabelle'), <Table size={16} />, () => block(t(TABLE), 2, 8))}
-        {tb(t('Trennlinie'), <Minus size={16} />, () => block('---'))}
+        {tb(t('Code block'), <SquareCode size={16} />, () => block('```\n\n```', 4))}
+        {tb(t('Table'), <Table size={16} />, () => block(t(TABLE), 2, 8))}
+        {tb(t('Divider'), <Minus size={16} />, () => block('---'))}
         <span className="sep" />
-        {tb(t('Bild oder Datei hochladen'), <FileUp size={16} />, () => file.current?.click())}
-        <button type="button" title={t('Datensatz, Canvas-Board oder Seite einbetten')} aria-label={t('Datensatz einbetten')} onClick={() => setPicker(true)} disabled={readOnly} data-tour="wiki-embed">
-          <Blocks size={16} /> <span className="small">{t('Karte')}</span>
+        {tb(t('Upload image or file'), <FileUp size={16} />, () => file.current?.click())}
+        <button type="button" title={t('Embed a record, canvas board or page')} aria-label={t('Embed record')} onClick={() => setPicker(true)} disabled={readOnly} data-tour="wiki-embed">
+          <Blocks size={16} /> <span className="small">{t('Card')}</span>
         </button>
-        {tb(t('Person erwähnen'), <AtSign size={16} />, () => insertInline('@'))}
+        {tb(t('Mention a person'), <AtSign size={16} />, () => insertInline('@'))}
         {onAi && (
-          <button type="button" title={t('KI-Schreibhilfe')} onClick={() => onAi(selectionText())} disabled={readOnly} data-tour="wiki-ai">
-            <Sparkles size={16} /> <span className="small">{t('KI')}</span>
+          <button type="button" title={t('AI writing help')} onClick={() => onAi(selectionText())} disabled={readOnly} data-tour="wiki-ai">
+            <Sparkles size={16} /> <span className="small">{t('AI')}</span>
           </button>
         )}
-        <span className="views" role="group" aria-label={t('Ansicht')}>
+        <span className="views" role="group" aria-label={t('View')}>
           <button type="button" className={view === 'write' ? 'on' : ''} onClick={() => setView('write')} aria-pressed={view === 'write'}>
-            {t('Schreiben')}
+            {t('Write')}
           </button>
           <button type="button" className={view === 'split' ? 'on' : ''} onClick={() => setView('split')} aria-pressed={view === 'split'}>
-            {t('Geteilt')}
+            {t('Split')}
           </button>
           <button type="button" className={view === 'preview' ? 'on' : ''} onClick={() => setView('preview')} aria-pressed={view === 'preview'}>
-            {t('Vorschau')}
+            {t('Preview')}
           </button>
         </span>
       </div>
@@ -242,7 +242,7 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
         type="file"
         className="ck-sr"
         tabIndex={-1}
-        aria-label={t('Dateien einfügen')}
+        aria-label={t('Insert files')}
         multiple
         accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,application/zip,text/plain,text/csv,.docx,.xlsx,.pptx,.odt,.ods,.odp"
         onChange={(e) => {
@@ -279,27 +279,27 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
               slash={slash}
               onKey={onKey}
               onPasteFiles={(fs) => void upload(fs)}
-              placeholder={t('Schreibe los … „/“ öffnet das Blockmenü, „@“ erwähnt eine Person, Dateien lassen sich hineinziehen.')}
-              ariaLabel={t('Seiteninhalt (Markdown)')}
+              placeholder={t('Start writing … “/” opens the block menu, “@” mentions someone, files can be dragged in.')}
+              ariaLabel={t('Page content (Markdown)')}
               readOnly={readOnly}
               tour="wiki-source"
             />
           </div>
         )}
         {view !== 'write' && (
-          <div className="wke-prev" aria-label={t('Vorschau')}>
-            {prevErr ? <p className="muted">{prevErr}</p> : value.trim() ? <Prose html={html} store={store} /> : <p className="muted">{t('Die Vorschau erscheint hier.')}</p>}
+          <div className="wke-prev" aria-label={t('Preview')}>
+            {prevErr ? <p className="muted">{prevErr}</p> : value.trim() ? <Prose html={html} store={store} /> : <p className="muted">{t('The preview appears here.')}</p>}
           </div>
         )}
       </div>
       <div className="wke-foot">
-        <span>{words} {t('Wörter')}</span>
-        {uploading > 0 && <span>{t('Lädt hoch …')}</span>}
+        <span>{words} {t('words')}</span>
+        {uploading > 0 && <span>{t('Uploading …')}</span>}
         <span className="grow" />
         <details>
-          <summary>{t('Syntax-Hilfe')}</summary>
+          <summary>{t('Syntax help')}</summary>
           <p className="small" style={{ margin: '6px 0 0', maxWidth: 520 }}>
-            <code>{t('# Überschrift')}</code> · <code>{t('**fett**')}</code> · <code>{t('*kursiv*')}</code> · <code>{t('- Liste')}</code> · <code>{t('- [ ] Aufgabe')}</code> · <code>{t('> Zitat')}</code> · <code>{t('> [!TIP] Hinweis')}</code> · <code>{t('[Text](https://…)')}</code> · <code>{t('[Name](card:contact:ID)')}</code> · <code>{t('[Seite](page:ID)')}</code> · <code>{t('```Code```')}</code>
+            <code>{t('# Heading')}</code> · <code>{t('**bold**')}</code> · <code>{t('*italic*')}</code> · <code>{t('- list')}</code> · <code>{t('- [ ] task')}</code> · <code>{t('> quote')}</code> · <code>{t('> [!TIP] note')}</code> · <code>{t('[text](https://…)')}</code> · <code>{t('[name](card:contact:ID)')}</code> · <code>{t('[page](page:ID)')}</code> · <code>{t('```code```')}</code>
           </p>
         </details>
       </div>
@@ -311,7 +311,7 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
             // pages are a link in the text, everything else a card of its own
             if (p.kind === 'wiki') insertInline(refMarkdown(p));
             else block(refMarkdown(p));
-            toast(t('Eingefügt – die Karte zeigt immer den aktuellen Stand.'));
+            toast(t('Inserted – the card always shows the current state.'));
           }}
         />
       )}

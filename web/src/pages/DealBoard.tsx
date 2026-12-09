@@ -82,11 +82,11 @@ export function DealBoard({ pipeline, list, onOpen, onMove }: { pipeline: any; l
               <strong className="stage-name" title={s.name}>
                 {s.name}
               </strong>
-              <button type="button" className="icon-btn stage-fold" aria-expanded={!folded} aria-label={folded ? t('Stufe {name} aufklappen', { name: s.name }) : t('Stufe {name} einklappen', { name: s.name })} title={folded ? t('Aufklappen') : t('Einklappen')} onClick={() => toggle(s.id)}>
+              <button type="button" className="icon-btn stage-fold" aria-expanded={!folded} aria-label={folded ? t('Expand stage {name}', { name: s.name }) : t('Collapse stage {name}', { name: s.name })} title={folded ? t('Expand') : t('Collapse')} onClick={() => toggle(s.id)}>
                 {folded ? '»' : '«'}
               </button>
               <div className="stage-stats muted">
-                <span className="stage-count">{t.plural(items.length, { one: '{n} Deal', other: '{n} Deals' })}</span>
+                <span className="stage-count">{t.plural(items.length, { one: '{n} Deal', other: '{n} deals' })}</span>
                 <span className="stage-sum">{sums(items)}</span>
               </div>
             </div>
@@ -130,12 +130,12 @@ function Resizer({ name, width, onChange }: { name: string; width: number; onCha
       className="stage-resize"
       role="separator"
       aria-orientation="vertical"
-      aria-label={t('Breite der Stufe {name}', { name })}
+      aria-label={t('Width of stage {name}', { name })}
       aria-valuenow={width}
       aria-valuemin={MIN_W}
       aria-valuemax={MAX_W}
       tabIndex={0}
-      title={t('Ziehen ändert die Breite, Doppelklick setzt sie zurück')}
+      title={t('Drag to change the width, double-click to reset it')}
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -164,13 +164,13 @@ export function DealCard({ o, pipeline, onOpen, onMove }: { o: any; pipeline: an
         </div>
       )}
       {close && (
-        <div className={`deal-close small${close.late ? ' late' : ' muted'}`} title={t('Erwarteter Abschluss')}>
-          {t('Abschluss {date}', { date: close.label })}
-          {close.late && ` · ${t('überfällig')}`}
+        <div className={`deal-close small${close.late ? ' late' : ' muted'}`} title={t('Expected close')}>
+          {t('Close {date}', { date: close.label })}
+          {close.late && ` · ${t('overdue')}`}
         </div>
       )}
-      {o.status === 'lost' && o.lost_reason && <div className="muted small">{t('Grund: {reason}', { reason: o.lost_reason })}</div>}
-      <MoveMenu what={t('Deal „{name}“', { name: o.name })} current={o.stage_id} targets={pipeline.stages.map((st: any) => ({ id: st.id, label: st.name }))} onMove={(stage) => onMove(stage, o.id)} />
+      {o.status === 'lost' && o.lost_reason && <div className="muted small">{t('Reason: {reason}', { reason: o.lost_reason })}</div>}
+      <MoveMenu what={t('Deal “{name}”', { name: o.name })} current={o.stage_id} targets={pipeline.stages.map((st: any) => ({ id: st.id, label: st.name }))} onMove={(stage) => onMove(stage, o.id)} />
     </div>
   );
 }
@@ -189,20 +189,20 @@ export function PipelineOrder({ pipelines, onClose, onSaved }: { pipelines: any[
     setList(next);
   };
   const save = async () => {
-    if (await act(() => api.post('/api/pipelines/order', { ids: list.map((p) => p.id) }), t('Reihenfolge gespeichert'))) onSaved();
+    if (await act(() => api.post('/api/pipelines/order', { ids: list.map((p) => p.id) }), t('Order saved'))) onSaved();
   };
   return (
     <Modal
-      title={t('Pipelines sortieren')}
+      title={t('Sort pipelines')}
       onClose={onClose}
       footer={
         <button className="btn" onClick={save}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Ziehen oder mit den Pfeilen verschieben – die Reihenfolge gilt für alle im Sub-Account.')}
+        {t('Drag or use the arrows – the order applies to everyone in the sub-account.')}
       </p>
       <ol className="pipe-order" data-tour="opps-pipeline-order">
         {list.map((p, i) => (
@@ -222,11 +222,11 @@ export function PipelineOrder({ pipelines, onClose, onSaved }: { pipelines: any[
               ⠿
             </span>
             <span className="grow">{p.name}</span>
-            <span className="muted small">{t.plural(p.open_count ?? 0, { one: '{n} offen', other: '{n} offen' })}</span>
-            <button type="button" className="icon-btn" disabled={!i} onClick={() => moveTo(p.id, i - 1)} aria-label={t('{name} nach oben', { name: p.name })}>
+            <span className="muted small">{t.plural(p.open_count ?? 0, { one: '{n} open', other: '{n} open' })}</span>
+            <button type="button" className="icon-btn" disabled={!i} onClick={() => moveTo(p.id, i - 1)} aria-label={t('Move {name} up', { name: p.name })}>
               ↑
             </button>
-            <button type="button" className="icon-btn" disabled={i === list.length - 1} onClick={() => moveTo(p.id, i + 1)} aria-label={t('{name} nach unten', { name: p.name })}>
+            <button type="button" className="icon-btn" disabled={i === list.length - 1} onClick={() => moveTo(p.id, i + 1)} aria-label={t('Move {name} down', { name: p.name })}>
               ↓
             </button>
           </li>

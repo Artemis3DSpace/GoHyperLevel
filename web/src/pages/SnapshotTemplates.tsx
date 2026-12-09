@@ -37,23 +37,23 @@ export function SnapshotTemplates() {
     const r = await act(() => api.post<{ created: Record<string, any>; warnings: string[] }>(`/api/snapshot-templates/${open.id}/apply`, { location_id: target, activate_workflows: activate, again }));
     setBusy(false);
     if (!r) return;
-    toast(t('Geladen: {forms} Formulare, {workflows} Workflows, {articles} Hilfe-Artikel, {routines} Routinen', { forms: r.created.forms, workflows: r.created.workflows, articles: r.created.kb_articles, routines: r.created.routines }));
-    if (r.warnings.length) toast(t('Nicht alles ging: {list}', { list: r.warnings.join(' · ') }));
+    toast(t('Loaded: {forms} forms, {workflows} workflows, {articles} help articles, {routines} routines', { forms: r.created.forms, workflows: r.created.workflows, articles: r.created.kb_articles, routines: r.created.routines }));
+    if (r.warnings.length) toast(t('Not everything worked: {list}', { list: r.warnings.join(' · ') }));
     setOpen(null);
     list.reload();
   };
 
   return (
     <div className="card" style={{ marginBottom: 12 }} data-tour="snapshot-templates">
-      <h3 style={{ marginTop: 0 }}>{t('Vorlagen von {brand}', { brand: session.branding.name })}</h3>
-      <p className="muted small">{t('Fertige Startpakete für eine ganze Firma – mit einem Klick in einen Sub-Account geladen. Workflows kommen als Entwurf, Hilfe-Artikel als Entwurf.')}</p>
+      <h3 style={{ marginTop: 0 }}>{t('Templates by {brand}', { brand: session.branding.name })}</h3>
+      <p className="muted small">{t('Ready-made starter kits for a whole company – loaded into a sub-account in one click. Workflows and help articles arrive as drafts.')}</p>
       {list.data.map((x) => (
         <div key={x.id} className="row" style={{ alignItems: 'flex-start', gap: 12, padding: '8px 0' }}>
           <div className="grow">
-            <strong>{x.name}</strong> {x.applied_at && <Badge tone="green">{t('hier geladen')}</Badge>}
+            <strong>{x.name}</strong> {x.applied_at && <Badge tone="green">{t('loaded here')}</Badge>}
             <div className="muted small">{x.description}</div>
             <div className="small" style={{ marginTop: 4 }}>
-              {t('{pipelines} Pipelines · {forms} Formulare · {workflows} Workflows · {templates} E-Mail-Vorlagen · {articles} Hilfe-Artikel · {dashboards} Dashboard · {routines} Routinen', {
+              {t('{pipelines} pipelines · {forms} forms · {workflows} workflows · {templates} e-mail templates · {articles} help articles · {dashboards} dashboard · {routines} routines', {
                 pipelines: Number(x.summary.pipelines),
                 forms: Number(x.summary.forms),
                 workflows: Number(x.summary.workflows),
@@ -65,32 +65,32 @@ export function SnapshotTemplates() {
             </div>
           </div>
           <button className="btn small" onClick={() => (setOpen(x), setTarget(session.locationId), setActivate(false))}>
-            {t('In Sub-Account laden')}
+            {t('Load into sub-account')}
           </button>
         </div>
       ))}
       {open && (
         <Modal
-          title={t('„{name}“ laden', { name: open.name })}
+          title={t('Load “{name}”', { name: open.name })}
           onClose={() => setOpen(null)}
           wide
           footer={
             <>
               <button className="btn secondary" onClick={() => setOpen(null)}>
-                {t('Abbrechen')}
+                {t('Cancel')}
               </button>
               <button className="btn" disabled={!target || busy} onClick={() => load(target === session.locationId && !!open.applied_at)}>
-                {busy ? t('Lädt …') : t('Laden')}
+                {busy ? t('Loading …') : t('Load')}
               </button>
             </>
           }
         >
-          <p className="muted">{t('Fügt alles als Kopie hinzu. Bestehendes bleibt unverändert; ein leerer Sub-Account bekommt statt der Standard-Pipeline die drei Pipelines der Vorlage.')}</p>
-          <Field label={t('Ziel-Sub-Account')}>
+          <p className="muted">{t('Adds everything as a copy. Nothing existing is changed; an empty sub-account gets the template’s three pipelines instead of the default pipeline.')}</p>
+          <Field label={t('Target sub-account')}>
             <Select value={target} onChange={setTarget} options={session.locations.map((l) => [l.id, l.name])} />
           </Field>
-          <Check checked={activate} onChange={setActivate} label={t('Workflows gleich aktivieren (sonst als Entwurf – empfohlen, bis E-Mail-Versand und Texte geprüft sind)')} />
-          {target === session.locationId && open.applied_at && <p className="small">{t('Diese Vorlage ist hier schon geladen – ein zweites Mal legt alles doppelt an.')}</p>}
+          <Check checked={activate} onChange={setActivate} label={t('Activate workflows right away (otherwise as drafts – recommended until e-mail sending and texts are checked)')} />
+          {target === session.locationId && open.applied_at && <p className="small">{t('This template is already loaded here – loading it again creates everything twice.')}</p>}
           <h4>{t('Pipelines')}</h4>
           <ul className="small">
             {open.pipelines.map((p) => (
@@ -99,7 +99,7 @@ export function SnapshotTemplates() {
               </li>
             ))}
           </ul>
-          <h4>{t('Formulare')}</h4>
+          <h4>{t('Forms')}</h4>
           <p className="small">{open.forms.join(' · ')}</p>
           <h4>{t('Workflows')}</h4>
           <ul className="small">

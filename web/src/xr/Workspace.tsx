@@ -131,7 +131,7 @@ const PanelBody = memo(function PanelBody({ route, render }: { route: string; re
 function PagePicker({ current, onPick, onClose }: { current: string; onPick: (route: string) => void; onClose: () => void }) {
   const head = current.split('/')[0];
   return (
-    <Modal title="Seite für dieses Panel" onClose={onClose}>
+    <Modal title="Seite for dieses Panel" onClose={onClose}>
       <div className="ws-pages" role="list">
         {PAGES.map(([route, label]) => (
           <button key={route} type="button" role="listitem" className={`ws-page${route === head ? ' on' : ''}`} onClick={() => (onPick(route), onClose())}>
@@ -176,7 +176,7 @@ function Splitter({ index, sizes, onSizes, rootRef, labels }: { index: number; s
       aria-valuemax={Math.round((sizes[index] + sizes[index + 1] - XR_LIMITS.minShare) * 100)}
       tabIndex={0}
       data-tour="ws-splitter"
-      title="Ziehen oder mit den Pfeiltasten verschieben (Umschalt: größere Schritte, Doppelklick: gleich breit)"
+      title="Ziehen or with the Pfeiltasten verschieben (Umschalt: größere Schritte, Doppelklick: gleich breit)"
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -286,10 +286,10 @@ export function Workspace({ renderPage }: { renderPage: (route: string[]) => Rea
   const bar = (
     <header className="ws-bar" data-tour="ws-bar">
       <h1>
-        <Icon name="columns3" size={22} /> Arbeitsfläche
+        <Icon name="columns3" size={22} /> Workspace
       </h1>
       {!compact && (
-        <div className="ap-seg" role="radiogroup" aria-label="Anzahl Panels" data-tour="ws-count">
+        <div className="ap-seg" role="radiogroup" aria-label="Number of panels" data-tour="ws-count">
           {[2, 3, 4].map((n) => (
             <button key={n} role="radio" aria-checked={state.panels.length === n} className={state.panels.length === n ? 'on' : ''} disabled={n > max} onClick={() => setState((s) => applyCount(s, n))}>
               {n} Panels
@@ -299,17 +299,17 @@ export function Workspace({ renderPage }: { renderPage: (route: string[]) => Rea
       )}
       {!compact && (
         <button type="button" className="btn secondary small" disabled={state.panels.length >= Math.min(max, XR_LIMITS.workspacePanels)} onClick={() => setPicker(-1)} data-tour="ws-add">
-          <Icon name="plus" size={15} /> Seite hinzufügen
+          <Icon name="plus" size={15} /> Add page
         </button>
       )}
       <span className="ws-bar-gap" />
       {!compact && (
-        <span data-tour="ws-sync" title="Ein Klick im Posteingang oder in der Pipeline zeigt den Kontakt im Kontakt-Panel">
-          <Check checked={state.sync} onChange={(v) => setState((s) => ({ ...s, sync: v }))} label="Auswahl verknüpfen" />
+        <span data-tour="ws-sync" title="A click in the inbox or pipeline shows that contact in the contact panel">
+          <Check checked={state.sync} onChange={(v) => setState((s) => ({ ...s, sync: v }))} label="Link selection" />
         </span>
       )}
       <button type="button" className="btn ghost small" onClick={() => setState(defaultState(Math.min(max, 4)))}>
-        <Icon name="reset" size={15} /> Zurücksetzen
+        <Icon name="reset" size={15} /> Reset
       </button>
     </header>
   );
@@ -321,7 +321,7 @@ export function Workspace({ renderPage }: { renderPage: (route: string[]) => Rea
       <div className="ws ws-compact" ref={root} data-tour="ws-root">
         {bar}
         <p className="ws-note muted small" role="note">
-          Die Arbeitsfläche zeigt mehrere Seiten nebeneinander und braucht mindestens {COMPACT_NOTE} Breite – hier siehst du sie einzeln.
+          Workspace shows several pages side by side and needs at least {COMPACT_NOTE} width — here you see them one at a time.
         </p>
         <div className="tabs ws-tabs" role="tablist">
           {state.panels.map((q, k) => (
@@ -357,7 +357,7 @@ export function Workspace({ renderPage }: { renderPage: (route: string[]) => Rea
                 <button type="button" className="icon-btn" disabled={i === state.panels.length - 1} onClick={() => setState((s) => movePanel(s, i, 1))} aria-label={`${labels[i]} nach rechts`} title="Nach rechts">
                   <ChevronRight size={16} />
                 </button>
-                <button type="button" className="icon-btn" onClick={() => p.route !== 'agent' && navigate(p.route)} disabled={p.route === 'agent'} aria-label={`${labels[i]} im Hauptfenster öffnen`} title="Im Hauptfenster öffnen">
+                <button type="button" className="icon-btn" onClick={() => p.route !== 'agent' && navigate(p.route)} disabled={p.route === 'agent'} aria-label={`${labels[i]} im Hauptfenster öffnen`} title="in Hauptfenster öffnen">
                   <Icon name="external" size={16} />
                 </button>
                 <button type="button" className="icon-btn" disabled={state.panels.length <= 1} onClick={() => setState((s) => removePanel(s, i))} aria-label={`${labels[i]} schließen`} title="Panel schließen">

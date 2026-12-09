@@ -44,10 +44,10 @@ import { tr } from '../i18n';
 
 type LogoKey = 'logo_url' | 'logo_dark_url' | 'mark_url' | 'mark_dark_url' | 'favicon_url';
 const SLOTS: { key: LogoKey; title: string; hint: string; on: 'light' | 'dark'; accept: string }[] = [
-  { key: 'logo_url', title: 'Logo', hint: 'Breites Logo für die Seitenleiste (PNG, SVG, WebP).', on: 'light', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
-  { key: 'logo_dark_url', title: 'Logo für dunkle Seitenleisten', hint: 'Zum Beispiel die weiße Version. Fehlt es, gilt das Logo oben.', on: 'dark', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
-  { key: 'mark_url', title: 'Zeichen (quadratisch)', hint: 'Für die schmale Seitenleiste mit nur Symbolen – am besten 128 × 128.', on: 'light', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
-  { key: 'mark_dark_url', title: 'Zeichen für dunkle Seitenleisten', hint: 'Fehlt es, gilt das Zeichen oben.', on: 'dark', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
+  { key: 'logo_url', title: 'Logo', hint: 'Breites Logo for the Seitenleiste (PNG, SVG, WebP).', on: 'light', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
+  { key: 'logo_dark_url', title: 'Logo for dunkle Seitenleisten', hint: 'to Beispiel the weiße Version. Fehlt es, gilt the Logo oben.', on: 'dark', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
+  { key: 'mark_url', title: 'Zeichen (quadratisch)', hint: 'for the schmale Seitenleiste with nur Symbolen – am besten 128 × 128.', on: 'light', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
+  { key: 'mark_dark_url', title: 'Zeichen for dunkle Seitenleisten', hint: 'Fehlt es, gilt das Zeichen oben.', on: 'dark', accept: 'image/png,image/svg+xml,image/webp,image/jpeg' },
   { key: 'favicon_url', title: 'Favicon', hint: 'Symbol im Browser-Tab (PNG, SVG, WebP). Ohne Favicon dient das Zeichen.', on: 'light', accept: 'image/png,image/svg+xml,image/webp' },
 ];
 
@@ -77,14 +77,14 @@ export function LogoSet({ v, fb, set, client }: { v: Branding; fb: Partial<Brand
               <h3>{s.title}</h3>
               <div className={`ap-logo-stage ${s.on}`}>{shown ? <img src={shown} alt="" /> : <span className="small" style={{ opacity: 0.6 }}>kein Bild</span>}</div>
               <input type="file" accept={s.accept} aria-label={`${s.title} hochladen`} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0], s.key)} />
-              <Input value={own} onChange={(x) => set({ [s.key]: x })} placeholder="oder Adresse https://…" aria-label={`${s.title}: Adresse`} />
+              <Input value={own} onChange={(x) => set({ [s.key]: x })} placeholder="or Adresse https://…" aria-label={`${s.title}: Adresse`} />
               <div className="muted small">
                 {s.hint}
                 {client && !own && fb[s.key] ? ' (Agentur-Bild)' : ''}
               </div>
               {own && (
                 <button className="btn small secondary" onClick={() => set({ [s.key]: '' })}>
-                  {client ? 'Agentur-Bild verwenden' : 'Entfernen'}
+                  {client ? 'Agentur-Bild verwenden' : 'Remove'}
                 </button>
               )}
             </div>
@@ -97,7 +97,7 @@ export function LogoSet({ v, fb, set, client }: { v: Branding; fb: Partial<Brand
           onChange={(x) => set({ show_name: x })}
           options={[
             ...(client ? [['', 'Wie die Agentur'] as [string, string]] : []),
-            [client ? 'yes' : '', 'Anzeigen'],
+            [client ? 'yes' : '', 'Ads'],
             ['no', 'Nicht anzeigen (nur das Logo)'],
           ]}
         />
@@ -187,7 +187,7 @@ export function BrandingLook({ locationId }: { locationId?: string }) {
   };
   return (
     <div className="card" data-tour="branding-look" style={{ marginTop: 14 }}>
-      <h2>{client ? 'Darstellung für diesen Kunden' : 'Standard-Darstellung der Logins'}</h2>
+      <h2>{client ? 'Darstellung for diesen Kunden' : 'Standard-Darstellung der Logins'}</h2>
       <p className="muted small">
         Was neue Nutzer sehen, bis sie selbst etwas wählen. Mit „festgelegt“ können Kunden-Logins diese Gruppe nicht ändern; Agentur-Admins sind nie gesperrt. {client ? 'Leere Felder gelten wie bei der Agentur.' : ''}
       </p>
@@ -195,12 +195,12 @@ export function BrandingLook({ locationId }: { locationId?: string }) {
         'theme',
         <div className="grid2">
           <Field label="Theme">{sel('theme', THEME_LIST.map((t) => [t.id, t.name]))}</Field>
-          <Field label="Hell / Dunkel">{sel('mode', MODES.map((m) => [m, m === 'light' ? 'Hell' : m === 'dark' ? 'Dunkel' : 'Wie das System']))}</Field>
+          <Field label="Hell / Dunkel">{sel('mode', MODES.map((m) => [m, m === 'light' ? 'Light' : m === 'dark' ? 'Dark' : 'How the system works']))}</Field>
         </div>,
       )}
       {row(
         'accent',
-        <Field label="Akzentfarbe" hint={accent ? undefined : `Ohne Vorgabe gilt ${client ? 'die Farbe der Agentur' : 'die Markenfarbe oben (Standard-Theme) bzw. die des gewählten Themes'}.`}>
+        <Field label="Akzentfarbe" hint={accent ? undefined : `Ohne Vorgabe gilt ${client ? 'die Farbe der Agentur' : 'the Markenfarbe oben (Standard-Theme) or. the des gewählten Themes'}.`}>
           <div className="actions">
             <input type="color" value={isHex(accent) ? accent : themeById(draft.defaults.theme ?? inherited.theme ?? 'gohigh').light.accent} onChange={(e) => setD('accent', e.target.value)} aria-label="Standard-Akzentfarbe" style={{ width: 54 }} />
             {accent && (
@@ -214,20 +214,20 @@ export function BrandingLook({ locationId }: { locationId?: string }) {
       {row(
         'dept',
         <div className="grid3">
-          <Field label="Intensität">{sel('dept', DEPT_LEVELS.map((l) => [l, { off: 'Aus', subtle: 'Dezent', clear: 'Klar', vibrant: 'Vibrant' }[l]!]))}</Field>
+          <Field label="Intensity">{sel('dept', DEPT_LEVELS.map((l) => [l, { off: 'Off', subtle: 'Subtle', clear: 'Klar', vibrant: 'Vibrant' }[l]!]))}</Field>
           <Field label="Palette">{sel('dept_palette', DEPT_PALETTES.map((p) => [p, { harmonic: 'Harmonisch', rainbow: 'Regenbogen', muted: 'Gedeckt' }[p]!]))}</Field>
           <Field label="In Bereichsfarbe tönen">
-            <Select value={draft.defaults.dept_tint === undefined ? '' : draft.defaults.dept_tint ? '1' : '0'} onChange={(x) => setD('dept_tint', x === '' ? undefined : x === '1')} options={[['', `– ${unset} –`], ['1', 'Ja'], ['0', 'Nein']]} />
+            <Select value={draft.defaults.dept_tint === undefined ? '' : draft.defaults.dept_tint ? '1' : '0'} onChange={(x) => setD('dept_tint', x === '' ? undefined : x === '1')} options={[['', `– ${unset} –`], ['1', 'Yes'], ['0', 'No']]} />
           </Field>
         </div>,
       )}
-      {row('sidebar', <Field label="Seitenleiste">{sel('sidebar', SIDEBAR_MODES.map((m) => [m, m === 'full' ? 'Voll' : 'Nur Symbole']))}</Field>)}
-      {row('icons', <Field label="Icon-Pack">{sel('icons', ICON_PACKS.map((p) => [p, { line: 'Linien', fine: 'Fein', bold: 'Kräftig', square: 'Eckig', duotone: 'Duotone', solid: 'Gefüllt' }[p]!]))}</Field>)}
+      {row('sidebar', <Field label="Sidebar">{sel('sidebar', SIDEBAR_MODES.map((m) => [m, m === 'full' ? 'Voll' : 'Icons Only']))}</Field>)}
+      {row('icons', <Field label="Icon-Pack">{sel('icons', ICON_PACKS.map((p) => [p, { line: 'Linien', fine: 'Fein', bold: 'Strong', square: 'Square', duotone: 'Duotone', solid: 'Double-flowered' }[p]!]))}</Field>)}
       {row(
         'density',
         <div className="grid2">
           <Field label="Dichte">{sel('density', DENSITIES.map((d) => [d, { compact: 'Kompakt', normal: 'Normal', comfortable: 'Komfortabel' }[d]!]))}</Field>
-          <Field label="Schriftgröße">{sel('font', FONT_SIZES.map((f) => [f, { small: 'Klein', normal: 'Normal', large: 'Groß', xlarge: 'Sehr groß' }[f]!]))}</Field>
+          <Field label="Font size">{sel('font', FONT_SIZES.map((f) => [f, { small: 'Small', normal: 'Normal', large: 'Large', xlarge: 'Extra Large' }[f]!]))}</Field>
         </div>,
       )}
       {row(
@@ -244,16 +244,16 @@ export function BrandingLook({ locationId }: { locationId?: string }) {
             />
           </Field>
           <div className="grid3">
-            <Field label="Fensterstil">{sel('surface', SURFACES.map((v) => [v, SURFACE_LABEL[v][0]]))}</Field>
-            <Field label="Ecken">{sel('radius', RADII.map((v) => [v, RADIUS_LABEL[v]]))}</Field>
-            <Field label="Schatten">{sel('shadow', SHADOWS.map((v) => [v, SHADOW_LABEL[v]]))}</Field>
-            <Field label="Rahmen">{sel('border', BORDERS.map((v) => [v, BORDER_LABEL[v]]))}</Field>
-            <Field label="Schriftart">{sel('typeface', TYPEFACES.map((v) => [v, TYPEFACE_LABEL[v]]))}</Field>
-            <Field label="Seitenleiste">{sel('side_style', SIDE_STYLES.map((v) => [v, SIDE_STYLE_LABEL[v][0]]))}</Field>
-            <Field label="Kopfzeile">{sel('header', HEADER_STYLES.map((v) => [v, HEADER_LABEL[v][0]]))}</Field>
-            <Field label="Hintergrund">{sel('backdrop', BACKDROPS.map((v) => [v, BACKDROP_LABEL[v]]))}</Field>
+            <Field label="Window style">{sel('surface', SURFACES.map((v) => [v, SURFACE_LABEL[v][0]]))}</Field>
+            <Field label="Corners">{sel('radius', RADII.map((v) => [v, RADIUS_LABEL[v]]))}</Field>
+            <Field label="Shadow">{sel('shadow', SHADOWS.map((v) => [v, SHADOW_LABEL[v]]))}</Field>
+            <Field label="Border">{sel('border', BORDERS.map((v) => [v, BORDER_LABEL[v]]))}</Field>
+            <Field label="Typeface">{sel('typeface', TYPEFACES.map((v) => [v, TYPEFACE_LABEL[v]]))}</Field>
+            <Field label="Sidebar">{sel('side_style', SIDE_STYLES.map((v) => [v, SIDE_STYLE_LABEL[v][0]]))}</Field>
+            <Field label="Header">{sel('header', HEADER_STYLES.map((v) => [v, HEADER_LABEL[v][0]]))}</Field>
+            <Field label="Background">{sel('backdrop', BACKDROPS.map((v) => [v, BACKDROP_LABEL[v]]))}</Field>
           </div>
-          <Field label="Eigenes Hintergrundbild" hint="Gilt, wenn als Hintergrund „Eigenes Bild“ gewählt ist. Es wird so abgeschwächt, dass Schrift lesbar bleibt.">
+          <Field label="Eigenes Hintergrundbild" hint="Gilt, wenn as Hintergrund „Eigenes Bild“ gewählt is. Es is so abgeschwächt, dass Schrift lesbar bleibt.">
             <div className="actions">
               {draft.defaults.backdrop_image && <span className="lk-thumb" style={{ backgroundImage: `url("${draft.defaults.backdrop_image}")` }} aria-hidden="true" />}
               <input

@@ -167,7 +167,7 @@ function Steps({ b }: { b: Build }) {
   const log = (b.log ?? []).slice(-6);
   if (!log.length) return null;
   return (
-    <ol className="wk-chat-steps" aria-label="Schritte">
+    <ol className="wk-chat-steps" aria-label="Steps">
       {log.map((l, i) => (
         <li key={`${l.at}-${i}`} className={l.level === 'error' ? 'err' : i === log.length - 1 && b.status === 'building' ? 'now' : ''}>
           <span aria-hidden>{l.level === 'error' ? '✗' : i === log.length - 1 && b.status === 'building' ? '›' : '✓'}</span> {l.text}
@@ -219,7 +219,7 @@ function Done({ b, reload, onNavigate, onNested }: { b: Build; reload: () => voi
               Öffnen
             </button>
             {b.undoable && (
-              <button className="btn ghost small" onClick={async () => (await act(() => api.post(`/api/werkstatt/builds/${b.id}/undo`), 'Rückgängig gemacht')) && reload()}>
+              <button className="btn ghost small" onClick={async () => (await act(() => api.post(`/api/werkstatt/builds/${b.id}/undo`), 'Undone')) && reload()}>
                 <Icon name="undo" size={14} /> Alles rückgängig machen
               </button>
             )}
@@ -325,7 +325,7 @@ function PluginPreview({ pluginId, onNavigate, onNested, onChanged, showBadges }
       </div>
       {change && (
         <div style={{ marginTop: 8 }}>
-          <Textarea value={text} onChange={setText} rows={3} placeholder="Was soll anders sein? z. B. Zeige die Karten dunkler und füge die Firma hinzu." />
+          <Textarea value={text} onChange={setText} rows={3} placeholder="what soll anders sein? z. B. Zeige the Karten dunkler and füge the Firma hinzu." />
           {est.data && <p className="muted small">Geschätzte KI-Kosten: etwa {usd(est.data.typical_usd)}, höchstens {usd(est.data.max_usd)}. Die bisherige Version bleibt erhalten.</p>}
           <div className="actions">
             <button className="btn small" disabled={busy || text.trim().length < 5} onClick={send}>

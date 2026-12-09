@@ -58,7 +58,7 @@ export function Briefing({ b, name, emoji, onStep, speaking, onSpeak, canSpeak }
           {emoji}
         </span>
         <div className="fx-say-body">
-          <p className="fx-q">{b.kind === 'weekly' ? t('Wochenbilanz von {name}', { name }) : b.kind === 'growth' ? t('Wachstums-Briefing von {name}', { name }) : b.kind === 'scheduled' ? t('Check-in von {name} · {time}', { name, time: when }) : b.kind === 'manual' ? t('Check-in von {name}', { name }) : t('Lagebericht von {name}', { name })}</p>
+          <p className="fx-q">{b.kind === 'weekly' ? t('Weekly review by {name}', { name }) : b.kind === 'growth' ? t('Growth briefing by {name}', { name }) : b.kind === 'scheduled' ? t('Check-in from {name} · {time}', { name, time: when }) : b.kind === 'manual' ? t('Check-in from {name}', { name }) : t('Briefing from {name}', { name })}</p>
           <p className="fx-say-text">{b.say}</p>
           {b.tip && (
             <p className="cmp-brief-tip">
@@ -67,7 +67,7 @@ export function Briefing({ b, name, emoji, onStep, speaking, onSpeak, canSpeak }
           )}
         </div>
         {canSpeak && (
-          <button type="button" className="bd-iconbtn lg" onClick={onSpeak} aria-label={speaking ? t('Vorlesen anhalten') : t('Vorlesen')} title={speaking ? t('Vorlesen anhalten') : t('Vorlesen')}>
+          <button type="button" className="bd-iconbtn lg" onClick={onSpeak} aria-label={speaking ? t('Stop reading') : t('Read aloud')} title={speaking ? t('Stop reading') : t('Read aloud')}>
             {speaking ? <VolumeX size={17} /> : <Volume2 size={17} />}
           </button>
         )}
@@ -76,9 +76,9 @@ export function Briefing({ b, name, emoji, onStep, speaking, onSpeak, canSpeak }
       {b.growth && <GrowthKpis g={b.growth} locale={locale} />}
 
       {b.hotspots.length > 0 && (
-        <section className="cmp-hot" aria-label={b.growth ? t('Chancen und Risiken') : t('Brennpunkte')}>
+        <section className="cmp-hot" aria-label={b.growth ? t('Opportunities and risks') : t('Hotspots')}>
           <h2 className="cmp-h">
-            <Flame size={15} /> {b.growth ? t('Chancen und Risiken') : t('Brennpunkte')}
+            <Flame size={15} /> {b.growth ? t('Opportunities and risks') : t('Hotspots')}
           </h2>
           <ol className="cmp-hot-list">
             {b.hotspots.map((h) => (
@@ -91,7 +91,7 @@ export function Briefing({ b, name, emoji, onStep, speaking, onSpeak, canSpeak }
                   <span>{h.detail}</span>
                 </div>
                 <Go url={h.url} className="cmp-hot-open">
-                  {t('Öffnen')}
+                  {t('Open')}
                 </Go>
               </li>
             ))}
@@ -100,19 +100,19 @@ export function Briefing({ b, name, emoji, onStep, speaking, onSpeak, canSpeak }
       )}
 
       {b.next.length > 0 && (
-        <section className="cmp-next" aria-label={t('Wo geht’s weiter')}>
+        <section className="cmp-next" aria-label={t('Where to go next')}>
           <h2 className="cmp-h">
-            <ArrowRight size={15} /> {t('Wo geht’s weiter')}
+            <ArrowRight size={15} /> {t('Where to go next')}
           </h2>
           <div className="cmp-next-list">
             {b.next.map((s) => (
               <button key={s.key} type="button" className="cmp-step" onClick={() => onStep(s)} title={s.prompt ?? s.label}>
                 <span>{s.label}</span>
-                <small>{s.prompt ? t('an {name} übergeben', { name }) : t('Seite öffnen')}</small>
+                <small>{s.prompt ? t('hand over to {name}', { name }) : t('Open page')}</small>
               </button>
             ))}
           </div>
-          <p className="cmp-note">{t('Ein Schritt wird zur Aufgabe für {name} – vor allem, was rausgeht oder etwas ändert, fragt der Agent nach.', { name })}</p>
+          <p className="cmp-note">{t('A step becomes a task for {name} – before anything goes out or changes, the agent asks.', { name })}</p>
         </section>
       )}
 

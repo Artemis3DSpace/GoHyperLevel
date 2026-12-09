@@ -79,14 +79,14 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
 
   if (d.error && !d.data)
     return (
-      <Modal title={t('Aufgabe')} onClose={onClose}>
+      <Modal title={t('Task')} onClose={onClose}>
         <p className="pm-error">{d.error}</p>
       </Modal>
     );
   if (!d.data || !tk || !meta)
     return (
-      <Modal title={t('Aufgabe')} onClose={onClose} wide className="pm-task-modal">
-        <div className="pm-loading">{t('Lädt…')}</div>
+      <Modal title={t('Task')} onClose={onClose} wide className="pm-task-modal">
+        <div className="pm-loading">{t('Loading…')}</div>
       </Modal>
     );
 
@@ -116,7 +116,7 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
       <div className="pm-task" data-tour="pm-task">
         <div className="pm-task-main">
           {trail.length > 0 && (
-            <nav className="pm-trail" aria-label={t('Übergeordnete Aufgaben')}>
+            <nav className="pm-trail" aria-label={t('Parent tasks')}>
               {trail.map((p) => (
                 <button type="button" key={p.id} className="pm-link" onClick={() => open(p.id)}>
                   {p.title}
@@ -130,22 +130,22 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
               type="checkbox"
               className="pm-bigcheck"
               checked={tk.done}
-              aria-label={tk.done ? t('Wieder öffnen') : t('Als erledigt markieren')}
+              aria-label={tk.done ? t('Reopen') : t('Mark as done')}
               onChange={(e) => save({ done: e.target.checked })}
               data-tour="pm-task-done"
             />
-            <TextDraft className={`pm-task-title${tk.done ? ' done' : ''}`} value={tk.title} label={t('Titel')} onSave={(v) => (v.trim() ? save({ title: v.trim() }) : refresh())} />
+            <TextDraft className={`pm-task-title${tk.done ? ' done' : ''}`} value={tk.title} label={t('Title')} onSave={(v) => (v.trim() ? save({ title: v.trim() }) : refresh())} />
           </div>
           {tk.blocked && (
             <div className="pm-note warn" role="status">
-              <Icon name="lock" size={13} /> {t('Wartet auf eine noch nicht erledigte Aufgabe.')}
+              <Icon name="lock" size={13} /> {t('Waiting for a task that is not done yet.')}
             </div>
           )}
-          <TextDraft multiline className="pm-desc" value={tk.description} label={t('Beschreibung')} placeholder={t('Beschreibung hinzufügen…')} onSave={(v) => save({ description: v })} />
+          <TextDraft multiline className="pm-desc" value={tk.description} label={t('Description')} placeholder={t('Add a description…')} onSave={(v) => save({ description: v })} />
 
           <section className="pm-sec" data-tour="pm-subtasks">
             <h4>
-              {t('Unteraufgaben')} {tk.subtasks.total > 0 && <span className="muted small">{tk.subtasks.done}/{tk.subtasks.total}</span>}
+              {t('Subtasks')} {tk.subtasks.total > 0 && <span className="muted small">{tk.subtasks.done}/{tk.subtasks.total}</span>}
             </h4>
             {tk.subtasks.total > 0 && (
               <div className="pm-bar-track" aria-hidden="true">
@@ -154,7 +154,7 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
             )}
             {subtasks.map((s) => (
               <div key={s.id} className="pm-subtask">
-                <input type="checkbox" checked={s.done} aria-label={t('{title} erledigt', { title: s.title })} onChange={async (e) => (await taskApi.patch(s.id, { done: e.target.checked })) && refresh()} />
+                <input type="checkbox" checked={s.done} aria-label={t('{title} done', { title: s.title })} onChange={async (e) => (await taskApi.patch(s.id, { done: e.target.checked })) && refresh()} />
                 <button type="button" className={`pm-link grow${s.done ? ' done' : ''}`} onClick={() => open(s.id)}>
                   {s.title}
                 </button>
@@ -171,7 +171,7 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
             ))}
             <QuickAdd
               small
-              placeholder={t('Unteraufgabe hinzufügen…')}
+              placeholder={t('Add a subtask…')}
               onAdd={async (title) => {
                 const r = await taskApi.create({ title, project_id: tk.project_id, parent_id: tk.id });
                 if (r) await refresh();
@@ -181,7 +181,7 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
 
           <ChecklistsPanel value={tk.checklists} onSave={(next) => save({ checklists: next })} />
           <button type="button" className="btn small secondary pm-add-check" onClick={() => save({ checklists: [...tk.checklists, newChecklist()] })}>
-            <Icon name="features" size={13} /> {t('Checkliste hinzufügen')}
+            <Icon name="features" size={13} /> {t('Add checklist')}
           </button>
 
           <DependenciesPanel task={tk} deps={dependencies} meta={meta} tz={tz} onChange={refresh} openTask={open} />
@@ -189,13 +189,13 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
 
           <div className="pm-task-tabs tabs" role="tablist">
             <button role="tab" aria-selected={tab === 'comments'} className={tab === 'comments' ? 'on' : ''} onClick={() => setTab('comments')} data-tour="pm-tab-comments">
-              {t('Kommentare')} {d.data.comments.length > 0 && <span className="muted small">{d.data.comments.length}</span>}
+              {t('Comments')} {d.data.comments.length > 0 && <span className="muted small">{d.data.comments.length}</span>}
             </button>
             <button role="tab" aria-selected={tab === 'time'} className={tab === 'time' ? 'on' : ''} onClick={() => setTab('time')} data-tour="pm-tab-time">
-              {t('Zeit')} {tk.logged_seconds > 0 && <span className="muted small">{fmtHM(tk.logged_seconds)}</span>}
+              {t('Time')} {tk.logged_seconds > 0 && <span className="muted small">{fmtHM(tk.logged_seconds)}</span>}
             </button>
             <button role="tab" aria-selected={tab === 'activity'} className={tab === 'activity' ? 'on' : ''} onClick={() => setTab('activity')} data-tour="pm-tab-activity">
-              {t('Aktivität')}
+              {t('Activity')}
             </button>
           </div>
           {tab === 'comments' && <CommentsPanel task={tk} comments={d.data.comments} team={meta.team} me={meta.me.id} manager={meta.me.manager} onChange={refresh} />}
@@ -203,18 +203,18 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
           {tab === 'activity' && <ActivityList items={d.data.activity} tz={tz} />}
         </div>
 
-        <aside className="pm-task-side" aria-label={t('Eigenschaften')}>
+        <aside className="pm-task-side" aria-label={t('Properties')}>
           <Prop label="Status" tour="pm-task-status">
             <StatusSelect statuses={statuses} value={tk.status_id} onChange={(sid) => save({ status_id: sid })} />
           </Prop>
-          <Prop label={t('Zuständig')} tour="pm-task-assignees">
+          <Prop label={t('Owner')} tour="pm-task-assignees">
             <PeoplePicker team={meta.team} value={tk.assignees.map((a) => a.id)} onChange={(ids) => save({ assignees: ids })} />
           </Prop>
-          <Prop label={t('Beobachter')}>
-            <PeoplePicker team={meta.team} label={t('Beobachter')} value={tk.watchers} onChange={(ids) => save({ watchers: ids })} empty={t('Niemand')} />
+          <Prop label={t('Watchers')}>
+            <PeoplePicker team={meta.team} label={t('Watchers')} value={tk.watchers} onChange={(ids) => save({ watchers: ids })} empty={t('Nobody')} />
           </Prop>
-          <Prop label={t('Priorität')}>
-            <select value={tk.priority} onChange={(e) => save({ priority: Number(e.target.value) })} aria-label={t('Priorität')} style={{ color: PRIORITY_COLORS[tk.priority] }}>
+          <Prop label={t('Priority')}>
+            <select value={tk.priority} onChange={(e) => save({ priority: Number(e.target.value) })} aria-label={t('Priority')} style={{ color: PRIORITY_COLORS[tk.priority] }}>
               {[4, 3, 2, 1, 0].map((p) => (
                 <option key={p} value={p}>
                   {prioLabel(p)}
@@ -222,26 +222,26 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
               ))}
             </select>
           </Prop>
-          <Prop label={t('Start')} tour="pm-task-dates">
-            <input type="date" value={start} max={due || undefined} onChange={(e) => dates({ start: e.target.value || null })} aria-label={t('Start')} />
+          <Prop label={t('Home')} tour="pm-task-dates">
+            <input type="date" value={start} max={due || undefined} onChange={(e) => dates({ start: e.target.value || null })} aria-label={t('Home')} />
           </Prop>
-          <Prop label={t('Fällig')}>
-            <input type="date" value={due} min={start || undefined} onChange={(e) => dates({ due: e.target.value || null })} aria-label={t('Fällig')} />
+          <Prop label={t('Due')}>
+            <input type="date" value={due} min={start || undefined} onChange={(e) => dates({ due: e.target.value || null })} aria-label={t('Due')} />
           </Prop>
-          <Prop label={t('Meilenstein')}>
+          <Prop label={t('Milestone')}>
             <label className="check">
-              <input type="checkbox" checked={tk.milestone} onChange={(e) => save({ milestone: e.target.checked })} /> {t('Tag ohne Dauer (◆ im Gantt)')}
+              <input type="checkbox" checked={tk.milestone} onChange={(e) => save({ milestone: e.target.checked })} /> {t('Day without duration (◆ in the Gantt)')}
             </label>
           </Prop>
-          <Prop label={t('Schätzung')} tour="pm-task-estimate">
+          <Prop label={t('Estimate')} tour="pm-task-estimate">
             <input
               value={estimate}
-              placeholder={t('z. B. 2h oder 1:30')}
-              aria-label={t('Geschätzter Aufwand')}
+              placeholder={t('e.g. 2h or 1:30')}
+              aria-label={t('Estimated effort')}
               onChange={(e) => setEstimate(e.target.value)}
               onBlur={() => {
                 const m = parseDuration(estimate);
-                if (estimate.trim() && m === null) return toast(t('Aufwand bitte als „2h“, „1:30“ oder „45m“ angeben'));
+                if (estimate.trim() && m === null) return toast(t('Please enter the effort as “2h”, “1:30” or “45m”'));
                 if ((m ?? null) !== (tk.estimate_minutes ?? null)) void save({ estimate_minutes: m });
               }}
             />
@@ -251,14 +251,14 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
                   <i style={{ width: `${estimatePct}%`, background: tk.logged_seconds / 60 > tk.estimate_minutes ? 'var(--red)' : undefined }} />
                 </div>
                 <span className="muted small">
-                  {fmtHM(tk.logged_seconds)} {t('von')} {fmtMinutes(tk.estimate_minutes)} {t('erfasst')}
+                  {fmtHM(tk.logged_seconds)} {t('from')} {fmtMinutes(tk.estimate_minutes)} {t('logged')}
                 </span>
               </div>
             ) : null}
           </Prop>
-          <Prop label={t('Abschnitt')}>
-            <select value={tk.section_id ?? ''} onChange={(e) => save({ section_id: e.target.value || null })} aria-label={t('Abschnitt')}>
-              <option value="">{t('Kein Abschnitt')}</option>
+          <Prop label={t('Section')}>
+            <select value={tk.section_id ?? ''} onChange={(e) => save({ section_id: e.target.value || null })} aria-label={t('Section')}>
+              <option value="">{t('No section')}</option>
               {sections.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.name}
@@ -269,14 +269,14 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
           <Prop label="Tags">
             <TagInput value={tk.tags} onChange={(v) => save({ tags: v })} />
           </Prop>
-          <Prop label={t('Wiederholung')}>
+          <Prop label={t('Recurrence')}>
             <RecurrenceEditor value={tk.recurrence} onChange={(r) => save({ recurrence: r })} />
           </Prop>
-          <Prop label={t('Kunde')}>
-            <LinkPicker type="contact" label={t('Kontakt')} value={tk.contact_id ? { id: tk.contact_id, name: tk.contact_name || t('Kontakt') } : null} onChange={(v) => save({ contact_id: v?.id ?? null })} />
+          <Prop label={t('Customer')}>
+            <LinkPicker type="contact" label={t('Contact')} value={tk.contact_id ? { id: tk.contact_id, name: tk.contact_name || t('Contact') } : null} onChange={(v) => save({ contact_id: v?.id ?? null })} />
           </Prop>
-          <Prop label={t('Projekt')}>
-            <select value={tk.project_id ?? ''} onChange={(e) => e.target.value !== tk.project_id && save({ project_id: e.target.value })} aria-label={t('Projekt')}>
+          <Prop label={t('Project')}>
+            <select value={tk.project_id ?? ''} onChange={(e) => e.target.value !== tk.project_id && save({ project_id: e.target.value })} aria-label={t('Project')}>
               {(projects.data ?? [{ id: project.id, name: project.name } as Project]).map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -284,9 +284,9 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
               ))}
             </select>
           </Prop>
-          <Prop label={t('Sichtbarkeit')}>
+          <Prop label={t('Visibility')}>
             <label className="check">
-              <input type="checkbox" checked={tk.internal} onChange={(e) => save({ internal: e.target.checked })} /> {t('Nur intern (im Kundenportal verborgen)')}
+              <input type="checkbox" checked={tk.internal} onChange={(e) => save({ internal: e.target.checked })} /> {t('Internal only (hidden in the client portal)')}
             </label>
           </Prop>
           {fields.map((f) => (
@@ -295,44 +295,44 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
             </Prop>
           ))}
           <div className="pm-side-assoc" data-tour="pm-task-links">
-            <AssociationsPanel type="task" id={tk.id} compact title={t('Verknüpfungen')} />
+            <AssociationsPanel type="task" id={tk.id} compact title={t('Associations')} />
           </div>
           <div className="pm-side-actions">
             <button
               type="button"
               className="btn small secondary"
               onClick={async () => {
-                const r = await act(() => api.post<Task>(`/api/pm/tasks/${tk.id}/duplicate`, {}), t('Dupliziert'));
+                const r = await act(() => api.post<Task>(`/api/pm/tasks/${tk.id}/duplicate`, {}), t('Duplicated'));
                 if (r) (onChanged(), open(r.id));
               }}
             >
-              <Icon name="copy" size={13} /> {t('Duplizieren')}
+              <Icon name="copy" size={13} /> {t('Duplicate')}
             </button>
             <button
               type="button"
               className="btn small secondary"
               onClick={async () => {
                 const data = { title: tk.title, description: tk.description, priority: tk.priority, tags: tk.tags, estimate_minutes: tk.estimate_minutes ?? undefined, checklist: tk.checklists.map((c) => ({ title: c.title, items: c.items.map((i) => i.text) })), subtasks: subtasks.map((s) => s.title) };
-                await act(() => api.post('/api/pm/templates', { name: tk.title, data }), t('Als Aufgabenvorlage gespeichert'));
+                await act(() => api.post('/api/pm/templates', { name: tk.title, data }), t('Saved as task template'));
               }}
             >
-              <Icon name="template" size={13} /> {t('Als Vorlage')}
+              <Icon name="template" size={13} /> {t('As template')}
             </button>
             <button
               type="button"
               className="btn small danger"
               onClick={async () => {
-                if (!confirmAsk(tk.subtasks.total ? t('Aufgabe mit allen Unteraufgaben löschen?') : t('Aufgabe löschen?'))) return;
+                if (!confirmAsk(tk.subtasks.total ? t('Delete the task with all its subtasks?') : t('Delete the task?'))) return;
                 if (await taskApi.remove(tk.id)) (onChanged(), onClose());
               }}
             >
-              <Icon name="trash" size={13} /> {t('Löschen')}
+              <Icon name="trash" size={13} /> {t('Delete')}
             </button>
           </div>
           <p className="muted small pm-meta">
-            {t('Angelegt')} {dt(tk.created_at)}
-            {tk.updated_at ? t(' · geändert {date}', { date: dt(tk.updated_at) }) : ''}
-            {project.billable ? '' : t(' · Projekt nicht abrechenbar')}
+            {t('Created')} {dt(tk.created_at)}
+            {tk.updated_at ? t(' · changed {date}', { date: dt(tk.updated_at) }) : ''}
+            {project.billable ? '' : t(' · project not billable')}
           </p>
           <p className="muted small">
             <ProjectDot color={project.color} /> {project.name}

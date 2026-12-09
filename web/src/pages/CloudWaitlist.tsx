@@ -46,7 +46,7 @@ export function CloudWaitlist() {
   if (!x) return <Spinner />;
   const remove = async (it: Item) => {
     if (!window.confirm(`${it.email} von der Warteliste löschen? Das lässt sich nicht rückgängig machen.`)) return;
-    if (await act(() => api.del(`/api/cloud/waitlist/${it.id}`), 'Gelöscht')) d.reload();
+    if (await act(() => api.del(`/api/cloud/waitlist/${it.id}`), 'Deleted')) d.reload();
   };
   return (
     <>
@@ -65,12 +65,12 @@ export function CloudWaitlist() {
         <p className="muted small" style={{ marginBottom: 0 }}>
           {x.forms
             ? `Einträge gehen in das Formular ${x.forms.form_id} des Sub-Accounts „${x.forms.location_name || x.forms.location_id}“ (PGHL_LANDING_LOCATION)${x.forms.doi ? ' mit Double-Opt-in' : ''} – dort stehen sie als Kontakte mit Einwilligungsnachweis. Hier steht nur, was vorher in der eingebauten Liste gelandet ist.`
-            : 'Einträge landen in der eingebauten Liste unten: E-Mail, optional Name und Tarif, Sprache, Einwilligungstext mit Zeitpunkt, IP nur als Hash. Die Liste verschickt nie selbst E-Mails.'}
+            : 'entries landen in the eingebauten Liste unten: E-Mail, optional Name and Tarif, Sprache, Einwilligungstext with Zeitpunkt, IP nur as Hash. the Liste verschickt never selbst E-Mails.'}
           {x.privacy_url ? ` Datenschutz-Link am Formular: ${x.privacy_url}` : ' Kein Datenschutz-Link gesetzt (PGHL_LANDING_PRIVACY_URL).'}
         </p>
       </div>
       <SortableGrid id="cloud-waitlist.stats" className="stats" style={{ margin: '12px 0' }}>
-        <Stat label="Einträge" value={x.total} />
+        <Stat label="Entries" value={x.total} />
         {Object.entries(PLAN).map(([k, n]) => (
           <Stat key={k} label={n} value={x.by_plan[k] ?? 0} />
         ))}
@@ -79,7 +79,7 @@ export function CloudWaitlist() {
       <div className="card">
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 12 }}>
           <div style={{ flex: '1 1 240px' }}>
-            <Input value={q} onChange={setQ} placeholder="Suchen (E-Mail oder Name)" aria-label="Warteliste durchsuchen" />
+            <Input value={q} onChange={setQ} placeholder="Suchen (E-Mail or Name)" aria-label="Warteliste durchsuchen" />
           </div>
           <a className="btn small secondary" href="/api/cloud/waitlist.csv" download>
             CSV exportieren
@@ -107,7 +107,7 @@ export function CloudWaitlist() {
                       {it.name && <div className="muted small">{it.name}</div>}
                     </td>
                     <td>{PLAN[it.plan] ?? '–'}</td>
-                    <td>{it.lang === 'en' ? 'Englisch' : 'Deutsch'}</td>
+                    <td>{it.lang === 'en' ? 'English' : 'German'}</td>
                     <td className="nowrap" title={it.consent_text}>
                       {dt(it.consent_at)}
                     </td>
@@ -122,7 +122,7 @@ export function CloudWaitlist() {
             </table>
           </div>
         ) : (
-          <Empty>{q ? 'Nichts gefunden.' : 'Noch niemand auf der Warteliste.'}</Empty>
+          <Empty>{q ? 'Nothing found.' : 'Noch niemand auf der Warteliste.'}</Empty>
         )}
         <p className="muted small" style={{ marginBottom: 0 }}>
           Auskunft und Löschung (DSGVO): Einträge einzeln löschen; der Export und jede Löschung stehen im Protokoll. Die eingebaute Liste sammelt ohne Double-Opt-in und sendet nie selbst – die Nachricht zum Start verschickst du einmal selbst, ohne weitere Werbung.

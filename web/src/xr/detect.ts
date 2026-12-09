@@ -2,7 +2,7 @@ import type { SpatialMode } from '../../../server/services/appearance-model';
 
 /**
  * Which XR device is this? Pure code (no DOM) so it can be tested with real user-agent strings; the thin wrapper at the
- * bottom reads the browser. Used by the theme store (Raum-Modus "Automatisch"), the Darstellung page and the XR button.
+ * bottom reads the browser. Used by the theme store (Raum-Modus "Automatic"), the Darstellung page and the XR button.
  *
  * Strong signals switch the Raum-Modus on by themselves; a weak one (the browser offers WebXR, e.g. a desktop with a
  * headset or the WebXR emulator) only shows a hint. User-agent strings of headsets change between releases, so the

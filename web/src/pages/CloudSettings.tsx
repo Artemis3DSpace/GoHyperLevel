@@ -13,16 +13,16 @@ type Metric = 'emails' | 'sms' | 'ai';
 const PLANS: [string, string][] = [
   ['solo', 'Solo'],
   ['team', 'Team'],
-  ['agency', 'Agentur'],
+  ['agency', 'Agency'],
 ];
 const FAIR: [string, string, string][] = [
   ['emails', 'E-Mails pro Monat', 'je Sub-Account'],
   ['sms', 'SMS pro Monat inklusive', '0 = nur zum Selbstkostenpreis'],
-  ['ai', 'KI-Aufrufe pro Monat inklusive', 'mit deinem Schlüssel – eigene Schlüssel sind unbegrenzt'],
+  ['ai', 'KI-Aufrufe pro Monat inklusive', 'with your Schlüssel – eigene Schlüssel are unbegrenzt'],
   ['storage_mb', 'Medien-Speicher in MB', 'je Sub-Account'],
 ];
 const METRICS: [Metric, string][] = [
-  ['emails', 'E-Mail'],
+  ['emails', 'Email'],
   ['sms', 'SMS'],
   ['ai', 'KI-Aufruf'],
 ];
@@ -30,14 +30,14 @@ const WEBHOOK_EVENTS = ['checkout.session.completed', 'customer.subscription.cre
 const OPERATOR: [string, string][] = [
   ['name', 'Firma / Name'],
   ['representative', 'Vertretungsberechtigt'],
-  ['street', 'Straße und Hausnummer'],
-  ['zip_city', 'PLZ und Ort'],
-  ['country', 'Land'],
-  ['email', 'E-Mail'],
-  ['phone', 'Telefon'],
+  ['street', 'Street and house number'],
+  ['zip_city', 'Postcode and city'],
+  ['country', 'Country'],
+  ['email', 'Email'],
+  ['phone', 'Phone'],
   ['vat_id', 'USt-IdNr.'],
   ['register', 'Handelsregister'],
-  ['hosting', 'Hosting-Anbieter und Serverstandort'],
+  ['hosting', 'Hosting-Anbieter and Serverstandort'],
 ];
 
 const euro = (cents: number) => (cents / 100).toLocaleString('de-DE', { minimumFractionDigits: 0, maximumFractionDigits: 2 });
@@ -105,7 +105,7 @@ export function CloudSettingsForm() {
   const flag = (k: keyof Form) => (v: boolean) => set({ [k]: v } as Partial<Form>);
   const save = async () => {
     setBusy(true);
-    const r = await act(() => api.put<any>('/api/cloud/console/settings', body(f)), 'Gespeichert');
+    const r = await act(() => api.put<any>('/api/cloud/console/settings', body(f)), 'Saved');
     setBusy(false);
     if (r) {
       setDirty(false);
@@ -121,7 +121,7 @@ export function CloudSettingsForm() {
     return `${euro(m)} € im Monat · ${y.toLocaleString('de-DE')} € im Jahr (${euro(Math.round((y * 100) / 12))} € je Monat)`;
   };
   const copy = (t: string) => {
-    void navigator.clipboard?.writeText(t).then(() => toast('Kopiert'), () => undefined);
+    void navigator.clipboard?.writeText(t).then(() => toast('Copied'), () => undefined);
   };
 
   return (
@@ -157,9 +157,9 @@ export function CloudSettingsForm() {
             />
           </Field>
         </div>
-        <Check checked={f.card_required} onChange={flag('card_required')} label="Zahlungsdaten schon beim Start verlangen (sonst beginnt die Testphase ohne Karte und das Konto wird danach schreibgeschützt)" />
+        <Check checked={f.card_required} onChange={flag('card_required')} label="Zahlungsdaten already beim Start verlangen (otherwise beginnt the Testphase without Karte and the Konto is danach schreibgeschützt)" />
         <Check checked={f.signup_open} onChange={flag('signup_open')} label="Neue Anmeldungen zulassen" />
-        <Field label="Kunden-Accounts im Tarif Agentur (0 = unbegrenzt)" hint="Fair Use: Kunden-Accounts einer Agentur sind für deren eigene Kunden gedacht, nicht zum Weiterverkauf der Software.">
+        <Field label="Kunden-Accounts im Tarif Agentur (0 = unbegrenzt)" hint="Fair Use: Kunden-Accounts a Agentur are for deren eigene Kunden gedacht, not to Weiterverkauf the Software.">
           <Input value={f.agency_max_clients} onChange={text('agency_max_clients')} inputMode="numeric" />
         </Field>
       </div>
@@ -188,7 +188,7 @@ export function CloudSettingsForm() {
                   </td>
                   {PLANS.map(([k, pl]) => (
                     <td key={k}>
-                      <Input aria-label={`${label}, ${pl}`} value={f.fair_use[k][m]} onChange={(v) => set({ fair_use: { ...f.fair_use, [k]: { ...f.fair_use[k], [m]: v } } })} inputMode="numeric" placeholder="unbegrenzt" />
+                      <Input aria-label={`${label}, ${pl}`} value={f.fair_use[k][m]} onChange={(v) => set({ fair_use: { ...f.fair_use, [k]: { ...f.fair_use[k], [m]: v } } })} inputMode="numeric" placeholder="unlimited" />
                     </td>
                   ))}
                 </tr>
@@ -205,7 +205,7 @@ export function CloudSettingsForm() {
                   value={f.overage[m]}
                   onChange={(v) => set({ overage: { ...f.overage, [m]: v } })}
                   options={[
-                    ['block', 'Sperren und Hinweis zeigen'],
+                    ['block', 'Sperren and Hinweis zeigen'],
                     ['bill', 'Zum Selbstkostenpreis weiterberechnen'],
                   ]}
                 />
@@ -225,16 +225,16 @@ export function CloudSettingsForm() {
         <h3 style={{ marginTop: 0 }}>Zahlungsausfall und Löschung</h3>
         <p className="muted small">Zahlung fehlgeschlagen → Hinweis und E-Mails → Kulanzzeit → Konto schreibgeschützt → Export angeboten und Löschung angekündigt → endgültig gelöscht. Exportieren geht bis zuletzt.</p>
         <div className="grid2">
-          <Field label="Kulanzzeit bis „schreibgeschützt“ (Tage)">
+          <Field label="Kulanzzeit until „schreibgeschützt“ (days)">
             <Input value={f.grace_days} onChange={text('grace_days')} inputMode="numeric" />
           </Field>
-          <Field label="Schreibgeschützt bis zur Ankündigung der Löschung (Tage)">
+          <Field label="Schreibgeschützt until zur Ankündigung the Löschung (days)">
             <Input value={f.retention_days} onChange={text('retention_days')} inputMode="numeric" />
           </Field>
-          <Field label="Von der Ankündigung bis zur Löschung (Tage)">
+          <Field label="Von the Ankündigung until zur Löschung (days)">
             <Input value={f.deletion_notice_days} onChange={text('deletion_notice_days')} inputMode="numeric" />
           </Field>
-          <Field label="Löschung auf Wunsch des Kunden nach (Tage)">
+          <Field label="Löschung on Wunsch des Kunden after (days)">
             <Input value={f.self_delete_days} onChange={text('self_delete_days')} inputMode="numeric" />
           </Field>
         </div>
@@ -268,14 +268,14 @@ export function CloudSettingsForm() {
         </p>
         <Check checked={f.stripe_tax} onChange={flag('stripe_tax')} label="Stripe Tax berechnet Umsatzsteuer automatisch (in Stripe unter Tax aktivieren)" />
         <Check checked={f.tax_id_collection} onChange={flag('tax_id_collection')} label="USt-IdNr. abfragen (Reverse-Charge bei Firmenkunden im EU-Ausland)" />
-        <Check checked={f.b2b_only} onChange={flag('b2b_only')} label="Nur Unternehmen (B2B): bei der Anmeldung Firmenname und USt-IdNr. oder die Bestätigung „Ich bestelle als Unternehmen“ verlangen – die AGB-Vorlage sagt „nur B2B“" />
+        <Check checked={f.b2b_only} onChange={flag('b2b_only')} label="Nur Unternehmen (B2B): for the Anmeldung Firmenname and USt-IdNr. or the Bestätigung „Ich bestelle as Unternehmen“ verlangen – the AGB-Vorlage sagt „nur B2B“" />
       </div>
 
       <div className="card" data-tour="cloud-protect">
         <h3 style={{ marginTop: 0 }}>Schutz vor Missbrauch</h3>
         <p className="muted small">Ohne Captcha: verstecktes Feld, Mindestzeit fürs Ausfüllen, Begrenzung je Adresse und E-Mail-Bestätigung.</p>
         <div className="grid2">
-          <Field label="Anmeldungen pro Stunde und Adresse">
+          <Field label="Anmeldungen pro Stunde and Adresse">
             <Input value={f.signups_per_ip_hour} onChange={text('signups_per_ip_hour')} inputMode="numeric" />
           </Field>
         </div>
@@ -283,7 +283,7 @@ export function CloudSettingsForm() {
         <Field label="Weitere gesperrte Domains" hint="Eine pro Zeile, z. B. wegwerf-mail.de">
           <Textarea value={f.extra_blocked_domains} onChange={text('extra_blocked_domains')} rows={3} />
         </Field>
-        <Field label="Anmeldung mit Google" hint={der.google_ready ? 'Aktiv. Die Weiterleitungs-URI in der Google-Konsole:' : 'Noch nicht eingerichtet – dafür Google-Anmeldung unter Einstellungen → Anmeldung (SSO) einrichten. Weiterleitungs-URI:'}>
+        <Field label="Anmeldung mit Google" hint={der.google_ready ? 'Aktiv. Die Weiterleitungs-URI in der Google-Konsole:' : 'still not set up – dafür Google-Anmeldung under Settings → Anmeldung (SSO) einrichten. Weiterleitungs-URI:'}>
           <div className="row" style={{ flexWrap: 'nowrap' }}>
             <code className="cloud-url grow">{der.google_redirect_uri}</code>
             <button className="btn secondary small" onClick={() => copy(der.google_redirect_uri)}>
@@ -296,16 +296,16 @@ export function CloudSettingsForm() {
       <div className="card" data-tour="cloud-domain">
         <h3 style={{ marginTop: 0 }}>Domain, Absender und Startinhalte</h3>
         <div className="grid2">
-          <Field label="Cloud-Domain" hint="Optional: Kunden bekommen <name>.<domain>. Dafür den DNS-Eintrag *.<domain> auf diesen Server setzen – mit dem Caddy-Profil kommt jedes Zertifikat beim ersten Aufruf von selbst. Leer = alle melden sich unter der Haupt-Adresse an.">
+          <Field label="Cloud-Domain" hint="Optional: Kunden bekommen <name>.<domain>. Dafür the DNS-Eintrag *.<domain> on diesen Server setzen – with the Caddy-Profil kommt jedes Zertifikat beim ersten Aufruf von selbst. Leer = alle melden sich under the Haupt-Adresse to.">
             <Input value={f.cloud_domain} onChange={text('cloud_domain')} placeholder="cloud.example.com" />
           </Field>
-          <Field label="Absender der System-Mails" hint="Aus diesem Sub-Account gehen Bestätigungs-, Willkommens- und Zahlungs-Mails raus.">
-            <Select value={f.mail_location_id} onChange={text('mail_location_id')} options={[['', 'Automatisch'], ...(der.locations as { id: string; name: string }[]).map((l) => [l.id, l.name] as [string, string])]} />
+          <Field label="Absender der System-Mails" hint="from diesem Sub-Account gehen Bestätigungs-, Willkommens- and Zahlungs-Mails raus.">
+            <Select value={f.mail_location_id} onChange={text('mail_location_id')} options={[['', 'Automatic'], ...(der.locations as { id: string; name: string }[]).map((l) => [l.id, l.name] as [string, string])]} />
           </Field>
-          <Field label="Startinhalte neuer Konten" hint="Ein Snapshot mit deinen Vorlagen. Leer = Standard-Pipeline und -Vorlagen.">
-            <Select value={f.default_snapshot_id} onChange={text('default_snapshot_id')} options={[['', 'Standard'], ...(der.snapshots as { id: string; name: string }[]).map((l) => [l.id, l.name] as [string, string])]} />
+          <Field label="Startinhalte neuer Konten" hint="a Snapshot with deinen Vorlagen. Leer = Standard-Pipeline and -Vorlagen.">
+            <Select value={f.default_snapshot_id} onChange={text('default_snapshot_id')} options={[['', 'Default'], ...(der.snapshots as { id: string; name: string }[]).map((l) => [l.id, l.name] as [string, string])]} />
           </Field>
-          <Field label="Support-E-Mail">
+          <Field label="Support email">
             <Input value={f.support_email} onChange={text('support_email')} type="email" />
           </Field>
           <Field label="Status-Seite">
@@ -330,7 +330,7 @@ export function CloudSettingsForm() {
       </div>
 
       <div className="cloud-savebar">
-        <span className="muted small">{dirty ? 'Ungespeicherte Änderungen' : 'Alles gespeichert'}</span>
+        <span className="muted small">{dirty ? 'Unsaved changes' : 'Alles gespeichert'}</span>
         <button className="btn" disabled={!dirty || busy} onClick={save}>
           Speichern
         </button>

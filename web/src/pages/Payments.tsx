@@ -10,7 +10,7 @@ import { fmtNumber, useT } from '../i18n';
 import { AuditBox, CreditNoteModal, DocsBox, FinaliseModal, LegalFields, LockBar, PaymentModal, PaymentsBox, StateBadge, StornoModal, TYPE_LABEL, fromCents, numberLabel, toCents, useInvoiceSettings } from './InvoiceLegal';
 
 /** The persisted status of a row that only carries it (children of a subscription template). */
-const STATUS: Record<string, [string, any]> = { draft: ['Entwurf', 'gray'], sent: ['offen', 'yellow'], paid: ['bezahlt', 'green'], void: ['storniert', 'red'], accepted: ['angenommen', 'green'] };
+const STATUS: Record<string, [string, any]> = { draft: ['Draft', 'gray'], sent: ['open', 'yellow'], paid: ['paid', 'green'], void: ['cancelled', 'red'], accepted: ['accepted', 'green'] };
 /** The server's document titles (Rechnung, Gutschrift …) are German message ids of the invoices catalog too. */
 
 const isOpen = (i: any) => i.state === 'open' || i.state === 'partially_paid';
@@ -31,22 +31,22 @@ export function Invoices() {
   const paidSum = moneyList(sumByCurrency(rows.filter((i) => i.state === 'paid'), (i) => i.total_cents - (i.deducted_cents ?? 0)));
   return (
     <>
-      <PageHead title={t('Rechnungen & Angebote')} sub={kind === 'invoice' ? t('Offen: {open} · Bezahlt: {paid}', { open: openSum, paid: paidSum }) : undefined}>
+      <PageHead title={t('Invoices & quotes')} sub={kind === 'invoice' ? t('Open: {open} · Paid: {paid}', { open: openSum, paid: paidSum }) : undefined}>
         <StripeStatusBadge />
         {(kind === 'invoice' || kind === 'estimate') && (
           <button
             className="btn"
             data-tour="invoices-new"
             onClick={async () => {
-              const r = await act(() => api.post<any>('/api/invoices', { kind: kind === 'estimate' ? 'estimate' : 'invoice', items: [{ name: t('Leistung'), qty: 1, price_cents: 0 }] }));
+              const r = await act(() => api.post<any>('/api/invoices', { kind: kind === 'estimate' ? 'estimate' : 'invoice', items: [{ name: t('Service'), qty: 1, price_cents: 0 }] }));
               if (r) navigate(`invoices/${r.id}`);
             }}
           >
-            + {kind === 'estimate' ? t('Angebot') : t('Rechnung')}
+            + {kind === 'estimate' ? t('Offer') : t('Invoice')}
           </button>
         )}
       </PageHead>
-      <Tabs tabs={[['invoice', t('Rechnungen')], ['credit_note', t('Gutschriften')], ['estimate', t('Angebote')], ['subscriptions', t('Abos')]]} value={kind} onChange={setKind} />
+      <Tabs tabs={[['invoice', t('Invoices')], ['credit_note', t('Credit notes')], ['estimate', t('Quotes')], ['subscriptions', t('Subscriptions')]]} value={kind} onChange={setKind} />
       {kind === 'subscriptions' ? (
         <Subscriptions />
       ) : list.loading && !list.data ? (
@@ -56,12 +56,12 @@ export function Invoices() {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Nr.')}</th>
-                <th>{t('Kunde')}</th>
-                <th>{t('Betrag')}</th>
+                <th>{t('No.')}</th>
+                <th>{t('Customer')}</th>
+                <th>{t('Amount')}</th>
                 <th>{t('Status')}</th>
-                <th>{t('Datum')}</th>
-                <th>{t('Fällig')}</th>
+                <th>{t('Date')}</th>
+                <th>{t('Due')}</th>
               </tr>
             </thead>
             <tbody>
@@ -70,13 +70,13 @@ export function Invoices() {
                   <td>
                     <strong>{numberLabel(i)}</strong>
                     <div className="muted small">
-                      {i.doc_title !== 'Rechnung' && i.doc_title !== 'Angebot' ? `${t(i.doc_title)}${i.title ? ' · ' : ''}` : ''}
+                      {i.doc_title !== 'Invoice' && i.doc_title !== 'Offer' ? `${t(i.doc_title)}${i.title ? ' · ' : ''}` : ''}
                       {i.title}
                     </div>
                     {linkOf[i.id] && (
-                      <div className="small" title={t('synchronisiert {date}', { date: d(linkOf[i.id].synced_at) })}>
+                      <div className="small" title={t('synced {date}', { date: d(linkOf[i.id].synced_at) })}>
                         <Badge tone="blue">
-                          {linkOf[i.id].provider === 'norman' ? 'Norman' : linkOf[i.id].provider === 'lexware' ? 'Lexware' : linkOf[i.id].provider === 'sevdesk' ? 'sevDesk' : t('Buchhaltung')} {linkOf[i.id].number}
+                          {linkOf[i.id].provider === 'norman' ? 'Norman' : linkOf[i.id].provider === 'lexware' ? 'Lexware' : linkOf[i.id].provider === 'sevdesk' ? 'sevDesk' : t('Accounting')} {linkOf[i.id].number}
                         </Badge>
                       </div>
                     )}
@@ -84,13 +84,13 @@ export function Invoices() {
                   <td>{i.contact_id ? name(i) : '–'}</td>
                   <td>
                     {money(i.total_cents, i.currency)}
-                    {i.state === 'partially_paid' && <div className="muted small">{t('offen {amount}', { amount: money(i.open_cents, i.currency) })}</div>}
+                    {i.state === 'partially_paid' && <div className="muted small">{t('{amount} open', { amount: money(i.open_cents, i.currency) })}</div>}
                   </td>
                   <td>
                     <StateBadge i={i} />
                     {/* calendar days in the sub-account's zone (server): the due day itself is not overdue yet */}
-                    {i.days_overdue > 0 && <Badge tone="red">{t('überfällig')}</Badge>}
-                    {i.recurring?.active && <Badge tone="purple">{t('Abo')}</Badge>}
+                    {i.days_overdue > 0 && <Badge tone="red">{t('overdue')}</Badge>}
+                    {i.recurring?.active && <Badge tone="purple">{t('Subscription')}</Badge>}
                     <StripePaidBadge p={stripePaid[i.id]} />
                   </td>
                   <td className="muted">{d(i.issued_at)}</td>
@@ -103,10 +103,10 @@ export function Invoices() {
       ) : (
         <Empty>
           {kind === 'credit_note'
-            ? t('Noch keine Gutschriften. Eine Gutschrift oder Stornorechnung entsteht aus einer festgeschriebenen Rechnung (Buttons „Gutschrift“ und „Stornieren“).')
+            ? t('No credit notes yet. A credit note or cancellation invoice is created from a finalised invoice (buttons “Credit note” and “Cancel invoice”).')
             : kind === 'invoice'
-              ? t('Noch keine Rechnungen.')
-              : t('Noch keine Angebote.')}
+              ? t('No invoices yet.')
+              : t('No quotes yet.')}
         </Empty>
       )}
     </>
@@ -193,7 +193,7 @@ function InvoiceEditorFor({ id }: { id: string }) {
           buyer_ref: i.buyer_ref ?? '',
         };
     if (metaLocked) return i;
-    const r = await act(() => api.patch<any>(`/api/invoices/${id}`, isCredit && !frozen ? { ...body, due_at: undefined } : body), t('Gespeichert'));
+    const r = await act(() => api.patch<any>(`/api/invoices/${id}`, isCredit && !frozen ? { ...body, due_at: undefined } : body), t('Saved'));
     if (r) await inv.reload();
     return r;
   };
@@ -201,74 +201,74 @@ function InvoiceEditorFor({ id }: { id: string }) {
     setModal(null);
     await inv.reload();
   };
-  const sendDirect = async () => (await save()) && act(() => api.post(`/api/invoices/${id}/send`), t('Per E-Mail gesendet')).then(() => inv.reload());
+  const sendDirect = async () => (await save()) && act(() => api.post(`/api/invoices/${id}/send`), t('Sent by email')).then(() => inv.reload());
   const setStatus = (status: string, ok: string) => act(() => api.patch(`/api/invoices/${id}`, { status }), ok).then((r) => r && inv.reload());
 
   return (
     <>
       <PageHead title={`${t(i.doc_title)} ${i.number}`.trim()} sub={<StateBadge i={i} />}>
         <Link to="invoices" className="btn secondary">
-          ← {t('Übersicht')}
+          ← {t('Overview')}
         </Link>
         {!metaLocked && (
           <button className="btn secondary" onClick={save}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         )}
         {!draft && (
           <a className="btn secondary" href={i.url} target="_blank" rel="noreferrer">
-            {t('Ansehen')} ↗
+            {t('View')} ↗
           </a>
         )}
-        {!draft && i.url && <ShareButton url={i.url} title={`${isQuote ? t('Angebot') : t('Rechnung')} ${i.number}`} />}
+        {!draft && i.url && <ShareButton url={i.url} title={`${isQuote ? t('Offer') : t('Invoice')} ${i.number}`} />}
         {draft && !isQuote && (
           <button className="btn secondary" data-tour="invoice-finalise" onClick={async () => (await save()) && setModal('finalise')}>
-            <Icon name="lock" /> {t('Festschreiben')}
+            <Icon name="lock" /> {t('Finalise')}
           </button>
         )}
         {draft && canMail && (
           <button className="btn" data-tour="invoice-send" onClick={async () => (isQuote ? sendDirect() : (await save()) && setModal('send'))}>
-            <Icon name="send" /> {t('Senden')}
+            <Icon name="send" /> {t('Send')}
           </button>
         )}
         {!isQuote && open && !isCredit && (
           <button className="btn" data-tour="invoice-pay" onClick={() => setModal('pay')}>
-            ✓ {t('Zahlung erfassen')}
+            ✓ {t('Record payment')}
           </button>
         )}
         {!draft && canMail && i.status !== 'void' && !isQuote && (
           <button className="btn secondary" onClick={sendDirect}>
-            {t('Erneut senden')}
+            {t('Send again')}
           </button>
         )}
         {isQuote && i.status === 'sent' && (
-          <button className="btn secondary" onClick={() => setStatus('accepted', t('Als angenommen markiert'))}>
-            {t('Angenommen')}
+          <button className="btn secondary" onClick={() => setStatus('accepted', t('Marked as accepted'))}>
+            {t('Answered')}
           </button>
         )}
         {isQuote && (i.status === 'sent' || i.status === 'accepted') && (
           <button className="btn" onClick={() => setModal('convert')}>
-            {t('In Rechnung umwandeln')}
+            {t('Convert to invoice')}
           </button>
         )}
         {i.kind === 'invoice' && i.locked && i.status !== 'void' && (
           <>
             <button className="btn secondary" data-tour="invoice-credit" onClick={() => setModal('credit')}>
-              {t('Gutschrift')}
+              {t('Credit note')}
             </button>
             <button className="btn ghost" data-tour="invoice-storno" onClick={() => setModal('storno')}>
-              {t('Stornieren')}
+              {t('Cancel invoice')}
             </button>
           </>
         )}
         {draft && (
-          <button className="btn danger" onClick={async () => confirmAsk(isQuote ? t('Angebot löschen?') : t('Entwurf löschen?')) && (await act(() => api.del(`/api/invoices/${id}`))) && navigate('invoices')}>
-            {t('Löschen')}
+          <button className="btn danger" onClick={async () => confirmAsk(isQuote ? t('Delete the quote?') : t('Delete the draft?')) && (await act(() => api.del(`/api/invoices/${id}`))) && navigate('invoices')}>
+            {t('Delete')}
           </button>
         )}
         {isQuote && i.status === 'sent' && (
-          <button className="btn ghost" onClick={() => confirmAsk(t('Angebot verwerfen?')) && setStatus('void', t('Angebot verworfen'))}>
-            {t('Verwerfen')}
+          <button className="btn ghost" onClick={() => confirmAsk(t('Discard the quote?')) && setStatus('void', t('Quote discarded'))}>
+            {t('Discard')}
           </button>
         )}
       </PageHead>
@@ -276,26 +276,26 @@ function InvoiceEditorFor({ id }: { id: string }) {
       <LockBar inv={i} />
       {draft && i.ref && (
         <div className="card notice-card">
-          {t('{title} zu', { title: t(i.doc_title) })} <Link to={`invoices/${i.ref.id}`}>{i.ref.number}</Link> – {t('Beträge werden als Abzug (negativ) gebucht.')}
+          {t('{title} for', { title: t(i.doc_title) })} <Link to={`invoices/${i.ref.id}`}>{i.ref.number}</Link> – {t('Amounts are booked as a deduction (negative).')}
         </div>
       )}
 
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div style={{ flex: '2 1 520px', minWidth: 0 }}>
           <div className="card">
-            <Field label={t('Kunde')} tour="invoice-customer">
+            <Field label={t('Customer')} tour="invoice-customer">
               {contact && i.contact_id ? (
                 <div>
                   <Link to={`contacts/${contact.id}`}>{contact.name}</Link> <span className="muted">{contact.email}</span>{' '}
                   {!frozen && (
                     <a href="#" onClick={(e) => (e.preventDefault(), set({ contact_id: null }), setContact(undefined))}>
-                      {t('ändern')}
+                      {t('change')}
                     </a>
                   )}
                 </div>
               ) : (
                 <>
-                  <Input value={q} onChange={setQ} placeholder={t('Kontakt suchen…')} aria-label={t('Kontakt suchen…')} disabled={frozen} />
+                  <Input value={q} onChange={setQ} placeholder={t('Search contacts…')} aria-label={t('Search contacts…')} disabled={frozen} />
                   {found.map((c) => (
                     <a key={c.id} href="#" style={{ display: 'block' }} onClick={(e) => (e.preventDefault(), set({ contact_id: c.id }), setQ(''))}>
                       {name(c)} <span className="muted">{c.email}</span>
@@ -304,19 +304,19 @@ function InvoiceEditorFor({ id }: { id: string }) {
                 </>
               )}
             </Field>
-            <Field label={t('Betreff / Titel')} tour="invoice-title">
-              <Input value={i.title} onChange={(v) => set({ title: v })} disabled={frozen} placeholder={t('z. B. Website-Relaunch')} />
+            <Field label={t('Subject / title')} tour="invoice-title">
+              <Input value={i.title} onChange={(v) => set({ title: v })} disabled={frozen} placeholder={t('e.g. website relaunch')} />
             </Field>
             <div className="table-wrap">
               <table className="t" data-tour="invoice-items">
                 <thead>
                   <tr>
-                    <th>{t('Position')}</th>
-                    <th style={{ width: 80 }}>{t('Menge')}</th>
-                    <th style={{ width: 96 }}>{t('Einheit')}</th>
-                    <th style={{ width: 110 }}>{t('Preis (€)')}</th>
-                    {mode === 'standard' && <th style={{ width: 84 }}>{t('USt %')}</th>}
-                    <th style={{ width: 110, textAlign: 'right' }}>{t('Summe')}</th>
+                    <th>{t('Item')}</th>
+                    <th style={{ width: 80 }}>{t('Quantity')}</th>
+                    <th style={{ width: 96 }}>{t('Unit')}</th>
+                    <th style={{ width: 110 }}>{t('Price (€)')}</th>
+                    {mode === 'standard' && <th style={{ width: 84 }}>{t('VAT %')}</th>}
+                    <th style={{ width: 110, textAlign: 'right' }}>{t('Total')}</th>
                     <th style={{ width: 30 }}></th>
                   </tr>
                 </thead>
@@ -324,27 +324,27 @@ function InvoiceEditorFor({ id }: { id: string }) {
                   {i.items.map((x: any, n: number) => (
                     <tr key={n}>
                       <td>
-                        <Input value={x.name} onChange={(v) => setItem(n, { name: v })} disabled={frozen} aria-label={t('Position')} />
-                        <Input value={x.description} onChange={(v) => setItem(n, { description: v })} disabled={frozen} placeholder={t('Beschreibung')} aria-label={t('Beschreibung')} style={{ marginTop: 4, fontSize: 12 }} />
+                        <Input value={x.name} onChange={(v) => setItem(n, { name: v })} disabled={frozen} aria-label={t('Item')} />
+                        <Input value={x.description} onChange={(v) => setItem(n, { description: v })} disabled={frozen} placeholder={t('Description')} aria-label={t('Description')} style={{ marginTop: 4, fontSize: 12 }} />
                       </td>
                       <td>
-                        <Input type="number" value={Math.abs(x.qty)} onChange={(v) => setItem(n, { qty: sign * Math.abs(Number(v)) })} disabled={frozen} aria-label={t('Menge')} />
+                        <Input type="number" value={Math.abs(x.qty)} onChange={(v) => setItem(n, { qty: sign * Math.abs(Number(v)) })} disabled={frozen} aria-label={t('Quantity')} />
                       </td>
                       <td>
-                        <Select value={x.unit ?? 'C62'} onChange={(v) => setItem(n, { unit: v })} aria={t('Einheit')} options={(cfg.data?.units ?? [{ code: 'C62', label: 'Stk.' }]).map((u: any) => [u.code, t(u.label)] as [string, string])} />
+                        <Select value={x.unit ?? 'C62'} onChange={(v) => setItem(n, { unit: v })} aria={t('Unit')} options={(cfg.data?.units ?? [{ code: 'C62', label: 'pcs' }]).map((u: any) => [u.code, t(u.label)] as [string, string])} />
                       </td>
                       <td>
                         <PriceInput cents={x.price_cents} onChange={(c) => setItem(n, { price_cents: c })} disabled={frozen} />
                       </td>
                       {mode === 'standard' && (
                         <td>
-                          <Input type="number" value={x.tax_rate} onChange={(v) => setItem(n, { tax_rate: Number(v) })} disabled={frozen} aria-label={t('USt %')} />
+                          <Input type="number" value={x.tax_rate} onChange={(v) => setItem(n, { tax_rate: Number(v) })} disabled={frozen} aria-label={t('VAT %')} />
                         </td>
                       )}
                       <td style={{ textAlign: 'right' }}>{money(lineCents(x), i.currency)}</td>
                       <td>
                         {!frozen && i.items.length > 1 && (
-                          <button className="icon-btn" onClick={() => set({ items: i.items.filter((_: any, j: number) => j !== n) })} aria-label={t('Position entfernen')}>
+                          <button className="icon-btn" onClick={() => set({ items: i.items.filter((_: any, j: number) => j !== n) })} aria-label={t('Remove item')}>
                             ✕
                           </button>
                         )}
@@ -357,13 +357,13 @@ function InvoiceEditorFor({ id }: { id: string }) {
             {!frozen && (
               <div className="row" style={{ marginTop: 8 }}>
                 <button className="btn small secondary" onClick={() => set({ items: [...i.items, { name: '', qty: sign, price_cents: 0, tax_rate: mode === 'standard' ? (i.items[0]?.tax_rate ?? 19) : 0 }] })}>
-                  + {t('Position')}
+                  + {t('Item')}
                 </button>
                 {(products.data ?? []).length > 0 && (
                   <div style={{ width: 240 }}>
                     <Select
                       value=""
-                      placeholder={`+ ${t('Produkt einfügen…')}`}
+                      placeholder={`+ ${t('Insert product…')}`}
                       options={products.data!.map((p) => [p.id, `${p.name} (${money(p.price_cents)})`])}
                       onChange={(v) => {
                         const p = products.data!.find((x) => x.id === v);
@@ -377,7 +377,7 @@ function InvoiceEditorFor({ id }: { id: string }) {
             <table className="totals" style={{ marginLeft: 'auto', marginTop: 12, minWidth: 260 }}>
               <tbody>
                 <tr>
-                  <td>{mode === 'standard' ? t('Netto') : t('Summe')}</td>
+                  <td>{mode === 'standard' ? t('Net') : t('Total')}</td>
                   <td style={{ textAlign: 'right' }}>{money(tot.sub, i.currency)}</td>
                 </tr>
                 {mode === 'standard' &&
@@ -385,13 +385,13 @@ function InvoiceEditorFor({ id }: { id: string }) {
                     .filter((g) => g.rate > 0 || g.tax !== 0)
                     .map((g) => (
                       <tr key={g.rate}>
-                        <td>{t('USt. {rate} %', { rate: fmtRate(g.rate) })}</td>
+                        <td>{t('VAT {rate} %', { rate: fmtRate(g.rate) })}</td>
                         <td style={{ textAlign: 'right' }}>{money(g.tax, i.currency)}</td>
                       </tr>
                     ))}
                 <tr>
                   <td>
-                    <strong>{t('Gesamt')}</strong>
+                    <strong>{t('Total')}</strong>
                   </td>
                   <td style={{ textAlign: 'right' }}>
                     <strong>{money(tot.total, i.currency)}</strong>
@@ -399,14 +399,14 @@ function InvoiceEditorFor({ id }: { id: string }) {
                 </tr>
                 {i.deducted_cents > 0 && (
                   <tr>
-                    <td>{t('abzgl. Abschläge')}</td>
+                    <td>{t('less partial payments')}</td>
                     <td style={{ textAlign: 'right' }}>{money(-i.deducted_cents, i.currency)}</td>
                   </tr>
                 )}
                 {i.deducted_cents > 0 && (
                   <tr>
                     <td>
-                      <strong>{t('Noch zu zahlen')}</strong>
+                      <strong>{t('Still to pay')}</strong>
                     </td>
                     <td style={{ textAlign: 'right' }}>
                       <strong>{money(tot.total - i.deducted_cents, i.currency)}</strong>
@@ -419,13 +419,13 @@ function InvoiceEditorFor({ id }: { id: string }) {
           {!isQuote && cfg.data && <LegalFields inv={i} set={set} frozen={frozen} settings={cfg.data} />}
           {(i.credit_notes ?? []).length > 0 && (
             <div className="card" style={{ marginTop: 12 }}>
-              <h3 style={{ marginBottom: 8 }}>{t('Gutschriften und Stornos')}</h3>
+              <h3 style={{ marginBottom: 8 }}>{t('Credit notes and cancellations')}</h3>
               <table className="t">
                 <tbody>
                   {i.credit_notes.map((c: any) => (
                     <tr key={c.id} className="click" {...pressable(() => navigate(`invoices/${c.id}`))}>
                       <td>
-                        <strong>{c.number || t('Entwurf')}</strong> <span className="muted small">{c.credit_type === 'storno' ? t('Stornorechnung') : t('Gutschrift')}</span>
+                        <strong>{c.number || t('Draft')}</strong> <span className="muted small">{c.credit_type === 'storno' ? t('Cancellation invoice') : t('Credit note')}</span>
                       </td>
                       <td>{d(c.issued_at)}</td>
                       <td style={{ textAlign: 'right' }}>{money(c.total_cents, c.currency)}</td>
@@ -437,13 +437,13 @@ function InvoiceEditorFor({ id }: { id: string }) {
           )}
           {(i.converted ?? []).length > 0 && (
             <div className="card" style={{ marginTop: 12 }}>
-              <h3 style={{ marginBottom: 8 }}>{t('Aus diesem Angebot')}</h3>
+              <h3 style={{ marginBottom: 8 }}>{t('From this quote')}</h3>
               <table className="t">
                 <tbody>
                   {i.converted.map((c: any) => (
                     <tr key={c.id} className="click" {...pressable(() => navigate(`invoices/${c.id}`))}>
                       <td>
-                        <strong>{c.number || t('Entwurf')}</strong> <span className="muted small">{t(TYPE_LABEL[c.inv_type] ?? 'Rechnung')}</span>
+                        <strong>{c.number || t('Draft')}</strong> <span className="muted small">{t(TYPE_LABEL[c.inv_type] ?? 'Invoice')}</span>
                       </td>
                       <td style={{ textAlign: 'right' }}>{money(c.total_cents, c.currency)}</td>
                     </tr>
@@ -456,29 +456,29 @@ function InvoiceEditorFor({ id }: { id: string }) {
         <div style={{ flex: '1 1 280px', minWidth: 0 }}>
           <div className="card" data-tour="invoice-side">
             {!isQuote && !isCredit && (
-              <Field label={t('Fällig am')} hint={i.skonto ? t('Skonto: {percent} % bei Zahlung innerhalb von {days} Tagen', { percent: fmtRate(i.skonto.percent), days: i.skonto.days }) : undefined}>
+              <Field label={t('Due on')} hint={i.skonto ? t('Early payment discount: {percent} % if paid within {days} days', { percent: fmtRate(i.skonto.percent), days: i.skonto.days }) : undefined}>
                 <Input type="date" value={i.due_at?.slice(0, 10)} onChange={(v) => set({ due_at: v ? new Date(v).toISOString() : null })} disabled={metaLocked} />
               </Field>
             )}
-            <Field label={t('Hinweise auf dem Dokument')}>
+            <Field label={t('Notes on the document')}>
               <Textarea value={i.notes} onChange={(v) => set({ notes: v })} disabled={metaLocked} />
             </Field>
             {!isCredit && (
-              <Field label={t('Online-Zahlungslink (optional)')} hint={t('z. B. Stripe Payment Link oder PayPal.me – sonst Überweisung (IBAN in Einstellungen)')}>
+              <Field label={t('Online payment link (optional)')} hint={t('e.g. a Stripe Payment Link or PayPal.me – otherwise bank transfer (IBAN in settings)')}>
                 <Input value={i.payment_link} onChange={(v) => set({ payment_link: v })} disabled={metaLocked} />
               </Field>
             )}
             {!draft && (
-              <Field label={t('Kunden-Link')}>
+              <Field label={t('Customer link')}>
                 <CodeBox text={i.url} />
               </Field>
             )}
-            {i.paid_at && i.status === 'paid' && !isCredit && <p>{t('Bezahlt am {date}', { date: d(i.paid_at) })}</p>}
+            {i.paid_at && i.status === 'paid' && !isCredit && <p>{t('Paid on {date}', { date: d(i.paid_at) })}</p>}
             <StripeInvoiceBox inv={i} />
             {i.kind === 'invoice' && !i.parent_id && i.status !== 'void' && <RecurringBox inv={i} onSaved={() => inv.reload()} />}
             {i.parent_id && (
               <p className="muted small">
-                {t('Automatisch erzeugt aus dem Abo')} <Link to={`invoices/${i.parent_id}`}>{t('öffnen')}</Link>
+                {t('Created automatically from the subscription')} <Link to={`invoices/${i.parent_id}`}>{t('open')}</Link>
               </p>
             )}
           </div>
@@ -513,28 +513,28 @@ function ConvertModal({ inv, onClose }: { inv: any; onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
-    const r = await act(() => api.post<any>(`/api/invoices/${inv.id}/convert`, { inv_type: type }), t('Rechnung als Entwurf angelegt'));
+    const r = await act(() => api.post<any>(`/api/invoices/${inv.id}/convert`, { inv_type: type }), t('Invoice created as a draft'));
     setBusy(false);
     if (r) navigate(`invoices/${r.id}`);
   };
   return (
     <Modal
-      title={t('Angebot {number} in Rechnung umwandeln', { number: inv.number })}
+      title={t('Convert quote {number} to an invoice', { number: inv.number })}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button className="btn" disabled={busy} onClick={go}>
-            {t('Rechnung anlegen')}
+            {t('Create invoice')}
           </button>
         </>
       }
     >
-      <p style={{ marginTop: 0 }}>{t('Positionen, Kunde und Steuerbehandlung werden aus dem Angebot übernommen; die Rechnung verweist auf das Angebot. Du kannst sie noch bearbeiten, bevor du sie festschreibst. Ein Angebot lässt sich mehrfach umwandeln (z. B. Abschlag und Schluss).')}</p>
-      <Field label={t('Art der Rechnung')}>
-        <Select value={type} onChange={setType} options={[['standard', t('Rechnung')], ['partial', t('Abschlagsrechnung')], ['final', t('Schlussrechnung (zieht Abschläge ab)')]]} />
+      <p style={{ marginTop: 0 }}>{t('Items, customer and tax treatment are taken from the quote; the invoice refers to the quote. You can still edit it before you finalise it. A quote can be converted several times (e.g. partial and final invoice).')}</p>
+      <Field label={t('Type of invoice')}>
+        <Select value={type} onChange={setType} options={[['standard', t('Invoice')], ['partial', t('Partial invoice')], ['final', t('Final invoice (deducts partial invoices)')]]} />
       </Field>
     </Modal>
   );
@@ -542,10 +542,10 @@ function ConvertModal({ inv, onClose }: { inv: any; onClose: () => void }) {
 
 /** [interval, German label] – labels are message ids of the invoices catalog. */
 const INTERVALS: [string, string][] = [
-  ['week', 'wöchentlich'],
-  ['month', 'monatlich'],
-  ['quarter', 'vierteljährlich'],
-  ['year', 'jährlich'],
+  ['week', 'weekly'],
+  ['month', 'monthly'],
+  ['quarter', 'quarterly'],
+  ['year', 'yearly'],
 ];
 
 function RecurringBox({ inv, onSaved }: { inv: any; onSaved: (r: any) => void }) {
@@ -557,36 +557,36 @@ function RecurringBox({ inv, onSaved }: { inv: any; onSaved: (r: any) => void })
   };
   const [f, setF] = useState<any>(r ?? { interval: 'month', next_at: '', auto_send: true, end_at: '' });
   const save = async (next: any) => {
-    const res = await act(() => api.patch(`/api/invoices/${inv.id}`, { recurring: next }), next ? t('Abo gespeichert') : t('Abo beendet'));
+    const res = await act(() => api.patch(`/api/invoices/${inv.id}`, { recurring: next }), next ? t('Subscription saved') : t('Subscription ended'));
     if (res) onSaved(res);
   };
   return (
     <div className="card" style={{ background: 'var(--bg)', marginTop: 12 }} data-tour="invoice-recurring">
-      <h3 style={{ marginBottom: 8 }}><Icon name="repeat" /> {t('Wiederkehrend (Abo)')}</h3>
-      <p className="muted small" style={{ marginTop: 0 }}>{t('Diese Rechnung wird zur Vorlage: zum Termin entsteht automatisch eine neue Rechnung mit eigener Nummer.')}</p>
+      <h3 style={{ marginBottom: 8 }}><Icon name="repeat" /> {t('Recurring (subscription)')}</h3>
+      <p className="muted small" style={{ marginTop: 0 }}>{t('This invoice becomes a template: on each date a new invoice with its own number is created automatically.')}</p>
       <div className="grid2">
-        <Field label={t('Intervall')}>
+        <Field label={t('Interval')}>
           <Select value={f.interval} onChange={(v) => setF({ ...f, interval: v })} options={INTERVALS.map(([k, l]) => [k, t(l)] as [string, string])} />
         </Field>
-        <Field label={t('Nächste Rechnung am')}>
+        <Field label={t('Next invoice on')}>
           <Input type="date" value={f.next_at?.slice(0, 10)} onChange={(v) => setF({ ...f, next_at: v ? new Date(v + 'T08:00:00').toISOString() : '' })} />
         </Field>
-        <Field label={t('Endet am (optional)')}>
+        <Field label={t('Ends on (optional)')}>
           <Input type="date" value={f.end_at?.slice(0, 10)} onChange={(v) => setF({ ...f, end_at: v ? new Date(v + 'T23:59:00').toISOString() : '' })} />
         </Field>
       </div>
-      <Check checked={f.auto_send !== false} onChange={(v) => setF({ ...f, auto_send: v })} label={t('Automatisch per E-Mail an den Kunden senden')} />
+      <Check checked={f.auto_send !== false} onChange={(v) => setF({ ...f, auto_send: v })} label={t('Send to the customer by email automatically')} />
       <div className="actions" style={{ marginTop: 8 }}>
         <button className="btn small" disabled={!f.next_at} onClick={() => save({ ...f, active: true })}>
-          {r ? t('Abo speichern') : t('Abo starten')}
+          {r ? t('Save subscription') : t('Start subscription')}
         </button>
         {r && (
-          <button className="btn small ghost" onClick={() => confirmAsk(t('Abo beenden? Bisherige Rechnungen bleiben.')) && save(null)}>
-            {t('Beenden')}
+          <button className="btn small ghost" onClick={() => confirmAsk(t('End the subscription? Existing invoices stay.')) && save(null)}>
+            {t('End')}
           </button>
         )}
       </div>
-      {r && <p className="small">{r.active ? t('Nächste Rechnung: {date} ({interval})', { date: d(r.next_at), interval: intervalLabel(r.interval) }) : t('Abo beendet.')}</p>}
+      {r && <p className="small">{r.active ? t('Next invoice: {date} ({interval})', { date: d(r.next_at), interval: intervalLabel(r.interval) }) : t('Subscription ended.')}</p>}
       {inv.children?.length > 0 && (
         <table className="t" style={{ marginTop: 8 }}>
           <tbody>
@@ -617,18 +617,18 @@ function Subscriptions() {
   return list.data?.length ? (
     <>
       <p>
-        {t('Wiederkehrender Umsatz:')} <strong>{t('{amount} / Monat', { amount: moneyList(mrr) })}</strong>
+        {t('Recurring revenue:')} <strong>{t('{amount} / month', { amount: moneyList(mrr) })}</strong>
       </p>
       <div className="table-wrap">
         <table className="t">
           <thead>
             <tr>
-              <th>{t('Kunde')}</th>
-              <th>{t('Leistung')}</th>
-              <th>{t('Betrag')}</th>
-              <th>{t('Intervall')}</th>
-              <th>{t('Nächste')}</th>
-              <th>{t('Erzeugt')}</th>
+              <th>{t('Customer')}</th>
+              <th>{t('Service')}</th>
+              <th>{t('Amount')}</th>
+              <th>{t('Interval')}</th>
+              <th>{t('Next')}</th>
+              <th>{t('Created')}</th>
             </tr>
           </thead>
           <tbody>
@@ -641,7 +641,7 @@ function Subscriptions() {
                   const l = INTERVALS.find((x) => x[0] === s.recurring.interval)?.[1];
                   return l ? t(l) : s.recurring.interval;
                 })()}</td>
-                <td>{s.recurring.active ? d(s.recurring.next_at) : <Badge>{t('beendet')}</Badge>}</td>
+                <td>{s.recurring.active ? d(s.recurring.next_at) : <Badge>{t('ended')}</Badge>}</td>
                 <td>{s.issued}</td>
               </tr>
             ))}
@@ -650,7 +650,7 @@ function Subscriptions() {
       </div>
     </>
   ) : (
-    <Empty>{t('Noch keine Abos. Öffne eine Rechnung und starte dort „Wiederkehrend“ – z. B. für Website-Wartung oder Hosting deiner Kunden.')}</Empty>
+    <Empty>{t('No subscriptions yet. Open an invoice and start “Recurring” there – e.g. for website maintenance or hosting for your clients.')}</Empty>
   );
 }
 
@@ -658,7 +658,7 @@ function PriceInput({ cents, onChange, disabled }: { cents: number; onChange: (c
   const t = useT('invoices');
   const [v, setV] = useState(fromCents(cents));
   useEffect(() => setV(fromCents(cents)), [cents]);
-  return <input value={v} disabled={disabled} inputMode="decimal" aria-label={t('Preis (€)')} onChange={(e) => setV(e.target.value)} onBlur={() => onChange(toCents(v))} />;
+  return <input value={v} disabled={disabled} inputMode="decimal" aria-label={t('Price (€)')} onChange={(e) => setV(e.target.value)} onBlur={() => onChange(toCents(v))} />;
 }
 
 export function Products() {
@@ -668,7 +668,7 @@ export function Products() {
   const [edit, setEdit] = useState<any>(null);
   const save = async () => {
     const body = { ...edit, price_cents: toCents(edit.price) };
-    const r = await act(() => (edit.id ? api.patch(`/api/products/${edit.id}`, body) : api.post('/api/products', body)), t('Gespeichert'));
+    const r = await act(() => (edit.id ? api.patch(`/api/products/${edit.id}`, body) : api.post('/api/products', body)), t('Saved'));
     if (r) {
       setEdit(null);
       list.reload();
@@ -676,9 +676,9 @@ export function Products() {
   };
   return (
     <>
-      <PageHead title={t('Produkte')} sub={t('Leistungen und Preise für Rechnungen und Angebote')}>
+      <PageHead title={t('Products')} sub={t('Services and prices for invoices and quotes')}>
         <button className="btn" data-tour="products-new" onClick={() => setEdit({ name: '', price: '', tax_rate: '' })}>
-          + {t('Produkt')}
+          + {t('Product')}
         </button>
       </PageHead>
       {(list.data ?? []).length ? (
@@ -687,9 +687,9 @@ export function Products() {
             <thead>
               <tr>
                 <th>{t('Name')}</th>
-                <th>{t('Preis')}</th>
-                <th>{t('USt')}</th>
-                <th>{t('Intervall')}</th>
+                <th>{t('Price')}</th>
+                <th>{t('VAT')}</th>
+                <th>{t('Interval')}</th>
                 <th></th>
               </tr>
             </thead>
@@ -701,15 +701,15 @@ export function Products() {
                     <div className="muted small">{p.description}</div>
                   </td>
                   <td>{money(p.price_cents, p.currency)}</td>
-                  <td>{p.tax_rate ?? t('Standard')}</td>
-                  <td>{p.recurring === 'month' ? t('monatlich') : p.recurring === 'year' ? t('jährlich') : t('einmalig')}</td>
+                  <td>{p.tax_rate ?? t('Default')}</td>
+                  <td>{p.recurring === 'month' ? t('monthly') : p.recurring === 'year' ? t('yearly') : t('one-off')}</td>
                   <td className="actions">
                     <ProductBuyLink product={p} links={buyLinks} />
                     <button className="btn small secondary" onClick={() => setEdit({ ...p, price: fromCents(p.price_cents), tax_rate: p.tax_rate ?? '' })}>
-                      {t('Bearbeiten')}
+                      {t('Edit')}
                     </button>
-                    <button className="btn small ghost" onClick={() => confirmAsk(t('Löschen?')) && act(() => api.del(`/api/products/${p.id}`)).then(list.reload)}>
-                      {t('Löschen')}
+                    <button className="btn small ghost" onClick={() => confirmAsk(t('Delete?')) && act(() => api.del(`/api/products/${p.id}`)).then(list.reload)}>
+                      {t('Delete')}
                     </button>
                   </td>
                 </tr>
@@ -718,29 +718,29 @@ export function Products() {
           </table>
         </div>
       ) : (
-        <Empty>{t('Noch keine Produkte.')}</Empty>
+        <Empty>{t('No products yet.')}</Empty>
       )}
       {edit && (
-        <Modal title={t('Produkt')} onClose={() => setEdit(null)} footer={<button className="btn" onClick={save}>{t('Speichern')}</button>}>
+        <Modal title={t('Product')} onClose={() => setEdit(null)} footer={<button className="btn" onClick={save}>{t('Save')}</button>}>
           <Field label={t('Name')}>
             <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
           </Field>
-          <Field label={t('Beschreibung')}>
+          <Field label={t('Description')}>
             <Textarea value={edit.description} onChange={(v) => setEdit({ ...edit, description: v })} />
           </Field>
           <div className="grid2">
-            <Field label={t('Preis netto (€)')} tour="product-price">
+            <Field label={t('Net price (€)')} tour="product-price">
               <Input value={edit.price} onChange={(v) => setEdit({ ...edit, price: v })} inputMode="decimal" />
             </Field>
-            <Field label={t('Intervall')} tour="product-interval">
-              <Select value={edit.recurring ?? ''} onChange={(v) => setEdit({ ...edit, recurring: v })} options={[['', t('einmalig')], ['month', t('monatlich')], ['year', t('jährlich')]]} />
+            <Field label={t('Interval')} tour="product-interval">
+              <Select value={edit.recurring ?? ''} onChange={(v) => setEdit({ ...edit, recurring: v })} options={[['', t('one-off')], ['month', t('monthly')], ['year', t('yearly')]]} />
             </Field>
           </div>
           <MoreFields id="product-editor" values={[edit.tax_rate, edit.payment_link]}>
-            <Field label={t('USt % (leer = Standard)')}>
+            <Field label={t('VAT % (empty = standard)')}>
               <Input value={edit.tax_rate} onChange={(v) => setEdit({ ...edit, tax_rate: v })} />
             </Field>
-            <Field label={t('Zahlungslink (Stripe/PayPal, optional)')}>
+            <Field label={t('Payment link (Stripe/PayPal, optional)')}>
               <Input value={edit.payment_link} onChange={(v) => setEdit({ ...edit, payment_link: v })} />
             </Field>
           </MoreFields>

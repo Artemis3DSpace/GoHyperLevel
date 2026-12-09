@@ -44,12 +44,12 @@ const pct = (v: number | null) => (v === null ? '–' : `${(Math.floor(v * 10000
 function useStatusLabels() {
   const t = useT('ops');
   return {
-    check: { ok: t('in Ordnung'), warn: t('Warnung'), fail: t('Fehler'), off: t('aus') } as Record<string, string>,
-    run: { running: t('läuft'), ok: t('erfolgreich'), failed: t('fehlgeschlagen') } as Record<string, string>,
-    impact: { minor: t('Eingeschränkt'), major: t('Störung'), maintenance: t('Wartung') } as Record<string, string>,
-    incident: { investigating: t('Wird untersucht'), identified: t('Ursache gefunden'), monitoring: t('Wird beobachtet'), resolved: t('Behoben') } as Record<string, string>,
-    current: { ok: t('In Betrieb'), degraded: t('Eingeschränkt'), outage: t('Störung'), maintenance: t('Wartung'), unknown: t('Keine Daten') } as Record<string, string>,
-    alert: { firing: t('aktiv'), resolved: t('behoben'), event: t('Meldung') } as Record<string, string>,
+    check: { ok: t('OK'), warn: t('Warning'), fail: t('Error'), off: t('off') } as Record<string, string>,
+    run: { running: t('running'), ok: t('succeeded'), failed: t('failed') } as Record<string, string>,
+    impact: { minor: t('Degraded'), major: t('Outage'), maintenance: t('Maintenance') } as Record<string, string>,
+    incident: { investigating: t('Investigating'), identified: t('Identified'), monitoring: t('Monitoring'), resolved: t('Resolved') } as Record<string, string>,
+    current: { ok: t('Operational'), degraded: t('Degraded'), outage: t('Outage'), maintenance: t('Maintenance'), unknown: t('No data') } as Record<string, string>,
+    alert: { firing: t('active'), resolved: t('resolved'), event: t('Notice') } as Record<string, string>,
   };
 }
 
@@ -59,10 +59,10 @@ function Health() {
   const o = useLoad(() => api.get('/api/admin/ops'), []);
   if (!o.data) return o.error ? <Empty>{o.error}</Empty> : <Spinner />;
   const d = o.data;
-  const names: Record<string, string> = { db: t('Datenbank'), disk: t('Speicherplatz'), tick: t('Hintergrund-Aufgaben'), backup: t('Backup') };
+  const names: Record<string, string> = { db: t('Database'), disk: t('Disk space'), tick: t('Background jobs'), backup: t('Backup') };
   return (
     <div className="card" style={{ padding: 16, marginBottom: 16 }} data-tour="ops-health">
-      <h3 style={{ marginTop: 0 }}>{t('Gesundheit und Alarme')}</h3>
+      <h3 style={{ marginTop: 0 }}>{t('Health and alerts')}</h3>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
         {Object.entries(d.health.checks as Record<string, CheckRow>).map(([k, c]) => (
           <span key={k} title={c.detail}>
@@ -74,19 +74,19 @@ function Health() {
         ))}
       </div>
       <p className="muted small" style={{ marginBottom: 4 }}>
-        {t('Adresse für externe Überwachung (UptimeRobot, Better Stack, Uptime Kuma) – antwortet 503, sobald eine Prüfung fehlschlägt:')}
+        {t('Address for external monitoring (UptimeRobot, Better Stack, Uptime Kuma) – answers 503 as soon as a check fails:')}
       </p>
       <CodeBox text={d.healthz} />
       <p className="small" style={{ marginTop: 12 }}>
-        <strong>{t('Alarme gehen an:')}</strong> {d.channels.email.length ? d.channels.email.join(', ') : t('keine E-Mail-Empfänger')} ·{' '}
-        {d.channels.push < 0 ? t('Push aus') : t('Push an {n} Admin-Geräte', { n: d.channels.push })} · {d.channels.webhook ? t('Webhook {host}', { host: d.channels.webhook }) : t('kein Webhook')}
+        <strong>{t('Alerts go to:')}</strong> {d.channels.email.length ? d.channels.email.join(', ') : t('no e-mail recipients')} ·{' '}
+        {d.channels.push < 0 ? t('push off') : t('push to {n} admin devices', { n: d.channels.push })} · {d.channels.webhook ? t('webhook {host}', { host: d.channels.webhook }) : t('no webhook')}
       </p>
-      <button className="btn small secondary" onClick={() => act(() => api.post('/api/admin/ops/test-alert'), t('Test-Alarm gesendet')).then(() => o.reload())}>
-        {t('Test-Alarm senden')}
+      <button className="btn small secondary" onClick={() => act(() => api.post('/api/admin/ops/test-alert'), t('Test alert sent')).then(() => o.reload())}>
+        {t('Send test alert')}
       </button>
-      <h4>{t('Letzte Alarme')}</h4>
+      <h4>{t('Recent alerts')}</h4>
       {!d.recent.length ? (
-        <Empty>{t('Noch keine Alarme.')}</Empty>
+        <Empty>{t('No alerts yet.')}</Empty>
       ) : (
         <div className="table-wrap">
           <table className="t">
@@ -127,42 +127,42 @@ function Backups() {
   const start = (path: string, ok: string) => act(() => api.post(path), ok).then(() => o.reload());
   return (
     <div className="card" style={{ padding: 16, marginBottom: 16 }} data-tour="ops-backup">
-      <h3 style={{ marginTop: 0 }}>{t('Off-site-Backup')}</h3>
+      <h3 style={{ marginTop: 0 }}>{t('Off-site backup')}</h3>
       {!d.configured ? (
         <>
-          <p>{d.error || t('Noch nicht eingerichtet. Ohne Off-site-Backup liegen alle Sicherungen auf derselben Platte wie die App.')}</p>
+          <p>{d.error || t('Not set up yet. Without an off-site backup every copy sits on the same disk as the app.')}</p>
           {d.missing.length > 0 && (
             <p className="muted small">
-              {t('Fehlende Umgebungsvariablen:')} <code>{d.missing.join(', ')}</code>
+              {t('Missing environment variables:')} <code>{d.missing.join(', ')}</code>
             </p>
           )}
-          <p className="muted small">{t('Anleitung: docs/backups.md (S3-kompatibler Speicher wie Hetzner, Backblaze, Hostinger oder MinIO, Schlüssel mit openssl rand -hex 32).')}</p>
+          <p className="muted small">{t('Guide: docs/backups.md (S3-compatible storage such as Hetzner, Backblaze, Hostinger or MinIO, key from openssl rand -hex 32).')}</p>
         </>
       ) : (
         <>
           <p className="small">
-            {t('Ziel:')} <code>{`${d.target.endpoint}/${d.target.bucket}/${d.target.prefix}`}</code> · {t('alle {n} Minuten', { n: d.interval_min })} · {t('behält {h} stündliche, {d} tägliche, {m} monatliche', { h: d.retention.hourly, d: d.retention.daily, m: d.retention.monthly })} ·{' '}
-            {d.files ? t('mit Upload-Ordnern ({n} Dateien)', { n: d.files_tracked }) : t('nur Datenbank')} · {t('Schlüssel-ID {id}', { id: d.key_id })}
+            {t('Goal:')} <code>{`${d.target.endpoint}/${d.target.bucket}/${d.target.prefix}`}</code> · {t('every {n} minutes', { n: d.interval_min })} · {t('keeps {h} hourly, {d} daily, {m} monthly', { h: d.retention.hourly, d: d.retention.daily, m: d.retention.monthly })} ·{' '}
+            {d.files ? t('with upload folders ({n} files)', { n: d.files_tracked }) : t('database only')} · {t('key ID {id}', { id: d.key_id })}
           </p>
           <div className="row" style={{ flexWrap: 'wrap', gap: 16, marginBottom: 10 }}>
             <div>
-              <div className="muted small">{t('Letzte erfolgreiche Sicherung')}</div>
-              <strong>{d.last_ok ? dt(d.last_ok.started_at) : t('noch keine')}</strong>
+              <div className="muted small">{t('Last successful backup')}</div>
+              <strong>{d.last_ok ? dt(d.last_ok.started_at) : t('none yet')}</strong>
               {d.last_ok && <div className="muted small">{mb(d.last_ok.detail.db_bytes ?? d.last_ok.bytes)}</div>}
             </div>
             <div>
-              <div className="muted small">{t('Letzter Restore-Test')}</div>
-              <strong>{d.last_restore_test ? dt(d.last_restore_test.started_at) : t('noch keiner')}</strong>{' '}
+              <div className="muted small">{t('Last restore test')}</div>
+              <strong>{d.last_restore_test ? dt(d.last_restore_test.started_at) : t('none yet')}</strong>{' '}
               {d.last_restore_test && <Badge tone={TONE[d.last_restore_test.status]}>{L.run[d.last_restore_test.status]}</Badge>}
               {d.last_restore_test?.error && <div className="muted small">{d.last_restore_test.error}</div>}
             </div>
           </div>
           <div className="row" style={{ gap: 8 }}>
-            <button className="btn small" disabled={d.running} onClick={() => start('/api/admin/offsite-backup/run', t('Sicherung gestartet'))}>
-              {d.running ? t('Läuft …') : t('Jetzt sichern')}
+            <button className="btn small" disabled={d.running} onClick={() => start('/api/admin/offsite-backup/run', t('Backup started'))}>
+              {d.running ? t('Running …') : t('Back up now')}
             </button>
-            <button className="btn small secondary" disabled={d.running} onClick={() => start('/api/admin/offsite-backup/restore-test', t('Restore-Test gestartet'))}>
-              {t('Restore-Test starten')}
+            <button className="btn small secondary" disabled={d.running} onClick={() => start('/api/admin/offsite-backup/restore-test', t('Restore test started'))}>
+              {t('Run restore test')}
             </button>
           </div>
         </>
@@ -172,9 +172,9 @@ function Backups() {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Start')}</th>
-                <th>{t('Art')}</th>
-                <th>{t('Ergebnis')}</th>
+                <th>{t('Home')}</th>
+                <th>{t('Type')}</th>
+                <th>{t('Result')}</th>
                 <th>{t('Details')}</th>
               </tr>
             </thead>
@@ -182,16 +182,16 @@ function Backups() {
               {d.runs.slice(0, 10).map((r: Run) => (
                 <tr key={r.id}>
                   <td>{dt(r.started_at)}</td>
-                  <td>{r.kind === 'backup' ? t('Sicherung') : t('Restore-Test')}</td>
+                  <td>{r.kind === 'backup' ? t('Backup') : t('Restore test')}</td>
                   <td>
                     <Badge tone={TONE[r.status]}>{L.run[r.status]}</Badge>
                   </td>
                   <td className="small">
                     {r.error ||
                       (r.kind === 'backup'
-                        ? t('{size}, {n} neue Dateien', { size: mb(r.bytes), n: r.files_uploaded })
+                        ? t('{size}, {n} new files', { size: mb(r.bytes), n: r.files_uploaded })
                         : r.status === 'ok'
-                          ? t('integrity_check ok, {n} Dateien geprüft', { n: r.detail.files_checked ?? 0 })
+                          ? t('integrity_check ok, {n} files checked', { n: r.detail.files_checked ?? 0 })
                           : '')}
                   </td>
                 </tr>
@@ -209,38 +209,38 @@ function IncidentModal({ incident, components, onClose, onSaved }: { incident?: 
   const L = useStatusLabels();
   const [f, setF] = useState({ title: incident?.title ?? '', impact: incident?.impact ?? 'minor', status: incident?.status ?? 'investigating', components: incident?.components ?? [], message: '' });
   const save = async () => {
-    const r = await act(() => (incident ? api.patch(`/api/admin/status-page/incidents/${incident.id}`, f) : api.post('/api/admin/status-page/incidents', f)), incident ? t('Vorfall aktualisiert') : t('Vorfall veröffentlicht'));
+    const r = await act(() => (incident ? api.patch(`/api/admin/status-page/incidents/${incident.id}`, f) : api.post('/api/admin/status-page/incidents', f)), incident ? t('Incident updated') : t('Incident published'));
     if (r) onSaved();
   };
   return (
     <Modal
-      title={incident ? t('Vorfall aktualisieren') : t('Vorfall melden')}
+      title={incident ? t('Update incident') : t('Report incident')}
       onClose={onClose}
       footer={
         <button className="btn" onClick={save}>
-          {incident ? t('Aktualisieren') : t('Veröffentlichen')}
+          {incident ? t('Update') : t('Publish')}
         </button>
       }
     >
-      <Field label={t('Titel')}>
-        <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} maxLength={160} placeholder={t('z. B. E-Mail-Versand verzögert')} />
+      <Field label={t('Title')}>
+        <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} maxLength={160} placeholder={t('e.g. E-mail sending delayed')} />
       </Field>
       <div className="grid2">
-        <Field label={t('Auswirkung')}>
+        <Field label={t('Impact')}>
           <Select value={f.impact} onChange={(v) => setF({ ...f, impact: v })} options={Object.entries(L.impact)} />
         </Field>
         <Field label={t('Status')}>
           <Select value={f.status} onChange={(v) => setF({ ...f, status: v })} options={Object.entries(L.incident)} />
         </Field>
       </div>
-      <Field label={t('Betroffene Bereiche')}>
+      <Field label={t('Affected components')}>
         <div>
           {components.map((c) => (
             <Check key={c.key} checked={f.components.includes(c.key)} onChange={(on) => setF({ ...f, components: on ? [...f.components, c.key] : f.components.filter((k) => k !== c.key) })} label={c.name} />
           ))}
         </div>
       </Field>
-      <Field label={incident ? t('Neue Meldung (optional)') : t('Was ist los?')} hint={t('Erscheint öffentlich auf der Statusseite.')}>
+      <Field label={incident ? t('New update (optional)') : t('What is going on?')} hint={t('Shown publicly on the status page.')}>
         <Textarea value={f.message} onChange={(v) => setF({ ...f, message: v })} rows={4} maxLength={4000} />
       </Field>
     </Modal>
@@ -258,32 +258,32 @@ function StatusPage() {
   return (
     <div className="card" style={{ padding: 16, marginBottom: 16 }} data-tour="ops-status">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
-        <h3 style={{ margin: 0 }}>{t('Statusseite')}</h3>
+        <h3 style={{ margin: 0 }}>{t('Status page')}</h3>
         <button className="btn small" onClick={() => setEdit('new')}>
-          {t('Vorfall melden')}
+          {t('Report incident')}
         </button>
       </div>
       <p className="small">
         {d.enabled ? (
           <>
-            {t('Öffentlich unter')}{' '}
+            {t('Public at')}{' '}
             <a href={d.url} target="_blank" rel="noopener">
               {d.url}
             </a>
           </>
         ) : (
-          t('Aus – einschalten mit PGHL_STATUS_PAGE=1 (im Cloud-Modus automatisch an). Vorfälle kannst du trotzdem schon pflegen.')
+          t('Off – switch it on with PGHL_STATUS_PAGE=1 (on by default in cloud mode). You can maintain incidents already.')
         )}
       </p>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 10 }}>
         {d.components.map((c: any) => (
           <Badge key={c.key} tone={c.current === 'ok' ? 'green' : c.current === 'unknown' ? 'gray' : c.current === 'maintenance' ? 'blue' : c.current === 'degraded' ? 'yellow' : 'red'}>
-            {c.name}: {L.current[c.current]} · {t('{p} in 90 Tagen', { p: pct(c.total) })}
+            {c.name}: {L.current[c.current]} · {t('{p} in 90 days', { p: pct(c.total) })}
           </Badge>
         ))}
       </div>
       {!all.length ? (
-        <Empty>{t('Keine Vorfälle in den letzten 90 Tagen.')}</Empty>
+        <Empty>{t('No incidents in the last 90 days.')}</Empty>
       ) : (
         all.map((i) => (
           <div key={i.id} className="card" style={{ padding: 12, marginBottom: 8 }}>
@@ -297,13 +297,13 @@ function StatusPage() {
               </div>
               <div className="row" style={{ gap: 6 }}>
                 <button className="btn small secondary" onClick={() => setEdit(i)}>
-                  {t('Aktualisieren')}
+                  {t('Update')}
                 </button>
                 <button
                   className="btn small secondary"
-                  onClick={() => confirmAsk(t('Vorfall „{title}“ löschen? Er verschwindet von der Statusseite.', { title: i.title })) && act(() => api.del(`/api/admin/status-page/incidents/${i.id}`), t('Gelöscht')).then(() => o.reload())}
+                  onClick={() => confirmAsk(t('Delete incident “{title}”? It disappears from the status page.', { title: i.title })) && act(() => api.del(`/api/admin/status-page/incidents/${i.id}`), t('Deleted')).then(() => o.reload())}
                 >
-                  {t('Löschen')}
+                  {t('Delete')}
                 </button>
               </div>
             </div>
@@ -330,7 +330,7 @@ export function OpsPanel() {
   const t = useT('ops');
   return (
     <section style={{ marginTop: 24 }} data-tour="ops-panel">
-      <h2>{t('Betrieb')}</h2>
+      <h2>{t('Operations')}</h2>
       <Health />
       <Backups />
       <StatusPage />

@@ -29,7 +29,7 @@ function Templates({ onCreated }: { onCreated?: () => void }) {
             {tpl.widgets.slice(0, 5).map((w: string) => (
               <li key={w}>{t(w)}</li>
             ))}
-            {tpl.widgets.length > 5 && <li className="muted">+ {tpl.widgets.length - 5} {t('weitere')}</li>}
+            {tpl.widgets.length > 5 && <li className="muted">+ {tpl.widgets.length - 5} {t('more')}</li>}
           </ul>
           <button
             className="btn small"
@@ -37,7 +37,7 @@ function Templates({ onCreated }: { onCreated?: () => void }) {
             disabled={!!busy}
             onClick={async () => {
               setBusy(tpl.key);
-              const r = await act(() => api.post(`/api/reports/templates/${tpl.key}`, {}), t('Dashboard „{name}“ erstellt', { name: t(tpl.name) }));
+              const r = await act(() => api.post(`/api/reports/templates/${tpl.key}`, {}), t('Dashboard “{name}” created', { name: t(tpl.name) }));
               setBusy('');
               if (r) {
                 onCreated?.();
@@ -45,7 +45,7 @@ function Templates({ onCreated }: { onCreated?: () => void }) {
               }
             }}
           >
-            {busy === tpl.key ? t('Wird erstellt …') : t('Dashboard aus Vorlage')}
+            {busy === tpl.key ? t('Creating …') : t('Dashboard from template')}
           </button>
         </div>
       ))}
@@ -59,7 +59,7 @@ function NewDashboard({ onClose, onCreated }: { onClose: () => void; onCreated: 
   const [visibility, setVisibility] = useState('private');
   return (
     <Modal
-      title={t('Neues Dashboard')}
+      title={t('New dashboard')}
       onClose={onClose}
       footer={
         <button
@@ -73,17 +73,17 @@ function NewDashboard({ onClose, onCreated }: { onClose: () => void; onCreated: 
             }
           }}
         >
-          {t('Anlegen')}
+          {t('Create')}
         </button>
       }
     >
       <Field label="Name">
-        <Input value={name} onChange={setName} autoFocus placeholder={t('z. B. Wochenüberblick')} />
+        <Input value={name} onChange={setName} autoFocus placeholder={t('e.g. Weekly overview')} />
       </Field>
-      <Field label={t('Sichtbar für')}>
+      <Field label={t('Visible to')}>
         <Select value={visibility} onChange={setVisibility} options={VISIBILITY.map(([k, l]) => [k, t(l)] as [string, string])} />
       </Field>
-      <p className="muted small">{t('Oder fertig aus einer Vorlage unter „Vorlagen“.')}</p>
+      <p className="muted small">{t('Or ready-made from a template under “Templates”.')}</p>
     </Modal>
   );
 }
@@ -98,7 +98,7 @@ function Dashboards({ id, meta }: { id?: string; meta: Meta }) {
   if (!current) {
     return (
       <>
-        <Empty action={<button className="btn" onClick={() => setCreating(true)}>{t('Leeres Dashboard')}</button>}>{t('Noch keine eigenen Dashboards. Starte mit einer Vorlage – mit einem Klick fertig:')}</Empty>
+        <Empty action={<button className="btn" onClick={() => setCreating(true)}>{t('Blank dashboard')}</button>}>{t('No dashboards of your own yet. Start with a template – ready with one click:')}</Empty>
         <Templates onCreated={reload} />
         {creating && <NewDashboard onClose={() => setCreating(false)} onCreated={reload} />}
       </>
@@ -106,13 +106,13 @@ function Dashboards({ id, meta }: { id?: string; meta: Meta }) {
   }
   const switcher = (
     <div className="rpt-switcher">
-      <select value={current} onChange={(e) => (e.target.value === '__new' ? setCreating(true) : navigate(`reports/d/${e.target.value}`))} aria-label={t('Dashboard wählen')}>
+      <select value={current} onChange={(e) => (e.target.value === '__new' ? setCreating(true) : navigate(`reports/d/${e.target.value}`))} aria-label={t('Choose a dashboard')}>
         {list.map((x) => (
           <option key={x.id} value={x.id}>
             {x.name}
           </option>
         ))}
-        <option value="__new">{t('+ Neues Dashboard …')}</option>
+        <option value="__new">{t('+ New dashboard …')}</option>
       </select>
     </div>
   );
@@ -128,17 +128,17 @@ function Library({ meta }: { meta: Meta }) {
   const t = useT('reports');
   const { data, reload } = useLoad(() => api.get('/api/reports/library'));
   if (!data) return <Spinner />;
-  if (!data.length) return <Empty action={<button className="btn" onClick={() => navigate('reports/new')}>{t('Bericht erstellen')}</button>}>{t('Noch keine gespeicherten Berichte.')}</Empty>;
+  if (!data.length) return <Empty action={<button className="btn" onClick={() => navigate('reports/new')}>{t('Create report')}</button>}>{t('No saved reports yet.')}</Empty>;
   const vizIcon = (v: string) => VIZ_LIST.find((x) => x[0] === v)?.[2] ?? 'vizTable';
   return (
     <div className="card" style={{ padding: 0 }}>
       <table className="t">
         <thead>
           <tr>
-            <th>{t('Bericht')}</th>
-            <th>{t('Quelle')}</th>
-            <th>{t('Sichtbar')}</th>
-            <th>{t('Geändert')}</th>
+            <th>{t('Report')}</th>
+            <th>{t('Source')}</th>
+            <th>{t('Visible')}</th>
+            <th>{t('Changed')}</th>
             <th />
           </tr>
         </thead>
@@ -158,7 +158,7 @@ function Library({ meta }: { meta: Meta }) {
               <td className="muted">{day(r.updated_at)}</td>
               <td style={{ textAlign: 'right' }}>
                 {r.can_edit && (
-                  <button className="icon-btn" aria-label={t('Löschen')} onClick={async () => confirmAsk(t('„{name}“ löschen?', { name: r.name })) && (await act(() => api.del(`/api/reports/library/${r.id}`), t('Gelöscht'))) && reload()}>
+                  <button className="icon-btn" aria-label={t('Delete')} onClick={async () => confirmAsk(t('Delete “{name}”?', { name: r.name })) && (await act(() => api.del(`/api/reports/library/${r.id}`), t('Deleted'))) && reload()}>
                     <Icon name="trash" />
                   </button>
                 )}
@@ -178,23 +178,23 @@ function Schedules() {
   const [preview, setPreview] = useState<{ subject: string; html: string } | null>(null);
   if (!data) return <Spinner />;
   const when = (s: any) => {
-    const day = [t('Montag'), t('Dienstag'), t('Mittwoch'), t('Donnerstag'), t('Freitag'), t('Samstag'), t('Sonntag')][s.weekday - 1];
-    const often = s.frequency === 'daily' ? t('Täglich') : s.frequency === 'weekly' ? t('Jeden {day}', { day }) : t('Am {n}. jeden Monats', { n: s.monthday });
-    return t('{when}, {hour}:00 Uhr', { when: often, hour: s.hour });
+    const day = [t('Monday'), t('Tuesday'), t('Wednesday'), t('Thursday'), t('Friday'), t('Saturday'), t('Sunday')][s.weekday - 1];
+    const often = s.frequency === 'daily' ? t('Daily') : s.frequency === 'weekly' ? t('Every {day}', { day }) : t('On day {n} of every month', { n: s.monthday });
+    return t('{when}, {hour}:00', { when: often, hour: s.hour });
   };
   return (
     <>
       {!data.length ? (
-        <Empty tour="reports-schedules">{t('Noch keine Zeitpläne. Auf einem Dashboard „Per E-Mail“ wählen, um eine Zusammenfassung regelmäßig zu verschicken.')}</Empty>
+        <Empty tour="reports-schedules">{t('No schedules yet. Choose “By email” on a dashboard to send a summary regularly.')}</Empty>
       ) : (
         <div className="card" style={{ padding: 0 }} data-tour="reports-schedules">
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Dashboard / Bericht')}</th>
-                <th>{t('Wann')}</th>
-                <th>{t('Empfänger')}</th>
-                <th>{t('Zuletzt')}</th>
+                <th>{t('Dashboard / report')}</th>
+                <th>{t('When')}</th>
+                <th>{t('Recipients')}</th>
+                <th>{t('Last')}</th>
                 <th />
               </tr>
             </thead>
@@ -202,11 +202,11 @@ function Schedules() {
               {data.map((s: any) => (
                 <tr key={s.id} className={s.active ? '' : 'muted'}>
                   <td>
-                    {s.target_name} {!s.active && <Badge>{t('pausiert')}</Badge>}
+                    {s.target_name} {!s.active && <Badge>{t('paused')}</Badge>}
                   </td>
                   <td>
                     {when(s)}
-                    <div className="muted small">{t('nächster Versand:')} {s.active ? dt(s.next_at) : '–'}</div>
+                    <div className="muted small">{t('next send:')} {s.active ? dt(s.next_at) : '–'}</div>
                   </td>
                   <td className="small">{s.recipients.join(', ')}</td>
                   <td className="small">
@@ -215,18 +215,18 @@ function Schedules() {
                   </td>
                   <td style={{ textAlign: 'right', whiteSpace: 'nowrap' }}>
                     <button className="btn small secondary" onClick={async () => setPreview(await api.get(`/api/reports/schedules/${s.id}/preview`).catch((e) => (act(() => Promise.reject(e)), null)))}>
-                      {t('Vorschau')}
+                      {t('Preview')}
                     </button>{' '}
-                    <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/reports/schedules/${s.id}/send`), t('Versendet'))) && reload()}>
-                      {t('Jetzt senden')}
+                    <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/reports/schedules/${s.id}/send`), t('Shipped'))) && reload()}>
+                      {t('Send now')}
                     </button>{' '}
-                    <button className="icon-btn" aria-label={t('Bearbeiten')} onClick={() => setEditing({ ...s, recipients: s.recipients.join(', ') })}>
+                    <button className="icon-btn" aria-label={t('Edit')} onClick={() => setEditing({ ...s, recipients: s.recipients.join(', ') })}>
                       <Icon name="edit" />
                     </button>
-                    <button className="icon-btn" aria-label={s.active ? t('Pausieren') : t('Fortsetzen')} onClick={async () => (await act(() => api.patch(`/api/reports/schedules/${s.id}`, { active: !s.active }))) && reload()}>
+                    <button className="icon-btn" aria-label={s.active ? t('Pause') : t('Continue')} onClick={async () => (await act(() => api.patch(`/api/reports/schedules/${s.id}`, { active: !s.active }))) && reload()}>
                       <Icon name={s.active ? 'pause' : 'send'} />
                     </button>
-                    <button className="icon-btn" aria-label={t('Löschen')} onClick={async () => confirmAsk(t('Zeitplan löschen?')) && (await act(() => api.del(`/api/reports/schedules/${s.id}`))) && reload()}>
+                    <button className="icon-btn" aria-label={t('Delete')} onClick={async () => confirmAsk(t('Delete the schedule?')) && (await act(() => api.del(`/api/reports/schedules/${s.id}`))) && reload()}>
                       <Icon name="trash" />
                     </button>
                   </td>
@@ -238,13 +238,13 @@ function Schedules() {
       )}
       {editing && (
         <ScheduleForm
-          title={t('Zeitplan: {name}', { name: editing.target_name })}
+          title={t('Schedule: {name}', { name: editing.target_name })}
           s={editing}
           setS={setEditing}
           onClose={() => setEditing(null)}
           onSave={async () => {
             const { frequency, weekday, monthday, hour, recipients, range } = editing;
-            if (await act(() => api.patch(`/api/reports/schedules/${editing.id}`, { frequency, weekday: Number(weekday), monthday: Number(monthday), hour: Number(hour), recipients, range }), t('Gespeichert'))) {
+            if (await act(() => api.patch(`/api/reports/schedules/${editing.id}`, { frequency, weekday: Number(weekday), monthday: Number(monthday), hour: Number(hour), recipients, range }), t('Saved'))) {
               setEditing(null);
               reload();
             }
@@ -253,7 +253,7 @@ function Schedules() {
       )}
       {preview && (
         <Modal title={preview.subject} onClose={() => setPreview(null)} wide>
-          <iframe className="rpt-mail-preview" title={t('E-Mail-Vorschau')} sandbox="" srcDoc={preview.html} />
+          <iframe className="rpt-mail-preview" title={t('Email preview')} sandbox="" srcDoc={preview.html} />
         </Modal>
       )}
     </>
@@ -263,10 +263,10 @@ function Schedules() {
 // German labels (message ids of the reports catalog), shown through t()
 const TABS: [string, string, string][] = [
   ['', 'Dashboards', 'grid'],
-  ['new', 'Bericht erstellen', 'vizBar'],
-  ['library', 'Bibliothek', 'library'],
-  ['templates', 'Vorlagen', 'layers'],
-  ['schedules', 'Zeitpläne', 'schedule'],
+  ['new', 'Create report', 'vizBar'],
+  ['library', 'Library', 'library'],
+  ['templates', 'Templates', 'layers'],
+  ['schedules', 'Schedules', 'schedule'],
 ];
 
 export function Reports({ path }: { path: string[] }) {
@@ -279,9 +279,9 @@ export function Reports({ path }: { path: string[] }) {
   }, [section, id]);
   return (
     <div className="rpt">
-      <PageHead title={t('Berichte')} sub={t('Eigene Auswertungen über alle Bereiche – als Dashboard, Bericht oder E-Mail.')}>
+      <PageHead title={t('Reports')} sub={t('Your own analyses across all areas – as a dashboard, report or email.')}>
         <button className="btn" data-tour="reports-new" onClick={() => navigate('reports/new')}>
-          {t('+ Bericht')}
+          {t('+ Report')}
         </button>
       </PageHead>
       <div className="tabs" data-tour="reports-tabs">

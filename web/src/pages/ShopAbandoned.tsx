@@ -19,37 +19,37 @@ export function ShopAbandoned() {
         <Select
           value={days}
           onChange={setDays}
-          aria={t('Zeitraum')}
+          aria={t('Period')}
           options={[
-            ['7', t('Letzte 7 Tage')],
-            ['30', t('Letzte 30 Tage')],
-            ['90', t('Letzte 90 Tage')],
+            ['7', t('Last 7 days')],
+            ['30', t('Last 30 days')],
+            ['90', t('Last 90 days')],
           ]}
         />
         <a className="btn small secondary" href={`/api/store/packing-slips?open=1&locationId=${currentLocation()}`} target="_blank" rel="noreferrer">
-          {t('Packzettel aller offenen Bestellungen')}
+          {t('Packing slips of all open orders')}
         </a>
       </div>
       {!list.data ? (
         <Spinner />
       ) : !list.data.count ? (
-        <Empty>{t('Keine abgebrochenen Warenkörbe in diesem Zeitraum.')}</Empty>
+        <Empty>{t('No abandoned carts in this period.')}</Empty>
       ) : (
         <>
           <SortableGrid id="shop-abandoned.stats" className="shop-stats">
-            <Stat label={t('Abgebrochene Warenkörbe')} value={list.data.count} />
-            <Stat label={t('Wert (netto)')} value={money(list.data.value_cents, list.data.currency)} />
+            <Stat label={t('Abandoned carts')} value={list.data.count} />
+            <Stat label={t('Value (net)')} value={money(list.data.value_cents, list.data.currency)} />
           </SortableGrid>
           <div className="card shop-scroll">
             <table className="t">
               <thead>
                 <tr>
-                  <th>{t('Zuletzt')}</th>
-                  <th>{t('Kontakt')}</th>
-                  <th>{t('Artikel')}</th>
-                  <th className="num">{t('Wert')}</th>
-                  <th>{t('Erinnert')}</th>
-                  <th>{t('Link zum Warenkorb')}</th>
+                  <th>{t('Last')}</th>
+                  <th>{t('Contact')}</th>
+                  <th>{t('Items')}</th>
+                  <th className="num">{t('Value')}</th>
+                  <th>{t('Reminded')}</th>
+                  <th>{t('Link to the cart')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -59,9 +59,9 @@ export function ShopAbandoned() {
                     <td>{c.contact_id ? <Link to={`contacts/${c.contact_id}`}>{c.contact_name || c.email}</Link> : c.email}</td>
                     <td className="small">{c.items.map((i: any) => `${i.qty} × ${i.name}`).join(', ')}</td>
                     <td className="num">{money(c.value_cents, list.data.currency)}</td>
-                    <td>{c.reminded ? t('Ja') : t('Nein')}</td>
+                    <td>{c.reminded ? t('Yes') : t('No')}</td>
                     <td>
-                      <Copy text={c.recovery_url} label={t('Kopieren')} />
+                      <Copy text={c.recovery_url} label={t('Copy')} />
                     </td>
                   </tr>
                 ))}

@@ -121,14 +121,14 @@ export function CommentsPanel({ api: ed, draft, focusId, onDraftDone, onClose }:
             Erledigt
           </button>
         </div>
-        <button className="icon-btn" onClick={onClose} aria-label="Schließen">
+        <button className="icon-btn" onClick={onClose} aria-label="Close">
           ✕
         </button>
       </div>
       {draft && (
         <div className="cv-thread new">
           <div className="muted small">Neuer Kommentar · {draft.elementId ? target({ element_id: draft.elementId } as Comment) : 'an dieser Stelle'}</div>
-          <Composer boardId={ed.board.id} people={people} autoFocus placeholder="Kommentar … mit @Name erwähnen" onSend={async (body, mentions) => {
+          <Composer boardId={ed.board.id} people={people} autoFocus placeholder="Kommentar … with @Name erwähnen" onSend={async (body, mentions) => {
             const r = await post(body, mentions, { element_id: draft.elementId, x: Math.round(draft.x), y: Math.round(draft.y) });
             if (r) onDraftDone();
             return r;
@@ -147,7 +147,7 @@ export function CommentsPanel({ api: ed, draft, focusId, onDraftDone, onClose }:
                 <div className="cv-msg-head">
                   <b>{m.author_name}</b> <span className="muted small">{ago(m.created_at)}</span>
                   {(m.author_id === session.user.id || ed.board.access === 'owner') && (
-                    <button className="icon-btn" title="Löschen" onClick={() => void act(() => api.del(`/api/canvas/${ed.board.id}/comments/${m.id}`))}>
+                    <button className="icon-btn" title="Delete" onClick={() => void act(() => api.del(`/api/canvas/${ed.board.id}/comments/${m.id}`))}>
                       <Icon name="trash" size={13} />
                     </button>
                   )}
@@ -158,7 +158,7 @@ export function CommentsPanel({ api: ed, draft, focusId, onDraftDone, onClose }:
             <div className="cv-thread-actions">
               <Composer boardId={ed.board.id} people={people} placeholder="Antworten …" onSend={(body, mentions) => post(body, mentions, { parent_id: c.id })} />
               <button className="btn small secondary" onClick={() => void act(() => api.patch(`/api/canvas/${ed.board.id}/comments/${c.id}`, { resolved: !c.resolved_at }))}>
-                {c.resolved_at ? 'Wieder öffnen' : '✓ Erledigt'}
+                {c.resolved_at ? 'Reopen' : '✓ Erledigt'}
               </button>
             </div>
           </div>

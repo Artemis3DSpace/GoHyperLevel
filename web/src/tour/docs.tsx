@@ -27,9 +27,9 @@ export function DocViewer({ name }: { name: string }) {
   useAnchor(!!doc.data);
   return (
     <div className="doc-view">
-      <PageHead title={doc.data?.title ?? t('Anleitung')} sub={<Link to="academy">{t('← Akademie')}</Link>}>
+      <PageHead title={doc.data?.title ?? t('Guide')} sub={<Link to="academy">{t('← Academy')}</Link>}>
         <button className="btn secondary" onClick={() => window.print()}>
-          <Icon name="printer" size={15} /> {t('Drucken / PDF')}
+          <Icon name="printer" size={15} /> {t('Print / PDF')}
         </button>
       </PageHead>
       {doc.error ? <Empty>{doc.error}</Empty> : !doc.data ? <Spinner /> : <div className="card doc-card"><Markdown text={doc.data.markdown} /></div>}
@@ -45,12 +45,12 @@ export function Handbook() {
   useAnchor(true);
   return (
     <div className="doc-view handbook" data-tour="handbook">
-      <PageHead title={t('Handbuch')} sub={<Link to="academy">{t('← Akademie')}</Link>}>
+      <PageHead title={t('Handbook')} sub={<Link to="academy">{t('← Academy')}</Link>}>
         <button className="btn" data-tour="handbook-print" onClick={() => window.print()}>
-          <Icon name="printer" size={15} /> {t('Drucken / als PDF speichern')}
+          <Icon name="printer" size={15} /> {t('Print / save as PDF')}
         </button>
       </PageHead>
-      <p className="muted no-print">{t('Tipp: Im Druckdialog „Als PDF speichern“ wählen – dann hast du das Handbuch als Datei. Die Markdown-Fassung liegt im Code unter docs/handbook.de.md (Englisch: docs/handbook.md).')}</p>
+      <p className="muted no-print">{t('Tip: choose “Save as PDF” in the print dialog to get the handbook as a file. The Markdown version is in the code at docs/handbook.md (German: docs/handbook.de.md).')}</p>
       <div className="card doc-card">
         <Markdown text={handbookMarkdown(session.branding.name || 'HyperLevel', locale)} />
       </div>

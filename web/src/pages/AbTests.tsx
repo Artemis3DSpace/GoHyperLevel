@@ -11,18 +11,18 @@ import { SortableGrid } from '../sortable/Sortable';
 type Tone = 'gray' | 'green' | 'red' | 'blue' | 'yellow' | 'purple';
 // German labels (message ids of the sites catalog), shown through t()
 const GOALS: [string, string][] = [
-  ['form', 'Formular abgeschickt'],
-  ['booking', 'Termin gebucht'],
-  ['purchase', 'Kauf (Stripe-Kauf-Link)'],
-  ['page', 'Zielseite besucht'],
+  ['form', 'Form submitted'],
+  ['booking', 'Appointment booked'],
+  ['purchase', 'Purchase (Stripe payment link)'],
+  ['page', 'Target page visited'],
 ];
-const STATUS: Record<string, [string, Tone]> = { draft: ['Entwurf', 'gray'], running: ['läuft', 'green'], paused: ['pausiert', 'yellow'], ended: ['beendet', 'blue'] };
+const STATUS: Record<string, [string, Tone]> = { draft: ['Draft', 'gray'], running: ['running', 'green'], paused: ['paused', 'yellow'], ended: ['ended', 'blue'] };
 const VERDICT: Record<string, [string, Tone]> = {
   control: ['Original', 'gray'],
-  too_early: ['zu früh', 'gray'],
-  better: ['besser ✓', 'green'],
-  worse: ['schlechter', 'red'],
-  no_difference: ['kein klarer Unterschied', 'yellow'],
+  too_early: ['too early', 'gray'],
+  better: ['better ✓', 'green'],
+  worse: ['worse', 'red'],
+  no_difference: ['no clear difference', 'yellow'],
 };
 /** "12 %" / "12,5 %" in German (as before), "12%" / "12.5%" in English. */
 const percent = (text: string | number) => (getLocale() === SOURCE_LOCALE ? `${text} %` : `${text}%`);
@@ -40,35 +40,35 @@ function GoalPicker({ goal, onChange, funnel, pageId }: { goal: any; onChange: (
   const pages = (funnel.pages ?? []).filter((p: any) => p.id !== pageId);
   return (
     <div className="grid2">
-      <Field label={t('Ziel')}>
+      <Field label={t('Goal')}>
         <Select value={type} onChange={(v) => onChange({ type: v })} options={GOALS.map(([k, l]) => [k, t(l)] as [string, string])} />
       </Field>
       {type === 'form' && (
-        <Field label={t('Formular')}>
-          <Select value={goal?.form_id} onChange={(v) => onChange({ ...goal, type, form_id: v })} placeholder={t('jedes Formular')} options={(forms.data ?? []).map((f) => [f.id, f.name])} />
+        <Field label={t('Form')}>
+          <Select value={goal?.form_id} onChange={(v) => onChange({ ...goal, type, form_id: v })} placeholder={t('any form')} options={(forms.data ?? []).map((f) => [f.id, f.name])} />
         </Field>
       )}
       {type === 'booking' && (
-        <Field label={t('Kalender')}>
-          <Select value={goal?.calendar_id} onChange={(v) => onChange({ ...goal, type, calendar_id: v })} placeholder={t('jeder Kalender')} options={(calendars.data ?? []).map((c) => [c.id, c.name])} />
+        <Field label={t('Calendar')}>
+          <Select value={goal?.calendar_id} onChange={(v) => onChange({ ...goal, type, calendar_id: v })} placeholder={t('any calendar')} options={(calendars.data ?? []).map((c) => [c.id, c.name])} />
         </Field>
       )}
       {type === 'purchase' && (
-        <Field label={t('Produkt')}>
-          <Select value={goal?.product_id} onChange={(v) => onChange({ ...goal, type, product_id: v })} placeholder={t('jedes Produkt')} options={(products.data ?? []).map((p) => [p.id, p.name])} />
+        <Field label={t('Product')}>
+          <Select value={goal?.product_id} onChange={(v) => onChange({ ...goal, type, product_id: v })} placeholder={t('any product')} options={(products.data ?? []).map((p) => [p.id, p.name])} />
         </Field>
       )}
       {type === 'page' && (
-        <Field label={t('Zielseite')} hint={!goal?.page_id ? t('oder eine Adresse (z. B. /p/funnel/danke)') : undefined}>
-          <Select value={goal?.page_id} onChange={(v) => onChange({ type, page_id: v })} placeholder={t('Adresse eingeben…')} options={pages.map((p: any) => [p.id, p.name])} />
-          {!goal?.page_id && <Input value={goal?.url} onChange={(v) => onChange({ type, url: v })} placeholder={t('https://… oder /p/…')} />}
+        <Field label={t('Target page')} hint={!goal?.page_id ? t('or an address (e.g. /p/funnel/thanks)') : undefined}>
+          <Select value={goal?.page_id} onChange={(v) => onChange({ type, page_id: v })} placeholder={t('Enter an address…')} options={pages.map((p: any) => [p.id, p.name])} />
+          {!goal?.page_id && <Input value={goal?.url} onChange={(v) => onChange({ type, url: v })} placeholder={t('https://… or /p/…')} />}
         </Field>
       )}
     </div>
   );
 }
 
-const ANY: Record<string, string> = { form: 'jedes Formular', booking: 'jeder Kalender', purchase: 'jedes Produkt' };
+const ANY: Record<string, string> = { form: 'any form', booking: 'any calendar', purchase: 'any product' };
 /** The goal as one line; `goal_label` and `goal_target` come from the server. */
 function goalText(test: any) {
   const any = ANY[test.goal?.type];
@@ -96,14 +96,14 @@ function ResultsTable({
       <table className="t">
         <thead>
           <tr>
-            <th>{t('Variante')}</th>
-            <th>{t('Aufteilung')}</th>
-            <th>{t('Besucher')}</th>
+            <th>{t('Variant')}</th>
+            <th>{t('Split')}</th>
+            <th>{t('Visitors')}</th>
             <th>{t('Conversions')}</th>
             <th>{t('Rate')}</th>
             <th>{t('Uplift')}</th>
-            <th>{t('Signifikanz')}</th>
-            <th title={t('Bayes: Wahrscheinlichkeit, dass diese Variante besser konvertiert als A (Original)')}>{t('Chance besser')}</th>
+            <th>{t('Significance')}</th>
+            <th title={t('Bayes: probability that this variant converts better than A (original)')}>{t('Chance to beat')}</th>
             <th />
           </tr>
         </thead>
@@ -115,18 +115,18 @@ function ResultsTable({
             return (
               <tr key={v.id} className={v.archived ? 'archived' : ''}>
                 <td>
-                  <span className="ab-key">{v.key}</span> {v.name} {winner && <Badge tone="green">{t('Gewinner')}</Badge>}
+                  <span className="ab-key">{v.key}</span> {v.name} {winner && <Badge tone="green">{t('Winner')}</Badge>}
                 </td>
                 <td>
                   {open ? (
                     <span className="ab-weight">
-                      <input type="number" min={0} max={100} value={weights[v.id] ?? v.weight} onChange={(e) => setWeights({ ...weights, [v.id]: Number(e.target.value) })} aria-label={t('Aufteilung {key}', { key: v.key })} />{getLocale() === SOURCE_LOCALE ? ' %' : '%'}
+                      <input type="number" min={0} max={100} value={weights[v.id] ?? v.weight} onChange={(e) => setWeights({ ...weights, [v.id]: Number(e.target.value) })} aria-label={t('Split {key}', { key: v.key })} />{getLocale() === SOURCE_LOCALE ? ' %' : '%'}
                     </span>
                   ) : (
                     percent(v.weight)
                   )}
                 </td>
-                <td title={t.plural(v.views, { other: '{n} Seitenaufrufe' })}>{v.visitors}</td>
+                <td title={t.plural(v.views, { other: '{n} page views' })}>{v.visitors}</td>
                 <td>{v.conversions}</td>
                 <td>
                   <strong>{pct(v.rate)}</strong>
@@ -140,7 +140,7 @@ function ResultsTable({
                 <td>
                   <div className="ab-actions">
                     {open && !v.is_control && (
-                      <button className="icon-btn" title={t('Variante bearbeiten')} aria-label={t('Variante {key} bearbeiten', { key: v.key })} onClick={() => onEdit(v)}>
+                      <button className="icon-btn" title={t('Edit variant')} aria-label={t('Edit variant {key}', { key: v.key })} onClick={() => onEdit(v)}>
                         <Icon name="edit" size={14} />
                       </button>
                     )}
@@ -148,14 +148,14 @@ function ResultsTable({
                       <button
                         className="btn small ghost"
                         onClick={() =>
-                          onAction('winner', { variant_id: v.id }, t('Variante {key} als Gewinner übernehmen? {effect} Der Test endet.', { key: v.key, effect: v.is_control ? t('Die Seite bleibt, wie sie ist.') : t('Ihr Inhalt wird die Live-Seite.') }))
+                          onAction('winner', { variant_id: v.id }, t('Adopt variant {key} as the winner? {effect} The test ends.', { key: v.key, effect: v.is_control ? t('The page stays as it is.') : t('Its content becomes the live page.') }))
                         }
                       >
-                        {t('Gewinner')}
+                        {t('Winner')}
                       </button>
                     )}
                     {open && !v.is_control && (
-                      <button className="icon-btn" title={t('Variante löschen')} aria-label={t('Variante löschen')} onClick={() => onAction(`variant-delete:${v.id}`, undefined, t('Variante {key} löschen?', { key: v.key }))}>
+                      <button className="icon-btn" title={t('Delete variant')} aria-label={t('Delete variant')} onClick={() => onAction(`variant-delete:${v.id}`, undefined, t('Delete variant {key}?', { key: v.key }))}>
                         <Icon name="trash" size={14} />
                       </button>
                     )}
@@ -188,15 +188,15 @@ function TestPanel({ test, funnel, reload, setTest, onEdit }: { test: any; funne
   const run = async (path: string, body?: any, confirm?: string) => {
     if (confirm && !confirmAsk(confirm)) return;
     const r = path.startsWith('variant-delete:')
-      ? await act(() => api.del(`/api/ab-variants/${path.split(':')[1]}`), t('Variante gelöscht'))
-      : await act(() => api.post(`/api/ab-tests/${test.id}/${path}`, body ?? {}), path === 'winner' ? t('Gewinner übernommen – die Seite ist aktualisiert') : t('Gespeichert'));
+      ? await act(() => api.del(`/api/ab-variants/${path.split(':')[1]}`), t('Variant deleted'))
+      : await act(() => api.post(`/api/ab-tests/${test.id}/${path}`, body ?? {}), path === 'winner' ? t('Winner adopted – the page is updated') : t('Saved'));
     if (r) {
       setTest(r);
       if (path === 'winner') reload();
     }
   };
   const save = async (patch: any, ok?: string) => {
-    const r = await act(() => api.patch(`/api/ab-tests/${test.id}`, patch), ok ?? t('Gespeichert'));
+    const r = await act(() => api.patch(`/api/ab-tests/${test.id}`, patch), ok ?? t('Saved'));
     if (r) setTest(r);
   };
 
@@ -206,71 +206,71 @@ function TestPanel({ test, funnel, reload, setTest, onEdit }: { test: any; funne
         <div className="row" style={{ alignItems: 'center', marginBottom: 8 }}>
           <Icon name="branch" />
           <div style={{ flex: '1 1 260px', maxWidth: 360 }}>
-            <Input value={name} onChange={setName} onBlur={() => name !== test.name && name.trim() && save({ name })} aria-label={t('Name des Tests')} disabled={test.status === 'ended'} />
+            <Input value={name} onChange={setName} onBlur={() => name !== test.name && name.trim() && save({ name })} aria-label={t('Test name')} disabled={test.status === 'ended'} />
           </div>
           <Badge tone={tone}>{st}</Badge>
           <span style={{ flex: '1 1 0' }} />
           {(test.status === 'draft' || test.status === 'paused') && (
             <button className="btn" onClick={() => run('start')} disabled={weightsDirty || goalDirty}>
-              {test.status === 'draft' ? t('▶ Test starten') : t('▶ Fortsetzen')}
+              {test.status === 'draft' ? t('▶ Start test') : t('▶ Resume')}
             </button>
           )}
           {test.status === 'running' && (
             <button className="btn secondary" onClick={() => run('pause')}>
-              {t('Pausieren')}
+              {t('Pause')}
             </button>
           )}
           {test.status !== 'ended' && (
-            <button className="btn ghost" onClick={() => run('end', undefined, t('Test ohne Gewinner beenden? Die Seite bleibt, wie sie ist; die Varianten werden archiviert.'))}>
-              {t('Beenden')}
+            <button className="btn ghost" onClick={() => run('end', undefined, t('End the test without a winner? The page stays as it is; the variants are archived.'))}>
+              {t('End')}
             </button>
           )}
           {test.status !== 'running' && (
-            <button className="btn ghost danger-text" onClick={async () => confirmAsk(t('Test mit allen Zahlen löschen?')) && (await act(() => api.del(`/api/ab-tests/${test.id}`), t('Gelöscht'))) && reload()}>
-              {t('Löschen')}
+            <button className="btn ghost danger-text" onClick={async () => confirmAsk(t('Delete the test with all its numbers?')) && (await act(() => api.del(`/api/ab-tests/${test.id}`), t('Deleted'))) && reload()}>
+              {t('Delete')}
             </button>
           )}
         </div>
         <p className="muted small" style={{ margin: '0 0 10px' }}>
-          {test.status === 'draft' && t('Entwurf: Varianten bearbeiten, Ziel und Aufteilung festlegen, dann starten. Bis dahin sehen alle das Original.')}
-          {test.status === 'running' && t('Läuft seit {date}. Jeder Besucher sieht immer dieselbe Variante (Cookie ohne persönliche Daten); Bots zählen nicht.', { date: dt(test.started_at) })}
-          {test.status === 'paused' && t('Pausiert: alle sehen das Original (A), es wird nichts gezählt.')}
+          {test.status === 'draft' && t('Draft: edit the variants, set the goal and split, then start. Until then everyone sees the original.')}
+          {test.status === 'running' && t('Running since {date}. Each visitor always sees the same variant (cookie without personal data); bots do not count.', { date: dt(test.started_at) })}
+          {test.status === 'paused' && t('Paused: everyone sees the original (A), nothing is counted.')}
           {test.status === 'ended' &&
             (test.winner_id
-              ? t('Beendet am {date} – Gewinner: Variante {key}.', { date: d(test.ended_at), key: String(test.variants.find((v: any) => v.id === test.winner_id)?.key) })
-              : t('Beendet am {date} ohne Gewinner.', { date: d(test.ended_at) }))}
+              ? t('Ended on {date} – winner: variant {key}.', { date: d(test.ended_at), key: String(test.variants.find((v: any) => v.id === test.winner_id)?.key) })
+              : t('Ended on {date} without a winner.', { date: d(test.ended_at) }))}
         </p>
         {test.status !== 'ended' ? (
           <>
             <GoalPicker goal={goal} onChange={setGoal} funnel={funnel} pageId={test.page_id} />
             {goalDirty && (
-              <button className="btn small" onClick={() => save({ goal }, t('Ziel gespeichert'))}>
-                {t('Ziel speichern')}
+              <button className="btn small" onClick={() => save({ goal }, t('Goal saved'))}>
+                {t('Save goal')}
               </button>
             )}
           </>
         ) : (
           <p className="small">
-            <Icon name="goal" size={14} /> {t('Ziel:')} {goalText(test)}
+            <Icon name="goal" size={14} /> {t('Goal:')} {goalText(test)}
           </p>
         )}
       </div>
 
       <SortableGrid id="ab-tests.stats" className="stats ab-stats">
-        <Stat label={t('Besucher')} value={test.visitors} sub={t('eindeutig, ohne Bots')} />
+        <Stat label={t('Visitors')} value={test.visitors} sub={t('unique, without bots')} />
         <Stat label={t('Conversions')} value={test.conversions} sub={goalText(test)} />
-        <Stat label={t('Conversion-Rate gesamt')} value={pct(test.visitors ? test.conversions / test.visitors : null)} />
-        <Stat label={t('Ergebnis')} value={test.leader ? t('Variante {key}', { key: test.leader }) : '–'} sub={test.leader ? t('signifikant vorn (95 %)') : t('noch kein klarer Sieger')} />
+        <Stat label={t('Overall conversion rate')} value={pct(test.visitors ? test.conversions / test.visitors : null)} />
+        <Stat label={t('Result')} value={test.leader ? t('Variant {key}', { key: test.leader }) : '–'} sub={test.leader ? t('significantly ahead (95%)') : t('no clear winner yet')} />
       </SortableGrid>
 
       {test.small_sample && test.status !== 'draft' && (
         <div className="ab-note warn">
-          <Icon name="pending" size={16} /> {t('Noch wenig Daten: Ergebnisse sind erst ab etwa 100 Besuchern je Variante und 10 Conversions belastbar. Bis dahin können Zufälle die Zahlen stark schwanken lassen.')}
+          <Icon name="pending" size={16} /> {t('Little data so far: results are reliable only from about 100 visitors per variant and 10 conversions. Until then, chance can make the numbers swing a lot.')}
         </div>
       )}
       {test.leader && test.status !== 'ended' && (
         <div className="ab-note ok">
-          <Icon name="ok" size={16} /> {t('Variante {key} ist signifikant besser (z-Test, 95 %). Du kannst sie als Gewinner übernehmen.', { key: test.leader })}
+          <Icon name="ok" size={16} /> {t('Variant {key} is significantly better (z-test, 95%). You can adopt it as the winner.', { key: test.leader })}
         </div>
       )}
 
@@ -279,22 +279,22 @@ function TestPanel({ test, funnel, reload, setTest, onEdit }: { test: any; funne
         <div className="row" style={{ marginTop: 10, alignItems: 'center' }}>
           {test.variants.length < 4 && (
             <button className="btn small secondary" onClick={() => run('variants')}>
-              {t('+ Variante {key} (Kopie der Seite)', { key: String(['A', 'B', 'C', 'D'].find((k) => !test.variants.some((v: any) => v.key === k))) })}
+              {t('+ Variant {key} (copy of the page)', { key: String(['A', 'B', 'C', 'D'].find((k) => !test.variants.some((v: any) => v.key === k))) })}
             </button>
           )}
           {weightsDirty && (
             <>
-              <span className={sum === 100 ? 'muted small' : 'small danger-text'}>{t('Summe: {n}', { n: percent(sum) })}</span>
-              <button className="btn small" disabled={sum !== 100} onClick={() => save({ weights }, t('Aufteilung gespeichert'))}>
-                {t('Aufteilung speichern')}
+              <span className={sum === 100 ? 'muted small' : 'small danger-text'}>{t('Total: {n}', { n: percent(sum) })}</span>
+              <button className="btn small" disabled={sum !== 100} onClick={() => save({ weights }, t('Split saved'))}>
+                {t('Save split')}
               </button>
               <button className="btn small ghost" onClick={() => setWeights({})}>
-                {t('Verwerfen')}
+                {t('Discard')}
               </button>
             </>
           )}
           <span style={{ flex: '1 1 0' }} />
-          <span className="muted small">{t('Uplift = Rate gegenüber A · Signifikanz: z-Test, zweiseitig, 95 %')}</span>
+          <span className="muted small">{t('Uplift = rate compared with A · significance: z-test, two-sided, 95%')}</span>
         </div>
       )}
     </div>
@@ -329,7 +329,7 @@ export function AbTestTab({ page, funnel, renderEditor, onPageChanged }: { page:
     const v = current.variants.find((x: any) => x.id === editing.id) ?? editing;
     return (
       <>
-        {renderEditor({ ...page, id: v.id, name: t('{name} – Variante {key}', { name: page.name, key: v.key }), blocks: v.blocks ?? [], seo: { ...page.seo, ...(v.seo ?? {}) }, variant: v }, async () => {
+        {renderEditor({ ...page, id: v.id, name: t('{name} – variant {key}', { name: page.name, key: v.key }), blocks: v.blocks ?? [], seo: { ...page.seo, ...(v.seo ?? {}) }, variant: v }, async () => {
           setEditing(null);
           setCurrent(await api.get(`/api/ab-tests/${current.id}`));
         })}
@@ -348,40 +348,40 @@ export function AbTestTab({ page, funnel, renderEditor, onPageChanged }: { page:
       ) : (
         <div className="card" style={{ maxWidth: 760 }} data-tour="ab-start">
           <h3 style={{ marginTop: 0 }}>
-            <Icon name="branch" /> {t('A/B-Test für „{name}“', { name: page.name })}
+            <Icon name="branch" /> {t('A/B test for “{name}”', { name: page.name })}
           </h3>
           <p className="muted">
-            {t('Teste eine zweite Version dieser Seite gegen das Original: Wir legen Variante B als Kopie an, du änderst z. B. Überschrift oder Button. Besucher werden nach deiner Aufteilung verteilt und sehen immer dieselbe Variante. Gezählt wird, wer das Ziel erreicht.')}
+            {t('Test a second version of this page against the original: we create variant B as a copy, you change e.g. the heading or button. Visitors are distributed according to your split and always see the same variant. Whoever reaches the goal is counted.')}
           </p>
           <GoalPicker goal={goal} onChange={setGoal} funnel={funnel} pageId={page.id} />
           <button
             className="btn"
             onClick={async () => {
-              const r = await act(() => api.post('/api/ab-tests', { page_id: page.id, goal }), t('Test angelegt – jetzt Variante B bearbeiten'));
+              const r = await act(() => api.post('/api/ab-tests', { page_id: page.id, goal }), t('Test created – now edit variant B'));
               if (r) {
                 await list.reload();
                 setCurrent(r);
               }
             }}
           >
-            {t('A/B-Test anlegen')}
+            {t('Create A/B test')}
           </button>
         </div>
       )}
       {past.length > 0 && (
         <div style={{ marginTop: 18 }}>
-          <h3>{t('Frühere Tests')}</h3>
+          <h3>{t('Earlier tests')}</h3>
           {past.map((x) => (
             <div key={x.id} className="card ab-past">
               <div className="row" style={{ alignItems: 'center' }}>
                 <strong>{x.name}</strong>
-                <Badge tone="blue">{t('beendet {date}', { date: d(x.ended_at) })}</Badge>
-                <span className="muted small">{t('Ziel:')} {goalText(x)}</span>
+                <Badge tone="blue">{t('ended {date}', { date: d(x.ended_at) })}</Badge>
+                <span className="muted small">{t('Goal:')} {goalText(x)}</span>
               </div>
               <div className="small" style={{ marginTop: 6 }}>
                 {x.variants.map((v: any) => (
                   <span key={v.id} className="ab-past-v">
-                    <span className="ab-key">{v.key}</span> {pct(v.rate)} ({v.conversions}/{v.visitors}){x.winner_id === v.id && <Badge tone="green">{t('Gewinner')}</Badge>}
+                    <span className="ab-key">{v.key}</span> {pct(v.rate)} ({v.conversions}/{v.visitors}){x.winner_id === v.id && <Badge tone="green">{t('Winner')}</Badge>}
                   </span>
                 ))}
               </div>

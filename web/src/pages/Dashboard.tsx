@@ -11,7 +11,7 @@ import { dashboardLayout, type DashCard, type DashStat } from '../areas/easy-cor
 import { SortableGrid } from '../sortable/lazy';
 import '../areas/easy-core.css';
 
-// Ersteinstieg: the "Erste Schritte" card after the welcome wizard (or the academy hint) – a chunk of its own, the first download stays small.
+// Ersteinstieg: the "First steps" card after the welcome wizard (or the academy hint) – a chunk of its own, the first download stays small.
 const { FirstSteps } = lazyPages(() => import('../onboarding/FirstSteps'), 'FirstSteps');
 
 /** The calendar day (YYYY-MM-DD) n days from `ymd`. Its own two lines: importing the planner's date helpers (pm-format.ts) put all of
@@ -32,7 +32,7 @@ function LeadsChart({ data, days, today }: { data: { day: string; n: number }[];
   const max = Math.max(1, ...series.map((s) => s.n));
   const w = 100 / series.length;
   return (
-    <svg viewBox="0 0 100 40" preserveAspectRatio="none" style={{ width: '100%', height: 140 }} role="img" aria-label={t('Neue Kontakte pro Tag')}>
+    <svg viewBox="0 0 100 40" preserveAspectRatio="none" style={{ width: '100%', height: 140 }} role="img" aria-label={t('New contacts per day')}>
       {series.map((s, i) => (
         <rect key={s.day} x={i * w + w * 0.15} width={w * 0.7} y={40 - (s.n / max) * 38} height={(s.n / max) * 38} rx={0.6} fill="var(--brand)">
           <title>
@@ -50,49 +50,49 @@ export function Dashboard() {
   const { data, loading } = useLoad(() => api.get(`/api/dashboard?days=${days}`), [days]);
   // Areas hidden in Darstellung → Sichtbare Bereiche take their widgets with them.
   const { visible } = useModules();
-  // Einfach-Modus: only what calls for action today; the rest behind one "Mehr anzeigen" (web/src/areas/easy-core.ts).
+  // Einfach-Modus: only what calls for action today; the rest behind one "Show more" (web/src/areas/easy-core.ts).
   const simple = useSimple();
   if (loading && !data) return <Spinner />;
   if (!data) return null;
   const layout = dashboardLayout(simple, visible);
   const conv = data.appointments.showed + data.appointments.noshow ? Math.round((data.appointments.showed / (data.appointments.showed + data.appointments.noshow)) * 100) : null;
-  const range = <Select value={days} onChange={setDays} aria={t('Zeitraum')} options={[['7', t('Letzte 7 Tage')], ['30', t('Letzte 30 Tage')], ['90', t('Letzte 90 Tage')], ['365', t('Letztes Jahr')]]} />;
+  const range = <Select value={days} onChange={setDays} aria={t('Period')} options={[['7', t('Last 7 days')], ['30', t('Last 30 days')], ['90', t('Last 90 days')], ['365', t('Last year')]]} />;
   const stat = (k: DashStat) => {
     switch (k) {
       case 'contacts':
-        return <Stat key={k} to="contacts" label={t('Neue Kontakte')} value={data.contacts.new} sub={t('{n} gesamt', { n: data.contacts.total })} />;
+        return <Stat key={k} to="contacts" label={t('New contacts')} value={data.contacts.new} sub={t('{n} in total', { n: data.contacts.total })} />;
       case 'pipeline':
-        return <Stat key={k} to="opportunities" label={t('Offene Pipeline')} value={euro(data.opportunities.openValue)} sub={t('{n} Opportunities', { n: data.opportunities.open })} />;
+        return <Stat key={k} to="opportunities" label={t('Open pipeline')} value={euro(data.opportunities.openValue)} sub={t('{n} opportunities', { n: data.opportunities.open })} />;
       case 'won':
-        return <Stat key={k} to="opportunities?view=list" label={t('Gewonnen')} value={euro(data.opportunities.wonValue)} sub={t('{won} gewonnen · {lost} verloren', { won: data.opportunities.won, lost: data.opportunities.lost })} />;
+        return <Stat key={k} to="opportunities?view=list" label={t('Won')} value={euro(data.opportunities.wonValue)} sub={t('{won} won · {lost} lost', { won: data.opportunities.won, lost: data.opportunities.lost })} />;
       case 'booked':
-        return <Stat key={k} to="calendars" label={t('Termine gebucht')} value={data.appointments.booked} sub={`${t('{n} anstehend', { n: data.appointments.upcoming })}${conv !== null ? ` · ${t('{n}% Show-Rate', { n: conv })}` : ''}`} />;
+        return <Stat key={k} to="calendars" label={t('Appointments booked')} value={data.appointments.booked} sub={`${t('{n} upcoming', { n: data.appointments.upcoming })}${conv !== null ? ` · ${t('{n}% show rate', { n: conv })}` : ''}`} />;
       case 'forms':
-        return <Stat key={k} to="forms" label={t('Formular-Einsendungen')} value={data.forms.submissions} />;
+        return <Stat key={k} to="forms" label={t('Form submissions')} value={data.forms.submissions} />;
       case 'messages':
-        return <Stat key={k} to="conversations" label={t('Nachrichten')} value={data.messages.sent} sub={t('{received} empfangen · {unread} ungelesen', { received: data.messages.received, unread: data.messages.unread })} />;
+        return <Stat key={k} to="conversations" label={t('Inbox')} value={data.messages.sent} sub={t('{received} received · {unread} unread', { received: data.messages.received, unread: data.messages.unread })} />;
       case 'revenue': {
         // per currency, never added up (100 € + 100 $ is not 200 €)
         const rows: { currency: string; paid: number; outstanding: number }[] = data.revenue.by_currency ?? [{ currency: data.revenue.currency ?? 'EUR', paid: data.revenue.paid, outstanding: data.revenue.outstanding }];
         const list = (key: 'paid' | 'outstanding') => moneyList(rows.filter((r) => r[key]).map((r) => [r.currency, r[key]]), data.revenue.currency);
-        return <Stat key={k} to="invoices" label={t('Umsatz bezahlt')} value={list('paid')} sub={t('{amount} offen', { amount: list('outstanding') })} />;
+        return <Stat key={k} to="invoices" label={t('Revenue paid')} value={list('paid')} sub={t('{amount} outstanding', { amount: list('outstanding') })} />;
       }
       case 'reviews':
-        return <Stat key={k} to="reviews" label={t('Bewertungen')} value={data.reviews.average?.a ? `${data.reviews.average.a} ★` : '–'} sub={t.plural(data.reviews.average?.n ?? 0, { one: '{n} Bewertung', other: '{n} Bewertungen' })} />;
+        return <Stat key={k} to="reviews" label={t('Reviews')} value={data.reviews.average?.a ? `${data.reviews.average.a} ★` : '–'} sub={t.plural(data.reviews.average?.n ?? 0, { one: '{n} Bewertung', other: '{n} reviews' })} />;
       case 'tasks':
         return (
           <Stat
             key={k}
             to="tasks"
-            label={t('Offene Aufgaben')}
+            label={t('Open tasks')}
             value={data.tasks.open}
-            sub={<Link to="tasks" className={data.tasks.overdue ? 'dash-late' : undefined}>{data.tasks.overdue ? t('{n} überfällig', { n: data.tasks.overdue }) : t('Zu den Aufgaben')}</Link>}
+            sub={<Link to="tasks" className={data.tasks.overdue ? 'dash-late' : undefined}>{data.tasks.overdue ? t('{n} overdue', { n: data.tasks.overdue }) : t('Go to tasks')}</Link>}
           />
         );
       case 'unread':
-        return <Stat key={k} to="conversations" label={t('Ungelesene Nachrichten')} value={data.messages.unread} sub={<Link to="conversations">{t('Zum Posteingang')}</Link>} />;
+        return <Stat key={k} to="conversations" label={t('Unread messages')} value={data.messages.unread} sub={<Link to="conversations">{t('Go to the inbox')}</Link>} />;
       case 'upcoming':
-        return <Stat key={k} to="calendars" label={t('Anstehende Termine')} value={data.appointments.upcoming} sub={<Link to="calendars">{t('Zum Kalender')}</Link>} />;
+        return <Stat key={k} to="calendars" label={t('Upcoming appointments')} value={data.appointments.upcoming} sub={<Link to="calendars">{t('Go to the calendar')}</Link>} />;
     }
   };
   const card = (k: DashCard) => {
@@ -100,14 +100,14 @@ export function Dashboard() {
       case 'leads':
         return (
           <div className="card tile-link" key={k} data-tour="dashboard-leads" {...tileLink('contacts')}>
-            <h2>{t('Neue Kontakte pro Tag')}</h2>
+            <h2>{t('New contacts per day')}</h2>
             <LeadsChart data={data.leadsPerDay} days={Number(days) > 90 ? 90 : Number(days)} today={data.today} />
           </div>
         );
       case 'next':
         return (
           <div className="card tile-link" key={k} data-tour="dashboard-next" {...tileLink('calendars')}>
-            <h2>{t('Nächste Termine')}</h2>
+            <h2>{t('Next appointments')}</h2>
             {visible('calendars') &&
               (data.appointments.next.length ? (
                 <ul className="timeline">
@@ -119,15 +119,15 @@ export function Dashboard() {
                 </ul>
               ) : (
                 <p className="muted">
-                  {t('Keine anstehenden Termine.')} <Link to="calendars">{t('Kalender einrichten')}</Link>
+                  {t('No upcoming appointments.')} <Link to="calendars">{t('Set up a calendar')}</Link>
                 </p>
               ))}
             {/* Einfach-Modus has its own tile for the tasks – not said twice */}
             {visible('tasks') && !layout.stats.includes('tasks') && data.tasks.open > 0 && (
               <p>
                 <Link to="tasks">
-                  {t.plural(data.tasks.open, { one: '{n} offene Aufgabe', other: '{n} offene Aufgaben' })}
-                  {data.tasks.overdue ? ` (${t('{n} überfällig', { n: data.tasks.overdue })})` : ''}
+                  {t.plural(data.tasks.open, { one: '{n} offene Aufgabe', other: '{n} open tasks' })}
+                  {data.tasks.overdue ? ` (${t('{n} overdue', { n: data.tasks.overdue })})` : ''}
                 </Link>
               </p>
             )}
@@ -160,7 +160,7 @@ export function Dashboard() {
       case 'sources':
         return (
           <div className="card tile-link" key={k} data-tour="dashboard-sources" {...tileLink(visible('attribution') ? 'attribution' : 'contacts')}>
-            <h2>{t('Lead-Quellen')}</h2>
+            <h2>{t('Lead sources')}</h2>
             {data.sources.length ? (
               <table className="t">
                 <tbody>
@@ -173,7 +173,7 @@ export function Dashboard() {
                 </tbody>
               </table>
             ) : (
-              <p className="muted">{t('Noch keine Kontakte im Zeitraum.')}</p>
+              <p className="muted">{t('No contacts in this period yet.')}</p>
             )}
           </div>
         );
@@ -185,10 +185,10 @@ export function Dashboard() {
       <PageHead title={t('Dashboard')}>
         {visible('reports') && (
           <Link to="reports" className="btn secondary">
-            {t('Eigene Dashboards')}
+            {t('Custom dashboards')}
           </Link>
         )}
-        {/* the period only changes the numbers behind "Mehr anzeigen" in Einfach-Modus – it sits there */}
+        {/* the period only changes the numbers behind "Show more" in Einfach-Modus – it sits there */}
         {!simple && range}
         <LearnLink label="learn" />
       </PageHead>
@@ -196,7 +196,7 @@ export function Dashboard() {
         <FirstSteps contacts={data.contacts.total} />
       </Suspense>
       {/* Every tile and card can be dragged into your own order (web/src/sortable). The essential row of Einfach-Modus and the
-          one behind "Mehr anzeigen" share one saved order with the full row, so switching modes keeps it. */}
+          one behind "Show more" share one saved order with the full row, so switching modes keeps it. */}
       {layout.stats.length > 0 && (
         <SortableGrid id="dashboard.stats" className="stats" data-tour="dashboard-stats">
           {layout.stats.map(stat)}
@@ -209,7 +209,7 @@ export function Dashboard() {
         </SortableGrid>
       )}
       {simple && hasMore && (
-        <MoreFields id="dashboard" label={t('Mehr anzeigen')}>
+        <MoreFields id="dashboard" label={t('Show more')}>
           <div className="dash-range">{range}</div>
           {layout.moreStats.length > 0 && (
             <SortableGrid id="dashboard.stats" className="stats">

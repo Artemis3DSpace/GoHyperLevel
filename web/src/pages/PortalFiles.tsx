@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 import { act, Check, Field, Input, Spinner, useLoad } from '../ui';
 
 /**
- * Files in the customer portal (modules/portal-files.ts): the "Im Portal freigeben" toggle on each document chip of a contact
+ * Files in the customer portal (modules/portal-files.ts): the "Share in the portal" toggle on each document chip of a contact
  * (slot "contact.document") and the upload rules under Kurse → Mitgliederbereich (slot "portal.settings").
  */
 
@@ -51,7 +51,7 @@ function useShares(contactId: string): Shares | null {
   return data;
 }
 
-/** The share toggle on one document chip; "vom Kunden" marks a file the customer sent through the portal. */
+/** The share toggle on one document chip; "from the customer" marks a file the customer sent through the portal. */
 export function PortalShareToggle({ doc }: { doc: { id: string; contact_id: string; private: boolean; name: string } }) {
   const t = useT('portalfiles');
   const shares = useShares(doc.contact_id);
@@ -59,14 +59,14 @@ export function PortalShareToggle({ doc }: { doc: { id: string; contact_id: stri
   const f = shares.files.find((x) => x.doc_id === doc.id);
   const on = !!f?.shared;
   const toggle = async () => {
-    const r = await act(() => api.put<Shares>(`/api/contacts/${encodeURIComponent(doc.contact_id)}/documents/${doc.id}/portal`, { shared: !on }), on ? t('Freigabe zurückgezogen') : t('Im Portal freigegeben'));
+    const r = await act(() => api.put<Shares>(`/api/contacts/${encodeURIComponent(doc.contact_id)}/documents/${doc.id}/portal`, { shared: !on }), on ? t('Sharing withdrawn') : t('Shared in the portal'));
     if (r) publish(doc.contact_id, r);
   };
-  const label = on ? t('„{name}“ ist im Portal freigegeben – Freigabe zurückziehen', { name: doc.name }) : t('„{name}“ im Portal freigeben', { name: doc.name });
+  const label = on ? t('“{name}” is shared in the portal – withdraw', { name: doc.name }) : t('Share “{name}” in the portal', { name: doc.name });
   return (
     <>
-      {f?.source === 'customer' && <span className="muted small">{t('vom Kunden')}</span>}
-      <button type="button" className={`icon-btn${on ? ' active' : ''}`} aria-pressed={on} aria-label={label} title={on ? t('Im Portal freigegeben') + (f?.downloads ? ` · ${t.plural(f.downloads, { one: '{n}× geladen', other: '{n}× geladen' })}` : '') : t('Im Portal freigeben')} onClick={() => void toggle()} style={on ? { color: 'var(--brand-text)' } : undefined}>
+      {f?.source === 'customer' && <span className="muted small">{t('from the customer')}</span>}
+      <button type="button" className={`icon-btn${on ? ' active' : ''}`} aria-pressed={on} aria-label={label} title={on ? t('Shared in the portal') + (f?.downloads ? ` · ${t.plural(f.downloads, { one: 'downloaded {n}×', other: 'downloaded {n}×' })}` : '') : t('Share in the portal')} onClick={() => void toggle()} style={on ? { color: 'var(--brand-text)' } : undefined}>
         <Icon name={on ? 'link' : 'unlink'} size={12} />
       </button>
     </>
@@ -84,33 +84,33 @@ export function PortalFilesSettings() {
   if (!s) return <Spinner />;
   const cats: [string, string][] = [
     ['pdf', t('PDF')],
-    ['images', t('Bilder')],
-    ['office', t('Office-Dateien')],
+    ['images', t('Images')],
+    ['office', t('Office files')],
     ['text', t('Text/CSV')],
   ];
   const save = async (patch: any) => {
     const next = { ...s, ...patch };
     setS(next);
-    const r = await act(() => api.put('/api/portal-files/settings', next), t('Gespeichert'));
+    const r = await act(() => api.put('/api/portal-files/settings', next), t('Saved'));
     if (r) setS(r);
   };
   const changed = s.max_mb !== 8 || s.quota_mb !== 50 || s.types.length !== 4 || !s.notify;
   return (
     <div className="card" data-tour="portal-files-settings" style={{ gridColumn: '1 / -1' }}>
       <h2>
-        <Icon name="file" size={18} /> {t('Dateien im Portal')}
+        <Icon name="file" size={18} /> {t('Files in the portal')}
       </h2>
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Dokumente gibst du am Kontakt frei (Notizen → Dateien). Jeder Kunde sieht nur seine eigenen.')}
+        {t('You share documents on the contact (Notes → Files). Each customer only sees their own.')}
       </p>
-      <Check checked={s.uploads} onChange={(v) => void save({ uploads: v })} label={t('Kunden dürfen Dateien hochladen')} />
+      <Check checked={s.uploads} onChange={(v) => void save({ uploads: v })} label={t('Customers may upload files')} />
       {s.uploads && (
-        <MoreFields id="portal-files-limits" values={[changed ? '1' : '']} label={t('Grenzen')}>
+        <MoreFields id="portal-files-limits" values={[changed ? '1' : '']} label={t('Limits')}>
           <div className="row" style={{ flexWrap: 'wrap' }}>
-            <Field label={t('Höchstens MB je Datei')}>
+            <Field label={t('Max. MB per file')}>
               <Input type="number" min={1} max={s.max_file_mb} value={s.max_mb} onChange={(v) => setS({ ...s, max_mb: Number(v) })} onBlur={() => void save({})} />
             </Field>
-            <Field label={t('Speicher je Kunde (MB)')}>
+            <Field label={t('Storage per customer (MB)')}>
               <Input type="number" min={1} max={2048} value={s.quota_mb} onChange={(v) => setS({ ...s, quota_mb: Number(v) })} onBlur={() => void save({})} />
             </Field>
           </div>
@@ -119,7 +119,7 @@ export function PortalFilesSettings() {
               <Check key={k} checked={s.types.includes(k)} onChange={(v) => void save({ types: v ? [...s.types, k] : s.types.filter((x: string) => x !== k) })} label={l} />
             ))}
           </div>
-          <Check checked={s.notify} onChange={(v) => void save({ notify: v })} label={t('Zuständige Person benachrichtigen')} />
+          <Check checked={s.notify} onChange={(v) => void save({ notify: v })} label={t('Notify the responsible person')} />
         </MoreFields>
       )}
     </div>

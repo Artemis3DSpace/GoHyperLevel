@@ -87,9 +87,9 @@ export function LanguageField() {
   const locale = useLocale();
   if (UI_LOCALE_LOCK) {
     return (
-      <Field label={t('Sprache')} tour="account-language" hint="Artemis Fusion is English-only for now. Multilingual UI will return later.">
+      <Field label={t('Sprache')} tour="account-language" hint={t('Artemis Fusion ist vorerst nur auf Englisch. Mehrsprachigkeit kommt später.')}>
         <p className="muted" style={{ margin: 0 }}>
-          English
+          {t('Englisch')}
         </p>
       </Field>
     );

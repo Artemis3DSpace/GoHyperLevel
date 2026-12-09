@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import type { FirstRunPlan } from './first-run-model';
 
 /**
- * The wizard's answers for the "Erste Schritte" card – per person and browser (localStorage), like the academy hint and the
+ * The wizard's answers for the "First steps" card – per person and browser (localStorage), like the academy hint and the
  * setup checklist. Nothing here is a setting: losing it only means the card shows the academy hint instead.
  */
 

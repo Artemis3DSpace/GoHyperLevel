@@ -156,7 +156,7 @@ export const usePrefs = (): Prefs => useSyncExternalStore(subscribe, () => state
 export const useSpatial = (): boolean => useSyncExternalStore(subscribe, () => spatialOf(state.prefs));
 export const useLook = (): State => useSyncExternalStore(subscribe, () => state);
 
-/** Is a menu entry shown? Hidden ones come back with "Alle Bereiche anzeigen". */
+/** Is a menu entry shown? Hidden ones come back with "Show all areas". */
 export const isModuleVisible = (route: string, s: Pick<State, 'prefs' | 'showAll'> = state) => s.showAll || !s.prefs.hidden.includes(route);
 
 export function useModules() {

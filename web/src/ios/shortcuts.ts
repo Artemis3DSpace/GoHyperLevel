@@ -1,6 +1,6 @@
 /**
  * Hardware keyboard on iPad (Magic Keyboard, Smart Keyboard) and on every other device with one: the shortcuts the whole app knows,
- * and the pure matching of the ones this module adds (Cmd/Ctrl+N "Neu", Cmd/Ctrl+/ "Kürzel"). Cmd/Ctrl+K, +B, +Z and +Enter live
+ * and the pure matching of the ones this module adds (Cmd/Ctrl+N "New", Cmd/Ctrl+/ "Shortcuts"). Cmd/Ctrl+K, +B, +Z and +Enter live
  * with their features (nav.tsx, theme/Sidebar.tsx, undo/Undo.tsx, the composers). Tests: tests/ios-logic.test.ts.
  */
 
@@ -27,37 +27,37 @@ export function matchShortcut(e: KeyLike): Shortcut | null {
 }
 
 /** Cmd (Mac, iPad) or Ctrl (Windows, Linux) – for the labels. */
-export const modKey = (platform: string, ua: string) => (/Mac|iPhone|iPad|iPod/.test(platform) || /iPad|iPhone|Macintosh/.test(ua) ? '⌘' : 'Strg');
+export const modKey = (platform: string, ua: string) => (/Mac|iPhone|iPad|iPod/.test(platform) || /iPad|iPhone|Macintosh/.test(ua) ? '⌘' : 'Ctrl');
 
 export interface ShortcutRow {
   keys: string;
   text: string;
 }
 
-/** What the sheet lists. `mod` = ⌘ or Strg. */
+/** What the sheet lists. `mod` = ⌘ or Strg. Key chords stay as written (i18n-ignore). */
 export const shortcutRows = (mod: string): { group: string; rows: ShortcutRow[] }[] => [
   {
-    group: 'Überall',
+    group: 'Everywhere',
     rows: [
-      { keys: `${mod} K`, text: 'Springen und suchen: Seite, Einstellung, Kontakt, Deal, Projekt – ☆ heftet Favoriten an' },
-      { keys: `${mod} J`, text: 'Assistent (Chat) öffnen – noch einmal drücken springt ins Eingabefeld' },
-      { keys: 'Alt J', text: 'Fokus-Modus: mit dem Assistenten sprechen (halten oder kurz drücken)' },
-      { keys: `${mod} N`, text: 'Neu anlegen (die Hauptaktion der Seite)' },
-      { keys: `${mod} B`, text: 'Seitenleiste ein- oder ausklappen' },
-      { keys: `${mod} Z`, text: 'Rückgängig' },
-      { keys: `${mod} /`, text: 'Diese Übersicht' },
-      { keys: 'Esc', text: 'Fenster, Menü oder Übersicht schließen' },
-      { keys: 'Tab · ⇧ Tab', text: 'Zum nächsten · vorigen Element' },
+      { keys: `${mod} K`, text: 'Jump and search: page, setting, contact, deal, project – ☆ pins favourites' },
+      { keys: `${mod} J`, text: 'Open assistant (chat) – press again to focus the input' },
+      { keys: 'Alt J' /* i18n-ignore */, text: 'Focus mode: talk to the assistant (hold or tap)' },
+      { keys: `${mod} N`, text: 'Create new (the page’s primary action)' },
+      { keys: `${mod} B`, text: 'Expand or collapse the sidebar' },
+      { keys: `${mod} Z`, text: 'Undo' },
+      { keys: `${mod} /`, text: 'This overview' },
+      { keys: 'Esc' /* i18n-ignore */, text: 'Close window, menu or overview' },
+      { keys: 'Tab · ⇧ Tab', text: 'Next · previous element' },
     ],
   },
   {
-    group: 'In Textfeldern',
+    group: 'In text fields',
     rows: [
-      { keys: `${mod} ⏎`, text: 'Senden bzw. Speichern' },
-      { keys: 'Apple Pencil', text: 'Mit dem Stift in ein Feld schreiben (Scribble) – er wird zu Text' },
+      { keys: `${mod} ⏎`, text: 'Send or save' },
+      { keys: 'Apple Pencil' /* i18n-ignore */, text: 'Write in a field with the pencil (Scribble) – it becomes text' },
     ],
   },
-  { group: 'Im Posteingang', rows: [{ keys: '?', text: 'Zeigt die Kürzel des Posteingangs (J/K, E, …)' }] },
+  { group: 'In the inbox', rows: [{ keys: '?', text: 'Shows the inbox shortcuts (J/K, E, …)' }] },
 ];
 
 /** Time holding Cmd/Ctrl alone before the hint appears (ms). */

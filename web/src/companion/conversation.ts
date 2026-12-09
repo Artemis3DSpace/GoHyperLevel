@@ -11,7 +11,7 @@ import { MAX_TURN_MS, VAD_DEFAULTS, isEndPhrase, rms, vadInit, vadStep, windowEx
  *
  * Privacy: the microphone is only open while a conversation runs – it starts with a spoken question and ends when the window passes
  * in silence, the person says "danke Jarvis" / "stopp" / "das war's", presses Esc or ✕, leaves focus mode or hides the tab. The
- * focus page shows a "Mikro an" pill the whole time.
+ * focus page shows a "Microphone on" pill the whole time.
  */
 
 export interface ConversationHooks {

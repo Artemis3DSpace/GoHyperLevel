@@ -5,10 +5,10 @@ import { update, useLook } from '../theme/store';
 
 /**
  * The menu of the Einfach-Modus (server/services/areas-model.ts holds the rules): which areas the sidebar shows and which
- * sit under "Mehr". Predictable since 1.0.73: the menu only changes when the person pins or unpins something. Visits are
+ * sit under "More". Predictable since 1.0.73: the menu only changes when the person pins or unpins something. Visits are
  * counted per person on the server (modules/nav-usage.ts) and read once per browser session (sessionStorage); an area
- * under "Mehr" that someone uses a lot becomes a *suggestion* ("Oft genutzt – anheften?") at the top of the "Mehr" panel –
- * it never moves into the menu by itself. An open page that is not in the menu shows in one fixed place above "Mehr"
+ * under "More" that someone uses a lot becomes a *suggestion* ("Used often – pin it?") at the top of the "More" panel –
+ * it never moves into the menu by itself. An open page that is not in the menu shows in one fixed place above "More"
  * instead of being slotted into the list (which made the entries below it jump on every visit).
  */
 
@@ -76,9 +76,9 @@ if (typeof document !== 'undefined' && typeof document.addEventListener === 'fun
 const useUsage = () => useSyncExternalStore(subscribe, () => usage);
 
 /**
- * The menu areas in the sidebar (`core`) and under "Mehr" (`more`), from the areas the person may use and has not hidden.
- * `promoted` = areas under "Mehr" used often – only suggested in the "Mehr" panel, never added to `core`. `here` = the open
- * page when it is not in the menu (the sidebar shows it in a fixed slot above "Mehr", so the list itself never moves).
+ * The menu areas in the sidebar (`core`) and under "More" (`more`), from the areas the person may use and has not hidden.
+ * `promoted` = areas under "More" used often – only suggested in the "More" panel, never added to `core`. `here` = the open
+ * page when it is not in the menu (the sidebar shows it in a fixed slot above "More", so the list itself never moves).
  */
 export function useNavSplit(order: string[], current: string): { simple: boolean; core: string[]; more: string[]; promoted: string[]; here: string | null } {
   const look = useLook();
@@ -92,7 +92,7 @@ export function useNavSplit(order: string[], current: string): { simple: boolean
   return { simple, promoted, here, ...split };
 }
 
-/** Pin an area into the menu, or move it under "Mehr" (unpin). */
+/** Pin an area into the menu, or move it under "More" (unpin). */
 export function setPinned(route: string, pinned: boolean, prefs: { pinned: string[]; unpinned: string[] }) {
   const pin = new Set(prefs.pinned);
   const unpin = new Set(prefs.unpinned);

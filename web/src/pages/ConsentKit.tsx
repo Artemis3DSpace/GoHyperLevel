@@ -1,6 +1,6 @@
-/** Small pieces shared by the "Einwilligung & Recht" pages. */
+/** Small pieces shared by the "Consent & legal" pages. */
 
-export const LEGAL_NOTE = 'Keine Rechtsberatung – bitte prüfen. Alle Texte und Voreinstellungen hier sind Vorlagen nach deutschem Recht (DSGVO, UWG, TDDDG, BGB). Lass sie von einer Anwältin oder einem Anwalt bzw. deinem Datenschutzbeauftragten prüfen.';
+export const LEGAL_NOTE = 'No Rechtsberatung – please check. Alle Texte and Voreinstellungen here are Vorlagen after deutschem Recht (DSGVO, UWG, TDDDG, BGB). Lass sie von a Anwältin or einem Anwalt or. your Datenschutzbeauftragten check.';
 
 export function LegalNotice() {
   return (
@@ -42,11 +42,11 @@ export function ImportConsentFields({ value, onChange }: { value: ImportConsent;
       </label>
       <label className="field">
         <span>Herkunft der Liste</span>
-        <input value={value.source_label} onChange={(e) => set({ source_label: e.target.value })} placeholder="z. B. Messe-Liste 2026 oder Export aus dem alten CRM" />
+        <input value={value.source_label} onChange={(e) => set({ source_label: e.target.value })} placeholder="z. B. Messe-Liste 2026 or Export from the alten CRM" />
       </label>
       {value.consent !== 'doi' && (
         <label className="field">
-          <span>{value.consent === 'confirmed' ? 'Wie wurde eingewilligt? (Pflicht für den Nachweis)' : 'Vermerk (optional)'}</span>
+          <span>{value.consent === 'confirmed' ? 'Wie wurde eingewilligt? (Pflicht for the Nachweis)' : 'Vermerk (optional)'}</span>
           <input value={value.consent_note} onChange={(e) => set({ consent_note: e.target.value })} placeholder={value.consent === 'confirmed' ? 'z. B. Anmeldeformular der alten Website, Double-Opt-in im Altsystem' : ''} />
         </label>
       )}

@@ -10,7 +10,7 @@ import { postEntry } from './acc-ledger.js';
  * website chat, Google reviews with the owner's replies, social media queues and an approval link, a team with vacation and
  * sick days, an NPS survey with answers, a sales sequence, a loyalty programme, inventory with a purchase order, canvas boards,
  * affiliate commissions, credit notes and – after the history is dated – the bookkeeping (chart of accounts, invoices posted,
- * a year of running costs) so the EÜR shows a real year. Pure demo data, everything fictional; failures are collected by the kit.
+ * a year of running costs) so the EUeR shows a real year. Pure demo data, everything fictional; failures are collected by the kit.
  */
 
 const DAY = 864e5;
@@ -27,140 +27,140 @@ type Thread = { channel: 'email' | 'sms' | 'whatsapp' | 'chat'; subject?: string
 const THREADS: Record<string, Thread[]> = {
   agency: [
     { channel: 'email', subject: 'Relaunch: Feedback zum Entwurf', lines: [
-      ['in', 'Hallo zusammen,\n\nwir haben uns den Entwurf der Startseite angesehen – grundsätzlich super! Zwei Punkte: Das Foto oben wirkt etwas dunkel, und könnten die Öffnungszeiten weiter nach oben?\n\nViele Grüße\n{first}'],
-      ['out', 'Hallo {first},\n\ndanke für das schnelle Feedback! Wir hellen das Bild auf und setzen die Öffnungszeiten direkt unter die Überschrift. Die neue Version kommt bis Donnerstag.\n\nBeste Grüße\nNordlicht Digital'],
+      ['in', 'Hello zusammen,\n\nwir haben uns den Entwurf der Startseite angesehen – grundsaetzlich super! Zwei Punkte: Das Foto oben wirkt etwas dunkel, und koennten die Opening hours weiter nach oben?\n\nBest regards\n{first}'],
+      ['out', 'Hello {first},\n\ndanke fuer das schnelle Feedback! Wir hellen das Bild auf und setzen die Opening hours direkt unter die Ueberschrift. Die neue Version kommt bis Donnerstag.\n\nBeste Gruesse\nNordlicht Digital'],
       ['in', 'Perfekt, dann warten wir auf Donnerstag. Ist der Go-live am Monatsersten weiter realistisch?'],
-      ['out', 'Ja, der Termin steht. Wir ziehen die Domain am Abend davor um, damit morgens alles läuft.'],
+      ['out', 'Ja, der Termin steht. Wir ziehen die Domain am Abend davor um, damit tomorrows alles laeuft.'],
     ] },
     { channel: 'whatsapp', lines: [
-      ['in', 'Kurze Frage: Unsere Google-Anzeige läuft seit gestern nicht mehr?'],
-      ['out', 'Guten Morgen! Das Tagesbudget war aufgebraucht – ich habe es für den Rest der Woche auf 25 € erhöht, die Anzeige läuft wieder.'],
+      ['in', 'Kurze Frage: Unsere Google-Anzeige laeuft seit yesterday nicht mehr?'],
+      ['out', 'Guten Morgen! Das Tagesbudget war aufgebraucht – ich habe es fuer den Rest der Woche auf 25 € erhoeht, die Anzeige laeuft wieder.'],
       ['in', 'Super, danke dir! 👍'],
     ] },
     { channel: 'chat', lines: [
-      ['in', 'Hallo, was kostet bei euch eine Website für einen kleinen Handwerksbetrieb?'],
-      ['out', 'Hallo! Unser Website-Paket S startet bei 2.490 € netto – bis zu fünf Seiten, inklusive Texte-Check. Magst du ein kostenloses Erstgespräch buchen?'],
-      ['in', 'Gern, am liebsten nächste Woche vormittags.'],
-      ['out', 'Ich habe dir Dienstag um 10 Uhr reserviert – die Bestätigung kommt per E-Mail.'],
+      ['in', 'Hallo, was kostet bei euch eine Website fuer einen kleinen Handwerksbetrieb?'],
+      ['out', 'Hallo! Unser Website package S startet bei 2.490 € netto – bis zu fuenf Seiten, inklusive Texte-Check. Magst du ein kostenloses Erstgespraech buchen?'],
+      ['in', 'Gern, am liebsten naechste Woche vormittags.'],
+      ['out', 'Ich habe dir Dienstag um 10 Uhr reserviert – die Bestaetigung kommt per Email.'],
     ] },
     { channel: 'sms', lines: [
-      ['in', 'Bin 10 Minuten später beim Termin, Stau auf der A100.'],
+      ['in', 'Bin 10 Minuten spaeter beim Termin, Stau auf der A100.'],
       ['out', 'Kein Problem, wir warten. Bis gleich!'],
     ] },
     { channel: 'email', subject: 'Newsletter-Texte zur Freigabe', lines: [
-      ['out', 'Hallo {first},\n\nanbei die Texte für den Dezember-Newsletter. Wenn bis Mittwoch nichts dagegen spricht, planen wir den Versand für Donnerstag 9 Uhr.\n\nViele Grüße\nNordlicht Digital'],
+      ['out', 'Hello {first},\n\nanbei die Texte fuer den Dezember-Newsletter. Wenn bis Mittwoch nichts dagegen spricht, planen wir den Versand fuer Donnerstag 9 Uhr.\n\nBest regards\nNordlicht Digital'],
       ['in', 'Sieht gut aus! Nur beim Gutschein bitte „bis 24.12.“ statt „bis Weihnachten“.'],
     ] },
   ],
   physio: [
-    { channel: 'email', subject: 'Rezept über 6× Krankengymnastik', lines: [
-      ['in', 'Guten Tag,\n\nich habe ein Rezept über sechsmal Krankengymnastik (Lendenwirbelsäule) bekommen. Haben Sie in den nächsten zwei Wochen Termine, gern ab 17 Uhr?\n\nMit freundlichen Grüßen\n{first} {last}'],
-      ['out', 'Hallo {first} {last},\n\nsehr gern! Wir können Ihnen dienstags und donnerstags jeweils 17:30 Uhr anbieten, Start nächste Woche. Bitte bringen Sie das Rezept und ein Handtuch mit.\n\nViele Grüße\nPraxis Sonnenweg'],
+    { channel: 'email', subject: 'Rezept ueber 6× Krankengymnastik', lines: [
+      ['in', 'Hello,\n\nich habe ein Rezept ueber sechsmal Krankengymnastik (Lendenwirbelsaeule) bekommen. Haben Sie in den naechsten zwei Wochen Termine, gern ab 17 Uhr?\n\nKind regards\n{first} {last}'],
+      ['out', 'Hello {first} {last},\n\nsehr gern! Wir koennen Ihnen dienstags und donnerstags jeweils 17:30 Uhr anbieten, Start naechste Woche. Please bringen Sie das Rezept und ein Handtuch mit.\n\nBest regards\nPraxis Sonnenweg'],
       ['in', 'Passt perfekt, danke! Muss ich vorher noch etwas beachten?'],
       ['out', 'Bequeme Kleidung reicht. Das Rezept muss innerhalb von 28 Tagen nach Ausstellung starten – das passt bei Ihnen.'],
     ] },
     { channel: 'whatsapp', lines: [
-      ['in', 'Hallo, ich liege leider mit Fieber im Bett – kann ich den Termin morgen um 8 absagen?'],
+      ['in', 'Hallo, ich liege leider mit Fieber im Bett – kann ich den Termin tomorrow um 8 absagen?'],
       ['out', 'Gute Besserung! Wir haben den Termin storniert, es entstehen keine Kosten. Melden Sie sich gern, wenn es Ihnen besser geht.'],
       ['in', 'Danke, sehr nett!'],
     ] },
     { channel: 'chat', lines: [
       ['in', 'Bieten Sie auch Lymphdrainage an?'],
-      ['out', 'Ja, manuelle Lymphdrainage gibt es mit Verordnung oder als Selbstzahler (45 Min. für 65 €). Möchten Sie einen Termin?'],
+      ['out', 'Ja, manuelle Lymphdrainage gibt es mit Verordnung oder als self-pay (45 Min. fuer 65 €). Moechten Sie einen Termin?'],
       ['in', 'Ich frage erst beim Arzt nach dem Rezept, danke!'],
     ] },
     { channel: 'sms', lines: [
-      ['in', 'Ist im Rückenkurs am Mittwoch noch ein Platz frei?'],
-      ['out', 'Es sind noch zwei Plätze frei – soll ich Sie eintragen?'],
+      ['in', 'Ist im Rueckenkurs am Mittwoch noch ein Platz frei?'],
+      ['out', 'Es sind noch zwei Plaetze frei – soll ich Sie eintragen?'],
       ['in', 'Ja bitte!'],
       ['out', 'Erledigt: Mittwoch 18 Uhr, Raum 2. Bis dann!'],
     ] },
   ],
   craft: [
-    { channel: 'email', subject: 'Angebot PV-Anlage – Rückfragen', lines: [
-      ['in', 'Guten Tag,\n\ndanke für das Angebot über die 9,8-kWp-Anlage. Zwei Fragen: Lässt sich ein Speicher später nachrüsten, und wie lange dauert die Anmeldung beim Netzbetreiber?\n\nMit freundlichen Grüßen\n{first} {last}'],
-      ['out', 'Guten Tag {first} {last},\n\nder Wechselrichter ist speicherfähig – ein Speicher lässt sich jederzeit nachrüsten. Die Anmeldung übernehmen wir; der Netzbetreiber braucht erfahrungsgemäß drei bis sechs Wochen. Die Montage wäre ab KW 49 möglich.\n\nViele Grüße\nElektro Meyer'],
-      ['in', 'Dann machen wir es so. Bitte schicken Sie mir die Auftragsbestätigung.'],
-      ['out', 'Gern – die Auftragsbestätigung ist unterwegs. Unser Team meldet sich eine Woche vorher mit der genauen Uhrzeit.'],
+    { channel: 'email', subject: 'Angebot PV system – Rueckfragen', lines: [
+      ['in', 'Hello,\n\ndanke fuer das Angebot ueber die 9,8-kWp-Anlage. Zwei Fragen: Laesst sich ein storage spaeter nachruesten, und wie lange dauert die Anmeldung beim grid operator?\n\nKind regards\n{first} {last}'],
+      ['out', 'Hello {first} {last},\n\nder inverter ist speicherfaehig – ein storage laesst sich jederzeit nachruesten. Die Anmeldung uebernehmen wir; der grid operator braucht erfahrungsgemaess drei bis sechs Wochen. Die Montage waere ab KW 49 moeglich.\n\nBest regards\nElektro Meyer'],
+      ['in', 'Dann machen wir es so. Please schicken Sie mir die Auftragsbestaetigung.'],
+      ['out', 'Gern – die Auftragsbestaetigung ist unterwegs. Unser Team meldet sich eine Woche vorher mit der genauen Uhrzeit.'],
     ] },
     { channel: 'whatsapp', lines: [
-      ['in', 'Hallo, im Keller ist der FI rausgeflogen und lässt sich nicht mehr einschalten. Können Sie heute noch kommen?'],
-      ['out', 'Bitte alle Geräte im betroffenen Kreis ausstecken und es noch einmal versuchen. Wenn es nicht klappt: Kollege Jan ist um 15:30 Uhr bei Ihnen.'],
+      ['in', 'Hallo, im Keller ist der FI rausgeflogen und laesst sich nicht mehr einschalten. Koennen Sie today noch kommen?'],
+      ['out', 'Please alle Geraete im betroffenen Kreis ausstecken und es noch einmal versuchen. Wenn es nicht klappt: Kollege Jan ist um 15:30 Uhr bei Ihnen.'],
       ['in', 'Geht leider immer noch nicht. 15:30 passt!'],
-      ['out', 'Jan ist unterwegs. Die Notdienst-Pauschale entfällt, weil es innerhalb der Geschäftszeiten ist.'],
+      ['out', 'Jan ist unterwegs. Die Notdienst-Pauschale entfaellt, weil es innerhalb der Geschaeftszeiten ist.'],
     ] },
     { channel: 'chat', lines: [
-      ['in', 'Gibt es für eine Wallbox noch Förderung?'],
-      ['out', 'Ein bundesweites Programm gibt es gerade nicht, aber einige Stadtwerke zahlen Zuschüsse. Wir prüfen das gern beim Vor-Ort-Termin für Sie.'],
+      ['in', 'Gibt es fuer eine Wallbox noch funding?'],
+      ['out', 'Ein bundesweites Programm gibt es gerade nicht, aber einige Stadtwerke zahlen Zuschuesse. Wir pruefen das gern beim On-site appointment fuer Sie.'],
     ] },
     { channel: 'sms', lines: [
-      ['in', 'Seid ihr morgen um 7 auf der Baustelle Lindenstraße? Der Estrich kommt um 9.'],
+      ['in', 'Seid ihr tomorrow um 7 auf der Baustelle Lindenstrasse? Der Estrich kommt um 9.'],
       ['out', 'Ja, zwei Leute ab 7 Uhr – die Leerrohre im EG sind bis 9 fertig.'],
     ] },
   ],
   coach: [
     { channel: 'email', subject: 'Frage zum 1:1-Coaching', lines: [
-      ['in', 'Hi!\n\nIch war bei der Masterclass und überlege, das 1:1-Coaching zu buchen. Wie viel Zeit pro Woche muss ich einplanen? Ich arbeite Vollzeit im Schichtdienst.\n\nLG {first}'],
-      ['out', 'Hey {first},\n\nsuper, dass du dabei warst! Drei Einheiten à 30–40 Minuten reichen am Anfang völlig – wir bauen den Plan um deine Schichten herum. Magst du einen kostenlosen Strategie-Call buchen?\n\nSportliche Grüße\nFitWerk Coaching'],
+      ['in', 'Hi!\n\nIch war bei der Masterclass und ueberlege, das 1:1-Coaching zu buchen. Wie viel Zeit pro Woche muss ich einplanen? Ich arbeite Vollzeit im Schichtdienst.\n\nLG {first}'],
+      ['out', 'Hey {first},\n\nsuper, dass du dabei warst! Drei Einheiten à 30–40 Minuten reichen am Anfang voellig – wir bauen den Plan um deine Schichten herum. Magst du einen kostenlosen Strategy call buchen?\n\nSportliche Gruesse\nFitWerk Coaching'],
       ['in', 'Ja, gerne! Am besten Mittwochnachmittag.'],
       ['out', 'Mittwoch 15 Uhr ist eingetragen – der Link zum Call kommt per Mail. Bis dann! 💪'],
     ] },
     { channel: 'whatsapp', lines: [
-      ['in', 'Tag 21 von 30 geschafft!! Heute 5 km am Stück gelaufen 🎉'],
+      ['in', 'Tag 21 von 30 geschafft!! Heute 5 km am Stueck gelaufen 🎉'],
       ['out', 'Wie stark ist das denn! Teil das gern in der Community – das motiviert die anderen enorm.'],
       ['in', 'Mach ich 😊'],
     ] },
     { channel: 'chat', lines: [
       ['in', 'Kann ich „Fit in 30 Tagen“ auch mit Knieproblemen machen?'],
-      ['out', 'Ja – zu jeder Übung gibt es eine gelenkschonende Variante. Bei akuten Beschwerden sprich bitte vorher kurz mit deinem Arzt.'],
+      ['out', 'Ja – zu jeder Uebung gibt es eine gelenkschonende Variante. Bei akuten Beschwerden sprich bitte vorher kurz mit deinem Arzt.'],
     ] },
     { channel: 'email', subject: 'Rechnung auf die Firma', lines: [
-      ['in', 'Hallo, kannst du mir die Rechnung fürs Coaching auf meine Firma ausstellen? Mein Arbeitgeber übernimmt die Hälfte.'],
+      ['in', 'Hallo, kannst du mir die Rechnung fuers Coaching auf meine Firma ausstellen? Mein Arbeitgeber uebernimmt die Haelfte.'],
       ['out', 'Klar – schick mir kurz die Firmenadresse, dann stelle ich sie dir neu aus.'],
     ] },
   ],
   saas: [
     { channel: 'email', subject: 'CSV-Import bricht bei Umlauten ab', lines: [
-      ['in', 'Hallo Taktwerk-Team,\n\nwir testen gerade und wollen 46 Mitarbeitende per CSV importieren. Bei Namen mit Umlauten bricht der Import ab. Habt ihr einen Tipp?\n\nViele Grüße\n{first}'],
-      ['out', 'Hallo {first},\n\ndanke für den Hinweis! Bitte speichere die Datei als „CSV UTF-8“ (in Excel unter „Speichern unter“). Deine Testphase habe ich vorsorglich um sieben Tage verlängert.\n\nViele Grüße\nSupport Taktwerk'],
-      ['in', 'Hat geklappt, alle 46 sind drin. Und danke für die Verlängerung!'],
-      ['out', 'Sehr gern! Wenn du magst, zeigen wir dir in 20 Minuten die Tauschbörse – einfach einen Termin buchen.'],
+      ['in', 'Hello Taktwerk-Team,\n\nwir testen gerade und wollen 46 Mitarbeitende per CSV importieren. Bei Namen mit Umlauten bricht der Import ab. Habt ihr einen Tipp?\n\nBest regards\n{first}'],
+      ['out', 'Hello {first},\n\ndanke fuer den Hinweis! Please speichere die Datei als „CSV UTF-8“ (in Excel unter „storagen unter“). Deine Trial habe ich vorsorglich um sieben Tage verlaengert.\n\nBest regards\nSupport Taktwerk'],
+      ['in', 'Hat geklappt, alle 46 sind drin. Und danke fuer die Verlaengerung!'],
+      ['out', 'Sehr gern! Wenn du magst, zeigen wir dir in 20 Minuten die Tauschboerse – einfach einen Termin buchen.'],
     ] },
     { channel: 'chat', lines: [
       ['in', 'Gibt es eine Schnittstelle zu unserem Lohnprogramm?'],
-      ['out', 'Im Tarif Business exportierst du die Stunden mit Zuschlägen als CSV für die gängigen Lohnprogramme. Eine direkte Schnittstelle ist für das erste Quartal geplant.'],
+      ['out', 'Im Tarif Business exportierst du die Stunden mit Zuschlaegen als CSV fuer die gaengigen Lohnprogramme. Eine direkte Schnittstelle ist fuer das erste Quartal geplant.'],
       ['in', 'Gut zu wissen, dann schauen wir uns Business an.'],
     ] },
-    { channel: 'email', subject: 'Kündigung zum Monatsende', lines: [
-      ['in', 'Hallo,\n\nwir haben unseren Standort geschlossen und möchten Taktwerk zum Monatsende kündigen.\n\nGruß {first} {last}'],
-      ['out', 'Hallo {first},\n\nschade, dass ihr geht – danke für das Vertrauen! Die Kündigung ist bestätigt. Euer Zugang bleibt bis zum Monatsende aktiv, danach könnt ihr 90 Tage lang alle Daten exportieren.\n\nViele Grüße\nTaktwerk Software'],
+    { channel: 'email', subject: 'Kuendigung zum Monatsende', lines: [
+      ['in', 'Hallo,\n\nwir haben unseren Standort geschlossen und moechten Taktwerk zum Monatsende kuendigen.\n\nGruss {first} {last}'],
+      ['out', 'Hello {first},\n\nschade, dass ihr geht – danke fuer das Vertrauen! Die Kuendigung ist bestaetigt. Euer Zugang bleibt bis zum Monatsende aktiv, danach koennt ihr 90 Tage lang alle Daten exportieren.\n\nBest regards\nTaktwerk Software'],
     ] },
     { channel: 'sms', lines: [
-      ['in', 'Die Status-Seite zeigt eine Störung – betrifft das uns?'],
-      ['out', 'Kurzer Ausfall beim Kalender-Abo seit 9:12 Uhr, wir sind dran. Die Schichtpläne selbst laufen normal.'],
-      ['in', 'Danke für die schnelle Info!'],
+      ['in', 'Die Status-Seite zeigt eine Stoerung – betrifft das uns?'],
+      ['out', 'Kurzer Ausfall beim Kalender-Abo seit 9:12 Uhr, wir sind dran. Die Schichtplaene selbst laufen normal.'],
+      ['in', 'Danke fuer die schnelle Info!'],
     ] },
   ],
   shop: [
     { channel: 'email', subject: 'Falscher Mahlgrad geliefert', lines: [
-      ['in', 'Moin!\n\nIch habe den Fördeblick als ganze Bohne bestellt, bekommen habe ich ihn gemahlen für Filter. Kann man das tauschen?\n\nGruß {first}'],
-      ['out', 'Moin {first},\n\noh, das tut uns leid! Wir schicken dir heute eine neue Packung ganze Bohnen – die gemahlene darfst du behalten.\n\nLiebe Grüße aus der Rösterei'],
+      ['in', 'Moin!\n\nIch habe den Foerdeblick als ganze Bohne bestellt, bekommen habe ich ihn gemahlen fuer Filter. Kann man das tauschen?\n\nGruss {first}'],
+      ['out', 'Moin {first},\n\noh, das tut uns leid! Wir schicken dir today eine neue Packung ganze Bohnen – die gemahlene darfst du behalten.\n\nLiebe Gruesse aus der Roesterei'],
       ['in', 'Wow, danke! Da bestelle ich gern wieder.'],
     ] },
     { channel: 'whatsapp', lines: [
-      ['in', 'Habt ihr am Samstag noch Plätze im Barista-Kurs? Wir wären zu zweit.'],
-      ['out', 'Moin! Samstag 10 Uhr sind noch genau zwei Plätze frei. Soll ich sie für euch reservieren?'],
+      ['in', 'Habt ihr am Samstag noch Plaetze im Barista course? Wir waeren zu zweit.'],
+      ['out', 'Moin! Samstag 10 Uhr sind noch genau zwei Plaetze frei. Soll ich sie fuer euch reservieren?'],
       ['in', 'Ja, bitte! Zahlen wir vor Ort?'],
       ['out', 'Gern vor Ort mit Karte oder bar. Ihr seid eingetragen ☕'],
     ] },
     { channel: 'chat', lines: [
-      ['in', 'Welchen Espresso empfehlt ihr für einen Vollautomaten?'],
-      ['out', 'Für Vollautomaten passt unser Hafenbohne Espresso super – schokoladig, wenig Säure und nicht zu ölig.'],
+      ['in', 'Welchen Espresso empfehlt ihr fuer einen Vollautomaten?'],
+      ['out', 'Fuer Vollautomaten passt unser Hafenbohne Espresso super – schokoladig, wenig Saeure und nicht zu oelig.'],
       ['in', 'Dann nehme ich zwei Packungen, danke!'],
     ] },
-    { channel: 'email', subject: 'Firmengeschenke zu Weihnachten', lines: [
-      ['in', 'Hallo,\n\nwir bräuchten 40 Geschenksets mit Kaffee und Karte bis zum 15.12. Ist das machbar und was kostet das?\n\nViele Grüße\n{first} {last}'],
-      ['out', 'Hallo {first},\n\ndas schaffen wir! Ein Set mit 250 g Kaffee, Karte und Schleife kostet 14,90 € netto, ab 30 Stück 12,90 €. Ich schicke dir ein Angebot mit Musterbild.\n\nLiebe Grüße\nRösterei Hafenbohne'],
+    { channel: 'email', subject: 'Corporate gifts zu Weihnachten', lines: [
+      ['in', 'Hallo,\n\nwir braeuchten 40 Geschenksets mit Kaffee und Karte bis zum 15.12. Ist das machbar und was kostet das?\n\nBest regards\n{first} {last}'],
+      ['out', 'Hello {first},\n\ndas schaffen wir! Ein Set mit 250 g Kaffee, Karte und Schleife kostet 14,90 € netto, ab 30 Stueck 12,90 €. Ich schicke dir ein Angebot mit Musterbild.\n\nLiebe Gruesse\nRoesterei Hafenbohne'],
       ['in', 'Klingt gut, bitte das Angebot an mich.'],
     ] },
   ],
@@ -199,46 +199,46 @@ export async function seedThreads(k: Kit) {
 
 const GOOGLE: Record<string, [rating: number, text: string, reply: string][]> = {
   agency: [
-    [5, 'Unsere neue Website ist schneller und bringt spürbar mehr Anfragen. Termine wurden immer eingehalten.', 'Danke für das tolle Feedback – es hat Spaß gemacht, mit euch zu arbeiten!'],
-    [5, 'Endlich eine Agentur, die erklärt statt Fachchinesisch zu reden. Klare Empfehlung!', 'Vielen Dank! Genau so wollen wir arbeiten.'],
-    [4, 'Gute Arbeit beim Relaunch, die Abstimmung hätte manchmal schneller gehen können.', 'Danke für die ehrliche Rückmeldung – wir haben unsere Abstimmungswege inzwischen verkürzt.'],
-    [5, 'Google-Ads-Betreuung top: mehr Anfragen bei gleichem Budget.', ''],
+    [5, 'Unsere neue Website ist schneller und bringt spuerbar mehr Anfragen. Termine wurden immer eingehalten.', 'Danke fuer das tolle Feedback – es hat Spass gemacht, mit euch zu arbeiten!'],
+    [5, 'Endlich eine Agentur, die erklaert statt Fachchinesisch zu reden. Klare Referral!', 'Thank you! Genau so wollen wir arbeiten.'],
+    [4, 'Gute Arbeit beim Relaunch, die Abstimmung haette manchmal schneller gehen koennen.', 'Danke fuer die ehrliche Rueckmeldung – wir haben unsere Abstimmungswege inzwischen verkuerzt.'],
+    [5, 'Google Ads management top: mehr Anfragen bei gleichem Budget.', ''],
     [5, 'Sehr kreatives Team, unser neues Logo kommt bei allen super an.', 'Das freut uns riesig – danke!'],
   ],
   physio: [
-    [5, 'Nach sechs Terminen sind meine Rückenschmerzen deutlich besser. Sehr einfühlsames Team!', 'Das freut uns sehr – bleiben Sie in Bewegung! Ihr Team der Praxis Sonnenweg'],
-    [5, 'Online-Termin in zwei Minuten gebucht, pünktlich drangekommen. So muss das sein.', 'Danke! Genau dafür haben wir die Online-Buchung eingeführt.'],
-    [4, 'Kompetente Behandlung, nur Parkplätze sind in der Gegend knapp.', 'Danke für den Hinweis! Tipp: Im Parkhaus am Markt parken Sie mit unserem Stempel zwei Stunden kostenlos.'],
-    [5, 'Der Rückenkurs am Mittwoch ist super – macht sogar Spaß.', ''],
+    [5, 'Nach sechs Terminen sind meine Rueckenschmerzen deutlich besser. Sehr einfuehlsames Team!', 'Das freut uns sehr – bleiben Sie in Bewegung! Ihr Team der Praxis Sonnenweg'],
+    [5, 'Online-Termin in zwei Minuten gebucht, puenktlich drangekommen. So muss das sein.', 'Thanks! Genau dafuer haben wir die Online-Buchung eingefuehrt.'],
+    [4, 'Kompetente Behandlung, nur Parkplaetze sind in der Gegend knapp.', 'Danke fuer den Hinweis! Tipp: Im Parkhaus am Markt parken Sie mit unserem Stempel zwei Stunden kostenlos.'],
+    [5, 'Der Rueckenkurs am Mittwoch ist super – macht sogar Spass.', ''],
     [3, 'Behandlung gut, aber ich musste 20 Minuten warten.', 'Das tut uns leid – an dem Tag ist eine Kollegin krank ausgefallen. Wir arbeiten daran, dass das die Ausnahme bleibt.'],
-    [5, 'Sehr saubere Praxis und tolle Beratung zu Übungen für zu Hause.', 'Vielen Dank für die netten Worte!'],
+    [5, 'Sehr saubere Praxis und tolle Beratung zu Uebungen fuer zu Hause.', 'Thank you fuer die netten Worte!'],
   ],
   craft: [
-    [5, 'PV-Anlage in zwei Tagen montiert, alles sauber hinterlassen. Anmeldung beim Netzbetreiber lief reibungslos.', 'Vielen Dank! Wir wünschen viele Sonnenstunden.'],
-    [5, 'Notdienst am Sonntag kam innerhalb einer Stunde. Fairer Preis.', 'Danke – dafür sind wir da!'],
-    [4, 'Gute Arbeit, das Angebot hat allerdings eine Woche gedauert.', 'Danke für die Rückmeldung – in der Hochsaison wird es manchmal knapp, wir arbeiten daran.'],
-    [5, 'Wallbox installiert, alles erklärt, sehr freundlich.', ''],
-    [5, 'Zuverlässiger Partner für unsere Wohnanlagen – seit Jahren.', 'Danke für das Vertrauen!'],
+    [5, 'PV system in zwei Tagen montiert, alles sauber hinterlassen. Anmeldung beim grid operator lief reibungslos.', 'Thank you! Wir wuenschen viele Sonnenstunden.'],
+    [5, 'Notdienst am Sonntag kam innerhalb einer Stunde. Fairer Preis.', 'Danke – dafuer sind wir da!'],
+    [4, 'Gute Arbeit, das Angebot hat allerdings eine Woche gedauert.', 'Danke fuer die Rueckmeldung – in der Hochsaison wird es manchmal knapp, wir arbeiten daran.'],
+    [5, 'Wallbox installiert, alles erklaert, sehr freundlich.', ''],
+    [5, 'Zuverlaessiger Partner fuer unsere Wohnanlagen – seit Jahren.', 'Danke fuer das Vertrauen!'],
   ],
   coach: [
-    [5, 'In 30 Tagen fitter als in zwei Jahren Fitnessstudio. Die Community ist Gold wert.', 'Wie schön! Danke, dass du dabei bist 💪'],
-    [5, 'Das 1:1-Coaching hat mein Training komplett verändert – endlich ein Plan, der zu meinem Schichtdienst passt.', 'Danke dir – so soll es sein!'],
-    [4, 'Gute Videos, ich hätte mir noch mehr Rezepte gewünscht.', 'Danke! Im neuen Ernährungskurs gibt es jetzt 20 weitere Rezepte.'],
+    [5, 'In 30 Tagen fitter als in zwei Jahren Fitnessstudio. Die Community ist Gold wert.', 'Wie schoen! Danke, dass du dabei bist 💪'],
+    [5, 'Das 1:1-Coaching hat mein Training komplett veraendert – endlich ein Plan, der zu meinem Schichtdienst passt.', 'Danke dir – so soll es sein!'],
+    [4, 'Gute Videos, ich haette mir noch mehr Rezepte gewuenscht.', 'Thanks! Im neuen Ernaehrungskurs gibt es jetzt 20 weitere Rezepte.'],
     [5, 'Super motivierend und trotzdem realistisch.', ''],
   ],
   saas: [
-    [5, 'Taktwerk hat unsere Schichtplanung von Excel befreit. Der Support antwortet blitzschnell.', 'Danke! Das hören wir gern.'],
-    [4, 'Sehr einfache Bedienung, die Lohn-Schnittstelle fehlt uns noch.', 'Danke für das Feedback – die Schnittstelle kommt im ersten Quartal.'],
-    [5, 'Die Tauschbörse spart unserer Leitung jede Woche Stunden.', ''],
+    [5, 'Taktwerk hat unsere shift planning von Excel befreit. Der Support antwortet blitzschnell.', 'Thanks! Das hoeren wir gern.'],
+    [4, 'Sehr einfache Bedienung, die Lohn-Schnittstelle fehlt uns noch.', 'Danke fuer das Feedback – die Schnittstelle kommt im ersten Quartal.'],
+    [5, 'Die Tauschboerse spart unserer Leitung jede Woche Stunden.', ''],
     [5, 'Onboarding in einem Nachmittag, das Team war sofort dabei.', 'Danke, das freut uns sehr!'],
   ],
   shop: [
-    [5, 'Der beste Espresso in Kiel! Und der Barista-Kurs war richtig gut.', 'Moin und danke! Bis zum nächsten Kurs ☕'],
-    [5, 'Frisch geröstet, schnell geliefert, super freundlich.', 'Danke dir – schön, dass es geschmeckt hat!'],
-    [4, 'Toller Kaffee, die Versandkosten könnten günstiger sein.', 'Danke! Ab 40 € liefern wir versandkostenfrei – vielleicht hilft das.'],
-    [5, 'Gemütlicher Laden mit Blick aufs Wasser, tolle Beratung.', ''],
-    [5, 'Unsere Firmengeschenke kamen super an – alles pünktlich.', 'Das freut uns – danke für die Bestellung!'],
-    [5, 'Fördeblick Filterkaffee ist mein neuer Liebling.', ''],
+    [5, 'Der beste Espresso in Kiel! Und der Barista course war richtig gut.', 'Moin und danke! Bis zum naechsten Kurs ☕'],
+    [5, 'Frisch geroestet, schnell geliefert, super freundlich.', 'Danke dir – schoen, dass es geschmeckt hat!'],
+    [4, 'Toller Kaffee, die Versandkosten koennten guenstiger sein.', 'Thanks! Ab 40 € liefern wir versandkostenfrei – vielleicht hilft das.'],
+    [5, 'Gemuetlicher Laden mit Blick aufs Wasser, tolle Beratung.', ''],
+    [5, 'Unsere Corporate gifts kamen super an – alles puenktlich.', 'Das freut uns – danke fuer die Bestellung!'],
+    [5, 'Foerdeblick Filterkaffee ist mein neuer Liebling.', ''],
   ],
 };
 
@@ -279,28 +279,28 @@ export async function seedGoogleReviews(k: Kit) {
 
 const SOCIAL: Record<string, { tips: string[]; approval: string[] }> = {
   agency: {
-    tips: ['💡 Tipp: Antworte auf jede Google-Bewertung – auch auf die kritischen. Interessenten lesen die Antworten mit.', 'Wie schnell lädt deine Website auf dem Handy? Über 3 Sekunden springt jeder zweite Besucher ab. Wir prüfen es kostenlos.', 'Ein Kontaktformular mit drei Feldern bekommt mehr Anfragen als eins mit zehn. Weniger ist mehr!', 'Newsletter-Betreffzeilen unter 40 Zeichen werden häufiger geöffnet. Probier es aus.'],
-    approval: ['Vorher/Nachher: Die neue Website der Bäckerei Morgenrot ist live! 🥐 Schneller, mobil optimiert und mit Online-Vorbestellung.', 'Wir suchen Verstärkung: Junior-Webdesigner (m/w/d) in Berlin. Jetzt bewerben!', 'Unser kostenloses Webinar „Mehr Anfragen über Google“ – nächster Termin am Donnerstag. Link in der Bio.'],
+    tips: ['💡 Tipp: Antworte auf jede Google-Bewertung – auch auf die kritischen. Leaden lesen die Antworten mit.', 'Wie schnell laedt deine Website auf dem Handy? Ueber 3 Sekunden springt jeder zweite Besucher ab. Wir pruefen es kostenlos.', 'Ein Contact form mit drei Feldern bekommt mehr Anfragen als eins mit zehn. Weniger ist mehr!', 'Newsletter-Betreffzeilen unter 40 Zeichen werden haeufiger geoeffnet. Probier es aus.'],
+    approval: ['Vorher/Nachher: Die neue Website der Baeckerei Morgenrot ist live! 🥐 Schneller, mobil optimiert und mit Online-Vorbestellung.', 'Wir suchen Verstaerkung: Junior-Webdesigner (m/w/d) in Berlin. Jetzt bewerben!', 'Unser kostenloses Webinar „Mehr Anfragen ueber Google“ – naechster Termin am Donnerstag. Link in der Bio.'],
   },
   physio: {
-    tips: ['Übung der Woche: Katze-Kuh im Vierfüßlerstand – 10 Wiederholungen mobilisieren die ganze Wirbelsäule. 🐈', 'Sitzt du gerade? Steh kurz auf und streck dich – dein Rücken sagt danke.', 'Wusstest du? Präventionskurse werden von vielen Krankenkassen bis zu 80 % bezuschusst.', 'Wärme oder Kälte bei Rückenschmerzen? Bei Verspannungen hilft meist Wärme.'],
-    approval: ['Neu ab Januar: Rückenkurs am Samstagvormittag! Jetzt online anmelden.', 'Unser Team wächst: Willkommen, Lena! Sie verstärkt uns als Physiotherapeutin mit Schwerpunkt Sportverletzungen.', 'Zwischen den Jahren geöffnet: 27.–30.12. von 8 bis 14 Uhr.'],
+    tips: ['Uebung der Woche: Katze-Kuh im Vierfuesslerstand – 10 Wiederholungen mobilisieren die ganze spine. 🐈', 'Sitzt du gerade? Steh kurz auf und streck dich – dein Ruecken sagt danke.', 'Wusstest du? Prevention coursee werden von vielen health insurancen bis zu 80 % bezuschusst.', 'Waerme oder Kaelte bei Rueckenschmerzen? Bei Verspannungen hilft meist Waerme.'],
+    approval: ['Neu ab Januar: Rueckenkurs am Samstagvormittag! Jetzt online anmelden.', 'Unser Team waechst: Willkommen, Lena! Sie verstaerkt uns als Physiotherapeutin mit Schwerpunkt Sportverletzungen.', 'Zwischen den Jahren geoeffnet: 27.–30.12. von 8 bis 14 Uhr.'],
   },
   craft: {
-    tips: ['E-Check alle vier Jahre: Für Vermieter Pflicht, für alle anderen eine gute Idee. ⚡', 'PV-Anlage im Winter? Auch bei Kälte produzieren Module Strom – sogar effizienter als bei Hitze.', 'Sicherung fliegt immer wieder raus? Bitte nicht einfach erneut einschalten – lass es prüfen.', 'Smart Home nachrüsten geht auch im Altbau – meist ganz ohne Wände aufzustemmen.'],
-    approval: ['Fertig: 9,8 kWp auf einem Einfamilienhaus in Hannover-List. Danke an Familie H. für das Vertrauen! ☀️', 'Wir bilden aus! Ausbildung zum Elektroniker (m/w/d) ab August – jetzt bewerben.', 'Zwischen den Jahren erreichbar: Notdienst rund um die Uhr unter unserer Hotline.'],
+    tips: ['E-Check alle vier Jahre: Fuer landlords Pflicht, fuer alle anderen eine gute Idee. ⚡', 'PV system im Winter? Auch bei Kaelte produzieren Module Strom – sogar effizienter als bei Hitze.', 'Sicherung fliegt immer wieder raus? Please nicht einfach erneut einschalten – lass es pruefen.', 'Smart Home nachruesten geht auch im Period property – meist ganz ohne Waende aufzustemmen.'],
+    approval: ['Fertig: 9,8 kWp auf einem Einfamilienhaus in Hannover-List. Danke an Familie H. fuer das Vertrauen! ☀️', 'Wir bilden aus! Ausbildung zum Elektroniker (m/w/d) ab August – jetzt bewerben.', 'Zwischen den Jahren erreichbar: Notdienst rund um die Uhr unter unserer Hotline.'],
   },
   coach: {
-    tips: ['3 Workouts à 20 Minuten pro Woche reichen für den Anfang. Konstanz schlägt Intensität. 💪', 'Trink ein Glas Wasser direkt nach dem Aufstehen – der einfachste Gesundheits-Hack.', 'Muskelkater? Lockere Bewegung hilft mehr als komplette Pause.', 'Meal-Prep am Sonntag spart dir unter der Woche jeden Tag 30 Minuten.'],
-    approval: ['Die neue 30-Tage-Challenge startet am 1. Januar! Wer ist dabei? 🙋', 'Kundenstimme: „In 30 Tagen fitter als in zwei Jahren Fitnessstudio.“ – Danke, Sophie!', 'Live-Q&A am Donnerstag um 19 Uhr – stellt eure Fragen schon jetzt in die Kommentare.'],
+    tips: ['3 Workouts à 20 Minuten pro Woche reichen fuer den Anfang. Konstanz schlaegt Intensitaet. 💪', 'Trink ein Glas Wasser direkt nach dem Aufstehen – der einfachste Gesundheits-Hack.', 'Muskelkater? Lockere Bewegung hilft mehr als komplette Pause.', 'Meal-Prep am Sonntag spart dir unter der Woche jeden Tag 30 Minuten.'],
+    approval: ['Die neue 30-day challenge startet am 1. Januar! Wer ist dabei? 🙋', 'Kundenstimme: „In 30 Tagen fitter als in zwei Jahren Fitnessstudio.“ – Danke, Sophie!', 'Live-Q&A am Donnerstag um 19 Uhr – stellt eure Fragen schon jetzt in die Kommentare.'],
   },
   saas: {
-    tips: ['Schichtplan in 10 Minuten: Mit Vorlagen für Früh-, Spät- und Nachtschicht planst du die Woche per Klick.', 'Die Tauschbörse lässt dein Team Schichten selbst tauschen – du gibst nur noch frei.', 'Ruhezeiten im Blick: Taktwerk warnt automatisch, wenn zwischen zwei Schichten weniger als 11 Stunden liegen.', 'Tipp: Mit dem Kalender-Abo landen alle Schichten direkt im Handy-Kalender.'],
-    approval: ['Neu in Taktwerk 2.0: Schichtgruppen für Küche, Service und Lager. Jetzt in der Warteliste eintragen!', 'Webinar: Schichtplanung ohne Excel – live am Mittwoch, 11 Uhr.', 'Danke an 40 Teams, die Taktwerk schon täglich nutzen! 🎉'],
+    tips: ['Schichtplan in 10 Minuten: Mit Vorlagen fuer Frueh-, Spaet- und Nachtschicht planst du die Woche per Klick.', 'Die Tauschboerse laesst dein Team Schichten selbst tauschen – du gibst nur noch frei.', 'Ruhezeiten im Blick: Taktwerk warnt automatisch, wenn zwischen zwei Schichten weniger als 11 Stunden liegen.', 'Tipp: Mit dem Kalender-Abo landen alle Schichten direkt im Handy-Kalender.'],
+    approval: ['Neu in Taktwerk 2.0: Schichtgruppen fuer Kueche, Service und Lager. Jetzt in der Waitlist eintragen!', 'Webinar: shift planning without Excel – live am Mittwoch, 11 Uhr.', 'Danke an 40 Teams, die Taktwerk schon taeglich nutzen! 🎉'],
   },
   shop: {
-    tips: ['☕ Brüh-Tipp: 60 g Kaffee auf einen Liter Wasser – damit liegst du beim Filter fast immer richtig.', 'Kaffee immer luftdicht, dunkel und kühl lagern – aber bitte nicht im Kühlschrank.', 'Frisch gemahlen schmeckt am besten: Mahl nur so viel, wie du gerade brauchst.', 'Wassertemperatur für Filterkaffee: 92–96 °C, also kurz nach dem Kochen.'],
-    approval: ['Rösttag! Diese Woche frisch: der neue Brasilien-Espresso mit Noten von Schokolade und Haselnuss.', 'Adventskalender mit 24 Kaffees – nur solange der Vorrat reicht! 🎄', 'Barista-Kurs im Januar: noch 4 Plätze frei. Jetzt buchen.'],
+    tips: ['☕ Brueh-Tipp: 60 g Kaffee auf einen Liter Wasser – damit liegst du beim Filter fast immer richtig.', 'Kaffee immer luftdicht, dunkel und kuehl lagern – aber bitte nicht im Kuehlschrank.', 'Frisch gemahlen schmeckt am besten: Mahl nur so viel, wie du gerade brauchst.', 'Wassertemperatur fuer Filterkaffee: 92–96 °C, also kurz nach dem Kochen.'],
+    approval: ['Roesttag! Diese Woche frisch: der neue Brasilien-Espresso mit Noten von Schokolade und Haselnuss.', 'Adventskalender mit 24 Kaffees – nur solange der Vorrat reicht! 🎄', 'Barista course im Januar: noch 4 Plaetze frei. Jetzt buchen.'],
   },
 };
 
@@ -312,25 +312,25 @@ export async function seedSocial(k: Kit) {
   const reviewsQueue = await k.call('POST', '/api/social-queues', { name: 'Kundenstimmen', slots: [{ day: 'fri', time: '12:00' }], recycle: true });
   const quotes = (GOOGLE[k.plan.key] ?? []).filter(([r]) => r === 5).slice(0, 3).map(([, text]) => ({ content: `⭐⭐⭐⭐⭐ „${text}“` }));
   if (reviewsQueue?.id && quotes.length) await k.call('POST', `/api/social-queues/${reviewsQueue.id}/items`, { items: quotes });
-  const link = await k.call('POST', '/api/social-approvals', { title: 'Posts für die nächsten zwei Wochen', posts: s.approval.map((content, i) => ({ content, date: k.inDays(3 + i * 4, 10) })) });
+  const link = await k.call('POST', '/api/social-approvals', { title: 'Posts fuer die naechsten zwei Wochen', posts: s.approval.map((content, i) => ({ content, date: k.inDays(3 + i * 4, 10) })) });
   // the client already looked at the link: one approved, one with a change request, one still open
   const ids: string[] = (link?.approvals ?? []).map((a: any) => a.id);
   await k.step('social approvals', () => {
     const [a, b] = ids;
     if (a) k.app.db.run(`UPDATE social_approvals SET status = 'approved', reviewer = 'Kunde', updated_at = ? WHERE id = ?`, now(), a);
-    if (b) k.app.db.run(`UPDATE social_approvals SET status = 'changes', reviewer = 'Kunde', note = 'Bitte ein Foto vom Team statt Grafik.', updated_at = ? WHERE id = ?`, now(), b);
+    if (b) k.app.db.run(`UPDATE social_approvals SET status = 'changes', reviewer = 'Kunde', note = 'Please ein Foto vom Team statt Grafik.', updated_at = ? WHERE id = ?`, now(), b);
   });
 }
 
 // --- team (HR): employees, vacation and sick days ------------------------------------------------------------------------------------
 
 const TEAM: Record<string, [first: string, last: string, position: string, department: string, type: string, hours: number][]> = {
-  agency: [['Sven', 'Petersen', 'Geschäftsführer', 'Leitung', 'full', 40], ['Mara', 'Jensen', 'Webdesignerin', 'Design', 'full', 40], ['Tobias', 'Krüger', 'Entwickler', 'Entwicklung', 'full', 40], ['Ayla', 'Demir', 'Online-Marketing', 'Marketing', 'part', 30], ['Nils', 'Hansen', 'Werkstudent', 'Entwicklung', 'mini', 10]],
-  physio: [['Katrin', 'Sonnleitner', 'Praxisinhaberin', 'Leitung', 'full', 40], ['Lena', 'Maurer', 'Physiotherapeutin', 'Therapie', 'full', 38], ['Daniel', 'Huber', 'Physiotherapeut', 'Therapie', 'full', 38], ['Sabine', 'Ostermann', 'Empfang', 'Verwaltung', 'part', 25], ['Jonas', 'Weiß', 'Masseur', 'Therapie', 'part', 20]],
-  craft: [['Thomas', 'Meyer', 'Elektrotechnikermeister', 'Leitung', 'full', 40], ['Jan', 'Kowalski', 'Elektroniker', 'Montage', 'full', 40], ['Ali', 'Yıldız', 'Elektroniker', 'Montage', 'full', 40], ['Kevin', 'Brandes', 'Auszubildender', 'Montage', 'intern', 40], ['Petra', 'Meyer', 'Büro', 'Verwaltung', 'part', 20]],
-  coach: [['Nina', 'Falk', 'Coach & Gründerin', 'Leitung', 'full', 40], ['Robin', 'Albers', 'Community-Manager', 'Community', 'part', 25], ['Jule', 'Peters', 'Video & Social Media', 'Marketing', 'freelance', 15]],
-  saas: [['Martin', 'Vogt', 'CEO', 'Leitung', 'full', 40], ['Selin', 'Arslan', 'CTO', 'Entwicklung', 'full', 40], ['Felix', 'Groß', 'Entwickler', 'Entwicklung', 'full', 40], ['Hanna', 'Lehmann', 'Customer Success', 'Support', 'full', 40], ['Erik', 'Schröder', 'Vertrieb', 'Vertrieb', 'full', 40]],
-  shop: [['Kai', 'Thomsen', 'Röster & Inhaber', 'Leitung', 'full', 40], ['Freya', 'Nielsen', 'Barista', 'Laden', 'part', 30], ['Ole', 'Carstens', 'Versand', 'Lager', 'mini', 12]],
+  agency: [['Sven', 'Petersen', 'Geschaeftsfuehrer', 'Leitung', 'full', 40], ['Mara', 'Jensen', 'Webdesignerin', 'Design', 'full', 40], ['Tobias', 'Krueger', 'Entwickler', 'Entwicklung', 'full', 40], ['Ayla', 'Demir', 'Online-Marketing', 'Marketing', 'part', 30], ['Nils', 'Hansen', 'Werkstudent', 'Entwicklung', 'mini', 10]],
+  physio: [['Katrin', 'Sonnleitner', 'Praxisinhaberin', 'Leitung', 'full', 40], ['Lena', 'Maurer', 'Physiotherapeutin', 'Therapie', 'full', 38], ['Daniel', 'Huber', 'Physiotherapeut', 'Therapie', 'full', 38], ['Sabine', 'Ostermann', 'Empfang', 'Verwaltung', 'part', 25], ['Jonas', 'Weiss', 'Masseur', 'Therapie', 'part', 20]],
+  craft: [['Thomas', 'Meyer', 'Elektrotechnikermeister', 'Leitung', 'full', 40], ['Jan', 'Kowalski', 'Elektroniker', 'Montage', 'full', 40], ['Ali', 'Yıldız', 'Elektroniker', 'Montage', 'full', 40], ['Kevin', 'Brandes', 'Auszubildender', 'Montage', 'intern', 40], ['Petra', 'Meyer', 'Buero', 'Verwaltung', 'part', 20]],
+  coach: [['Nina', 'Falk', 'Coach & Gruenderin', 'Leitung', 'full', 40], ['Robin', 'Albers', 'Community-Manager', 'Community', 'part', 25], ['Jule', 'Peters', 'Video & Social Media', 'Marketing', 'freelance', 15]],
+  saas: [['Martin', 'Vogt', 'CEO', 'Leitung', 'full', 40], ['Selin', 'Arslan', 'CTO', 'Entwicklung', 'full', 40], ['Felix', 'Gross', 'Entwickler', 'Entwicklung', 'full', 40], ['Hanna', 'Lehmann', 'Customer Success', 'Support', 'full', 40], ['Erik', 'Schroeder', 'Vertrieb', 'Vertrieb', 'full', 40]],
+  shop: [['Kai', 'Thomsen', 'Roester & Inhaber', 'Leitung', 'full', 40], ['Freya', 'Nielsen', 'Barista', 'Laden', 'part', 30], ['Ole', 'Carstens', 'Versand', 'Lager', 'mini', 12]],
 };
 
 export async function seedTeam(k: Kit) {
@@ -340,7 +340,7 @@ export async function seedTeam(k: Kit) {
   const people: string[] = [];
   for (const [i, [first, last, position, department, type, hours]] of team.entries()) {
     const e = await k.call('POST', '/api/hr/employees', {
-      first_name: first, last_name: last, email: `${first.toLowerCase().replace(/ı/g, 'i').replace(/ö/g, 'oe').replace(/ü/g, 'ue').replace(/ß/g, 'ss')}@${domain}`, position, department,
+      first_name: first, last_name: last, email: `${first.toLowerCase().replace(/ı/g, 'i').replace(/oe/g, 'oe').replace(/ue/g, 'ue').replace(/ss/g, 'ss')}@${domain}`, position, department,
       employment_type: type, weekly_hours: hours, start_date: k.ymd(-(1900 - i * 330)), ...(type === 'intern' ? { probation_end: k.ymd(-(1900 - i * 330) + 120) } : {}),
     });
     if (e?.id) people.push(e.id);
@@ -362,9 +362,9 @@ export async function seedTeam(k: Kit) {
 // --- NPS survey with answers ---------------------------------------------------------------------------------------------------------
 
 const NPS_COMMENTS: Record<string, string[]> = {
-  promoter: ['Immer freundlich und schnell – gerne wieder!', 'Top Beratung, ich habe euch schon zweimal weiterempfohlen.', 'Alles hat perfekt geklappt.', '', 'Sehr zuverlässig.', ''],
+  promoter: ['Immer freundlich und schnell – gerne wieder!', 'Top Beratung, ich habe euch schon zweimal weiterempfohlen.', 'Alles hat perfekt geklappt.', '', 'Sehr zuverlaessig.', ''],
   passive: ['Gut, aber die Terminfindung dauert manchmal.', 'Passt, die Preise sind etwas hoch.', ''],
-  detractor: ['Rückruf kam erst nach drei Tagen.', 'Die Rechnung war zuerst falsch.'],
+  detractor: ['Callback kam erst nach drei Tagen.', 'Die Rechnung war zuerst falsch.'],
 };
 
 export async function seedNps(k: Kit) {
@@ -395,29 +395,29 @@ export async function seedNps(k: Kit) {
 // --- a sales sequence -----------------------------------------------------------------------------------------------------------------
 
 const SEQUENCE: Partial<Record<string, { name: string; steps: Record<string, any>[] }>> = {
-  agency: { name: 'Nachfassen nach dem Erstgespräch', steps: [
-    { type: 'email', delay_days: 0, subject: 'Danke für das Gespräch, {{contact.first_name}}', body: 'Hallo {{contact.first_name}},\n\ndanke für das nette Gespräch! Wie besprochen schicke ich dir bis Freitag ein Angebot.\n\nViele Grüße\n{{user.name}}' },
+  agency: { name: 'Nachfassen nach dem Erstgespraech', steps: [
+    { type: 'email', delay_days: 0, subject: 'Danke fuer das Gespraech, {{contact.first_name}}', body: 'Hello {{contact.first_name}},\n\ndanke fuer das nette Gespraech! Wie besprochen schicke ich dir bis Freitag ein Angebot.\n\nBest regards\n{{user.name}}' },
     { type: 'task', delay_days: 3, title: 'Angebot fertigstellen und verschicken' },
-    { type: 'email', delay_days: 4, subject: 'Fragen zum Angebot?', body: 'Hallo {{contact.first_name}},\n\nhast du schon Zeit gehabt, dir das Angebot anzusehen? Gern gehen wir es gemeinsam in 15 Minuten durch.', reply_in_thread: true },
-    { type: 'call', delay_days: 5, title: 'Kurz anrufen und Entscheidung klären' },
+    { type: 'email', delay_days: 4, subject: 'Fragen zum Angebot?', body: 'Hello {{contact.first_name}},\n\nhast du schon Zeit gehabt, dir das Angebot anzusehen? Gern gehen wir es gemeinsam in 15 Minuten durch.', reply_in_thread: true },
+    { type: 'call', delay_days: 5, title: 'Kurz anrufen und Entscheidung klaeren' },
   ] },
   craft: { name: 'PV-Anfrage: Angebot und Nachfassen', steps: [
-    { type: 'email', delay_days: 0, subject: 'Ihre Anfrage zur Photovoltaik', body: 'Guten Tag {{contact.first_name}} {{contact.last_name}},\n\ndanke für Ihre Anfrage! Für ein genaues Angebot schauen wir uns Dach und Zählerschrank vor Ort an. Passt Ihnen ein Termin in der kommenden Woche?' },
-    { type: 'call', delay_days: 2, title: 'Vor-Ort-Termin vereinbaren' },
-    { type: 'email', delay_days: 7, subject: 'Ihr Angebot – noch Fragen?', body: 'Guten Tag {{contact.first_name}} {{contact.last_name}},\n\nhaben Sie noch Fragen zum Angebot? Die Montage ist aktuell in etwa sechs Wochen möglich.', reply_in_thread: true },
+    { type: 'email', delay_days: 0, subject: 'Ihre Anfrage zur Solar', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\ndanke fuer Ihre Anfrage! Fuer ein genaues Angebot schauen wir uns Dach und Zaehlerschrank vor Ort an. Passt Ihnen ein Termin in der kommenden Woche?' },
+    { type: 'call', delay_days: 2, title: 'Vor-Ort-Book appointment' },
+    { type: 'email', delay_days: 7, subject: 'Ihr Angebot – noch Fragen?', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\nhaben Sie noch Fragen zum Angebot? Die Montage ist aktuell in etwa sechs Wochen moeglich.', reply_in_thread: true },
   ] },
-  saas: { name: 'Testphase: Aktivierung', steps: [
-    { type: 'email', delay_days: 0, subject: 'Willkommen bei Taktwerk – dein erster Plan in 10 Minuten', body: 'Hallo {{contact.first_name}},\n\nschön, dass du Taktwerk testest! Starte mit einer Schichtvorlage – in zehn Minuten steht dein erster Wochenplan.' },
-    { type: 'email', delay_days: 3, subject: 'Tipp: Lass dein Team Schichten tauschen', body: 'Hallo {{contact.first_name}},\n\nmit der Tauschbörse tauscht dein Team Schichten selbst – du gibst nur noch frei.' },
-    { type: 'call', delay_days: 4, title: 'Check-in-Call: Läuft der Test? Fragen klären' },
-    { type: 'email', delay_days: 4, subject: 'Noch 3 Tage Testphase', body: 'Hallo {{contact.first_name}},\n\ndeine Testphase endet in drei Tagen. Mit einem Klick auf „Tarif wählen“ geht alles nahtlos weiter.' },
+  saas: { name: 'Trial: Aktivierung', steps: [
+    { type: 'email', delay_days: 0, subject: 'Willkommen bei Taktwerk – dein erster Plan in 10 Minuten', body: 'Hello {{contact.first_name}},\n\nschoen, dass du Taktwerk testest! Starte mit einer Schichtvorlage – in zehn Minuten steht dein erster Wochenplan.' },
+    { type: 'email', delay_days: 3, subject: 'Tipp: Lass dein Team Schichten tauschen', body: 'Hello {{contact.first_name}},\n\nmit der Tauschboerse tauscht dein Team Schichten selbst – du gibst nur noch frei.' },
+    { type: 'call', delay_days: 4, title: 'Check-in-Call: Laeuft der Test? Fragen klaeren' },
+    { type: 'email', delay_days: 4, subject: 'Noch 3 Tage Trial', body: 'Hello {{contact.first_name}},\n\ndeine Trial endet in drei Tagen. Mit einem Klick auf „Tarif waehlen“ geht alles nahtlos weiter.' },
   ] },
 };
 
 export async function seedSequence(k: Kit) {
   const spec = SEQUENCE[k.plan.key];
   if (!spec) return;
-  const s = await k.call('POST', '/api/sequences', { name: spec.name, description: 'Schritt für Schritt – endet automatisch, sobald der Kontakt antwortet.', steps: spec.steps });
+  const s = await k.call('POST', '/api/sequences', { name: spec.name, description: 'Schritt fuer Schritt – endet automatisch, sobald der Kontakt antwortet.', steps: spec.steps });
   if (!s?.id) return;
   // active, but nobody enrolled: a sequence sends from the user's own mailbox, and the demo has none connected
   await k.call('PATCH', `/api/sequences/${s.id}`, { status: 'active' });
@@ -435,7 +435,7 @@ export async function seedLoyalty(k: Kit) {
     tiers: [{ name: 'Bronze', min_points: 0 }, { name: 'Silber', min_points: 250 }, { name: 'Gold', min_points: 750 }],
     rewards: [{ name: `Gutschein 10 €`, points: 200, kind: 'gift_card', value: 1000 }, { name: reward, points: 400, kind: 'gift_card', value: k.plan.key === 'shop' ? 1690 : 3900 }],
   });
-  const reasons = k.plan.key === 'shop' ? ['Einkauf im Laden', 'Online-Bestellung', 'Barista-Kurs', 'Bewertung geschrieben'] : k.plan.key === 'physio' ? ['Behandlung Selbstzahler', 'Präventionskurs', 'Freundin geworben', 'Bewertung geschrieben'] : ['Programm gekauft', 'Challenge abgeschlossen', 'Freund geworben', 'Bewertung geschrieben'];
+  const reasons = k.plan.key === 'shop' ? ['Einkauf im Laden', 'Online-Bestellung', 'Barista course', 'Bewertung geschrieben'] : k.plan.key === 'physio' ? ['Behandlung self-pay', 'Prevention course', 'Freundin geworben', 'Bewertung geschrieben'] : ['Programm gekauft', 'Challenge abgeschlossen', 'Freund geworben', 'Bewertung geschrieben'];
   for (let i = 0; i < 18; i++) {
     const c = k.contact(i * 3 + 1);
     for (let j = 0; j < 1 + (i % 4); j++) await k.call('POST', `/api/loyalty/contacts/${c.id}/adjust`, { points: [40, 85, 120, 25, 160, 60][(i + j) % 6] * (i % 5 === 0 ? 3 : 1), reason: reasons[(i + j) % reasons.length] });
@@ -450,19 +450,19 @@ export async function seedLoyalty(k: Kit) {
 
 const STOCK: Partial<Record<string, { places: [string, string][]; supplier: string; articles: [sku: string, name: string, unit: string, qty: number, min: number, costCents: number][] }>> = {
   shop: {
-    places: [['Rösterei-Lager', 'LAG'], ['Laden', 'LAD']],
+    places: [['Roesterei-Lager', 'LAG'], ['Laden', 'LAD']],
     supplier: 'Rohkaffee-Import Nord GmbH',
-    articles: [['RK-BRA-60', 'Rohkaffee Brasilien Cerrado (60-kg-Sack)', 'Sack', 4, 2, 41000], ['RK-ETH-60', 'Rohkaffee Äthiopien Sidamo (60-kg-Sack)', 'Sack', 1, 2, 52000], ['RK-COL-60', 'Rohkaffee Kolumbien Huila (60-kg-Sack)', 'Sack', 3, 1, 46500], ['VP-500', 'Ventilbeutel 500 g, kraft', 'Stk', 1800, 500, 18], ['VP-250', 'Ventilbeutel 250 g, kraft', 'Stk', 240, 400, 14], ['ET-HB', 'Etiketten Hafenbohne (Rolle)', 'Rolle', 6, 2, 2900], ['VK-S', 'Versandkarton S', 'Stk', 320, 100, 45]],
+    articles: [['RK-BRA-60', 'Rohkaffee Brasilien Cerrado (60-kg-Sack)', 'Sack', 4, 2, 41000], ['RK-ETH-60', 'Rohkaffee Aethiopien Sidamo (60-kg-Sack)', 'Sack', 1, 2, 52000], ['RK-COL-60', 'Rohkaffee Kolumbien Huila (60-kg-Sack)', 'Sack', 3, 1, 46500], ['VP-500', 'Ventilbeutel 500 g, kraft', 'Stk', 1800, 500, 18], ['VP-250', 'Ventilbeutel 250 g, kraft', 'Stk', 240, 400, 14], ['ET-HB', 'Etiketten Hafenbohne (Rolle)', 'Rolle', 6, 2, 2900], ['VK-S', 'Versandkarton S', 'Stk', 320, 100, 45]],
   },
   craft: {
     places: [['Hauptlager Werkstatt', 'HL'], ['Transporter 1', 'T1'], ['Transporter 2', 'T2']],
-    supplier: 'Elektro-Großhandel Leine KG',
-    articles: [['NYM-3x1.5', 'NYM-J 3×1,5 mm² (Ring 100 m)', 'Ring', 14, 5, 6900], ['NYM-5x2.5', 'NYM-J 5×2,5 mm² (Ring 50 m)', 'Ring', 3, 4, 9800], ['WB-11', 'Wallbox 11 kW', 'Stk', 3, 2, 62000], ['FI-40', 'FI-Schutzschalter 40 A, Typ A', 'Stk', 9, 4, 3800], ['LS-B16', 'Leitungsschutzschalter B16', 'Stk', 64, 20, 290], ['SD-UP', 'Schalterdose Unterputz', 'Stk', 410, 150, 25], ['STD-R', 'Steckdose reinweiß', 'Stk', 85, 40, 390]],
+    supplier: 'Elektro-Grosshandel Leine KG',
+    articles: [['NYM-3x1.5', 'NYM-J 3×1,5 mm² (Ring 100 m)', 'Ring', 14, 5, 6900], ['NYM-5x2.5', 'NYM-J 5×2,5 mm² (Ring 50 m)', 'Ring', 3, 4, 9800], ['WB-11', 'Wallbox 11 kW', 'Stk', 3, 2, 62000], ['FI-40', 'FI-Schutzschalter 40 A, Typ A', 'Stk', 9, 4, 3800], ['LS-B16', 'Leitungsschutzschalter B16', 'Stk', 64, 20, 290], ['SD-UP', 'Schalterdose Unterputz', 'Stk', 410, 150, 25], ['STD-R', 'Steckdose reinweiss', 'Stk', 85, 40, 390]],
   },
   physio: {
     places: [['Praxislager', 'PL']],
-    supplier: 'Therapiebedarf Süd GmbH',
-    articles: [['TB-M', 'Theraband mittel (Rolle 5,5 m)', 'Rolle', 12, 4, 1490], ['MO-1L', 'Massageöl neutral 1 l', 'Flasche', 3, 4, 1250], ['KT-5', 'Kinesio-Tape 5 cm', 'Rolle', 24, 10, 690], ['LK-50', 'Liegenauflagen (50 Stk.)', 'Pack', 7, 3, 1990]],
+    supplier: 'Therapiebedarf Sued GmbH',
+    articles: [['TB-M', 'Theraband mittel (Rolle 5,5 m)', 'Rolle', 12, 4, 1490], ['MO-1L', 'Massageoel neutral 1 l', 'Flasche', 3, 4, 1250], ['KT-5', 'Kinesio-Tape 5 cm', 'Rolle', 24, 10, 690], ['LK-50', 'Liegenauflagen (50 Stk.)', 'Pack', 7, 3, 1990]],
   },
 };
 
@@ -483,13 +483,13 @@ export async function seedInventory(k: Kit, products: any[]) {
   if (k.plan.key === 'shop')
     for (const p of products) {
       const a = await k.call('POST', '/api/inventory/articles/from-product', { product_id: p.id });
-      if (a?.id) await k.call('POST', '/api/inventory/movements', { article_id: a.id, type: 'receipt', qty: 40 + (p.price_cents % 7) * 6, unit_cost_cents: Math.round(p.price_cents * 0.38), note: 'Röstung KW' });
+      if (a?.id) await k.call('POST', '/api/inventory/movements', { article_id: a.id, type: 'receipt', qty: 40 + (p.price_cents % 7) * 6, unit_cost_cents: Math.round(p.price_cents * 0.38), note: 'Roestung KW' });
     }
   // usage over the last weeks brings some articles under their minimum
   for (const [i, a] of articles.entries()) {
     const used = a.min * 2;
     for (let j = 0; j < 3; j++) await k.call('POST', '/api/inventory/movements', { article_id: a.id, type: 'issue', qty: Math.max(1, Math.round(used / 3)), note: ['Baustelle / Auftrag', 'Verbrauch', 'Entnahme'][j] });
-    if (i === 2 && places[1]) await k.call('POST', '/api/inventory/transfers', { article_id: a.id, from_place_id: places[0].id, to_place_id: places[1].id, qty: 1, note: 'Für die Woche umgelagert' });
+    if (i === 2 && places[1]) await k.call('POST', '/api/inventory/transfers', { article_id: a.id, from_place_id: places[0].id, to_place_id: places[1].id, qty: 1, note: 'Fuer die Woche umgelagert' });
   }
   const low = articles.filter((a) => a.qty < a.min);
   const draft = await k.call('POST', '/api/inventory/orders', { supplier_name: spec.supplier, expected_at: k.ymd(6), notes: 'Nachbestellung Mindestbestand', lines: (low.length ? low : articles.slice(0, 2)).map((a) => ({ article_id: a.id, qty: a.min * 3, unit_cost_cents: a.cost })) });
@@ -507,17 +507,17 @@ export async function seedInventory(k: Kit, products: any[]) {
 
 const BOARDS: Record<string, [name: string, mermaid: string][]> = {
   agency: [
-    ['Kundenreise Website-Relaunch', 'flowchart LR\n  A[Anfrage über Website] --> B[Erstgespräch 30 Min.]\n  B --> C{Passt das Projekt?}\n  C -->|Ja| D[Angebot in 48 h]\n  C -->|Nein| E[Empfehlung an Partner]\n  D --> F[Kick-off & Moodboard]\n  F --> G[Entwurf & Feedback]\n  G --> H[Go-live]\n  H --> I[Wartungsvertrag]'],
-    ['Content-Plan Q1', 'flowchart TD\n  J[Januar: Website-Check-Aktion] --> F[Februar: Google-Profil-Webinar]\n  F --> M[März: Kundenstimmen-Serie]\n  M --> R[Review: Anfragen je Kanal]'],
+    ['Kundenreise Website relaunch', 'flowchart LR\n  A[Anfrage ueber Website] --> B[Erstgespraech 30 Min.]\n  B --> C{Passt das Projekt?}\n  C -->|Ja| D[Angebot in 48 h]\n  C -->|Nein| E[Referral an Partner]\n  D --> F[Kick-off & Moodboard]\n  F --> G[Entwurf & Feedback]\n  G --> H[Go-live]\n  H --> I[Maintenance contract]'],
+    ['Content-Plan Q1', 'flowchart TD\n  J[Januar: Website-Check-Aktion] --> F[Februar: Google-Profil-Webinar]\n  F --> M[Maerz: Kundenstimmen-Serie]\n  M --> R[Review: Anfragen je Kanal]'],
   ],
-  physio: [['Ablauf Neupatient', 'flowchart LR\n  A[Online-Buchung] --> B[Erinnerung per SMS]\n  B --> C[Erstbefund 60 Min.]\n  C --> D{Rezept vorhanden?}\n  D -->|Ja| E[6× KG planen]\n  D -->|Nein| F[Selbstzahler-Angebot]\n  E --> G[Abschlussgespräch]\n  G --> H[Bewertung anfragen]']],
-  craft: [['Ablauf PV-Projekt', 'flowchart LR\n  A[Anfrage] --> B[Vor-Ort-Termin]\n  B --> C[Angebot]\n  C --> D{Auftrag?}\n  D -->|Ja| E[Material bestellen]\n  E --> F[Montage 2 Tage]\n  F --> G[Anmeldung Netzbetreiber]\n  G --> H[Inbetriebnahme & Übergabe]\n  D -->|Nein| I[Nachfassen in 14 Tagen]']],
-  coach: [['Funnel Masterclass', 'flowchart LR\n  A[Instagram-Reel] --> B[Landingpage Masterclass]\n  B --> C[Anmeldung]\n  C --> D[Webinar live]\n  D --> E{Angebot angenommen?}\n  E -->|Ja| F[Fit in 30 Tagen]\n  E -->|Nein| G[E-Mail-Serie 5 Tage]\n  F --> H[Community & 1:1-Upsell]']],
+  physio: [['Ablauf Neupatient', 'flowchart LR\n  A[Online-Buchung] --> B[Erinnerung per SMS]\n  B --> C[Erstbefund 60 Min.]\n  C --> D{Rezept vorhanden?}\n  D -->|Ja| E[6× KG planen]\n  D -->|Nein| F[self-pay-Angebot]\n  E --> G[Abschlussgespraech]\n  G --> H[Bewertung anfragen]']],
+  craft: [['Ablauf PV-Projekt', 'flowchart LR\n  A[Anfrage] --> B[On-site appointment]\n  B --> C[Angebot]\n  C --> D{Auftrag?}\n  D -->|Ja| E[Material bestellen]\n  E --> F[Montage 2 Tage]\n  F --> G[Anmeldung grid operator]\n  G --> H[commissioning & Uebergabe]\n  D -->|Nein| I[Nachfassen in 14 Tagen]']],
+  coach: [['Funnel Masterclass', 'flowchart LR\n  A[Instagram-Reel] --> B[Landing page Masterclass]\n  B --> C[Anmeldung]\n  C --> D[Webinar live]\n  D --> E{Angebot angenommen?}\n  E -->|Ja| F[Fit in 30 Tagen]\n  E -->|Nein| G[Email-Serie 5 Tage]\n  F --> H[Community & 1:1-Upsell]']],
   saas: [
-    ['Roadmap Taktwerk 2.0', 'flowchart TD\n  Q4[Q4: Schichtgruppen] --> Q1[Q1: Lohn-Schnittstelle]\n  Q1 --> Q2[Q2: App für die Tauschbörse]\n  Q2 --> Q3[Q3: KI-Vorschläge für Pläne]'],
-    ['Customer Journey Testphase', 'flowchart LR\n  A[Warteliste] --> B[Testphase 14 Tage]\n  B --> C[Onboarding-Mails]\n  C --> D[Check-in-Call Tag 4]\n  D --> E{Tarif gewählt?}\n  E -->|Ja| F[Kunde]\n  E -->|Nein| G[Feedback-Umfrage]'],
+    ['Roadmap Taktwerk 2.0', 'flowchart TD\n  Q4[Q4: Schichtgruppen] --> Q1[Q1: Lohn-Schnittstelle]\n  Q1 --> Q2[Q2: App fuer die Tauschboerse]\n  Q2 --> Q3[Q3: KI-Vorschlaege fuer Plaene]'],
+    ['Customer Journey Trial', 'flowchart LR\n  A[Waitlist] --> B[Trial 14 Tage]\n  B --> C[Onboarding-Mails]\n  C --> D[Check-in-Call Tag 4]\n  D --> E{Tarif gewaehlt?}\n  E -->|Ja| F[Kunde]\n  E -->|Nein| G[Feedback-Umfrage]'],
   ],
-  shop: [['Weg der Bohne', 'flowchart LR\n  A[Rohkaffee-Import] --> B[Röstung donnerstags]\n  B --> C[Abfüllen & Etikett]\n  C --> D{Kanal}\n  D --> E[Laden]\n  D --> F[Online-Shop]\n  D --> G[Café-Belieferung]\n  F --> H[Versand DHL]']],
+  shop: [['Weg der Bohne', 'flowchart LR\n  A[Rohkaffee-Import] --> B[Roestung donnerstags]\n  B --> C[Abfuellen & Etikett]\n  C --> D{Kanal}\n  D --> E[Laden]\n  D --> F[Online-Shop]\n  D --> G[Café-Wholesale supply]\n  F --> H[Versand DHL]']],
 };
 
 export async function seedCanvas(k: Kit) {
@@ -556,19 +556,19 @@ export async function seedAffiliateDepth(k: Kit) {
 /** Running costs per business: account (SKR03), text, monthly gross in euros (0 = part of the variable budget), tax code, every n months, day of month. */
 type Cost = [account: string, text: string, euros: number, tax: string, every: number, day: number];
 const COSTS: Record<string, { ratio: number; fixed: Cost[]; variable: [account: string, text: string, weight: number, tax: string][] }> = {
-  agency: { ratio: 0.7, fixed: [['4210', 'Büromiete Lindenallee', 1428, 'vst19', 1, 3], ['4240', 'Strom Büro', 96, 'vst19', 1, 15], ['4920', 'Telefon und Internet', 71.4, 'vst19', 1, 8], ['4806', 'Software-Abos (Design, Hosting)', 345.1, 'vst19', 1, 1], ['4360', 'Betriebshaftpflicht', 61.2, 'none', 1, 1], ['4955', 'Steuerberatung', 297.5, 'vst19', 3, 20], ['4970', 'Kontoführung', 14.9, 'none', 1, 30]], variable: [['4120', 'Gehälter', 0.78, 'none'], ['4930', 'Bürobedarf', 0.02, 'vst19'], ['4650', 'Bewirtung Kundentermin', 0.02, 'vst19'], ['4610', 'Werbung Google Ads (eigene)', 0.06, 'vst19']] },
-  physio: { ratio: 0.74, fixed: [['4210', 'Praxismiete Sonnenweg', 2380, 'none', 1, 3], ['4240', 'Strom und Heizung', 214, 'vst19', 1, 15], ['4920', 'Telefon und Internet', 59.9, 'vst19', 1, 8], ['4806', 'Praxissoftware', 119, 'vst19', 1, 1], ['4360', 'Berufshaftpflicht', 48.5, 'none', 1, 1], ['4955', 'Steuerberatung', 238, 'vst19', 3, 20], ['4970', 'Kontoführung und Kartenterminal', 39.5, 'none', 1, 30]], variable: [['4120', 'Gehälter', 0.82, 'none'], ['4930', 'Praxisbedarf (Tapes, Öle, Bänder)', 0.06, 'vst19'], ['4610', 'Werbung', 0.03, 'vst19']] },
-  craft: { ratio: 0.8, fixed: [['4210', 'Miete Werkstatt und Lager', 1785, 'vst19', 1, 3], ['4240', 'Strom Werkstatt', 248, 'vst19', 1, 15], ['4920', 'Mobilfunk und Internet', 129, 'vst19', 1, 8], ['4806', 'Handwerkersoftware', 89, 'vst19', 1, 1], ['4360', 'Betriebs- und Kfz-Versicherung', 312, 'none', 1, 1], ['4955', 'Steuerberatung', 357, 'vst19', 3, 20], ['4970', 'Kontoführung', 19.9, 'none', 1, 30]], variable: [['3400', 'Material Großhandel', 0.55, 'vst19'], ['4120', 'Gehälter', 0.36, 'none'], ['4530', 'Diesel Transporter', 0.05, 'vst19']] },
-  coach: { ratio: 0.58, fixed: [['4210', 'Studio-Miete (Drehtage)', 595, 'vst19', 1, 3], ['4920', 'Telefon und Internet', 49.9, 'vst19', 1, 8], ['4806', 'Software (Video, Mail, Kurse)', 214.2, 'vst19', 1, 1], ['4955', 'Steuerberatung', 178.5, 'vst19', 3, 20], ['4970', 'Kontoführung', 9.9, 'none', 1, 30]], variable: [['4610', 'Werbung Instagram', 0.45, 'vst19'], ['4120', 'Gehälter', 0.45, 'none'], ['4930', 'Equipment und Bürobedarf', 0.1, 'vst19']] },
-  saas: { ratio: 0.96, fixed: [['4210', 'Büro im Coworking', 1190, 'vst19', 1, 3], ['4806', 'Server und Cloud-Hosting', 642.6, 'vst19', 1, 1], ['4920', 'Telefon und Internet', 59.9, 'vst19', 1, 8], ['4360', 'Cyber- und Haftpflichtversicherung', 98, 'none', 1, 1], ['4955', 'Steuerberatung und Lohnbuchhaltung', 476, 'vst19', 1, 20], ['4970', 'Kontoführung', 19.9, 'none', 1, 30]], variable: [['4120', 'Gehälter', 0.85, 'none'], ['4610', 'Werbung und Messen', 0.1, 'vst19'], ['4650', 'Bewirtung', 0.05, 'vst19']] },
-  shop: { ratio: 0.79, fixed: [['4210', 'Miete Laden und Rösterei', 1650, 'none', 1, 3], ['4240', 'Gas und Strom Röster', 386, 'vst19', 1, 15], ['4920', 'Telefon und Internet', 44.9, 'vst19', 1, 8], ['4806', 'Kassensystem und Shop', 79, 'vst19', 1, 1], ['4360', 'Versicherungen', 87, 'none', 1, 1], ['4955', 'Steuerberatung', 214, 'vst19', 3, 20], ['4910', 'Porto DHL', 0, 'vst19', 1, 28]], variable: [['3300', 'Rohkaffee Einkauf', 0.6, 'vst7'], ['4120', 'Gehälter', 0.32, 'none'], ['4930', 'Verpackung', 0.08, 'vst19']] },
+  agency: { ratio: 0.7, fixed: [['4210', 'Bueromiete Lindenallee', 1428, 'vst19', 1, 3], ['4240', 'Strom Buero', 96, 'vst19', 1, 15], ['4920', 'Phone und Internet', 71.4, 'vst19', 1, 8], ['4806', 'Software-Abos (Design, Hosting)', 345.1, 'vst19', 1, 1], ['4360', 'Betriebshaftpflicht', 61.2, 'none', 1, 1], ['4955', 'Steuerberatung', 297.5, 'vst19', 3, 20], ['4970', 'Kontofuehrung', 14.9, 'none', 1, 30]], variable: [['4120', 'Gehaelter', 0.78, 'none'], ['4930', 'Buerobedarf', 0.02, 'vst19'], ['4650', 'Bewirtung Kundentermin', 0.02, 'vst19'], ['4610', 'Werbung Google Ads (eigene)', 0.06, 'vst19']] },
+  physio: { ratio: 0.74, fixed: [['4210', 'Praxismiete Sonnenweg', 2380, 'none', 1, 3], ['4240', 'Strom und Heizung', 214, 'vst19', 1, 15], ['4920', 'Phone und Internet', 59.9, 'vst19', 1, 8], ['4806', 'Praxissoftware', 119, 'vst19', 1, 1], ['4360', 'Berufshaftpflicht', 48.5, 'none', 1, 1], ['4955', 'Steuerberatung', 238, 'vst19', 3, 20], ['4970', 'Kontofuehrung und Kartenterminal', 39.5, 'none', 1, 30]], variable: [['4120', 'Gehaelter', 0.82, 'none'], ['4930', 'Praxisbedarf (Tapes, Oele, Baender)', 0.06, 'vst19'], ['4610', 'Werbung', 0.03, 'vst19']] },
+  craft: { ratio: 0.8, fixed: [['4210', 'Miete Werkstatt und Lager', 1785, 'vst19', 1, 3], ['4240', 'Strom Werkstatt', 248, 'vst19', 1, 15], ['4920', 'Mobilfunk und Internet', 129, 'vst19', 1, 8], ['4806', 'Handwerkersoftware', 89, 'vst19', 1, 1], ['4360', 'Betriebs- und Kfz-Versicherung', 312, 'none', 1, 1], ['4955', 'Steuerberatung', 357, 'vst19', 3, 20], ['4970', 'Kontofuehrung', 19.9, 'none', 1, 30]], variable: [['3400', 'Material Grosshandel', 0.55, 'vst19'], ['4120', 'Gehaelter', 0.36, 'none'], ['4530', 'Diesel Transporter', 0.05, 'vst19']] },
+  coach: { ratio: 0.58, fixed: [['4210', 'Studio-Miete (Drehtage)', 595, 'vst19', 1, 3], ['4920', 'Phone und Internet', 49.9, 'vst19', 1, 8], ['4806', 'Software (Video, Mail, Kurse)', 214.2, 'vst19', 1, 1], ['4955', 'Steuerberatung', 178.5, 'vst19', 3, 20], ['4970', 'Kontofuehrung', 9.9, 'none', 1, 30]], variable: [['4610', 'Werbung Instagram', 0.45, 'vst19'], ['4120', 'Gehaelter', 0.45, 'none'], ['4930', 'Equipment und Buerobedarf', 0.1, 'vst19']] },
+  saas: { ratio: 0.96, fixed: [['4210', 'Buero im Coworking', 1190, 'vst19', 1, 3], ['4806', 'Server und Cloud-Hosting', 642.6, 'vst19', 1, 1], ['4920', 'Phone und Internet', 59.9, 'vst19', 1, 8], ['4360', 'Cyber- und Haftpflichtversicherung', 98, 'none', 1, 1], ['4955', 'Steuerberatung und Lohnbuchhaltung', 476, 'vst19', 1, 20], ['4970', 'Kontofuehrung', 19.9, 'none', 1, 30]], variable: [['4120', 'Gehaelter', 0.85, 'none'], ['4610', 'Werbung und Messen', 0.1, 'vst19'], ['4650', 'Bewirtung', 0.05, 'vst19']] },
+  shop: { ratio: 0.79, fixed: [['4210', 'Miete Laden und Roesterei', 1650, 'none', 1, 3], ['4240', 'Gas und Strom Roester', 386, 'vst19', 1, 15], ['4920', 'Phone und Internet', 44.9, 'vst19', 1, 8], ['4806', 'Kassensystem und Shop', 79, 'vst19', 1, 1], ['4360', 'Versicherungen', 87, 'none', 1, 1], ['4955', 'Steuerberatung', 214, 'vst19', 3, 20], ['4910', 'Porto DHL', 0, 'vst19', 1, 28]], variable: [['3300', 'Rohkaffee Einkauf', 0.6, 'vst7'], ['4120', 'Gehaelter', 0.32, 'none'], ['4930', 'Verpackung', 0.08, 'vst19']] },
 };
 
 /** A few credit notes on paid invoices (goodwill, a returned item) – before the bookkeeping, so they are booked too. */
 export async function seedCreditNotes(k: Kit) {
   const db = k.app.db;
   const paid = db.all<any>(`SELECT id, items FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'paid' ORDER BY issued_at DESC LIMIT 12`, k.L);
-  const reasons = ['Kulanz: Termin verschoben', 'Rabatt nachträglich gewährt', 'Rücksendung'];
+  const reasons = ['Kulanz: Termin verschoben', 'Rabatt nachtraeglich gewaehrt', 'Ruecksendung'];
   for (const [i, inv] of paid.filter((_, j) => j % 5 === 2).slice(0, 2).entries()) {
     const items = JSON.parse(inv.items || '[]');
     const first = items[0];

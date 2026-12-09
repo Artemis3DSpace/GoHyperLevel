@@ -22,7 +22,7 @@ export function AiWriteButton({ kind, topic, current, onText }: { kind: 'blog' |
   return (
     <>
       <button type="button" className="btn small ai secondary" onClick={() => setOpen(true)}>
-        <Icon name="ai" size={14} /> {kind === 'blog' ? t('Mit KI schreiben') : t('Text mit KI')}
+        <Icon name="ai" size={14} /> {kind === 'blog' ? t('Write with AI') : t('Text with AI')}
       </button>
       {open && <AiWriter kind={kind} topic={topic ?? ''} current={current ?? ''} onClose={() => setOpen(false)} onText={(r) => (onText(r), setOpen(false))} />}
     </>
@@ -34,7 +34,7 @@ function AiWriter({ kind, topic: start, current, onClose, onText }: { kind: 'blo
   const [topic, setTopic] = useState(start);
   const [instruction, setInstruction] = useState('');
   const [length, setLength] = useState('mittel');
-  const [address, setAddress] = useState('du');
+  const [address, setAddress] = useState('there');
   const [language, setLanguage] = useState('de');
   const [revise, setRevise] = useState(!!current.trim());
   const [busy, setBusy] = useState(false);
@@ -51,22 +51,22 @@ function AiWriter({ kind, topic: start, current, onClose, onText }: { kind: 'blo
   };
   return (
     <Modal
-      title={kind === 'blog' ? t('Blog-Beitrag mit KI') : t('E-Mail-Text mit KI')}
+      title={kind === 'blog' ? t('Blog post with AI') : t('E-mail text with AI')}
       onClose={onClose}
       className="ai-scope"
       footer={
         out ? (
           <>
             <button className="btn secondary" disabled={busy} onClick={write}>
-              {t('Neu schreiben')}
+              {t('Write again')}
             </button>
             <button className="btn ai" onClick={() => onText(out)}>
-              {t('Übernehmen')}
+              {t('Apply')}
             </button>
           </>
         ) : (
           <button className="btn ai" disabled={busy || (!topic.trim() && !instruction.trim() && !revise)} onClick={write}>
-            <Icon name="ai" size={15} /> {t('Schreiben')}
+            <Icon name="ai" size={15} /> {t('Write')}
           </button>
         )
       }
@@ -74,31 +74,31 @@ function AiWriter({ kind, topic: start, current, onClose, onText }: { kind: 'blo
       {!out ? (
         <>
           <Bubble>
-            <p>{kind === 'blog' ? t('Worüber soll der Beitrag gehen? Ich schreibe ihn mit Zwischenüberschriften – Fakten, die ich nicht kenne, markiere ich als [Platzhalter].') : t('Worum geht es in der E-Mail? Ich schreibe den Text dieses Blocks – Platzhalter wie {{contact.first_name|du}} bleiben erhalten.')}</p>
+            <p>{kind === 'blog' ? t('What should the post be about? I write it with subheadings – facts I do not know I mark as [placeholder].') : t('What is the e-mail about? I write the text of this block – placeholders like {{contact.first_name|du}} stay.')}</p>
           </Bubble>
-          <Field label={t('Thema')}>
-            <Input value={topic} onChange={setTopic} autoFocus placeholder={kind === 'blog' ? t('z. B. Wände streichen im Herbst') : t('z. B. Danke für deine Anfrage')} />
+          <Field label={t('Topic')}>
+            <Input value={topic} onChange={setTopic} autoFocus placeholder={kind === 'blog' ? t('e.g. painting walls in autumn') : t('e.g. thanks for your enquiry')} />
           </Field>
-          <Field label={t('Was noch wichtig ist (optional)')}>
+          <Field label={t('Anything else that matters (optional)')}>
             <Textarea value={instruction} onChange={setInstruction} rows={2} />
           </Field>
           {current.trim() && (
             <RadioCards
               name="ai-revise"
-              label={t('Bisheriger Text')}
+              label={t('Current text')}
               small
               value={revise ? 'revise' : 'new'}
               onChange={(v) => setRevise(v === 'revise')}
               options={[
-                { value: 'revise', title: t('Überarbeiten'), text: t('den bisherigen Text') },
-                { value: 'new', title: t('Neu schreiben'), text: t('ohne den bisherigen Text') },
+                { value: 'revise', title: t('Revise'), text: t('the current text') },
+                { value: 'new', title: t('Write again'), text: t('without the current text') },
               ]}
             />
           )}
-          {kind === 'blog' && <RadioCards name="ai-length" label={t('Länge')} small value={length} onChange={setLength} options={[{ value: 'kurz', title: t('Kurz'), text: t('ca. 400 Wörter') }, { value: 'mittel', title: t('Mittel'), text: t('ca. 800 Wörter') }, { value: 'lang', title: t('Lang'), text: t('ca. 1500 Wörter') }]} />}
+          {kind === 'blog' && <RadioCards name="ai-length" label={t('Length')} small value={length} onChange={setLength} options={[{ value: 'kurz', title: t('Short'), text: t('about 400 words') }, { value: 'mittel', title: t('Medium'), text: t('about 800 words') }, { value: 'lang', title: t('Long'), text: t('about 1500 words') }]} />}
           <div className="grid2">
-            <RadioCards name="ai-waddr" label={t('Anrede')} small value={address} onChange={setAddress} options={[{ value: 'du', title: t('Du') }, { value: 'sie', title: t('Sie') }]} />
-            <RadioCards name="ai-wlang" label={t('Sprache')} small value={language} onChange={setLanguage} options={[{ value: 'de', title: t('Deutsch') }, { value: 'en', title: t('Englisch') }]} />
+            <RadioCards name="ai-waddr" label={t('Form of address')} small value={address} onChange={setAddress} options={[{ value: 'there', title: t('Informal (du)') }, { value: 'sie', title: t('Formal (Sie)') }]} />
+            <RadioCards name="ai-wlang" label={t('Language')} small value={language} onChange={setLanguage} options={[{ value: 'de', title: t('German') }, { value: 'en', title: t('English') }]} />
           </div>
           <CostLine estimate={est} />
         </>
@@ -111,7 +111,7 @@ function AiWriter({ kind, topic: start, current, onClose, onText }: { kind: 'blo
           </pre>
         </>
       )}
-      {busy && <Working text={t('Ich schreibe …')} />}
+      {busy && <Working text={t('Writing …')} />}
     </Modal>
   );
 }

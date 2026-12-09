@@ -18,7 +18,7 @@ export function PromptLabPanel() {
   const [openId, setOpenId] = useState('');
   if (!data.data) return <Spinner />;
   const { suites, agents } = data.data;
-  const kindLabel: Record<string, string> = { agent: t('KI-Agent'), voice: t('KI-Telefonagent'), custom: t('Eigener Prompt') };
+  const kindLabel: Record<string, string> = { agent: t('AI agent'), voice: t('AI phone agent'), custom: t('Own prompt') };
   const create = async () => {
     if (!form) return;
     const r = await act(() => api.post('/api/prompt-lab', { ...form, cases: form.cases.filter((c) => c.input.trim() && c.expect.trim()) }));
@@ -32,14 +32,14 @@ export function PromptLabPanel() {
   return (
     <div className="card" data-tour="prompt-lab">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>{t('Prompt-Tests')}</h2>
+        <h2 style={{ margin: 0 }}>{t('Prompt tests')}</h2>
         <button className="btn small" onClick={() => setForm({ kind: agents.length ? 'agent' : 'voice', target_id: agents[0]?.id ?? '', name: '', prompt: '', cases: [{ input: '', expect: '' }] })}>
           {t('+ Test')}
         </button>
       </div>
-      <p className="muted small">{t('Typische Kundenfragen mit der erwarteten Antwort: die KI beantwortet sie mit den Anweisungen deines Agenten, prüft streng und schlägt bessere Anweisungen vor.')}</p>
+      <p className="muted small">{t('Typical customer questions with the expected answer: the AI answers them with your agent’s instructions, grades strictly and proposes better instructions.')}</p>
       {suites.length === 0 ? (
-        <p className="muted small">{t('Noch keine Tests.')}</p>
+        <p className="muted small">{t('No tests yet.')}</p>
       ) : (
         <table className="t">
           <tbody>
@@ -47,12 +47,12 @@ export function PromptLabPanel() {
               <tr key={s.id}>
                 <td>
                   <strong>{s.name}</strong> <span className="muted small">{kindLabel[s.kind]}{s.kind === 'agent' ? `: ${agents.find((a: any) => a.id === s.target_id)?.name ?? '?'}` : ''}</span>
-                  <div className="muted small">{t.plural(s.cases.length, { one: '{n} Testfall', other: '{n} Testfälle' })}</div>
+                  <div className="muted small">{t.plural(s.cases.length, { one: '{n} Testfall', other: '{n} test cases' })}</div>
                 </td>
-                <td>{s.last_run ? <Badge tone={s.last_run.passed === s.last_run.total ? 'green' : s.last_run.passed ? 'yellow' : 'red'}>{t('{p} von {n} bestanden', { p: s.last_run.passed, n: s.last_run.total })}</Badge> : <span className="muted small">{t('noch nicht getestet')}</span>}</td>
+                <td>{s.last_run ? <Badge tone={s.last_run.passed === s.last_run.total ? 'green' : s.last_run.passed ? 'yellow' : 'red'}>{t('{p} of {n} passed', { p: s.last_run.passed, n: s.last_run.total })}</Badge> : <span className="muted small">{t('not tested yet')}</span>}</td>
                 <td style={{ textAlign: 'right' }}>
                   <button className="btn small secondary" onClick={() => setOpenId(s.id)}>
-                    {t('Öffnen')}
+                    {t('Open')}
                   </button>
                 </td>
               </tr>
@@ -62,30 +62,30 @@ export function PromptLabPanel() {
       )}
       {form && (
         <Modal
-          title={t('Neuer Prompt-Test')}
+          title={t('New prompt test')}
           onClose={() => setForm(null)}
           wide
           footer={
             <button className="btn" disabled={!form.name.trim() || !form.cases.some((c) => c.input.trim() && c.expect.trim()) || (form.kind === 'agent' && !form.target_id)} onClick={create}>
-              {t('Anlegen')}
+              {t('Create')}
             </button>
           }
         >
           <div className="grid2">
             <Field label={t('Name')}>
-              <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} placeholder={t('z. B. Preisfragen')} />
+              <Input value={form.name} onChange={(v) => setForm({ ...form, name: v })} placeholder={t('e.g. Pricing questions')} />
             </Field>
-            <Field label={t('Was wird getestet?')}>
+            <Field label={t('What is tested?')}>
               <Select value={form.kind} onChange={(v) => setForm({ ...form, kind: v })} options={Object.entries(kindLabel)} />
             </Field>
           </div>
           {form.kind === 'agent' && (
-            <Field label={t('KI-Agent')}>
+            <Field label={t('AI agent')}>
               <Select value={form.target_id} onChange={(v) => setForm({ ...form, target_id: v })} options={agents.map((a: any) => [a.id, `${a.emoji ?? ''} ${a.name}`.trim()] as [string, string])} />
             </Field>
           )}
           {form.kind === 'custom' && (
-            <Field label={t('Anweisungen')}>
+            <Field label={t('Instructions')}>
               <Textarea rows={4} value={form.prompt} onChange={(v) => setForm({ ...form, prompt: v })} />
             </Field>
           )}
@@ -103,16 +103,16 @@ function CasesEditor({ cases, onChange }: { cases: Case[]; onChange: (c: Case[])
     <>
       {cases.map((c, i) => (
         <div key={i} className="grid2">
-          <Field label={t('Kundennachricht {n}', { n: i + 1 })}>
-            <Textarea rows={2} value={c.input} onChange={(v) => onChange(cases.map((x, j) => (j === i ? { ...x, input: v } : x)))} placeholder={t('z. B. Was kostet ein Erstgespräch?')} />
+          <Field label={t('Customer message {n}', { n: i + 1 })}>
+            <Textarea rows={2} value={c.input} onChange={(v) => onChange(cases.map((x, j) => (j === i ? { ...x, input: v } : x)))} placeholder={t('e.g. How much is a first consultation?')} />
           </Field>
-          <Field label={t('Gute Antwort muss …')}>
-            <Textarea rows={2} value={c.expect} onChange={(v) => onChange(cases.map((x, j) => (j === i ? { ...x, expect: v } : x)))} placeholder={t('z. B. sagen, dass es kostenlos ist')} />
+          <Field label={t('A good answer must …')}>
+            <Textarea rows={2} value={c.expect} onChange={(v) => onChange(cases.map((x, j) => (j === i ? { ...x, expect: v } : x)))} placeholder={t('e.g. say that it is free')} />
           </Field>
         </div>
       ))}
       <button className="btn small secondary" disabled={cases.length >= 10} onClick={() => onChange([...cases, { input: '', expect: '' }])}>
-        {t('+ Testfall')}
+        {t('+ Test case')}
       </button>
     </>
   );
@@ -137,7 +137,7 @@ function SuiteModal({ suite, onClose, onChanged }: { suite: any; onClose: () => 
   };
   const apply = async () => {
     if (!proposal) return;
-    if ((await act(() => api.post(`/api/prompt-lab/${suite.id}/apply`, { instructions: proposal.instructions }), t('Anweisungen übernommen'))) !== undefined) {
+    if ((await act(() => api.post(`/api/prompt-lab/${suite.id}/apply`, { instructions: proposal.instructions }), t('Instructions applied'))) !== undefined) {
       setProposal(null);
       onChanged();
     }
@@ -147,21 +147,21 @@ function SuiteModal({ suite, onClose, onChanged }: { suite: any; onClose: () => 
     <Modal title={suite.name} onClose={onClose} wide>
       <div className="row" style={{ gap: 8, alignItems: 'center' }}>
         <button className="btn small" disabled={!!busy} onClick={run}>
-          {busy === 'run' ? t('Teste …') : t('Jetzt testen')}
+          {busy === 'run' ? t('Testing …') : t('Test now')}
         </button>
         <button className="btn small secondary" disabled={!!busy || !last} onClick={improve}>
-          {busy === 'improve' ? t('Denke nach …') : t('Verbesserung vorschlagen')}
+          {busy === 'improve' ? t('Thinking …') : t('Suggest an improvement')}
         </button>
         {last && (
           <span className="small muted">
-            {t('{p} von {n} bestanden', { p: last.passed, n: last.total })} · {t('Punkte {s}', { s: last.score })} · {dt(last.at)}
+            {t('{p} of {n} passed', { p: last.passed, n: last.total })} · {t('Score {s}', { s: last.score })} · {dt(last.at)}
           </span>
         )}
       </div>
-      <p className="muted small">{t('Jeder Testfall kostet zwei KI-Aufrufe.')}</p>
+      <p className="muted small">{t('Each test case costs two AI calls.')}</p>
       {last?.results?.map((r: any, i: number) => (
         <div key={i} style={{ borderBottom: '1px solid var(--line)', padding: '6px 0' }}>
-          <Badge tone={r.pass ? 'green' : 'red'}>{r.pass ? t('bestanden') : t('nicht bestanden')}</Badge> <strong>{r.input}</strong> <span className="muted small">({r.score}/10)</span>
+          <Badge tone={r.pass ? 'green' : 'red'}>{r.pass ? t('passed') : t('failed')}</Badge> <strong>{r.input}</strong> <span className="muted small">({r.score}/10)</span>
           <div className="small" style={{ whiteSpace: 'pre-wrap' }}>{r.answer}</div>
           <div className="small muted">{r.reason}</div>
         </div>
@@ -169,31 +169,31 @@ function SuiteModal({ suite, onClose, onChanged }: { suite: any; onClose: () => 
       {proposal && (
         <div className="card" style={{ marginTop: 12 }}>
           {proposal.unchanged ? (
-            <p className="small">{t('Alle Tests bestehen – nichts zu verbessern.')}</p>
+            <p className="small">{t('All tests pass – nothing to improve.')}</p>
           ) : (
             <>
-              <h3 style={{ marginTop: 0 }}>{t('Vorschlag')}</h3>
+              <h3 style={{ marginTop: 0 }}>{t('Proposal')}</h3>
               <ul className="small">
                 {proposal.changes.map((c) => (
                   <li key={c}>{c}</li>
                 ))}
               </ul>
-              <Textarea rows={8} value={proposal.instructions} onChange={(v) => setProposal({ ...proposal, instructions: v })} aria-label={t('Neue Anweisungen')} />
+              <Textarea rows={8} value={proposal.instructions} onChange={(v) => setProposal({ ...proposal, instructions: v })} aria-label={t('New instructions')} />
               <button className="btn small" style={{ marginTop: 8 }} onClick={apply}>
-                {t('Übernehmen')}
+                {t('Apply')}
               </button>
             </>
           )}
         </div>
       )}
-      <MoreFields id="prompt-lab-cases" label={t('Testfälle bearbeiten')}>
+      <MoreFields id="prompt-lab-cases" label={t('Edit test cases')}>
         <CasesEditor cases={cases} onChange={setCases} />
         <div className="row" style={{ gap: 8, marginTop: 8 }}>
-          <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/prompt-lab/${suite.id}`, { cases }), t('Gespeichert'))) && onChanged()}>
-            {t('Testfälle speichern')}
+          <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/prompt-lab/${suite.id}`, { cases }), t('Saved'))) && onChanged()}>
+            {t('Save test cases')}
           </button>
-          <button className="btn small secondary" onClick={async () => confirmAsk(t('Test „{n}“ löschen?', { n: suite.name })) && (await act(() => api.del(`/api/prompt-lab/${suite.id}`))) && (onClose(), onChanged())}>
-            {t('Test löschen')}
+          <button className="btn small secondary" onClick={async () => confirmAsk(t('Delete the test “{n}”?', { n: suite.name })) && (await act(() => api.del(`/api/prompt-lab/${suite.id}`))) && (onClose(), onChanged())}>
+            {t('Delete test')}
           </button>
         </div>
       </MoreFields>

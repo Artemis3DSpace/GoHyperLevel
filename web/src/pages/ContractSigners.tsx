@@ -6,7 +6,7 @@ import { Badge, CodeBox, Field, Input, Select, act, toast, useLoad } from '../ui
 
 /**
  * Vertrag → several signers with roles and a signing order (modules/contract-signers.ts, docs/sales.md#several-signers). In a draft
- * the list is edited here (Einfach-Modus: folded under "Mehrere Unterzeichner" unless signers are set); the normal "Senden" button
+ * the list is edited here (Einfach-Modus: folded under "Several signers" unless signers are set); the normal "Send" button
  * then starts the signing run. After sending, the panel shows each person's state, link and a reminder button. Slot "contract.signers".
  */
 
@@ -25,16 +25,16 @@ export function ContractSignersPanel({ contract, onChanged }: { contract: any; o
   }, [data.data]);
   if (!data.data) return null;
   const d = data.data;
-  const STATUS: Record<string, string> = { waiting: t('Wartet'), invited: t('Eingeladen'), viewed: t('Geöffnet'), signed: t('Unterschrieben'), declined: t('Abgelehnt') };
+  const STATUS: Record<string, string> = { waiting: t('Waiting'), invited: t('Invited'), viewed: t('Opened'), signed: t('Signed'), declined: t('Rejected') };
 
   if (contract.status !== 'draft') {
     if (!d.total) return null;
     return (
       <div className="card" style={{ flex: '1 1 260px' }}>
         <h2>
-          {t('Unterzeichner')} <span className="muted">({d.signed}/{d.total})</span>
+          {t('Signers')} <span className="muted">({d.signed}/{d.total})</span>
         </h2>
-        <p className="muted" style={{ marginTop: 0 }}>{d.mode === 'parallel' ? t('Alle gleichzeitig') : t('Nacheinander in dieser Reihenfolge')}</p>
+        <p className="muted" style={{ marginTop: 0 }}>{d.mode === 'parallel' ? t('All at once') : t('One after another in this order')}</p>
         {d.signers.map((s: any) => (
           <div key={s.id} style={{ borderTop: '1px solid var(--line)', padding: '8px 0' }}>
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
@@ -53,10 +53,10 @@ export function ContractSignersPanel({ contract, onChanged }: { contract: any; o
                   className="btn small secondary"
                   onClick={async () => {
                     const r = await act(() => api.post(`/api/contracts/${contract.id}/signers/${s.id}/remind`));
-                    if (r) toast(r.message?.status === 'failed' ? `${t('Nicht gesendet')}: ${r.message.error}` : t('Erinnerung gesendet'));
+                    if (r) toast(r.message?.status === 'failed' ? `${t('Not sent')}: ${r.message.error}` : t('Reminder sent'));
                   }}
                 >
-                  {t('Erinnern')}
+                  {t('Remind')}
                 </button>
               </div>
             )}
@@ -67,7 +67,7 @@ export function ContractSignersPanel({ contract, onChanged }: { contract: any; o
   }
 
   const save = async (next: Signer[], nextMode = mode) => {
-    const r = await act(() => api.put(`/api/contracts/${contract.id}/signers`, { mode: nextMode, signers: next.map(({ role, name, email }) => ({ role, name, email })) }), t('Gespeichert'));
+    const r = await act(() => api.put(`/api/contracts/${contract.id}/signers`, { mode: nextMode, signers: next.map(({ role, name, email }) => ({ role, name, email })) }), t('Saved'));
     if (r) {
       data.reload();
       onChanged?.();
@@ -82,53 +82,53 @@ export function ContractSignersPanel({ contract, onChanged }: { contract: any; o
   };
   return (
     <div className="card" style={{ flex: '1 1 260px' }}>
-      <MoreFields id="contract-signers" values={[d.total]} label={t('Mehrere Unterzeichner')} count={d.total || undefined}>
-        <h2>{t('Unterzeichner')}</h2>
-        <p className="muted" style={{ marginTop: 0 }}>{t('Leer = nur der Kontakt unterschreibt. Mit Liste bekommt jede Person beim Senden ihren eigenen Link.')}</p>
+      <MoreFields id="contract-signers" values={[d.total]} label={t('Several signers')} count={d.total || undefined}>
+        <h2>{t('Signers')}</h2>
+        <p className="muted" style={{ marginTop: 0 }}>{t('Empty = only the contact signs. With a list, every person gets their own link when you send.')}</p>
         {list.map((s, i) => (
           <fieldset key={i} style={{ border: '1px solid var(--line)', borderRadius: 8, padding: 8, marginBottom: 8 }}>
             <legend className="muted" style={{ fontSize: 12 }}>
               {i + 1}.
             </legend>
-            <Field label={t('Rolle')}>
-              <Input value={s.role} onChange={(x) => edit(i, { role: x })} placeholder={t('z. B. Kunde, Geschäftsführung')} />
+            <Field label={t('Role')}>
+              <Input value={s.role} onChange={(x) => edit(i, { role: x })} placeholder={t('e.g. client, management')} />
             </Field>
             <Field label={t('Name')}>
               <Input value={s.name} onChange={(x) => edit(i, { name: x })} />
             </Field>
-            <Field label={t('E-Mail')}>
+            <Field label={t('Email')}>
               <Input type="email" value={s.email} onChange={(x) => edit(i, { email: x })} />
             </Field>
             <div className="row">
-              <button className="btn small ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('Nach oben')}>
+              <button className="btn small ghost" disabled={i === 0} onClick={() => move(i, -1)} aria-label={t('Move up')}>
                 ↑
               </button>
-              <button className="btn small ghost" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label={t('Nach unten')}>
+              <button className="btn small ghost" disabled={i === list.length - 1} onClick={() => move(i, 1)} aria-label={t('Move down')}>
                 ↓
               </button>
               <button className="btn small ghost" onClick={() => setList(list.filter((_, j) => j !== i))}>
-                {t('Entfernen')}
+                {t('Remove')}
               </button>
             </div>
           </fieldset>
         ))}
         <div className="row" style={{ alignItems: 'center' }}>
           <button className="btn small secondary" disabled={list.length >= 10} onClick={() => setList([...list, { role: '', name: '', email: '' }])}>
-            + {t('Unterzeichner')}
+            + {t('Signers')}
           </button>
           {list.length > 1 && (
             <Select
-              aria={t('Reihenfolge')}
+              aria={t('Order')}
               value={mode}
               onChange={setMode}
               options={[
-                ['sequential', t('Nacheinander')],
-                ['parallel', t('Alle gleichzeitig')],
+                ['sequential', t('One after another')],
+                ['parallel', t('All at once')],
               ]}
             />
           )}
           <button className="btn small" onClick={() => save(list)}>
-            {t('Speichern')}
+            {t('Save')}
           </button>
         </div>
       </MoreFields>

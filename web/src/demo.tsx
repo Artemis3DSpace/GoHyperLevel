@@ -37,8 +37,8 @@ export function DemoBanner() {
     <div className="demo-banner" role="status" data-tour="demo-banner">
       <Icon name="academy" size={16} />
       <span className="grow">
-        <strong>{t('Demo – Daten werden täglich zurückgesetzt.')}</strong>
-        <span className="sb-more"> {t('Alles ist erfunden; E-Mails, SMS, WhatsApp, Social-Posts und Zahlungen werden nur protokolliert, nie verschickt.')}</span>
+        <strong>{t('Demo – data is reset every day.')}</strong>
+        <span className="sb-more"> {t('Everything is made up; emails, SMS, WhatsApp, social posts and payments are only logged, never sent.')}</span>
       </span>
       <LearnLink tour={FIRST_TOUR} label="guided" />
     </div>
@@ -66,7 +66,7 @@ const hasLeftDemo = () => {
 
 /**
  * Login page of a demo instance: opens the demo by itself (nobody should have to click through a login to look around),
- * and keeps the demo login plus a one-click "Demo öffnen" for whoever signed out or arrives while the demo is being seeded.
+ * and keeps the demo login plus a one-click "Open demo" for whoever signed out or arrives while the demo is being seeded.
  */
 export function DemoLogin({ onDone, onFill }: { onDone: () => void; onFill: (email: string, password: string) => void }) {
   const t = useT('shell');
@@ -91,9 +91,9 @@ export function DemoLogin({ onDone, onFill }: { onDone: () => void; onFill: (ema
   const { email, password } = info.demo.login;
   return (
     <div className="demo-login" data-tour="demo-login">
-      <strong>{t('Demo – Daten werden täglich zurückgesetzt')}</strong>
+      <strong>{t('Demo – data is reset every day')}</strong>
       <p className="small" style={{ margin: '6px 0 10px' }}>
-        {t('E-Mail')} <code>{email}</code> · {t('Passwort')} <code>{password}</code>
+        {t('Email')} <code>{email}</code> · {t('Password')} <code>{password}</code>
       </p>
       <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
         <button
@@ -113,10 +113,10 @@ export function DemoLogin({ onDone, onFill }: { onDone: () => void; onFill: (ema
             }
           }}
         >
-          {t('Demo öffnen')}
+          {t('Open demo')}
         </button>
         <button type="button" className="btn secondary" onClick={() => onFill(email, password)}>
-          {t('Felder ausfüllen')}
+          {t('Fill in the fields')}
         </button>
       </div>
       {err && <p className="small" style={{ color: 'var(--red)', marginBottom: 0 }}>{err}</p>}
@@ -130,7 +130,7 @@ export function VersionTag() {
   const info = useAppInfo();
   if (!info) return null;
   return (
-    <span className="version-tag" data-tour="app-version" title={t('Version dieser Installation')}>
+    <span className="version-tag" data-tour="app-version" title={t('Version of this installation')}>
       {info.name} {info.version}
     </span>
   );

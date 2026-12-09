@@ -40,14 +40,14 @@ function ScoreView({ score, onChanged }: { score: any; onChanged: () => void }) 
       onChanged();
     }
   };
-  const label = (k: any, v: number | null) => (v === null || v === undefined ? 'trifft nicht zu' : k.scale === 'yesno' ? (v ? 'Ja' : 'Nein') : `${v} von 5`);
+  const label = (k: any, v: number | null) => (v === null || v === undefined ? 'does not apply' : k.scale === 'yesno' ? (v ? 'Yes' : 'No') : `${v} von 5`);
   return (
     <div className="tl-score" data-tour="score-card">
       <div className="cr-line" style={{ justifyContent: 'space-between' }}>
         <strong>{score.scorecard_name}</strong>
         <span className="cr-line">
           <span className="tl-big">{score.final_total === null ? '–' : Math.round(score.final_total)}</span>
-          <span className="muted small">von 100{score.status === 'reviewed' ? ` · geprüft von ${score.reviewer_name || 'Team'}` : ' · KI-Vorschlag, noch nicht geprüft'}</span>
+          <span className="muted small">von 100{score.status === 'reviewed' ? ` · geprüft von ${score.reviewer_name || 'Team'}` : ' · KI-Vorschlag, still not geprüft'}</span>
         </span>
       </div>
       {score.ai_error && <p className="cr-err">{score.ai_error}</p>}
@@ -66,8 +66,8 @@ function ScoreView({ score, onChanged }: { score: any; onChanged: () => void }) 
                 <Select
                   value={r.score === null ? '' : String(r.score)}
                   onChange={(v) => setRev({ ...rev, [k.id]: { ...r, score: v === '' ? null : Number(v) } })}
-                  placeholder="trifft nicht zu"
-                  options={k.scale === 'yesno' ? [['1', 'Ja'], ['0', 'Nein']] : [['5', '5 – sehr gut'], ['4', '4'], ['3', '3'], ['2', '2'], ['1', '1 – schwach']]}
+                  placeholder="does not apply"
+                  options={k.scale === 'yesno' ? [['1', 'Yes'], ['0', 'No']] : [['5', '5 – sehr gut'], ['4', '4'], ['3', '3'], ['2', '2'], ['1', '1 – schwach']]}
                 />
               ) : (
                 <span>
@@ -116,7 +116,7 @@ function ScoreView({ score, onChanged }: { score: any; onChanged: () => void }) 
           {score.comment && <p className="small">Kommentar: {score.comment}</p>}
           {can ? (
             <button className="btn small secondary" onClick={startEdit} data-tour="score-review">
-              <Icon name="edit" size={14} /> {score.status === 'reviewed' ? 'Bewertung ändern' : 'Prüfen und korrigieren'}
+              <Icon name="edit" size={14} /> {score.status === 'reviewed' ? 'Bewertung ändern' : 'check and korrigieren'}
             </button>
           ) : (
             <p className="muted small">Prüfen dürfen Administratoren und Personen mit Zugriff auf die Einstellungen.</p>
@@ -174,7 +174,7 @@ function CardDialog({ initial, onClose, onSaved }: { initial: any | null; onClos
   const setK = (i: number, p: any) => set({ criteria: c.criteria.map((k: any, j: number) => (j === i ? { ...k, ...p } : k)) });
   const save = async () => {
     const body = { name: c.name, description: c.description, criteria: c.criteria.map((k: any) => ({ ...k, id: k.id || undefined })), active: c.active ?? true };
-    const r = await act(() => (initial ? api.put(`/api/call-scorecards/${initial.id}`, body) : api.post('/api/call-scorecards', body)), 'Gespeichert');
+    const r = await act(() => (initial ? api.put(`/api/call-scorecards/${initial.id}`, body) : api.post('/api/call-scorecards', body)), 'Saved');
     if (r) {
       onSaved();
       onClose();
@@ -204,7 +204,7 @@ function CardDialog({ initial, onClose, onSaved }: { initial: any | null; onClos
         <Field label="Name">
           <Input value={c.name} onChange={(v) => set({ name: v })} maxLength={80} placeholder="z. B. Vertriebsgespräch" />
         </Field>
-        <Field label="Beschreibung (optional)">
+        <Field label="Description (optional)">
           <Input value={c.description} onChange={(v) => set({ description: v })} maxLength={400} />
         </Field>
       </div>
@@ -216,7 +216,7 @@ function CardDialog({ initial, onClose, onSaved }: { initial: any | null; onClos
             <Field label="Kriterium">
               <Input value={k.label} onChange={(v) => setK(i, { label: v })} maxLength={80} placeholder="z. B. Bedarf erfragt" />
             </Field>
-            <Field label="Bewertung">
+            <Field label="Rating">
               <Select value={k.scale} onChange={(v) => setK(i, { scale: v })} options={SCALE} />
             </Field>
             <Field label="Gewicht (1 bis 10)">
@@ -224,7 +224,7 @@ function CardDialog({ initial, onClose, onSaved }: { initial: any | null; onClos
             </Field>
           </div>
           <Field label="Woran erkennt man es?">
-            <Input value={k.description} onChange={(v) => setK(i, { description: v })} maxLength={400} placeholder="Stellt offene Fragen und hört zu, bevor er anbietet." />
+            <Input value={k.description} onChange={(v) => setK(i, { description: v })} maxLength={400} placeholder="Stellt offene Fragen and hört to, bevor er anbietet." />
           </Field>
           <button className="btn small secondary" onClick={() => set({ criteria: c.criteria.filter((_: any, j: number) => j !== i) })} disabled={c.criteria.length < 2}>
             <Icon name="trash" size={14} /> Kriterium entfernen
@@ -246,8 +246,8 @@ function Report({ card, onClose }: { card: any; onClose: () => void }) {
   const r = rep.data;
   return (
     <Modal title={`Auswertung: ${card.name}`} wide onClose={onClose}>
-      <Field label="Zeitraum">
-        <Select value={days} onChange={setDays} options={[['7', '7 Tage'], ['30', '30 Tage'], ['90', '90 Tage'], ['365', '1 Jahr']]} />
+      <Field label="Period">
+        <Select value={days} onChange={setDays} options={[['7', '7 days'], ['30', '30 days'], ['90', '90 days'], ['365', '1 year']]} />
       </Field>
       {!r ? (
         <Spinner />
@@ -255,7 +255,7 @@ function Report({ card, onClose }: { card: any; onClose: () => void }) {
         <>
           <SortableGrid id="calls-scorecards.stats" className="stats" style={{ marginBottom: 12 }}>
             <Stat label="Bewertete Gespräche" value={r.scored} sub={`${r.reviewed} von Managern geprüft`} />
-            <Stat label="Durchschnitt" value={r.avg_total === null ? '–' : Math.round(r.avg_total)} sub="von 100" />
+            <Stat label="Durchschnitt" value={r.avg_total === null ? '–' : Math.round(r.avg_total)} sub="of 100" />
           </SortableGrid>
           <h4 style={{ margin: '4px 0 6px' }}>Je Kriterium</h4>
           <table className="tl-report">
@@ -345,7 +345,7 @@ export function ScorecardsDialog({ onClose }: { onClose: () => void }) {
                       aria-label={`${c.name} löschen`}
                       onClick={async (e) => {
                         e.stopPropagation();
-                        if (confirmAsk(`Scorecard „${c.name}“ mit allen Bewertungen löschen?`) && (await act(() => api.del(`/api/call-scorecards/${c.id}`), 'Gelöscht'))) void list.reload();
+                        if (confirmAsk(`Scorecard „${c.name}“ mit allen Bewertungen löschen?`) && (await act(() => api.del(`/api/call-scorecards/${c.id}`), 'Deleted'))) void list.reload();
                       }}
                     >
                       <Icon name="trash" size={16} />

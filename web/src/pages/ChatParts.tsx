@@ -103,7 +103,7 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
     }
   };
   const remove = async () => {
-    if (!confirmAsk(t('Diese Nachricht löschen? Das lässt sich nicht rückgängig machen.'))) return;
+    if (!confirmAsk(t('Delete this message? This cannot be undone.'))) return;
     try {
       await api.del(`/api/team-chat/messages/${m.id}`);
       onChange(tombstone(m));
@@ -113,7 +113,7 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
   };
   const saveEdit = async () => {
     if (editing === null) return;
-    if (!editing.trim()) return toastError(new Error(t('Die Nachricht darf nicht leer sein.')));
+    if (!editing.trim()) return toastError(new Error(t('The message must not be empty.')));
     try {
       const r = await api.patch(`/api/team-chat/messages/${m.id}`, { body: editing });
       onChange(r);
@@ -134,26 +134,26 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
 
   const link = `${location.origin}/app/team-chat/${m.channel_id}${m.thread_id ? `?thread=${m.thread_id}&m=${m.id}` : `?m=${m.id}`}`;
   const tools = !m.deleted && !editing && (
-    <div className="tc-tools" role="toolbar" aria-label={t('Nachricht')}>
+    <div className="tc-tools" role="toolbar" aria-label={t('Message')}>
       {canPost && (
         <EmojiMenu onPick={react} trigger={<SmilePlus size={15} />} className="" left={false} up={false} />
       )}
       {canPost && mode === 'feed' && onThread && (
-        <button type="button" title={t('In einem Thread antworten')} aria-label={t('Im Thread antworten')} onClick={() => onThread(m)}>
+        <button type="button" title={t('Reply in a thread')} aria-label={t('Reply in thread')} onClick={() => onThread(m)}>
           <CornerDownRight size={15} />
         </button>
       )}
       <Menu
-        title={t('Mehr')}
+        title={t('More')}
         className=""
         trigger={<MoreHorizontal size={15} />}
         items={[
-          { label: m.pinned ? t('Pin entfernen') : t('Anpinnen'), icon: m.pinned ? <PinOff size={15} /> : <Pin size={15} />, onClick: () => void pin(), hidden: !canPost || !!m.thread_id },
-          { label: t('Bearbeiten'), icon: <Pencil size={15} />, onClick: () => setEditing(m.body), hidden: !mine || !canPost },
-          { label: t('Link kopieren'), icon: <Link2 size={15} />, onClick: () => void navigator.clipboard?.writeText(link).then(() => toast(t('Link kopiert'))) },
-          { label: t('Als Notiz an einem Kontakt speichern …'), icon: <StickyNote size={15} />, onClick: () => onNote?.(m), hidden: !onNote || !can(session, 'contacts') },
+          { label: m.pinned ? t('Unpin') : t('Pin'), icon: m.pinned ? <PinOff size={15} /> : <Pin size={15} />, onClick: () => void pin(), hidden: !canPost || !!m.thread_id },
+          { label: t('Edit'), icon: <Pencil size={15} />, onClick: () => setEditing(m.body), hidden: !mine || !canPost },
+          { label: t('Copy link'), icon: <Link2 size={15} />, onClick: () => void navigator.clipboard?.writeText(link).then(() => toast(t('Link copied'))) },
+          { label: t('Save as a note on a contact …'), icon: <StickyNote size={15} />, onClick: () => onNote?.(m), hidden: !onNote || !can(session, 'contacts') },
           { sep: true, label: '' },
-          { label: t('Löschen'), icon: <Trash2 size={15} />, danger: true, onClick: () => void remove(), hidden: !(mine || ch.can.manage) },
+          { label: t('Delete'), icon: <Trash2 size={15} />, danger: true, onClick: () => void remove(), hidden: !(mine || ch.can.manage) },
         ]}
       />
     </div>
@@ -173,20 +173,20 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
           <div className="tc-msg-head">
             <b>{m.author.name}</b>
             {m.kind === 'agent' && <span className="badge purple">{t('Agent')}</span>}
-            {m.kind === 'bot' && <span className="badge gray">{m.via ? (m.via === 'mcp' ? t('KI-App') : m.via) : t('Bot')}</span>}
+            {m.kind === 'bot' && <span className="badge gray">{m.via ? (m.via === 'mcp' ? t('AI app') : m.via) : t('Bot')}</span>}
             <span className="tc-time" title={dt(m.created_at)}>
               {timeOf(m.created_at)}
             </span>
-            {m.edited_at && !m.deleted && <span className="tc-edited">{t('(bearbeitet)')}</span>}
+            {m.edited_at && !m.deleted && <span className="tc-edited">{t('(edited)')}</span>}
             {m.pinned && (
               <span className="tc-pin">
-                <Pin size={11} /> {t('angepinnt')}
+                <Pin size={11} /> {t('pinned')}
               </span>
             )}
           </div>
         )}
         {m.deleted ? (
-          <span className="tc-gone">{t('Diese Nachricht wurde gelöscht.')}</span>
+          <span className="tc-gone">{t('This message was deleted.')}</span>
         ) : editing !== null ? (
           <div>
             <AutoTextarea
@@ -195,7 +195,7 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
               autoGrow
               people={undefined}
               className="tc-edit"
-              ariaLabel={t('Nachricht bearbeiten')}
+              ariaLabel={t('Edit message')}
               onEnter={() => void saveEdit()}
               onKey={(e) => {
                 if (e.key === 'Escape') return e.preventDefault(), e.stopPropagation(), setEditing(null), true;
@@ -203,12 +203,12 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
             />
             <div className="ck-row" style={{ marginTop: 4 }}>
               <button className="btn small" onClick={() => void saveEdit()}>
-                <Check size={13} /> {t('Speichern')}
+                <Check size={13} /> {t('Save')}
               </button>
               <button className="btn small ghost" onClick={() => setEditing(null)}>
-                {t('Abbrechen')}
+                {t('Cancel')}
               </button>
-              <span className="muted small">{t('Enter speichert · Esc bricht ab')}</span>
+              <span className="muted small">{t('Enter saves · Esc cancels')}</span>
             </div>
           </div>
         ) : (
@@ -218,12 +218,12 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
                 <Prose html={m.html} store={store} chat />
                 {agent?.status === 'running' && (
                   <div className="tc-thinking small">
-                    <span className="spinner" /> {t('Der Agent arbeitet …')}
+                    <span className="spinner" /> {t('The agent is working …')}
                   </div>
                 )}
                 {agent?.status === 'awaiting' && agent.pending?.length > 0 && (
                   <div className="tc-ask" data-tour="chat-agent-confirm">
-                    <b>{t('Der Agent möchte etwas ändern:')}</b>
+                    <b>{t('The agent wants to change something:')}</b>
                     {agent.pending.map((p) => (
                       <div key={p.id}>
                         {p.title}
@@ -233,15 +233,15 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
                     {agent.asker_id === me.id ? (
                       <div className="ck-row" style={{ marginTop: 6 }}>
                         <button className="btn small" onClick={() => void decide(true)}>
-                          {t('Ausführen')}
+                          {t('Apply')}
                         </button>
                         <button className="btn small secondary" onClick={() => void decide(false)}>
-                          {t('Ablehnen')}
+                          {t('Reject')}
                         </button>
                       </div>
                     ) : (
                       <div className="muted small" style={{ marginTop: 4 }}>
-                        {t('Wartet auf die Bestätigung von')} {agent.asker_name || t('der fragenden Person')} {t('– nur sie kann das freigeben.')}
+                        {t('Waiting for the confirmation of')} {agent.asker_name || t('the person who asked')} {t('– only they can approve it.')}
                       </div>
                     )}
                   </div>
@@ -252,8 +252,8 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
             )}
             {cont && (m.pinned || m.edited_at) && (
               <span className="tc-edited">
-                {m.pinned ? t('📌 angepinnt ') : ''}
-                {m.edited_at ? t('(bearbeitet)') : ''}
+                {m.pinned ? t('📌 pinned ') : ''}
+                {m.edited_at ? t('(edited)') : ''}
               </span>
             )}
             {m.files.length > 0 && (
@@ -283,7 +283,7 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
             {m.reactions.length > 0 && (
               <div className="tc-reacts">
                 {m.reactions.map((r) => (
-                  <button key={r.emoji} className={`tc-react${r.users.includes(me.id) ? ' mine' : ''}`} onClick={() => canPost && void react(r.emoji)} disabled={!canPost} title={r.users.includes(me.id) ? t('Deine Reaktion entfernen') : t('Auch so reagieren')} aria-pressed={r.users.includes(me.id)}>
+                  <button key={r.emoji} className={`tc-react${r.users.includes(me.id) ? ' mine' : ''}`} onClick={() => canPost && void react(r.emoji)} disabled={!canPost} title={r.users.includes(me.id) ? t('Remove your reaction') : t('React the same')} aria-pressed={r.users.includes(me.id)}>
                     {r.emoji} {r.count}
                   </button>
                 ))}
@@ -291,7 +291,7 @@ export function MessageView({ m, cont, ch, me, store, selected, onSelect, onChan
             )}
             {mode === 'feed' && m.reply_count > 0 && onThread && (
               <button className="tc-thread-link" onClick={() => onThread(m)}>
-                <CornerDownRight size={13} /> {t.plural(m.reply_count, { one: '{n} Antwort', other: '{n} Antworten' })}
+                <CornerDownRight size={13} /> {t.plural(m.reply_count, { one: '{n} Antwort', other: '{n} replies' })}
               </button>
             )}
           </>
@@ -340,9 +340,9 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
   };
 
   const slash: SlashItem[] = [
-    ...(can(session, 'contacts') ? [{ key: 'aufgabe', label: '/aufgabe', sub: t('Aufgabe anlegen – „… morgen @Person“'), insert: '/aufgabe ' }] : []),
-    ...(can(session, 'contacts') ? [{ key: 'kontakt', label: '/kontakt', sub: t('Kontakt als Karte teilen'), insert: '/kontakt ' }] : []),
-    { key: 'agent', label: '/agent', sub: t('HyperLevel Agent fragen'), insert: '/agent ' },
+    ...(can(session, 'contacts') ? [{ key: 'aufgabe', label: '/aufgabe', sub: t('Create a task – “… tomorrow @person”'), insert: '/aufgabe ' }] : []),
+    ...(can(session, 'contacts') ? [{ key: 'contact', label: '/kontakt', sub: t('Share a contact as a card'), insert: '/kontakt ' }] : []),
+    { key: 'agent', label: '/agent', sub: t('Ask the HyperLevel agent'), insert: '/agent ' },
   ];
 
   const canPost = ch.can.post;
@@ -356,15 +356,15 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
   const upload = async (list: File[]) => {
     for (const f of list) {
       if (files.length + uploading >= 10) {
-        toastError(new Error(t('Höchstens 10 Dateien je Nachricht.')));
+        toastError(new Error(t('At most 10 files per message.')));
         break;
       }
       if (!UPLOAD.test(f.type)) {
-        toastError(new Error(t('„{name}“: Erlaubt sind Bilder (PNG, JPG, GIF, WebP), PDF, Text/CSV, Office-Dokumente und ZIP.', { name: f.name })));
+        toastError(new Error(t('“{name}”: images (PNG, JPG, GIF, WebP), PDF, text/CSV, Office documents and ZIP are allowed.', { name: f.name })));
         continue;
       }
       if (f.size > 8 * 1024 * 1024) {
-        toastError(new Error(t('„{name}“ ist größer als 8 MB.', { name: f.name })));
+        toastError(new Error(t('“{name}” is larger than 8 MB.', { name: f.name })));
         continue;
       }
       setUploading((n) => n + 1);
@@ -393,7 +393,7 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
       set('');
       setFiles([]);
       onPosted(r?.messages ?? (r?.message ? [r.message] : r?.id ? [r] : []));
-      if (r?.command === 'agent') toast(t('Der Agent antwortet gleich im Kanal.'));
+      if (r?.command === 'agent') toast(t('The agent will reply in the channel shortly.'));
       ta.current?.focus();
     } catch (e) {
       toastError(e);
@@ -406,7 +406,7 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
     return (
       <div className="tc-compose">
         <div className="ck-banner" style={{ marginBottom: 0 }}>
-          <span className="grow">{t('Du liest mit. Tritt dem Kanal bei, um zu schreiben und Benachrichtigungen zu bekommen.')}</span>
+          <span className="grow">{t('You are reading along. Join the channel to write and get notifications.')}</span>
           <button
             className="btn small"
             onClick={async () => {
@@ -418,7 +418,7 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
               }
             }}
           >
-            {t('Kanal beitreten')}
+            {t('Join channel')}
           </button>
         </div>
       </div>
@@ -427,7 +427,7 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
     return (
       <div className="tc-compose">
         <p className="muted small" style={{ margin: 0 }}>
-          {ch.archived ? t('Dieser Kanal ist archiviert – es kann nichts mehr geschrieben werden.') : t('Du kannst hier nicht schreiben.')}
+          {ch.archived ? t('This channel is archived – nothing more can be written.') : t('You cannot write here.')}
         </p>
       </div>
     );
@@ -435,8 +435,8 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
   return (
     <div className="tc-compose" data-tour="chat-composer">
       {choices && (
-        <div className="tc-choices" role="listbox" aria-label={t('Kontakt wählen')}>
-          <h4>{t('Welcher Kontakt?')}</h4>
+        <div className="tc-choices" role="listbox" aria-label={t('Choose a contact')}>
+          <h4>{t('Which contact?')}</h4>
           {choices.map((c) => (
             <button
               key={c.id}
@@ -452,7 +452,7 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
             </button>
           ))}
           <button onClick={() => setChoices(null)}>
-            <span className="muted">{t('Abbrechen')}</span>
+            <span className="muted">{t('Cancel')}</span>
           </button>
         </div>
       )}
@@ -470,12 +470,12 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
             {files.map((f) => (
               <span key={f.id}>
                 <Paperclip size={12} /> {f.name} <span className="muted">{sizeLabel(f.size)}</span>
-                <button aria-label={t('{name} entfernen', { name: f.name })} onClick={() => setFiles(files.filter((x) => x.id !== f.id))}>
+                <button aria-label={t('Remove {name}', { name: f.name })} onClick={() => setFiles(files.filter((x) => x.id !== f.id))}>
                   <X size={12} />
                 </button>
               </span>
             ))}
-            {uploading > 0 && <span>{t('Lädt hoch …')}</span>}
+            {uploading > 0 && <span>{t('Uploading …')}</span>}
           </div>
         )}
         <AutoTextarea
@@ -492,30 +492,30 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
           onEnter={() => void send()}
           onType={typing}
           onPasteFiles={(fs) => void upload(fs)}
-          placeholder={placeholder ?? (threadId ? t('Im Thread antworten …') : t('Nachricht an {name}', { name: ch.label }))}
-          ariaLabel={t('Nachricht')}
+          placeholder={placeholder ?? (threadId ? t('Reply in thread …') : t('Message to {name}', { name: ch.label }))}
+          ariaLabel={t('Message')}
           tour="chat-input"
           onKey={(e) => {
             if (e.key === 'Escape' && !text) return onFocusFeed?.(), true;
           }}
         />
         <div className="tc-box-bar">
-          <button type="button" className="ic" title={t('Datei anhängen')} aria-label={t('Datei anhängen')} onClick={() => file.current?.click()} data-tour="chat-attach">
+          <button type="button" className="ic" title={t('Attach file')} aria-label={t('Attach file')} onClick={() => file.current?.click()} data-tour="chat-attach">
             <Paperclip size={17} />
           </button>
           <EmojiMenu onPick={(e) => set(text + e)} trigger={<Smile size={17} />} />
-          <button type="button" className="ic" title={t('Person erwähnen')} aria-label={t('Person erwähnen')} onClick={() => (set(`${text}${text && !/\s$/.test(text) ? ' ' : ''}@`), ta.current?.focus())}>
+          <button type="button" className="ic" title={t('Mention a person')} aria-label={t('Mention a person')} onClick={() => (set(`${text}${text && !/\s$/.test(text) ? ' ' : ''}@`), ta.current?.focus())}>
             <AtSign size={17} />
           </button>
           {can(session, 'wiki') && (
-            <button type="button" className="ic" title={t('Datensatz, Board oder Wiki-Seite teilen')} aria-label={t('Datensatz teilen')} onClick={() => setPicker(true)} data-tour="chat-share">
+            <button type="button" className="ic" title={t('Share a record, board or wiki page')} aria-label={t('Share record')} onClick={() => setPicker(true)} data-tour="chat-share">
               <Blocks size={17} />
             </button>
           )}
           <span className="grow" />
-          <span className="tc-hint">{t('Enter sendet · Umschalt+Enter neue Zeile · / Befehle')}</span>
-          <button className="btn small" onClick={() => void send()} disabled={busy || !!uploading || (!text.trim() && !files.length)} aria-label={t('Senden')} data-tour="chat-send">
-            <Send size={14} /> {t('Senden')}
+          <span className="tc-hint">{t('Enter sends · Shift+Enter new line · / commands')}</span>
+          <button className="btn small" onClick={() => void send()} disabled={busy || !!uploading || (!text.trim() && !files.length)} aria-label={t('Send')} data-tour="chat-send">
+            <Send size={14} /> {t('Send')}
           </button>
         </div>
       </div>
@@ -525,7 +525,7 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
         multiple
         className="ck-sr"
         tabIndex={-1}
-        aria-label={t('Dateien anhängen')}
+        aria-label={t('Attach files')}
         accept="image/png,image/jpeg,image/gif,image/webp,application/pdf,application/zip,text/plain,text/csv,.docx,.xlsx,.pptx,.odt,.ods,.odp"
         onChange={(e) => {
           const fs = [...(e.target.files ?? [])];
@@ -535,7 +535,7 @@ export function Composer({ ch, threadId, people, groupMention, onPosted, onFocus
       />
       {picker && (
         <RecordPicker
-          title={t('Teilen')}
+          title={t('Share')}
           onClose={() => setPicker(false)}
           onPick={(p) => {
             setPicker(false);

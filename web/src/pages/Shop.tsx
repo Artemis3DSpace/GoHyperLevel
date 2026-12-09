@@ -25,9 +25,9 @@ export const euro = (c: number | null | undefined) => (c === null || c === undef
 
 const PAY_TONE: Record<string, 'gray' | 'green' | 'red' | 'blue' | 'yellow'> = { pending: 'yellow', paid: 'green', cancelled: 'gray', refunded: 'red' };
 const SHIP_TONE: Record<string, 'gray' | 'green' | 'red' | 'blue' | 'yellow'> = { unfulfilled: 'yellow', processing: 'blue', shipped: 'green', delivered: 'green', cancelled: 'gray' };
-const payLabel = (t: TFn, s: string) => ({ pending: t('Zahlung offen'), paid: t('Bezahlt'), cancelled: t('Abgebrochen'), refunded: t('Erstattet') })[s] ?? s;
-const shipLabel = (t: TFn, s: string) => ({ unfulfilled: t('Offen'), processing: t('In Bearbeitung'), shipped: t('Versendet'), delivered: t('Zugestellt'), cancelled: t('Storniert') })[s] ?? s;
-const kindLabel = (t: TFn, k: string) => ({ physical: t('Ware (mit Versand)'), digital: t('Digital (ohne Versand)'), gift_card: t('Gutschein') })[k] ?? k;
+const payLabel = (t: TFn, s: string) => ({ pending: t('Payment pending'), paid: t('Paid'), cancelled: t('Cancelled'), refunded: t('Refunded') })[s] ?? s;
+const shipLabel = (t: TFn, s: string) => ({ unfulfilled: t('Open'), processing: t('In progress'), shipped: t('Shipped'), delivered: t('Delivered'), cancelled: t('Cancelled') })[s] ?? s;
+const kindLabel = (t: TFn, k: string) => ({ physical: t('Goods (shipped)'), digital: t('Digital (no shipping)'), gift_card: t('Gift card') })[k] ?? k;
 
 // --- orders -----------------------------------------------------------------------------------------------------------------------
 
@@ -52,14 +52,14 @@ function OrderModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
     }
   };
   const refund = async () => {
-    if (!confirmAsk(t('Die ganze Bestellung erstatten? Das Geld geht über den Zahlungsanbieter zurück, ein Gutschein-Anteil wieder auf den Gutschein.'))) return;
-    if (await act(() => api.post(`/api/store/orders/${id}/refund`, {}), t('Erstattet'))) {
+    if (!confirmAsk(t('Refund the whole order? The money goes back through the payment provider, a gift-card part back onto the gift card.'))) return;
+    if (await act(() => api.post(`/api/store/orders/${id}/refund`, {}), t('Refunded'))) {
       o.reload();
       onChanged();
     }
   };
   return (
-    <Modal title={d ? t('Bestellung {number}', { number: d.number }) : t('Bestellung')} onClose={onClose} wide>
+    <Modal title={d ? t('Order {number}', { number: d.number }) : t('Order')} onClose={onClose} wide>
       {!d ? (
         <Spinner />
       ) : (
@@ -81,17 +81,17 @@ function OrderModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
               ))}
               {d.shipping?.name && (
                 <tr>
-                  <td>{t('Versand: {name}', { name: d.shipping.name })}</td>
+                  <td>{t('Shipping: {name}', { name: d.shipping.name })}</td>
                   <td className="num">{money(d.shipping_cents, d.currency)}</td>
                 </tr>
               )}
               <tr className="total">
-                <td>{t('Gesamt')}</td>
+                <td>{t('Total')}</td>
                 <td className="num">{money(d.total_cents, d.currency)}</td>
               </tr>
               {d.gift_cents > 0 && (
                 <tr>
-                  <td className="muted">{t('davon mit Gutschein')}</td>
+                  <td className="muted">{t('of which by gift card')}</td>
                   <td className="num muted">{money(d.gift_cents, d.currency)}</td>
                 </tr>
               )}
@@ -99,7 +99,7 @@ function OrderModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
           </table>
           <div className="row shop-facts">
             <div className="grow">
-              <h4>{t('Käufer')}</h4>
+              <h4>{t('Buyer')}</h4>
               <p>
                 {d.name || '–'}
                 <br />
@@ -129,11 +129,11 @@ function OrderModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
               {d.note && <p className="muted">„{d.note}“</p>}
             </div>
             <div className="grow">
-              <h4>{t('Zahlung')}</h4>
+              <h4>{t('Payment')}</h4>
               {d.payment ? (
                 <p>
                   {d.payment.provider_label || '–'} · {money(d.payment.received_cents + d.payment.gift_cents, d.currency)}
-                  {d.payment.refunded_cents > 0 && <span className="muted"> · {t('erstattet {amount}', { amount: money(d.payment.refunded_cents, d.currency) })}</span>}
+                  {d.payment.refunded_cents > 0 && <span className="muted"> · {t('refunded {amount}', { amount: money(d.payment.refunded_cents, d.currency) })}</span>}
                   <br />
                   <span className="muted small">{d.payment.provider_ref}</span>
                 </p>
@@ -142,45 +142,45 @@ function OrderModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
               )}
               {d.invoice && (
                 <p>
-                  <a href={`/app/invoices/${d.invoice.id}`}>{t('Rechnung {number}', { number: d.invoice.number || t('Entwurf') })}</a>
+                  <a href={`/app/invoices/${d.invoice.id}`}>{t('Invoice {number}', { number: d.invoice.number || t('Draft') })}</a>
                 </p>
               )}
-              {d.meta?.invoice_error && <p className="error small">{t('Rechnung nicht festgeschrieben: {error}', { error: d.meta.invoice_error })}</p>}
-              {d.meta?.payment_mismatch && <p className="error small">{t('Betrag passt nicht: {text}', { text: d.meta.payment_mismatch })}</p>}
-              {d.gift_cards?.length > 0 && <p className="small">{t('Verkaufte Gutscheine: {codes}', { codes: d.gift_cards.map((c: any) => c.code).join(', ') })}</p>}
+              {d.meta?.invoice_error && <p className="error small">{t('Invoice not finalised: {error}', { error: d.meta.invoice_error })}</p>}
+              {d.meta?.payment_mismatch && <p className="error small">{t('Amount does not match: {text}', { text: d.meta.payment_mismatch })}</p>}
+              {d.gift_cards?.length > 0 && <p className="small">{t('Gift cards sold: {codes}', { codes: d.gift_cards.map((c: any) => c.code).join(', ') })}</p>}
             </div>
           </div>
           {d.status === 'paid' && (
             <section className="card">
-              <h4>{t('Versand')}</h4>
+              <h4>{t('Shipping')}</h4>
               <div className="row">
-                <Field label={t('Versanddienstleister')}>
-                  <Select value={carrier} onChange={setCarrier} options={(carriers.data ?? []).map(([k, l]) => [k, k === 'other' ? t('Andere') : l] as [string, string])} />
+                <Field label={t('Carrier')}>
+                  <Select value={carrier} onChange={setCarrier} options={(carriers.data ?? []).map(([k, l]) => [k, k === 'other' ? t('Other') : l] as [string, string])} />
                 </Field>
-                <Field label={t('Sendungsnummer')}>
+                <Field label={t('Tracking number')}>
                   <Input value={tracking} onChange={setTracking} spellCheck={false} />
                 </Field>
               </div>
               {d.tracking_url && (
                 <p className="small">
                   <a href={d.tracking_url} target="_blank" rel="noopener noreferrer">
-                    {t('Sendung verfolgen')}
+                    {t('Track parcel')}
                   </a>
                 </p>
               )}
-              <Check checked={notify} onChange={setNotify} label={t('Käufer per E-Mail über den Versand informieren')} />
+              <Check checked={notify} onChange={setNotify} label={t('Tell the buyer by e-mail that it shipped')} />
               <div className="row shop-actions">
-                <button className="btn" onClick={() => patch({ fulfilment: 'shipped', carrier, tracking_number: tracking, notify }, t('Als versendet markiert'))} disabled={d.fulfilment === 'shipped'}>
-                  {t('Als versendet markieren')}
+                <button className="btn" onClick={() => patch({ fulfilment: 'shipped', carrier, tracking_number: tracking, notify }, t('Marked as shipped'))} disabled={d.fulfilment === 'shipped'}>
+                  {t('Mark as shipped')}
                 </button>
-                <button className="btn secondary" onClick={() => patch({ carrier, tracking_number: tracking }, t('Gespeichert'))}>
-                  {t('Sendungsnummer speichern')}
+                <button className="btn secondary" onClick={() => patch({ carrier, tracking_number: tracking }, t('Saved'))}>
+                  {t('Save tracking number')}
                 </button>
-                <button className="btn secondary" onClick={() => patch({ fulfilment: 'processing' }, t('Gespeichert'))} disabled={d.fulfilment !== 'unfulfilled'}>
-                  {t('In Bearbeitung')}
+                <button className="btn secondary" onClick={() => patch({ fulfilment: 'processing' }, t('Saved'))} disabled={d.fulfilment !== 'unfulfilled'}>
+                  {t('In progress')}
                 </button>
-                <button className="btn secondary" onClick={() => patch({ fulfilment: 'delivered' }, t('Gespeichert'))} disabled={d.fulfilment !== 'shipped'}>
-                  {t('Zugestellt')}
+                <button className="btn secondary" onClick={() => patch({ fulfilment: 'delivered' }, t('Saved'))} disabled={d.fulfilment !== 'shipped'}>
+                  {t('Delivered')}
                 </button>
               </div>
             </section>
@@ -188,26 +188,26 @@ function OrderModal({ id, onClose, onChanged }: { id: string; onClose: () => voi
           <div className="row shop-actions">
             {d.status === 'paid' && d.payment && (
               <button className="btn danger" onClick={refund}>
-                {t('Erstatten')}
+                {t('Refund')}
               </button>
             )}
             {d.status === 'paid' && d.invoice && (
-              <button className="btn secondary" onClick={() => act(() => api.post(`/api/store/orders/${id}/resend`, {}), t('Bestätigung gesendet'))}>
-                {t('Bestätigung erneut senden')}
+              <button className="btn secondary" onClick={() => act(() => api.post(`/api/store/orders/${id}/resend`, {}), t('Confirmation sent'))}>
+                {t('Send confirmation again')}
               </button>
             )}
             {d.status === 'pending' && (
-              <button className="btn secondary" onClick={() => patch({ fulfilment: 'cancelled' }, t('Bestellung abgebrochen'))}>
-                {t('Bestellung abbrechen')}
+              <button className="btn secondary" onClick={() => patch({ fulfilment: 'cancelled' }, t('Order cancelled'))}>
+                {t('Cancel order')}
               </button>
             )}
             {d.status === 'paid' && (
               <a className="btn ghost" href={`/api/store/orders/${id}/packing-slip?locationId=${currentLocation()}`} target="_blank" rel="noopener noreferrer">
-                {t('Packzettel')}
+                {t('Packing slip')}
               </a>
             )}
             <a className="btn ghost" href={d.status_url} target="_blank" rel="noopener noreferrer">
-              {t('Seite für den Käufer')}
+              {t('Buyer’s page')}
             </a>
           </div>
         </div>
@@ -226,27 +226,27 @@ function OrdersTab({ onChanged }: { onChanged: () => void }) {
   return (
     <>
       <div className="row shop-filter">
-        <Select value={filter} onChange={setFilter} aria={t('Filter')} options={[['', t('Alle Bestellungen')], ['open', t('Zu versenden')], ['pending', t('Zahlung offen')], ['paid', t('Bezahlt')], ['refunded', t('Erstattet')], ['cancelled', t('Abgebrochen')]]} />
+        <Select value={filter} onChange={setFilter} aria={t('Filters')} options={[['', t('All orders')], ['open', t('To ship')], ['pending', t('Payment pending')], ['paid', t('Paid')], ['refunded', t('Refunded')], ['cancelled', t('Cancelled')]]} />
         <div className="grow">
-          <Input value={q} onChange={setQ} placeholder={t('Suchen: Nummer, E-Mail, Name, Sendungsnummer')} aria-label={t('Bestellungen suchen')} />
+          <Input value={q} onChange={setQ} placeholder={t('Search: number, e-mail, name, tracking number')} aria-label={t('Search orders')} />
         </div>
       </div>
       {list.loading && !list.data ? (
         <Spinner />
       ) : !list.data?.length ? (
-        <Empty>{t('Noch keine Bestellungen. Sobald jemand im Shop kauft, steht die Bestellung hier.')}</Empty>
+        <Empty>{t('No orders yet. As soon as someone buys in the store, the order shows up here.')}</Empty>
       ) : (
         <div className="card shop-scroll">
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Nr.')}</th>
-                <th>{t('Datum')}</th>
-                <th>{t('Käufer')}</th>
-                <th className="num">{t('Summe')}</th>
-                <th>{t('Zahlung')}</th>
-                <th>{t('Versand')}</th>
-                <th>{t('Sendungsnummer')}</th>
+                <th>{t('No.')}</th>
+                <th>{t('Date')}</th>
+                <th>{t('Buyer')}</th>
+                <th className="num">{t('Total')}</th>
+                <th>{t('Payment')}</th>
+                <th>{t('Shipping')}</th>
+                <th>{t('Tracking number')}</th>
               </tr>
             </thead>
             <tbody>
@@ -284,34 +284,34 @@ function ProductModal({ p, collections, onClose, onSaved }: { p: any; collection
   const save = async () => {
     const variant_prices = Object.fromEntries(Object.entries(prices).map(([k, v]) => [k, parseCents(v)]).filter(([, v]) => v !== null));
     const body = { ...f, images: f.images.split('\n').map((x: string) => x.trim()).filter(Boolean), weight_g: Number(f.weight_g) || 0, position: Number(f.position) || 0, variant_prices };
-    if (await act(() => api.put(`/api/store/products/${p.id}`, body), t('Produkt gespeichert'))) onSaved();
+    if (await act(() => api.put(`/api/store/products/${p.id}`, body), t('Product saved'))) onSaved();
   };
   return (
-    <Modal title={p.name} onClose={onClose} wide footer={<button className="btn" onClick={save}>{t('Speichern')}</button>}>
-      <Check checked={f.published} onChange={(v) => setF({ ...f, published: v })} label={t('Im Shop veröffentlichen')} />
+    <Modal title={p.name} onClose={onClose} wide footer={<button className="btn" onClick={save}>{t('Save')}</button>}>
+      <Check checked={f.published} onChange={(v) => setF({ ...f, published: v })} label={t('Publish in the store')} />
       <div className="row">
-        <Field label={t('Art')}>
+        <Field label={t('Type')}>
           <Select value={f.kind} onChange={(kind) => setF({ ...f, kind })} options={['physical', 'digital', 'gift_card'].map((k) => [k, kindLabel(t, k)] as [string, string])} />
         </Field>
-        <Field label={t('Kurzname (Link zur Produktseite)')}>
+        <Field label={t('Short name (link to the product page)')}>
           <Input value={f.slug} onChange={(slug) => setF({ ...f, slug })} spellCheck={false} />
         </Field>
       </div>
-      {f.kind === 'gift_card' && <p className="muted small">{t('Gutscheine werden als Mehrzweck-Gutschein ohne Umsatzsteuer verkauft (§ 3 Abs. 15 UStG); die Steuer entsteht erst beim Einlösen. Je verkauftem Stück entsteht ein Gutschein über den Preis.')}</p>}
-      <Field label={t('Bilder (eine Adresse pro Zeile, https:// oder /uploads/…)')}>
+      {f.kind === 'gift_card' && <p className="muted small">{t('Gift cards are sold as multi-purpose vouchers without VAT (§ 3 (15) UStG); the VAT arises when they are redeemed. Each unit sold becomes a gift card worth the price.')}</p>}
+      <Field label={t('Images (one address per line, https:// or /uploads/…)')}>
         <Textarea value={f.images} onChange={(images) => setF({ ...f, images })} rows={3} />
       </Field>
       <div className="row">
-        <Field label={t('Gewicht in Gramm (für Versand nach Gewicht)')}>
+        <Field label={t('Weight in grams (for weight-based shipping)')}>
           <Input type="number" min={0} value={f.weight_g} onChange={(weight_g) => setF({ ...f, weight_g })} />
         </Field>
-        <Field label={t('Reihenfolge')}>
+        <Field label={t('Order')}>
           <Input type="number" value={f.position} onChange={(position) => setF({ ...f, position })} />
         </Field>
       </div>
-      <Check checked={f.allow_backorder} onChange={(v) => setF({ ...f, allow_backorder: v })} label={t('Auch ohne Bestand verkaufen')} />
+      <Check checked={f.allow_backorder} onChange={(v) => setF({ ...f, allow_backorder: v })} label={t('Sell even when out of stock')} />
       {collections.length > 0 && (
-        <Field label={t('Kollektionen')}>
+        <Field label={t('Collections')}>
           <div className="opt-toggle">
             {collections.map((c) => (
               <button type="button" key={c.id} className={f.collection_ids.includes(c.id) ? 'on' : ''} aria-pressed={f.collection_ids.includes(c.id)} onClick={() => toggle(c.id)}>
@@ -322,16 +322,16 @@ function ProductModal({ p, collections, onClose, onSaved }: { p: any; collection
         </Field>
       )}
       {p.variants.length > 0 ? (
-        <Field label={t('Varianten (aus Lager & Einkauf) – Preis netto in €, leer = Produktpreis')}>
+        <Field label={t('Variants (from Inventory & purchasing) – net price in €, empty = product price')}>
           <table className="t">
             <tbody>
               {p.variants.map((v: any) => (
                 <tr key={v.article_id}>
                   <td>{v.label}</td>
                   <td className="muted small">{v.sku}</td>
-                  <td className="small">{v.stock === null ? t('ohne Bestandsführung') : t('{n} auf Lager', { n: v.stock })}</td>
+                  <td className="small">{v.stock === null ? t('stock not tracked') : t('{n} in stock', { n: v.stock })}</td>
                   <td style={{ width: 120 }}>
-                    <Input value={prices[v.article_id] ?? ''} onChange={(x) => setPrices({ ...prices, [v.article_id]: x })} placeholder={euro(p.net_cents)} aria-label={t('Preis {name}', { name: v.label })} inputMode="decimal" />
+                    <Input value={prices[v.article_id] ?? ''} onChange={(x) => setPrices({ ...prices, [v.article_id]: x })} placeholder={euro(p.net_cents)} aria-label={t('Price {name}', { name: v.label })} inputMode="decimal" />
                   </td>
                 </tr>
               ))}
@@ -339,7 +339,7 @@ function ProductModal({ p, collections, onClose, onSaved }: { p: any; collection
           </table>
         </Field>
       ) : (
-        <p className="muted small">{t('Varianten (Größe, Farbe …) und Bestand legst du unter Lager & Einkauf an: einen Artikel mit diesem Produkt verknüpfen und Varianten dazu anlegen.')}</p>
+        <p className="muted small">{t('Variants (size, colour …) and stock are set up under Inventory & purchasing: link an article to this product and add variants to it.')}</p>
       )}
     </Modal>
   );
@@ -351,21 +351,21 @@ function ProductsTab() {
   const cols = useLoad(() => api.get<any[]>('/api/store/collections'), []);
   const [edit, setEdit] = useState<any>(null);
   const publish = async (p: any, v: boolean) => {
-    if (await act(() => api.put(`/api/store/products/${p.id}`, { published: v }), v ? t('Veröffentlicht') : t('Aus dem Shop genommen'))) list.reload();
+    if (await act(() => api.put(`/api/store/products/${p.id}`, { published: v }), v ? t('Published') : t('Removed from the store'))) list.reload();
   };
   if (!list.data) return <Spinner />;
-  if (!list.data.length) return <Empty action={<button className="btn" onClick={() => navigate('products')}>{t('Zu den Produkten')}</button>}>{t('Noch keine Produkte. Lege Produkte unter Umsatz → Produkte an und veröffentliche sie hier.')}</Empty>;
+  if (!list.data.length) return <Empty action={<button className="btn" onClick={() => navigate('products')}>{t('Go to products')}</button>}>{t('No products yet. Create products under Revenue → Products and publish them here.')}</Empty>;
   return (
     <>
       <div className="card shop-scroll">
         <table className="t">
           <thead>
             <tr>
-              <th>{t('Produkt')}</th>
-              <th>{t('Art')}</th>
-              <th className="num">{t('Preis netto')}</th>
-              <th>{t('Varianten / Bestand')}</th>
-              <th>{t('Im Shop')}</th>
+              <th>{t('Product')}</th>
+              <th>{t('Type')}</th>
+              <th className="num">{t('Net price')}</th>
+              <th>{t('Variants / stock')}</th>
+              <th>{t('In store')}</th>
               <th />
             </tr>
           </thead>
@@ -375,12 +375,12 @@ function ProductsTab() {
                 <td className="strong">{p.name}</td>
                 <td className="small">{kindLabel(t, p.kind)}</td>
                 <td className="num">{money(p.net_cents, p.currency)}</td>
-                <td className="small">{p.variants.length ? p.variants.map((v: any) => `${v.label}${v.stock === null ? '' : ` (${v.stock})`}`).join(', ') : p.stock === null ? '–' : t('{n} auf Lager', { n: p.stock })}</td>
-                <td>{p.recurring ? <span className="muted small">{t('Abo – nur Kauf-Link')}</span> : <Check checked={p.published} onChange={(v) => publish(p, v)} label="" aria={t('{name} veröffentlichen', { name: p.name })} />}</td>
+                <td className="small">{p.variants.length ? p.variants.map((v: any) => `${v.label}${v.stock === null ? '' : ` (${v.stock})`}`).join(', ') : p.stock === null ? '–' : t('{n} in stock', { n: p.stock })}</td>
+                <td>{p.recurring ? <span className="muted small">{t('Subscription – buy link only')}</span> : <Check checked={p.published} onChange={(v) => publish(p, v)} label="" aria={t('Publish {name}', { name: p.name })} />}</td>
                 <td>
                   {!p.recurring && (
                     <button className="btn small secondary" onClick={() => setEdit(p)}>
-                      {t('Bearbeiten')}
+                      {t('Edit')}
                     </button>
                   )}
                 </td>
@@ -400,7 +400,7 @@ function CollectionsTab() {
   const [name, setName] = useState('');
   const [edit, setEdit] = useState<any>(null);
   const add = async () => {
-    if (await act(() => api.post('/api/store/collections', { name }), t('Kollektion angelegt'))) {
+    if (await act(() => api.post('/api/store/collections', { name }), t('Collection created'))) {
       setName('');
       list.reload();
     }
@@ -409,14 +409,14 @@ function CollectionsTab() {
     <>
       <div className="row shop-filter">
         <div className="grow">
-          <Input value={name} onChange={setName} placeholder={t('Neue Kollektion, z. B. Geschirr')} aria-label={t('Name der Kollektion')} onKeyDown={(e) => e.key === 'Enter' && name.trim() && add()} />
+          <Input value={name} onChange={setName} placeholder={t('New collection, e.g. Tableware')} aria-label={t('Name of the collection')} onKeyDown={(e) => e.key === 'Enter' && name.trim() && add()} />
         </div>
         <button className="btn" onClick={add} disabled={!name.trim()}>
-          {t('Anlegen')}
+          {t('Create')}
         </button>
       </div>
       {!list.data?.length ? (
-        <Empty>{t('Kollektionen gruppieren Produkte – der Block „Produktliste“ zeigt eine Kollektion oder alle Produkte.')}</Empty>
+        <Empty>{t('Collections group products – the block “Product list” shows one collection or all products.')}</Empty>
       ) : (
         <div className="card">
           <table className="t">
@@ -427,10 +427,10 @@ function CollectionsTab() {
                   <td className="muted small">{c.slug}</td>
                   <td className="num">
                     <button className="btn small secondary" onClick={() => setEdit(c)}>
-                      {t('Bearbeiten')}
+                      {t('Edit')}
                     </button>{' '}
-                    <button className="btn small ghost" onClick={async () => confirmAsk(t('Kollektion „{name}“ löschen? Die Produkte bleiben.', { name: c.name })) && (await act(() => api.del(`/api/store/collections/${c.id}`), t('Gelöscht'))) && list.reload()}>
-                      {t('Löschen')}
+                    <button className="btn small ghost" onClick={async () => confirmAsk(t('Delete the collection “{name}”? The products stay.', { name: c.name })) && (await act(() => api.del(`/api/store/collections/${c.id}`), t('Deleted'))) && list.reload()}>
+                      {t('Delete')}
                     </button>
                   </td>
                 </tr>
@@ -440,14 +440,14 @@ function CollectionsTab() {
         </div>
       )}
       {edit && (
-        <Modal title={t('Kollektion bearbeiten')} onClose={() => setEdit(null)} footer={<button className="btn" onClick={async () => (await act(() => api.patch(`/api/store/collections/${edit.id}`, { name: edit.name, slug: edit.slug, description: edit.description }), t('Gespeichert'))) && (setEdit(null), list.reload())}>{t('Speichern')}</button>}>
+        <Modal title={t('Edit collection')} onClose={() => setEdit(null)} footer={<button className="btn" onClick={async () => (await act(() => api.patch(`/api/store/collections/${edit.id}`, { name: edit.name, slug: edit.slug, description: edit.description }), t('Saved'))) && (setEdit(null), list.reload())}>{t('Save')}</button>}>
           <Field label={t('Name')}>
             <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
           </Field>
-          <Field label={t('Kurzname (für den Block „Produktliste“)')}>
+          <Field label={t('Short name (for the block “Product list”)')}>
             <Input value={edit.slug} onChange={(v) => setEdit({ ...edit, slug: v })} spellCheck={false} />
           </Field>
-          <Field label={t('Beschreibung')}>
+          <Field label={t('Description')}>
             <Textarea value={edit.description} onChange={(v) => setEdit({ ...edit, description: v })} rows={3} />
           </Field>
         </Modal>
@@ -496,7 +496,7 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
       delivery: r.delivery,
     }));
     const body = { enabled: f.enabled, name: f.name, slug: f.slug, countries: f.countries, shipping, order_prefix: f.order_prefix, terms_required: f.terms_required, abandon_minutes: Number(f.abandon_minutes), gift_valid_months: Number(f.gift_valid_months), notify_email: f.notify_email, checkout_note: f.checkout_note };
-    if (await act(() => api.put('/api/store/settings', body), t('Einstellungen gespeichert'))) {
+    if (await act(() => api.put('/api/store/settings', body), t('Settings saved'))) {
       s.reload();
       onSaved();
     }
@@ -504,11 +504,11 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
   return (
     <div className="shop-settings">
       <section className="card">
-        <Check checked={f.enabled} onChange={set('enabled')} label={t('Shop aktiv (Kasse und Produkt-Blöcke sind öffentlich)')} />
-        <Field label={t('Name des Shops')}>
+        <Check checked={f.enabled} onChange={set('enabled')} label={t('Store on (checkout and product blocks are public)')} />
+        <Field label={t('Store name')}>
           <Input value={f.name} onChange={set('name')} />
         </Field>
-        <Field label={t('Lieferländer')}>
+        <Field label={t('Delivery countries')}>
           <div className="opt-toggle">
             {Object.entries(countries).map(([c, label]) => (
               <button type="button" key={c} className={f.countries.includes(c) ? 'on' : ''} aria-pressed={f.countries.includes(c)} onClick={() => toggleCountry(c)}>
@@ -518,25 +518,25 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
           </div>
         </Field>
         <MoreFields id="shop-slug" values={[f.slug]}>
-          <Field label={t('Kurzname in den Links')} hint={t('/store/<kurzname>/checkout – leer: die ID des Sub-Accounts')}>
+          <Field label={t('Short name in links')} hint={t('/store/<short-name>/checkout – empty: the sub-account’s id')}>
             <Input value={f.slug} onChange={set('slug')} spellCheck={false} />
           </Field>
         </MoreFields>
       </section>
       <section className="card">
-        <h3>{t('Versandarten')}</h3>
-        <p className="muted small">{t('Preise brutto. Pauschal oder nach Gewicht (Staffeln bis … g); ohne Länder gilt eine Versandart für alle Lieferländer. Der Versand trägt die Umsatzsteuer der Waren im Paket.')}</p>
+        <h3>{t('Shipping rates')}</h3>
+        <p className="muted small">{t('Gross prices. Flat or by weight (tiers up to … g); without countries a rate applies to every delivery country. Shipping carries the VAT of the goods in the parcel.')}</p>
         {rates.map((r, i) => (
           <div key={i} className="shop-rate">
             <div className="row">
               <Field label={t('Name')}>
                 <Input value={r.name} onChange={(name) => setRate(i, { name })} />
               </Field>
-              <Field label={t('Berechnung')}>
-                <Select value={r.type} onChange={(type) => setRate(i, { type: type as Rate['type'] })} options={[['flat', t('Pauschal')], ['weight', t('Nach Gewicht')]]} />
+              <Field label={t('Calculation')}>
+                <Select value={r.type} onChange={(type) => setRate(i, { type: type as Rate['type'] })} options={[['flat', t('Flat')], ['weight', t('By weight')]]} />
               </Field>
               {r.type === 'flat' && (
-                <Field label={t('Preis (€)')}>
+                <Field label={t('Price (€)')}>
                   <Input value={r.price} onChange={(price) => setRate(i, { price })} inputMode="decimal" />
                 </Field>
               )}
@@ -545,70 +545,70 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
               <div className="shop-tiers">
                 {r.tiers.map((x, k) => (
                   <div className="row" key={k}>
-                    <Field label={t('bis Gramm')}>
+                    <Field label={t('up to grams')}>
                       <Input type="number" value={x.up_to_g} onChange={(v) => setRate(i, { tiers: r.tiers.map((y, z) => (z === k ? { ...y, up_to_g: v } : y)) })} />
                     </Field>
-                    <Field label={t('Preis (€)')}>
+                    <Field label={t('Price (€)')}>
                       <Input value={x.price} onChange={(v) => setRate(i, { tiers: r.tiers.map((y, z) => (z === k ? { ...y, price: v } : y)) })} inputMode="decimal" />
                     </Field>
-                    <button className="btn small ghost" aria-label={t('Staffel entfernen')} onClick={() => setRate(i, { tiers: r.tiers.filter((_, z) => z !== k) })}>
+                    <button className="btn small ghost" aria-label={t('Remove tier')} onClick={() => setRate(i, { tiers: r.tiers.filter((_, z) => z !== k) })}>
                       ✕
                     </button>
                   </div>
                 ))}
                 <button className="btn small secondary" onClick={() => setRate(i, { tiers: [...r.tiers, { up_to_g: '', price: '' }] })}>
-                  {t('+ Staffel')}
+                  {t('+ Tier')}
                 </button>
               </div>
             )}
             <MoreFields id={`shop-rate-${r.id}`} values={[r.countries, r.free_over, r.delivery]}>
             <div className="row">
-              <Field label={t('Länder (z. B. DE, AT – leer = alle)')}>
+              <Field label={t('Countries (e.g. DE, AT – empty = all)')}>
                 <Input value={r.countries} onChange={(countries) => setRate(i, { countries })} spellCheck={false} />
               </Field>
-              <Field label={t('Kostenlos ab (€, brutto)')}>
+              <Field label={t('Free from (€, gross)')}>
                 <Input value={r.free_over} onChange={(free_over) => setRate(i, { free_over })} inputMode="decimal" />
               </Field>
-              <Field label={t('Lieferzeit')}>
-                <Input value={r.delivery} onChange={(delivery) => setRate(i, { delivery })} placeholder={t('z. B. 2–4 Werktage')} />
+              <Field label={t('Delivery time')}>
+                <Input value={r.delivery} onChange={(delivery) => setRate(i, { delivery })} placeholder={t('e.g. 2–4 working days')} />
               </Field>
             </div>
             </MoreFields>
             <button className="btn small ghost" onClick={() => setRates(rates.filter((_, j) => j !== i))}>
-              {t('Versandart entfernen')}
+              {t('Remove shipping rate')}
             </button>
           </div>
         ))}
         <button className="btn secondary" onClick={() => setRates([...rates, { id: `rate${Date.now().toString(36)}`, name: '', type: 'flat', price: '', tiers: [], countries: '', free_over: '', delivery: '' }])}>
-          {t('+ Versandart')}
+          {t('+ Shipping rate')}
         </button>
       </section>
       <section className="card">
-        <h3>{t('Bestellungen')}</h3>
-        <Field label={t('Benachrichtigung an (E-Mail des Teams, optional)')}>
+        <h3>{t('Orders')}</h3>
+        <Field label={t('Notify (team e-mail, optional)')}>
           <Input value={f.notify_email} onChange={set('notify_email')} type="email" />
         </Field>
-        <Check checked={f.terms_required} onChange={set('terms_required')} label={t('AGB bestätigen lassen (Adresse unter Einwilligung & Recht → Kaufseite)')} />
+        <Check checked={f.terms_required} onChange={set('terms_required')} label={t('Ask to accept the terms (address under Consent & legal → Checkout page)')} />
         <MoreFields id="shop-orders" values={[f.checkout_note]}>
         <div className="row">
-          <Field label={t('Präfix der Bestellnummer')}>
+          <Field label={t('Order number prefix')}>
             <Input value={f.order_prefix} onChange={set('order_prefix')} />
           </Field>
-          <Field label={t('Warenkorbabbruch nach (Minuten)')} hint={t('Startet den Auslöser „Checkout abgebrochen“ für Warenkörbe mit E-Mail und ohne Bestellung')}>
+          <Field label={t('Abandoned cart after (minutes)')} hint={t('Starts the trigger “Checkout abandoned” for carts with an e-mail and no order')}>
             <Input type="number" min={15} value={f.abandon_minutes} onChange={set('abandon_minutes')} />
           </Field>
-          <Field label={t('Gutscheine gültig (Monate, 0 = unbegrenzt)')}>
+          <Field label={t('Gift cards valid (months, 0 = unlimited)')}>
             <Input type="number" min={0} value={f.gift_valid_months} onChange={set('gift_valid_months')} />
           </Field>
         </div>
-        <Field label={t('Hinweis über dem Bestell-Button')}>
-          <Input value={f.checkout_note} onChange={set('checkout_note')} placeholder={t('z. B. Versand innerhalb von 2 Werktagen')} />
+        <Field label={t('Note above the order button')}>
+          <Input value={f.checkout_note} onChange={set('checkout_note')} placeholder={t('e.g. ships within 2 working days')} />
         </Field>
         </MoreFields>
       </section>
       <div className="shop-savebar">
         <button className="btn" onClick={save}>
-          {t('Einstellungen speichern')}
+          {t('Save settings')}
         </button>
       </div>
     </div>
@@ -618,28 +618,28 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
 export function Shop({ tab: tabParam }: { tab?: string }) {
   const t = useT('store');
   const TABS: [string, string][] = [
-    ['orders', t('Bestellungen')],
-    ['products', t('Produkte')],
-    ['collections', t('Kollektionen')],
-    ['abandoned', t('Abgebrochene Warenkörbe')],
-    ['settings', t('Einstellungen')],
+    ['orders', t('Orders')],
+    ['products', t('Products')],
+    ['collections', t('Collections')],
+    ['abandoned', t('Abandoned carts')],
+    ['settings', t('Settings')],
   ];
   const tab = TABS.some(([k]) => k === tabParam) ? tabParam! : 'orders';
   const s = useLoad(() => api.get<any>('/api/store/settings'), []);
   return (
     <div className="shop">
-      <PageHead title={t('Online-Shop')} sub={t('Produkte mit Varianten, Warenkorb und Kasse, Versand, Bestellungen mit Rechnung – bezahlt über Stripe, PayPal oder Mollie.')}>
-        {s.data?.enabled && <Copy text={s.data.checkout_url} label={t('Link zur Kasse')} />}
+      <PageHead title={t('Online store')} sub={t('Products with variants, cart and checkout, shipping, orders with invoices – paid through Stripe, PayPal or Mollie.')}>
+        {s.data?.enabled && <Copy text={s.data.checkout_url} label={t('Checkout link')} />}
       </PageHead>
       {s.data && (
         <SortableGrid id="shop.stats" className="shop-stats">
-          <Stat label={t('Zu versenden')} value={s.data.stats.to_ship} />
-          <Stat label={t('Bezahlte Bestellungen')} value={s.data.stats.paid} />
-          <Stat label={t('Umsatz')} value={money(s.data.stats.revenue_cents, s.data.currency)} />
-          <Stat label={t('Zahlungsarten')} value={s.data.providers.length ? s.data.providers.join(', ') : '–'} sub={!s.data.providers.length ? t('Einstellungen → Stripe & Zahlungen') : undefined} />
+          <Stat label={t('To ship')} value={s.data.stats.to_ship} />
+          <Stat label={t('Paid orders')} value={s.data.stats.paid} />
+          <Stat label={t('Revenue')} value={money(s.data.stats.revenue_cents, s.data.currency)} />
+          <Stat label={t('Payment methods')} value={s.data.providers.length ? s.data.providers.join(', ') : '–'} sub={!s.data.providers.length ? t('Settings → Stripe & payments') : undefined} />
         </SortableGrid>
       )}
-      {s.data && !s.data.enabled && <p className="shop-hint">{t('Der Shop ist noch aus. Unter Einstellungen einschalten, Versandarten festlegen und Produkte veröffentlichen; auf deiner Website zeigen die Blöcke „Produktliste“ und „Produktdetail“ die Produkte.')}</p>}
+      {s.data && !s.data.enabled && <p className="shop-hint">{t('The store is still off. Switch it on under Settings, set the shipping rates and publish products; on your website the blocks “Product list” and “Product detail” show them.')}</p>}
       <Tabs tabs={TABS} value={tab} onChange={(k) => navigate(`shop/${k}`)} />
       {tab === 'orders' && <OrdersTab onChanged={s.reload} />}
       {tab === 'products' && <ProductsTab />}

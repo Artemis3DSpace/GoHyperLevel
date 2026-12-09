@@ -10,17 +10,17 @@ export const PLATFORM_FULL: Record<Platform, string> = { meta: 'Meta (Facebook &
 export const GOALS: [string, string, string][] = [
   ['leads', 'Leads gewinnen', 'Kontaktanfragen: Sofortformular bei Meta, Suchanzeigen bei Google'],
   ['traffic', 'Website-Besucher', 'Menschen auf eine Seite bringen (Funnel, Website)'],
-  ['conversions', 'Conversions', 'Verkäufe oder Anmeldungen – braucht Pixel bzw. Conversion-Erfassung'],
+  ['conversions', 'Conversions', 'Verkäufe or Anmeldungen – braucht Pixel or. Conversion-Erfassung'],
   ['reach', 'Reichweite', 'Möglichst viele Menschen erreichen (nur Meta)'],
 ];
 
 export const CTAS: [string, string][] = [
   ['LEARN_MORE', 'Mehr dazu'],
-  ['SIGN_UP', 'Registrieren'],
-  ['CONTACT_US', 'Kontakt'],
+  ['SIGN_UP', 'Sign up'],
+  ['CONTACT_US', 'Contact'],
   ['GET_QUOTE', 'Angebot einholen'],
   ['APPLY_NOW', 'Jetzt bewerben'],
-  ['DOWNLOAD', 'Herunterladen'],
+  ['DOWNLOAD', 'Download'],
   ['SUBSCRIBE', 'Abonnieren'],
   ['BOOK_TRAVEL', 'Jetzt buchen'],
   ['SHOP_NOW', 'Jetzt kaufen'],
@@ -29,14 +29,14 @@ export const CTAS: [string, string][] = [
 ];
 
 export const STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow' | 'purple']> = {
-  draft: ['Entwurf', 'gray'],
-  publishing: ['Wird angelegt …', 'blue'],
-  paused: ['Pausiert', 'yellow'],
-  active: ['Aktiv', 'green'],
-  error: ['Fehler', 'red'],
-  ended: ['Beendet', 'gray'],
-  deleted: ['Gelöscht', 'gray'],
-  other: ['Unbekannt', 'gray'],
+  draft: ['Draft', 'gray'],
+  publishing: ['Creating …', 'blue'],
+  paused: ['Paused', 'yellow'],
+  active: ['Active', 'green'],
+  error: ['Error', 'red'],
+  ended: ['Ended', 'gray'],
+  deleted: ['Deleted', 'gray'],
+  other: ['Unknown', 'gray'],
 };
 
 export function StatusBadge({ status }: { status: string }) {

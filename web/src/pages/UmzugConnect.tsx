@@ -49,7 +49,7 @@ export function UmzugConnect({
   };
   const disconnect = async () => {
     if (!confirmAsk(`Verbindung zu ${src.label} trennen? Der gespeicherte Schlüssel wird gelöscht – schon übernommene Daten bleiben.`)) return;
-    await act(() => api.del(`/api/umzug/connections/${src.key}`), 'Verbindung getrennt');
+    await act(() => api.del(`/api/umzug/connections/${src.key}`), 'Disconnected');
     onChanged();
   };
 
@@ -84,7 +84,7 @@ export function UmzugConnect({
     <div className="um-connect" data-tour="um-connect">
       <Tabs
         tabs={[
-          ['api', 'Mit Schlüssel verbinden'],
+          ['api', 'with Schlüssel verbinden'],
           ['file', 'Export-Datei hochladen'],
         ]}
         value={mode}
@@ -127,7 +127,7 @@ export function UmzugConnect({
                 ))}
                 <div className="um-actions">
                   <button className="btn" type="submit" disabled={!ready || !!busy}>
-                    {busy === 'connect' ? 'Prüfe …' : 'Verbinden und prüfen'}
+                    {busy === 'connect' ? 'Checking …' : 'Verbinden and check'}
                   </button>
                   {reconnect && (
                     <button className="btn ghost" type="button" onClick={() => setReconnect(false)}>
@@ -160,7 +160,7 @@ export function UmzugConnect({
                     <div className="muted small">{x.describe}</div>
                   </div>
                   <label className={`btn secondary${busy ? ' disabled' : ''}`}>
-                    {busy === `up-${x.key}` ? 'Lädt hoch …' : 'Datei wählen'}
+                    {busy === `up-${x.key}` ? 'Uploading …' : 'Choose file'}
                     <input type="file" hidden multiple disabled={!!busy} accept={x.accept.join(',')} onChange={(e) => {
                       const picked = Array.from(e.target.files ?? []);
                       e.target.value = '';

@@ -15,16 +15,16 @@ const { CheckoutLaw } = lazyPages(() => import('./ConsentCheckout'), 'CheckoutLa
  */
 
 const SOURCES: [string, string, string][] = [
-  ['form', 'Formulare', 'Nur Formulare, die eine Einwilligung einholen (Formular → Einstellungen → Einwilligung).'],
-  ['funnel', 'Funnels & Websites', 'Formulare, die auf einer Funnel-Seite ausgefüllt werden.'],
-  ['webinar', 'Webinar-Anmeldung', 'Die Anmeldeseite des Webinars (Einwilligung zu Erinnerungen).'],
+  ['form', 'Forms', 'Nur Formulare, the a Einwilligung einholen (Formular → Settings → Einwilligung).'],
+  ['funnel', 'Funnels & websites', 'Formulare, the on a Funnel-Seite ausgefüllt are.'],
+  ['webinar', 'Webinar sign-up', 'Die Anmeldeseite des Webinars (Einwilligung zu Erinnerungen).'],
   ['community', 'Community-Anmeldung', 'Beitrittsseite mit Einwilligungstext.'],
-  ['import', 'Importe', 'Gilt für Importe, bei denen „Double-Opt-in“ gewählt wird.'],
+  ['import', 'Importe', 'Gilt for Importe, for denen „Double-Opt-in“ gewählt is.'],
   ['api', 'API', 'Kontakte, die per API mit Einwilligung angelegt werden.'],
 ];
-const ACTION: Record<string, string> = { granted: 'Einwilligung erteilt', confirmed: 'Bestätigt', revoked: 'Widerrufen', declined: 'Abgelehnt', expired: 'Abgelaufen', reset: 'Zurückgesetzt', legacy: 'Altbestand' };
-const CHANNEL: Record<string, string> = { email: 'E-Mail', sms: 'SMS', whatsapp: 'WhatsApp', phone: 'Telefon', tracking: 'Tracking' };
-const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Werbung', webinar: 'Webinar', community: 'Community', transactional: 'Service', statistics: 'Statistik', external_media: 'Externe Medien', '*': 'alle' };
+const ACTION: Record<string, string> = { granted: 'Einwilligung erteilt', confirmed: 'Confirmed', revoked: 'Revoke', declined: 'Rejected', expired: 'Expired', reset: 'Reset', legacy: 'Altbestand' };
+const CHANNEL: Record<string, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp', phone: 'Phone', tracking: 'Tracking' };
+const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Marketing', webinar: 'Webinar', community: 'Community', transactional: 'Service', statistics: 'Statistics', external_media: 'Externe Medien', '*': 'all' };
 
 function Overview({ policy }: { policy: string }) {
   const { data } = useLoad(() => api.get('/api/consent/overview'), [policy]);
@@ -67,7 +67,7 @@ function Basics() {
   const setDoi = (patch: any) => set({ doi: { ...doi, ...patch } });
   const page = (patch: any) => setDoi({ page: { ...doi.page, ...patch } });
   const save = async () => {
-    const r = await act(() => api.put('/api/consent/settings', s), 'Gespeichert');
+    const r = await act(() => api.put('/api/consent/settings', s), 'Saved');
     if (r) (setS(r.settings), void reload());
   };
   const rows = (log.data ?? []).filter((e: any) => !action || e.action === action);
@@ -85,8 +85,8 @@ function Basics() {
             value={s.policy}
             onChange={(v) => set({ policy: v })}
             options={[
-              ['legacy', 'Bestätigte Kontakte und Altbestand ohne Nachweis (Standard – nichts ändert sich für bestehende Listen)'],
-              ['confirmed', 'Nur Kontakte mit bestätigter Einwilligung (empfohlen)'],
+              ['legacy', 'Bestätigte Kontakte and Altbestand without Nachweis (Standard – nichts ändert sich for bestehende Listen)'],
+              ['confirmed', 'Nur Kontakte with bestätigter Einwilligung (empfohlen)'],
             ]}
           />
         </Field>
@@ -105,38 +105,38 @@ function Basics() {
           </div>
         </Field>
         <p className="muted small">Pro Formular kannst du das überschreiben (Formulare → Einstellungen → Einwilligung).</p>
-        <MoreFields id="consent-doi-texts" label="Bestätigungs-Mail, -Seite und Fristen" values={[doi.page.redirect_url]}>
+        <MoreFields id="consent-doi-texts" label="Bestätigungs-Mail, -Seite and Fristen" values={[doi.page.redirect_url]}>
         <div className="grid2">
           <Field label="Erinnerung nach … Stunden (0 = keine)">
             <Input type="number" value={doi.reminder_hours} onChange={(v) => setDoi({ reminder_hours: Number(v) })} />
           </Field>
-          <Field label="Link läuft ab nach … Stunden">
+          <Field label="Link läuft ab after … Stunden">
             <Input type="number" value={doi.expiry_hours} onChange={(v) => setDoi({ expiry_hours: Number(v) })} />
           </Field>
         </div>
-        <Field label="Betreff der Bestätigungs-Mail">
+        <Field label="Betreff the Bestätigungs-Mail">
           <Input value={doi.subject} onChange={(v) => setDoi({ subject: v })} />
         </Field>
-        <Field label="Text der Bestätigungs-Mail" hint="Platzhalter: {{contact.first_name}}, {{location.name}}, {{confirm_url}}, {{purpose_text}}, {{expires}}, {{consent_text}}. Der Link {{confirm_url}} muss enthalten sein.">
+        <Field label="Text the Bestätigungs-Mail" hint="Platzhalter: {{contact.first_name}}, {{location.name}}, {{confirm_url}}, {{purpose_text}}, {{expires}}, {{consent_text}}. Der Link {{confirm_url}} muss enthalten sein.">
           <Textarea rows={9} value={doi.body} onChange={(v) => setDoi({ body: v })} />
         </Field>
         <h3>Bestätigungsseite</h3>
         <div className="grid2">
-          <Field label="Überschrift"><Input value={doi.page.title} onChange={(v) => page({ title: v })} /></Field>
+          <Field label="Heading"><Input value={doi.page.title} onChange={(v) => page({ title: v })} /></Field>
           <Field label="Button"><Input value={doi.page.button} onChange={(v) => page({ button: v })} /></Field>
         </div>
         <Field label="Text"><Textarea value={doi.page.text} onChange={(v) => page({ text: v })} /></Field>
         <div className="grid2">
-          <Field label="Nach der Bestätigung: Überschrift"><Input value={doi.page.success_title} onChange={(v) => page({ success_title: v })} /></Field>
+          <Field label="after the Bestätigung: Überschrift"><Input value={doi.page.success_title} onChange={(v) => page({ success_title: v })} /></Field>
           <Field label="…weiterleiten zu (optional)"><Input value={doi.page.redirect_url} onChange={(v) => page({ redirect_url: v })} placeholder="https://…" /></Field>
         </div>
-        <Field label="Nach der Bestätigung: Text"><Textarea value={doi.page.success_text} onChange={(v) => page({ success_text: v })} /></Field>
+        <Field label="after the Bestätigung: Text"><Textarea value={doi.page.success_text} onChange={(v) => page({ success_text: v })} /></Field>
         <div className="grid2">
           <Field label="Link abgelaufen: Überschrift"><Input value={doi.page.expired_title} onChange={(v) => page({ expired_title: v })} /></Field>
           <Field label="Link abgelaufen: Text"><Input value={doi.page.expired_text} onChange={(v) => page({ expired_text: v })} /></Field>
         </div>
         </MoreFields>
-        <Check checked={s.footer_link} onChange={(v) => set({ footer_link: v })} label="Werbe-Mails verlinken die Einstellungsseite (Kanäle und Zwecke einzeln wählen) neben „Abmelden“" />
+        <Check checked={s.footer_link} onChange={(v) => set({ footer_link: v })} label="Werbe-Mails verlinken the Einstellungsseite (Kanäle and Zwecke einzeln wählen) neben „Abmelden“" />
         <p>
           <button className="btn" onClick={save} data-tour="consent-save">
             Speichern
@@ -202,7 +202,7 @@ export function ConsentSettings() {
   const [tab, setTab] = useState('basics');
   return (
     <div data-tour="settings-consent">
-      <Tabs tabs={[['basics', 'Einwilligung'], ['cmp', 'Cookie-Banner'], ['legal', 'Rechtstexte'], ['checkout', 'Checkout']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['basics', 'Consent'], ['cmp', 'Cookie-Banner'], ['legal', 'Rechtstexte'], ['checkout', 'Checkout']]} value={tab} onChange={setTab} />
       {tab === 'basics' && <Basics />}
       <PageSuspense>
         {tab === 'cmp' && <CmpEditor />}

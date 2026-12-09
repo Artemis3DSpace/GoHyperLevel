@@ -25,13 +25,13 @@ interface Summary {
 
 const TONE = { error: 'red', warning: 'yellow', info: 'blue' } as const;
 /** German labels (message ids of the sites catalog), shown through t(). */
-const WORD = { error: 'Fehler', warning: 'Warnung', info: 'Hinweis' } as const;
+const WORD = { error: 'Error', warning: 'Warning', info: 'Note' } as const;
 
 export function ScoreBadge({ s }: { s: Summary }) {
   const t = useT('sites');
   return (
-    <span className="a11y-score" title={t('Ein Punkt weniger je Hinweis – 100 heißt: Alles, was sich automatisch prüfen lässt, ist in Ordnung.')}>
-      <b>{s.score}</b>/100 · {[t.plural(s.errors, { other: '{n} Fehler' }), t.plural(s.warnings, { other: '{n} Warnungen' }), t.plural(s.info, { other: '{n} Hinweise' })].join(' · ')}
+    <span className="a11y-score" title={t('One point less per finding – 100 means everything that can be checked automatically is fine.')}>
+      <b>{s.score}</b>/100 · {[t.plural(s.errors, { other: '{n} errors' }), t.plural(s.warnings, { other: '{n} warnings' }), t.plural(s.info, { other: '{n} notes' })].join(' · ')}
     </span>
   );
 }
@@ -39,7 +39,7 @@ export function ScoreBadge({ s }: { s: Summary }) {
 /** Findings with what is wrong, the WCAG criterion and how to fix it. `onPick` jumps to the block (in the editor). */
 export function IssueList({ issues, onPick }: { issues: Issue[]; onPick?: (blockId: string) => void }) {
   const t = useT('sites');
-  if (!issues.length) return <p className="a11y-ok small">{t('Keine Auffälligkeiten.')}</p>;
+  if (!issues.length) return <p className="a11y-ok small">{t('No issues found.')}</p>;
   return (
     <ul className="a11y-list">
       {issues.map((i, k) => (
@@ -51,11 +51,11 @@ export function IssueList({ issues, onPick }: { issues: Issue[]; onPick?: (block
             {/* i18n-ignore – criterion number */}
             <span className="muted small">{/^\d/.test(i.wcag) ? `WCAG ${i.wcag}` : i.wcag}</span>
           </div>
-          <p className="small a11y-hint">{t('So behebst du es:')} {i.hint}</p>
+          <p className="small a11y-hint">{t('How to fix it:')} {i.hint}</p>
           {i.excerpt && <code className="a11y-code">{i.excerpt}</code>}
           {onPick && (i.blocks?.[0] ?? i.block_id) && (
             <button className="btn small secondary" onClick={() => onPick((i.blocks?.[0] ?? i.block_id)!)}>
-              {t('Zum Block springen')}
+              {t('Go to block')}
             </button>
           )}
         </li>
@@ -81,7 +81,7 @@ export function DraftCheck({ pageId, body, onPick }: { pageId: string; body: () 
           if (r) setRes(r);
         }}
       >
-        {busy ? t('Prüfe …') : t('Barrierefreiheit prüfen')}
+        {busy ? t('Checking …') : t('Check accessibility')}
       </button>
       {res && (
         <div className="a11y-draft">
@@ -101,7 +101,7 @@ export function A11yTab({ funnel, onOpenPage, onChanged }: { funnel: any; onOpen
   const r = rep.data;
   if (!r) return rep.error ? <Empty>{rep.error}</Empty> : <Spinner />;
   const draft = async (apply: boolean) => {
-    const out = await act(() => api.post(`/api/funnels/${funnel.id}/a11y/statement`, { apply }), apply ? t('Seite „Barrierefreiheit“ angelegt') : undefined);
+    const out = await act(() => api.post(`/api/funnels/${funnel.id}/a11y/statement`, { apply }), apply ? t('Page “Barrierefreiheit” created') : undefined);
     if (!out) return;
     if (apply) {
       setStmt(null);
@@ -113,21 +113,21 @@ export function A11yTab({ funnel, onOpenPage, onChanged }: { funnel: any; onOpen
     <div className="a11y" data-tour="site-a11y-tab">
       <div className="card">
         <div className="row" style={{ alignItems: 'center' }}>
-          <h3 style={{ margin: 0 }}>{t('Barrierefreiheit (BFSG)')}</h3>
+          <h3 style={{ margin: 0 }}>{t('Accessibility (BFSG)')}</h3>
           <span className="grow" />
           <button className="btn small secondary" onClick={rep.reload}>
-            {t('Erneut prüfen')}
+            {t('Check again')}
           </button>
         </div>
         <p className="muted small">
-          {r.standard}. {t('Geprüft werden Alternativtexte, Kontraste, Überschriftenfolge, Formularbeschriftungen, Linktexte, Seitensprache und Sprungmarke. Automatische Tests finden etwa ein Drittel der möglichen Probleme – die Liste „Von Hand prüfen“ ergänzt sie.')}
+          {r.standard}. {t('Checked are alt texts, contrast, heading order, form labels, link texts, page language and skip link. Automatic tests find about a third of possible problems – the “Check by hand” list adds to them.')}
         </p>
         <ScoreBadge s={r.summary} />
       </div>
 
       {r.site.issues.length > 0 && (
         <div className="card">
-          <h3>{t('Ganze Website')}</h3>
+          <h3>{t('Whole website')}</h3>
           <IssueList issues={r.site.issues} />
         </div>
       )}
@@ -138,14 +138,14 @@ export function A11yTab({ funnel, onOpenPage, onChanged }: { funnel: any; onOpen
           </summary>
           <IssueList issues={p.issues} onPick={(blockId) => onOpenPage(p.id, blockId)} />
           <button className="btn small secondary" onClick={() => onOpenPage(p.id)}>
-            {t('Seite bearbeiten')}
+            {t('Edit page')}
           </button>
         </details>
       ))}
 
       <details className="card">
         <summary>
-          <b>{t('Von Hand prüfen')}</b>
+          <b>{t('Check by hand')}</b>
         </summary>
         <ul className="a11y-manual">
           {r.manual.map((m: string, i: number) => (
@@ -159,17 +159,17 @@ export function A11yTab({ funnel, onOpenPage, onChanged }: { funnel: any; onOpen
       </details>
 
       <div className="card" data-tour="site-a11y-statement">
-        <h3>{t('Erklärung zur Barrierefreiheit')}</h3>
+        <h3>{t('Accessibility statement')}</h3>
         <p className="muted small">
-          {t('Das BFSG gilt seit 28. Juni 2025 für Online-Handel, Buchungs- und Bezahlstrecken für Verbraucher und bestimmte Dienste. Kleinstunternehmen (unter 10 Beschäftigte und höchstens 2 Mio. € Umsatz) sind für Dienstleistungen ausgenommen. Das ist ein Entwurf aus deinen Firmendaten und den Prüfergebnissen – lass ihn bei Bedarf rechtlich prüfen.')}
+          {t('Since 28 June 2025, the German Accessibility Act (BFSG) applies to online shops, booking and payment flows for consumers and certain services. Micro-enterprises (fewer than 10 employees and at most €2 million turnover) are exempt for services. This is a draft from your company details and the check results – have it reviewed legally if needed.')}
         </p>
         <div className="row">
           <button className="btn" onClick={() => draft(false)}>
-            {t('Entwurf ansehen')}
+            {t('View draft')}
           </button>
           {r.statement.exists && (
             <a className="btn secondary" href={r.statement.url} target="_blank" rel="noreferrer">
-              {t('Veröffentlichte Erklärung ↗')}
+              {t('Published statement ↗')}
             </a>
           )}
         </div>
@@ -177,25 +177,25 @@ export function A11yTab({ funnel, onOpenPage, onChanged }: { funnel: any; onOpen
 
       {stmt && (
         <Modal
-          title={t('Erklärung zur Barrierefreiheit – Entwurf')}
+          title={t('Accessibility statement – draft')}
           wide
           onClose={() => setStmt(null)}
           footer={
             <>
-              <Copy text={stmt.markdown} label={t('Als Markdown kopieren')} />
+              <Copy text={stmt.markdown} label={t('Copy as Markdown')} />
               <button className="btn" onClick={() => draft(true)}>
-                {r.statement.exists ? t('Veröffentlichte Seite ersetzen') : t('Als Seite „Barrierefreiheit“ anlegen')}
+                {r.statement.exists ? t('Replace the published page') : t('Create as page “Barrierefreiheit”')}
               </button>
             </>
           }
         >
           {stmt.missing?.length > 0 && (
             <p className="warn small">
-              {t('Es fehlen noch Angaben:')} {stmt.missing.join(', ')}. {t('Trage sie unter „Einwilligung & Recht“ ein und erzeuge den Entwurf neu.')}
+              {t('Details still missing:')} {stmt.missing.join(', ')}. {t('Enter them under “Consent & legal” and generate the draft again.')}
             </p>
           )}
           <p className="muted small">{stmt.notice}</p>
-          <iframe className="a11y-doc" title={t('Vorschau der Erklärung')} sandbox="" srcDoc={`<!doctype html><meta charset="utf-8"><style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;color:#111827}h1,h2{line-height:1.25}</style>${stmt.html}`} />
+          <iframe className="a11y-doc" title={t('Statement preview')} sandbox="" srcDoc={`<!doctype html><meta charset="utf-8"><style>body{font:15px/1.5 system-ui,sans-serif;margin:16px;color:#111827}h1,h2{line-height:1.25}</style>${stmt.html}`} />
         </Modal>
       )}
     </div>

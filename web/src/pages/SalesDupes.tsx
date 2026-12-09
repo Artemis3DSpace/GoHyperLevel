@@ -49,14 +49,14 @@ export function MergeDialog({ keepId, fromId, onClose, onDone }: { keepId: strin
   const [detach, setDetach] = useState(false);
   useEffect(() => setPicks({}), [keep, from]);
   const data = p.data;
-  if (!data) return <Modal title="Kontakte zusammenführen" wide className="sales-modal" onClose={onClose}>{p.error ? <p className="error">{p.error}</p> : <Spinner />}</Modal>;
+  if (!data) return <Modal title="Merge contacts" wide className="sales-modal" onClose={onClose}>{p.error ? <p className="error">{p.error}</p> : <Spinner />}</Modal>;
   const side = (r: any): 'keep' | 'from' => picks[r.key] ?? r.pick;
   const rows = [...data.fields, ...data.custom].filter((r: any) => !r.hidden && (r.keep !== '' || r.from !== ''));
   const label = (r: any, which: 'keep' | 'from') => (r.key === 'assigned_to' ? r[`${which}_label`] || '–' : show(r[which]));
   const merge = async () => {
     try {
       const r = await api.post('/api/contact-duplicates/merge', { keep_id: keep, from_id: from, picks, confirm_detach: detach });
-      toast('Zusammengeführt – über „Rückgängig“ lässt sich das zurücknehmen');
+      toast('Zusammengeführt – over „Rückgängig“ lässt sich the zurücknehmen');
       onDone(r.contact.id);
     } catch (e) {
       if (e instanceof ApiError && e.data?.code === 'frozen_invoices') {
@@ -67,7 +67,7 @@ export function MergeDialog({ keepId, fromId, onClose, onDone }: { keepId: strin
   };
   return (
     <Modal
-      title="Kontakte zusammenführen"
+      title="Merge contacts"
       wide
       className="sales-modal"
       onClose={onClose}
@@ -160,7 +160,7 @@ export function SalesDupes() {
                 <Badge tone={CONF[g.confidence][1]}>{CONF[g.confidence][0]}</Badge>
                 <span className="muted small">{g.reasons.map((r: string) => data.reasons[r]).join(' · ')}</span>
                 <span style={{ flex: 1 }} />
-                <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/contact-duplicates/ignore', { contact_ids: g.contacts.map((c: any) => c.id) }), 'Nicht mehr vorgeschlagen')) && list.reload()}>
+                <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/contact-duplicates/ignore', { contact_ids: g.contacts.map((c: any) => c.id) }), 'No longer suggested')) && list.reload()}>
                   Nicht dieselbe Person
                 </button>
               </div>
@@ -206,7 +206,7 @@ export function ContactDupes({ contactId }: { contactId: string }) {
         <button className="btn small" onClick={() => setMerge(first.id)}>
           Zusammenführen…
         </button>
-        <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/contact-duplicates/ignore', { contact_ids: [contactId, ...list.map((x) => x.id)] }), 'Nicht mehr vorgeschlagen')) && near.reload()}>
+        <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/contact-duplicates/ignore', { contact_ids: [contactId, ...list.map((x) => x.id)] }), 'No longer suggested')) && near.reload()}>
           Nicht dieselbe Person
         </button>
       </div>

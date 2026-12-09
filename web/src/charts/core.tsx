@@ -48,9 +48,9 @@ export function fmt(v: number | null | undefined, format: Format): string {
     case 'percent':
       return percentText(nf(1).format(v));
     case 'days':
-      return tr('core').plural(v, { other: '{n} Tage' }, { n: nf(1).format(v) });
+      return tr('core').plural(v, { other: '{n} days' }, { n: nf(1).format(v) });
     case 'minutes':
-      return tc('{n} Min.', { n: nf(1).format(v) });
+      return tc('{n} min', { n: nf(1).format(v) });
     default:
       return nf(Number.isInteger(v) ? 0 : 2).format(v);
   }
@@ -60,8 +60,8 @@ export function fmt(v: number | null | undefined, format: Format): string {
 export function fmtAxis(v: number, format: Format): string {
   const a = Math.abs(v);
   const t = tr('core');
-  const n = a >= 1e6 ? t('{n} Mio.', { n: nf(1).format(v / 1e6) }) : a >= 1e4 ? t('{n} Tsd.', { n: nf(0).format(v / 1e3) }) : nf(a < 10 && !Number.isInteger(v) ? 1 : 0).format(v);
-  return format === 'money' ? t('{n} €', { n }) : format === 'percent' ? percentText(n) : n;
+  const n = a >= 1e6 ? t('{n}M', { n: nf(1).format(v / 1e6) }) : a >= 1e4 ? t('{n}k', { n: nf(0).format(v / 1e3) }) : nf(a < 10 && !Number.isInteger(v) ? 1 : 0).format(v);
+  return format === 'money' ? t('€{n}', { n }) : format === 'percent' ? percentText(n) : n;
 }
 
 export function delta(cur: number | null | undefined, prev: number | null | undefined): number | null {
@@ -91,7 +91,7 @@ export function ticks(min: number, max: number, count = 4, integer = false): num
 export const SLOTS = 8;
 export const color = (i: number) => (i < 0 ? 'var(--viz-other)' : `var(--viz-${(i % SLOTS) + 1})`);
 /** The label of the rest of the series/slices (a message id of the core catalog). */
-export const OTHER = 'Andere';
+export const OTHER = 'Other';
 
 // --- series ---------------------------------------------------------------------------------------
 
@@ -114,7 +114,7 @@ export interface Shaped {
 
 /**
  * Turns a result into categories × series: two groups → the second group becomes the series (top 7 +
- * "Andere"), one group → each measure with the first measure's format is a series.
+ * "Other"), one group → each measure with the first measure's format is a series.
  */
 export function shape(r: ReportResult, maxSeries = 7): Shaped {
   const format = r.measures[0]?.format ?? 'number';
@@ -224,7 +224,7 @@ export function Legend({ items, kind = 'box' }: { items: { label: string; color:
 }
 
 export function NoData({ children }: { children?: ReactNode }) {
-  return <div className="viz-empty">{children ?? tc('Keine Daten im Zeitraum.')}</div>;
+  return <div className="viz-empty">{children ?? tc('No data in this period.')}</div>;
 }
 
 /** Shortens a label to about `max` characters. */

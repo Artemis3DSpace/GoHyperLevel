@@ -5,7 +5,7 @@ import './creator.css';
 import './calls.css';
 
 /**
- * Shared parts of the pages behind "Anrufe": the wrapper that gives every control a 44 px hit target (creator.css), a raw upload
+ * Shared parts of the pages behind "Calls": the wrapper that gives every control a 44 px hit target (creator.css), a raw upload
  * (recordings and audio files go up as the plain bytes) and a few formats. Docs: docs/telephony.md.
  */
 

@@ -22,7 +22,7 @@ export const SiteCtx = createContext<SiteData>({ funnelId: '', forms: [], calend
 export const useSite = () => useContext(SiteCtx);
 
 /** German names of the colour tokens (message ids of the sites catalog), shown through t(). */
-export const COLOR_LABELS: Record<string, string> = { brand: 'Marke', accent: 'Akzent', text: 'Text', muted: 'Gedämpft', bg: 'Hintergrund', surface: 'Fläche', line: 'Linie', success: 'Erfolg', danger: 'Fehler' };
+export const COLOR_LABELS: Record<string, string> = { brand: 'Brand', accent: 'Accent', text: 'Text', muted: 'Muted', bg: 'Background', surface: 'Surface', line: 'Line', success: 'Success', danger: 'Error' };
 export const COLOR_NAMES = Object.keys(COLOR_LABELS);
 
 /** Hex of a colour value (hex or token:<name>) for swatches and the contrast hint. */
@@ -42,16 +42,16 @@ export function ColorField({ value, onChange, none }: { value: string | undefine
   return (
     <div className="colorfield">
       <span className="swatch" style={{ background: resolveColor(v, colors) || 'transparent' }} aria-hidden="true" />
-      <select value={mode} onChange={(e) => onChange(e.target.value === 'custom' ? hex.slice(0, 7) : e.target.value)} aria-label={t('Farbe')}>
-        <option value="">{none ?? t('Standard')}</option>
+      <select value={mode} onChange={(e) => onChange(e.target.value === 'custom' ? hex.slice(0, 7) : e.target.value)} aria-label={t('Colour')}>
+        <option value="">{none ?? t('Default')}</option>
         {COLOR_NAMES.map((n) => (
           <option key={n} value={`token:${n}`}>
             {t(COLOR_LABELS[n])}
           </option>
         ))}
-        <option value="custom">{t('Eigene Farbe …')}</option>
+        <option value="custom">{t('Custom colour …')}</option>
       </select>
-      {mode === 'custom' && <input type="color" value={hex.slice(0, 7)} onChange={(e) => onChange(e.target.value)} aria-label={t('Eigene Farbe wählen')} />}
+      {mode === 'custom' && <input type="color" value={hex.slice(0, 7)} onChange={(e) => onChange(e.target.value)} aria-label={t('Pick a custom colour')} />}
     </div>
   );
 }
@@ -76,17 +76,17 @@ export function LinkField({ value, onChange }: { value: string | undefined; onCh
             onChange(e.target.value);
           }
         }}
-        aria-label={t('Linkziel')}
+        aria-label={t('Link target')}
       >
-        <option value="">{t('– kein Link –')}</option>
+        <option value="">{t('– no link –')}</option>
         {pages.map((p) => (
           <option key={p.id} value={`page:${p.id}`}>
-            {t('Seite:')} {p.name}
+            {t('Page:')} {p.name}
           </option>
         ))}
-        <option value="custom">{t('Adresse, Anker oder E-Mail …')}</option>
+        <option value="custom">{t('Address, anchor or email …')}</option>
       </select>
-      {custom && <Input value={v} onChange={onChange} placeholder={t('https://…, #anker, mailto:…, tel:…')} />}
+      {custom && <Input value={v} onChange={onChange} placeholder={t('https://…, #anchor, mailto:…, tel:…')} />}
     </div>
   );
 }
@@ -96,12 +96,12 @@ export function ImageField({ value, onChange }: { value: string; onChange: (v: s
   const t = useT('sites');
   const [busy, setBusy] = useState('');
   const upload = async (file: File) => {
-    setBusy(t('Bild wird vorbereitet …'));
+    setBusy(t('Preparing image …'));
     const r = await act(() =>
       prepareImage(
         file,
         (name, data) => api.post('/api/uploads', { name, data }),
-        (d, n) => setBusy(t('Hochladen {d} von {n} …', { d, n })),
+        (d, n) => setBusy(t('Uploading {d} of {n} …', { d, n })),
       ),
     );
     setBusy('');
@@ -109,16 +109,16 @@ export function ImageField({ value, onChange }: { value: string; onChange: (v: s
   };
   return (
     <div className="imgfield">
-      <Input value={value} onChange={(v) => onChange(v, { w: 0, h: 0, srcset: '' })} placeholder={t('https://… oder hochladen')} />
+      <Input value={value} onChange={(v) => onChange(v, { w: 0, h: 0, srcset: '' })} placeholder={t('https://… or upload')} />
       <div className="row">
         <label className="btn small secondary filebtn">
-          {t('Bild hochladen')}
+          {t('Upload image')}
           <input type="file" accept="image/png,image/jpeg,image/gif,image/webp" onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} hidden />
         </label>
         <GenImageButton onPick={(u) => onChange(u.url, { w: 0, h: 0, srcset: '' })} />
         {value && (
           <button type="button" className="btn small ghost" onClick={() => onChange('', { w: 0, h: 0, srcset: '' })}>
-            {t('Entfernen')}
+            {t('Remove')}
           </button>
         )}
       </div>
@@ -143,7 +143,7 @@ export function FieldInput({ f, value, set }: { f: F; value: any; set: (patch: R
   if (type === 'textarea') return <Textarea value={value} onChange={one} rows={4} />;
   if (type === 'code') return <Textarea value={value} onChange={one} rows={8} className="mono" />;
   if (type === 'number') return <Input type="number" value={value ?? ''} onChange={(v) => one(v === '' ? '' : Number(v))} />;
-  if (type === 'bool') return <Check checked={!!value} onChange={one} label={t('Ja')} />;
+  if (type === 'bool') return <Check checked={!!value} onChange={one} label={t('Yes')} />;
   if (type === 'link') return <LinkField value={value} onChange={one} />;
   if (type === 'image') {
     const k = imageKeys(key);
@@ -156,12 +156,12 @@ export function FieldInput({ f, value, set }: { f: F; value: any; set: (patch: R
   }
   if (type === 'datetime') return <Input type="datetime-local" value={value ? String(value).slice(0, 16) : ''} onChange={(v) => one(v ? new Date(v).toISOString() : '')} />;
   if (type === 'select') return <Select value={String(value ?? '')} onChange={(v) => one(coerce(key, v))} options={(opts ?? []).map((o) => (typeof o === 'string' ? o : ([o[0], t(o[1])] as [string, string])))} />;
-  if (type === 'form') return <Select value={value} onChange={one} placeholder={t('Formular wählen…')} options={site.forms.map((x) => [x.id, x.name])} />;
-  if (type === 'calendar') return <Select value={value} onChange={one} placeholder={t('Kalender wählen…')} options={site.calendars.map((x) => [x.slug, x.name])} />;
+  if (type === 'form') return <Select value={value} onChange={one} placeholder={t('Choose a form…')} options={site.forms.map((x) => [x.id, x.name])} />;
+  if (type === 'calendar') return <Select value={value} onChange={one} placeholder={t('Choose a calendar…')} options={site.calendars.map((x) => [x.slug, x.name])} />;
   if (type === 'product')
-    return <Select value={value} onChange={one} placeholder={t('Produkt wählen…')} options={site.products.filter((p) => p.active !== 0).map((p) => [p.id, `${p.name} · ${money(p.price_cents, p.currency)}`])} />;
-  if (type === 'collection') return <Select value={value} onChange={one} placeholder={t('Sammlung wählen…')} options={site.collections.map((c) => [c.id, c.name])} />;
-  if (type === 'component') return <Select value={value} onChange={one} placeholder={t('Komponente wählen…')} options={site.components.map((c) => [c.id, c.name])} />;
+    return <Select value={value} onChange={one} placeholder={t('Choose a product…')} options={site.products.filter((p) => p.active !== 0).map((p) => [p.id, `${p.name} · ${money(p.price_cents, p.currency)}`])} />;
+  if (type === 'collection') return <Select value={value} onChange={one} placeholder={t('Choose a collection…')} options={site.collections.map((c) => [c.id, c.name])} />;
+  if (type === 'component') return <Select value={value} onChange={one} placeholder={t('Choose a component…')} options={site.components.map((c) => [c.id, c.name])} />;
   return <Input value={value} onChange={one} />;
 }
 

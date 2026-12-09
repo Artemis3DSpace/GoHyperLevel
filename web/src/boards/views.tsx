@@ -191,7 +191,7 @@ function KanbanView({ v }: { v: Extract<View, { kind: 'kanban' }> }) {
 }
 
 function AgendaView({ v }: { v: Extract<View, { kind: 'agenda' }> }) {
-  if (!v.days.length) return <Quiet text={v.empty ?? 'Keine Termine.'} />;
+  if (!v.days.length) return <Quiet text={v.empty ?? 'No appointments.'} />;
   return (
     <div className="bd-agenda">
       {v.days.map((d) => (
@@ -264,7 +264,7 @@ export function ViewBody({ view, title, height, onChanged }: { view: View; title
           <AgentMarkdown text={view.text} />
         </div>
       ) : (
-        <Quiet text="Die Notiz ist noch leer. Öffne die Einstellungen, um Text zu schreiben." />
+        <Quiet text="the Notiz is still leer. Öffne the Settings, um Text to schreiben." />
       );
     case 'embed':
       return <Embed url={view.url} title={title} />;
@@ -286,7 +286,7 @@ export function ViewBody({ view, title, height, onChanged }: { view: View; title
     case 'locked':
       return <Quiet text={view.reason} icon="lock" />;
     default:
-      return <Quiet text="Dieses Widget lässt sich hier nicht darstellen." />;
+      return <Quiet text="Dieses Widget lässt sich here not darstellen." />;
   }
 }
 

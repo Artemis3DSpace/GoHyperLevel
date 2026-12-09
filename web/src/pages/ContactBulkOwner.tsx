@@ -11,7 +11,7 @@ export function ContactBulkOwner({ ids, onDone }: { ids: string[]; onDone: () =>
   const assign = async () => {
     const r = await act(() => api.post<{ count: number }>('/api/contacts/bulk-owner', { ids, assigned_to: owner === '-' ? null : owner }));
     if (r) {
-      toast(t.plural(r.count, { one: '{n} Kontakt neu zugewiesen', other: '{n} Kontakte neu zugewiesen' }));
+      toast(t.plural(r.count, { one: '{n} Kontakt neu zugewiesen', other: '{n} contacts reassigned' }));
       setOwner('');
       onDone();
     }
@@ -19,10 +19,10 @@ export function ContactBulkOwner({ ids, onDone }: { ids: string[]; onDone: () =>
   return (
     <>
       <div style={{ width: 180 }}>
-        <Select value={owner} onChange={setOwner} placeholder={t('Zuständig setzen…')} aria={t('Zuständige Person für die Auswahl')} options={[...(users.data ?? []).map((u) => [u.id, u.name] as [string, string]), ['-', t('Ohne Zuständigen')]]} />
+        <Select value={owner} onChange={setOwner} placeholder={t('Set owner…')} aria={t('Owner for the selection')} options={[...(users.data ?? []).map((u) => [u.id, u.name] as [string, string]), ['-', t('No owner')]]} />
       </div>
       <button className="btn small secondary" disabled={!owner} onClick={assign}>
-        {t('Zuweisen')}
+        {t('Assign')}
       </button>
     </>
   );

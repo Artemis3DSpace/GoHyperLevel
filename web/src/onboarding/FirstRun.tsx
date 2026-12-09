@@ -14,13 +14,13 @@ import './onboarding.css';
 
 /**
  * Der Willkommens-Assistent – the first thing a new login sees (instead of the bare goal dialog): three short steps with
- * a visible progress, "Überspringen" on every one of them.
+ * a visible progress, "Skip" on every one of them.
  *   1. Was machst du?      → the goals of the Einfach-Modus (which areas stay in the menu – areas/GoalSetup.tsx)
  *   2. Deine Daten         → import a CSV, move from another tool, practise in the Übungs-Firma, or start empty
  *   3. Dein erster Erfolg  → a booking page, a form, a landing page or a course – the page opens with its dialog
- * Finishing saves the goals (like the old dialog did), remembers the answers for the "Erste Schritte" card on the
+ * Finishing saves the goals (like the old dialog did), remembers the answers for the "First steps" card on the
  * dashboard (./FirstSteps.tsx) and goes straight to the first thing to do. Skipping in step 1 keeps the whole menu
- * ("Alles"), later the goals chosen so far (./first-run-model.ts skipGoals) – and still leaves the card, so nothing is lost.
+ * ("Everything"), later the goals chosen so far (./first-run-model.ts skipGoals) – and still leaves the card, so nothing is lost.
  */
 
 const STEPS = 3;
@@ -82,7 +82,7 @@ export function FirstRun() {
     navigate(data === 'empty' ? successes.find((c) => c.id === picked)!.to : datas.find((c) => c.id === data)!.to);
   };
 
-  const title = step === 1 ? t('Willkommen! Was machst du?') : step === 2 ? t('Woher kommen deine Daten?') : t('Dein erster Erfolg');
+  const title = step === 1 ? t('Welcome! What do you do?') : step === 2 ? t('Where does your data come from?') : t('Your first win');
   return (
     <Modal
       title={title}
@@ -92,50 +92,50 @@ export function FirstRun() {
       footer={
         <>
           <button type="button" className="btn secondary fr-skip" onClick={() => close(true)} data-tour="firstrun-skip">
-            {t('Überspringen')}
+            {t('Skip')}
           </button>
           {step > 1 && (
             <button type="button" className="btn secondary" onClick={() => setStep(step - 1)}>
-              {t('Zurück')}
+              {t('Back')}
             </button>
           )}
           {step < STEPS ? (
             <button type="button" className="btn" disabled={step === 1 && !goals.length} onClick={() => setStep(step + 1)} data-tour="firstrun-next">
-              {t('Weiter')}
+              {t('Next')}
             </button>
           ) : (
             <button type="button" className="btn" disabled={busy} onClick={() => void finish()} data-tour="firstrun-go">
-              {busy ? t('Übungs-Firma wird angelegt …') : t('Los geht’s')}
+              {busy ? t('Setting up the practice company …') : t('Let’s go')}
             </button>
           )}
         </>
       }
     >
-      <div className="fr-progress" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS} aria-valuenow={step} aria-valuetext={t('Schritt {n} von {total}', { n: step, total: STEPS })}>
+      <div className="fr-progress" role="progressbar" aria-valuemin={1} aria-valuemax={STEPS} aria-valuenow={step} aria-valuetext={t('Step {n} of {total}', { n: step, total: STEPS })}>
         <span className="fr-dots" aria-hidden="true">
           {Array.from({ length: STEPS }, (_, i) => (
             <span key={i} className={i + 1 < step ? 'done' : i + 1 === step ? 'on' : ''} />
           ))}
         </span>
-        <span className="muted small">{t('Schritt {n} von {total}', { n: step, total: STEPS })}</span>
+        <span className="muted small">{t('Step {n} of {total}', { n: step, total: STEPS })}</span>
       </div>
       {step === 1 && (
         <>
-          <p className="muted fr-lead">{t('Wir zeigen dir nur die Bereiche, die du dafür brauchst. Alles andere liegt unter „Mehr“ – nichts wird gelöscht oder gesperrt.')}</p>
+          <p className="muted fr-lead">{t('We only show the areas you need for it. Everything else is under “More” – nothing is deleted or locked.')}</p>
           <GoalPicker value={goals} onChange={setGoals} />
         </>
       )}
       {step === 2 && (
         <>
-          <p className="muted fr-lead">{t('Mit echten Daten macht HyperLevel sofort Sinn. Du kannst das jederzeit später nachholen.')}</p>
-          <Choices items={datas} value={data} onChange={setData} label={t('Woher kommen deine Daten?')} />
+          <p className="muted fr-lead">{t('HyperLevel makes sense right away with real data. You can always do this later.')}</p>
+          <Choices items={datas} value={data} onChange={setData} label={t('Where does your data come from?')} />
         </>
       )}
       {step === 3 && (
         <>
-          <p className="muted fr-lead">{t('Such dir eine Sache aus, die heute live geht. Die Seite öffnet sich direkt mit dem passenden Dialog.')}</p>
-          <Choices items={successes} value={picked} onChange={setSuccess} label={t('Dein erster Erfolg')} />
-          <p className="muted small fr-after">{t('Danach zeigt dir die Karte „Erste Schritte“ auf dem Dashboard, was noch fehlt.')}</p>
+          <p className="muted fr-lead">{t('Pick one thing that goes live today. The page opens with the right dialog straight away.')}</p>
+          <Choices items={successes} value={picked} onChange={setSuccess} label={t('Your first win')} />
+          <p className="muted small fr-after">{t('After that, the “First steps” card on the dashboard shows you what is still missing.')}</p>
         </>
       )}
     </Modal>

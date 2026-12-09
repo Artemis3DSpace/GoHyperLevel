@@ -56,7 +56,7 @@ export function LineChart({ data, height, area }: { data: Shaped; height: number
           title: cats[hover].l,
           rows: [
             ...series.map((s) => ({ label: s.label, value: fmt(s.values[hover], format), color: s.color, line: true })),
-            ...(compare ? [{ label: tc('Vorperiode'), value: fmt(compare[hover], format), color: 'var(--viz-muted)', line: true }] : []),
+            ...(compare ? [{ label: tc('Previous period'), value: fmt(compare[hover], format), color: 'var(--viz-muted)', line: true }] : []),
           ],
         };
   const last = series.length === 1 ? series[0].values.map((v, i) => [i, v] as const).filter((p) => p[1] !== null).pop() : undefined;
@@ -108,7 +108,7 @@ export function LineChart({ data, height, area }: { data: Shaped; height: number
         </svg>
       )}
       <Tooltip tip={tip} width={width} />
-      <Legend kind="line" items={[...series.map((s) => ({ label: s.label, color: s.color })), ...(compare ? [{ label: tc('Vorperiode'), color: 'var(--viz-muted)' }] : [])]} />
+      <Legend kind="line" items={[...series.map((s) => ({ label: s.label, color: s.color })), ...(compare ? [{ label: tc('Previous period'), color: 'var(--viz-muted)' }] : [])]} />
     </div>
   );
 }

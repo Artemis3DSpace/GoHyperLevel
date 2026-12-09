@@ -40,9 +40,9 @@ interface State {
 
 const STATUS: Record<Approval['status'], [string, 'yellow' | 'green' | 'red' | 'gray']> = {
   pending: ['Wartet auf Genehmigung', 'yellow'],
-  approved: ['Genehmigt', 'green'],
-  rejected: ['Abgelehnt', 'red'],
-  withdrawn: ['Zurückgezogen', 'gray'],
+  approved: ['Approved', 'green'],
+  rejected: ['Rejected', 'red'],
+  withdrawn: ['Withdrawn', 'gray'],
 };
 
 /** Inline, not a second window: the panel already sits in the quote editor's window (Esc there closes the editor). */
@@ -79,7 +79,7 @@ export function QuoteApprovalPanel({ quoteId, version, onChanged }: { quoteId: s
     <div className={`jc jc-approval ${st.approved ? 'ok' : st.required ? 'need' : ''}`} data-tour="quote-approval">
       <div className="row">
         <Icon name={st.approved ? 'shieldOk' : 'shield'} size={16} />
-        <b className="grow">{st.approved ? 'Intern genehmigt – kann gesendet werden' : st.required ? 'Interne Genehmigung nötig, bevor das Angebot rausgeht' : 'Interne Genehmigung'}</b>
+        <b className="grow">{st.approved ? 'Intern genehmigt – kann gesendet werden' : st.required ? 'Interne Genehmigung nötig, bevor the Angebot rausgeht' : 'Interne Genehmigung'}</b>
         {cur && <Badge tone={STATUS[cur.status][1]}>{cur.stale ? 'Veraltet – Angebot geändert' : STATUS[cur.status][0]}</Badge>}
       </div>
       {st.reasons.length > 0 && (
@@ -91,12 +91,12 @@ export function QuoteApprovalPanel({ quoteId, version, onChanged }: { quoteId: s
       )}
       {cur && (
         <p className="small" style={{ margin: 0 }}>
-          Angefragt von {cur.requested_by_name || 'API-Schlüssel'} am {dateText(cur.requested_at)}
+          Angefragt von {cur.requested_by_name || 'API key'} am {dateText(cur.requested_at)}
           {cur.request_comment && <> – „{cur.request_comment}“</>}
           {cur.decided_by_name && (
             <>
               <br />
-              {cur.status === 'approved' ? 'Genehmigt' : 'Abgelehnt'} von {cur.decided_by_name}
+              {cur.status === 'approved' ? 'Approved' : 'Rejected'} von {cur.decided_by_name}
               {cur.decision_comment && <> – „{cur.decision_comment}“</>}
             </>
           )}
@@ -158,15 +158,15 @@ export function QuoteApprovalPanel({ quoteId, version, onChanged }: { quoteId: s
                 api.post(`/api/quote-approvals/${cur!.id}/approve`, {
                   comment: c,
                 }),
-              'Genehmigt',
+              'Approved',
             )) && done()
           }
         />
       )}
       {dialog === 'reject' && (
         <CommentBox
-          label="Ablehnen"
-          button="Ablehnen"
+          label="Reject"
+          button="Reject"
           required
           onCancel={() => setDialog(null)}
           onGo={async (c) =>
@@ -175,7 +175,7 @@ export function QuoteApprovalPanel({ quoteId, version, onChanged }: { quoteId: s
                 api.post(`/api/quote-approvals/${cur!.id}/reject`, {
                   comment: c,
                 }),
-              'Abgelehnt',
+              'Rejected',
             )) && done()
           }
         />
@@ -234,12 +234,12 @@ function RuleDialog({ s, onClose, onSaved }: { s: Settings; onClose: () => void;
         </button>
       }
     >
-      <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Angebote über einer Grenze brauchen eine Genehmigung" />
+      <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Angebote over a Grenze brauchen a Genehmigung" />
       <div className="grid2">
-        <Field label="Netto-Summe über (€)" hint="Es zählt die teuerste Variante mit allen optionalen Positionen.">
+        <Field label="Netto-Summe over (€)" hint="Es zählt the teuerste Variante with allen optionalen Positionen.">
           <Input inputMode="decimal" value={f.amount} onChange={(v) => setF({ ...f, amount: v })} placeholder="z. B. 10000" />
         </Field>
-        <Field label="Rabatt über (%)" hint="Der höchste Rabatt einer Position oder des ganzen Angebots.">
+        <Field label="Rabatt over (%)" hint="the höchste Rabatt a Position or des ganzen Angebots.">
           <Input inputMode="decimal" value={f.discount} onChange={(v) => setF({ ...f, discount: v })} placeholder="z. B. 15" />
         </Field>
       </div>
@@ -248,10 +248,10 @@ function RuleDialog({ s, onClose, onSaved }: { s: Settings; onClose: () => void;
       </Field>
       {f.role === 'team_lead' && (
         <Field label="Vertriebsteam" hint="Personen mit der Rolle „Leitung“ in diesem Team genehmigen.">
-          <Select value={f.team} onChange={(v) => setF({ ...f, team: v })} placeholder="Team wählen" options={s.teams.map((t) => [t.id, t.name] as [string, string])} />
+          <Select value={f.team} onChange={(v) => setF({ ...f, team: v })} placeholder="Select team" options={s.teams.map((t) => [t.id, t.name] as [string, string])} />
         </Field>
       )}
-      <Check checked={f.self} onChange={(v) => setF({ ...f, self: v })} label="Genehmigende dürfen eigene Angebote selbst genehmigen (sonst immer eine zweite Person)" />
+      <Check checked={f.self} onChange={(v) => setF({ ...f, self: v })} label="Genehmigende dürfen eigene Angebote selbst genehmigen (otherwise immer a zweite Person)" />
       <p className="jc-hint">Gesendet wird ohne Genehmigung nichts – auch nicht über API-Schlüssel, MCP oder Workflows. Genehmigen geht nur angemeldet in HyperLevel.</p>
     </Modal>
   );
@@ -278,7 +278,7 @@ export function QuoteApprovalInbox({ onOpen }: { onOpen: (quoteId: string) => vo
               s.data.rule.max_discount_percent !== null ? `ab ${String(s.data.rule.max_discount_percent).replace('.', ',')} % Rabatt` : '',
             ]
               .filter(Boolean)
-              .join(' oder ')}
+              .join(' or ')}
           </span>
         )}
         {s.data.can_configure && (
@@ -295,7 +295,7 @@ export function QuoteApprovalInbox({ onOpen }: { onOpen: (quoteId: string) => vo
             <div className="grow">
               <b>{a.quote?.title}</b> <span className="muted small">Deal „{a.quote?.deal_name}“</span>
               <div className="muted small">
-                {a.requested_by_name || 'API-Schlüssel'}, {dateText(a.requested_at)}: {a.reasons.join(', ')}
+                {a.requested_by_name || 'API key'}, {dateText(a.requested_at)}: {a.reasons.join(', ')}
               </div>
             </div>
             <button type="button" className="btn" onClick={() => a.quote && onOpen(a.quote.id)}>

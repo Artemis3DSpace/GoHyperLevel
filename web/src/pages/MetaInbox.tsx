@@ -12,23 +12,23 @@ import { DraftOffer, finishDraft, useDraftFill, type ComposerDraft } from './Msg
  */
 
 export const META_CHANNELS = ['whatsapp', 'messenger', 'instagram'] as const;
-export const CHANNEL_LABELS: Record<string, string> = { email: 'E-Mail', sms: 'SMS', chat: 'Website-Chat', call: 'Anruf', whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram', telegram: 'Telegram', discord: 'Discord', push: 'Push', comment: 'Kommentare' };
+export const CHANNEL_LABELS: Record<string, string> = { email: 'Email', sms: 'SMS', chat: 'Website chat', call: 'Call', whatsapp: 'WhatsApp', messenger: 'Messenger', instagram: 'Instagram', telegram: 'Telegram', discord: 'Discord', push: 'Push', comment: 'Comments' };
 
 /** Channel icon in the platform's colour. */
 export function ChannelIcon({ channel, size = 14 }: { channel: string; size?: number }) {
   return <Icon name={channelIcon(channel)} size={size} className={`ico chan-ico chan-${channel}`} aria-label={CHANNEL_LABELS[channel] ?? channel} />;
 }
 
-const FILTERS: [string, string][] = [['', 'Alle'], ['email', ''], ['sms', ''], ['chat', ''], ['call', ''], ['whatsapp', ''], ['messenger', ''], ['instagram', ''], ['telegram', ''], ['discord', ''], ['comment', '']];
+const FILTERS: [string, string][] = [['', 'All'], ['email', ''], ['sms', ''], ['chat', ''], ['call', ''], ['whatsapp', ''], ['messenger', ''], ['instagram', ''], ['telegram', ''], ['discord', ''], ['comment', '']];
 
 /** Chips above the conversation list: all channels or just one. */
 export function ChannelFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   // Translated in phase 1 with the inbox (inbox catalog); the channel names are German message ids there.
   const t = useT('inbox');
   return (
-    <div className="chan-filter" role="group" aria-label={t('Kanal')}>
+    <div className="chan-filter" role="group" aria-label={t('Channel')}>
       {FILTERS.map(([k, label]) => (
-        <button key={k || 'all'} type="button" className={`chan-chip${value === k ? ' on' : ''}`} title={k ? t(CHANNEL_LABELS[k]) : t('Alle Kanäle')} aria-pressed={value === k} onClick={() => onChange(k)}>
+        <button key={k || 'all'} type="button" className={`chan-chip${value === k ? ' on' : ''}`} title={k ? t(CHANNEL_LABELS[k]) : t('All channels')} aria-pressed={value === k} onClick={() => onChange(k)}>
           {k ? <ChannelIcon channel={k} size={15} /> : t(label)}
         </button>
       ))}
@@ -61,7 +61,7 @@ export function MessageMedia({ m }: { m: any }) {
   if (a.kind === 'image' || a.kind === 'sticker') {
     return (
       <a href={src} target="_blank" rel="noreferrer" className="media-wrap">
-        <img className={`media-img${a.kind === 'sticker' ? ' sticker' : ''}`} src={src} alt={a.kind === 'sticker' ? 'Sticker' : 'Bild'} loading="lazy" onError={() => setBroken(true)} />
+        <img className={`media-img${a.kind === 'sticker' ? ' sticker' : ''}`} src={src} alt={a.kind === 'sticker' ? 'Sticker' : 'Image'} loading="lazy" onError={() => setBroken(true)} />
       </a>
     );
   }
@@ -69,7 +69,7 @@ export function MessageMedia({ m }: { m: any }) {
   if (a.kind === 'video') return <video className="media-video" controls preload="none" src={src} onError={() => setBroken(true)} />;
   return (
     <a className="media-link" href={src} target="_blank" rel="noreferrer">
-      <Icon name="file" size={14} /> {a.filename || 'Datei öffnen'}
+      <Icon name="file" size={14} /> {a.filename || 'Opening file'}
     </a>
   );
 }
@@ -133,7 +133,7 @@ export function WindowState({ channel, st }: { channel: string; st: any }) {
       <Icon name="pending" size={14} />{' '}
       {channel === 'whatsapp'
         ? w.last_inbound_at
-          ? 'Fenster geschlossen (letzte Nachricht vor über 24 Std.) – nur freigegebene Vorlagen'
+          ? 'Fenster geschlossen (letzte Nachricht vor over 24 Std.) – nur freigegebene Vorlagen'
           : 'Der Kontakt hat noch nicht per WhatsApp geschrieben – die erste Nachricht muss eine Vorlage sein'
         : `Fenster geschlossen – über ${label} geht es erst weiter, wenn der Kontakt wieder schreibt`}
     </div>
@@ -147,7 +147,7 @@ export function TemplatePreview({ t, values }: { t: any; values: Record<string, 
   return (
     <div className="tpl-preview">
       {t.header && <strong>{fill(t.header, values, 'header')}</strong>}
-      {t.header_format && t.header_format !== 'TEXT' && <div className="muted small">[{t.header_format === 'IMAGE' ? 'Bild' : t.header_format === 'VIDEO' ? 'Video' : 'Dokument'}]</div>}
+      {t.header_format && t.header_format !== 'TEXT' && <div className="muted small">[{t.header_format === 'IMAGE' ? 'Image' : t.header_format === 'VIDEO' ? 'Video' : 'Document'}]</div>}
       <div>{fill(t.body, values, 'body')}</div>
       {t.footer && <div className="muted small">{t.footer}</div>}
       {t.buttons?.length > 0 && (
@@ -196,7 +196,7 @@ function MetaComposerPanel({ channel, contact, st, onSent, draft }: { channel: s
   const send = async () => {
     let ignoreDnd = false;
     if (contact.dnd) {
-      if (!confirmAsk('Kontakt hat „Nicht stören“. Trotzdem senden?')) return;
+      if (!confirmAsk('This contact has “Do not disturb” on. Send anyway?')) return;
       ignoreDnd = true;
     }
     setBusy(true);
@@ -231,7 +231,7 @@ function MetaComposerPanel({ channel, contact, st, onSent, draft }: { channel: s
           </span>
         )}
         {channel === 'whatsapp' && (
-          <div className="seg" role="group" aria-label="Art">
+          <div className="seg" role="group" aria-label="Type">
             <button type="button" className={mode === 'text' ? 'on' : ''} onClick={() => setMode('text')}>
               Text
             </button>
@@ -247,7 +247,7 @@ function MetaComposerPanel({ channel, contact, st, onSent, draft }: { channel: s
           onChange={setBody}
           rows={4}
           disabled={!open}
-          placeholder={open ? `${CHANNEL_LABELS[channel]}-Nachricht an ${contact.first_name || 'den Kontakt'}` : channel === 'whatsapp' ? 'Freier Text erst wieder nach einer Nachricht des Kontakts – bitte „Vorlage“ wählen' : 'Freier Text erst wieder nach einer Nachricht des Kontakts'}
+          placeholder={open ? `${CHANNEL_LABELS[channel]}-Nachricht an ${contact.first_name || 'den Kontakt'}` : channel === 'whatsapp' ? 'Freier Text only wieder after a Nachricht des Kontakts – please „Vorlage“ wählen' : 'Freier Text erst wieder nach einer Nachricht des Kontakts'}
         />
       ) : !st.templates ? (
         <p className="muted small">
@@ -264,8 +264,8 @@ function MetaComposerPanel({ channel, contact, st, onSent, draft }: { channel: s
           <Select
             value={tpl}
             onChange={(v) => (setTpl(v), setValues({}))}
-            placeholder="Vorlage wählen…"
-            options={templates.data.map((t) => [`${t.name}|${t.language}`, `${t.name} (${t.language}, ${t.category === 'MARKETING' ? 'Marketing' : t.category === 'UTILITY' ? 'Service' : t.category === 'AUTHENTICATION' ? 'Code' : t.category})${t.supported ? '' : ' – nicht unterstützt'}`])}
+            placeholder="Choose a template…"
+            options={templates.data.map((t) => [`${t.name}|${t.language}`, `${t.name} (${t.language}, ${t.category === 'MARKETING' ? 'Marketing' : t.category === 'UTILITY' ? 'Service' : t.category === 'AUTHENTICATION' ? 'Code' : t.category})${t.supported ? '' : ' – not unterstützt'}`])}
           />
           {chosen && !chosen.supported && <p className="muted small">{chosen.reason}</p>}
           {chosen?.supported && (
@@ -278,7 +278,7 @@ function MetaComposerPanel({ channel, contact, st, onSent, draft }: { channel: s
       )}
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <small className="muted">
-          {mode === 'text' ? `${body.length} / ${st.limit} Zeichen` : chosen ? 'Vorlagen kosten je nach Kategorie eine Meta-Gebühr.' : ''}
+          {mode === 'text' ? `${body.length} / ${st.limit} Zeichen` : chosen ? 'Vorlagen kosten je after Kategorie a Meta-Gebühr.' : ''}
         </small>
         <button className="btn" disabled={!canSend} onClick={send}>
           <ChannelIcon channel={channel} /> Senden

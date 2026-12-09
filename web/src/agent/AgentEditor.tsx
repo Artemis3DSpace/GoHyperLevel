@@ -19,30 +19,30 @@ const KNOWLEDGE: [string, string][] = [
   ['project', 'Projekt-Steckbrief'],
 ];
 const CHANNELS: [string, string][] = [
-  ['email', 'E-Mail'],
+  ['email', 'Email'],
   ['sms', 'SMS'],
-  ['chat', 'Website-Chat'],
+  ['chat', 'Website chat'],
   ['whatsapp', 'WhatsApp'],
   ['messenger', 'Messenger'],
   ['instagram', 'Instagram'],
 ];
 const CADENCE: [string, string][] = [
-  ['daily', 'Täglich'],
+  ['daily', 'Daily'],
   ['weekdays', 'Werktags'],
-  ['weekly', 'Wöchentlich'],
-  ['monthly', 'Monatlich'],
+  ['weekly', 'Weekly'],
+  ['monthly', 'Monthly'],
 ];
-const WEEKDAYS: [string, string][] = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'].map((d, i) => [String(i), d]);
+const WEEKDAYS: [string, string][] = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'].map((d, i) => [String(i), d]);
 const DELIVER: [string, string][] = [
   ['notification', 'Benachrichtigung (Push)'],
   ['email', 'E-Mail an mich'],
   ['task', 'Aufgabe (auch in Todoist, wenn verbunden)'],
 ];
 const MODE_TEXT: Record<string, string> = {
-  read: 'Darf nur lesen und auswerten – schlägt Änderungen vor, macht sie aber nicht.',
-  ask: 'Zeigt jede Änderung vorher als Karte mit allen Details – du klickst „Ausführen“. Empfohlen.',
-  book: 'Wie „Vor Änderungen fragen“ – sieht aber freie Termine nach und bucht einen freien Termin selbst (auch in der Auto-Antwort), mit Bestätigung samt Links zum Verschieben und Absagen.',
-  auto: 'Ändert selbstständig. Versenden, Löschen, Zahlungen und Social-Posts brauchen trotzdem deine Bestätigung.',
+  read: 'Darf nur lesen and auswerten – schlägt Änderungen vor, macht sie aber not.',
+  ask: 'Zeigt jede Änderung vorher as Karte with allen Details – du klickst „Ausführen“. Empfohlen.',
+  book: 'Wie „Vor Änderungen fragen“ – sieht aber freie Termine after and bucht einen freien Termin selbst (also in the Auto-Antwort), with Bestätigung samt Links to Verschieben and Absagen.',
+  auto: 'Ändert selbstständig. Versenden, delete, Zahlungen and Social-Posts brauchen trotzdem deine Bestätigung.',
 };
 
 export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: () => void; onSaved: (a: any) => void }) {
@@ -99,7 +99,7 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
     const body = { ...a, starters: (a.starters as string[]).filter((s) => s.trim()) };
     for (const k of ['id', 'owner', 'owner_id', 'location_id', 'can_edit', 'created_at', 'updated_at', 'template']) delete body[k];
     if (!admin) delete body.confirm_sensitive;
-    const r = await act(() => (agent?.id ? api.patch(`/api/agents/${agent.id}`, body) : api.post('/api/agents', body)), 'Gespeichert');
+    const r = await act(() => (agent?.id ? api.patch(`/api/agents/${agent.id}`, body) : api.post('/api/agents', body)), 'Saved');
     if (r) onSaved(r);
   };
 
@@ -121,11 +121,11 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
     >
       <Tabs
         tabs={[
-          ['basics', 'Grundlagen'],
+          ['basics', 'Basics'],
           ['tools', 'Modell & Werkzeuge'],
           ['safety', 'Sicherheit'],
           ['knowledge', 'Wissen'],
-          ['auto', 'Automatisch'],
+          ['auto', 'Automatic'],
         ]}
         value={tab}
         onChange={setTab}
@@ -139,24 +139,24 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
             <Field label="Emoji">
               <Select value={a.emoji} onChange={(v) => set({ emoji: v })} options={EMOJIS} />
             </Field>
-            <Field label="Farbe">
+            <Field label="Colour">
               <input type="color" value={a.color || '#2563eb'} onChange={(e) => set({ color: e.target.value })} />
             </Field>
           </div>
           <Field label="Rolle (kurz)" hint="Was macht der Agent? Steht auch auf der Karte.">
-            <Input value={a.description} onChange={(v) => set({ description: v })} placeholder="Behält Leads und Deals im Blick …" />
+            <Input value={a.description} onChange={(v) => set({ description: v })} placeholder="Behält Leads and Deals in Blick …" />
           </Field>
-          <Field label="Anweisungen" hint="Wie soll er arbeiten? Tonfall, Regeln, was er nie tun soll.">
+          <Field label="Instructions" hint="Wie soll er arbeiten? Tonfall, Regeln, was er nie tun soll.">
             <Textarea value={a.instructions} onChange={(v) => set({ instructions: v })} rows={7} placeholder="Du hilfst dem Vertriebsteam. Priorisiere …" />
           </Field>
-          <Field label="Startfragen" hint="Eine pro Zeile – erscheinen als Knöpfe im Chat.">
+          <Field label="Startfragen" hint="a pro Zeile – erscheinen as Knöpfe in Chat.">
             <Textarea value={(a.starters as string[]).join('\n')} onChange={(v) => set({ starters: v.split('\n').slice(0, 8) })} rows={4} />
           </Field>
-          <Field label="Sichtbar für">
+          <Field label="Visible to">
             <Select
               value={a.visibility}
               onChange={(v) => set({ visibility: v })}
-              options={[['private', 'Nur ich'], ...(admin ? [['team', 'Agentur-Team (alle Admins)'] as [string, string]] : []), ['location', 'Alle im Sub-Account (auch Kunden-Logins)']]}
+              options={[['private', 'Only me'], ...(admin ? [['team', 'Agentur-Team (alle Admins)'] as [string, string]] : []), ['location', 'Alle im Sub-Account (auch Kunden-Logins)']]}
             />
           </Field>
         </>
@@ -168,7 +168,7 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
               <Select
                 value={a.connection_id}
                 onChange={(v) => set({ connection_id: v, model: '' })}
-                options={[['', 'Standard'], ...(conns.data?.models ?? []).map((m: any) => [m.id, `${m.label}${m.model ? ` · ${m.model}` : ''}`] as [string, string]), ['bridge', 'Mein Abo über die Bridge (nur Chat, nur für mich)']]}
+                options={[['', 'Default'], ...(conns.data?.models ?? []).map((m: any) => [m.id, `${m.label}${m.model ? ` · ${m.model}` : ''}`] as [string, string]), ['bridge', 'Mein Abo over the Bridge (nur Chat, nur for mich)']]}
               />
             </Field>
             <Field label="Modell (optional)" hint="Leer = Standard der Verbindung. Jede Modell-ID ist erlaubt.">
@@ -188,7 +188,7 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
                   <div className="agent-tool-group-head">
                     <span>{g}</span>
                     <button className="btn small ghost" onClick={() => list.forEach((t) => toggleTool(t.name, !list.every((x) => has(x.name))))}>
-                      {list.every((x) => has(x.name)) ? 'keine' : 'alle'}
+                      {list.every((x) => has(x.name)) ? 'keine' : 'all'}
                     </button>
                   </div>
                   {list.map((t) => (
@@ -226,7 +226,7 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
             ))}
           </div>
           {admin ? (
-            <Check checked={!!a.confirm_sensitive} onChange={(v) => (v || confirmAsk('Wirklich ohne Rückfrage versenden, löschen und bezahlen lassen? Nach dem Lesen von E-Mails oder Webseiten fragt der Agent trotzdem.')) && set({ confirm_sensitive: v })} label="Versenden, Löschen, Zahlungen und Social-Posts immer bestätigen (empfohlen)" />
+            <Check checked={!!a.confirm_sensitive} onChange={(v) => (v || confirmAsk('Wirklich without Rückfrage versenden, delete and bezahlen lassen? after the Lesen von E-Mails or Webseiten fragt the Agent trotzdem.')) && set({ confirm_sensitive: v })} label="Versenden, delete, Zahlungen and Social-Posts immer bestätigen (empfohlen)" />
           ) : (
             <p className="muted small">Versenden, Löschen, Zahlungen und Social-Posts werden immer bestätigt (abschalten kann das nur ein Agentur-Admin).</p>
           )}
@@ -244,17 +244,17 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
               <Check key={k} checked={(a.knowledge.sources as string[]).includes(k)} onChange={(v) => set({ knowledge: { ...a.knowledge, sources: v ? [...a.knowledge.sources, k] : a.knowledge.sources.filter((x: string) => x !== k) } })} label={l} />
             ))}
           </div>
-          <Field label="Eigenes Wissen" hint="Fakten, Preise, Abläufe – der Agent nutzt sie als Daten. Keine Passwörter.">
+          <Field label="Eigenes Wissen" hint="Fakten, Preise, Abläufe – the Agent nutzt sie as Daten. No Passwörter.">
             <Textarea value={a.knowledge.text} onChange={(v) => set({ knowledge: { ...a.knowledge, text: v } })} rows={8} />
           </Field>
-          <Check checked={!!a.memory} onChange={(v) => set({ memory: v })} label="Darf sich Notizen merken (über Gespräche hinweg)" />
+          <Check checked={!!a.memory} onChange={(v) => set({ memory: v })} label="Darf sich Notizen merken (over Gespräche hinweg)" />
           {!!memory.data?.length && (
             <div className="card">
               <div className="agent-label">Gemerkte Notizen</div>
               {memory.data.map((n: any) => (
                 <div key={n.id} className="row" style={{ alignItems: 'center' }}>
                   <span className="grow small">{n.text}</span>
-                  <button className="icon-btn" aria-label="Notiz löschen" onClick={async () => (await act(() => api.del(`/api/agent/memory/${n.id}?agent_id=${agent.id}`))) && memory.reload()}>
+                  <button className="icon-btn" aria-label="Delete note" onClick={async () => (await act(() => api.del(`/api/agent/memory/${n.id}?agent_id=${agent.id}`))) && memory.reload()}>
                     ✕
                   </button>
                 </div>
@@ -274,14 +274,14 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
                 <Field label="Auftrag">
                   <Input value={s.prompt} onChange={(v) => up({ prompt: v })} placeholder="Was ist heute wichtig?" />
                 </Field>
-                <Field label="Wann">
+                <Field label="When">
                   <Select value={s.cadence} onChange={(v) => up({ cadence: v })} options={CADENCE} />
                 </Field>
-                <Field label="Uhrzeit">
+                <Field label="Time">
                   <Input type="time" value={s.time} onChange={(v) => up({ time: v })} />
                 </Field>
                 {s.cadence === 'weekly' ? (
-                  <Field label="Tag">
+                  <Field label="Day">
                     <Select value={String(s.weekday ?? 0)} onChange={(v) => up({ weekday: Number(v) })} options={WEEKDAYS} />
                   </Field>
                 ) : s.cadence === 'monthly' ? (
@@ -323,7 +323,7 @@ export function AgentEditor({ agent, onClose, onSaved }: { agent: any; onClose: 
               <Field label="Antworten als">
                 <Select value={a.responder.mode} onChange={(v) => set({ responder: { ...a.responder, mode: v } })} options={[['draft', 'Entwurf (das Team schickt ab)'], ['send', a.mode === 'auto' ? 'Direkt senden' : 'Direkt senden (nur im Modus „Autonom“)']]} />
               </Field>
-              <Check checked={!!a.responder.outside_hours} onChange={(v) => set({ responder: { ...a.responder, outside_hours: v } })} label="Nur außerhalb der Geschäftszeiten (aus dem KI-Assistenten)" />
+              <Check checked={!!a.responder.outside_hours} onChange={(v) => set({ responder: { ...a.responder, outside_hours: v } })} label="Nur außerhalb the Geschäftszeiten (from the KI-Assistenten)" />
             </>
           )}
         </>

@@ -23,7 +23,7 @@ type RenderTrigger = (trigger: any, set: (trigger: any) => void) => ReactNode;
 function Drawer({ title, icon, onCancel, onSave, dirty, children, extra }: { title: string; icon: IconName; onCancel: () => void; onSave: () => void; dirty: boolean; children: ReactNode; extra?: ReactNode }) {
   const t = useT('wfcanvas');
   const box = useRef<HTMLElement>(null);
-  const close = () => (!dirty || window.confirm(t('Änderungen an diesem Schritt verwerfen?'))) && onCancel();
+  const close = () => (!dirty || window.confirm(t('Discard the changes to this step?'))) && onCancel();
   useFocusLayer(box, close);
   return (
     <aside ref={box} className="wfc-drawer" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
@@ -31,17 +31,17 @@ function Drawer({ title, icon, onCancel, onSave, dirty, children, extra }: { tit
         <Icon name={icon} size={18} />
         <h3>{title}</h3>
         {extra}
-        <button type="button" className="icon-btn" onClick={close} aria-label={t('Schließen')}>
+        <button type="button" className="icon-btn" onClick={close} aria-label={t('Close')}>
           ✕
         </button>
       </header>
       <div className="wfc-drawer-body">{children}</div>
       <footer className="wfc-drawer-foot">
         <button type="button" className="btn secondary" onClick={onCancel}>
-          {t('Abbrechen')}
+          {t('Cancel')}
         </button>
         <button type="button" className="btn" onClick={onSave}>
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </footer>
     </aside>
@@ -66,7 +66,7 @@ export function StepDrawer({ step, steps, cat, info, renderStep, onClose, onSave
       onSave={() => onSave(draft)}
       extra={<PauseSwitch paused={!!draft.disabled} onToggle={() => setDraft(({ disabled, ...rest }) => (disabled ? rest : { ...rest, disabled: true }))} />}
     >
-      {draft.disabled && <p className="wfc-drawer-note">{t('Dieser Schritt ist pausiert: Der Ablauf überspringt ihn und schreibt das ins Protokoll.')}</p>}
+      {draft.disabled && <p className="wfc-drawer-note">{t('This step is paused: the flow skips it and notes that in the run log.')}</p>}
       <IssueNote issues={issues} />
       {renderStep(draft, (patch) => setDraft((d) => ({ ...d, ...patch })))}
     </Drawer>
@@ -77,7 +77,7 @@ export function TriggerDrawer({ trigger, renderTrigger, onClose, onSave }: { tri
   const t = useT('wfcanvas');
   const [draft, setDraft] = useState(trigger);
   return (
-    <Drawer title={t('Auslöser')} icon="trigger" dirty={JSON.stringify(draft) !== JSON.stringify(trigger)} onCancel={onClose} onSave={() => onSave(draft)}>
+    <Drawer title={t('Trigger')} icon="trigger" dirty={JSON.stringify(draft) !== JSON.stringify(trigger)} onCancel={onClose} onSave={() => onSave(draft)}>
       {renderTrigger(draft, setDraft)}
     </Drawer>
   );
@@ -85,20 +85,20 @@ export function TriggerDrawer({ trigger, renderTrigger, onClose, onSave }: { tri
 
 // --- sticky notes ------------------------------------------------------------------------------------------
 
-const NOTE_LABEL: Record<NoteColor, string> = { yellow: 'Gelb', blue: 'Blau', green: 'Grün', pink: 'Rosa', purple: 'Lila' };
+const NOTE_LABEL: Record<NoteColor, string> = { yellow: 'Yellow', blue: 'Blue', green: 'Green', pink: 'Pink', purple: 'Purple' };
 
 export function Note({ note, onChange, onRemove }: { note: CanvasNote; onChange: (p: Partial<CanvasNote>) => void; onRemove: () => void }) {
   const t = useT('wfcanvas');
   const next = NOTE_COLORS[(NOTE_COLORS.indexOf(note.color) + 1) % NOTE_COLORS.length];
   return (
     <div className={`wfc-note c-${note.color}`} data-note={note.id} style={{ left: note.x, top: note.y, width: note.w, height: note.h }}>
-      <div className="wfc-note-bar" title={t('Ziehen zum Verschieben')}>
-        <button type="button" className="wfc-nodrag wfc-note-color" onClick={() => onChange({ color: next })} aria-label={t('Farbe: {color} – wechseln zu {next}', { color: t(NOTE_LABEL[note.color]), next: t(NOTE_LABEL[next]) })} />
-        <button type="button" className="wfc-nodrag icon-btn" onClick={onRemove} aria-label={t('Notiz löschen')}>
+      <div className="wfc-note-bar" title={t('Drag to move')}>
+        <button type="button" className="wfc-nodrag wfc-note-color" onClick={() => onChange({ color: next })} aria-label={t('Colour: {color} – switch to {next}', { color: t(NOTE_LABEL[note.color]), next: t(NOTE_LABEL[next]) })} />
+        <button type="button" className="wfc-nodrag icon-btn" onClick={onRemove} aria-label={t('Delete note')}>
           ✕
         </button>
       </div>
-      <textarea className="wfc-nodrag" value={note.text} onChange={(e) => onChange({ text: e.target.value.slice(0, 2000) })} placeholder={t('Notiz …')} aria-label={t('Notiz')} />
+      <textarea className="wfc-nodrag" value={note.text} onChange={(e) => onChange({ text: e.target.value.slice(0, 2000) })} placeholder={t('Note …')} aria-label={t('Note')} />
       <span className="wfc-note-resize" aria-hidden="true" />
     </div>
   );
@@ -150,26 +150,26 @@ export function Minimap({ nodes, notes, bounds, view, size, onCenter }: { nodes:
 
 export function KeysHelp({ onClose }: { onClose: () => void }) {
   const t = useT('wfcanvas');
-  const mod = isMac ? '⌘' : t('Strg');
+  const mod = isMac ? '⌘' : t('Ctrl');
   const rows: [string, string][] = [
-    ['↑ ↓', t('Zum nächsten / vorigen Schritt im Ablauf')],
-    ['← →', t('Zum nächsten Schritt daneben (andere Spur)')],
-    [t('Umschalt + Pfeile'), t('Ansicht verschieben')],
-    ['Enter', t('Schritt öffnen (Einstellungen rechts)')], // i18n-ignore – a key name
-    ['+ / −', t('Zoomen')],
-    ['0', t('Auf 100 %')],
-    ['F', t('Alles einpassen')],
-    ['P', t('Schritt pausieren / fortsetzen')],
-    [`${mod}+C · ${mod}+V`, t('Schritt kopieren · nach dem gewählten Schritt einfügen')],
-    [`${mod}+D`, t('Schritt duplizieren')],
-    [t('Entf'), t('Schritt löschen')],
-    ['N', t('Notiz anlegen')],
-    [t('Umschalt + F10'), t('Menü des Schritts')],
-    ['Esc', t('Verschieben abbrechen, Menü oder Seitenleiste schließen')], // i18n-ignore – a key name
+    ['↑ ↓', t('To the next / previous step in the flow')],
+    ['← →', t('To the nearest step at the side (another lane)')],
+    [t('Shift + arrows'), t('Pan the view')],
+    ['Enter', t('Open the step (settings on the right)')], // i18n-ignore – a key name
+    ['+ / −', t('Zoom')],
+    ['0', t('To 100 %')],
+    ['F', t('Fit everything')],
+    ['P', t('Pause / resume the step')],
+    [`${mod}+C · ${mod}+V`, t('Copy the step · paste after the selected step')],
+    [`${mod}+D`, t('Duplicate the step')],
+    [t('Del'), t('Delete the step')],
+    ['N', t('Add a note')],
+    [t('Shift + F10'), t('Menu of the step')],
+    ['Esc', t('Cancel moving, close the menu or the side panel')], // i18n-ignore – a key name
   ];
   return (
-    <Modal title={t('Tastenkürzel im Canvas')} onClose={onClose}>
-      <p className="muted small">{t('Maus: Hintergrund ziehen verschiebt die Ansicht, Mausrad oder zwei Finger zoomen, Schritte und Notizen lassen sich ziehen. Rechtsklick öffnet das Menü.')}</p>
+    <Modal title={t('Keyboard shortcuts on the canvas')} onClose={onClose}>
+      <p className="muted small">{t('Mouse: drag the background to pan, the wheel or two fingers zoom, steps and notes can be dragged. Right-click opens the menu.')}</p>
       <table className="t wfc-keys">
         <tbody>
           {rows.map(([k, v]) => (

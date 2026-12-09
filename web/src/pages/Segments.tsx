@@ -18,19 +18,19 @@ const MAX_DEPTH = 4;
 
 // German labels (message ids of the campaigns catalog), shown through t()
 const TYPE_LABEL: Record<string, string> = {
-  email: 'E-Mail-Verhalten',
-  purchase: 'Kauf',
-  page: 'Seite besucht',
-  form: 'Formular',
-  tag: 'Tag',
-  field: 'Kontaktfeld',
-  consent: 'Einwilligung',
-  activity: 'Letzte Aktivität',
-  created: 'Kontakt angelegt',
-  engagement: 'Interesse an Mails',
-  email_check: 'Adressprüfung',
-  dnd: 'Nicht stören',
-  segment: 'Anderes Segment',
+  email: 'Email behaviour',
+  purchase: 'Purchase',
+  page: 'Page visited',
+  form: 'Form',
+  tag: 'Day',
+  field: 'Contact field',
+  consent: 'Consent',
+  activity: 'Last activity',
+  created: 'Contact created',
+  engagement: 'Interest in emails',
+  email_check: 'Address check',
+  dnd: 'Do not disturb',
+  segment: 'Other segment',
 };
 const ORDER = ['email', 'purchase', 'page', 'form', 'tag', 'field', 'consent', 'activity', 'created', 'engagement', 'email_check', 'dnd', 'segment'];
 
@@ -69,11 +69,11 @@ const emptyGroup = (): Group => ({ type: 'group', op: 'and', items: [] });
 
 /** Ready-made starting points – what marketing people ask for most often. */
 const STARTERS: { name: string; def: () => Group; text: string }[] = [
-  { name: 'Geklickt, aber nicht gekauft', text: 'Haben in den letzten 30 Tagen auf einen Mail-Link geklickt und nichts gekauft', def: () => ({ type: 'group', op: 'and', items: [{ type: 'email', event: 'clicked', campaign_id: '', days: 30 }, { type: 'purchase', bought: false, product_id: '', days: 30 }] }) },
-  { name: 'Lange nicht geöffnet', text: 'Bekommen Mails, öffnen oder klicken aber seit 6 Monaten nie', def: () => ({ type: 'group', op: 'and', items: [{ type: 'engagement', state: 'inactive', days: 180, min_received: 3 }, { type: 'dnd', value: false }] }) },
-  { name: 'Neu im Verteiler', text: 'In den letzten 30 Tagen angelegt', def: () => ({ type: 'group', op: 'and', items: [{ type: 'created', op: 'within', days: 30 }] }) },
-  { name: 'Preisseite besucht, nicht gekauft', text: 'Haben in den letzten 14 Tagen eine Seite mit „preis“ besucht und nichts gekauft', def: () => ({ type: 'group', op: 'and', items: [{ type: 'page', url_contains: 'preis', days: 14 }, { type: 'purchase', bought: false, product_id: '', days: 14 }] }) },
-  { name: 'Aktive Leser', text: 'Haben in den letzten 30 Tagen eine Mail geöffnet', def: () => ({ type: 'group', op: 'and', items: [{ type: 'engagement', state: 'active', days: 30 }] }) },
+  { name: 'Clicked but did not buy', text: 'Clicked an email link in the last 30 days and bought nothing', def: () => ({ type: 'group', op: 'and', items: [{ type: 'email', event: 'clicked', campaign_id: '', days: 30 }, { type: 'purchase', bought: false, product_id: '', days: 30 }] }) },
+  { name: 'Not opened for a long time', text: 'Receive emails but have not opened or clicked in 6 months', def: () => ({ type: 'group', op: 'and', items: [{ type: 'engagement', state: 'inactive', days: 180, min_received: 3 }, { type: 'dnd', value: false }] }) },
+  { name: 'New on the list', text: 'Created in the last 30 days', def: () => ({ type: 'group', op: 'and', items: [{ type: 'created', op: 'within', days: 30 }] }) },
+  { name: 'Visited the pricing page, did not buy', text: 'Visited a page with “preis” in the last 14 days and bought nothing', def: () => ({ type: 'group', op: 'and', items: [{ type: 'page', url_contains: 'preis', days: 14 }, { type: 'purchase', bought: false, product_id: '', days: 14 }] }) },
+  { name: 'Active readers', text: 'Opened an email in the last 30 days', def: () => ({ type: 'group', op: 'and', items: [{ type: 'engagement', state: 'active', days: 30 }] }) },
 ];
 
 interface Meta {
@@ -87,15 +87,15 @@ interface Meta {
   limits: { depth: number; nodes: number };
 }
 
-const FIELD_LABEL: Record<string, string> = { first_name: 'Vorname', last_name: 'Nachname', email: 'E-Mail', phone: 'Telefon', company: 'Firma', address: 'Adresse', city: 'Ort', postal_code: 'PLZ', country: 'Land', website: 'Website', source: 'Quelle', assigned_to: 'Zuständig', date_of_birth: 'Geburtstag' };
-const OPS: [string, string][] = [['eq', 'ist'], ['neq', 'ist nicht'], ['contains', 'enthält'], ['not_contains', 'enthält nicht'], ['starts', 'beginnt mit'], ['empty', 'ist leer'], ['not_empty', 'ist ausgefüllt'], ['gt', 'größer als'], ['lt', 'kleiner als'], ['gte', 'mindestens'], ['lte', 'höchstens'], ['before', 'vor (Datum)'], ['after', 'nach (Datum)']];
+const FIELD_LABEL: Record<string, string> = { first_name: 'First name', last_name: 'Last name', email: 'Email', phone: 'Phone', company: 'Company', address: 'Address', city: 'City', postal_code: 'Postcode', country: 'Country', website: 'Website', source: 'Source', assigned_to: 'Owner', date_of_birth: 'Birthday' };
+const OPS: [string, string][] = [['eq', 'is'], ['neq', 'is not'], ['contains', 'contains'], ['not_contains', 'does not contain'], ['starts', 'starts with'], ['empty', 'is empty'], ['not_empty', 'is filled in'], ['gt', 'greater than'], ['lt', 'less than'], ['gte', 'at least'], ['lte', 'at most'], ['before', 'before (date)'], ['after', 'after (date)']];
 
 function Days({ value, onChange, optional, label }: { value: any; onChange: (v: any) => void; optional?: boolean; label?: string }) {
   const t = useT('campaigns');
   return (
     <>
-      <Input type="number" min={1} max={3650} value={value ?? ''} onChange={(v) => onChange(v === '' ? '' : Number(v))} placeholder={optional ? t('egal') : ''} aria-label={label ?? t('Tage')} />
-      <span className="muted small">{t('Tage')}</span>
+      <Input type="number" min={1} max={3650} value={value ?? ''} onChange={(v) => onChange(v === '' ? '' : Number(v))} placeholder={optional ? t('any') : ''} aria-label={label ?? t('Days')} />
+      <span className="muted small">{t('Days')}</span>
     </>
   );
 }
@@ -108,8 +108,8 @@ function ConditionEditor({ c, onChange, meta, selfId }: { c: Cond; onChange: (c:
     case 'tag':
       return (
         <>
-          <Select value={bool(c.has !== false)} onChange={(v) => set({ has: v === 'yes' })} options={[['yes', t('hat das Tag')], ['no', t('hat das Tag nicht')]]} />
-          <Input list="mk-tags" value={c.tag} onChange={(v) => set({ tag: v })} placeholder="Tag" className="wide" aria-label="Tag" />
+          <Select value={bool(c.has !== false)} onChange={(v) => set({ has: v === 'yes' })} options={[['yes', t('has the tag')], ['no', t('does not have the tag')]]} />
+          <Input list="mk-tags" value={c.tag} onChange={(v) => set({ tag: v })} placeholder="Day" className="wide" aria-label="Day" />
           <datalist id="mk-tags">
             {meta.tags.map((tag) => (
               <option key={tag} value={tag} />
@@ -124,80 +124,80 @@ function ConditionEditor({ c, onChange, meta, selfId }: { c: Cond; onChange: (c:
         <>
           <Select value={c.field} onChange={(v) => set({ field: v })} options={fields} />
           <Select value={c.op} onChange={(v) => set({ op: v })} options={OPS.map(([k, l]) => [k, t(l)] as [string, string])} />
-          {!noValue && <Input value={c.value} onChange={(v) => set({ value: v })} placeholder={c.op === 'before' || c.op === 'after' ? t('JJJJ-MM-TT') : t('Wert')} className="wide" aria-label={t('Wert')} />}
+          {!noValue && <Input value={c.value} onChange={(v) => set({ value: v })} placeholder={c.op === 'before' || c.op === 'after' ? t('YYYY-MM-DD') : t('Value')} className="wide" aria-label={t('Value')} />}
         </>
       );
     }
     case 'email':
       return (
         <>
-          <Select value={c.event} onChange={(v) => set({ event: v })} options={[['opened', t('hat geöffnet')], ['clicked', t('hat geklickt')], ['not_opened', t('hat nicht geöffnet')], ['received', t('hat erhalten')]]} />
-          <Select value={c.campaign_id} onChange={(v) => set({ campaign_id: v, days: v ? '' : c.days || 90 })} placeholder={t('irgendeine Kampagne')} options={meta.campaigns.map((k) => [k.id, k.name])} />
-          <span className="muted small">{t('in den letzten')}</span>
+          <Select value={c.event} onChange={(v) => set({ event: v })} options={[['opened', t('opened')], ['clicked', t('clicked')], ['not_opened', t('did not open')], ['received', t('received')]]} />
+          <Select value={c.campaign_id} onChange={(v) => set({ campaign_id: v, days: v ? '' : c.days || 90 })} placeholder={t('any campaign')} options={meta.campaigns.map((k) => [k.id, k.name])} />
+          <span className="muted small">{t('in the last')}</span>
           <Days value={c.days} optional={!!c.campaign_id} onChange={(v) => set({ days: v })} />
         </>
       );
     case 'page':
       return (
         <>
-          <span className="muted small">{t('hat eine Seite besucht, deren Adresse')}</span>
-          <Input value={c.url_contains} onChange={(v) => set({ url_contains: v })} placeholder={t('enthält z. B. /preise')} className="wide" aria-label={t('Teil der Seitenadresse')} />
+          <span className="muted small">{t('visited a page whose address')}</span>
+          <Input value={c.url_contains} onChange={(v) => set({ url_contains: v })} placeholder={t('contains e.g. /pricing')} className="wide" aria-label={t('Part of the page address')} />
           <Days value={c.days} optional onChange={(v) => set({ days: v })} />
         </>
       );
     case 'purchase':
       return (
         <>
-          <Select value={bool(c.bought !== false)} onChange={(v) => set({ bought: v === 'yes' })} options={[['yes', t('hat gekauft')], ['no', t('hat nicht gekauft')]]} />
-          <Select value={c.product_id} onChange={(v) => set({ product_id: v })} placeholder={t('irgendein Produkt')} options={meta.products.map((p) => [p.id, p.name])} />
-          <span className="muted small">{t('in den letzten')}</span>
+          <Select value={bool(c.bought !== false)} onChange={(v) => set({ bought: v === 'yes' })} options={[['yes', t('bought')], ['no', t('did not buy')]]} />
+          <Select value={c.product_id} onChange={(v) => set({ product_id: v })} placeholder={t('any product')} options={meta.products.map((p) => [p.id, p.name])} />
+          <span className="muted small">{t('in the last')}</span>
           <Days value={c.days} optional onChange={(v) => set({ days: v })} />
         </>
       );
     case 'form':
       return (
         <>
-          <Select value={bool(c.submitted !== false)} onChange={(v) => set({ submitted: v === 'yes' })} options={[['yes', t('hat ausgefüllt')], ['no', t('hat nicht ausgefüllt')]]} />
-          <Select value={c.form_id} onChange={(v) => set({ form_id: v })} placeholder={t('irgendein Formular')} options={meta.forms.map((f) => [f.id, f.name])} />
-          <span className="muted small">{t('in den letzten')}</span>
+          <Select value={bool(c.submitted !== false)} onChange={(v) => set({ submitted: v === 'yes' })} options={[['yes', t('submitted')], ['no', t('did not submit')]]} />
+          <Select value={c.form_id} onChange={(v) => set({ form_id: v })} placeholder={t('any form')} options={meta.forms.map((f) => [f.id, f.name])} />
+          <span className="muted small">{t('in the last')}</span>
           <Days value={c.days} optional onChange={(v) => set({ days: v })} />
         </>
       );
     case 'consent':
       return (
         <>
-          <span className="muted small">{t('Einwilligung für')}</span>
-          <Select value={c.channel} onChange={(v) => set({ channel: v })} options={[['email', t('E-Mail')], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']]} />
-          <Select value={c.state} onChange={(v) => set({ state: v })} options={[['granted', t('liegt vor')], ['missing', t('fehlt')]]} />
+          <span className="muted small">{t('Consent for')}</span>
+          <Select value={c.channel} onChange={(v) => set({ channel: v })} options={[['email', t('Email')], ['sms', 'SMS'], ['whatsapp', 'WhatsApp']]} />
+          <Select value={c.state} onChange={(v) => set({ state: v })} options={[['granted', t('is given')], ['missing', t('missing')]]} />
         </>
       );
     case 'activity':
       return (
         <>
-          <span className="muted small">{t('Letzte Aktivität')}</span>
-          <Select value={c.op} onChange={(v) => set({ op: v })} options={[['within', t('innerhalb der letzten')], ['older_than', t('länger her als')], ['never', t('noch nie')]]} />
+          <span className="muted small">{t('Last activity')}</span>
+          <Select value={c.op} onChange={(v) => set({ op: v })} options={[['within', t('within the last')], ['older_than', t('longer ago than')], ['never', t('never')]]} />
           {c.op !== 'never' && <Days value={c.days} onChange={(v) => set({ days: v })} />}
         </>
       );
     case 'created':
       return (
         <>
-          <span className="muted small">{t('Kontakt angelegt')}</span>
-          <Select value={c.op} onChange={(v) => set({ op: v })} options={[['within', t('innerhalb der letzten')], ['older_than', t('länger her als')]]} />
+          <span className="muted small">{t('Contact created')}</span>
+          <Select value={c.op} onChange={(v) => set({ op: v })} options={[['within', t('within the last')], ['older_than', t('longer ago than')]]} />
           <Days value={c.days} onChange={(v) => set({ days: v })} />
         </>
       );
     case 'engagement':
       return (
         <>
-          <Select value={c.state} onChange={(v) => set({ state: v })} options={[['active', t('hat Mails geöffnet oder geklickt')], ['inactive', t('öffnet und klickt nie, obwohl Mails ankamen')]]} />
-          <span className="muted small">{t('in den letzten')}</span>
+          <Select value={c.state} onChange={(v) => set({ state: v })} options={[['active', t('opened or clicked emails')], ['inactive', t('never opens or clicks although emails arrived')]]} />
+          <span className="muted small">{t('in the last')}</span>
           <Days value={c.days} onChange={(v) => set({ days: v })} />
           {c.state === 'inactive' && (
             <>
-              <span className="muted small">{t('bei mindestens')}</span>
-              <Input type="number" min={1} max={100} value={c.min_received ?? 3} onChange={(v) => set({ min_received: Number(v) || 3 })} aria-label={t('Mindestens erhaltene Mails')} />
-              <span className="muted small">{t('erhaltenen Mails')}</span>
+              <span className="muted small">{t('with at least')}</span>
+              <Input type="number" min={1} max={100} value={c.min_received ?? 3} onChange={(v) => set({ min_received: Number(v) || 3 })} aria-label={t('Minimum emails received')} />
+              <span className="muted small">{t('emails received')}</span>
             </>
           )}
         </>
@@ -205,17 +205,17 @@ function ConditionEditor({ c, onChange, meta, selfId }: { c: Cond; onChange: (c:
     case 'email_check':
       return (
         <>
-          <span className="muted small">{t('E-Mail-Adresse ist')}</span>
-          <Select value={c.verdict} onChange={(v) => set({ verdict: v })} options={[['ok', t('in Ordnung')], ['risky', t('riskant')], ['invalid', t('ungültig')], ['unchecked', t('noch nicht geprüft')]]} />
+          <span className="muted small">{t('Email address is')}</span>
+          <Select value={c.verdict} onChange={(v) => set({ verdict: v })} options={[['ok', t('OK')], ['risky', t('risky')], ['invalid', t('invalid')], ['unchecked', t('not checked yet')]]} />
         </>
       );
     case 'dnd':
-      return <Select value={bool(c.value !== false)} onChange={(v) => set({ value: v === 'yes' })} options={[['yes', t('hat „Nicht stören“')], ['no', t('hat kein „Nicht stören“')]]} />;
+      return <Select value={bool(c.value !== false)} onChange={(v) => set({ value: v === 'yes' })} options={[['yes', t('has “Do not disturb”')], ['no', t('does not have “Do not disturb”')]]} />;
     default:
       return (
         <>
-          <span className="muted small">{t('ist Mitglied in')}</span>
-          <Select value={c.segment_id} onChange={(v) => set({ segment_id: v })} placeholder={t('Segment wählen …')} options={meta.segments.filter((s) => s.id !== selfId).map((s) => [s.id, s.name])} />
+          <span className="muted small">{t('is a member of')}</span>
+          <Select value={c.segment_id} onChange={(v) => set({ segment_id: v })} placeholder={t('Choose segment …')} options={meta.segments.filter((s) => s.id !== selfId).map((s) => [s.id, s.name])} />
         </>
       );
   }
@@ -229,19 +229,19 @@ function GroupEditor({ g, onChange, onRemove, meta, depth, selfId }: { g: Group;
   return (
     <div className="mk-group" data-tour={depth === 0 ? 'segment-builder' : undefined}>
       <div className="mk-group-head">
-        <span>{depth === 0 ? t('Kontakte, bei denen') : t('Gruppe: gilt, wenn')}</span>
-        <Select value={g.op} onChange={(v) => onChange({ ...g, op: v as 'and' | 'or' })} options={[['and', t('alle')], ['or', t('mindestens eine')]]} />
-        <span>{g.op === 'and' ? t('dieser Bedingungen zutreffen') : t('dieser Bedingungen zutrifft')}</span>
+        <span>{depth === 0 ? t('Contacts where') : t('Group: applies when')}</span>
+        <Select value={g.op} onChange={(v) => onChange({ ...g, op: v as 'and' | 'or' })} options={[['and', t('all')], ['or', t('at least one')]]} />
+        <span>{g.op === 'and' ? t('of these conditions apply') : t('of these conditions applies')}</span>
         <label className="check" style={{ margin: 0 }}>
-          <input type="checkbox" checked={!!g.negate} onChange={(e) => onChange({ ...g, negate: e.target.checked || undefined })} /> {t('umkehren (nicht)')}
+          <input type="checkbox" checked={!!g.negate} onChange={(e) => onChange({ ...g, negate: e.target.checked || undefined })} /> {t('invert (not)')}
         </label>
         {onRemove && (
-          <button type="button" className="mk-x" onClick={onRemove} aria-label={t('Gruppe entfernen')}>
+          <button type="button" className="mk-x" onClick={onRemove} aria-label={t('Remove group')}>
             ✕
           </button>
         )}
       </div>
-      {g.items.length === 0 && <p className="muted small" style={{ margin: 0 }}>{t('Noch keine Bedingung – ohne Bedingung gehören alle Kontakte dazu.')}</p>}
+      {g.items.length === 0 && <p className="muted small" style={{ margin: 0 }}>{t('No condition yet – without conditions every contact belongs to it.')}</p>}
       {g.items.map((n, i) => (
         <div key={i} className="mk-item">
           {n.type === 'group' ? (
@@ -252,10 +252,10 @@ function GroupEditor({ g, onChange, onRemove, meta, depth, selfId }: { g: Group;
                 <span className="kind">{TYPE_LABEL[n.type] ? t(TYPE_LABEL[n.type]) : n.type}</span>
                 <ConditionEditor c={n as Cond} onChange={(x) => setItem(i, x)} meta={meta} selfId={selfId} />
                 <label className="neg">
-                  <input type="checkbox" checked={!!n.negate} onChange={(e) => setItem(i, { ...n, negate: e.target.checked || undefined })} /> {t('nicht')}
+                  <input type="checkbox" checked={!!n.negate} onChange={(e) => setItem(i, { ...n, negate: e.target.checked || undefined })} /> {t('not')}
                 </label>
               </div>
-              <button type="button" className="mk-x" onClick={() => removeItem(i)} aria-label={t('Bedingung entfernen')}>
+              <button type="button" className="mk-x" onClick={() => removeItem(i)} aria-label={t('Remove condition')}>
                 ✕
               </button>
             </>
@@ -263,10 +263,10 @@ function GroupEditor({ g, onChange, onRemove, meta, depth, selfId }: { g: Group;
         </div>
       ))}
       <div className="mk-add">
-        <Select value="" onChange={(v) => v && add(v)} placeholder={t('+ Bedingung hinzufügen …')} options={ORDER.map((k) => [k, t(TYPE_LABEL[k])] as [string, string])} />
+        <Select value="" onChange={(v) => v && add(v)} placeholder={t('+ Add condition …')} options={ORDER.map((k) => [k, t(TYPE_LABEL[k])] as [string, string])} />
         {depth < Math.min(MAX_DEPTH, meta.limits.depth) - 1 && (
           <button type="button" className="btn secondary" onClick={() => onChange({ ...g, items: [...g.items, { ...emptyGroup(), op: g.op === 'and' ? 'or' : 'and' }] })}>
-            {t('+ Gruppe')}
+            {t('+ Group')}
           </button>
         )}
       </div>
@@ -298,9 +298,9 @@ function LiveCount({ def }: { def: Group }) {
       ) : r ? (
         <>
           <div>
-            <span className="big">{de(r.count)}</span> {t.plural(r.count, { other: 'Kontakte' })} {busy && <span className="muted small">{t('· zählt …')}</span>}
+            <span className="big">{de(r.count)}</span> {t.plural(r.count, { other: 'Contacts' })} {busy && <span className="muted small">{t('· counting …')}</span>}
           </div>
-          <div className="muted small">{r.summary || t('Alle Kontakte')}</div>
+          <div className="muted small">{r.summary || t('All contacts')}</div>
           {r.sample.length > 0 && (
             <div className="sample">
               {r.sample.map((s) => (
@@ -327,7 +327,7 @@ function SegmentEditor({ seg, meta, onClose, onSaved }: { seg: any | null; meta:
   const save = async () => {
     setBusy(true);
     const body = { name, description, definition: def, watch };
-    const r = await act(() => (seg ? api.patch(`/api/segments/${seg.id}`, body) : api.post('/api/segments', body)), t('Segment gespeichert'));
+    const r = await act(() => (seg ? api.patch(`/api/segments/${seg.id}`, body) : api.post('/api/segments', body)), t('Segment saved'));
     setBusy(false);
     if (r) {
       onSaved();
@@ -336,19 +336,19 @@ function SegmentEditor({ seg, meta, onClose, onSaved }: { seg: any | null; meta:
   };
   return (
     <Modal
-      title={seg ? t('Segment bearbeiten') : t('Neues Segment')}
+      title={seg ? t('Edit segment') : t('New segment')}
       onClose={onClose}
       wide
       className="mk-modal"
       footer={
         <button className="btn" disabled={busy || !name.trim()} onClick={save} data-tour="segment-save">
-          {t('Speichern')}
+          {t('Save')}
         </button>
       }
     >
       {!seg && (
         <div data-tour="segment-starters">
-          <div className="muted small">{t('Schnellstart')}</div>
+          <div className="muted small">{t('Quick start')}</div>
           <div className="mk-starters">
             {STARTERS.map((s) => (
               <button
@@ -369,16 +369,16 @@ function SegmentEditor({ seg, meta, onClose, onSaved }: { seg: any | null; meta:
       )}
       <div className="grid2">
         <Field label="Name" tour="segment-name">
-          <Input value={name} onChange={setName} placeholder={t('z. B. Interessenten ohne Kauf')} maxLength={120} />
+          <Input value={name} onChange={setName} placeholder={t('e.g. Leads without a purchase')} maxLength={120} />
         </Field>
-        <Field label={t('Beschreibung (optional)')}>
+        <Field label={t('Description (optional)')}>
           <Input value={description} onChange={setDescription} maxLength={500} />
         </Field>
       </div>
       <GroupEditor g={def} onChange={setDef} meta={meta} depth={0} selfId={seg?.id} />
-      <Check checked={watch} onChange={setWatch} label={t('Beitritt und Austritt beobachten (startet Workflows mit „Kontakt tritt einem Segment bei / verlässt es“)')} tour="segment-watch" />
+      <Check checked={watch} onChange={setWatch} label={t('Watch joins and leaves (starts workflows with “Contact enters / leaves a segment”)')} tour="segment-watch" />
       <p className="muted small" style={{ marginTop: 0 }}>
-        {t('Die Mitgliedschaft wird alle paar Minuten neu berechnet. Beim Einschalten werden die heutigen Mitglieder nur gemerkt, sie lösen nichts aus.')}
+        {t('Membership is recalculated every few minutes. When you turn this on, today’s members are only noted – they trigger nothing.')}
       </p>
       <LiveCount def={def} />
     </Modal>
@@ -389,13 +389,13 @@ function Members({ seg, onClose }: { seg: any; onClose: () => void }) {
   const t = useT('campaigns');
   const r = useLoad(() => api.get(`/api/segments/${seg.id}/contacts?limit=100`), [seg.id]);
   return (
-    <Modal title={t('Kontakte in „{name}“', { name: seg.name })} onClose={onClose} className="mk-modal">
+    <Modal title={t('Contacts in “{name}”', { name: seg.name })} onClose={onClose} className="mk-modal">
       {!r.data ? (
         <Spinner />
       ) : (
         <>
           <p>
-            <strong>{de(r.data.total)}</strong> {t.plural(r.data.total, { other: 'Kontakte' })} <span className="muted small">· {r.data.summary || t('Alle Kontakte')}</span>
+            <strong>{de(r.data.total)}</strong> {t.plural(r.data.total, { other: 'Contacts' })} <span className="muted small">· {r.data.summary || t('All contacts')}</span>
           </p>
           {r.data.contacts.length ? (
             <table className="t">
@@ -403,7 +403,7 @@ function Members({ seg, onClose }: { seg: any; onClose: () => void }) {
                 {r.data.contacts.map((c: any) => (
                   <tr key={c.id}>
                     <td>
-                      <Link to={`contacts/${c.id}`}>{c.name || c.email || t('Ohne Namen')}</Link>
+                      <Link to={`contacts/${c.id}`}>{c.name || c.email || t('No name')}</Link>
                     </td>
                     <td className="muted">{c.email}</td>
                   </tr>
@@ -411,9 +411,9 @@ function Members({ seg, onClose }: { seg: any; onClose: () => void }) {
               </tbody>
             </table>
           ) : (
-            <Empty>{t('Niemand erfüllt die Bedingungen im Moment.')}</Empty>
+            <Empty>{t('Nobody meets the conditions right now.')}</Empty>
           )}
-          {r.data.total > r.data.contacts.length && <p className="muted small">{t('Gezeigt werden die ersten {n}.', { n: r.data.contacts.length })}</p>}
+          {r.data.total > r.data.contacts.length && <p className="muted small">{t('Showing the first {n}.', { n: r.data.contacts.length })}</p>}
         </>
       )}
     </Modal>
@@ -431,18 +431,18 @@ export function Segments() {
     meta.reload();
   };
   const remove = async (s: any) => {
-    if (!confirmAsk(t('Segment „{name}“ löschen?', { name: s.name }))) return;
-    if (await act(() => api.del(`/api/segments/${s.id}`), t('Segment gelöscht'))) reload();
+    if (!confirmAsk(t('Delete the segment “{name}”?', { name: s.name }))) return;
+    if (await act(() => api.del(`/api/segments/${s.id}`), t('Segment deleted'))) reload();
   };
   const campaign = async (s: any) => {
-    const r = await act(() => api.post('/api/campaigns', { name: t('Kampagne an „{name}“', { name: s.name }), filter: { segment_id: s.id } }));
+    const r = await act(() => api.post('/api/campaigns', { name: t('Campaign to “{name}”', { name: s.name }), filter: { segment_id: s.id } }));
     if (r) navigate(`campaigns/${r.id}`);
   };
   return (
     <div data-tour="segments-page">
       <div className="mk-actions" style={{ justifyContent: 'space-between', marginBottom: 10 }}>
         <p className="muted mk-lead" style={{ margin: 0, flex: '1 1 320px' }}>
-          {t('Segmente sind Zielgruppen nach Verhalten: wer hat geöffnet, geklickt, gekauft, ein Formular ausgefüllt oder lange nichts getan? Sie lassen sich in Kampagnen als Empfänger wählen und starten Workflows, wenn jemand dazukommt.')}
+          {t('Segments are audiences by behaviour: who opened, clicked, bought, filled in a form or has done nothing for a long time? Pick them as recipients in campaigns, and they start workflows when someone joins.')}
         </p>
         <button className="btn" disabled={!meta.data} onClick={() => setEdit('new')} data-tour="segment-new">
           {t('+ Segment')}
@@ -455,36 +455,36 @@ export function Segments() {
           {list.data.map((s) => (
             <div key={s.id} className="card mk-seg">
               <div>
-                <strong>{s.name}</strong> {s.watch ? <Badge tone="blue">{t('beobachtet')}</Badge> : null}
-                <p className="muted small sum">{s.summary || t('Alle Kontakte')}</p>
+                <strong>{s.name}</strong> {s.watch ? <Badge tone="blue">{t('watched')}</Badge> : null}
+                <p className="muted small sum">{s.summary || t('All contacts')}</p>
                 {s.description && <p className="small" style={{ margin: '2px 0 0' }}>{s.description}</p>}
               </div>
               <div>
                 <div className="count">{s.count === null || s.count === undefined ? '–' : de(s.count)}</div>
-                <div className="muted small" style={{ textAlign: 'right' }}>{s.counted_at ? t('Stand {date}', { date: dt(s.counted_at) }) : t('noch nicht gezählt')}</div>
+                <div className="muted small" style={{ textAlign: 'right' }}>{s.counted_at ? t('as of {date}', { date: dt(s.counted_at) }) : t('not counted yet')}</div>
               </div>
               <div className="acts">
                 <button className="btn secondary" disabled={!meta.data} onClick={() => setEdit(s)}>
-                  {t('Bearbeiten')}
+                  {t('Edit')}
                 </button>
                 <button className="btn secondary" onClick={() => setMembers(s)}>
-                  {t('Kontakte ansehen')}
+                  {t('View contacts')}
                 </button>
-                <button className="btn secondary" onClick={() => act(() => api.post(`/api/segments/${s.id}/count`), t('Neu gezählt')).then(list.reload)}>
-                  {t('Neu zählen')}
+                <button className="btn secondary" onClick={() => act(() => api.post(`/api/segments/${s.id}/count`), t('Recounted')).then(list.reload)}>
+                  {t('Recount')}
                 </button>
                 <button className="btn secondary" onClick={() => campaign(s)}>
-                  {t('Kampagne starten')}
+                  {t('Start campaign')}
                 </button>
                 <button className="btn ghost" onClick={() => remove(s)}>
-                  {t('Löschen')}
+                  {t('Delete')}
                 </button>
               </div>
             </div>
           ))}
         </div>
       ) : (
-        <Empty tour="segments-list">{t('Noch keine Segmente. „+ Segment“ legt das erste an – mit Schnellstarts wie „Geklickt, aber nicht gekauft“.')}</Empty>
+        <Empty tour="segments-list">{t('No segments yet. “+ Segment” creates the first – with quick starts like “Clicked but did not buy”.')}</Empty>
       )}
       {edit && meta.data && <SegmentEditor seg={edit === 'new' ? null : edit} meta={meta.data} onClose={() => setEdit(null)} onSaved={reload} />}
       {members && <Members seg={members} onClose={() => setMembers(null)} />}

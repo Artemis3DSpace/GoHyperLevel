@@ -2,7 +2,7 @@ import { api } from '../api';
 import { Check, Spinner, useLoad } from '../ui';
 
 /**
- * Which areas a login may use ("Alle Bereiche" or a list) – Settings → Team, Agentur → Kunden/Anmeldung. Its own module, so
+ * Which areas a login may use ("All areas" or a list) – Settings → Team, Agentur → Kunden/Anmeldung. Its own module, so
  * Einstellungen does not pull the whole Agentur page into its chunk.
  */
 
@@ -14,7 +14,7 @@ export function PermissionPicker({ value, onChange }: { value: string[] | null; 
   const all = value === null;
   return (
     <>
-      <Check checked={all} onChange={(v) => onChange(v ? null : DEFAULT_CLIENT_PERMS)} label="Alle Bereiche" />
+      <Check checked={all} onChange={(v) => onChange(v ? null : DEFAULT_CLIENT_PERMS)} label="All areas" />
       {!all && (
         <div className="grid2">
           {Object.entries(perms.data).map(([k, label]) => (

@@ -7,7 +7,7 @@ import { pickTabs } from './tabs';
 
 /**
  * The bottom bar on phones, a foldable folded and iPad Slide Over / narrow Split View (width < 600 px, CSS decides; from 600 px
- * the sidebar rail takes over). Four of the most used areas the person may use, and "Mehr" for the full menu. Big targets (≥ 52 px),
+ * the sidebar rail takes over). Four of the most used areas the person may use, and "More" for the full menu. Big targets (≥ 52 px),
  * the home indicator's safe area, hidden while the keyboard is up. Not shown inside the Android app (it has its own navigation).
  */
 
@@ -16,7 +16,7 @@ export function TabBar({ entries, visible, cur, onMore }: { entries: (readonly u
   const unread = useUnread();
   const tabs = pickTabs(entries, visible, cur);
   return (
-    <nav className="tabbar" aria-label={t('Hauptmenü')} data-tour="tabbar">
+    <nav className="tabbar" aria-label={t('Main menu')} data-tour="tabbar">
       {tabs.map((tab) => (
         <a
           key={tab.route}
@@ -31,17 +31,17 @@ export function TabBar({ entries, visible, cur, onMore }: { entries: (readonly u
         >
           <span className="tab-ico">
             <Icon name={tab.icon} size={22} />
-            {tab.route === 'conversations' && unread > 0 && <span className="tab-badge" aria-label={t('{n} ungelesen', { n: unread })}>{unread > 99 ? '99+' : unread}</span>}
+            {tab.route === 'conversations' && unread > 0 && <span className="tab-badge" aria-label={t('{n} unread', { n: unread })}>{unread > 99 ? '99+' : unread}</span>}
           </span>
           {/* the short labels of ios/tabs.ts are German message ids; menu labels arrive translated */}
           <span className="tab-label">{t(tab.label)}</span>
         </a>
       ))}
-      <button type="button" className="tab" onClick={onMore} aria-label={t('Mehr: ganzes Menü')} data-tour="tabbar-more">
+      <button type="button" className="tab" onClick={onMore} aria-label={t('More: full menu')} data-tour="tabbar-more">
         <span className="tab-ico">
           <Menu size={22} />
         </span>
-        <span className="tab-label">{t('Mehr')}</span>
+        <span className="tab-label">{t('More')}</span>
       </button>
     </nav>
   );

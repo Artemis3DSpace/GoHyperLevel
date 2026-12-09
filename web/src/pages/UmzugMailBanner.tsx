@@ -29,8 +29,8 @@ export async function mailWarning(): Promise<string> {
   const what = (s.issues ?? []).map((i) => i.label).join(', ');
   const t = tr('campaigns');
   return what
-    ? t('Achtung: Bei deiner Absender-Domain {domain} gibt es Probleme mit der E-Mail-Zustellung ({what}). Die Mails können im Spam landen. Wie du das behebst, steht unter Einstellungen → E-Mail-Zustellung.', { domain: String(s.domain), what })
-    : t('Achtung: Bei deiner Absender-Domain {domain} gibt es Probleme mit der E-Mail-Zustellung. Die Mails können im Spam landen. Wie du das behebst, steht unter Einstellungen → E-Mail-Zustellung.', { domain: String(s.domain) });
+    ? t('Careful: your sender domain {domain} has email delivery problems ({what}). The emails may end up in spam. Settings → Email delivery explains how to fix it.', { domain: String(s.domain), what })
+    : t('Careful: your sender domain {domain} has email delivery problems. The emails may end up in spam. Settings → Email delivery explains how to fix it.', { domain: String(s.domain) });
 }
 
 export function MailBanner() {
@@ -51,14 +51,14 @@ export function MailBanner() {
   if (s.status === 'ok') {
     return (
       <p className="um-mailbar ok" data-tour="campaign-mailcheck">
-        {t('✓ Absender-Domain {domain}: SPF, DKIM und DMARC sind in Ordnung.', { domain: s.domain ?? '' })}
+        {t('✓ Sender domain {domain}: SPF, DKIM and DMARC are fine.', { domain: s.domain ?? '' })}
       </p>
     );
   }
   const bad = s.status === 'fail';
   return (
     <div className={`um-mailbar ${bad ? 'fail' : 'warn'}`} role="status" data-tour="campaign-mailcheck">
-      <strong>{s.status === 'none' ? t('Noch kein Absender eingestellt') : s.status === 'new' ? t('Zustellung noch nicht geprüft') : bad ? t('Zustellung gefährdet') : t('Zustellung prüfen')}</strong>
+      <strong>{s.status === 'none' ? t('No sender set up yet') : s.status === 'new' ? t('Delivery not checked yet') : bad ? t('Delivery at risk') : t('Check delivery')}</strong>
       {s.status === 'new' || s.status === 'none' || !s.issues?.length ? (
         <span>{s.summary}</span>
       ) : (
@@ -71,7 +71,7 @@ export function MailBanner() {
         </ul>
       )}
       <a href="#" onClick={go}>
-        {t('E-Mail-Zustellung prüfen')}
+        {t('Check email delivery')}
       </a>
     </div>
   );

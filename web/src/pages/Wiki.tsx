@@ -102,12 +102,12 @@ export function Wiki({ id }: { id?: string }) {
   const newPage = async (spaceId?: string, parentId: string | null = null) => {
     let space = editableSpace(spaceId ?? cur?.space_id);
     if (!space) {
-      if (spaces.length) return toastError(new Error(t('In keinem deiner Bereiche darfst du schreiben.')));
-      const made = await act(() => api.post('/api/wiki/spaces', { name: t('Team-Wiki'), icon: '📚' }));
+      if (spaces.length) return toastError(new Error(t('You may not write in any of your spaces.')));
+      const made = await act(() => api.post('/api/wiki/spaces', { name: t('Team wiki'), icon: '📚' }));
       if (!made) return;
       space = made;
     }
-    const r = await act(() => api.post('/api/wiki/pages', { space_id: space!.id, parent_id: parentId ?? undefined, title: t('Neue Seite') }));
+    const r = await act(() => api.post('/api/wiki/pages', { space_id: space!.id, parent_id: parentId ?? undefined, title: t('New page') }));
     if (!r) return;
     if (parentId) setOpen(parentId, true);
     refresh();
@@ -199,7 +199,7 @@ export function Wiki({ id }: { id?: string }) {
           <button
             className={`wkp-twist${children.length ? '' : ' none'}`}
             tabIndex={-1}
-            aria-label={isOpen ? t('Zuklappen') : t('Aufklappen')}
+            aria-label={isOpen ? t('Collapse') : t('Expand')}
             onClick={(e) => {
               e.stopPropagation();
               setOpen(p.id, !isOpen);
@@ -211,12 +211,12 @@ export function Wiki({ id }: { id?: string }) {
           <span className="wkp-name" title={p.title}>
             {p.title}
           </span>
-          {p.published && <Globe size={12} className="wkp-pub" aria-label={t('Im Help Center veröffentlicht')} />}
+          {p.published && <Globe size={12} className="wkp-pub" aria-label={t('Published in the help center')} />}
           {mayEdit && (
             <button
               className="icon-btn wkp-add"
-              title={t('Unterseite anlegen')}
-              aria-label={t('Unterseite von „{title}“ anlegen', { title: p.title })}
+              title={t('Create subpage')}
+              aria-label={t('Create a subpage of “{title}”', { title: p.title })}
               onClick={(e) => {
                 e.stopPropagation();
                 void newPage(p.space_id, p.id);
@@ -234,22 +234,22 @@ export function Wiki({ id }: { id?: string }) {
   const searching = dq.length >= 2;
   const anyEditable = spaces.some((s) => s.access !== 'view');
   const side = (
-    <aside className="wkp-side" aria-label={t('Wiki-Navigation')} data-tour="wiki-tree">
+    <aside className="wkp-side" aria-label={t('Wiki navigation')} data-tour="wiki-tree">
       <div className="wkp-side-head">
         <div className="ck-row">
           <button className="btn" onClick={() => (anyEditable || !spaces.length ? void newPage() : setModal({ kind: 'templates' }))} data-tour="wiki-new">
-            <FilePlus2 size={16} /> {t('Neue Seite')}
+            <FilePlus2 size={16} /> {t('New page')}
           </button>
           <Menu
-            title={t('Weitere Aktionen')}
+            title={t('More actions')}
             trigger={<MoreHorizontal size={16} />}
             left
             items={[
-              { label: t('Aus Vorlage …'), icon: <BookText size={15} />, onClick: () => setModal({ kind: 'templates', spaceId: cur?.space_id }), hidden: !anyEditable },
-              { label: t('Markdown importieren …'), icon: <Upload size={15} />, onClick: () => setModal({ kind: 'import', spaceId: cur?.space_id }), hidden: !anyEditable },
-              { label: t('Neuer Bereich …'), icon: <Plus size={15} />, onClick: () => setModal({ kind: 'space' }) },
+              { label: t('From preset …'), icon: <BookText size={15} />, onClick: () => setModal({ kind: 'templates', spaceId: cur?.space_id }), hidden: !anyEditable },
+              { label: t('Import Markdown …'), icon: <Upload size={15} />, onClick: () => setModal({ kind: 'import', spaceId: cur?.space_id }), hidden: !anyEditable },
+              { label: t('New space …'), icon: <Plus size={15} />, onClick: () => setModal({ kind: 'space' }) },
               { sep: true, label: '' },
-              { label: t('Papierkorb'), icon: <Trash2 size={15} />, onClick: () => setModal({ kind: 'trash' }) },
+              { label: t('Trash'), icon: <Trash2 size={15} />, onClick: () => setModal({ kind: 'trash' }) },
             ]}
           />
         </div>
@@ -259,8 +259,8 @@ export function Wiki({ id }: { id?: string }) {
             value={q}
             onChange={(e) => setQ(e.target.value)}
             onKeyDown={(e) => e.key === 'Escape' && q && (e.stopPropagation(), setQ(''))}
-            placeholder={t('Im Wiki suchen …')}
-            aria-label={t('Im Wiki suchen')}
+            placeholder={t('Search the wiki …')}
+            aria-label={t('Search the wiki')}
           />
         </div>
       </div>
@@ -283,14 +283,14 @@ export function Wiki({ id }: { id?: string }) {
               </a>
             ))
           ) : (
-            <p className="muted" style={{ padding: 10 }}>{t('Nichts gefunden.')}</p>
+            <p className="muted" style={{ padding: 10 }}>{t('Nothing found.')}</p>
           )
         ) : (
           <>
             {!!favs.data?.length && (
               <>
                 <div className="wkp-sec">
-                  <span>{t('Favoriten')}</span>
+                  <span>{t('Favourites')}</span>
                 </div>
                 {favs.data.map((f) => (
                   <div key={f.id} className={`wkp-row${f.id === id ? ' on' : ''}`} tabIndex={0} onClick={() => navigate(`wiki/${f.id}`)} onKeyDown={(e) => e.key === 'Enter' && navigate(`wiki/${f.id}`)} style={{ ['--d' as string]: 0 }}>
@@ -310,23 +310,23 @@ export function Wiki({ id }: { id?: string }) {
                 <div key={s.id}>
                   <div className="wkp-sec">
                     <span className="ck-row" style={{ gap: 4 }}>
-                      <button className="wkp-twist" onClick={() => setSpaceOpen(s.id, !open)} aria-label={open ? t('{name} zuklappen', { name: s.name }) : t('{name} aufklappen', { name: s.name })} aria-expanded={open}>
+                      <button className="wkp-twist" onClick={() => setSpaceOpen(s.id, !open)} aria-label={open ? t('Collapse {name}', { name: s.name }) : t('Expand {name}', { name: s.name })} aria-expanded={open}>
                         {open ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                       </button>
                       <span title={s.description || undefined}>
                         {s.icon} {s.name}
                       </span>
-                      {s.team_access === 'none' && <Lock size={11} aria-label={t('Privat')} />}
+                      {s.team_access === 'none' && <Lock size={11} aria-label={t('Private')} />}
                     </span>
                     <Menu
-                      title={t('Aktionen für {name}', { name: s.name })}
+                      title={t('Actions for {name}', { name: s.name })}
                       className="icon-btn"
                       trigger={<MoreHorizontal size={15} />}
                       items={[
-                        { label: t('Neue Seite'), icon: <FilePlus2 size={15} />, onClick: () => void newPage(s.id), hidden: !mayEdit },
-                        { label: t('Aus Vorlage …'), icon: <BookText size={15} />, onClick: () => setModal({ kind: 'templates', spaceId: s.id }), hidden: !mayEdit },
-                        { label: t('Markdown importieren …'), icon: <Upload size={15} />, onClick: () => setModal({ kind: 'import', spaceId: s.id }), hidden: !mayEdit },
-                        { label: t('Bereich bearbeiten …'), icon: <Settings2 size={15} />, onClick: () => setModal({ kind: 'space', space: s }), hidden: s.access !== 'owner' },
+                        { label: t('New page'), icon: <FilePlus2 size={15} />, onClick: () => void newPage(s.id), hidden: !mayEdit },
+                        { label: t('From preset …'), icon: <BookText size={15} />, onClick: () => setModal({ kind: 'templates', spaceId: s.id }), hidden: !mayEdit },
+                        { label: t('Import Markdown …'), icon: <Upload size={15} />, onClick: () => setModal({ kind: 'import', spaceId: s.id }), hidden: !mayEdit },
+                        { label: t('Edit space …'), icon: <Settings2 size={15} />, onClick: () => setModal({ kind: 'space', space: s }), hidden: s.access !== 'owner' },
                       ]}
                     />
                   </div>
@@ -355,10 +355,10 @@ export function Wiki({ id }: { id?: string }) {
                     {open && roots.map((p) => row(p, 0))}
                     {open && !roots.length && (
                       <p className="muted small" style={{ padding: '2px 12px 6px' }}>
-                        {t('Noch keine Seiten.')}{' '}
+                        {t('No pages yet.')}{' '}
                         {mayEdit && (
                           <a href="#" onClick={(e) => (e.preventDefault(), void newPage(s.id))}>
-                            {t('Erste Seite anlegen')}
+                            {t('Create the first page')}
                           </a>
                         )}
                       </p>
@@ -369,7 +369,7 @@ export function Wiki({ id }: { id?: string }) {
             })}
             {!spaces.length && !tree.loading && (
               <p className="muted small" style={{ padding: 10 }}>
-                {t('Noch kein Bereich. Lege mit „Neue Seite“ dein Team-Wiki an.')}
+                {t('No space yet. Create your team wiki with “New page”.')}
               </p>
             )}
           </>
@@ -446,14 +446,14 @@ function Start({ spaces, pages, loading, openDrawer, onTemplates, onImport, onSp
     <div className="wkp-start">
       <div className="wkp-toolbar">
         <button className="btn secondary small wkp-drawer-btn" onClick={openDrawer}>
-          <PanelLeft size={15} /> {t('Seiten')}
+          <PanelLeft size={15} /> {t('Pages')}
         </button>
       </div>
       <h1 style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
         <BookText size={26} /> Wiki
       </h1>
       <p className="muted" style={{ maxWidth: 640 }}>
-        {t('Das Wissen deines Teams an einem Ort: Prozesse, Checklisten, Projektnotizen und Einarbeitung – mit Live-Karten aus dem CRM, Kommentaren und Versionsverlauf.')}
+        {t('Your team’s knowledge in one place: processes, checklists, project notes and onboarding – with live cards from the CRM, comments and version history.')}
       </p>
       {loading ? (
         <Spinner />
@@ -461,25 +461,25 @@ function Start({ spaces, pages, loading, openDrawer, onTemplates, onImport, onSp
         <>
           <div className="ck-row wrap" style={{ margin: '14px 0' }}>
             <button className="btn" onClick={onNew}>
-              <FilePlus2 size={16} /> {spaces.length ? t('Neue Seite') : t('Team-Wiki anlegen')}
+              <FilePlus2 size={16} /> {spaces.length ? t('New page') : t('Create team wiki')}
             </button>
             {editable && (
               <>
                 <button className="btn secondary" onClick={onTemplates}>
-                  <BookText size={16} /> {t('Aus Vorlage')}
+                  <BookText size={16} /> {t('From template')}
                 </button>
                 <button className="btn secondary" onClick={onImport}>
-                  <FileUp size={16} /> {t('Markdown importieren')}
+                  <FileUp size={16} /> {t('Import Markdown')}
                 </button>
               </>
             )}
             <button className="btn secondary" onClick={onSpace}>
-              <Plus size={16} /> {t('Neuer Bereich')}
+              <Plus size={16} /> {t('New space')}
             </button>
           </div>
           {!!spaces.length && (
             <>
-              <h2>{t('Bereiche')}</h2>
+              <h2>{t('Areas')}</h2>
               <div className="wkp-grid">
                 {spaces.map((s) => (
                   <button
@@ -493,9 +493,9 @@ function Start({ spaces, pages, loading, openDrawer, onTemplates, onImport, onSp
                   >
                     <span className="big">{s.icon || '📚'}</span>
                     <b>{s.name}</b>
-                    <span className="muted small">{s.description || `${s.page_count} ${s.page_count === 1 ? t('Seite') : t('Seiten')}`}</span>
+                    <span className="muted small">{s.description || `${s.page_count} ${s.page_count === 1 ? t('Page') : t('Pages')}`}</span>
                     <span className="muted small">
-                      {s.access === 'view' ? t('Nur lesen') : s.team_access === 'none' ? t('Privat') : s.team_access === 'view' ? t('Team liest') : t('Team bearbeitet')}
+                      {s.access === 'view' ? t('Read only') : s.team_access === 'none' ? t('Private') : s.team_access === 'view' ? t('Team reads') : t('Team edits')}
                     </span>
                   </button>
                 ))}
@@ -504,7 +504,7 @@ function Start({ spaces, pages, loading, openDrawer, onTemplates, onImport, onSp
           )}
           {!!recent.data?.length && (
             <>
-              <h2 style={{ marginTop: 22 }}>{t('Zuletzt bearbeitet')}</h2>
+              <h2 style={{ marginTop: 22 }}>{t('Last edited')}</h2>
               <div className="ck-list">
                 {recent.data.map((h) => (
                   <div key={h.id}>
@@ -669,8 +669,8 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
         if (!cur || v.version <= cur.version) return;
         if (mode === 'view') {
           const p = await load(true);
-          if (p) toast(t('„{title}“ wurde von {name} aktualisiert', { title: p.title, name: v.updated_by_name || t('jemandem') }));
-        } else setRemote({ by: v.updated_by_name || t('Jemand') });
+          if (p) toast(t('“{title}” was updated by {name}', { title: p.title, name: v.updated_by_name || t('someone') }));
+        } else setRemote({ by: v.updated_by_name || t('Someone') });
       } catch {
         /* offline or gone: the next round tries again */
       }
@@ -695,33 +695,33 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
         await load(true);
-        toast(t('Die Seite wurde inzwischen geändert – bitte noch einmal abhaken.'));
+        toast(t('The page has changed in the meantime – please tick it again.'));
       } else toastError(e);
       throw e;
     }
   };
 
-  if (err) return <Empty action={<Link to="wiki" className="btn secondary">{t('Zur Wiki-Übersicht')}</Link>}>{err}</Empty>;
+  if (err) return <Empty action={<Link to="wiki" className="btn secondary">{t('Go to the wiki overview')}</Link>}>{err}</Empty>;
   if (!page) return <Spinner />;
   const edit = mode === 'edit';
   const canEdit = page.access !== 'view';
   const space = spaces.find((s) => s.id === page.space_id);
   const aiOn = true;
   const exportUrl = (format: string, children = false) => withLocation(`/api/wiki/pages/${page.id}/export?format=${format}${children ? '&children=1' : ''}`);
-  const statusText: Record<SaveState, string> = { saved: t('Gespeichert'), dirty: t('Ungespeichert …'), saving: t('Speichert …'), err: t('Speichern fehlgeschlagen'), conflict: t('Konflikt') };
+  const statusText: Record<SaveState, string> = { saved: t('Saved'), dirty: t('Unsaved …'), saving: t('Saving …'), err: t('Saving failed'), conflict: t('Conflict') };
 
   const remove = async () => {
-    if (!confirmAsk(t('„{title}“ in den Papierkorb legen?{children} Du kannst sie 30 Tage lang wiederherstellen.', { title: page.title, children: page.children?.length ? t.plural(page.children.length, { other: ' Die {n} Unterseiten kommen mit.' }) : '' }))) return;
+    if (!confirmAsk(t('Move “{title}” to the trash?{children} You can restore it for 30 days.', { title: page.title, children: page.children?.length ? t.plural(page.children.length, { other: ' Its {n} subpages go along.' }) : '' }))) return;
     if (edit && changed()) setSave('saved');
     saved.current = draftRef.current;
-    const r = await act(() => api.del(`/api/wiki/pages/${page.id}`), t('In den Papierkorb gelegt'));
+    const r = await act(() => api.del(`/api/wiki/pages/${page.id}`), t('Moved to the trash'));
     if (r) {
       refresh();
       navigate(page.parent_id ? `wiki/${page.parent_id}` : 'wiki');
     }
   };
   const duplicate = async (children: boolean) => {
-    const r = await act(() => api.post(`/api/wiki/pages/${page.id}/duplicate`, { children }), t('Kopie angelegt'));
+    const r = await act(() => api.post(`/api/wiki/pages/${page.id}/duplicate`, { children }), t('Copy created'));
     if (r) {
       refresh();
       navigate(`wiki/${r.id}`);
@@ -738,12 +738,12 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
   const insertAi = (text: string) => {
     setDraft((d) => ({ ...d, body: `${d.body.replace(/\s+$/, '')}\n\n${text}`.trim() }));
     setDlg(null);
-    toast(t('Eingefügt – die Seite wird gespeichert.'));
+    toast(t('Inserted – the page is being saved.'));
   };
   const replaceAi = (text: string, selection: boolean) => {
     setDraft((d) => ({ ...d, body: selection && aiSel && d.body.includes(aiSel) ? d.body.replace(aiSel, () => text) : text }));
     setDlg(null);
-    toast(t('Ersetzt – die alte Fassung bleibt im Verlauf.'));
+    toast(t('Replaced – the old version stays in the history.'));
   };
   const openAi = (sel: string) => {
     if (!edit) startEdit(page);
@@ -754,10 +754,10 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
   return (
     <div className={`wkp-doc${edit ? ' wide' : ''}`}>
       <div className="wkp-toolbar">
-        <button className="btn secondary small wkp-drawer-btn" onClick={openDrawer} aria-label={t('Seitenbaum öffnen')}>
-          <PanelLeft size={15} /> {t('Seiten')}
+        <button className="btn secondary small wkp-drawer-btn" onClick={openDrawer} aria-label={t('Open page tree')}>
+          <PanelLeft size={15} /> {t('Pages')}
         </button>
-        <nav className="wkp-crumbs" aria-label={t('Pfad')}>
+        <nav className="wkp-crumbs" aria-label={t('Path')}>
           <Link to="wiki">{space ? `${space.icon} ${space.name}`.trim() : 'Wiki'}</Link>
           {page.path.map((p: any) => (
             <span key={p.id} className="ck-row" style={{ gap: 4 }}>
@@ -771,42 +771,42 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
             {statusText[save]}
           </span>
         )}
-        <button className="btn secondary small" onClick={fav} aria-pressed={page.favorite} title={page.favorite ? t('Aus Favoriten entfernen') : t('Zu Favoriten')} aria-label={t('Favorit')}>
+        <button className="btn secondary small" onClick={fav} aria-pressed={page.favorite} title={page.favorite ? t('Remove from favourites') : t('Add to favourites')} aria-label={t('Favourite')}>
           <Star size={15} fill={page.favorite ? 'currentColor' : 'none'} />
         </button>
         <button className="btn secondary small" onClick={() => setPanel(!panel)} data-tour="wiki-comments-btn">
-          <MessageSquare size={15} /> {t('Kommentare')}{(counts?.total ?? page.comments.total) > 0 ? ` (${counts?.total ?? page.comments.total})` : ''}
+          <MessageSquare size={15} /> {t('Comments')}{(counts?.total ?? page.comments.total) > 0 ? ` (${counts?.total ?? page.comments.total})` : ''}
         </button>
         <button className="btn secondary small" onClick={() => setDlg('share')} data-tour="wiki-share" disabled={!canEdit && !page.shares}>
-          <Share2 size={15} /> {t('Teilen')}
+          <Share2 size={15} /> {t('Share')}
         </button>
         {canEdit && (edit ? (
           <button className="btn small" onClick={finish} data-tour="wiki-done">
-            {t('Fertig')}
+            {t('Done')}
           </button>
         ) : (
           <button className="btn small" onClick={() => startEdit(page)} data-tour="wiki-edit">
-            <Pencil size={14} /> {t('Bearbeiten')}
+            <Pencil size={14} /> {t('Edit')}
           </button>
         ))}
         <Menu
-          title={t('Mehr')}
+          title={t('More')}
           tour="wiki-more"
           trigger={<MoreHorizontal size={16} />}
           items={[
-            { label: t('Verlauf'), icon: <History size={15} />, onClick: () => setDlg('versions') },
-            { label: t('Unterseite anlegen'), icon: <FilePlus2 size={15} />, onClick: () => newChild(page.id, page.space_id), hidden: !canEdit },
-            { label: t('KI-Schreibhilfe …'), icon: <Sparkles size={15} />, onClick: () => openAi(''), hidden: !canEdit || !aiOn },
-            { label: t('Duplizieren'), icon: <CopyIcon size={15} />, onClick: () => void duplicate(false), hidden: !canEdit },
-            { label: t('Mit Unterseiten duplizieren'), icon: <CopyIcon size={15} />, onClick: () => void duplicate(true), hidden: !canEdit || !page.children?.length },
-            { label: t('Verschieben …'), icon: <FolderInput size={15} />, onClick: () => setDlg('move'), hidden: !canEdit },
+            { label: t('History'), icon: <History size={15} />, onClick: () => setDlg('versions') },
+            { label: t('Create subpage'), icon: <FilePlus2 size={15} />, onClick: () => newChild(page.id, page.space_id), hidden: !canEdit },
+            { label: t('AI writing help …'), icon: <Sparkles size={15} />, onClick: () => openAi(''), hidden: !canEdit || !aiOn },
+            { label: t('Duplicate'), icon: <CopyIcon size={15} />, onClick: () => void duplicate(false), hidden: !canEdit },
+            { label: t('Duplicate with subpages'), icon: <CopyIcon size={15} />, onClick: () => void duplicate(true), hidden: !canEdit || !page.children?.length },
+            { label: t('Move …'), icon: <FolderInput size={15} />, onClick: () => setDlg('move'), hidden: !canEdit },
             { sep: true, label: '' },
-            { label: t('Als Markdown laden'), href: exportUrl('md') },
-            { label: t('Als PDF laden'), href: exportUrl('pdf') },
-            { label: t('Mit Unterseiten als Markdown'), href: exportUrl('md', true), hidden: !page.children?.length },
-            { label: t('Mit Unterseiten als PDF'), href: exportUrl('pdf', true), hidden: !page.children?.length },
+            { label: t('Download as Markdown'), href: exportUrl('md') },
+            { label: t('Download as PDF'), href: exportUrl('pdf') },
+            { label: t('With subpages as Markdown'), href: exportUrl('md', true), hidden: !page.children?.length },
+            { label: t('With subpages as PDF'), href: exportUrl('pdf', true), hidden: !page.children?.length },
             { sep: true, label: '' },
-            { label: t('In den Papierkorb'), icon: <Trash2 size={15} />, danger: true, onClick: () => void remove(), hidden: !canEdit },
+            { label: t('Move to trash'), icon: <Trash2 size={15} />, danger: true, onClick: () => void remove(), hidden: !canEdit },
           ]}
         />
       </div>
@@ -814,7 +814,7 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
       {(save === 'conflict' || remote) && edit && (
         <div className="ck-banner err" role="alert">
           <span className="grow">
-            {save === 'conflict' ? saveErr || t('Die Seite wurde inzwischen geändert.') : t('{name} hat diese Seite gerade geändert. Wenn du weiterschreibst, kann es zu einem Konflikt kommen.', { name: remote!.by })}
+            {save === 'conflict' ? saveErr || t('The page has changed in the meantime.') : t('{name} has just changed this page. If you keep writing, there may be a conflict.', { name: remote!.by })}
           </span>
           <button
             className="btn small secondary"
@@ -823,15 +823,15 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
               if (p) startEdit(p);
             }}
           >
-            {t('Neu laden (meine Änderungen verwerfen)')}
+            {t('Reload (discard my changes)')}
           </button>
           {save === 'conflict' && (
             <>
-              <button className="btn small secondary" onClick={() => void navigator.clipboard?.writeText(draft.body).then(() => toast(t('Text kopiert')))}>
-                {t('Meinen Text kopieren')}
+              <button className="btn small secondary" onClick={() => void navigator.clipboard?.writeText(draft.body).then(() => toast(t('Text copied')))}>
+                {t('Copy my text')}
               </button>
               <button className="btn small" onClick={() => void saveNow(true)}>
-                {t('Meine Fassung behalten')}
+                {t('Keep my version')}
               </button>
             </>
           )}
@@ -841,21 +841,21 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
         <div className="ck-banner err" role="alert">
           <span className="grow">{saveErr}</span>
           <button className="btn small" onClick={() => void saveNow()}>
-            {t('Erneut versuchen')}
+            {t('Try again')}
           </button>
         </div>
       )}
       {!edit && page.published?.outdated && canEdit && (
         <div className="ck-banner">
-          <span className="grow">{t('Im Help Center steht noch eine ältere Fassung dieser Seite.')}</span>
+          <span className="grow">{t('The help center still shows an older version of this page.')}</span>
           <button className="btn small" onClick={() => setDlg('share')}>
-            {t('Aktualisieren')}
+            {t('Update')}
           </button>
         </div>
       )}
 
       <div className="wkp-head">
-        <button className={`wkp-icon-btn${page.icon || draft.icon ? '' : ' empty'}`} disabled={!edit} onClick={() => setDlg('icon')} aria-label={t('Symbol ändern')} title={edit ? t('Symbol ändern') : undefined}>
+        <button className={`wkp-icon-btn${page.icon || draft.icon ? '' : ' empty'}`} disabled={!edit} onClick={() => setDlg('icon')} aria-label={t('Change icon')} title={edit ? t('Change icon') : undefined}>
           {(edit ? draft.icon : page.icon) || (edit ? '＋' : '')}
         </button>
         <input
@@ -864,8 +864,8 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
           value={edit ? draft.title : page.title}
           readOnly={!edit}
           maxLength={200}
-          aria-label={t('Titel der Seite')}
-          placeholder={t('Titel')}
+          aria-label={t('Page title')}
+          placeholder={t('Title')}
           onChange={(e) => setDraft({ ...draft, title: e.target.value })}
           data-tour="wiki-title"
         />
@@ -873,18 +873,18 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
       <div className="wkp-meta">
         <span className="ck-row" style={{ gap: 6 }}>
           <Avatar name={page.updated_by_name || page.created_by_name || '?'} size={20} />
-          {page.updated_by_name || page.created_by_name || t('Unbekannt')} · {ago(page.updated_at)}
+          {page.updated_by_name || page.created_by_name || t('Unknown')} · {ago(page.updated_at)}
         </span>
         <span title={dt(page.created_at)}>{t('Version')} {page.version}</span>
-        <span>{page.words} {t('Wörter')}</span>
+        <span>{page.words} {t('words')}</span>
         {page.tasks.total > 0 && (
           <span>
             ✅ {page.tasks.done}/{page.tasks.total}
           </span>
         )}
-        {page.published && <span className="badge green">{t('Im Help Center')}</span>}
+        {page.published && <span className="badge green">{t('In the help center')}</span>}
         {page.shares > 0 && <span className="badge blue">{page.shares} {t('Link')}{page.shares > 1 ? 's' : ''}</span>}
-        {!canEdit && <span className="badge gray">{t('Nur lesen')}</span>}
+        {!canEdit && <span className="badge gray">{t('Read only')}</span>}
       </div>
 
       {edit ? (
@@ -896,18 +896,18 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
               <Prose html={page.html} store={store} onToggle={canEdit ? toggle : undefined} />
             ) : (
               <p className="muted">
-                {t('Diese Seite ist noch leer.')}{' '}
+                {t('This page is still empty.')}{' '}
                 {canEdit && (
                   <a href="#" onClick={(e) => (e.preventDefault(), startEdit(page))}>
-                    {t('Jetzt schreiben')}
+                    {t('Write now')}
                   </a>
                 )}
               </p>
             )}
           </div>
           {page.toc.length > 1 && (
-            <nav className="wkp-toc" aria-label={t('Inhalt')} data-tour="wiki-toc">
-              <b>{t('Auf dieser Seite')}</b>
+            <nav className="wkp-toc" aria-label={t('Content')} data-tour="wiki-toc">
+              <b>{t('On this page')}</b>
               {page.toc.map((entry: any) => (
                 <a key={entry.id} href={`#${entry.id}`} style={{ paddingLeft: Math.max(0, entry.level - 2) * 12 }} onClick={(e) => (e.preventDefault(), document.getElementById(entry.id)?.scrollIntoView({ behavior: 'smooth', block: 'start' }))}>
                   {entry.text}
@@ -922,7 +922,7 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
         <div className="wkp-sub">
           {page.children.length > 0 && (
             <>
-              <h4>{t('Unterseiten')}</h4>
+              <h4>{t('Subpages')}</h4>
               {page.children.map((c: any) => (
                 <Link key={c.id} to={`wiki/${c.id}`}>
                   {c.icon || <FileText size={14} />} {c.title}
@@ -932,7 +932,7 @@ function PageView({ id, spaces, pages, people, store, refresh, newChild, openDra
           )}
           {page.backlinks.length > 0 && (
             <>
-              <h4 style={{ marginTop: 8 }}>{t('Verlinkt von')}</h4>
+              <h4 style={{ marginTop: 8 }}>{t('Linked from')}</h4>
               {page.backlinks.map((c: any) => (
                 <Link key={c.id} to={`wiki/${c.id}`}>
                   {c.icon || <FileText size={14} />} {c.title}

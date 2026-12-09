@@ -61,8 +61,8 @@ export function McpServers({ agency = false }: { agency?: boolean }) {
         </div>
         <p className="muted small">
           {agency
-            ? 'Externe MCP-Server für alle oder ausgewählte Sub-Accounts: HyperLevel liest ihre Werkzeuge, du gibst einzelne frei – nutzbar in Workflows („MCP-Werkzeug ausführen“), im KI-Agenten und optional über HyperLevels eigenes /mcp für Claude & Codex.'
-            : 'Werkzeuge aus anderen MCP-Servern für diesen Sub-Account – eigene und die von der Agentur freigegebenen. Nur freigegebene Werkzeuge laufen; HyperLevel ruft sie serverseitig auf und behandelt Antworten als Daten.'}
+            ? 'Externe MCP-Server for alle or ausgewählte Sub-Accounts: HyperLevel liest ihre Werkzeuge, du gibst einzelne frei – nutzbar in Workflows („MCP-Werkzeug ausführen“), in KI-Agenten and optional over HyperLevels eigenes /mcp for Claude & Codex.'
+            : 'Werkzeuge from anderen MCP-Servern for diesen Sub-Account – eigene and the von the Agentur freigegebenen. Nur freigegebene Werkzeuge laufen; HyperLevel ruft sie serverseitig on and behandelt Antworten as Daten.'}
         </p>
         {servers.length ? (
           <div className="cx-conns">
@@ -76,7 +76,7 @@ export function McpServers({ agency = false }: { agency?: boolean }) {
                     {s.name} {s.scope === 'agency' && !agency && <Badge tone="purple">Agentur</Badge>}
                   </strong>
                   <span className="muted small">
-                    {s.url_hint} · {s.enabled_count}/{s.tools_count} Werkzeuge frei{s.expose_mcp ? ' · über /mcp' : ''}
+                    {s.url_hint} · {s.enabled_count}/{s.tools_count} Werkzeuge frei{s.expose_mcp ? ' · over /mcp' : ''}
                   </span>
                 </div>
                 <Badge tone={AUTH[s.auth]?.[1] ?? 'gray'}>{AUTH[s.auth]?.[0] ?? s.auth}</Badge>
@@ -169,18 +169,18 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
     }
     if (canInternal) body.allow_private = !!f.allow_private;
     if (agency) body.share = f.share?.includes('*') ? '*' : (f.share ?? []);
-    const r = await act(() => (editing ? api.patch<Json>(`${base}/${f.id}`, body) : api.post<Json>(base, body)), 'Gespeichert');
+    const r = await act(() => (editing ? api.patch<Json>(`${base}/${f.id}`, body) : api.post<Json>(base, body)), 'Saved');
     if (r) onSaved(r);
   };
   const scopes: [string, string][] = agency
     ? [
-        ['server', 'Ein Zugang für alle (die Agentur verbindet)'],
+        ['server', 'a Zugang for alle (the Agentur verbindet)'],
         ['location', 'Je Sub-Account (jeder Sub-Account verbindet selbst)'],
-        ['user', 'Je Nutzer (nicht in Workflows)'],
+        ['user', 'Per user (not in workflows)'],
       ]
     : [
-        ['server', 'Ein Zugang für diesen Sub-Account'],
-        ['user', 'Je Nutzer (nicht in Workflows)'],
+        ['server', 'a Zugang for diesen Sub-Account'],
+        ['user', 'Per user (not in workflows)'],
       ];
   return (
     <Modal
@@ -197,12 +197,12 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
         <Field label="Name">
           <Input value={f.name} onChange={(v) => set({ name: v })} placeholder="z. B. Notion" />
         </Field>
-        <Field label="Server-Adresse" hint={editing ? `Gespeichert: ${f.url_hint} – nur ausfüllen, um sie zu ändern (Verbindungen und Freigaben starten dann neu).` : 'Streamable HTTP (…/mcp) oder älteres SSE (…/sse). Platzhalter wie <zone> ersetzen. Die Adresse wird verschlüsselt gespeichert.'}>
+        <Field label="Server-Adresse" hint={editing ? `Gespeichert: ${f.url_hint} – nur ausfüllen, um sie zu ändern (Verbindungen und Freigaben starten dann neu).` : 'Streamable HTTP (…/mcp) or älteres SSE (…/sse). Platzhalter wie <zone> ersetzen. the Adresse is verschlüsselt gespeichert.'}>
           <Input value={editing ? (f.url_new ?? '') : f.url} onChange={(v) => set(editing ? { url_new: v } : { url: v })} placeholder="https://mcp.example.com/mcp" />
         </Field>
         <div className="row">
           <div className="grow">
-            <Field label="Anmeldung">
+            <Field label="Sign-in">
               <Select value={f.auth} onChange={(v) => set({ auth: v })} options={[['none', 'Ohne Anmeldung'], ['bearer', 'Token / API-Schlüssel'], ['oauth', 'OAuth 2.1 („Verbinden“)']]} />
             </Field>
           </div>
@@ -220,7 +220,7 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
               </Field>
             </div>
             <div className="grow">
-              <Field label="Token" hint={f.token_hint || 'Bei „Authorization“ setzt HyperLevel „Bearer “ davor. Verschlüsselt gespeichert, nie wieder angezeigt.'}>
+              <Field label="Token" hint={f.token_hint || 'for „Authorization“ setzt HyperLevel „Bearer “ davor. Verschlüsselt gespeichert, never wieder angezeigt.'}>
                 <Input type="password" value={f.secret} onChange={(v) => set({ secret: v })} autoComplete="off" placeholder={f.secret_set ? `gespeichert ${f.secret_hint}` : ''} />
               </Field>
             </div>
@@ -228,10 +228,10 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
         )}
         {f.auth === 'oauth' && (
           <>
-            <Field label="Zugang gilt für">
+            <Field label="Zugang gilt for">
               <Select value={f.token_scope ?? 'server'} onChange={(v) => set({ token_scope: v })} options={scopes} />
             </Field>
-            <Field label="Scopes (optional)" hint="Leer = was der Server vorschlägt.">
+            <Field label="Scopes (optional)" hint="Leer = what the Server vorschlägt.">
               <Input value={f.oauth_scope ?? ''} onChange={(v) => set({ oauth_scope: v })} placeholder="z. B. read write" />
             </Field>
             <p className="muted small">Die meisten Server registrieren HyperLevel automatisch (Dynamic Client Registration). Sonst eine eigene OAuth-App beim Anbieter anlegen – Rückleitungs-Adresse:</p>
@@ -244,15 +244,15 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
               </div>
               <div className="grow">
                 <Field label="Client-Secret">
-                  <Input type="password" value={f.oauth_client_secret} onChange={(v) => set({ oauth_client_secret: v })} autoComplete="off" placeholder={f.oauth?.client?.secret_set ? 'gespeichert' : ''} />
+                  <Input type="password" value={f.oauth_client_secret} onChange={(v) => set({ oauth_client_secret: v })} autoComplete="off" placeholder={f.oauth?.client?.secret_set ? 'stored' : ''} />
                 </Field>
               </div>
             </div>
           </>
         )}
         {agency && (
-          <Field label="Für welche Sub-Accounts">
-            <Check checked={!!f.share?.includes('*')} onChange={(v) => set({ share: v ? ['*'] : [] })} label="Alle Sub-Accounts" />
+          <Field label="for welche Sub-Accounts">
+            <Check checked={!!f.share?.includes('*')} onChange={(v) => set({ share: v ? ['*'] : [] })} label="All sub-accounts" />
             {!f.share?.includes('*') && (
               <div className="grid2">
                 {locations.map((l) => (
@@ -263,8 +263,8 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
           </Field>
         )}
         <Check checked={!!f.expose_agent} onChange={(v) => set({ expose_agent: v })} label="Freigegebene Werkzeuge im KI-Agenten anbieten" />
-        <Check checked={!!f.expose_mcp} onChange={(v) => set({ expose_mcp: v })} label="Über HyperLevels /mcp an Claude, Codex & Co. weitergeben (als ext_…)" />
-        {canInternal && <Check checked={!!f.allow_private} onChange={(v) => set({ allow_private: v })} label={`Internes Netz erlauben (Server im LAN/Docker-Netz${f.self_hosted ? ' – bei selbst gehosteten Servern üblich' : ''}) – nur die Agentur`} />}
+        <Check checked={!!f.expose_mcp} onChange={(v) => set({ expose_mcp: v })} label="over HyperLevels /mcp to Claude, Codex & Co. weitergeben (as ext_…)" />
+        {canInternal && <Check checked={!!f.allow_private} onChange={(v) => set({ allow_private: v })} label={`Internes Netz erlauben (Server im LAN/Docker-Netz${f.self_hosted ? ' – for selbst gehosteten Servern üblich' : ''}) – nur die Agentur`} />}
       </div>
     </Modal>
   );
@@ -306,7 +306,7 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
         {v.auth === 'oauth' && (
           <p className="small">
             {conn.connected ? <Badge tone="green">verbunden</Badge> : <Badge tone="yellow">nicht verbunden</Badge>}{' '}
-            {conn.per === 'location' ? 'Jeder Sub-Account verbindet selbst.' : conn.per === 'user' ? 'Jeder Nutzer verbindet sein eigenes Konto (nicht in Workflows).' : 'Ein Zugang für alle.'}
+            {conn.per === 'location' ? 'Jeder Sub-Account verbindet selbst.' : conn.per === 'user' ? 'Jeder Nutzer verbindet sein eigenes Konto (nicht in Workflows).' : 'a Zugang for alle.'}
             {conn.expires_at ? ` Token bis ${dt(conn.expires_at)} (wird automatisch erneuert).` : ''}
           </p>
         )}
@@ -321,11 +321,11 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
                 if (r?.url) location.href = r.url;
               }}
             >
-              {conn.connected ? 'Neu verbinden' : 'Verbinden'}
+              {conn.connected ? 'Reconnect' : 'Connect'}
             </button>
           )}
           {ownOAuth && conn.connected && (
-            <button className="btn small ghost" onClick={async () => (await run('disc', () => api.del(`${base}/${id}/oauth`), 'Getrennt')) && s.reload()}>
+            <button className="btn small ghost" onClick={async () => (await run('disc', () => api.del(`${base}/${id}/oauth`), 'Disconnected')) && s.reload()}>
               Trennen
             </button>
           )}
@@ -338,14 +338,14 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
               s.reload();
             }}
           >
-            {busy === 'test' ? 'Teste …' : 'Testen'}
+            {busy === 'test' ? 'Testing …' : 'Test'}
           </button>
           {v.editable && (
             <>
               <button className="btn small ghost" onClick={() => onEdit(v)}>
                 Bearbeiten
               </button>
-              <button className="btn small ghost" onClick={async () => confirmAsk(`${v.name} löschen? Workflows mit seinen Werkzeugen schlagen dann fehl.`) && (await act(() => api.del(`${base}/${id}`), 'Gelöscht')) && onClose()}>
+              <button className="btn small ghost" onClick={async () => confirmAsk(`${v.name} löschen? Workflows mit seinen Werkzeugen schlagen dann fehl.`) && (await act(() => api.del(`${base}/${id}`), 'Deleted')) && onClose()}>
                 Löschen
               </button>
             </>
@@ -398,7 +398,7 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
         {v.editable && (
           <div className="row" style={{ gap: 16, marginTop: 8 }}>
             <Check checked={v.expose_agent} onChange={async (x) => (await act(() => api.patch(`${base}/${id}`, { expose_agent: x }))) && s.reload()} label="Im KI-Agenten" />
-            <Check checked={v.expose_mcp} onChange={async (x) => (await act(() => api.patch(`${base}/${id}`, { expose_mcp: x }))) && s.reload()} label="Über HyperLevels /mcp (Claude, Codex)" />
+            <Check checked={v.expose_mcp} onChange={async (x) => (await act(() => api.patch(`${base}/${id}`, { expose_mcp: x }))) && s.reload()} label="over HyperLevels /mcp (Claude, Codex)" />
           </div>
         )}
         {!agency && v.tools.some((t: Json) => t.enabled) && <TryTool server={v} />}
@@ -462,15 +462,15 @@ function TryTool({ server }: { server: Json }) {
 // --- workflow step -------------------------------------------------------------------------------------------------
 
 const CONTACT_TARGETS: [string, string][] = [
-  ['email', 'E-Mail'],
-  ['phone', 'Telefon'],
-  ['first_name', 'Vorname'],
-  ['last_name', 'Nachname'],
-  ['company', 'Firma'],
-  ['address', 'Adresse'],
-  ['city', 'Ort'],
-  ['postal_code', 'PLZ'],
-  ['country', 'Land'],
+  ['email', 'Email'],
+  ['phone', 'Phone'],
+  ['first_name', 'First name'],
+  ['last_name', 'Last name'],
+  ['company', 'Company'],
+  ['address', 'Address'],
+  ['city', 'City'],
+  ['postal_code', 'Postcode'],
+  ['country', 'Country'],
   ['website', 'Website'],
 ];
 
@@ -497,12 +497,12 @@ export function McpToolStep({ step, set, customFields }: { step: Json; set: (p: 
       <div className="row">
         <div className="grow">
           <Field label="MCP-Server">
-            <Select value={step.server_id} onChange={(v) => set({ server_id: v, tool: '', arguments: {} })} placeholder="wählen…" options={servers.map((s) => [s.id, `${s.name}${s.scope === 'agency' ? ' (Agentur)' : ''}`] as [string, string])} />
+            <Select value={step.server_id} onChange={(v) => set({ server_id: v, tool: '', arguments: {} })} placeholder="choose…" options={servers.map((s) => [s.id, `${s.name}${s.scope === 'agency' ? ' (Agentur)' : ''}`] as [string, string])} />
           </Field>
         </div>
         <div className="grow">
           <Field label="Werkzeug">
-            <Select value={step.tool} onChange={(v) => set({ tool: v, arguments: {} })} placeholder="wählen…" options={(server?.tools ?? []).map((t: Json) => [t.name, t.title || t.name] as [string, string])} />
+            <Select value={step.tool} onChange={(v) => set({ tool: v, arguments: {} })} placeholder="choose…" options={(server?.tools ?? []).map((t: Json) => [t.name, t.title || t.name] as [string, string])} />
           </Field>
         </div>
       </div>
@@ -521,9 +521,9 @@ export function McpToolStep({ step, set, customFields }: { step: Json; set: (p: 
                 <Input value={m.from} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, from: v } : x)) })} placeholder="z. B. id" />
               </div>
               <div className="grow">
-                <Select value={m.to} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, to: v } : x)) })} placeholder="Kontaktfeld" options={targets} />
+                <Select value={m.to} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, to: v } : x)) })} placeholder="Contact field" options={targets} />
               </div>
-              <button className="icon-btn" aria-label="Entfernen" onClick={() => set({ map: map.filter((_, j) => j !== i) })}>
+              <button className="icon-btn" aria-label="Remove" onClick={() => set({ map: map.filter((_, j) => j !== i) })}>
                 ✕
               </button>
             </div>

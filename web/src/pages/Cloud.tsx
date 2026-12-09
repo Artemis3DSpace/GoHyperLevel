@@ -51,7 +51,7 @@ function Checklist() {
 
 function Overview({ me, owner, onTab }: { me: CloudMe; owner: boolean; onTab: (t: string) => void }) {
   const t = me.tenant;
-  const every = t.plan.interval === 'year' ? 'Jahr' : 'Monat';
+  const every = t.plan.interval === 'year' ? 'Year' : 'Month';
   return (
     <>
       <div className="card" data-tour="cloud-plan">
@@ -61,7 +61,7 @@ function Overview({ me, owner, onTab }: { me: CloudMe; owner: boolean; onTab: (t
             <h2>
               {t.plan.name} <Badge tone={PHASE_TONE[t.phase] ?? 'gray'}>{t.phase_label}</Badge> {t.cancel_at_period_end && <Badge tone="yellow">gekündigt</Badge>}
             </h2>
-            <p className="muted">{t.plan.key === 'solo' ? 'Eine Person, alle Funktionen.' : t.plan.key === 'team' ? 'Unbegrenzt Nutzer, alle Funktionen.' : 'Unbegrenzt Nutzer und Kunden-Accounts, White-Label inklusive.'}</p>
+            <p className="muted">{t.plan.key === 'solo' ? 'Eine Person, alle Funktionen.' : t.plan.key === 'team' ? 'Unbegrenzt Nutzer, alle Funktionen.' : 'Unbegrenzt Nutzer and Kunden-Accounts, White-Label inklusive.'}</p>
           </div>
           <div className="saas-price">
             {t.comped ? 'geschenkt' : money(t.plan.price_cents, t.plan.currency)}
@@ -69,7 +69,7 @@ function Overview({ me, owner, onTab }: { me: CloudMe; owner: boolean; onTab: (t
           </div>
         </div>
         <ul className="saas-facts">
-          {t.phase === 'trial' && t.trial_end && <li>Testphase bis {d(t.trial_end)}{t.billing === 'manual' ? ' – danach schreibgeschützt, solange kein Tarif gewählt ist' : ''}</li>}
+          {t.phase === 'trial' && t.trial_end && <li>Testphase bis {d(t.trial_end)}{t.billing === 'manual' ? ' – danach schreibgeschützt, solange kein Tarif gewählt is' : ''}</li>}
           {t.current_period_end && t.billing === 'stripe' && <li>{t.cancel_at_period_end ? `Endet am ${d(t.current_period_end)}` : `Nächste Verlängerung: ${d(t.current_period_end)}`}</li>}
           {t.comped && t.comp_until && <li>Geschenkt bis {d(t.comp_until)}</li>}
           {t.phase === 'past_due' && t.grace_until && <li>Bitte Zahlung bis {d(t.grace_until)} erledigen – danach wird das Konto schreibgeschützt.</li>}
@@ -129,14 +129,14 @@ function CancelModal({ t, onClose, onDone }: { t: Tenant; onClose: () => void; o
   const [comment, setComment] = useState('');
   return (
     <Modal
-      title="Abo kündigen"
+      title="Cancel subscription"
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
             Abbrechen
           </button>
-          <button className="btn danger" onClick={async () => (await act(() => api.post('/api/cloud/cancel', { reason, comment }), 'Gekündigt')) && (onDone(), onClose())}>
+          <button className="btn danger" onClick={async () => (await act(() => api.post('/api/cloud/cancel', { reason, comment }), 'Cancelled')) && (onDone(), onClose())}>
             Zum Ende des Zeitraums kündigen
           </button>
         </>
@@ -145,7 +145,7 @@ function CancelModal({ t, onClose, onDone }: { t: Tenant; onClose: () => void; o
       <p>
         Dein Abo „{t.plan.name}“ läuft bis {d(t.current_period_end ?? t.trial_end) || 'zum Ende des Zeitraums'} weiter, danach ist das Konto schreibgeschützt. Du kannst die Kündigung bis dahin zurücknehmen und jederzeit alle Daten exportieren.
       </p>
-      <Field label="Warum kündigst du? (hilft uns, besser zu werden)">
+      <Field label="Warum kündigst du? (hilft uns, besser to are)">
         <Select value={reason} onChange={setReason} options={REASONS} />
       </Field>
       <Field label="Möchtest du etwas ergänzen? (optional)">
@@ -166,13 +166,13 @@ function PlanTab({ me, reload }: { me: CloudMe; reload: () => void }) {
   const choose = async (c: Card) => {
     if (t.billing === 'stripe' && !t.read_only) {
       if (c.key === t.plan.key && interval === t.plan.interval) return;
-      if (!window.confirm(`Auf „${c.name}“ (${interval === 'year' ? 'jährlich' : 'monatlich'}) wechseln? Der Preis wird anteilig verrechnet.`)) return;
-      if (await act(() => api.post('/api/cloud/plan', { plan: c.key, interval }), 'Tarif geändert')) reload();
+      if (!window.confirm(`Auf „${c.name}“ (${interval === 'year' ? 'yearly' : 'monthly'}) wechseln? Der Preis wird anteilig verrechnet.`)) return;
+      if (await act(() => api.post('/api/cloud/plan', { plan: c.key, interval }), 'Plan changed')) reload();
     } else if (t.billing === 'manual' && !t.read_only && t.status !== 'canceled' && t.stripe === false && t.phase !== 'comped') {
       // Trial without payment data: switch the plan first, paying is the next step.
-      if (c.key !== t.plan.key && (await act(() => api.post('/api/cloud/plan', { plan: c.key, interval }), 'Tarif geändert'))) reload();
+      if (c.key !== t.plan.key && (await act(() => api.post('/api/cloud/plan', { plan: c.key, interval }), 'Plan changed'))) reload();
     } else if (t.phase === 'comped') {
-      toast('Dein Tarif ist geschenkt – Änderungen macht der Anbieter.');
+      toast('Dein Tarif is geschenkt – Änderungen macht the Anbieter.');
     }
   };
   const subscribe = async (c: Card) => {
@@ -182,7 +182,7 @@ function PlanTab({ me, reload }: { me: CloudMe; reload: () => void }) {
   const needsSubscribe = (t.billing === 'manual' && t.phase !== 'comped') || (t.phase === 'canceled' && !t.deletion);
   return (
     <>
-      <div className="cloud-interval" role="group" aria-label="Abrechnung">
+      <div className="cloud-interval" role="group" aria-label="Charged">
         <button className={interval === 'month' ? 'on' : ''} onClick={() => setInterval('month')}>
           Monatlich
         </button>
@@ -216,7 +216,7 @@ function PlanTab({ me, reload }: { me: CloudMe; reload: () => void }) {
                 </button>
               ) : (
                 <button className={`btn${current && interval === t.plan.interval ? ' secondary' : ''}`} disabled={(current && interval === t.plan.interval) || t.read_only} onClick={() => choose(c)}>
-                  {current && interval === t.plan.interval ? 'Dein Tarif' : current ? 'Intervall ändern' : 'Wechseln'}
+                  {current && interval === t.plan.interval ? 'Dein Tarif' : current ? 'Intervall ändern' : 'Switch'}
                 </button>
               )}
             </div>
@@ -236,7 +236,7 @@ function PlanTab({ me, reload }: { me: CloudMe; reload: () => void }) {
           </button>
         )}
         {t.cancel_at_period_end ? (
-          <button className="btn secondary" onClick={async () => (await act(() => api.post('/api/cloud/cancel', { undo: true }), 'Abo läuft weiter')) && reload()}>
+          <button className="btn secondary" onClick={async () => (await act(() => api.post('/api/cloud/cancel', { undo: true }), 'Subscription continues')) && reload()}>
             Kündigung zurücknehmen
           </button>
         ) : (
@@ -286,7 +286,7 @@ function PlanTab({ me, reload }: { me: CloudMe; reload: () => void }) {
           </table>
 </div>
         ) : (
-          <Empty>{t.stripe ? 'Noch keine Rechnung – die erste kommt nach der Testphase.' : 'Sobald du ein Abo abschließt, erscheinen deine Rechnungen hier.'}</Empty>
+          <Empty>{t.stripe ? 'Noch keine Rechnung – die erste kommt nach der Testphase.' : 'Sobald du a Abo abschließt, erscheinen deine invoices here.'}</Empty>
         )}
       </div>
       {cancel && <CancelModal t={t} onClose={() => setCancel(false)} onDone={reload} />}
@@ -316,11 +316,11 @@ export function CloudAccount({ fallback }: { fallback?: ReactNode }) {
   }, [!!m]);
   if (!m) return me.loading ? <Spinner /> : (fallback ?? <Empty>Dieses Konto gehört zu keinem Cloud-Tarif.</Empty>);
   if (!m.customer) return <>{fallback ?? <Empty>Dieses Konto gehört zu keinem Cloud-Tarif.</Empty>}</>;
-  if (m.limited) return <Empty>{m.read_only ? 'Dieser Kunden-Account ist schreibgeschützt.' : 'Die Verwaltung deines Kunden-Accounts liegt bei deiner Agentur.'}</Empty>;
+  if (m.limited) return <Empty>{m.read_only ? 'Dieser Kunden-Account is schreibgeschützt.' : 'Die Verwaltung deines Kunden-Accounts liegt bei deiner Agentur.'}</Empty>;
   const t = m.tenant;
   const owner = m.role === 'owner';
   const tabs: [string, string][] = [
-    ['overview', 'Übersicht'],
+    ['overview', 'Overview'],
     ...(owner ? ([['plan', 'Tarif & Rechnungen']] as [string, string][]) : []),
     ['team', 'Team'],
     ...(t.entitlements.client_accounts ? ([['clients', 'Kunden & White-Label']] as [string, string][]) : []),
@@ -338,10 +338,10 @@ export function CloudAccount({ fallback }: { fallback?: ReactNode }) {
           <Icon name="lock" size={18} />
           <span className="grow">
             Dein Konto wird am {d(t.deletion.at)} gelöscht.
-            {t.deletion.reason === 'self' ? ' Du hast die Löschung angefordert.' : ' Exportiere vorher deine Daten – oder schließe ein Abo ab.'}
+            {t.deletion.reason === 'self' ? ' Du hast the Löschung angefordert.' : ' Exportiere vorher deine Daten – or schließe a Abo ab.'}
           </span>
           {owner && t.deletion.reason === 'self' && (
-            <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/cloud/delete/undo', {}), 'Löschung zurückgenommen')) && reload()}>
+            <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/cloud/delete/undo', {}), 'Deletion withdrawn')) && reload()}>
               Löschung zurücknehmen
             </button>
           )}
@@ -359,7 +359,7 @@ export function CloudAccount({ fallback }: { fallback?: ReactNode }) {
           <a href="/cloud/legal/agb" target="_blank" rel="noopener noreferrer">
             Lesen
           </a>
-          <button className="btn small" onClick={async () => (await act(() => api.post('/api/cloud/legal/accept', {}), 'Danke')) && reload()}>
+          <button className="btn small" onClick={async () => (await act(() => api.post('/api/cloud/legal/accept', {}), 'Thank you')) && reload()}>
             Bestätigen
           </button>
         </div>

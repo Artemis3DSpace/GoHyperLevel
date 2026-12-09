@@ -31,21 +31,21 @@ export function IosAppCard() {
   return (
     <div data-tour="ios-app">
       <h2>
-        <Smartphone size={18} style={{ verticalAlign: -3 }} /> iPhone & iPad {ios && standalone ? <Badge tone="green">{t('als App geöffnet')}</Badge> : ios ? <Badge>{t('im Browser')}</Badge> : null}
+        <Smartphone size={18} style={{ verticalAlign: -3 }} /> iPhone & iPad {ios && standalone ? <Badge tone="green">{t('opened as an app')}</Badge> : ios ? <Badge>{t('in the browser')}</Badge> : null}
       </h2>
       {ios && standalone ? (
         <ul className="ios-facts">
           <li>
-            {t('HyperLevel läuft hier als App vom Home-Bildschirm: eigenes Fenster, bleibt angemeldet, Mitteilungen möglich.')}
+            {t('HyperLevel runs here as an app from the home screen: its own window, stays signed in, notifications possible.')}
             {info.version ? ` (iOS ${info.version})` : '' /* i18n-ignore */}
           </li>
-          <li>{info.badge ? t('Zahl auf dem App-Symbol: wird angezeigt, sobald Mitteilungen erlaubt sind.') : t('Zahl auf dem App-Symbol: dieses iOS unterstützt sie nicht.')}</li>
-          <li>{ipad ? t('iPad: Seitenleiste, Zwei-Spalten-Ansichten, Tastaturkürzel (⌘/) und Stift (Scribble) sind eingeschaltet.') : t('Ziehe eine Seite oben nach unten, um sie neu zu laden.')}</li>
+          <li>{info.badge ? t('Number on the app icon: shown as soon as notifications are allowed.') : t('Number on the app icon: this iOS does not support it.')}</li>
+          <li>{ipad ? t('iPad: sidebar, two-column views, keyboard shortcuts (⌘/) and pencil (Scribble) are on.') : t('Pull a page down from the top to reload it.')}</li>
         </ul>
       ) : (
         <>
           <p className="muted">
-            {ios ? t('Mit einem Tipp auf den Home-Bildschirm wird HyperLevel zur App – mit Mitteilungen, Zahl auf dem Symbol und ohne Browserleisten.') : t('HyperLevel lässt sich auf iPhone und iPad als App installieren – ohne App Store, mit Mitteilungen und Zahl auf dem Symbol.')}
+            {ios ? t('One tap to the home screen turns HyperLevel into an app – with notifications, a number on the icon and no browser bars.') : t('HyperLevel can be installed as an app on iPhone and iPad – without the App Store, with notifications and a number on the icon.')}
           </p>
           <ol className="ios-steps">
             {/* the steps of ios/install.ts are German message ids */}
@@ -55,13 +55,13 @@ export function IosAppCard() {
           </ol>
           {!ios && (
             <>
-              <p className="muted small">{t('Adresse zum Öffnen auf dem iPhone oder iPad (in Safari):')}</p>
+              <p className="muted small">{t('Address to open on the iPhone or iPad (in Safari):')}</p>
               <CodeBox text={`${location.origin}/app`} />
             </>
           )}
           {ios && (
             <button className="btn small secondary" onClick={() => window.dispatchEvent(new Event(OPEN_INSTALL))}>
-              {t('Anleitung mit Bild zeigen')}
+              {t('Show illustrated instructions')}
             </button>
           )}
         </>

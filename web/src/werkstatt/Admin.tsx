@@ -15,7 +15,7 @@ interface AdminPlugin extends PluginBrief {
   review: { verdict: string; version: string; created_at: string } | null;
   market_version: string;
 }
-const VERDICT: Record<string, { label: string; tone: 'green' | 'yellow' | 'red' }> = { pass: { label: 'bestanden', tone: 'green' }, warn: { label: 'mit Hinweisen', tone: 'yellow' }, fail: { label: 'durchgefallen', tone: 'red' } };
+const VERDICT: Record<string, { label: string; tone: 'green' | 'yellow' | 'red' }> = { pass: { label: 'passed', tone: 'green' }, warn: { label: 'mit Hinweisen', tone: 'yellow' }, fail: { label: 'durchgefallen', tone: 'red' } };
 
 export function AgencyTab() {
   const l = useLoad(() => api.get<{ plugins: AdminPlugin[] }>('/api/marktplatz/admin/plugins'), []);
@@ -110,7 +110,7 @@ function SandboxCard({ s }: { s: Sandbox }) {
         </p>
       )}
       <p className="muted small">
-        {s.ok ? 'Skripte laufen in einem eigenen Prozess ohne Dateizugriff, ohne Unterprozesse und mit Speicher- und Zeitlimit; alle Daten gehen durch die Brücke, die die Berechtigungen prüft.' : 'Ohne Sandbox laufen nur deklarative Plugins (Schritte ohne Code). Plugins mit Skript lassen sich dann nicht aktivieren.'}
+        {s.ok ? 'Skripte laufen in einem eigenen Prozess without Dateizugriff, without Unterprozesse and with Speicher- and Zeitlimit; alle Daten gehen durch the Brücke, the the Berechtigungen prüft.' : 'Ohne Sandbox laufen nur deklarative Plugins (Schritte ohne Code). Plugins mit Skript lassen sich dann nicht aktivieren.'}
       </p>
       {s.probe && (
         <details>
@@ -151,7 +151,7 @@ export function PolicyTab() {
             onChange={(v) => set({ who: v as Policy['who'] })}
             options={[
               ['admins', 'Nur Admins (Standard)'],
-              ['team', 'Das Team (Personen mit Zugriff auf die Einstellungen)'],
+              ['team', 'the Team (Personen with Zugriff on the Settings)'],
               ['everyone', 'Alle Personen eines Sub-Accounts'],
             ]}
           />
@@ -167,8 +167,8 @@ export function PolicyTab() {
         <p className="muted small">
           Wer hier angehakt ist, darf bauen lassen – auch wenn oben „Nur Admins“ steht. Für alle anderen ändert sich nichts. Admins dürfen immer.
         </p>
-        <Check checked={p.approval} onChange={(v) => set({ approval: v })} label="Aufträge von Nicht-Admins brauchen die Freigabe eines Admins (mit Benachrichtigung per App, Push und E-Mail)" tour="wk-policy-approval" />
-        <Field label="KI-Budget je Sub-Account und Monat (US-Dollar)" hint="Alle KI-Kosten der Werkstatt (Plan, Bau, Änderungen, Prüfungen) zählen dazu. Ist es aufgebraucht, startet nichts Neues.">
+        <Check checked={p.approval} onChange={(v) => set({ approval: v })} label="Aufträge von Nicht-Admins brauchen the Freigabe a Admins (with Benachrichtigung per App, Push and E-Mail)" tour="wk-policy-approval" />
+        <Field label="KI-Budget je Sub-Account and month (US-Dollar)" hint="Alle KI-Kosten the Werkstatt (Plan, Bau, Änderungen, Prüfungen) zählen dazu. is es aufgebraucht, startet nichts Neues.">
           <Input type="number" min={0} step={0.5} value={p.budget_usd} onChange={(v) => set({ budget_usd: Number(v) })} />
         </Field>
         <details>
@@ -226,8 +226,8 @@ export function PolicyTab() {
               ))}
             </div>
             <Check checked={p.model_gate.newer} onChange={(v) => set({ model_gate: { ...p.model_gate, newer: v } })} label="Auch neuere Versionen dieser Familien (z. B. GPT-7 Sol, Claude Opus 5.6, Fable 6)" />
-            <Check checked={p.model_gate.stage1_normal} onChange={(v) => set({ model_gate: { ...p.model_gate, stage1_normal: v } })} label="Einrichtungen (Stufe 1, ohne Code) dürfen mit dem normalen Modell geplant und gebaut werden" />
-            <Field label="Eigene Muster" hint="Modell-IDs mit * als Platzhalter, ohne Groß-/Kleinschreibung, z. B. *mein-modell*. Mindestens drei feste Zeichen.">
+            <Check checked={p.model_gate.stage1_normal} onChange={(v) => set({ model_gate: { ...p.model_gate, stage1_normal: v } })} label="Einrichtungen (Stufe 1, without Code) dürfen with the normalen Modell geplant and gebaut are" />
+            <Field label="Eigene Muster" hint="Modell-IDs with * as Platzhalter, without Groß-/Kleinschreibung, z. B. *mein-modell*. Mindestens drei feste Zeichen.">
               <TagInput value={p.model_gate.extra} onChange={(v) => set({ model_gate: { ...p.model_gate, extra: v } })} placeholder="Muster + Enter" />
             </Field>
           </>
@@ -238,26 +238,26 @@ export function PolicyTab() {
       </div>
       <div className="card">
         <h3>Plugins und Sicherheit</h3>
-        <Field label="Server-Logik (Jobs und Automations-Schritte)" hint="Skripte laufen in der Sandbox. „Nur deklarativ“ erlaubt ausschließlich Schritte ohne Code.">
+        <Field label="Server-Logik (Jobs and Automations-Schritte)" hint="Skripte laufen in the Sandbox. „Nur deklarativ“ erlaubt ausschließlich Schritte without Code.">
           <Select
             value={p.server_logic}
             onChange={(v) => set({ server_logic: v as Policy['server_logic'] })}
             options={[
-              ['script', 'Skripte und deklarative Schritte'],
+              ['script', 'Skripte and deklarative Schritte'],
               ['declarative', 'Nur deklarative Schritte'],
-              ['off', 'Aus'],
+              ['off', 'Off'],
             ]}
           />
         </Field>
-        <Field label="Externe Hosts, die Plugins nutzen dürfen" hint="Nur Namen wie cdn.example.com. Ein Plugin darf nur Hosts nutzen, die es im Manifest nennt und die hier stehen.">
+        <Field label="Externe Hosts, the Plugins nutzen dürfen" hint="Nur Namen wie cdn.example.com. a Plugin darf nur Hosts nutzen, the es in Manifest nennt and the here stehen.">
           <TagInput value={p.allowed_hosts} onChange={(v) => set({ allowed_hosts: v })} placeholder="Host + Enter" />
         </Field>
-        <Field label="Korrekturrunden der KI" hint="Liefert das Modell eine unbrauchbare Antwort oder fällt eine Prüfung durch, bekommt es den Fehler und darf es so oft noch einmal versuchen (0–4). Danach bricht der Bau mit einer lesbaren Meldung ab; das Protokoll bleibt.">
+        <Field label="Korrekturrunden der KI" hint="Liefert the Modell a unbrauchbare Antwort or fällt a check durch, bekommt es the error and darf es so oft still einmal versuchen (0–4). Danach bricht the Bau with a lesbaren Meldung ab; the Protokoll bleibt.">
           <Input type="number" min={0} max={4} value={p.repair_rounds} onChange={(v) => set({ repair_rounds: Number(v) })} />
         </Field>
         <h4>Notausschalter</h4>
         <div className="row">
-          <Field label="Fehler">
+          <Field label="Error">
             <Input type="number" min={3} value={p.kill.errors} onChange={(v) => set({ kill: { ...p.kill, errors: Number(v) } })} />
           </Field>
           <Field label="in Minuten">
@@ -271,7 +271,7 @@ export function PolicyTab() {
           <Field label="Antwortzeit im Schnitt (ms, 0 = aus)">
             <Input type="number" min={0} step={500} value={p.kill.latency_ms} onChange={(v) => set({ kill: { ...p.kill, latency_ms: Number(v) } })} />
           </Field>
-          <Field label="frühestens nach … Aufrufen">
+          <Field label="frühestens after … Aufrufen">
             <Input type="number" min={3} value={p.kill.min_calls} onChange={(v) => set({ kill: { ...p.kill, min_calls: Number(v) } })} />
           </Field>
         </div>
@@ -306,8 +306,8 @@ export function PolicyTab() {
           <Field label="Coding-Agent">
             <Select value={p.core.agent} onChange={(v) => set({ core: { ...p.core, agent: v as 'codex' | 'claude' } })} options={[['codex', '@codex'], ['claude', '@claude']]} />
           </Field>
-          <Field label="Sub-Account mit GitHub-Zugang" hint="Einstellungen → KI-Werkzeuge → GitHub">
-            <Select value={p.core.location_id} onChange={(v) => set({ core: { ...p.core, location_id: v } })} options={l.data.locations.map((x) => [x.id, x.name] as [string, string])} placeholder="automatisch" />
+          <Field label="Sub-Account mit GitHub-Zugang" hint="Settings → KI-Werkzeuge → GitHub">
+            <Select value={p.core.location_id} onChange={(v) => set({ core: { ...p.core, location_id: v } })} options={l.data.locations.map((x) => [x.id, x.name] as [string, string])} placeholder="automatic" />
           </Field>
         </div>
       </div>
@@ -357,7 +357,7 @@ function NewKey({ onAdd }: { onAdd: (k: { id: string; label: string; public_key:
           <Input value={label} onChange={setLabel} placeholder="Acme GmbH" />
         </Field>
       </div>
-      <Field label="Öffentlicher Schlüssel" hint="base64 (SPKI) oder PEM – von „node scripts/werkstatt-sign.mjs keygen“">
+      <Field label="Öffentlicher Schlüssel" hint="base64 (SPKI) or PEM – von „node scripts/werkstatt-sign.mjs keygen“">
         <Input value={key} onChange={setKey} />
       </Field>
       <button className="btn secondary small" disabled={!id.trim() || key.trim().length < 20} onClick={() => (onAdd({ id: id.trim(), label: label.trim(), public_key: key.trim() }), setId(''), setLabel(''), setKey(''))}>
@@ -452,7 +452,7 @@ function FlagModal({ flag, data, onClose, onDone }: { flag?: Flag; data: FlagDat
   const [locs, setLocs] = useState<string[]>(flag?.locations ?? []);
   const save = async () => {
     const body = { description: desc, stage, percent, users, locations: locs };
-    const r = await act(() => (flag ? api.put(`/api/flags/${flag.name}`, body) : api.post('/api/flags', { name, ...body })), 'Gespeichert');
+    const r = await act(() => (flag ? api.put(`/api/flags/${flag.name}`, body) : api.post('/api/flags', { name, ...body })), 'Saved');
     if (r) onDone();
   };
   return (
@@ -462,7 +462,7 @@ function FlagModal({ flag, data, onClose, onDone }: { flag?: Flag; data: FlagDat
       footer={
         <>
           {flag && (
-            <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => confirmAsk('Flag löschen? Die Funktion gilt danach als ausgeschaltet.') && act(() => api.del(`/api/flags/${flag.name}`), 'Gelöscht').then((x) => x && onDone())}>
+            <button className="btn danger" style={{ marginRight: 'auto' }} onClick={() => confirmAsk('Flag delete? the Funktion gilt danach as ausgeschaltet.') && act(() => api.del(`/api/flags/${flag.name}`), 'Deleted').then((x) => x && onDone())}>
               Löschen
             </button>
           )}
@@ -480,15 +480,15 @@ function FlagModal({ flag, data, onClose, onDone }: { flag?: Flag; data: FlagDat
           <Input value={name} onChange={setName} placeholder="core.mein-feature" />
         </Field>
       )}
-      <Field label="Beschreibung">
+      <Field label="Description">
         <Input value={desc} onChange={setDesc} />
       </Field>
-      <Field label="Stufe" hint="Jede Stufe schließt die davor ein.">
+      <Field label="Stage" hint="Every Stufe schließt the davor a.">
         <Select value={stage} onChange={setStage} options={data.stages.map(([k, l]) => [k, data.pro_stages?.includes(k) ? `${l} (Pro)` : l] as [string, string])} />
         {data.pro_stages?.includes(stage) && data.license && !data.license.pro && <p className="muted small">Der Rollout nach Prozent ist eine Pro-Funktion – dafür fehlt hier die Lizenz.</p>}
       </Field>
       {stage === 'percent' && (
-        <Field label={`Anteil der Sub-Accounts: ${percent} %`} hint="Stabil: wer drin ist, bleibt drin, wenn der Anteil wächst.">
+        <Field label={`Anteil der Sub-Accounts: ${percent} %`} hint="Stabil: who drin is, bleibt drin, wenn the Anteil wächst.">
           <input type="range" min={0} max={100} value={percent} onChange={(e) => setPercent(Number(e.target.value))} />
         </Field>
       )}
@@ -527,7 +527,7 @@ const CORE_STATUS: Record<string, { label: string; tone: 'gray' | 'blue' | 'yell
   in_progress: { label: 'Pull Request in Arbeit', tone: 'yellow' },
   merged: { label: 'gemerged – wartet auf Auslieferung', tone: 'purple' },
   shipped: { label: NAMES.inCore, tone: 'green' },
-  closed: { label: 'geschlossen', tone: 'red' },
+  closed: { label: 'closed', tone: 'red' },
 };
 
 export function CoreTab() {
@@ -584,7 +584,7 @@ function CoreCard({ r, onChange }: { r: CoreRow; onChange: () => void }) {
               <a href={x.url} target="_blank" rel="noreferrer noopener">
                 PR #{x.number}
               </a>{' '}
-              ({x.merged ? 'gemerged' : x.state === 'open' ? 'offen' : 'geschlossen'})
+              ({x.merged ? 'gemerged' : x.state === 'open' ? 'open' : 'closed'})
             </span>
           ))}
           {r.last_checked_at && <span className="muted"> · geprüft {ago(r.last_checked_at)}</span>}
@@ -601,9 +601,9 @@ function CoreCard({ r, onChange }: { r: CoreRow; onChange: () => void }) {
             <Input value={target} onChange={setTarget} placeholder="0.0.30" />
           </Field>
           <Field label="Wenn ausgeliefert">
-            <Select value={action} onChange={setAction} options={[['migrate', 'Plugin ausschalten, Daten behalten'], ['retire', 'Plugin und Installationen entfernen']]} />
+            <Select value={action} onChange={setAction} options={[['migrate', 'Plugin ausschalten, Daten behalten'], ['retire', 'Plugin and Installationen entfernen']]} />
           </Field>
-          <button className="btn secondary small" onClick={() => run(() => api.put(`/api/werkstatt/core/${r.id}`, { target_version: target, core_action: action }), 'Gespeichert')}>
+          <button className="btn secondary small" onClick={() => run(() => api.put(`/api/werkstatt/core/${r.id}`, { target_version: target, core_action: action }), 'Saved')}>
             Speichern
           </button>
         </div>
@@ -632,7 +632,7 @@ function CoreCard({ r, onChange }: { r: CoreRow; onChange: () => void }) {
             Als ausgeliefert markieren
           </button>
         )}
-        <button className="btn ghost small" onClick={() => confirmAsk('Vorschlag entfernen?') && run(() => api.del(`/api/werkstatt/core/${r.id}`), 'Entfernt')}>
+        <button className="btn ghost small" onClick={() => confirmAsk('Vorschlag entfernen?') && run(() => api.del(`/api/werkstatt/core/${r.id}`), 'Removed')}>
           Entfernen
         </button>
       </div>
@@ -659,7 +659,7 @@ function ShipModal({ r, action, onClose, onDone }: { r: CoreRow; action: string;
       }
     >
       <p>
-        Ab dieser Version gehört die Funktion fest zum Produkt. {action === 'retire' ? 'Das Plugin und alle Installationen werden entfernt.' : 'Das Plugin wird überall ausgeschaltet, die Daten bleiben erhalten.'} Alle, die es installiert hatten, werden benachrichtigt.
+        Ab dieser Version gehört die Funktion fest zum Produkt. {action === 'retire' ? 'the Plugin and alle Installationen are entfernt.' : 'the Plugin is überall ausgeschaltet, the Daten bleiben erhalten.'} Alle, die es installiert hatten, werden benachrichtigt.
       </p>
       <Field label="Ausgeliefert in Version">
         <Input value={version} onChange={setVersion} placeholder="0.0.30" />
@@ -684,7 +684,7 @@ export function CoreProposalModal({ plugin, onClose, onDone }: { plugin: { id: s
     setBusy(false);
     if (r) {
       if (r.issue_error) toast(`Spezifikation gespeichert – Issue nicht angelegt: ${r.issue_error}`);
-      else toast(r.issue_url ? 'Spezifikation erstellt und Issue angelegt' : 'Spezifikation erstellt');
+      else toast(r.issue_url ? 'Spezifikation erstellt and Issue angelegt' : 'Spezifikation erstellt');
       onDone();
     }
   };
@@ -718,7 +718,7 @@ export function CoreProposalModal({ plugin, onClose, onDone }: { plugin: { id: s
           <Input value={target} onChange={setTarget} placeholder="0.0.30" />
         </Field>
         <Field label="Wenn ausgeliefert">
-          <Select value={action} onChange={setAction} options={[['migrate', 'Plugin ausschalten, Daten behalten'], ['retire', 'Plugin und Installationen entfernen']]} />
+          <Select value={action} onChange={setAction} options={[['migrate', 'Plugin ausschalten, Daten behalten'], ['retire', 'Plugin and Installationen entfernen']]} />
         </Field>
       </div>
       {gh.data && !gh.data.ready && (

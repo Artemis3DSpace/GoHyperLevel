@@ -12,7 +12,7 @@ import { hidePlan, planHidden, usePlan } from './plan';
 import './onboarding.css';
 
 /**
- * "Erste Schritte" – the card at the top of the dashboard after the welcome wizard (./FirstRun.tsx): three steps with a
+ * "First steps" – the card at the top of the dashboard after the welcome wizard (./FirstRun.tsx): three steps with a
  * progress bar, ticked off from real data (a contact, a calendar, a form …), and exactly one primary action – the next
  * open step. ✕ hides it for this person in this browser. Without wizard answers (older logins, other browsers) the
  * academy hint shows as before.
@@ -61,13 +61,13 @@ export function FirstSteps({ contacts }: { contacts?: number }) {
   return (
     <section className="card fr-card" aria-labelledby="fr-card-title" data-tour="first-steps">
       <div className="fr-card-head">
-        <h2 id="fr-card-title">{done === total ? t('Geschafft – du bist startklar!') : t('Erste Schritte')}</h2>
-        <span className="muted small">{t('{done} von {total} erledigt', { done, total })}</span>
-        <button type="button" className="icon-btn" onClick={hide} aria-label={t('Ausblenden')} title={t('Ausblenden')}>
+        <h2 id="fr-card-title">{done === total ? t('Done – you’re all set!') : t('First steps')}</h2>
+        <span className="muted small">{t('{done} of {total} done', { done, total })}</span>
+        <button type="button" className="icon-btn" onClick={hide} aria-label={t('Hide')} title={t('Hide')}>
           ✕
         </button>
       </div>
-      <div className="fr-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={t('Erste Schritte')}>
+      <div className="fr-bar" role="progressbar" aria-valuemin={0} aria-valuemax={total} aria-valuenow={done} aria-label={t('First steps')}>
         <span style={{ width: `${(done / total) * 100}%` }} />
       </div>
       <ol className="fr-steps">
@@ -105,7 +105,7 @@ export function FirstSteps({ contacts }: { contacts?: number }) {
             </div>
             {s === next && (
               <button type="button" className="btn small" onClick={() => go(s)} data-tour={`first-steps-${s.key}`}>
-                {s.key === 'tour' ? t('Tour starten') : t('Jetzt erledigen')}
+                {s.key === 'tour' ? t('Start the tour') : t('Do it now')}
               </button>
             )}
           </li>

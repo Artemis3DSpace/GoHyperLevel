@@ -6,15 +6,15 @@ import { Badge, Check, Field, Input, Spinner, act, confirmAsk, navigate, useLoad
 
 const STEP_LABELS: Record<string, string> = {
   owners: 'Owner',
-  properties: 'Eigenschaften',
-  companies: 'Firmen',
-  contacts: 'Kontakte',
+  properties: 'Properties',
+  companies: 'Companies',
+  contacts: 'Contacts',
   lists: 'Listen',
   pipelines: 'Pipelines',
   deals: 'Deals',
-  notes: 'Notizen',
-  tasks: 'Aufgaben',
-  calls: 'Anrufe',
+  notes: 'Notes',
+  tasks: 'Tasks',
+  calls: 'Calls',
   emails: 'E-Mails',
   meetings: 'Meetings',
   tickets: 'Tickets',
@@ -31,7 +31,7 @@ const PART_STEPS: Record<string, string[]> = {
   tickets: ['tickets'],
 };
 const ORDER = ['owners', 'properties', 'companies', 'contacts', 'lists', 'pipelines', 'deals', 'notes', 'tasks', 'calls', 'emails', 'meetings', 'tickets'];
-const JOB_STATUS: Record<string, [string, 'blue' | 'green' | 'red' | 'yellow']> = { running: ['läuft', 'blue'], done: ['fertig', 'green'], failed: ['abgebrochen', 'red'], interrupted: ['pausiert', 'yellow'] };
+const JOB_STATUS: Record<string, [string, 'blue' | 'green' | 'red' | 'yellow']> = { running: ['running', 'blue'], done: ['done', 'green'], failed: ['cancelled', 'red'], interrupted: ['paused', 'yellow'] };
 
 export function HubSpotImport() {
   const st = useLoad(() => api.get<any>('/api/import/hubspot'), []);
@@ -89,7 +89,7 @@ export function HubSpotImport() {
             HubSpot-Portal <strong>{s.connection.portal_id}</strong> · Token {s.connection.token_hint}
             {s.connection.time_zone ? ` · ${s.connection.time_zone}` : ''}
           </span>
-          <button className="btn small ghost" disabled={job?.status === 'running'} onClick={() => confirmAsk('HubSpot-Token entfernen? Importierte Daten bleiben.') && run('disconnect', () => api.del('/api/import/hubspot/connection'), 'Getrennt').then(st.reload)}>
+          <button className="btn small ghost" disabled={job?.status === 'running'} onClick={() => confirmAsk('HubSpot-Token entfernen? Importierte Daten bleiben.') && run('disconnect', () => api.del('/api/import/hubspot/connection'), 'Disconnected').then(st.reload)}>
             Trennen
           </button>
         </div>
@@ -100,7 +100,7 @@ export function HubSpotImport() {
               <Input type="password" value={token} onChange={setToken} placeholder="pat-eu1-…" autoComplete="off" />
             </Field>
           </div>
-          <button className="btn" style={{ marginBottom: 12 }} disabled={!token || !!busy} onClick={() => run('connect', () => api.put('/api/import/hubspot/connection', { token }), 'Verbunden').then((r) => r && (setToken(''), st.reload()))}>
+          <button className="btn" style={{ marginBottom: 12 }} disabled={!token || !!busy} onClick={() => run('connect', () => api.put('/api/import/hubspot/connection', { token }), 'Connected').then((r) => r && (setToken(''), st.reload()))}>
             Verbinden
           </button>
         </div>
@@ -113,12 +113,12 @@ export function HubSpotImport() {
         ))}
       </div>
       <p className="muted small">
-        {s.modules.companies ? 'Firmen landen im Firmen-Modul und werden mit ihren Kontakten verknüpft.' : 'Kein Firmen-Modul installiert: der Firmenname kommt ins Kontaktfeld „Firma“.'}{' '}
-        {s.modules.tickets ? 'Tickets gehen in den Helpdesk.' : 'Tickets werden übersprungen, solange kein Helpdesk-Modul installiert ist.'} Deals, Notizen und Verlauf hängen an importierten Kontakten.
+        {s.modules.companies ? 'Firmen landen in Firmen-Modul and are with ihren Kontakten verknüpft.' : 'Kein Firmen-Modul installiert: der Firmenname kommt ins Kontaktfeld „Firma“.'}{' '}
+        {s.modules.tickets ? 'Tickets gehen in den Helpdesk.' : 'Tickets are skipped, solange kein Helpdesk-Modul installiert is.'} Deals, Notizen und Verlauf hängen an importierten Kontakten.
       </p>
       <div className="row" style={{ gap: 8 }} data-tour="hs-run">
         <button className="btn secondary" disabled={!s.connection.connected || !parts.length || !!busy || job?.status === 'running'} onClick={() => run('dry', () => api.post('/api/import/hubspot/dry-run', { parts })).then((r) => r && st.setData({ ...s, dry_run: r }))}>
-          {busy === 'dry' ? 'Zählt …' : 'Probelauf'}
+          {busy === 'dry' ? 'Counts ' : 'Probelauf'}
         </button>
         <button className="btn" disabled={!s.connection.connected || !parts.length || !!busy || job?.status === 'running'} onClick={() => run('start', () => api.post('/api/import/hubspot/start', { parts }), 'Import gestartet').then((r) => r && setJob(r))}>
           Import starten

@@ -23,7 +23,7 @@ export function EmbedHosts({ onClose }: { onClose: () => void }) {
               className="btn"
               onClick={async () => {
                 const hosts = text.split(/[\s,;]+/).filter(Boolean);
-                if (await act(() => api.put('/api/boards/embed-hosts', { hosts }), 'Gespeichert')) onClose();
+                if (await act(() => api.put('/api/boards/embed-hosts', { hosts }), 'Saved')) onClose();
               }}
             >
               Speichern
@@ -45,7 +45,7 @@ export function EmbedHosts({ onClose }: { onClose: () => void }) {
               </span>
             ))}
           </div>
-          <Field label="Eigene Adressen (eine pro Zeile)" hint="Zum Beispiel berichte.firma.de – Unterseiten und Subdomains sind mit eingeschlossen.">
+          <Field label="Eigene Adressen (eine pro Zeile)" hint="to Beispiel berichte.firma.de – Unterseiten and Subdomains are with eingeschlossen.">
             <Textarea value={text} onChange={setText} rows={5} disabled={!data.can_edit} placeholder="berichte.example.org" />
           </Field>
         </>

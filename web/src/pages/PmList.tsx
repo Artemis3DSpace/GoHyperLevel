@@ -99,7 +99,7 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
       switch (group) {
         case 'section': {
           const s = project.sections.find((x) => x.id === tk.section_id);
-          return s ? put(s.id, s.name, tk, { patch: { section_id: s.id }, defaults: { section_id: s.id } }) : put('none', t('Ohne Abschnitt'), tk, { patch: { section_id: null }, defaults: {} });
+          return s ? put(s.id, s.name, tk, { patch: { section_id: s.id }, defaults: { section_id: s.id } }) : put('none', t('No section'), tk, { patch: { section_id: null }, defaults: {} });
         }
         case 'status': {
           const s = project.statuses.find((x) => x.id === tk.status_id) ?? project.statuses[0];
@@ -107,14 +107,14 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
         }
         case 'assignee': {
           const a = tk.assignees[0];
-          return a ? put(a.id, a.name, tk, { patch: { assignees: [a.id] }, defaults: { assignees: [a.id] } }) : put('none', t('Nicht zugewiesen'), tk, { patch: { assignees: [] }, defaults: {} });
+          return a ? put(a.id, a.name, tk, { patch: { assignees: [a.id] }, defaults: { assignees: [a.id] } }) : put('none', t('Unassigned'), tk, { patch: { assignees: [] }, defaults: {} });
         }
         case 'priority':
           return put(String(tk.priority), prioLabel(tk.priority), tk, { color: PRIORITY_COLORS[tk.priority], patch: { priority: tk.priority }, defaults: { priority: tk.priority } });
         case 'due': {
           const d = dayOf(tk.due_at, tz);
           const k = !d ? 'none' : tk.done ? 'later' : d < today ? 'overdue' : d === today ? 'today' : d <= addDay(today, 6) ? 'week' : 'later';
-          return put(k, { overdue: t('Überfällig'), today: t('Heute'), week: t('Diese Woche'), later: t('Später'), none: t('Ohne Datum') }[k]!, tk, { color: k === 'overdue' ? 'var(--red)' : undefined });
+          return put(k, { overdue: t('Overdue'), today: t('Today'), week: t('This week'), later: t('Later'), none: t('No date') }[k]!, tk, { color: k === 'overdue' ? 'var(--red)' : undefined });
         }
         default:
           return put('all', '', tk);
@@ -162,7 +162,7 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
     <button
       type="button"
       className={`pm-th${sort === key ? ' on' : ''}`}
-      aria-label={t('Nach {label} sortieren', { label })}
+      aria-label={t('Sort by {label}', { label })}
       onClick={() => (sort === key ? setDir(dir === 'asc' ? 'desc' : 'asc') : onOpts({ ...opts, sort: key, dir: 'asc' }))}
     >
       {label} {sort === key && <span aria-hidden="true">{dir === 'asc' ? '↑' : '↓'}</span>}
@@ -173,7 +173,7 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
   const bulk = async (body: Record<string, unknown>, ok?: string) => {
     const r = await act(() => api.post<{ updated: number; failed: { id: string; error: string }[] }>('/api/pm/tasks/bulk', { ids: [...selected], ...body }));
     if (!r) return;
-    if (r.failed.length) toast(t('{updated} geändert, {failed} nicht: {error}', { updated: r.updated, failed: r.failed.length, error: r.failed[0].error }));
+    if (r.failed.length) toast(t('{updated} changed, {failed} not: {error}', { updated: r.updated, failed: r.failed.length, error: r.failed[0].error }));
     else if (ok) toast(ok);
     select(new Set());
     await reload();
@@ -183,49 +183,49 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
     <div className="pm-listview" data-tour="pm-list">
       <div className="pm-list-opts">
         <label>
-          <span className="muted small">{t('Gruppieren')}</span>
-          <select value={group} onChange={(e) => setGroup(e.target.value as Group)} aria-label={t('Gruppieren nach')}>
-            <option value="section">{t('Abschnitt')}</option>
+          <span className="muted small">{t('Group')}</span>
+          <select value={group} onChange={(e) => setGroup(e.target.value as Group)} aria-label={t('Group by')}>
+            <option value="section">{t('Section')}</option>
             <option value="status">Status</option>
-            <option value="assignee">{t('Zuständige')}</option>
-            <option value="priority">{t('Priorität')}</option>
-            <option value="due">{t('Fälligkeit')}</option>
-            <option value="none">{t('Keine')}</option>
+            <option value="assignee">{t('Assignees')}</option>
+            <option value="priority">{t('Priority')}</option>
+            <option value="due">{t('Due date')}</option>
+            <option value="none">{t('None')}</option>
           </select>
         </label>
         <label>
-          <span className="muted small">{t('Sortieren')}</span>
-          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={t('Sortieren nach')}>
-            <option value="manual">{t('Manuell')}</option>
-            <option value="due">{t('Fälligkeit')}</option>
-            <option value="priority">{t('Priorität')}</option>
-            <option value="title">{t('Titel')}</option>
-            <option value="created">{t('Angelegt')}</option>
-            <option value="updated">{t('Geändert')}</option>
+          <span className="muted small">{t('Sort')}</span>
+          <select value={sort} onChange={(e) => setSort(e.target.value as Sort)} aria-label={t('Sort by')}>
+            <option value="manual">{t('Manual')}</option>
+            <option value="due">{t('Due date')}</option>
+            <option value="priority">{t('Priority')}</option>
+            <option value="title">{t('Title')}</option>
+            <option value="created">{t('Created')}</option>
+            <option value="updated">{t('Changed')}</option>
           </select>
         </label>
-        <button type="button" className="btn small secondary" aria-label={dir === 'asc' ? t('Aufsteigend') : t('Absteigend')} onClick={() => setDir(dir === 'asc' ? 'desc' : 'asc')}>
+        <button type="button" className="btn small secondary" aria-label={dir === 'asc' ? t('Ascending') : t('Descending')} onClick={() => setDir(dir === 'asc' ? 'desc' : 'asc')}>
           {dir === 'asc' ? '↑' : '↓'}
         </button>
         <span className="grow" />
         <span className="muted small">
-          {model.count} {model.count === 1 ? t('Aufgabe') : t('Aufgaben')}
+          {model.count} {model.count === 1 ? t('Task') : t('Tasks')}
         </span>
         <button type="button" className="btn small secondary" onClick={() => select(selected.size === allIds.length ? new Set() : new Set(allIds))}>
-          {selected.size === allIds.length && allIds.length > 0 ? t('Auswahl aufheben') : t('Alle auswählen')}
+          {selected.size === allIds.length && allIds.length > 0 ? t('Clear selection') : t('Select all')}
         </button>
       </div>
 
-      <div className="pm-table" role="table" aria-label={t('Aufgabenliste')}>
+      <div className="pm-table" role="table" aria-label={t('Task list')}>
         <div className="pm-row pm-head" role="row">
           <span />
           <span />
-          <span role="columnheader">{sortHead('title', t('Aufgabe'))}</span>
-          <span role="columnheader" className="pm-col-assignee">{t('Zuständig')}</span>
+          <span role="columnheader">{sortHead('title', t('Task'))}</span>
+          <span role="columnheader" className="pm-col-assignee">{t('Owner')}</span>
           <span role="columnheader" className="pm-col-status">Status</span>
-          <span role="columnheader" className="pm-col-prio">{sortHead('priority', t('Priorität'))}</span>
-          <span role="columnheader" className="pm-col-due">{sortHead('due', t('Fällig'))}</span>
-          <span role="columnheader" className="pm-col-est">{t('Aufwand')}</span>
+          <span role="columnheader" className="pm-col-prio">{sortHead('priority', t('Priority'))}</span>
+          <span role="columnheader" className="pm-col-due">{sortHead('due', t('Due'))}</span>
+          <span role="columnheader" className="pm-col-est">{t('Expenses')}</span>
         </div>
         {model.buckets.map((b) => {
           const rows = rowsOf(b);
@@ -248,7 +248,7 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
             >
               {b.label && (
                 <div className="pm-group-head" data-tour="pm-group">
-                  <button type="button" className="pm-caret" aria-expanded={!isCollapsed} aria-label={`${b.label} ${isCollapsed ? t('aufklappen') : t('zuklappen')}`} onClick={() => toggleCollapsed(`g:${b.key}`)}>
+                  <button type="button" className="pm-caret" aria-expanded={!isCollapsed} aria-label={`${b.label} ${isCollapsed ? t('expand') : t('collapse')}`} onClick={() => toggleCollapsed(`g:${b.key}`)}>
                     {isCollapsed ? '▸' : '▾'}
                   </button>
                   {b.color && <i className="pm-dot" style={{ background: b.color }} aria-hidden="true" />}
@@ -272,14 +272,14 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
                       onDragEnd={() => (setDragging(null), setOver(null))}
                     >
                       <span className="pm-cell-sel">
-                        <input type="checkbox" checked={selected.has(tk.id)} aria-label={t('{title} auswählen', { title: tk.title })} onChange={(e) => select(new Set(e.target.checked ? [...selected, tk.id] : [...selected].filter((x) => x !== tk.id)))} />
+                        <input type="checkbox" checked={selected.has(tk.id)} aria-label={t('Select {title}', { title: tk.title })} onChange={(e) => select(new Set(e.target.checked ? [...selected, tk.id] : [...selected].filter((x) => x !== tk.id)))} />
                       </span>
                       <span className="pm-cell-done">
-                        <input type="checkbox" className="pm-round" checked={tk.done} aria-label={tk.done ? t('{title} wieder öffnen', { title: tk.title }) : t('{title} erledigen', { title: tk.title })} onChange={async (e) => afterWrite(await taskApi.patch(tk.id, { done: e.target.checked }))} />
+                        <input type="checkbox" className="pm-round" checked={tk.done} aria-label={tk.done ? t('Reopen {title}', { title: tk.title }) : t('Complete {title}', { title: tk.title })} onChange={async (e) => afterWrite(await taskApi.patch(tk.id, { done: e.target.checked }))} />
                       </span>
                       <div className="pm-cell-title" style={{ paddingLeft: depth * 22 }}>
                         {(model.kids.get(tk.id)?.length ?? 0) > 0 ? (
-                          <button type="button" className="pm-caret" aria-expanded={!collapsed.has(tk.id)} aria-label={collapsed.has(tk.id) ? t('Unteraufgaben aufklappen') : t('Unteraufgaben zuklappen')} onClick={() => toggleCollapsed(tk.id)}>
+                          <button type="button" className="pm-caret" aria-expanded={!collapsed.has(tk.id)} aria-label={collapsed.has(tk.id) ? t('Expand subtasks') : t('Collapse subtasks')} onClick={() => toggleCollapsed(tk.id)}>
                             {collapsed.has(tk.id) ? '▸' : '▾'}
                           </button>
                         ) : (
@@ -290,17 +290,17 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
                         </button>
                         <span className="pm-chips">
                           {tk.subtasks.total > 0 && (
-                            <span className="pm-mini" title={t('Unteraufgaben')}>
+                            <span className="pm-mini" title={t('Subtasks')}>
                               <Icon name="layers" size={11} /> {tk.subtasks.done}/{tk.subtasks.total}
                             </span>
                           )}
                           {tk.checklists.length > 0 && (
-                            <span className="pm-mini" title={t('Checkliste')}>
+                            <span className="pm-mini" title={t('Checklist')}>
                               <Icon name="features" size={11} /> {tk.checklists.reduce((s, c) => s + c.items.filter((i) => i.done).length, 0)}/{tk.checklists.reduce((s, c) => s + c.items.length, 0)}
                             </span>
                           )}
                           {tk.blocked && (
-                            <span className="pm-mini warn" title={t('Wartet auf eine andere Aufgabe')}>
+                            <span className="pm-mini warn" title={t('Waiting for another task')}>
                               <Icon name="lock" size={11} />
                             </span>
                           )}
@@ -322,7 +322,7 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
                         </span>
                       </div>
                       <span className="pm-col-assignee">
-                        <PeoplePicker team={people} value={tk.assignees.map((a) => a.id)} onChange={async (ids) => afterWrite(await taskApi.patch(tk.id, { assignees: ids }))} label={t('Zuständige für {title}', { title: tk.title })} empty="–" />
+                        <PeoplePicker team={people} value={tk.assignees.map((a) => a.id)} onChange={async (ids) => afterWrite(await taskApi.patch(tk.id, { assignees: ids }))} label={t('Assignees for {title}', { title: tk.title })} empty="–" />
                       </span>
                       <span className="pm-col-status">
                         <StatusSelect compact statuses={project.statuses} value={tk.status_id} onChange={async (sid) => afterWrite(await taskApi.patch(tk.id, { status_id: sid }))} />
@@ -332,7 +332,7 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
                           className="pm-prio-sel"
                           value={tk.priority}
                           style={{ color: PRIORITY_COLORS[tk.priority] }}
-                          aria-label={t('Priorität von {title}', { title: tk.title })}
+                          aria-label={t('Priority of {title}', { title: tk.title })}
                           onChange={async (e) => afterWrite(await taskApi.patch(tk.id, { priority: Number(e.target.value) }))}
                         >
                           {[4, 3, 2, 1, 0].map((p) => (
@@ -347,19 +347,19 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
                           type="date"
                           className={`pm-date${!tk.done && dayOf(tk.due_at, tz) && dayOf(tk.due_at, tz)! < today ? ' late' : ''}`}
                           value={dayOf(tk.due_at, tz) ?? ''}
-                          aria-label={t('Fällig: {title}', { title: tk.title })}
+                          aria-label={t('Due: {title}', { title: tk.title })}
                           onChange={async (e) => afterWrite(await taskApi.dates(tk.id, { due: e.target.value || null }))}
                         />
                       </span>
                       <span className="pm-col-est muted small">{tk.estimate_minutes ? fmtMinutes(tk.estimate_minutes) : ''}</span>
                     </div>
                   ))}
-                  {!rows.length && b.label && <div className="pm-group-empty muted small">{t('Keine Aufgaben')}{b.patch ? t(' – hierher ziehen oder unten hinzufügen') : ''}</div>}
+                  {!rows.length && b.label && <div className="pm-group-empty muted small">{t('No tasks')}{b.patch ? t(' – drag here or add below') : ''}</div>}
                   <div className="pm-group-add">
                     <QuickAdd
                       small
                       tour={b === model.buckets[0] ? 'pm-quick-add' : undefined}
-                      placeholder={b.label ? t('Aufgabe zu „{label}“ hinzufügen…', { label: b.label }) : t('Aufgabe hinzufügen…')}
+                      placeholder={b.label ? t('Add a task to “{label}”…', { label: b.label }) : t('Add a task…')}
                       onAdd={async (title) => afterWrite(await taskApi.create({ title, project_id: project.id, ...b.defaults }))}
                     />
                   </div>
@@ -369,14 +369,14 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
           );
         })}
         {!model.count && (
-          <p className="pm-empty muted">{filtered ? t('Keine Aufgabe passt zu den Filtern.') : t('Noch keine Aufgaben in diesem Projekt.')}</p>
+          <p className="pm-empty muted">{filtered ? t('No task matches the filters.') : t('No tasks in this project yet.')}</p>
         )}
       </div>
 
       {selected.size > 0 && (
-        <div className="pm-bulk" role="toolbar" aria-label={t('Sammelbearbeitung')} data-tour="pm-bulk">
-          <strong>{selected.size} {t('ausgewählt')}</strong>
-          <select aria-label={t('Status setzen')} value="" onChange={(e) => e.target.value && bulk({ patch: { status_id: e.target.value } }, t('Status gesetzt'))}>
+        <div className="pm-bulk" role="toolbar" aria-label={t('Bulk edit')} data-tour="pm-bulk">
+          <strong>{selected.size} {t('selected')}</strong>
+          <select aria-label={t('Set status')} value="" onChange={(e) => e.target.value && bulk({ patch: { status_id: e.target.value } }, t('Status set'))}>
             <option value="">{t('Status…')}</option>
             {project.statuses.map((s) => (
               <option key={s.id} value={s.id}>
@@ -384,25 +384,25 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
               </option>
             ))}
           </select>
-          <select aria-label={t('Person hinzufügen')} value="" onChange={(e) => e.target.value && bulk({ patch: { add_assignees: [e.target.value] } }, t('Zugewiesen'))}>
-            <option value="">{t('Zuweisen…')}</option>
+          <select aria-label={t('Add person')} value="" onChange={(e) => e.target.value && bulk({ patch: { add_assignees: [e.target.value] } }, t('Assigned'))}>
+            <option value="">{t('Assign…')}</option>
             {people.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
               </option>
             ))}
           </select>
-          <select aria-label={t('Priorität setzen')} value="" onChange={(e) => e.target.value !== '' && bulk({ patch: { priority: Number(e.target.value) } }, t('Priorität gesetzt'))}>
-            <option value="">{t('Priorität…')}</option>
+          <select aria-label={t('Set priority')} value="" onChange={(e) => e.target.value !== '' && bulk({ patch: { priority: Number(e.target.value) } }, t('Priority set'))}>
+            <option value="">{t('Priority…')}</option>
             {[4, 3, 2, 1, 0].map((p) => (
               <option key={p} value={p}>
                 {prioLabel(p)}
               </option>
             ))}
           </select>
-          <select aria-label={t('Abschnitt setzen')} value="" onChange={(e) => e.target.value && bulk({ patch: { section_id: e.target.value === '-' ? null : e.target.value } }, t('Abschnitt gesetzt'))}>
-            <option value="">{t('Abschnitt…')}</option>
-            <option value="-">{t('Kein Abschnitt')}</option>
+          <select aria-label={t('Set section')} value="" onChange={(e) => e.target.value && bulk({ patch: { section_id: e.target.value === '-' ? null : e.target.value } }, t('Section set'))}>
+            <option value="">{t('Section…')}</option>
+            <option value="-">{t('No section')}</option>
             {project.sections.map((s) => (
               <option key={s.id} value={s.id}>
                 {s.name}
@@ -410,19 +410,19 @@ export function PmList({ project, tasks, filters, meta, opts, onOpts, reload, op
             ))}
           </select>
           <label className="pm-bulk-date">
-            <span className="sr-only">{t('Fälligkeitsdatum setzen')}</span>
-            <input type="date" aria-label={t('Fälligkeitsdatum setzen')} onChange={(e) => e.target.value && bulk({ patch: { due_at: e.target.value } }, t('Fälligkeit gesetzt'))} />
+            <span className="sr-only">{t('Set due date')}</span>
+            <input type="date" aria-label={t('Set due date')} onChange={(e) => e.target.value && bulk({ patch: { due_at: e.target.value } }, t('Due date set'))} />
           </label>
-          <BulkTag onAdd={(tag) => bulk({ add_tags: [tag] }, t('Tag hinzugefügt'))} />
+          <BulkTag onAdd={(tag) => bulk({ add_tags: [tag] }, t('Tag added'))} />
           <button
             type="button"
             className="btn small danger"
-            onClick={() => confirmAsk(t.plural(selected.size, { other: '{n} Aufgaben löschen?' })) && bulk({ action: 'delete' }, t('Gelöscht'))}
+            onClick={() => confirmAsk(t.plural(selected.size, { other: 'Delete {n} tasks?' })) && bulk({ action: 'delete' }, t('Deleted'))}
           >
-            <Icon name="trash" size={13} /> {t('Löschen')}
+            <Icon name="trash" size={13} /> {t('Delete')}
           </button>
           <button type="button" className="btn small secondary" onClick={() => select(new Set())}>
-            {t('Auswahl aufheben')}
+            {t('Clear selection')}
           </button>
         </div>
       )}

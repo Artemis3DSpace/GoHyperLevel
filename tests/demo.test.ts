@@ -345,7 +345,7 @@ describe('demo seed: a thriving company everywhere', () => {
     expect(value('ARR')).toBeGreaterThan(48_000);
     expect(value('ARR')).toBeCloseTo(value('MRR') * 12, 0);
     expect(value('Aktive Abos')).toBeGreaterThanOrEqual(25);
-    expect(value('Laufende Testphasen')).toBeGreaterThanOrEqual(5);
+    expect(value('Active trials')).toBeGreaterThanOrEqual(5);
     expect(value('Kündigungen')).toBeGreaterThanOrEqual(1);
     expect(value('Kündigungen')).toBeLessThan(8);
     // the book grew over eleven months and a few subscriptions have ended

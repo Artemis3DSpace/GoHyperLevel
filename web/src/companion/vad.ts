@@ -90,7 +90,7 @@ export const windowExpired = (openedAt: number, t: number, windowMs: number, hea
 export const MAX_TURN_MS = 30_000;
 
 /** "Danke Max", "stopp", "das war's", "thanks, that's all" … – the person ends the conversation (`name` = the assistant's). Pure. */
-export function isEndPhrase(text: string, name = 'Assistent'): boolean {
+export function isEndPhrase(text: string, name = 'Assistant'): boolean {
   const n = name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const t = text
     .trim()
@@ -101,7 +101,7 @@ export function isEndPhrase(text: string, name = 'Assistent'): boolean {
     .trim()
     .replace(new RegExp(`^(${n.toLowerCase()}|hey ${n.toLowerCase()}) `), '')
     .replace(new RegExp(` ${n.toLowerCase()}$`), '');
-  return /^(danke( schön| dir| sehr)?|vielen dank|stopp?|halt|das war'?s( schon| für jetzt)?|das wär'?s|das reicht|tschüss|ciao|ende|fertig|gute nacht|thanks?( you)?( that'?s (all|it))?|that'?s (all|it)|bye|goodbye|stop|cheers)$/.test(t);
+  return /^(danke( schön| dir| sehr)?|vielen dank|stopp?|halt|das war'?s( already| for jetzt)?|the wär'?s|das reicht|tschüss|ciao|ende|fertig|gute nacht|thanks?( you)?( that'?s (all|it))?|that'?s (all|it)|bye|goodbye|stop|cheers)$/.test(t);
 }
 
 export type ConvPhase = 'idle' | 'listening' | 'thinking' | 'speaking';

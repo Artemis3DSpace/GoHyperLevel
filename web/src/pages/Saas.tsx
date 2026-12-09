@@ -13,10 +13,10 @@ import { SortableGrid } from '../sortable/Sortable';
  */
 
 const LIMIT_LABELS: [string, string][] = [
-  ['contacts', 'Kontakte'],
+  ['contacts', 'Contacts'],
   ['users', 'Nutzer'],
-  ['funnels', 'Funnels & Websites'],
-  ['courses', 'Kurse'],
+  ['funnels', 'Funnels & websites'],
+  ['courses', 'Courses'],
   ['emails', 'E-Mails / Monat'],
   ['sms', 'SMS / Monat'],
   ['ai', 'KI-Aufrufe / Monat'],
@@ -30,16 +30,16 @@ const EVENT_LABEL: Record<string, string> = {
   signup: 'Neue Anmeldung',
   subscribed: 'Abo gestartet',
   plan_assigned: 'Tarif vergeben',
-  plan_changed: 'Tarif geändert',
+  plan_changed: 'Plan changed',
   plan_removed: 'Tarif entfernt',
-  past_due: 'Zahlung offen',
-  paused: 'Pausiert',
+  past_due: 'Payment pending',
+  paused: 'Paused',
   reactivated: 'Wieder aktiv',
-  active: 'Aktiv',
+  active: 'Active',
   trialing: 'Testphase',
-  canceled: 'Beendet',
-  cancel_scheduled: 'Gekündigt zum Laufzeitende',
-  cancel_undone: 'Kündigung zurückgenommen',
+  canceled: 'Ended',
+  cancel_scheduled: 'Gekündigt to Laufzeitende',
+  cancel_undone: 'Cancellation withdrawn',
   usage_billed: 'Mehrverbrauch berechnet',
   checkout_link: 'Bezahllink erstellt',
   invite_accepted: 'Login eingerichtet',
@@ -75,9 +75,9 @@ function Overview({ goSettings }: { goSettings: () => void }) {
       )}
       <SortableGrid id="saas.stats" className="stats">
         <Stat label="MRR" value={money(x.mrr_cents, cur)} sub={`ARR ${money(x.arr_cents, cur)}`} />
-        <Stat label="Aktive Abos" value={x.counts.active} sub={`${x.new_30d} neu in 30 Tagen`} />
-        <Stat label="Testphase" value={x.counts.trialing} sub="noch ohne Umsatz" />
-        <Stat label="Zahlung offen" value={x.counts.past_due + x.counts.paused} sub={`${x.counts.paused} davon pausiert`} />
+        <Stat label="Active subscriptions" value={x.counts.active} sub={`${x.new_30d} neu in 30 Tagen`} />
+        <Stat label="Testphase" value={x.counts.trialing} sub="No sales yet" />
+        <Stat label="Payment pending" value={x.counts.past_due + x.counts.paused} sub={`${x.counts.paused} davon pausiert`} />
         <Stat label="Churn (30 Tage)" value={`${String(x.churn.rate_percent).replace('.', ',')} %`} sub={`${x.churn.lost_30d} beendet`} />
       </SortableGrid>
       <SortableGrid id="saas.cards" className="grid2 saas-grid">
@@ -127,7 +127,7 @@ function Overview({ goSettings }: { goSettings: () => void }) {
                     <td>
                       {r.name}
                       <div className="muted small">
-                        {r.plan} · {r.interval === 'year' ? 'jährlich' : 'monatlich'}
+                        {r.plan} · {r.interval === 'year' ? 'yearly' : 'monthly'}
                       </div>
                     </td>
                     <td className="nowrap">{money(r.amount_cents, r.currency)}</td>
@@ -209,7 +209,7 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
       <Field label="Name *">
         <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} autoFocus placeholder="z. B. Starter" />
       </Field>
-      <Field label="Beschreibung" hint="Steht auf der Anmeldeseite unter dem Preis">
+      <Field label="Description" hint="Steht auf der Anmeldeseite unter dem Preis">
         <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={2} />
       </Field>
       <div className="grid3">
@@ -239,9 +239,9 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
         <Spinner />
       )}
 
-      <MoreFields id="saas-plan-limits" label="Snapshot, Limits und Mehrverbrauch" values={[f.snapshot_id, Object.values(f.limits).some((x) => x !== '' && x != null), Object.values(f.overage).includes('bill'), f.markup_percent]}>
-      <Field label="Snapshot für neue Konten" hint="Startpaket (Websites, Formulare, Workflows …); leer = Standard aus den Einstellungen">
-        <Select value={f.snapshot_id} onChange={(v) => setF({ ...f, snapshot_id: v })} options={(snaps.data ?? []).map((s) => [s.id, s.name] as [string, string])} placeholder="Standard" />
+      <MoreFields id="saas-plan-limits" label="Snapshot, Limits and Mehrverbrauch" values={[f.snapshot_id, Object.values(f.limits).some((x) => x !== '' && x != null), Object.values(f.overage).includes('bill'), f.markup_percent]}>
+      <Field label="Snapshot for new Konten" hint="Startpaket (Websites, Formulare, Workflows …); leer = Standard from the Settings">
+        <Select value={f.snapshot_id} onChange={(v) => setF({ ...f, snapshot_id: v })} options={(snaps.data ?? []).map((s) => [s.id, s.name] as [string, string])} placeholder="Default" />
       </Field>
       <h4>Limits</h4>
       <p className="muted small" style={{ marginTop: 0 }}>
@@ -250,7 +250,7 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
       <div className="grid3">
         {LIMIT_LABELS.map(([k, label]) => (
           <Field key={k} label={label}>
-            <Input type="number" min={0} value={f.limits[k]} onChange={(v) => setF({ ...f, limits: { ...f.limits, [k]: v } })} placeholder="unbegrenzt" />
+            <Input type="number" min={0} value={f.limits[k]} onChange={(v) => setF({ ...f, limits: { ...f.limits, [k]: v } })} placeholder="unlimited" />
           </Field>
         ))}
       </div>
@@ -297,7 +297,7 @@ function Plans({ settings }: { settings: any }) {
               </div>
               <div className="saas-price">
                 {p.free ? 'Kostenlos' : p.price_month_cents ? money(p.price_month_cents, p.currency) : money(p.price_year_cents, p.currency)}
-                {!p.free && <span className="muted"> / {p.price_month_cents ? 'Monat' : 'Jahr'}</span>}
+                {!p.free && <span className="muted"> / {p.price_month_cents ? 'Month' : 'Year'}</span>}
               </div>
               <div className="muted small">
                 {p.price_month_cents && p.price_year_cents ? `oder ${money(p.price_year_cents, p.currency)} / Jahr · ` : ''}
@@ -337,7 +337,7 @@ function Plans({ settings }: { settings: any }) {
                     Bearbeiten
                   </button>
                   {!p.subscribers && (
-                    <button className="btn small ghost" title="Löschen" onClick={() => confirmAsk(`Tarif „${p.name}“ löschen?`) && act(() => api.del(`/api/saas/plans/${p.id}`), 'Gelöscht').then(() => plans.reload())}>
+                    <button className="btn small ghost" title="Delete" onClick={() => confirmAsk(`Tarif „${p.name}“ löschen?`) && act(() => api.del(`/api/saas/plans/${p.id}`), 'Deleted').then(() => plans.reload())}>
                       <Icon name="trash" size={14} />
                     </button>
                   )}
@@ -391,30 +391,30 @@ function AccountEditor({ row, plans, onClose, onSaved }: { row: any; plans: any[
         </p>
       )}
       <div className="grid2">
-        <Field label="Tarif">
+        <Field label="Plan">
           <Select value={f.plan_id} onChange={(v) => setF({ ...f, plan_id: v })} options={plans.map((p) => [p.id, p.name] as [string, string])} />
         </Field>
-        <Field label="Abrechnung">
-          <Select value={iv} onChange={(v) => setF({ ...f, interval: v })} options={intervals.map((i) => [i, i === 'year' ? 'jährlich' : 'monatlich'] as [string, string])} />
+        <Field label="Charged">
+          <Select value={iv} onChange={(v) => setF({ ...f, interval: v })} options={intervals.map((i) => [i, i === 'year' ? 'yearly' : 'monthly'] as [string, string])} />
         </Field>
       </div>
       {stripeLive ? (
         <>
           <p className="muted small">Läuft über Stripe: eine Tarif-Änderung stellt das Abo bei Stripe um (anteilige Verrechnung). Der Status kommt von Stripe.</p>
           <div className="actions">
-            <button className="btn" disabled={busy} onClick={() => run(() => api.put(`/api/saas/locations/${row.location_id}`, { plan_id: f.plan_id, interval: iv }), 'Tarif geändert')}>
+            <button className="btn" disabled={busy} onClick={() => run(() => api.put(`/api/saas/locations/${row.location_id}`, { plan_id: f.plan_id, interval: iv }), 'Plan changed')}>
               Tarif ändern
             </button>
             {sub.cancel_at_period_end ? (
-              <button className="btn secondary" disabled={busy} onClick={() => run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, { undo: true }), 'Kündigung zurückgenommen')}>
+              <button className="btn secondary" disabled={busy} onClick={() => run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, { undo: true }), 'Cancellation withdrawn')}>
                 Kündigung zurücknehmen
               </button>
             ) : (
-              <button className="btn secondary" disabled={busy} onClick={() => confirmAsk('Zum Ende des Zeitraums kündigen?') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, {}), 'Gekündigt')}>
+              <button className="btn secondary" disabled={busy} onClick={() => confirmAsk('to Ende des Zeitraums kündigen?') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, {}), 'Cancelled')}>
                 Zum Laufzeitende kündigen
               </button>
             )}
-            <button className="btn ghost" disabled={busy} onClick={() => confirmAsk('Abo sofort beenden? Das Konto wird nur noch lesbar.') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, { now: true }), 'Beendet')}>
+            <button className="btn ghost" disabled={busy} onClick={() => confirmAsk('Abo sofort beenden? Das Konto wird nur noch lesbar.') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, { now: true }), 'Ended')}>
               Sofort beenden
             </button>
           </div>
@@ -454,7 +454,7 @@ function AccountEditor({ row, plans, onClose, onSaved }: { row: any; plans: any[
                 className="btn"
                 disabled={busy || !f.plan_id}
                 onClick={async () => {
-                  const r = await run(() => api.post(`/api/saas/locations/${row.location_id}/checkout`, { plan_id: f.plan_id, interval: iv, email: f.email }), 'Link erstellt', false);
+                  const r = await run(() => api.post(`/api/saas/locations/${row.location_id}/checkout`, { plan_id: f.plan_id, interval: iv, email: f.email }), 'Link created', false);
                   if (r?.url) setLink(r.url);
                 }}
               >
@@ -511,7 +511,7 @@ function Accounts() {
                   <td>{r.name}</td>
                   <td>
                     {r.plan?.name ?? <span className="muted">–</span>}
-                    {r.subscription && <div className="muted small">{r.subscription.billing === 'stripe' ? 'Stripe' : 'ohne Stripe'} · {r.subscription.interval === 'year' ? 'jährlich' : 'monatlich'}</div>}
+                    {r.subscription && <div className="muted small">{r.subscription.billing === 'stripe' ? 'Stripe' : 'ohne Stripe'} · {r.subscription.interval === 'year' ? 'yearly' : 'monthly'}</div>}
                   </td>
                   <td>
                     {r.subscription ? <StatusBadge status={r.subscription.status} /> : <span className="muted">–</span>} {r.subscription?.cancel_at_period_end ? <Badge tone="yellow">gekündigt</Badge> : null}
@@ -549,7 +549,7 @@ function Accounts() {
                   </td>
                   <td>{s.plan_name}</td>
                   <td>
-                    <Badge tone={s.status === 'done' ? 'green' : s.status === 'failed' ? 'red' : 'gray'}>{s.status === 'done' ? 'angelegt' : s.status === 'failed' ? 'Fehler' : 'wartet auf Zahlung'}</Badge>
+                    <Badge tone={s.status === 'done' ? 'green' : s.status === 'failed' ? 'red' : 'gray'}>{s.status === 'done' ? 'created' : s.status === 'failed' ? 'Error' : 'awaiting payment'}</Badge>
                     {s.error && <div className="muted small">{s.error}</div>}
                   </td>
                   <td>
@@ -558,7 +558,7 @@ function Accounts() {
                         className="btn small ghost"
                         onClick={async () => {
                           const r = await act(() => api.post(`/api/saas/signups/${s.id}/invite`), 'Neue Einladung erstellt');
-                          if (r?.url) window.prompt('Einladungslink (7 Tage gültig):', r.url);
+                          if (r?.url) window.prompt('Einladungslink (7 days gültig):', r.url);
                         }}
                       >
                         Einladung neu
@@ -597,7 +597,7 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
   const [f, setF] = useState<any>(() => ({ ...data, unit_cost: { ...data.unit_cost } }));
   const [busy, setBusy] = useState(false);
   const [check, setCheck] = useState<any>(null);
-  const save = async (body: any, ok = 'Gespeichert') => {
+  const save = async (body: any, ok = 'Saved') => {
     setBusy(true);
     const r = await act(() => api.put('/api/saas/settings', body), ok);
     setBusy(false);
@@ -621,8 +621,8 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
             Konto: <strong>{data.account.name}</strong> <span className="muted small">{data.account.id} · {data.key_hint}</span>
           </p>
         )}
-        <Field label="Secret Key" hint="Stripe-Dashboard → Entwickler → API-Schlüssel (zum Ausprobieren sk_test_…)">
-          <Input type="password" value={keys.secret_key} onChange={(v) => setKeys({ ...keys, secret_key: v.trim() })} placeholder={data.key_set ? `gespeichert (${data.key_hint}) – leer lassen zum Behalten` : 'sk_live_… oder sk_test_…'} autoComplete="off" />
+        <Field label="Secret key" hint="Stripe-Dashboard → Entwickler → API-Schlüssel (to Ausprobieren sk_test_…)">
+          <Input type="password" value={keys.secret_key} onChange={(v) => setKeys({ ...keys, secret_key: v.trim() })} placeholder={data.key_set ? `gespeichert (${data.key_hint}) – leer lassen zum Behalten` : 'sk_live_… or sk_test_…'} autoComplete="off" />
         </Field>
         <h3>Webhook {data.webhook_set ? <Badge tone="green">eingerichtet</Badge> : <Badge tone="yellow">fehlt</Badge>}</h3>
         <MoreFields id="saas-webhook" label="Webhook einrichten" values={[data.key_set && !data.webhook_set]}>
@@ -643,7 +643,7 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
           <li>Signing Secret (whsec_…) hier eintragen</li>
         </ol>
         <Field label="Webhook Signing Secret">
-          <Input type="password" value={keys.webhook_secret} onChange={(v) => setKeys({ ...keys, webhook_secret: v.trim() })} placeholder={data.webhook_set ? 'gespeichert – leer lassen zum Behalten' : 'whsec_…'} autoComplete="off" />
+          <Input type="password" value={keys.webhook_secret} onChange={(v) => setKeys({ ...keys, webhook_secret: v.trim() })} placeholder={data.webhook_set ? 'Saved – leave blank to keep' : 'whsec_…'} autoComplete="off" />
         </Field>
         </MoreFields>
         <div className="actions">
@@ -654,7 +654,7 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
             Verbindung testen
           </button>
           {data.connected && (
-            <button className="btn ghost" onClick={() => confirmAsk('Agentur-Stripe trennen? Neue Abos und Bezahllinks gehen dann nicht mehr.') && act(() => api.del('/api/saas/settings/stripe'), 'Getrennt').then((r) => r && onChange(r))}>
+            <button className="btn ghost" onClick={() => confirmAsk('Agentur-Stripe trennen? new Abos and Bezahllinks gehen then not mehr.') && act(() => api.del('/api/saas/settings/stripe'), 'Disconnected').then((r) => r && onChange(r))}>
               Trennen
             </button>
           )}
@@ -669,7 +669,7 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
       <div className="card" style={{ maxWidth: 820 }}>
         <h2 style={{ marginTop: 0 }}>Anmeldeseite</h2>
         <Check checked={!!f.signup_enabled} onChange={(v) => setF({ ...f, signup_enabled: v })} label="Anmeldeseite aktiv – Kunden buchen selbst einen Tarif" />
-        <Field label="Adresse" hint="läuft auch auf deiner App-Domain aus dem White-Label">
+        <Field label="Address" hint="läuft also on deiner App-Domain from the White-Label">
           <div className="actions">
             <CodeBox text={data.signup_url} />
             <a className="btn small secondary" href="/signup" target="_blank" rel="noopener">
@@ -677,10 +677,10 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
             </a>
           </div>
         </Field>
-        <Field label="Überschrift">
+        <Field label="Heading">
           <Input value={f.signup_title} onChange={(v) => setF({ ...f, signup_title: v })} placeholder="Name jetzt starten" />
         </Field>
-        <Field label="Text unter der Überschrift">
+        <Field label="Text under the Überschrift">
           <Textarea value={f.signup_text} onChange={(v) => setF({ ...f, signup_text: v })} rows={2} />
         </Field>
         <MoreFields id="saas-signup" values={[f.terms_url, f.default_snapshot_id, f.mail_location_id, f.activate_workflows]}>
@@ -688,10 +688,10 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
           <Input value={f.terms_url} onChange={(v) => setF({ ...f, terms_url: v })} placeholder="https://…" />
         </Field>
         <div className="grid2">
-          <Field label="Standard-Snapshot für neue Konten" hint="wenn der Tarif keinen eigenen hat">
+          <Field label="Standard-Snapshot for new Konten" hint="wenn der Tarif keinen eigenen hat">
             <Select value={f.default_snapshot_id} onChange={(v) => setF({ ...f, default_snapshot_id: v })} options={(snaps.data ?? []).map((s) => [s.id, s.name] as [string, string])} placeholder="keiner (leeres Konto)" />
           </Field>
-          <Field label="Einladungs-Mails senden über" hint="dessen E-Mail-Einstellungen (SMTP) werden genutzt">
+          <Field label="Einladungs-Mails senden over" hint="dessen E-Mail-Einstellungen (SMTP) are genutzt">
             <Select value={f.mail_location_id} onChange={(v) => setF({ ...f, mail_location_id: v })} options={(locs.data ?? []).map((l) => [l.location_id, l.name] as [string, string])} placeholder="den neuen Sub-Account" />
           </Field>
         </div>
@@ -706,15 +706,15 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
             <Input type="number" min={0} max={60} value={f.grace_days} onChange={(v) => setF({ ...f, grace_days: v })} />
           </Field>
         </div>
-        <MoreFields id="saas-costs" label="Aufschlag und deine Kosten">
+        <MoreFields id="saas-costs" label="Aufschlag and deine Kosten">
         <div className="grid2">
-          <Field label="Standard-Aufschlag (%)" hint="auf deine Kosten für Mehrverbrauch">
+          <Field label="Standard-Aufschlag (%)" hint="on deine Kosten for Mehrverbrauch">
             <Input type="number" min={0} value={f.markup_percent} onChange={(v) => setF({ ...f, markup_percent: v })} />
           </Field>
         </div>
         <div className="grid3">
           {USAGE.map(([k, label]) => (
-            <Field key={k} label={`Deine Kosten je ${label === 'E-Mails' ? 'E-Mail' : label === 'KI-Aufrufe' ? 'KI-Aufruf' : 'SMS'} (Cent)`}>
+            <Field key={k} label={`Deine Kosten je ${label === 'E-Mails' ? 'Email' : label === 'KI-Aufrufe' ? 'KI-Aufruf' : 'SMS'} (Cent)`}>
               <Input value={String(f.unit_cost?.[k] ?? '').replace('.', ',')} onChange={(v) => setF({ ...f, unit_cost: { ...f.unit_cost, [k]: v } })} inputMode="decimal" />
             </Field>
           ))}
@@ -755,10 +755,10 @@ export function SaasAdmin() {
       <div className="saas-subtabs" data-tour="saas-tabs">
         <Tabs
           tabs={[
-            ['overview', 'Übersicht'],
+            ['overview', 'Overview'],
             ['plans', 'Tarife'],
             ['accounts', 'Kunden-Abos'],
-            ['settings', 'Einstellungen'],
+            ['settings', 'Settings'],
           ]}
           value={tab}
           onChange={setTab}

@@ -11,11 +11,11 @@ import { SortableGrid } from '../sortable/Sortable';
  * Sendezeiten, Platzhaltern, A/B-Varianten, Tageslimit und automatischem Ende bei Antwort, Termin, Deal-Änderung oder Abmeldung.
  */
 
-const DAYS: [string, string][] = [['mon', 'Mo'], ['tue', 'Di'], ['wed', 'Mi'], ['thu', 'Do'], ['fri', 'Fr'], ['sat', 'Sa'], ['sun', 'So']];
-const STEP_TYPES: [string, string][] = [['email', 'E-Mail'], ['task', 'Aufgabe'], ['call', 'Anruf'], ['linkedin', 'LinkedIn (manuell)']];
-const STATUS: Record<string, [string, 'gray' | 'green' | 'yellow']> = { draft: ['Entwurf', 'gray'], active: ['Aktiv', 'green'], paused: ['Pausiert', 'yellow'] };
+const DAYS: [string, string][] = [['mon', 'Mon'], ['tue', 'Tue'], ['wed', 'Wed'], ['thu', 'Thu'], ['fri', 'Fri'], ['sat', 'Sat'], ['sun', 'Sun']];
+const STEP_TYPES: [string, string][] = [['email', 'Email'], ['task', 'Task'], ['call', 'Call'], ['linkedin', 'LinkedIn (manuell)']];
+const STATUS: Record<string, [string, 'gray' | 'green' | 'yellow']> = { draft: ['Draft', 'gray'], active: ['Active', 'green'], paused: ['Paused', 'yellow'] };
 const ENROLL_TONE: Record<string, 'blue' | 'yellow' | 'green' | 'gray'> = { active: 'blue', waiting: 'yellow', finished: 'green', stopped: 'gray' };
-const ENROLL_LABEL: Record<string, string> = { active: 'Läuft', waiting: 'Wartet auf Aufgabe', finished: 'Durchlaufen', stopped: 'Beendet' };
+const ENROLL_LABEL: Record<string, string> = { active: 'Running', waiting: 'Wartet auf Aufgabe', finished: 'Durchlaufen', stopped: 'Ended' };
 
 const blankStep = (type = 'email', first = false): any => ({ type, delay_days: first ? 0 : 2, delay_hours: 0, subject: '', body: '', reply_in_thread: false, variants: [], title: '', note: '', wait: type !== 'email', max_wait_days: 7 });
 const blankSeq = () => ({ name: '', description: '', mode: 'marketing', legal_ack: false, steps: [blankStep('email', true), { ...blankStep('email'), delay_days: 3, reply_in_thread: true }], settings: { window: { enabled: true, days: ['mon', 'tue', 'wed', 'thu', 'fri'], from: '09:00', to: '17:00', tz: '' }, stop_on: { reply: true, meeting: true, stage_change: false, deal_closed: true }, footer: true, shared_mailbox: false } });
@@ -32,7 +32,7 @@ function useTokenInsert() {
   };
   const insert = (token: string) => {
     const el = last.current;
-    if (!el) return toast('Erst in ein Textfeld klicken, dann den Platzhalter wählen');
+    if (!el) return toast('Click into a text field first, then choose the placeholder');
     el.focus();
     el.setRangeText(token, el.selectionStart ?? el.value.length, el.selectionEnd ?? el.value.length, 'end');
     el.dispatchEvent(new Event('input', { bubbles: true }));
@@ -42,9 +42,9 @@ function useTokenInsert() {
 
 function Tokens({ tokens, insert }: { tokens: string[]; insert: (t: string) => void }) {
   return (
-    <div className="tokens" aria-label="Platzhalter einfügen">
+    <div className="tokens" aria-label="Insert placeholder">
       {tokens.map((t) => (
-        <button type="button" key={t} onClick={() => insert(t.replace('<feld>', 'feld'))} title="An der Cursor-Position einfügen">
+        <button type="button" key={t} onClick={() => insert(t.replace('<feld>', 'field'))} title="to the Cursor-Position einfügen">
           {t}
         </button>
       ))}
@@ -64,10 +64,10 @@ function StepEditor({ step, index, count, onChange, onRemove, onMove }: { step: 
           <Select value={step.type} onChange={(v) => set({ type: v, wait: v !== 'email' })} options={STEP_TYPES} />
         </div>
         <label className="row" style={{ alignItems: 'center', gap: 6, margin: 0 }}>
-          <span className="muted small">{index === 0 ? 'Start nach' : 'Warten'}</span>
-          <input type="number" min={0} max={120} value={step.delay_days} onChange={(e) => set({ delay_days: Number(e.target.value) })} style={{ width: 72 }} aria-label="Tage" />
+          <span className="muted small">{index === 0 ? 'Start nach' : 'Wait'}</span>
+          <input type="number" min={0} max={120} value={step.delay_days} onChange={(e) => set({ delay_days: Number(e.target.value) })} style={{ width: 72 }} aria-label="Days" />
           <span className="muted small">Tagen</span>
-          <input type="number" min={0} max={23} value={step.delay_hours} onChange={(e) => set({ delay_hours: Number(e.target.value) })} style={{ width: 72 }} aria-label="Stunden" />
+          <input type="number" min={0} max={23} value={step.delay_hours} onChange={(e) => set({ delay_hours: Number(e.target.value) })} style={{ width: 72 }} aria-label="Hours" />
           <span className="muted small">Std.</span>
         </label>
         <span className="grow" />
@@ -83,9 +83,9 @@ function StepEditor({ step, index, count, onChange, onRemove, onMove }: { step: 
       </div>
       {isMail ? (
         <>
-          {index > 0 && <Check checked={step.reply_in_thread} onChange={(v) => set({ reply_in_thread: v })} label="Als Antwort im selben Gespräch senden (ohne neuen Betreff)" />}
+          {index > 0 && <Check checked={step.reply_in_thread} onChange={(v) => set({ reply_in_thread: v })} label="as Antwort in selben Gespräch senden (without neuen Betreff)" />}
           {!step.reply_in_thread && (
-            <Field label="Betreff">
+            <Field label="Subject">
               <Input value={step.subject} onChange={(v) => set({ subject: v })} maxLength={300} placeholder="Kurze Frage zu {{contact.company}}" />
             </Field>
           )}
@@ -113,17 +113,17 @@ function StepEditor({ step, index, count, onChange, onRemove, onMove }: { step: 
         </>
       ) : (
         <>
-          <Field label={step.type === 'call' ? 'Anruf-Aufgabe' : step.type === 'linkedin' ? 'LinkedIn-Aufgabe' : 'Aufgabe'}>
+          <Field label={step.type === 'call' ? 'Anruf-Aufgabe' : step.type === 'linkedin' ? 'LinkedIn-Aufgabe' : 'Task'}>
             <Input value={step.title} onChange={(v) => set({ title: v })} maxLength={200} placeholder={step.type === 'call' ? 'Kurz anrufen: {{contact.first_name}}' : step.type === 'linkedin' ? 'Auf LinkedIn vernetzen' : 'Karte schicken'} />
           </Field>
-          <Field label="Notiz für den Zuständigen">
+          <Field label="Notiz for the Zuständigen">
             <Textarea value={step.note} onChange={(v) => set({ note: v })} rows={3} />
           </Field>
           <Check checked={step.wait} onChange={(v) => set({ wait: v })} label="Die Sequenz wartet, bis die Aufgabe erledigt ist" />
           {step.wait && (
             <label className="row" style={{ alignItems: 'center', gap: 6 }}>
               <span className="muted small">…längstens</span>
-              <input type="number" min={1} max={60} value={step.max_wait_days} onChange={(e) => set({ max_wait_days: Number(e.target.value) })} style={{ width: 72 }} aria-label="Höchstens Tage warten" />
+              <input type="number" min={1} max={60} value={step.max_wait_days} onChange={(e) => set({ max_wait_days: Number(e.target.value) })} style={{ width: 72 }} aria-label="Höchstens days warten" />
               <span className="muted small">Tage</span>
             </label>
           )}
@@ -164,14 +164,14 @@ function SequenceEditor({ seq, tokens, onClose, onSaved }: { seq?: any; tokens: 
         </Field>
 
         {hasMail && (
-          <Section title="Art der Nachrichten" tour="seq-mode">
+          <Section title="Type of  messages" tour="seq-mode">
             <Choice
               name="mode"
               value={s.mode}
               onChange={(v) => setS({ ...s, mode: v })}
               options={[
-                { value: 'marketing', label: 'Werbung (mit Einwilligung)', text: 'Läuft durch die Einwilligungsprüfung: wer nicht eingewilligt hat, wird nicht aufgenommen. Jede Mail hat einen Abmeldelink.' },
-                { value: 'individual', label: 'Einzelkorrespondenz', text: 'Persönliche 1:1-Mails an Menschen, mit denen du bereits in Kontakt bist – wie von Hand geschrieben.' },
+                { value: 'marketing', label: 'Werbung (mit Einwilligung)', text: 'Läuft durch the Einwilligungsprüfung: who not eingewilligt has, is not aufgenommen. Every Mail has einen Abmeldelink.' },
+                { value: 'individual', label: 'Einzelkorrespondenz', text: 'Persönliche 1:1-Mails to Menschen, with denen du bereits in Kontakt bist – wie von Hand geschrieben.' },
               ]}
             />
             {s.mode === 'individual' && (
@@ -180,14 +180,14 @@ function SequenceEditor({ seq, tokens, onClose, onSaved }: { seq?: any; tokens: 
                 {alreadyAcked ? (
                   <p className="muted small">Bestätigt am {d(seq.legal_ack_at)}.</p>
                 ) : (
-                  <Check checked={s.legal_ack} onChange={(v) => setS({ ...s, legal_ack: v })} label="Ich bestätige: Diese Mails sind persönliche 1:1-Korrespondenz und ich verantworte die Einstufung." />
+                  <Check checked={s.legal_ack} onChange={(v) => setS({ ...s, legal_ack: v })} label="Ich bestätige: Diese Mails are persönliche 1:1-Korrespondenz and ich verantworte the Einstufung." />
                 )}
               </div>
             )}
           </Section>
         )}
 
-        <Section title="Schritte" tour="seq-steps">
+        <Section title="Steps" tour="seq-steps">
           <Tokens tokens={tokens} insert={tk.insert} />
           <div className="steps">
             {s.steps.map((st: any, i: number) => (
@@ -219,14 +219,14 @@ function SequenceEditor({ seq, tokens, onClose, onSaved }: { seq?: any; tokens: 
 
         {/* Einfach-Modus: description, send window and stop rules keep their good defaults behind one toggle */}
         <MoreFields id="seq-settings" label="Beschreibung, Sendezeiten & Ende der Sequenz" values={sequenceMoreValues(s)}>
-          <Field label="Beschreibung (optional)">
+          <Field label="Description (optional)">
             <Input value={s.description} onChange={(v) => setS({ ...s, description: v })} maxLength={500} />
           </Field>
           <Section title="Sendezeiten" tour="seq-window">
-            <Check checked={win.enabled} onChange={(v) => setWin({ enabled: v })} label="Nur innerhalb dieser Zeiten senden (außerhalb wartet der Schritt bis zum nächsten Fenster)" />
+            <Check checked={win.enabled} onChange={(v) => setWin({ enabled: v })} label="Nur innerhalb dieser Zeiten senden (außerhalb wartet the Schritt until to nächsten Fenster)" />
             {win.enabled && (
               <>
-                <div className="days" role="group" aria-label="Wochentage">
+                <div className="days" role="group" aria-label="Weekdays">
                   {DAYS.map(([k, l]) => (
                     <label key={k} className={win.days.includes(k) ? 'on' : ''}>
                       <input type="checkbox" checked={win.days.includes(k)} onChange={(e) => setWin({ days: e.target.checked ? [...win.days, k] : win.days.filter((x: string) => x !== k) })} />
@@ -235,10 +235,10 @@ function SequenceEditor({ seq, tokens, onClose, onSaved }: { seq?: any; tokens: 
                   ))}
                 </div>
                 <div className="grid2" style={{ marginTop: 8 }}>
-                  <Field label="Von">
+                  <Field label="From">
                     <Input type="time" value={win.from} onChange={(v) => setWin({ from: v })} />
                   </Field>
-                  <Field label="Bis">
+                  <Field label="To">
                     <Input type="time" value={win.to} onChange={(v) => setWin({ to: v })} />
                   </Field>
                 </div>
@@ -249,11 +249,11 @@ function SequenceEditor({ seq, tokens, onClose, onSaved }: { seq?: any; tokens: 
             )}
           </Section>
 
-          <Section title="Wann endet die Sequenz für eine Person?" tour="seq-stop">
+          <Section title="when endet the Sequenz for a Person?" tour="seq-stop">
             <Check checked={s.settings.stop_on.reply} onChange={(v) => setStop({ reply: v })} label="Sie antwortet" />
             <Check checked={s.settings.stop_on.meeting} onChange={(v) => setStop({ meeting: v })} label="Sie bucht einen Termin" />
             <Check checked={s.settings.stop_on.stage_change} onChange={(v) => setStop({ stage_change: v })} label="Ein Deal der Person wechselt die Phase" />
-            <Check checked={s.settings.stop_on.deal_closed} onChange={(v) => setStop({ deal_closed: v })} label="Ein Deal der Person wird gewonnen oder verloren" />
+            <Check checked={s.settings.stop_on.deal_closed} onChange={(v) => setStop({ deal_closed: v })} label="a Deal the Person is gewonnen or verloren" />
             <p className="muted small">Abmeldung, „Nicht stören“ und widerrufene Einwilligung beenden die Sequenz immer.</p>
             {hasMail && (
               <>
@@ -280,7 +280,7 @@ function EnrollDialog({ seq, onClose, onDone }: { seq: any; onClose: () => void;
   const [list, setList] = useState('');
   const [res, setRes] = useState<any>();
   const go = async () => {
-    const r = await act(() => api.post(`/api/sequences/${seq.id}/enroll`, by === 'tag' ? { tag, source: `Tag ${tag}` } : { smart_list_id: list, source: 'Liste' }));
+    const r = await act(() => api.post(`/api/sequences/${seq.id}/enroll`, by === 'tag' ? { tag, source: `Tag ${tag}` } : { smart_list_id: list, source: 'List' }));
     if (r) setRes(r);
   };
   return (
@@ -289,7 +289,7 @@ function EnrollDialog({ seq, onClose, onDone }: { seq: any; onClose: () => void;
         <>
           <p className="muted">Die Mails gehen aus deinem Postfach, in deinen Sendezeiten. Kontakte ohne E-Mail-Adresse, mit „Nicht stören“ oder (bei Werbung) ohne Einwilligung werden übersprungen und genannt.</p>
           <Select value={by} onChange={(v) => setBy(v as 'tag' | 'list')} options={[['tag', 'Kontakte mit einem Tag'], ['list', 'Gespeicherte Liste']]} />
-          {by === 'tag' ? <Select value={tag} onChange={setTag} placeholder="Tag wählen…" options={(tags.data ?? []).map((t: any) => t.name)} /> : <Select value={list} onChange={setList} placeholder="Liste wählen…" options={(lists.data ?? []).map((l: any) => [l.id, l.name] as [string, string])} />}
+          {by === 'tag' ? <Select value={tag} onChange={setTag} placeholder="Select tag" options={(tags.data ?? []).map((t: any) => t.name)} /> : <Select value={list} onChange={setList} placeholder="Liste wählen…" options={(lists.data ?? []).map((l: any) => [l.id, l.name] as [string, string])} />}
         </>
       ) : (
         <>
@@ -327,7 +327,7 @@ function StepStats({ seq }: { seq: any }) {
                 <tr>
                   <td>
                     {i + 1}. {STEP_TYPES.find(([k]) => k === st.type)?.[1]}
-                    <div className="muted small">{def?.subject || def?.title || '(Antwort im Gespräch)'}</div>
+                    <div className="muted small">{def?.subject || def?.title || '(Antwort in Gespräch)'}</div>
                   </td>
                   <td className="r">{st.type === 'email' ? st.sent : `${st.tasks} Aufgaben`}</td>
                   <td className="r">{st.type === 'email' ? st.opened : '–'}</td>
@@ -378,7 +378,7 @@ function SequenceDetail({ id, tokens, onClose, onChanged }: { id: string; tokens
       onClose={onClose}
       footer={
         <>
-          <button className="btn danger" onClick={async () => confirmAsk('Sequenz mit allen Aufnahmen und Zahlen löschen?') && (await act(() => api.del(`/api/sequences/${id}`), 'Gelöscht')) && (onChanged(), onClose())}>
+          <button className="btn danger" onClick={async () => confirmAsk('Sequenz with allen Aufnahmen and Zahlen delete?') && (await act(() => api.del(`/api/sequences/${id}`), 'Deleted')) && (onChanged(), onClose())}>
             Löschen
           </button>
           <button className="btn secondary" onClick={() => setEdit(true)}>
@@ -401,7 +401,7 @@ function SequenceDetail({ id, tokens, onClose, onChanged }: { id: string; tokens
     >
       <div className="sales-bar">
         <Badge tone={tone}>{label}</Badge>
-        <Badge tone={s.mode === 'individual' ? 'purple' : 'blue'}>{s.mode === 'individual' ? 'Einzelkorrespondenz' : 'Werbung'}</Badge>
+        <Badge tone={s.mode === 'individual' ? 'purple' : 'blue'}>{s.mode === 'individual' ? 'Einzelkorrespondenz' : 'Marketing'}</Badge>
         {s.mode === 'individual' && s.legal_ack_at && <span className="muted small">bestätigt am {d(s.legal_ack_at)}</span>}
       </div>
       <SortableGrid id="seq-stats" className="sales-stats" data-tour="seq-stats">
@@ -417,14 +417,14 @@ function SequenceDetail({ id, tokens, onClose, onChanged }: { id: string; tokens
           Beendet wegen: {Object.entries(st.stopped_by).map(([k, n]) => `${s.stop_labels[k] ?? k} (${n})`).join(' · ')}
         </p>
       )}
-      <Section title="Schritte">
+      <Section title="Steps">
         <StepStats seq={s} />
       </Section>
       <Section
         title="Aufnahmen"
         actions={
           <div style={{ width: 200 }}>
-            <Select value={status} onChange={setStatus} placeholder="Alle" options={Object.entries(ENROLL_LABEL)} />
+            <Select value={status} onChange={setStatus} placeholder="All" options={Object.entries(ENROLL_LABEL)} />
           </div>
         }
       >
@@ -447,7 +447,7 @@ function SequenceDetail({ id, tokens, onClose, onChanged }: { id: string; tokens
               <tbody>
                 {enr.data.map((e: any) => (
                   <tr key={e.id}>
-                    <td data-label="Kontakt">
+                    <td data-label="Contact">
                       <a href={`/app/contacts/${e.contact_id}`}>{name(e)}</a>
                       <div className="muted small">{e.email}</div>
                     </td>
@@ -459,7 +459,7 @@ function SequenceDetail({ id, tokens, onClose, onChanged }: { id: string; tokens
                     <td data-label="Absender">{e.user_name ?? '–'}</td>
                     <td className="r">
                       {(e.status === 'active' || e.status === 'waiting') && (
-                        <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/sequence-enrollments/${e.id}/stop`, {}), 'Beendet')) && (enr.reload(), seq.reload())}>
+                        <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/sequence-enrollments/${e.id}/stop`, {}), 'Ended')) && (enr.reload(), seq.reload())}>
                           Beenden
                         </button>
                       )}
@@ -490,7 +490,7 @@ export function SalesSequences() {
           <span className="muted">
             {mb.connected ? (
               <>
-                Dein Postfach: <b>{mb.address}</b> {mb.tracking ? '· Öffnungen werden gezählt' : '· Öffnungs-Verfolgung aus'}
+                Dein Postfach: <b>{mb.address}</b> {mb.tracking ? '· Öffnungen are gezählt' : '· Öffnungs-Verfolgung from'}
               </>
             ) : (
               <>
@@ -543,13 +543,13 @@ export function SalesSequences() {
                   <td data-label="Status">
                     <Badge tone={STATUS[s.status]?.[1] ?? 'gray'}>{STATUS[s.status]?.[0]}</Badge>
                   </td>
-                  <td className="r" data-label="Schritte">{s.steps}</td>
-                  <td className="r" data-label="Aufgenommen">
+                  <td className="r" data-label="Steps">{s.steps}</td>
+                  <td className="r" data-label="Added">
                     {s.enrolled} <span className="muted small">({s.active} aktiv)</span>
                   </td>
-                  <td className="r" data-label="Gesendet">{s.sent}</td>
-                  <td className="r" data-label="Antworten">{s.replied}</td>
-                  <td className="r" data-label="Termine">{s.meetings}</td>
+                  <td className="r" data-label="Sent">{s.sent}</td>
+                  <td className="r" data-label="Reply">{s.replied}</td>
+                  <td className="r" data-label="Appointments">{s.meetings}</td>
                 </tr>
               ))}
             </tbody>
@@ -575,7 +575,7 @@ export function EnrollContact({ contactId, onClose, onDone }: { contactId: strin
     onDone();
   };
   return (
-    <Modal title="In Sequenz aufnehmen" className="sales-modal" onClose={onClose} footer={<button className="btn" disabled={!sid} onClick={go}>Aufnehmen</button>}>
+    <Modal title="Enrol in sequence" className="sales-modal" onClose={onClose} footer={<button className="btn" disabled={!sid} onClick={go}>Aufnehmen</button>}>
       {!list.data ? <Spinner /> : active.length === 0 ? <p className="muted">Es gibt noch keine aktive Sequenz. Lege unter Vertrieb → Sequenzen eine an und aktiviere sie.</p> : <Select value={sid} onChange={setSid} placeholder="Sequenz wählen…" options={active.map((s) => [s.id, s.name] as [string, string])} />}
     </Modal>
   );

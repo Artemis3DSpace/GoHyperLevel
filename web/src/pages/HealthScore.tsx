@@ -8,7 +8,7 @@ import { useT } from '../i18n';
 /** Customer health score: badge, contact-list column + filter, and the "Service" card on the contact page. */
 
 /** [German label (message id of the contacts catalog), css class] */
-const BAND: Record<string, [string, string]> = { green: ['Gut', 'good'], yellow: ['Mittel', 'warn'], red: ['Kritisch', 'bad'] };
+const BAND: Record<string, [string, string]> = { green: ['Good', 'good'], yellow: ['Medium', 'warn'], red: ['Critical', 'bad'] };
 
 export function HealthBadge({ score, band, compact }: { score: number; band: string; compact?: boolean }) {
   // Badge and filter are part of the contact list: translated with it (contacts catalog).
@@ -16,7 +16,7 @@ export function HealthBadge({ score, band, compact }: { score: number; band: str
   const [german, cls] = BAND[band] ?? ['–', 'none'];
   const label = t(german);
   return (
-    <span className={`health ${cls}`} title={t('Health-Score {score}/100 · {label}', { score, label })}>
+    <span className={`health ${cls}`} title={t('Health score {score}/100 · {label}', { score, label })}>
       <i aria-hidden="true" />
       {score}
       {!compact && <span className="health-label"> {label}</span>}
@@ -29,7 +29,7 @@ export function HealthFilter({ value, onChange }: { value: string; onChange: (v:
   const t = useT('contacts');
   return (
     <div style={{ width: 160 }} data-tour="contacts-health">
-      <Select value={value} onChange={onChange} placeholder={t('Health: alle')} options={[['green', t('Health: gut')], ['yellow', t('Health: mittel')], ['red', t('Health: kritisch')]]} />
+      <Select value={value} onChange={onChange} placeholder={t('Health: all')} options={[['green', t('Health: good')], ['yellow', t('Health: fair')], ['red', t('Health: critical')]]} />
     </div>
   );
 }
@@ -74,7 +74,7 @@ export function ContactService({ contactId }: { contactId: string }) {
             <div className={BAND[h.band]?.[1]} style={{ width: `${h.score}%` }} />
           </div>
           <button className="linkbtn small" onClick={() => setOpen(!open)}>
-            {open ? t('Signale ausblenden') : t('Wie entsteht der Wert?')}
+            {open ? t('Hide signals') : t('How is this score calculated?')}
           </button>
           {open && (
             <table className="t health-signals">
@@ -84,7 +84,7 @@ export function ContactService({ contactId }: { contactId: string }) {
                   .map((s: any) => (
                     <tr key={s.key}>
                       <td>{t(s.label)}</td>
-                      <td style={{ textAlign: 'right' }}>{s.score === null ? <span className="muted">{t('keine Daten')}</span> : s.score}</td>
+                      <td style={{ textAlign: 'right' }}>{s.score === null ? <span className="muted">{t('no data')}</span> : s.score}</td>
                       <td className="muted small" style={{ textAlign: 'right' }}>
                         ×{s.weight}
                       </td>
@@ -96,7 +96,7 @@ export function ContactService({ contactId }: { contactId: string }) {
         </>
       )}
       <h3 className="cs-sub">
-        Tickets {data.open ? <span className="muted">{t('({n} offen)', { n: data.open })}</span> : null}
+        Tickets {data.open ? <span className="muted">{t('({n} open)', { n: data.open })}</span> : null}
       </h3>
       {data.tickets.length ? (
         data.tickets.slice(0, 5).map((tk: any) => (
@@ -111,12 +111,12 @@ export function ContactService({ contactId }: { contactId: string }) {
         ))
       ) : (
         <p className="muted" style={{ margin: 0 }}>
-          {t('Keine Tickets.')}
+          {t('No tickets.')}
         </p>
       )}
       {(data.surveys.csat.length > 0 || data.surveys.nps.length > 0) && (
         <>
-          <h3 className="cs-sub">{t('Umfragen')}</h3>
+          <h3 className="cs-sub">{t('Surveys')}</h3>
           {data.surveys.csat.slice(0, 3).map((c: any) => (
             <div key={c.id} className="small">
               {/* i18n-ignore: CSAT is the same in every language */}

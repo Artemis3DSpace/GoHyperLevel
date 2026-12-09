@@ -14,9 +14,9 @@ import './card.css';
  */
 
 const LABEL: Record<SpatialMode, [string, string]> = {
-  auto: ['Automatisch', 'An, sobald ein XR-Gerät erkannt wird (Apple Vision Pro, Meta Quest, Android XR).'],
-  on: ['An', 'Immer: große Ziele, mehr Abstand, größere Schrift, Glasflächen – auch auf einer Display-Brille.'],
-  off: ['Aus', 'Normale Darstellung, auch auf einem XR-Gerät.'],
+  auto: ['Automatic', 'to, sobald a XR-Gerät erkannt is (Apple Vision Pro, Meta Quest, Android XR).'],
+  on: ['To', 'Immer: große Ziele, mehr Abstand, größere Schrift, Glasflächen – also on a Display-Brille.'],
+  off: ['Off', 'Normale Darstellung, also on einem XR-Gerät.'],
 };
 
 export function SpatialCard({ p }: { p: Prefs }) {
@@ -34,7 +34,7 @@ export function SpatialCard({ p }: { p: Prefs }) {
   return (
     <div className="card ap-section" data-tour="appearance-spatial">
       <h2>
-        Raum-Modus <span className="badge blue">{on ? 'aktiv' : 'aus'}</span>
+        Raum-Modus <span className="badge blue">{on ? 'active' : 'off'}</span>
       </h2>
       <p className="muted small" style={{ marginTop: -4 }}>
         Für Brillen und Headsets: bedienbar mit Blick und Pinch oder mit Controllern. Ziele von mindestens 60 px, mehr Abstand, größere Schrift, ein sanftes Leuchten beim Anschauen, nichts ist nur beim Darüberfahren erreichbar – und Glasflächen, deren Text lesbar bleibt (Kontrast AA).
@@ -54,7 +54,7 @@ export function SpatialCard({ p }: { p: Prefs }) {
         </li>
         <li>
           <Icon name="sparkles" size={14} /> WebXR-Sitzung:{' '}
-          {support === null ? 'wird geprüft …' : support.vr || support.ar ? <b>{[support.vr && 'VR', support.ar && 'AR'].filter(Boolean).join(' und ')} möglich</b> : 'nicht verfügbar – Boards und Canvas zeigen die 3D-Vorschau im Browser' + (hasWebGL2() ? '' : ' (dieser Browser kann auch kein WebGL2)')}
+          {support === null ? 'is geprüft …' : support.vr || support.ar ? <b>{[support.vr && 'VR', support.ar && 'AR'].filter(Boolean).join(' and ')} möglich</b> : 'not verfügbar – Boards and Canvas zeigen the 3D-Vorschau in Browser' + (hasWebGL2() ? '' : ' (dieser Browser kann auch kein WebGL2)')}
         </li>
       </ul>
       <div className="actions" style={{ marginTop: 10 }}>

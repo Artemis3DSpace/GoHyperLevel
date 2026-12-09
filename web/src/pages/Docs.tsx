@@ -9,8 +9,8 @@ import { Empty, Input, Select, Spinner, act, confirmAsk, useLoad } from '../ui';
 
 const KIND: Record<string, [IconName, string]> = {
   artifact: ['artifact', 'Artefakt'],
-  report: ['doc', 'Bericht'],
-  doc: ['doc', 'Dokument'],
+  report: ['doc', 'Report'],
+  doc: ['doc', 'Document'],
   session: ['claude', 'Claude-Sitzung'],
   link: ['link', 'Link'],
 };
@@ -73,10 +73,10 @@ export function ProjectDocs() {
               actions={
                 edit && (
                   <span className="doc-actions">
-                    <button className="icon-btn" title={d.pinned ? 'Nicht mehr anheften' : 'Anheften'} onClick={async () => (await act(() => api.patch(`/api/docs/${d.id}`, { pinned: !d.pinned }))) && docs.reload()}>
+                    <button className="icon-btn" title={d.pinned ? 'Nicht mehr anheften' : 'Pin'} onClick={async () => (await act(() => api.patch(`/api/docs/${d.id}`, { pinned: !d.pinned }))) && docs.reload()}>
                       <Icon name="pin" size={14} />
                     </button>
-                    <button className="icon-btn" title="Entfernen" onClick={async () => confirmAsk(`„${d.title}“ aus dem Projekt entfernen?`) && (await act(() => api.del(`/api/docs/${d.id}`))) && docs.reload()}>
+                    <button className="icon-btn" title="Remove" onClick={async () => confirmAsk(`„${d.title}“ aus dem Projekt entfernen?`) && (await act(() => api.del(`/api/docs/${d.id}`))) && docs.reload()}>
                       <Icon name="trash" size={14} />
                     </button>
                   </span>
@@ -90,7 +90,7 @@ export function ProjectDocs() {
       )}
       {edit && (
         <div className="list-row" style={{ gridTemplateColumns: 'minmax(0,1fr) minmax(0,1.3fr) auto', marginTop: 10 }}>
-          <Input value={add.title} onChange={(title) => setAdd({ ...add, title })} placeholder="Titel" />
+          <Input value={add.title} onChange={(title) => setAdd({ ...add, title })} placeholder="Title" />
           <Input value={add.url} onChange={(url) => setAdd({ ...add, url })} placeholder="Link (claude.ai, chatgpt.com …)" />
           <button className="btn small secondary" disabled={!add.url} onClick={async () => (await act(() => api.post('/api/docs', { ...add, kind: kindOfUrl(add.url) }), 'Abgelegt')) && (setAdd({ title: '', url: '' }), docs.reload())}>
             + Ablegen
@@ -109,7 +109,7 @@ export function AgencyDocs() {
   const [loc, setLoc] = useState('');
   const docs = useLoad(() => api.get<any[]>('/api/agency/docs'), []);
   if (!docs.data) return <Spinner />;
-  const options = projects.filter((p) => p.status !== 'archiviert').map((p) => [p.id, p.name] as [string, string]);
+  const options = projects.filter((p) => p.status !== 'archived').map((p) => [p.id, p.name] as [string, string]);
   const match = (d: any) => (!q || `${d.title} ${d.summary} ${d.project ?? ''}`.toLowerCase().includes(q.toLowerCase())) && (!loc || d.location_id === loc);
   const inbox = docs.data.filter((d) => !d.location_id && match(d));
   const filed = docs.data.filter((d) => d.location_id && match(d));
@@ -124,7 +124,7 @@ export function AgencyDocs() {
           <Input value={q} onChange={setQ} placeholder="Titel, Projekt…" />
         </div>
         <div style={{ width: 260 }}>
-          <Select value={loc} onChange={setLoc} placeholder="Alle Projekte" options={options} />
+          <Select value={loc} onChange={setLoc} placeholder="All projects" options={options} />
         </div>
       </div>
       {inbox.length > 0 && !loc && (
@@ -159,7 +159,7 @@ export function AgencyDocs() {
                 key={d.id}
                 d={d}
                 actions={
-                  <button className="icon-btn" title="Zurück in den Eingang" onClick={() => assign(d, '')}>
+                  <button className="icon-btn" title="Zurück in the Eingang" onClick={() => assign(d, '')}>
                     <Icon name="inbox" size={14} />
                   </button>
                 }

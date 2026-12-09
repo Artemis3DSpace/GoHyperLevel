@@ -55,7 +55,7 @@ export function StripeSettings() {
   };
   const save = async () => {
     setBusy(true);
-    const r = await act(() => api.put('/api/stripe', f), 'Gespeichert');
+    const r = await act(() => api.put('/api/stripe', f), 'Saved');
     setBusy(false);
     if (r) {
       done(r);
@@ -85,8 +85,8 @@ export function StripeSettings() {
           </span>
         </p>
       )}
-      <Field tour="stripe-key" label="Secret Key" hint={<>Stripe-Dashboard → Entwickler → API-Schlüssel. Zum Ausprobieren erst den Testschlüssel (sk_test_…) nehmen. <SignupLink id="stripe" /></>}>
-        <Input type="password" value={f.secret_key} onChange={(v) => setF({ ...f, secret_key: v.trim() })} placeholder={s.key_set ? `gespeichert (${s.key_hint}) – leer lassen zum Behalten` : 'sk_live_… oder sk_test_…'} autoComplete="off" />
+      <Field tour="stripe-key" label="Secret key" hint={<>Stripe-Dashboard → Entwickler → API-Schlüssel. Zum Ausprobieren erst den Testschlüssel (sk_test_…) nehmen. <SignupLink id="stripe" /></>}>
+        <Input type="password" value={f.secret_key} onChange={(v) => setF({ ...f, secret_key: v.trim() })} placeholder={s.key_set ? `gespeichert (${s.key_hint}) – leer lassen zum Behalten` : 'sk_live_… or sk_test_…'} autoComplete="off" />
       </Field>
 
       <h3 style={{ marginTop: 18 }} data-tour="stripe-webhook">Webhook {s.webhook_set ? <Badge tone="green">eingerichtet</Badge> : <Badge tone="yellow">fehlt</Badge>}</h3>
@@ -97,12 +97,12 @@ export function StripeSettings() {
           Endpunkt-URL: <CodeBox text={s.webhook_url} />
         </li>
         <li>
-          Ereignisse: <CodeList list={EVENTS} />. Für Abo-Produkte zusätzlich <CodeList list={SUB_EVENTS} last=" und " />. Optional <code>charge.refunded</code>: Erstattungen stornieren Affiliate-Provisionen.
+          Ereignisse: <CodeList list={EVENTS} />. Für Abo-Produkte zusätzlich <CodeList list={SUB_EVENTS} last=" and " />. Optional <code>charge.refunded</code>: Erstattungen stornieren Affiliate-Provisionen.
         </li>
         <li>Das „Signing Secret“ (whsec_…) des Endpunkts unten eintragen.</li>
       </ol>
       <Field label="Webhook Signing Secret">
-        <Input type="password" value={f.webhook_secret} onChange={(v) => setF({ ...f, webhook_secret: v.trim() })} placeholder={s.webhook_set ? 'gespeichert – leer lassen zum Behalten' : 'whsec_…'} autoComplete="off" />
+        <Input type="password" value={f.webhook_secret} onChange={(v) => setF({ ...f, webhook_secret: v.trim() })} placeholder={s.webhook_set ? 'Saved – leave blank to keep' : 'whsec_…'} autoComplete="off" />
       </Field>
       </MoreFields>
       {s.connected && (
@@ -116,7 +116,7 @@ export function StripeSettings() {
           Verbindung testen
         </button>
         {s.connected && (
-          <button className="btn ghost" onClick={() => confirmAsk('Stripe trennen? „Jetzt bezahlen“ und Kauf-Links sind dann aus.') && act(() => api.del('/api/stripe'), 'Getrennt').then(done)}>
+          <button className="btn ghost" onClick={() => confirmAsk('Stripe trennen? „Jetzt bezahlen“ and Kauf-Links are then from.') && act(() => api.del('/api/stripe'), 'Disconnected').then(done)}>
             Trennen
           </button>
         )}
@@ -139,11 +139,11 @@ export function StripeStatusBadge() {
   if (!s) return null;
   return s.connected ? (
     <Link to="settings/stripe" className="stripe-badge on">
-      <Icon name="card" size={14} /> {s.live ? t('Stripe verbunden') : t('Stripe verbunden (Test)')}
+      <Icon name="card" size={14} /> {s.live ? t('Stripe connected') : t('Stripe connected (test)')}
     </Link>
   ) : (
     <Link to="settings/stripe" className="stripe-badge">
-      <Icon name="card" size={14} /> {t('Online-Zahlung einrichten')}
+      <Icon name="card" size={14} /> {t('Set up online payment')}
     </Link>
   );
 }
@@ -160,8 +160,8 @@ export function StripePaidBadge({ p }: { p?: any }) {
   const t = useT('invoices');
   if (!p) return null;
   if (p.status === 'paid') return <Badge tone="blue">{t('via Stripe')}</Badge>;
-  if (p.status === 'pending') return <Badge tone="yellow">{t('Stripe: in Bearbeitung')}</Badge>;
-  return <Badge tone="red">{t('Stripe: fehlgeschlagen')}</Badge>;
+  if (p.status === 'pending') return <Badge tone="yellow">{t('Stripe: processing')}</Badge>;
+  return <Badge tone="red">{t('Stripe: failed')}</Badge>;
 }
 
 /** Invoice editor sidebar: Stripe payment status of this invoice. */
@@ -212,7 +212,7 @@ export function ProductBuyLink({ product, links }: { product: any; links: Return
   if (!links.connected || !l) return null;
   const save = async () => {
     if (!(await offers.save())) return;
-    const r = await act(() => api.put(`/api/stripe/products/${product.id}`, edit), 'Gespeichert');
+    const r = await act(() => api.put(`/api/stripe/products/${product.id}`, edit), 'Saved');
     if (r) {
       setEdit(null);
       links.reload();
@@ -242,14 +242,14 @@ export function ProductBuyLink({ product, links }: { product: any; links: Return
           <Field label="Kurzname im Link (optional)" hint="z. B. „online-kurs“ → /buy/online-kurs">
             <Input value={edit.slug} onChange={(v) => setEdit({ ...edit, slug: v })} placeholder={product.id} />
           </Field>
-          <Field label="Tag für Käufer" hint={`leer = ${l.tag.startsWith('kauf:') && !l.custom_tag ? l.tag : 'kauf:<kurzname>'} – damit schaltest du z. B. Kurse frei`}>
+          <Field label="Tag for Käufer" hint={`leer = ${l.tag.startsWith('kauf:') && !l.custom_tag ? l.tag : 'kauf:<kurzname>'} – damit schaltest du z. B. Kurse frei`}>
             <Input value={edit.tag} onChange={(v) => setEdit({ ...edit, tag: v })} placeholder={l.custom_tag ? '' : l.tag} />
           </Field>
-          <Field label="Weiterleitung nach dem Kauf (optional)" hint="z. B. Kurs- oder Danke-Seite; sonst zeigen wir eine Danke-Seite">
+          <Field label="Weiterleitung nach dem Kauf (optional)" hint="z. B. Kurs- or Danke-Seite; otherwise zeigen wir a Danke-Seite">
             <Input value={edit.redirect_url} onChange={(v) => setEdit({ ...edit, redirect_url: v })} placeholder="https://…" />
           </Field>
           <Check checked={edit.enabled !== false} onChange={(v) => setEdit({ ...edit, enabled: v })} label="Kauf-Link aktiv" />
-          {product.recurring && <p className="small muted">Abo-Produkt: Stripe bucht {product.recurring === 'month' ? 'monatlich' : 'jährlich'} ab; jede Verlängerung erzeugt eine bezahlte Rechnung, bei Kündigung wird der Tag wieder entfernt.</p>}
+          {product.recurring && <p className="small muted">Abo-Produkt: Stripe bucht {product.recurring === 'month' ? 'monthly' : 'yearly'} ab; jede Verlängerung erzeugt eine bezahlte Rechnung, bei Kündigung wird der Tag wieder entfernt.</p>}
           {offers.ui}
         </Modal>
       )}
@@ -257,12 +257,12 @@ export function ProductBuyLink({ product, links }: { product: any; links: Return
   );
 }
 
-/** Workflow trigger "Produkt gekauft": optional product filter. */
+/** Workflow trigger "Product purchased": optional product filter. */
 export function ProductTriggerField({ value, onChange }: { value?: string; onChange: (v: string) => void }) {
   const products = useLoad(() => api.get<any[]>('/api/products').catch(() => []), []);
   return (
-    <Field label="Produkt">
-      <Select value={value} onChange={onChange} placeholder="jedes Produkt" options={(products.data ?? []).map((p) => [p.id, p.name])} />
+    <Field label="Product">
+      <Select value={value} onChange={onChange} placeholder="any product" options={(products.data ?? []).map((p) => [p.id, p.name])} />
     </Field>
   );
 }

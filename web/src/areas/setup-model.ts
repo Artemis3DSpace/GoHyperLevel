@@ -1,5 +1,5 @@
 /**
- * "Was muss ich einrichten?" – the short checklist at the top of Einstellungen in the Einfach-Modus (pure – shared by
+ * "What do I need to set up?" – the short checklist at the top of Einstellungen in the Einfach-Modus (pure – shared by
  * web/src/areas/SetupChecklist.tsx and tests/easy-settings.test.ts). It lists only what is still missing, each step with
  * the settings section that fixes it. A fact that could not be loaded (undefined/null) never produces a step – the list
  * must not nag about something it does not know.

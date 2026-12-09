@@ -49,21 +49,21 @@ function TourCard({ tour, p }: { tour: Tour; p?: TourProgress }) {
         <div className="grow">
           <h3>{tx(tour.title)}</h3>
           <div className="muted small">
-            {t('{n} Schritte · ca. {m} Min.', { n: tour.steps.length, m: tour.minutes })}
-            {tour.admin ? ` · ${t('Agentur')}` : ''}
+            {t('{n} steps · about {m} min', { n: tour.steps.length, m: tour.minutes })}
+            {tour.admin ? ` · ${t('Agency')}` : ''}
           </div>
         </div>
       </div>
       <p className="muted small ac-sum">{tx(tour.summary)}</p>
-      {p && !p.done && <Progress value={share(p)} label={t('Fortschritt {title}', { title: tx(tour.title) })} />}
+      {p && !p.done && <Progress value={share(p)} label={t('Progress: {title}', { title: tx(tour.title) })} />}
       <div className="actions">
-        {p?.done && <Badge tone="green">{t('✓ erledigt')}</Badge>}
+        {p?.done && <Badge tone="green">{t('✓ done')}</Badge>}
         <button className={`btn small${p?.done ? ' secondary' : ''}`} onClick={() => startTour(tour.id, at)}>
-          <Icon name="play" size={14} /> {at ? t('Weitermachen') : p?.done ? t('Nochmal') : t('Starten')}
+          <Icon name="play" size={14} /> {at ? t('Continue') : p?.done ? t('Again') : t('Start')}
         </button>
         {p && !p.done && at > 0 && (
           <button className="btn small ghost" onClick={() => act(() => resetTour(tour.id)).then(() => startTour(tour.id, 0))}>
-            {t('Von vorn')}
+            {t('Start over')}
           </button>
         )}
       </div>
@@ -80,35 +80,35 @@ function SandboxCard() {
   return (
     <div className="card ac-sandbox" data-tour="academy-sandbox">
       <h2>
-        <Icon name="academy" size={18} /> {t('Übungs-Firma')}
+        <Icon name="academy" size={18} /> {t('Practice company')}
       </h2>
       <p className="muted small">
-        {t('Ein eigener Sub-Account mit erfundenen Kunden, Deals, Terminen und Rechnungen (…@example.com). E-Mails und SMS werden dort nur gespeichert, nie verschickt – ideal, um alles gefahrlos auszuprobieren.')}
+        {t('A sub-account of its own with made-up customers, deals, appointments and invoices (…@example.com). E-mails and text messages are only saved there, never sent – ideal for trying everything out safely.')}
       </p>
       {sb ? (
         <div className="actions">
           {session.locationId === sb.id ? (
-            <Badge tone="blue">{t('Du bist gerade drin')}</Badge>
+            <Badge tone="blue">{t('You are in it right now')}</Badge>
           ) : (
             <button className="btn small" onClick={() => session.switchLocation(sb.id, 'academy')}>
-              {t('In die Übungs-Firma wechseln')}
+              {t('Switch to the practice company')}
             </button>
           )}
           <button
             className="btn small ghost"
             disabled={busy}
             onClick={async () => {
-              if (!confirmAsk(t('„{name}“ mit allen Übungsdaten löschen?', { name: sb.name }))) return;
+              if (!confirmAsk(t('Delete “{name}” with all its practice data?', { name: sb.name }))) return;
               setBusy(true);
               const back = session.locations.find((l) => l.id !== sb.id);
-              if ((await act(() => deleteSandbox(), t('Übungs-Firma gelöscht'))) !== undefined) {
+              if ((await act(() => deleteSandbox(), t('Practice company deleted'))) !== undefined) {
                 await session.reload();
                 if (session.locationId === sb.id && back) session.switchLocation(back.id, 'academy');
               }
               setBusy(false);
             }}
           >
-            {t('Löschen')}
+            {t('Delete')}
           </button>
         </div>
       ) : (
@@ -117,7 +117,7 @@ function SandboxCard() {
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            const r = await act(() => createSandbox(), t('Übungs-Firma angelegt'));
+            const r = await act(() => createSandbox(), t('Practice company created'));
             if (r) {
               await session.reload();
               session.switchLocation(r.id, 'academy');
@@ -125,7 +125,7 @@ function SandboxCard() {
             setBusy(false);
           }}
         >
-          {busy ? t('Wird angelegt …') : t('Übungs-Firma mit Demo-Daten anlegen')}
+          {busy ? t('Creating …') : t('Create a practice company with demo data')}
         </button>
       )}
     </div>
@@ -162,10 +162,10 @@ function Overview() {
 
   return (
     <>
-      <PageHead title={t('Akademie')} sub={t('Geführte Touren direkt in der echten Oberfläche – Schritt für Schritt, mit Pausen, jederzeit fortsetzbar.')}>
-        <input className="ac-search" data-tour="academy-search" placeholder={t('Tour suchen, z. B. Rechnung, WhatsApp …')} value={q} onChange={(e) => setQ(e.target.value)} />
+      <PageHead title={t('Academy')} sub={t('Guided tours right in the real interface – step by step, with breaks, resumable at any time.')}>
+        <input className="ac-search" data-tour="academy-search" placeholder={t('Search tours, e.g. invoice, WhatsApp …')} value={q} onChange={(e) => setQ(e.target.value)} />
         <button className="btn secondary" data-tour="academy-handbook" onClick={() => navigate('academy/handbuch')}>
-          <Icon name="printer" size={15} /> {t('Handbuch')}
+          <Icon name="printer" size={15} /> {t('Handbook')}
         </button>
       </PageHead>
 
@@ -176,28 +176,28 @@ function Overview() {
               <Icon name="trophy" size={26} />
             </span>
             <div className="grow">
-              <div className="muted small">{t('Gesamt-Guide · {n} Kapitel · ca. {h} Std.', { n: chapters.length, h: Math.round(chapterMinutes / 60) })}</div>
-              <h2>{t('Firma übernehmen')}</h2>
+              <div className="muted small">{t('Complete guide · {n} chapters · about {h} h', { n: chapters.length, h: Math.round(chapterMinutes / 60) })}</div>
+              <h2>{t('Taking over the company')}</h2>
               <p className="muted" style={{ margin: 0 }}>
-                {t('Alles, was du brauchst, um die Firma mit {brand} zu führen – vom sicheren Zugang über die Tagesroutine bis zum Server-Betrieb. Mach ein Kapitel nach dem anderen; du kannst jederzeit pausieren.', { brand: session.branding.name })}
+                {t('Everything you need to run the company with {brand} – from secure access and the daily routine to running the server. Do one chapter after the other; you can pause at any time.', { brand: session.branding.name })}
               </p>
             </div>
             <div className="ac-journey-cta">
               {nextChapter ? (
                 <button className="btn" onClick={() => startTour(nextChapter.id, resumeAt(progress[nextChapter.id]))}>
-                  <Icon name="play" size={15} /> {j.done || resumeAt(progress[nextChapter.id]) ? t('Weitermachen') : t('Jetzt starten')}
+                  <Icon name="play" size={15} /> {j.done || resumeAt(progress[nextChapter.id]) ? t('Continue') : t('Get started')}
                 </button>
               ) : (
-                <Badge tone="green">{t('🏆 Alles geschafft')}</Badge>
+                <Badge tone="green">{t('🏆 All done')}</Badge>
               )}
             </div>
           </div>
           <div className="row" style={{ alignItems: 'center', gap: 10 }}>
             <div className="grow">
-              <Progress value={j.share} label={t('Fortschritt Gesamt-Guide')} />
+              <Progress value={j.share} label={t('Progress of the complete guide')} />
             </div>
             <span className="small muted">
-              {t('{done}/{total} Kapitel', { done: j.done, total: j.total })}
+              {t('{done}/{total} chapters', { done: j.done, total: j.total })}
             </span>
           </div>
           <ol className="ac-chapters">
@@ -211,8 +211,8 @@ function Overview() {
                     <span className="grow">
                       {tx(c.title)}
                       <small>
-                        {t('{n} Schritte · {m} Min.', { n: c.steps.length, m: c.minutes })}
-                        {p && !p.done && resumeAt(p) ? ` · ${t('angefangen')}` : ''}
+                        {t('{n} steps · {m} min', { n: c.steps.length, m: c.minutes })}
+                        {p && !p.done && resumeAt(p) ? ` · ${t('started')}` : ''}
                       </small>
                     </span>
                   </button>
@@ -225,11 +225,11 @@ function Overview() {
 
       {!q && started.length > 0 && (
         <div className="card ac-continue">
-          <h3>{t('Weitermachen')}</h3>
+          <h3>{t('Continue')}</h3>
           <div className="actions">
             {started.map((x) => (
               <button key={x.id} className="btn small secondary" onClick={() => startTour(x.id, resumeAt(progress[x.id]))}>
-                <Icon name={x.icon} size={14} /> {tx(x.title)} · {t('Schritt {n}', { n: resumeAt(progress[x.id]) + 1 })}
+                <Icon name={x.icon} size={14} /> {tx(x.title)} · {t('Step {n}', { n: resumeAt(progress[x.id]) + 1 })}
               </button>
             ))}
           </div>
@@ -240,10 +240,10 @@ function Overview() {
         <div className="ac-row">
           <div className="card ac-badges" data-tour="academy-badges">
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
-              <h2>{t('Abzeichen')}</h2>
-              <span className="muted small">{t('{done} von {total} Touren erledigt', { done: doneCount, total: allVisible.length })}</span>
+              <h2>{t('Badges')}</h2>
+              <span className="muted small">{t('{done} of {total} tours done', { done: doneCount, total: allVisible.length })}</span>
             </div>
-            <Progress value={allVisible.length ? doneCount / allVisible.length : 0} label={t('Alle Touren')} />
+            <Progress value={allVisible.length ? doneCount / allVisible.length : 0} label={t('All tours')} />
             <div className="ac-badge-list">
               {earned.map((b) => (
                 <div key={b.id} className={`ac-badge${b.earned ? ' on' : ''}`} title={t(b.hint)}>
@@ -281,7 +281,7 @@ function Overview() {
             </section>
           );
         })}
-        {!tours.length && <Empty>{t('Keine Tour gefunden. Versuch ein anderes Wort – oder frag oben rechts beim „?“.')}</Empty>}
+        {!tours.length && <Empty>{t('No tour found. Try another word – or ask the “?” at the top right.')}</Empty>}
       </div>
     </>
   );

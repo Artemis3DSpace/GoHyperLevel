@@ -8,7 +8,7 @@ import { ABS_STATUS, ABS_TYPES, AbsenceModal, BalanceBlock, DecideModal, absLabe
 /** HR staff screens: employees (with the sealed sensitive block), absences, working-time overview, checklists. */
 
 const EMPLOYMENT: [string, string][] = [['full', 'Vollzeit'], ['part', 'Teilzeit'], ['mini', 'Minijob'], ['intern', 'Praktikum / Ausbildung'], ['freelance', 'Freie Mitarbeit']];
-const WEEKDAYS = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'];
+const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 // --- employees --------------------------------------------------------------------------------------------------------------
 
@@ -22,13 +22,13 @@ export function HrEmployees({ canSensitive, defaultState, states }: { canSensiti
     <>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 240 }}>
-          <Field label="Suche">
+          <Field label="Search">
             <Input value={q} onChange={setQ} placeholder="Name, Position, Abteilung …" />
           </Field>
         </div>
         <div style={{ width: 170 }}>
           <Field label="Status">
-            <Select value={status} onChange={setStatus} options={[['active', 'Aktiv'], ['inactive', 'Ausgeschieden'], ['all', 'Alle']]} />
+            <Select value={status} onChange={setStatus} options={[['active', 'Active'], ['inactive', 'Ausgeschieden'], ['all', 'All']]} />
           </Field>
         </div>
         <div style={{ marginLeft: 'auto', marginBottom: 12 }}>
@@ -83,7 +83,7 @@ function EmployeeModal({ employee, canSensitive, defaultState, states, onClose }
   const [tab, setTab] = useState('data');
   const [created, setCreated] = useState<any>();
   const emp = created ?? employee;
-  const tabs: [string, string][] = emp ? [['data', 'Stammdaten'], ['vacation', 'Urlaub'], ['docs', 'Unterlagen'], ['sensitive', 'Gehalt & sensible Daten'], ['lists', 'Checklisten']] : [['data', 'Stammdaten']];
+  const tabs: [string, string][] = emp ? [['data', 'Stammdaten'], ['vacation', 'Holiday'], ['docs', 'Unterlagen'], ['sensitive', 'Gehalt & sensible Daten'], ['lists', 'Checklists']] : [['data', 'Stammdaten']];
   return (
     <Modal wide title={emp ? emp.name : 'Neuer Mitarbeiter'} onClose={onClose}>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
@@ -126,13 +126,13 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
   return (
     <>
       <div className="grid3">
-        <Field label="Vorname"><Input value={f.first_name} onChange={set('first_name')} /></Field>
-        <Field label="Nachname"><Input value={f.last_name} onChange={set('last_name')} /></Field>
-        <Field label="Status"><Select value={f.status} onChange={set('status')} options={[['active', 'Aktiv'], ['inactive', 'Ausgeschieden']]} /></Field>
-        <Field label="E-Mail"><Input type="email" value={f.email} onChange={set('email')} /></Field>
-        <Field label="Telefon"><Input value={f.phone} onChange={set('phone')} /></Field>
-        <Field label="Beschäftigung"><Select value={f.employment_type} onChange={set('employment_type')} options={EMPLOYMENT} /></Field>
-        <Field label="Position"><Input value={f.position} onChange={set('position')} /></Field>
+        <Field label="First name"><Input value={f.first_name} onChange={set('first_name')} /></Field>
+        <Field label="Last name"><Input value={f.last_name} onChange={set('last_name')} /></Field>
+        <Field label="Status"><Select value={f.status} onChange={set('status')} options={[['active', 'Active'], ['inactive', 'Ausgeschieden']]} /></Field>
+        <Field label="Email"><Input type="email" value={f.email} onChange={set('email')} /></Field>
+        <Field label="Phone"><Input value={f.phone} onChange={set('phone')} /></Field>
+        <Field label="Employment"><Select value={f.employment_type} onChange={set('employment_type')} options={EMPLOYMENT} /></Field>
+        <Field label="Item"><Input value={f.position} onChange={set('position')} /></Field>
         <Field label="Abteilung"><Input value={f.department} onChange={set('department')} /></Field>
         <Field label="Kündigungsfrist"><Input value={f.notice_period} onChange={set('notice_period')} placeholder="z. B. 4 Wochen zum Monatsende" /></Field>
         <Field label="Eintritt"><Input type="date" value={f.start_date} onChange={set('start_date')} /></Field>
@@ -141,7 +141,7 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
         <Field label="Wochenstunden"><Input value={f.weekly_hours} onChange={set('weekly_hours')} inputMode="decimal" /></Field>
         <Field label="Urlaubstage pro Jahr"><Input value={f.vacation_days} onChange={set('vacation_days')} inputMode="decimal" /></Field>
         <Field label="Feiertage in" hint={`Leer = Standard (${states[defaultState] ?? defaultState})`}>
-          <Select value={f.state} onChange={set('state')} placeholder="Standard" options={Object.entries(states)} />
+          <Select value={f.state} onChange={set('state')} placeholder="Default" options={Object.entries(states)} />
         </Field>
       </div>
       <Field label="Arbeitstage">
@@ -152,7 +152,7 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
         </div>
       </Field>
       <div className="grid3">
-        <Field label="HyperLevel-Login" hint="Damit kann die Person Urlaub beantragen und ihre Unterlagen sehen">
+        <Field label="HyperLevel-Login" hint="Damit can the Person Urlaub beantragen and ihre Unterlagen sehen">
           <Select value={f.user_id} onChange={set('user_id')} placeholder="– ohne Login –" options={userOpts} />
         </Field>
         <Field label="Vorgesetzte/r (genehmigt Anträge)">
@@ -172,7 +172,7 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
           onClick={async () => {
             const body = { ...f, weekly_hours: Number(String(f.weekly_hours).replace(',', '.')), vacation_days: Number(String(f.vacation_days).replace(',', '.')), user_id: f.user_id || null, manager_user_id: f.manager_user_id || null, contact_id: f.contact?.id ?? null, state: f.state || '' };
             delete body.contact;
-            const r = await act(() => (employee ? api.patch(`/api/hr/employees/${employee.id}`, body) : api.post('/api/hr/employees', body)), 'Gespeichert');
+            const r = await act(() => (employee ? api.patch(`/api/hr/employees/${employee.id}`, body) : api.post('/api/hr/employees', body)), 'Saved');
             if (r) onSaved(employee ? undefined : r);
           }}
         >
@@ -210,7 +210,7 @@ function EmployeeVacation({ employee }: { employee: any }) {
         <div className="card grow">
           <h3>Resturlaub und Korrektur {year}</h3>
           <div className="grid2" style={{ marginTop: 10 }}>
-            <Field label="Resturlaub aus dem Vorjahr (Tage)" hint={x.suggested_carryover === null ? 'Im Eintrittsjahr gibt es keinen Übertrag.' : `Vorschlag: ${qty(x.suggested_carryover)} Tage`}>
+            <Field label="Resturlaub aus dem Vorjahr (Tage)" hint={x.suggested_carryover === null ? 'in Eintrittsjahr gibt es keinen Übertrag.' : `Vorschlag: ${qty(x.suggested_carryover)} Tage`}>
               <Input value={carryVal} onChange={setCarry} inputMode="decimal" />
             </Field>
             <Field label="Korrektur (+/− Tage)">
@@ -223,7 +223,7 @@ function EmployeeVacation({ employee }: { employee: any }) {
                 Vorschlag übernehmen
               </button>
             )}
-            <button className="btn small" onClick={async () => (await act(() => api.put(`/api/hr/employees/${employee.id}/leave-years/${year}`, { carryover_days: Number(carryVal.replace(',', '.')), adjustment_days: Number(adjVal.replace(',', '.')) }), 'Gespeichert')) && (setCarry(undefined), setAdj(undefined), refresh())}>
+            <button className="btn small" onClick={async () => (await act(() => api.put(`/api/hr/employees/${employee.id}/leave-years/${year}`, { carryover_days: Number(carryVal.replace(',', '.')), adjustment_days: Number(adjVal.replace(',', '.')) }), 'Saved')) && (setCarry(undefined), setAdj(undefined), refresh())}>
               Speichern
             </button>
           </div>
@@ -265,7 +265,7 @@ function EmployeeDocs({ employee, canSensitive }: { employee: any; canSensitive:
         const data = await new Promise<string>((res, rej) => {
           const rd = new FileReader();
           rd.onload = () => res(String(rd.result));
-          rd.onerror = () => rej(new Error('Datei konnte nicht gelesen werden'));
+          rd.onerror = () => rej(new Error('The file could not be read'));
           rd.readAsDataURL(file);
         });
         await act(() => api.post(`/api/hr/employees/${employee.id}/documents`, { name: file.name, data, category: cat, visibility: vis }), 'Hochgeladen');
@@ -275,22 +275,22 @@ function EmployeeDocs({ employee, canSensitive }: { employee: any; canSensitive:
       setBusy(false);
     }
   };
-  const VIS: Record<string, string> = { hr: 'nur Personal', employee: 'Mitarbeiter sieht es', sensitive: 'vertraulich' };
+  const VIS: Record<string, string> = { hr: 'Staff Only', employee: 'Mitarbeiter sieht es', sensitive: 'vertraulich' };
   return (
     <>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 170 }}>
-          <Field label="Art">
-            <Select value={cat} onChange={setCat} options={[['vertrag', 'Vertrag'], ['zeugnis', 'Zeugnis'], ['bescheinigung', 'Bescheinigung'], ['abrechnung', 'Abrechnung'], ['sonstiges', 'Sonstiges']]} />
+          <Field label="Type">
+            <Select value={cat} onChange={setCat} options={[['vertrag', 'Vertrag'], ['zeugnis', 'Zeugnis'], ['bescheinigung', 'Bescheinigung'], ['abrechnung', 'Charged'], ['sonstiges', 'Other']]} />
           </Field>
         </div>
         <div style={{ width: 210 }}>
-          <Field label="Sichtbar für">
+          <Field label="Visible to">
             <Select value={vis} onChange={setVis} options={[['hr', VIS.hr], ['employee', VIS.employee], ...(canSensitive ? [['sensitive', VIS.sensitive] as [string, string]] : [])]} />
           </Field>
         </div>
         <label className={`btn secondary${busy ? ' disabled' : ''}`} style={{ marginBottom: 12, cursor: 'pointer' }}>
-          <Icon name="upload" /> {busy ? 'Lädt …' : 'Datei hochladen'}
+          <Icon name="upload" /> {busy ? 'Loading …' : 'Upload file'}
           <input type="file" hidden multiple disabled={busy} accept="application/pdf,image/*,text/plain,.docx,.xlsx,.odt,.ods" onChange={(e) => (void upload(e.target.files), (e.target.value = ''))} />
         </label>
       </div>
@@ -311,7 +311,7 @@ function EmployeeDocs({ employee, canSensitive }: { employee: any; canSensitive:
                 </td>
                 <td className="muted small">{d(x.created_at)}</td>
                 <td style={{ textAlign: 'right' }}>
-                  <button className="btn small ghost danger-text" onClick={async () => confirmAsk(`${x.name} löschen?`) && (await act(() => api.del(`/api/hr/documents/${x.id}`), 'Gelöscht')) && void list.reload()}>
+                  <button className="btn small ghost danger-text" onClick={async () => confirmAsk(`${x.name} löschen?`) && (await act(() => api.del(`/api/hr/documents/${x.id}`), 'Deleted')) && void list.reload()}>
                     Löschen
                   </button>
                 </td>
@@ -355,7 +355,7 @@ function EmployeeSensitive({ employee, canSensitive, onDeleted }: { employee: an
           <EuroInput value={f.salary} onChange={set('salary')} />
         </Field>
         <Field label="je">
-          <Select value={f.salary_period} onChange={set('salary_period')} options={[['month', 'Monat'], ['year', 'Jahr'], ['hour', 'Stunde']]} />
+          <Select value={f.salary_period} onChange={set('salary_period')} options={[['month', 'Month'], ['year', 'Year'], ['hour', 'Stunde']]} />
         </Field>
         <Field label="Geburtsdatum">
           <Input type="date" value={f.birth_date} onChange={set('birth_date')} />
@@ -378,7 +378,7 @@ function EmployeeSensitive({ employee, canSensitive, onDeleted }: { employee: an
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         {employee.status === 'inactive' ? (
-          <button className="btn ghost danger-text" onClick={async () => confirmAsk(`${employee.name} mit allen Unterlagen endgültig löschen? Aufbewahrungsfristen beachten.`) && (await act(() => api.del(`/api/hr/employees/${employee.id}`), 'Gelöscht')) && onDeleted()}>
+          <button className="btn ghost danger-text" onClick={async () => confirmAsk(`${employee.name} mit allen Unterlagen endgültig löschen? Aufbewahrungsfristen beachten.`) && (await act(() => api.del(`/api/hr/employees/${employee.id}`), 'Deleted')) && onDeleted()}>
             Mitarbeiter löschen
           </button>
         ) : (
@@ -389,7 +389,7 @@ function EmployeeSensitive({ employee, canSensitive, onDeleted }: { employee: an
           data-tour="hr-save-sensitive"
           onClick={async () => {
             const body = { salary_cents: f.salary === '' ? '' : parseEuro(f.salary), salary_period: f.salary_period, iban: f.iban, tax_id: f.tax_id, social_security_no: f.social_security_no, tax_class: f.tax_class, health_insurance: f.health_insurance, birth_date: f.birth_date };
-            if (await act(() => api.put(`/api/hr/employees/${employee.id}/sensitive`, body), 'Gespeichert')) toast('Gespeichert und protokolliert');
+            if (await act(() => api.put(`/api/hr/employees/${employee.id}/sensitive`, body), 'Saved')) toast('Gespeichert and protokolliert');
           }}
         >
           Speichern
@@ -408,10 +408,10 @@ function EmployeeLists({ employee }: { employee: any }) {
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 280 }}>
           <Field label="Checkliste starten">
-            <Select value={t} onChange={setT} placeholder="Vorlage wählen" options={(tpl.data?.templates ?? []).map((x: any) => [x.id, `${x.kind === 'onboarding' ? 'Onboarding' : 'Offboarding'}: ${x.name}`] as [string, string])} />
+            <Select value={t} onChange={setT} placeholder="Choose template" options={(tpl.data?.templates ?? []).map((x: any) => [x.id, `${x.kind === 'onboarding' ? 'Onboarding' : 'Offboarding'}: ${x.name}`] as [string, string])} />
           </Field>
         </div>
-        <button className="btn" style={{ marginBottom: 12 }} disabled={!t} onClick={async () => (await act(() => api.post('/api/hr/checklists', { employee_id: employee.id, template_id: t }), 'Gestartet')) && (setT(''), void lists.reload())}>
+        <button className="btn" style={{ marginBottom: 12 }} disabled={!t} onClick={async () => (await act(() => api.post('/api/hr/checklists', { employee_id: employee.id, template_id: t }), 'Started')) && (setT(''), void lists.reload())}>
           Starten
         </button>
       </div>
@@ -439,17 +439,17 @@ export function HrAbsences() {
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 170 }}>
           <Field label="Status">
-            <Select value={status} onChange={setStatus} options={[['requested', 'Beantragt'], ['approved', 'Genehmigt'], ['rejected', 'Abgelehnt'], ['cancelled', 'Zurückgezogen'], ['all', 'Alle']]} />
+            <Select value={status} onChange={setStatus} options={[['requested', 'Beantragt'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['cancelled', 'Withdrawn'], ['all', 'All']]} />
           </Field>
         </div>
         <div style={{ width: 220 }}>
-          <Field label="Mitarbeiter">
-            <Select value={emp} onChange={setEmp} placeholder="Alle" options={(emps.data ?? []).map((e: any) => [e.id, e.name] as [string, string])} />
+          <Field label="Member">
+            <Select value={emp} onChange={setEmp} placeholder="All" options={(emps.data ?? []).map((e: any) => [e.id, e.name] as [string, string])} />
           </Field>
         </div>
         <div style={{ width: 170 }}>
-          <Field label="Art">
-            <Select value={type} onChange={setType} placeholder="Alle" options={ABS_TYPES} />
+          <Field label="Type">
+            <Select value={type} onChange={setType} placeholder="All" options={ABS_TYPES} />
           </Field>
         </div>
         <div style={{ marginLeft: 'auto', marginBottom: 12 }}>
@@ -502,7 +502,7 @@ export function HrAbsences() {
                     {['requested', 'approved'].includes(a.status) && (
                       <>
                         <button className="btn small ghost" onClick={() => setEdit(a)}>Ändern</button>{' '}
-                        <button className="btn small ghost danger-text" onClick={async () => confirmAsk('Abwesenheit zurückziehen?') && (await act(() => api.post(`/api/hr/absences/${a.id}/cancel`, {}), 'Zurückgezogen')) && refresh()}>
+                        <button className="btn small ghost danger-text" onClick={async () => confirmAsk('Abwesenheit zurückziehen?') && (await act(() => api.post(`/api/hr/absences/${a.id}/cancel`, {}), 'Withdrawn')) && refresh()}>
                           Zurückziehen
                         </button>
                       </>
@@ -533,20 +533,20 @@ function EditAbsence({ a, onClose, onDone }: { a: any; onClose: () => void; onDo
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>Abbrechen</button>
-          <button className="btn" onClick={async () => (await act(() => api.patch(`/api/hr/absences/${a.id}`, f), 'Gespeichert')) && onDone()}>Speichern</button>
+          <button className="btn" onClick={async () => (await act(() => api.patch(`/api/hr/absences/${a.id}`, f), 'Saved')) && onDone()}>Speichern</button>
         </>
       }
     >
       <div className="grid2">
-        <Field label="Art"><Select value={f.type} onChange={set('type')} options={ABS_TYPES} /></Field>
-        {f.type === 'other' && <Field label="Bezeichnung"><Input value={f.label} onChange={set('label')} /></Field>}
-        <Field label="Von"><Input type="date" value={f.start_date} onChange={set('start_date')} /></Field>
-        <Field label="Bis"><Input type="date" value={f.end_date} onChange={set('end_date')} /></Field>
+        <Field label="Type"><Select value={f.type} onChange={set('type')} options={ABS_TYPES} /></Field>
+        {f.type === 'other' && <Field label="Name"><Input value={f.label} onChange={set('label')} /></Field>}
+        <Field label="From"><Input type="date" value={f.start_date} onChange={set('start_date')} /></Field>
+        <Field label="To"><Input type="date" value={f.end_date} onChange={set('end_date')} /></Field>
       </div>
       <div className="row">
         <Check checked={f.half_start} onChange={set('half_start')} label="erster Tag halb" />
         <Check checked={f.half_end} onChange={set('half_end')} label="letzter Tag halb" />
-        <Check checked={f.force} onChange={set('force')} label="Auch über den Anspruch hinaus" />
+        <Check checked={f.force} onChange={set('force')} label="also over the Anspruch hinaus" />
       </div>
       {f.type !== 'sick' && (
         <Field label="Anmerkung">
@@ -570,12 +570,12 @@ export function HrWorkingTime() {
     <>
       <div className="row" style={{ alignItems: 'flex-end' }} data-tour="hr-time-range">
         <div style={{ width: 150 }}>
-          <Field label="Von">
+          <Field label="From">
             <Input type="date" value={from} onChange={setFrom} />
           </Field>
         </div>
         <div style={{ width: 150 }}>
-          <Field label="Bis">
+          <Field label="To">
             <Input type="date" value={to} onChange={setTo} />
           </Field>
         </div>
@@ -635,7 +635,7 @@ function ChecklistCard({ c, onChange }: { c: any; onChange: () => void }) {
         <h3>
           {c.name} <Badge tone={c.status === 'done' ? 'green' : 'blue'}>{done} / {c.items.length}</Badge>
         </h3>
-        <button className="btn small ghost danger-text" onClick={async () => confirmAsk('Checkliste löschen?') && (await act(() => api.del(`/api/hr/checklists/${c.id}`))) && onChange()}>
+        <button className="btn small ghost danger-text" onClick={async () => confirmAsk('Delete the checklist?') && (await act(() => api.del(`/api/hr/checklists/${c.id}`))) && onChange()}>
           Löschen
         </button>
       </div>
@@ -649,7 +649,7 @@ function ChecklistCard({ c, onChange }: { c: any; onChange: () => void }) {
   );
 }
 
-const ASSIGNEE: Record<string, string> = { hr: 'Personalbüro', employee: 'Mitarbeiter/in', manager: 'Vorgesetzte/r', it: 'IT / Technik' };
+const ASSIGNEE: Record<string, string> = { hr: 'HR Office', employee: 'Mitarbeiter/in', manager: 'Vorgesetzte/r', it: 'IT / Technik' };
 
 export function HrChecklists() {
   const tpl = useLoad(() => api.get('/api/hr/checklist-templates'), []);
@@ -696,12 +696,12 @@ function TemplateModal({ t, onClose, onDone }: { t: any; onClose: () => void; on
   return (
     <Modal
       wide
-      title={t.id ? 'Vorlage bearbeiten' : 'Neue Vorlage'}
+      title={t.id ? 'Edit Template' : 'New template'}
       onClose={onClose}
       footer={
         <>
           {t.id && (
-            <button className="btn ghost danger-text" onClick={async () => confirmAsk('Vorlage löschen? Laufende Checklisten bleiben.') && (await act(() => api.del(`/api/hr/checklist-templates/${t.id}`), 'Gelöscht')) && onDone()}>
+            <button className="btn ghost danger-text" onClick={async () => confirmAsk('Vorlage delete? Laufende Checklisten bleiben.') && (await act(() => api.del(`/api/hr/checklist-templates/${t.id}`), 'Deleted')) && onDone()}>
               Löschen
             </button>
           )}
@@ -711,7 +711,7 @@ function TemplateModal({ t, onClose, onDone }: { t: any; onClose: () => void; on
             className="btn"
             onClick={async () => {
               const body = { kind: f.kind, name: f.name, items: f.items.filter((i) => i.title.trim()).map((i) => ({ title: i.title, assignee: i.assignee, due_days: Number(i.due_days) || 0 })) };
-              if (await act(() => (t.id ? api.patch(`/api/hr/checklist-templates/${t.id}`, body) : api.post('/api/hr/checklist-templates', body)), 'Gespeichert')) onDone();
+              if (await act(() => (t.id ? api.patch(`/api/hr/checklist-templates/${t.id}`, body) : api.post('/api/hr/checklist-templates', body)), 'Saved')) onDone();
             }}
           >
             Speichern
@@ -721,7 +721,7 @@ function TemplateModal({ t, onClose, onDone }: { t: any; onClose: () => void; on
     >
       <div className="grid2">
         <Field label="Name"><Input value={f.name} onChange={(v) => setF({ ...f, name: v })} /></Field>
-        <Field label="Art"><Select value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={[['onboarding', 'Onboarding (ab Eintritt)'], ['offboarding', 'Offboarding (ab Austritt)']]} /></Field>
+        <Field label="Type"><Select value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={[['onboarding', 'Onboarding (ab Eintritt)'], ['offboarding', 'Offboarding (ab Austritt)']]} /></Field>
       </div>
       <table className="t">
         <thead>
@@ -740,7 +740,7 @@ function TemplateModal({ t, onClose, onDone }: { t: any; onClose: () => void; on
               <td><Input value={i.due_days} onChange={(v) => upd(idx, 'due_days', v)} inputMode="numeric" /></td>
               <td>
                 {f.items.length > 1 && (
-                  <button className="icon-btn" aria-label="Punkt entfernen" onClick={() => setF((s) => ({ ...s, items: s.items.filter((_, j) => j !== idx) }))}>✕</button>
+                  <button className="icon-btn" aria-label="Remove item" onClick={() => setF((s) => ({ ...s, items: s.items.filter((_, j) => j !== idx) }))}>✕</button>
                 )}
               </td>
             </tr>

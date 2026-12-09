@@ -20,12 +20,12 @@ import { DEAL_COLUMNS, defaultColumns } from '../areas/easy-core';
 const PAGE = 50;
 const BASE_VIEW: Omit<ListViewConfig, 'columns'> = { filters: [], sort: '-updated_at', q: '' };
 /** Status values → German labels (message ids of the deals catalog). */
-const STATUS_TEXT: Record<string, string> = { open: 'Offen', won: 'Gewonnen', lost: 'Verloren', abandoned: 'Aufgegeben' };
+const STATUS_TEXT: Record<string, string> = { open: 'Open', won: 'Won', lost: 'Lost', abandoned: 'Abandoned' };
 
 export function DealList({ pipelines, onOpen, version = 0 }: { pipelines: any[]; onOpen: (o: any) => void; version?: number }) {
   const t = useT('deals');
   const tags = useTags();
-  // Einfach-Modus starts with five columns – name, contact, stage, value, expected close; "Spalten" adds the rest.
+  // Einfach-Modus starts with five columns – name, contact, stage, value, expected close; "Columns" adds the rest.
   const simple = useSimple();
   const DEFAULT_COLUMNS = defaultColumns(DEAL_COLUMNS, simple);
   const BASE: ListViewConfig = { ...BASE_VIEW, columns: DEFAULT_COLUMNS };
@@ -48,23 +48,23 @@ export function DealList({ pipelines, onOpen, version = 0 }: { pipelines: any[];
   const fields: ListField[] = useMemo(
     () => [
       { key: 'name', label: t('Name'), type: 'text' },
-      { key: 'contact_name', label: t('Kontakt'), type: 'text' },
-      { key: 'contact_email', label: t('E-Mail'), type: 'email' },
-      { key: 'contact_phone', label: t('Telefon'), type: 'phone' },
-      { key: 'contact_company', label: t('Firma'), type: 'text' },
+      { key: 'contact_name', label: t('Contact'), type: 'text' },
+      { key: 'contact_email', label: t('Email'), type: 'email' },
+      { key: 'contact_phone', label: t('Phone'), type: 'phone' },
+      { key: 'contact_company', label: t('Company'), type: 'text' },
       { key: 'pipeline_id', label: t('Pipeline'), type: 'select', options: pipelines.map((p) => p.id), optionLabels: Object.fromEntries(pipelines.map((p) => [p.id, p.name])) },
-      { key: 'stage_id', label: t('Stufe'), type: 'select', options: pipelines.flatMap((p) => p.stages.map((s: any) => s.id)), optionLabels: Object.fromEntries(pipelines.flatMap((p) => p.stages.map((s: any) => [s.id, `${p.name} › ${s.name}`]))) },
+      { key: 'stage_id', label: t('Stage'), type: 'select', options: pipelines.flatMap((p) => p.stages.map((s: any) => s.id)), optionLabels: Object.fromEntries(pipelines.flatMap((p) => p.stages.map((s: any) => [s.id, `${p.name} › ${s.name}`]))) },
       { key: 'status', label: t('Status'), type: 'select', options: Object.keys(STATUS_TEXT), optionLabels: Object.fromEntries(Object.entries(STATUS_TEXT).map(([k, v]) => [k, t(v)])) },
-      { key: 'value', label: t('Wert'), type: 'number' },
-      { key: 'currency', label: t('Währung'), type: 'select', options: ['EUR', 'USD', 'CHF', 'GBP'] },
-      { key: 'assigned_to', label: t('Zuständig'), type: 'user' },
+      { key: 'value', label: t('Value'), type: 'number' },
+      { key: 'currency', label: t('Currency'), type: 'select', options: ['EUR', 'USD', 'CHF', 'GBP'] },
+      { key: 'assigned_to', label: t('Owner'), type: 'user' },
       { key: 'tags', label: t('Tags'), type: 'multiselect', options: tags },
-      { key: 'expected_close_date', label: t('Erwarteter Abschluss'), type: 'date' },
-      { key: 'source', label: t('Quelle'), type: 'text' },
-      { key: 'lost_reason', label: t('Verlustgrund'), type: 'text' },
-      { key: 'created_at', label: t('Angelegt'), type: 'datetime' },
-      { key: 'updated_at', label: t('Geändert'), type: 'datetime' },
-      { key: 'stage_changed_at', label: t('In der Stufe seit'), type: 'datetime' },
+      { key: 'expected_close_date', label: t('Expected close'), type: 'date' },
+      { key: 'source', label: t('Source'), type: 'text' },
+      { key: 'lost_reason', label: t('Loss reason'), type: 'text' },
+      { key: 'created_at', label: t('Created'), type: 'datetime' },
+      { key: 'updated_at', label: t('Changed'), type: 'datetime' },
+      { key: 'stage_changed_at', label: t('In stage since'), type: 'datetime' },
       ...((props.data?.properties ?? []) as any[]).filter((p) => p.type !== 'file').map((p) => ({ key: `props.${p.key}`, label: p.label, type: p.type, options: p.options })),
     ],
     [pipelines, tags, props.data, t],
@@ -80,7 +80,7 @@ export function DealList({ pipelines, onOpen, version = 0 }: { pipelines: any[];
   const cell = (o: any, f: ListField) => {
     if (f.key.startsWith('props.')) {
       const v = o.props?.[f.key.slice(6)];
-      return v === undefined || v === null || v === '' ? <span className="muted">–</span> : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? t('ja') : t('nein')) : String(v);
+      return v === undefined || v === null || v === '' ? <span className="muted">–</span> : Array.isArray(v) ? v.join(', ') : typeof v === 'boolean' ? (v ? t('yes') : t('no')) : String(v);
     }
     switch (f.key) {
       case 'name':
@@ -105,13 +105,13 @@ export function DealList({ pipelines, onOpen, version = 0 }: { pipelines: any[];
         );
       }
       case 'status':
-        return o.status === 'open' ? t('Offen') : <Badge tone={o.status === 'won' ? 'green' : 'red'}>{LOST_TEXT[o.status] ? t(LOST_TEXT[o.status]) : o.status}</Badge>;
+        return o.status === 'open' ? t('Open') : <Badge tone={o.status === 'won' ? 'green' : 'red'}>{LOST_TEXT[o.status] ? t(LOST_TEXT[o.status]) : o.status}</Badge>;
       case 'value':
         return amount(o.value, o.currency);
       case 'currency':
         return o.currency;
       case 'assigned_to':
-        return o.assigned_to ? (users.data?.find((u) => u.id === o.assigned_to)?.name ?? '…') : <span className="muted">{t('Niemand')}</span>;
+        return o.assigned_to ? (users.data?.find((u) => u.id === o.assigned_to)?.name ?? '…') : <span className="muted">{t('Nobody')}</span>;
       case 'tags':
         return <TagChips tags={o.contact_tags} max={3} />;
       case 'expected_close_date': {
@@ -140,45 +140,45 @@ export function DealList({ pipelines, onOpen, version = 0 }: { pipelines: any[];
     setBulkStage('');
     if (!v) return;
     const [pipeline_id, stage_id] = v.split(':');
-    void bulk({ action: 'stage', pipeline_id, stage_id }, t('Stufe geändert'));
+    void bulk({ action: 'stage', pipeline_id, stage_id }, t('Stage changed'));
   };
   const setOwner = (v: string) => {
     setBulkOwner('');
     if (!v) return;
-    void bulk({ action: 'owner', assigned_to: v === '-' ? null : v }, t('Zuständigkeit geändert'));
+    void bulk({ action: 'owner', assigned_to: v === '-' ? null : v }, t('Owner changed'));
   };
   const tagContacts = async (action: 'add_tag' | 'remove_tag') => {
     const tag = bulkTag.trim();
     if (!tag) return;
     const ids = [...new Set(chosen.map((o) => o.contact_id))];
-    if (await act(() => api.post('/api/contacts/bulk', { action, tag, ids }), action === 'add_tag' ? t('Tag hinzugefügt') : t('Tag entfernt'))) (setBulkTag(''), done());
+    if (await act(() => api.post('/api/contacts/bulk', { action, tag, ids }), action === 'add_tag' ? t('Tag added') : t('Tag removed'))) (setBulkTag(''), done());
   };
   const remove = async () => {
-    if (!confirmAsk(t.plural(sel.length, { one: '{n} Deal löschen?', other: '{n} Deals löschen?' }))) return;
-    await bulk({ action: 'delete' }, t('Gelöscht – im Verlauf rückgängig zu machen'));
+    if (!confirmAsk(t.plural(sel.length, { one: '{n} Deal delete?', other: 'Delete {n} deals?' }))) return;
+    await bulk({ action: 'delete' }, t('Deleted – can be undone in the history'));
   };
   const loc = encodeURIComponent(localStorage.getItem('pghl.location') ?? '');
   const exportHref = (ids?: string[]) => `/api/opportunities/export.csv?${qs}${ids?.length ? `&ids=${ids.join(',')}` : ''}&locationId=${loc}`;
 
   return (
     <div className="deal-list" data-tour="opps-list">
-      <SmartListTabs object="opportunity" allLabel={t('Alle Deals')} base={BASE} current={view} active={active} onApply={(id, c) => (setActive(id), setView({ ...BASE, ...c, columns: c.columns?.length ? c.columns : DEFAULT_COLUMNS }), setPage(0), setSel([]))} />
+      <SmartListTabs object="opportunity" allLabel={t('All deals')} base={BASE} current={view} active={active} onApply={(id, c) => (setActive(id), setView({ ...BASE, ...c, columns: c.columns?.length ? c.columns : DEFAULT_COLUMNS }), setPage(0), setSel([]))} />
       <div className="list-toolbar">
         <div className="grow" style={{ maxWidth: 320 }}>
-          <Input value={view.q} onChange={(q) => set({ q })} placeholder={t('Suchen…')} aria-label={t('Deals durchsuchen')} />
+          <Input value={view.q} onChange={(q) => set({ q })} placeholder={t('Search…')} aria-label={t('Search deals')} />
         </div>
         <button className={`btn small${showFilters || filters.length ? '' : ' secondary'}`} aria-expanded={showFilters} onClick={() => setShowFilters(!showFilters)} data-tour="opps-list-filters">
-          {filters.length ? t('Filter ({n})', { n: filters.length }) : t('Filter')}
+          {filters.length ? t('Filters ({n})', { n: filters.length }) : t('Filters')}
         </button>
         <button className="btn small secondary" onClick={() => setCols(true)} data-tour="opps-list-columns">
-          {t('Spalten')}
+          {t('Columns')}
         </button>
         <a className="btn small secondary" href={exportHref()} data-tour="opps-list-export">
-          {t('CSV exportieren')}
+          {t('Export CSV')}
         </a>
         <span className="muted small">
-          {t.plural(list.length, { one: '{n} Deal', other: '{n} Deals' })} · {sums(list)}
-          {list.length >= 2000 && ` · ${t('die ersten 2.000 – Filter eingrenzen')}`}
+          {t.plural(list.length, { one: '{n} Deal', other: '{n} deals' })} · {sums(list)}
+          {list.length >= 2000 && ` · ${t('the first 2,000 – narrow the filters')}`}
         </span>
       </div>
       {showFilters && (
@@ -188,34 +188,34 @@ export function DealList({ pipelines, onOpen, version = 0 }: { pipelines: any[];
       )}
       <BulkBar count={sel.length} onClear={() => setSel([])}>
         <div style={{ width: 190 }}>
-          <Select value={bulkStage} onChange={moveStage} placeholder={t('Stufe ändern…')} aria={t('Stufe der gewählten Deals ändern')} options={stageOpts} />
+          <Select value={bulkStage} onChange={moveStage} placeholder={t('Change stage…')} aria={t('Change the stage of the selected deals')} options={stageOpts} />
         </div>
         <div style={{ width: 160 }}>
-          <Select value={bulkOwner} onChange={setOwner} placeholder={t('Zuständig…')} aria={t('Zuständige Person der gewählten Deals')} options={[['-', t('Niemand')], ...(users.data ?? []).map((u) => [u.id, u.name] as [string, string])]} />
+          <Select value={bulkOwner} onChange={setOwner} placeholder={t('Owner…')} aria={t('Owner of the selected deals')} options={[['-', t('Nobody')], ...(users.data ?? []).map((u) => [u.id, u.name] as [string, string])]} />
         </div>
         <span className="row" style={{ gap: 4 }}>
-          <Input value={bulkTag} onChange={setBulkTag} list="deal-bulk-tags" placeholder={t('Tag')} aria-label={t('Tag für die Kontakte der gewählten Deals')} style={{ width: 130 }} />
+          <Input value={bulkTag} onChange={setBulkTag} list="deal-bulk-tags" placeholder={t('Day')} aria-label={t('Tag for the contacts of the selected deals')} style={{ width: 130 }} />
           <datalist id="deal-bulk-tags">
             {tags.map((x) => (
               <option key={x} value={x} />
             ))}
           </datalist>
           <button className="btn small secondary" disabled={!bulkTag.trim()} onClick={() => tagContacts('add_tag')}>
-            + {t('Tag')}
+            + {t('Day')}
           </button>
           <button className="btn small secondary" disabled={!bulkTag.trim()} onClick={() => tagContacts('remove_tag')}>
-            − {t('Tag')}
+            − {t('Day')}
           </button>
         </span>
         <a className="btn small secondary" href={exportHref(sel)}>
-          {t('CSV exportieren')}
+          {t('Export CSV')}
         </a>
         <button className="btn small danger" onClick={remove}>
-          {t('Löschen')}
+          {t('Delete')}
         </button>
       </BulkBar>
       {rows.data && !list.length ? (
-        <p className="muted">{filters.length || view.q ? t('Keine Deals für diese Filter.') : t('Noch keine Deals.')}</p>
+        <p className="muted">{filters.length || view.q ? t('No deals for these filters.') : t('No deals yet.')}</p>
       ) : (
         <DataTable fields={fields} columns={view.columns} rows={shown} cell={cell} sort={view.sort} onSort={(sort) => set({ sort })} onRow={onOpen} selected={sel} onSelect={setSel} caption={t('Deals')} />
       )}

@@ -35,15 +35,15 @@ export function AcademyWelcome({ compact, onStart }: { compact?: boolean; onStar
     <div className={`academy-welcome${compact ? ' compact' : ''}`} role="region" aria-label="Academy" data-tour="academy-welcome">
       <Icon name="academy" size={compact ? 20 : 26} />
       <div className="grow">
-        <strong>{t('In 10 Minuten startklar – Academy starten')}</strong>
-        <p>{t('Die geführte Tour zeigt dir Menü, Suche, Hilfe und die wichtigsten Bereiche – direkt in der echten Oberfläche, Schritt für Schritt. Danach findest du für jeden Bereich eine eigene Tour.')}</p>
+        <strong>{t('Ready in 10 minutes – start the Academy')}</strong>
+        <p>{t('The guided tour shows you the menu, search, help and the most important areas – right in the real interface, step by step. After that there is a tour for every area.')}</p>
         <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
           <button type="button" className="btn" onClick={start} data-tour="academy-welcome-start">
-            {t('Academy starten')}
+            {t('Start the Academy')}
           </button>
           {!compact && (
             <button type="button" className="btn secondary" onClick={() => navigate('academy')}>
-              {t('Alle Touren ansehen')}
+              {t('See all tours')}
             </button>
           )}
         </div>
@@ -52,7 +52,7 @@ export function AcademyWelcome({ compact, onStart }: { compact?: boolean; onStar
         <button
           type="button"
           className="icon-btn"
-          aria-label={t('Schließen')}
+          aria-label={t('Close')}
           onClick={() => {
             setHidden(true);
             try {

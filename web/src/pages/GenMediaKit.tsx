@@ -47,9 +47,9 @@ export interface GenMeta {
   templates: { id: string; name: string; capability: Capability }[];
 }
 
-export const BYOK_TEXT = 'Bitte zuerst unter Einstellungen → KI-Anbieter (BYOK) einen Anbieter verbinden';
+export const BYOK_TEXT = 'Please zuerst under Settings → KI-Anbieter (BYOK) einen Anbieter verbinden';
 export const ACTIVE = ['queued', 'running'];
-export const STATUS_LABEL: Record<string, string> = { queued: 'Wartet', running: 'Läuft', succeeded: 'Fertig', failed: 'Fehler', canceled: 'Abgebrochen' };
+export const STATUS_LABEL: Record<string, string> = { queued: 'Waiting', running: 'Running', succeeded: 'Done', failed: 'Error', canceled: 'Cancelled' };
 export const STATUS_TONE: Record<string, 'gray' | 'blue' | 'green' | 'red' | 'yellow'> = { queued: 'gray', running: 'blue', succeeded: 'green', failed: 'red', canceled: 'yellow' };
 
 export function costText(c: GenJob['cost']): string {
@@ -64,7 +64,7 @@ export const modelsFor = (meta: GenMeta | undefined, conn: GenConn | undefined, 
   const list = [...(p?.models[cap] ?? [])];
   // The connection's default model first – when it belongs to this kind of media (or nothing is suggested).
   const def = conn?.model;
-  if (def && !list.length) return [{ id: def, label: 'Standard der Verbindung' }];
+  if (def && !list.length) return [{ id: def, label: 'Connection standard' }];
   const i = def ? list.findIndex((m) => m.id === def) : -1;
   if (i > 0) list.unshift(...list.splice(i, 1));
   return list;
@@ -73,7 +73,7 @@ export const modelsFor = (meta: GenMeta | undefined, conn: GenConn | undefined, 
 /** Raw upload of a reference or audio file (up to 25 MB, the server checks the type from the bytes). */
 export async function uploadInput(file: File): Promise<{ file: string; name: string; mime: string; size: number; url: string } | undefined> {
   if (file.size > 25 * 1024 * 1024) {
-    await act(() => Promise.reject(new Error('Datei größer als 25 MB')));
+    await act(() => Promise.reject(new Error('file größer as 25 MB')));
     return undefined;
   }
   return act(async () => {
@@ -125,7 +125,7 @@ export function ResultPreview({ r, alt = '' }: { r: GenResult; alt?: string }) {
 export interface PickedUpload { id: string; url: string; name: string; mime: string; size: number }
 
 /** Button + modal: prompt → image → into the media library → `onPick(upload)`. */
-export function GenImageButton({ onPick, label = 'KI-Bild generieren', small = true, aspect }: { onPick: (u: PickedUpload) => void; label?: string; small?: boolean; aspect?: string }) {
+export function GenImageButton({ onPick, label = 'Generate AI image', small = true, aspect }: { onPick: (u: PickedUpload) => void; label?: string; small?: boolean; aspect?: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
@@ -168,14 +168,14 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
   const take = async (i: number) => {
     if (!job) return;
     setBusy(true);
-    const r = await act(() => api.post<{ uploads: PickedUpload[] }>(`/api/genmedia/jobs/${job.id}/library`, { index: i }), 'In der Mediathek gespeichert');
+    const r = await act(() => api.post<{ uploads: PickedUpload[] }>(`/api/genmedia/jobs/${job.id}/library`, { index: i }), 'Saved in the media library');
     setBusy(false);
     if (r?.uploads[0]) onPick(r.uploads[0]);
   };
   const running = !!job && ACTIVE.includes(job.status);
   return (
     <Modal
-      title="KI-Bild generieren"
+      title="Generate AI image"
       onClose={onClose}
       wide
       footer={
@@ -193,10 +193,10 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
       ) : (
         <>
           <div className="grid2">
-            <Field label="Anbieter">
+            <Field label="Provider">
               <Select value={conn?.id ?? ''} onChange={(v) => (setConnId(v), setModel(''))} options={conns.map((c) => [c.id, `${c.label} (${c.provider})`])} />
             </Field>
-            <Field label="Modell" hint="Vorschlag wählen oder beliebige Modell-ID eintragen">
+            <Field label="Model" hint="Vorschlag wählen or beliebige Modell-ID eintragen">
               <input list={listId} value={model} onChange={(e) => setModel(e.target.value)} placeholder={models[0]?.id ?? conn?.model ?? 'Modell-ID'} />
               <datalist id={listId}>
                 {models.map((m) => (
@@ -208,9 +208,9 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
             </Field>
           </div>
           <Field label="Was soll auf dem Bild sein?">
-            <Textarea value={prompt} onChange={setPrompt} rows={3} placeholder="z. B. Helles Büro mit Pflanzen, freundliches Team, Fotostil, natürliche Farben" autoFocus />
+            <Textarea value={prompt} onChange={setPrompt} rows={3} placeholder="z. B. Helles Büro with Pflanzen, freundliches Team, Fotostil, natürliche Farben" autoFocus />
           </Field>
-          <Field label="Seitenverhältnis">
+          <Field label="Aspect Ratio">
             <Select value={ratio} onChange={setRatio} options={(meta.data?.aspects ?? ['1:1', '16:9', '9:16']).map((a) => [a, a])} />
           </Field>
           {job && (
@@ -224,7 +224,7 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
               {job.status === 'succeeded' && (
                 <div className="gm-pick">
                   {job.results.map((r, i) => (
-                    <button key={r.url} type="button" className="gm-pick-item" onClick={() => take(i)} disabled={busy} title="Übernehmen">
+                    <button key={r.url} type="button" className="gm-pick-item" onClick={() => take(i)} disabled={busy} title="Apply">
                       <img src={r.url} alt="" />
                       <span className="btn small">Übernehmen</span>
                     </button>
@@ -261,7 +261,7 @@ export function GenMediaStep({ type, step, set, customFields }: { type: string; 
           <Select value={step.connection_id ?? ''} onChange={(v) => set({ connection_id: v || undefined })} options={[['', 'Standard des Sub-Accounts'], ...conns.map((c) => [c.id, `${c.label} (${c.provider})`] as [string, string])]} />
         </Field>
         <Field label="Modell (optional)">
-          <input list={listId} value={step.model ?? ''} onChange={(e) => set({ model: e.target.value })} placeholder={models[0]?.id ?? 'Standard'} />
+          <input list={listId} value={step.model ?? ''} onChange={(e) => set({ model: e.target.value })} placeholder={models[0]?.id ?? 'Default'} />
           <datalist id={listId}>
             {models.map((m) => (
               <option key={m.id} value={m.id}>
@@ -276,18 +276,18 @@ export function GenMediaStep({ type, step, set, customFields }: { type: string; 
           <Field label="Text (Platzhalter erlaubt)">
             <Textarea value={step.text} onChange={(v) => set({ text: v })} rows={4} placeholder="Hallo {{contact.first_name}}, schön, dass du da bist!" />
           </Field>
-          <Field label="Stimme (ID)" hint="z. B. nova (OpenAI), Kore (Gemini) oder die Voice-ID von ElevenLabs">
+          <Field label="Stimme (ID)" hint="z. B. nova (OpenAI), Kore (Gemini) or the Voice-ID von ElevenLabs">
             <Input value={step.voice} onChange={(v) => set({ voice: v })} />
           </Field>
         </>
       ) : (
         <>
           <Field label="Prompt (Platzhalter erlaubt)">
-            <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={4} placeholder={cap === 'video' ? 'Kurzer Clip: {{contact.company}} Produkt auf einem Tisch, sanfte Kamerafahrt' : 'Willkommensbild für {{contact.first_name}}, freundlich, hell'} />
+            <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={4} placeholder={cap === 'video' ? 'Kurzer Clip: {{contact.company}} Produkt auf einem Tisch, sanfte Kamerafahrt' : 'Willkommensbild for {{contact.first_name}}, freundlich, hell'} />
           </Field>
           <div className="grid2">
-            <Field label="Seitenverhältnis">
-              <Select value={step.aspect_ratio ?? ''} onChange={(v) => set({ aspect_ratio: v || undefined })} options={[['', 'Standard'], ...(cap === 'video' ? ['16:9', '9:16', '1:1'] : ['1:1', '16:9', '9:16', '4:3', '3:4']).map((a) => [a, a] as [string, string])]} />
+            <Field label="Aspect Ratio">
+              <Select value={step.aspect_ratio ?? ''} onChange={(v) => set({ aspect_ratio: v || undefined })} options={[['', 'Default'], ...(cap === 'video' ? ['16:9', '9:16', '1:1'] : ['1:1', '16:9', '9:16', '4:3', '3:4']).map((a) => [a, a] as [string, string])]} />
             </Field>
             {cap === 'video' && (
               <Field label="Dauer (Sekunden)">
@@ -297,17 +297,17 @@ export function GenMediaStep({ type, step, set, customFields }: { type: string; 
           </div>
         </>
       )}
-      <Field label="Ergebnis">
+      <Field label="Result">
         <Select value={step.target ?? 'none'} onChange={(v) => set({ target: v })} options={[['none', 'Nur im KI-Studio'], ['field', 'In ein eigenes Feld des Kontakts (Link)'], ['note', 'Als Notiz mit Anhang am Kontakt'], ...(cap !== 'audio_tts' ? [['social_draft', 'Als Social-Post-Entwurf'] as [string, string]] : [])]} />
       </Field>
       {step.target === 'field' && (
-        <Field label="Feld">
-          <Select value={step.field ?? ''} onChange={(v) => set({ field: v })} placeholder="Feld wählen…" options={fields} />
+        <Field label="Field">
+          <Select value={step.field ?? ''} onChange={(v) => set({ field: v })} placeholder="Choose a field…" options={fields} />
         </Field>
       )}
       {step.target === 'social_draft' && (
         <>
-          <Field label="Kanäle">
+          <Field label="Channels">
             <div className="social-pick">
               {(social.data?.channels ?? []).filter((c: any) => (cap === 'video' ? c.video : c.supported) && !c.disabled).map((c: any) => {
                 const on = (step.integration_ids ?? []).includes(c.id);

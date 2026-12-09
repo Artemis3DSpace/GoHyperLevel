@@ -64,29 +64,29 @@ export function PmTime({ tab = '' }: { tab?: string }) {
   const on = (k: string) => (cur === k ? 'on' : '');
   return (
     <>
-      <PageHead title={t('Zeiterfassung')} sub={t('Timer, Wochenzettel, Berichte und Abrechnung – direkt an Aufgaben und Projekten.')}>
+      <PageHead title={t('Time tracking')} sub={t('Timer, timesheets, reports and billing – right on tasks and projects.')}>
         <Link to="pm" className="btn secondary">
-          <Icon name="kanban" size={14} /> {t('Projektplanung')}
+          <Icon name="kanban" size={14} /> {t('Project planning')}
         </Link>
       </PageHead>
-      <nav className="tabs pm-time-tabs" aria-label={t('Zeiterfassung')}>
+      <nav className="tabs pm-time-tabs" aria-label={t('Time tracking')}>
         <Link to="time" className={on('')} tour="pm-time-tab-timer">
-          {t('Erfassen')}
+          {t('Track')}
         </Link>
         <Link to="time/week" className={on('week')} tour="pm-time-tab-week">
-          {t('Wochenzettel')}
+          {t('Timesheet')}
         </Link>
         <Link to="time/reports" className={on('reports')} tour="pm-time-tab-reports">
-          {t('Berichte')}
+          {t('Reports')}
         </Link>
         {payments && (
           <Link to="time/billing" className={on('billing')} tour="pm-time-tab-billing">
-            {t('Abrechnung')}
+            {t('Charged')}
           </Link>
         )}
         {manager && (
           <Link to="time/settings" className={on('settings')} tour="pm-time-tab-settings">
-            {t('Einstellungen')}
+            {t('Settings')}
           </Link>
         )}
       </nav>
@@ -122,8 +122,8 @@ function TargetPicker({ projects, project, task, onProject, onTask }: { projects
   const tasks = useLoad(() => (project ? api.get<{ tasks: Task[] }>(`/api/pm/tasks?project_id=${project}&done=open&limit=300&sort=title`) : Promise.resolve({ tasks: [] as Task[] })), [project]);
   return (
     <>
-      <select value={project} onChange={(e) => (onProject(e.target.value), onTask(''))} aria-label={t('Projekt')}>
-        <option value="">{t('Projekt wählen…')}</option>
+      <select value={project} onChange={(e) => (onProject(e.target.value), onTask(''))} aria-label={t('Project')}>
+        <option value="">{t('Choose a project…')}</option>
         {projects
           .filter((p) => p.status !== 'archived')
           .map((p) => (
@@ -132,8 +132,8 @@ function TargetPicker({ projects, project, task, onProject, onTask }: { projects
             </option>
           ))}
       </select>
-      <select value={task} onChange={(e) => onTask(e.target.value)} aria-label={t('Aufgabe')} disabled={!project}>
-        <option value="">{t('Ohne Aufgabe (nur Projekt)')}</option>
+      <select value={task} onChange={(e) => onTask(e.target.value)} aria-label={t('Task')} disabled={!project}>
+        <option value="">{t('No task (project only)')}</option>
         {(tasks.data?.tasks ?? []).map((tk) => (
           <option key={tk.id} value={tk.id}>
             {tk.parent_id ? '↳ ' : ''}
@@ -180,10 +180,10 @@ function TimerTab({ meta }: { meta: Meta }) {
                 {fmtHMS(elapsed)}
               </div>
               <div>
-                <strong>{run.task_title || run.project_name || t('Zeiterfassung')}</strong> {run.project_name && run.task_title && <span className="muted">· {run.project_name}</span>}
+                <strong>{run.task_title || run.project_name || t('Time tracking')}</strong> {run.project_name && run.task_title && <span className="muted">· {run.project_name}</span>}
                 {run.other_location && <span className="badge yellow"> in {run.location_name}</span>}
               </div>
-              <input className="pm-timer-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Notiz zur Zeit (optional)')} aria-label={t('Notiz')} />
+              <input className="pm-timer-note" value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Note on the time (optional)')} aria-label={t('Note')} />
             </div>
             <button
               type="button"
@@ -191,18 +191,18 @@ function TimerTab({ meta }: { meta: Meta }) {
               data-tour="pm-timer-stop"
               onClick={async () => {
                 const r = await act(() => api.post<{ discarded?: boolean }>('/api/pm/timer/stop', { note: note || undefined }));
-                if (r?.discarded) toast(t('Unter einer Sekunde – nicht gespeichert'));
+                if (r?.discarded) toast(t('Less than a second – not saved'));
                 if (r) (setNote(''), reloadAll());
               }}
             >
-              <Icon name="end" size={16} /> {t('Stoppen')}
+              <Icon name="end" size={16} /> {t('Stop')}
             </button>
           </div>
         ) : (
           <div className="pm-timer-start">
             <div className="pm-timer-pick" data-tour="pm-timer-pick">
               <TargetPicker projects={projects.data ?? []} project={project} task={task} onProject={setProject} onTask={setTask} />
-              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Notiz (optional)')} aria-label={t('Notiz')} />
+              <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Note (optional)')} aria-label={t('Note')} />
             </div>
             <button
               type="button"
@@ -214,43 +214,43 @@ function TimerTab({ meta }: { meta: Meta }) {
                 if (r) (setNote(''), reloadAll());
               }}
             >
-              <Icon name="play" size={16} /> {t('Starten')}
+              <Icon name="play" size={16} /> {t('Start')}
             </button>
           </div>
         )}
         <p className="muted small">
-          {t('Heute erfasst:')} <strong>{fmtHM((timer.data?.today_seconds ?? 0) + (run && !run.other_location ? 0 : 0))} {t('Std.')}</strong> {t('· Es läuft immer nur ein Timer pro Person – ein neuer stoppt den alten.')}
+          {t('Logged today:')} <strong>{fmtHM((timer.data?.today_seconds ?? 0) + (run && !run.other_location ? 0 : 0))} {t('h')}</strong> {t('· Only one timer runs per person – a new one stops the old one.')}
         </p>
       </section>
 
       <div className="pm-bar">
-        <h2 className="pm-h2">{t('Letzte zwei Wochen')}</h2>
+        <h2 className="pm-h2">{t('Last two weeks')}</h2>
         <span className="grow" />
         {meta.me.manager && (
-          <div className="pm-seg" role="group" aria-label={t('Wessen Zeiten')}>
+          <div className="pm-seg" role="group" aria-label={t('Whose time')}>
             <button type="button" className={scope === 'me' ? 'on' : ''} aria-pressed={scope === 'me'} onClick={() => setScope('me')}>
-              {t('Meine')}
+              {t('Mine')}
             </button>
             <button type="button" className={scope === 'all' ? 'on' : ''} aria-pressed={scope === 'all'} onClick={() => setScope('all')}>
-              {t('Alle')}
+              {t('All')}
             </button>
           </div>
         )}
         <button type="button" className="btn small" onClick={() => setManual(true)} data-tour="pm-manual-entry">
-          {t('+ Zeit nachtragen')}
+          {t('+ Add time')}
         </button>
       </div>
       {entries.loading && !entries.data ? (
         <Spinner />
       ) : !days.length ? (
-        <Empty>{t('Noch keine Zeiten. Starte den Timer oder trage Zeit nach.')}</Empty>
+        <Empty>{t('No time yet. Start the timer or add time.')}</Empty>
       ) : (
         days.map((d) => {
           const list = byDay.get(d)!;
           return (
             <section key={d} className="card pm-day">
               <h3>
-                {d === today ? t('Heute') : fmtWd(d)} <span className="muted small">{fmtHM(list.reduce((s, e) => s + e.seconds, 0))} {t('Std.')}</span>
+                {d === today ? t('Today') : fmtWd(d)} <span className="muted small">{fmtHM(list.reduce((s, e) => s + e.seconds, 0))} {t('h')}</span>
               </h3>
               {list.map((e) => (
                 <EntryRow key={e.id} e={e} tz={tz} showUser={scope === 'all'} onChange={reloadAll} />
@@ -271,45 +271,45 @@ function EntryRow({ e, tz, showUser, onChange }: { e: Entry; tz: string; showUse
   const locked = !!e.invoice_number || e.running;
   return (
     <div className="pm-entry">
-      <span className="pm-entry-when">{e.has_clock ? `${timeOf(e.started_at, tz)}–${e.ended_at ? timeOf(e.ended_at, tz) : '…'}` : t('Dauer')}</span>
+      <span className="pm-entry-when">{e.has_clock ? `${timeOf(e.started_at, tz)}–${e.ended_at ? timeOf(e.ended_at, tz) : '…'}` : t('Duration')}</span>
       <div className="grow pm-entry-what">
         <span className="pm-entry-title">
-          <ProjectDot color={e.project_color} /> {e.task_title || e.project_name || t('Ohne Aufgabe')} {e.task_title && e.project_name && <span className="muted small">· {e.project_name}</span>}
+          <ProjectDot color={e.project_color} /> {e.task_title || e.project_name || t('No task')} {e.task_title && e.project_name && <span className="muted small">· {e.project_name}</span>}
         </span>
         <input
           className="pm-plain"
           value={note}
           disabled={locked}
-          placeholder={t('Notiz…')}
-          aria-label={t('Notiz')}
+          placeholder={t('Note…')}
+          aria-label={t('Note')}
           onChange={(ev) => setNote(ev.target.value)}
           onBlur={async () => note !== e.note && (await act(() => api.patch(`/api/pm/time/${e.id}`, { note }))) && onChange()}
         />
       </div>
       {showUser && <span className="muted small">{e.user_name}</span>}
       {e.auto_stopped && (
-        <span className="badge yellow" title={t('Der Timer lief zu lange und wurde automatisch gestoppt – bitte die Zeit prüfen')}>
-          {t('automatisch gestoppt')}
+        <span className="badge yellow" title={t('The timer ran too long and was stopped automatically – please check the time')}>
+          {t('stopped automatically')}
         </span>
       )}
-      {e.invoice_number ? <Badge tone="green">{e.invoice_number}</Badge> : e.approval !== 'open' ? <Badge tone="blue">{{ submitted: 'abgegeben', approved: 'freigegeben', rejected: 'abgelehnt' }[e.approval] ?? e.approval}</Badge> : null}
-      <label className="check pm-entry-bill" title={t('Abrechenbar')}>
+      {e.invoice_number ? <Badge tone="green">{e.invoice_number}</Badge> : e.approval !== 'open' ? <Badge tone="blue">{{ submitted: 'submitted', approved: 'approved', rejected: 'rejected' }[e.approval] ?? e.approval}</Badge> : null}
+      <label className="check pm-entry-bill" title={t('Billable')}>
         <input
           type="checkbox"
           checked={e.billable}
           disabled={locked}
           onChange={async (ev) => (await act(() => api.patch(`/api/pm/time/${e.id}`, { billable: ev.target.checked }))) && onChange()}
-          aria-label={t('Abrechenbar')}
+          aria-label={t('Billable')}
         />
         <Icon name="price" size={13} />
       </label>
-      <strong className="pm-entry-dur">{e.running ? t('läuft') : fmtHM(e.seconds)}</strong>
+      <strong className="pm-entry-dur">{e.running ? t('running') : fmtHM(e.seconds)}</strong>
       {!locked && (
         <button
           type="button"
           className="icon-btn"
-          aria-label={t('Eintrag löschen')}
-          onClick={async () => confirmAsk(t('Zeiteintrag löschen?')) && (await act(() => api.del(`/api/pm/time/${e.id}`))) && onChange()}
+          aria-label={t('Delete entry')}
+          onClick={async () => confirmAsk(t('Delete the time entry?')) && (await act(() => api.del(`/api/pm/time/${e.id}`))) && onChange()}
         >
           ✕
         </button>
@@ -336,12 +336,12 @@ function ManualEntry({ meta, projects, onClose, onSaved }: { meta: Meta; project
   const ok = (project || task) && (mode === 'duration' ? !!minutes : from < to);
   return (
     <Modal
-      title={t('Zeit nachtragen')}
+      title={t('Add time')}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button
             type="button"
@@ -351,10 +351,10 @@ function ManualEntry({ meta, projects, onClose, onSaved }: { meta: Meta; project
               const body: Record<string, unknown> = { project_id: project || undefined, task_id: task || undefined, note, billable: bill, user_id: meta.me.manager && user !== meta.me.id ? user : undefined };
               if (mode === 'duration') Object.assign(body, { date: day, minutes });
               else Object.assign(body, { start_at: zonedIso(day, from, tz), end_at: zonedIso(day, to, tz) });
-              if (await act(() => api.post('/api/pm/time', body), t('Zeit eingetragen'))) onSaved();
+              if (await act(() => api.post('/api/pm/time', body), t('Time logged'))) onSaved();
             }}
           >
-            {t('Eintragen')}
+            {t('Log')}
           </button>
         </>
       }
@@ -362,45 +362,45 @@ function ManualEntry({ meta, projects, onClose, onSaved }: { meta: Meta; project
       <div className="grid2">
         <TargetPicker projects={projects} project={project} task={task} onProject={setProject} onTask={setTask} />
       </div>
-      <div className="pm-seg" role="group" aria-label={t('Eingabeart')} style={{ marginBottom: 12 }}>
+      <div className="pm-seg" role="group" aria-label={t('Input')} style={{ marginBottom: 12 }}>
         <button type="button" className={mode === 'duration' ? 'on' : ''} aria-pressed={mode === 'duration'} onClick={() => setMode('duration')}>
-          {t('Dauer')}
+          {t('Duration')}
         </button>
         <button type="button" className={mode === 'range' ? 'on' : ''} aria-pressed={mode === 'range'} onClick={() => setMode('range')}>
-          {t('Von – bis')}
+          {t('From – to')}
         </button>
       </div>
       <div className="grid3">
-        <Field label={t('Datum')}>
+        <Field label={t('Date')}>
           <input type="date" value={day} max={today} onChange={(e) => setDay(e.target.value)} />
         </Field>
         {mode === 'duration' ? (
-          <Field label={t('Dauer')} hint={t('z. B. 1:30, 1,5h oder 45m')}>
+          <Field label={t('Duration')} hint={t('e.g. 1:30, 1.5h or 45m')}>
             <input value={dur} onChange={(e) => setDur(e.target.value)} />
           </Field>
         ) : (
           <>
-            <Field label={t('Von')}>
+            <Field label={t('From')}>
               <input type="time" value={from} onChange={(e) => setFrom(e.target.value)} />
             </Field>
-            <Field label={t('Bis')}>
+            <Field label={t('To')}>
               <input type="time" value={to} onChange={(e) => setTo(e.target.value)} />
             </Field>
           </>
         )}
       </div>
-      <Field label={t('Notiz')}>
+      <Field label={t('Note')}>
         <input value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       {meta.me.manager && (
         <Field label={t('Person')}>
-          <PeoplePicker single team={meta.team} value={user ? [user] : []} onChange={(ids) => setUser(ids[0] ?? meta.me.id ?? '')} empty={t('Ich')} />
+          <PeoplePicker single team={meta.team} value={user ? [user] : []} onChange={(ids) => setUser(ids[0] ?? meta.me.id ?? '')} empty={t('Me')} />
         </Field>
       )}
       <label className="check">
-        <input type="checkbox" checked={bill} onChange={(e) => setBill(e.target.checked)} /> {t('abrechenbar')}
+        <input type="checkbox" checked={bill} onChange={(e) => setBill(e.target.checked)} /> {t('billable')}
       </label>
-      {mode === 'range' && <p className="muted small">{t('Zeiten mit Uhrzeit dürfen sich bei einer Person nicht überschneiden (einstellbar).')}</p>}
+      {mode === 'range' && <p className="muted small">{t('Times with a clock time must not overlap for one person (adjustable).')}</p>}
     </Modal>
   );
 }
@@ -423,7 +423,7 @@ interface Sheet {
 }
 
 // German labels (message ids of the pm catalog), shown through t()
-const STATUS_BADGE: Record<string, [string, 'gray' | 'blue' | 'green' | 'red']> = { open: ['Offen', 'gray'], submitted: ['Abgegeben', 'blue'], approved: ['Freigegeben', 'green'], rejected: ['Abgelehnt', 'red'] };
+const STATUS_BADGE: Record<string, [string, 'gray' | 'blue' | 'green' | 'red']> = { open: ['Open', 'gray'], submitted: ['Submitted', 'blue'], approved: ['Approved', 'green'], rejected: ['Rejected', 'red'] };
 
 function WeekTab({ meta }: { meta: Meta }) {
   const t = useT('pm');
@@ -442,14 +442,14 @@ function WeekTab({ meta }: { meta: Meta }) {
     <div className="pm-weektab" data-tour="pm-timesheet">
       {meta.me.manager && (pending.data?.length ?? 0) > 0 && (
         <section className="card pm-pending" data-tour="pm-pending">
-          <h2>{t('Zur Freigabe')}</h2>
+          <h2>{t('For approval')}</h2>
           {pending.data!.map((p) => (
             <div key={`${p.user_id}${p.week}`} className="pm-set-row">
               <span className="grow">
-                <strong>{p.user_name}</strong> {t('· Woche ab')} {fmtShort(p.week)}
+                <strong>{p.user_name}</strong> {t('· week of')} {fmtShort(p.week)}
               </span>
               <button type="button" className="btn small secondary" onClick={() => (setUser(p.user_id), setWeek(p.week))}>
-                {t('Ansehen')}
+                {t('View')}
               </button>
             </div>
           ))}
@@ -457,13 +457,13 @@ function WeekTab({ meta }: { meta: Meta }) {
       )}
       <div className="pm-cal-bar">
         <div className="actions">
-          <button type="button" className="btn small secondary" aria-label={t('Vorige Woche')} onClick={() => setWeek(addDay(week, -7))}>
+          <button type="button" className="btn small secondary" aria-label={t('Previous week')} onClick={() => setWeek(addDay(week, -7))}>
             ‹
           </button>
           <button type="button" className="btn small secondary" onClick={() => setWeek(mondayOf(today))}>
-            {t('Diese Woche')}
+            {t('This week')}
           </button>
-          <button type="button" className="btn small secondary" aria-label={t('Nächste Woche')} onClick={() => setWeek(addDay(week, 7))}>
+          <button type="button" className="btn small secondary" aria-label={t('Next week')} onClick={() => setWeek(addDay(week, 7))}>
             ›
           </button>
         </div>
@@ -476,7 +476,7 @@ function WeekTab({ meta }: { meta: Meta }) {
             {meta.team.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
-                {p.id === meta.me.id ? t(' (ich)') : ''}
+                {p.id === meta.me.id ? t(' (me)') : ''}
               </option>
             ))}
           </select>
@@ -492,13 +492,13 @@ function WeekTab({ meta }: { meta: Meta }) {
             <table className="pm-sheet">
               <thead>
                 <tr>
-                  <th className="pm-sheet-task">{t('Aufgabe / Projekt')}</th>
+                  <th className="pm-sheet-task">{t('Task / project')}</th>
                   {s.days.map((d) => (
                     <th key={d} className={d === today ? 'today' : ''}>
                       {fmtWd(d)}
                     </th>
                   ))}
-                  <th>{t('Summe')}</th>
+                  <th>{t('Total')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -509,7 +509,7 @@ function WeekTab({ meta }: { meta: Meta }) {
                     </th>
                     {s.days.map((d) => (
                       <td key={d} className={d === today ? 'today' : ''}>
-                        <button type="button" className="pm-cellbtn" disabled={s.locked || !own} aria-label={t('{title}, {day}: Zeit eintragen', { title: r.title, day: fmtWd(d) })} onClick={() => setAdd({ row: r, day: d })}>
+                        <button type="button" className="pm-cellbtn" disabled={s.locked || !own} aria-label={t('{title}, {day}: log time', { title: r.title, day: fmtWd(d) })} onClick={() => setAdd({ row: r, day: d })}>
                           {r.days[d] ? fmtHM(r.days[d]) : <span className="muted">·</span>}
                         </button>
                       </td>
@@ -522,14 +522,14 @@ function WeekTab({ meta }: { meta: Meta }) {
                 {!s.rows.length && (
                   <tr>
                     <td colSpan={9} className="muted" style={{ padding: 18, textAlign: 'center' }}>
-                      {t('In dieser Woche ist noch keine Zeit eingetragen.')}
+                      {t('No time logged this week yet.')}
                     </td>
                   </tr>
                 )}
               </tbody>
               <tfoot>
                 <tr>
-                  <th className="pm-sheet-task">{t('Summe')}</th>
+                  <th className="pm-sheet-task">{t('Total')}</th>
                   {s.days.map((d) => (
                     <td key={d}>{s.totals[d] ? fmtHM(s.totals[d]) : ''}</td>
                   ))}
@@ -542,7 +542,7 @@ function WeekTab({ meta }: { meta: Meta }) {
           </div>
           <div className="pm-sheet-foot">
             <span>
-              {fmtHours(s.total)} {t('gesamt, davon')} {fmtHours(s.billable_total)} {t('abrechenbar')}
+              {fmtHours(s.total)} {t('in total, of which')} {fmtHours(s.billable_total)} {t('billable')}
             </span>
             <Badge tone={STATUS_BADGE[s.status][1]}>{t(STATUS_BADGE[s.status][0])}</Badge>
             {s.note && <span className="muted small">„{s.note}“</span>}
@@ -554,32 +554,32 @@ function WeekTab({ meta }: { meta: Meta }) {
                 disabled={!s.rows.length}
                 data-tour="pm-submit-week"
                 onClick={async () => {
-                  if (await act(() => api.post('/api/pm/timesheet/submit', { week }), t('Woche abgegeben'))) reload();
+                  if (await act(() => api.post('/api/pm/timesheet/submit', { week }), t('Week submitted'))) reload();
                 }}
               >
-                {t('Woche abgeben')}
+                {t('Submit week')}
               </button>
             )}
             {meta.me.manager && s.status === 'submitted' && (
               <>
-                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Hinweis (optional)')} aria-label={t('Hinweis')} className="pm-note-input" />
+                <input value={note} onChange={(e) => setNote(e.target.value)} placeholder={t('Note (optional)')} aria-label={t('Note')} className="pm-note-input" />
                 <button
                   type="button"
                   className="btn"
                   onClick={async () => {
-                    if (await act(() => api.post('/api/pm/timesheet/decide', { user_id: user, week, decision: 'approve', note }), t('Freigegeben'))) (setNote(''), reload());
+                    if (await act(() => api.post('/api/pm/timesheet/decide', { user_id: user, week, decision: 'approve', note }), t('Approved'))) (setNote(''), reload());
                   }}
                 >
-                  {t('Freigeben')}
+                  {t('Approve')}
                 </button>
                 <button
                   type="button"
                   className="btn danger"
                   onClick={async () => {
-                    if (await act(() => api.post('/api/pm/timesheet/decide', { user_id: user, week, decision: 'reject', note }), t('Abgelehnt'))) (setNote(''), reload());
+                    if (await act(() => api.post('/api/pm/timesheet/decide', { user_id: user, week, decision: 'reject', note }), t('Rejected'))) (setNote(''), reload());
                   }}
                 >
-                  {t('Ablehnen')}
+                  {t('Reject')}
                 </button>
               </>
             )}
@@ -588,17 +588,17 @@ function WeekTab({ meta }: { meta: Meta }) {
                 type="button"
                 className="btn secondary"
                 onClick={async () => {
-                  if (await act(() => api.post('/api/pm/timesheet/decide', { user_id: user, week, decision: 'reopen', note: '' }), t('Wieder geöffnet'))) reload();
+                  if (await act(() => api.post('/api/pm/timesheet/decide', { user_id: user, week, decision: 'reopen', note: '' }), t('Reopened'))) reload();
                 }}
               >
-                {t('Wieder öffnen')}
+                {t('Reopen')}
               </button>
             )}
           </div>
-          {s.locked && <p className="muted small">{t('Diese Woche ist')} {s.status === 'approved' ? t('freigegeben') : t('abgegeben')} {t('und gesperrt')}{meta.me.manager ? t(' – die Leitung kann sie wieder öffnen') : ''}.</p>}
+          {s.locked && <p className="muted small">{t('This week is')} {s.status === 'approved' ? t('approved') : t('submitted')} {t('and locked')}{meta.me.manager ? t(' – managers can reopen it') : ''}.</p>}
           {s.entries.length > 0 && (
             <section className="card">
-              <h3>{t('Einträge der Woche')}</h3>
+              <h3>{t('Entries of the week')}</h3>
               {s.entries.map((e) => (
                 <EntryRow key={e.id} e={e} tz={tz} onChange={reload} />
               ))}
@@ -607,7 +607,7 @@ function WeekTab({ meta }: { meta: Meta }) {
         </>
       ) : null}
       {add && (
-        <Modal title={t('Zeit eintragen')} onClose={() => setAdd(null)}>
+        <Modal title={t('Log time')} onClose={() => setAdd(null)}>
           <AddCell row={add.row} day={add.day} onDone={() => (setAdd(null), reload())} />
         </Modal>
       )}
@@ -625,10 +625,10 @@ function AddCell({ row, day, onDone }: { row: { title: string; task_id: string |
       <p>
         <strong>{row.title}</strong> · {fmtWd(day)}
       </p>
-      <Field label={t('Dauer')} hint={t('z. B. 1:30, 1,5h oder 45m')}>
+      <Field label={t('Duration')} hint={t('e.g. 1:30, 1.5h or 45m')}>
         <input value={dur} onChange={(e) => setDur(e.target.value)} autoFocus />
       </Field>
-      <Field label={t('Notiz')}>
+      <Field label={t('Note')}>
         <input value={note} onChange={(e) => setNote(e.target.value)} />
       </Field>
       <button
@@ -636,10 +636,10 @@ function AddCell({ row, day, onDone }: { row: { title: string; task_id: string |
         className="btn"
         disabled={!minutes}
         onClick={async () => {
-          if (await act(() => api.post('/api/pm/time', { task_id: row.task_id ?? undefined, project_id: row.task_id ? undefined : (row.project_id ?? undefined), date: day, minutes, note }), t('Zeit eingetragen'))) onDone();
+          if (await act(() => api.post('/api/pm/time', { task_id: row.task_id ?? undefined, project_id: row.task_id ? undefined : (row.project_id ?? undefined), date: day, minutes, note }), t('Time logged'))) onDone();
         }}
       >
-        {t('Eintragen')}
+        {t('Log')}
       </button>
     </>
   );
@@ -657,12 +657,12 @@ interface Report {
 
 // German labels (message ids of the pm catalog), shown through t()
 const GROUPS: [string, string][] = [
-  ['project', 'Projekt'],
+  ['project', 'Project'],
   ['user', 'Person'],
-  ['client', 'Kunde'],
-  ['task', 'Aufgabe'],
-  ['day', 'Tag'],
-  ['week', 'Woche'],
+  ['client', 'Customer'],
+  ['task', 'Task'],
+  ['day', 'Day'],
+  ['week', 'Week'],
 ];
 
 function ReportsTab({ meta }: { meta: Meta }) {
@@ -677,13 +677,13 @@ function ReportsTab({ meta }: { meta: Meta }) {
   return (
     <div className="pm-reports" data-tour="pm-reports">
       <section className="card pm-report-filters">
-        <Field label={t('Von')}>
+        <Field label={t('From')}>
           <input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />
         </Field>
-        <Field label={t('Bis')}>
+        <Field label={t('To')}>
           <input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />
         </Field>
-        <Field label={t('Gruppieren nach')}>
+        <Field label={t('Group by')}>
           <select value={f.group} onChange={(e) => setF({ ...f, group: e.target.value })}>
             {GROUPS.map(([k, l]) => (
               <option key={k} value={k}>
@@ -692,9 +692,9 @@ function ReportsTab({ meta }: { meta: Meta }) {
             ))}
           </select>
         </Field>
-        <Field label={t('Projekt')}>
+        <Field label={t('Project')}>
           <select value={f.project} onChange={(e) => setF({ ...f, project: e.target.value })}>
-            <option value="">{t('Alle')}</option>
+            <option value="">{t('All')}</option>
             {(projects.data ?? []).map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -705,7 +705,7 @@ function ReportsTab({ meta }: { meta: Meta }) {
         {meta.me.manager && (
           <Field label={t('Person')}>
             <select value={f.user} onChange={(e) => setF({ ...f, user: e.target.value })}>
-              <option value="">{t('Alle')}</option>
+              <option value="">{t('All')}</option>
               {meta.team.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
@@ -714,11 +714,11 @@ function ReportsTab({ meta }: { meta: Meta }) {
             </select>
           </Field>
         )}
-        <Field label={t('Abrechenbar')}>
+        <Field label={t('Billable')}>
           <select value={f.billable} onChange={(e) => setF({ ...f, billable: e.target.value })}>
-            <option value="">{t('Alle')}</option>
-            <option value="1">{t('Ja')}</option>
-            <option value="0">{t('Nein')}</option>
+            <option value="">{t('All')}</option>
+            <option value="1">{t('Yes')}</option>
+            <option value="0">{t('No')}</option>
           </select>
         </Field>
       </section>
@@ -730,22 +730,22 @@ function ReportsTab({ meta }: { meta: Meta }) {
         <>
           <SortableGrid id="pm-time.stats" className="stats">
             <div className="stat card">
-              <div className="muted">{t('Gesamt')}</div>
+              <div className="muted">{t('Total')}</div>
               <div className="stat-value">{fmtHours(r.data.total_seconds)}</div>
-              <div className="muted small">{r.data.entries} {t('Einträge')}</div>
+              <div className="muted small">{r.data.entries} {t('Entries')}</div>
             </div>
             <div className="stat card">
-              <div className="muted">{t('Abrechenbar')}</div>
+              <div className="muted">{t('Billable')}</div>
               <div className="stat-value">{fmtHours(r.data.billable_seconds)}</div>
               <div className="muted small">{r.data.total_seconds ? Math.round((r.data.billable_seconds / r.data.total_seconds) * 100) : 0} %</div>
             </div>
           </SortableGrid>
           <section className="card">
             <div className="pm-bar">
-              <h2 className="pm-h2">{t('Stunden nach')} {t(GROUPS.find(([k]) => k === f.group)?.[1] ?? '')}</h2>
+              <h2 className="pm-h2">{t('Hours by')} {t(GROUPS.find(([k]) => k === f.group)?.[1] ?? '')}</h2>
               <span className="grow" />
               <a className="btn small secondary" href={`/api/pm/time/export.csv?${qs}&locationId=${encodeURIComponent(loc)}`} data-tour="pm-report-csv">
-                <Icon name="csv" size={13} /> {t('CSV exportieren')}
+                <Icon name="csv" size={13} /> {t('Export CSV')}
               </a>
             </div>
             {r.data.rows.map((x) => (
@@ -759,11 +759,11 @@ function ReportsTab({ meta }: { meta: Meta }) {
                   </i>
                 </div>
                 <span className="pm-rep-val">{fmtHM(x.seconds)}</span>
-                <span className="muted small pm-rep-bill">{fmtHM(x.billable_seconds)} {t('abrechenbar')}</span>
+                <span className="muted small pm-rep-bill">{fmtHM(x.billable_seconds)} {t('billable')}</span>
               </div>
             ))}
-            {!r.data.rows.length && <p className="muted">{t('Keine Zeiten im Zeitraum.')}</p>}
-            <p className="muted small">{t('Der dunklere Teil des Balkens ist abrechenbar.')}</p>
+            {!r.data.rows.length && <p className="muted">{t('No time in this period.')}</p>}
+            <p className="muted small">{t('The darker part of the bar is billable.')}</p>
           </section>
         </>
       ) : null}
@@ -788,10 +788,10 @@ function BillingTab({ meta }: { meta: Meta }) {
   const [bill, setBill] = useState<Unbilled['projects'][number] | null>(null);
   return (
     <div className="pm-billing" data-tour="pm-billing">
-      <p className="muted">{t('Abrechenbare, abgeschlossene Zeiten, die noch auf keiner Rechnung stehen – pro Projekt. „In Rechnung stellen“ legt einen Rechnungsentwurf an, den du in den Rechnungen prüfst und versendest.')}</p>
+      <p className="muted">{t('Billable, finished time that is not on any invoice yet – per project. “Invoice” creates a draft invoice that you check and send under Invoices.')}</p>
       {u.data?.approval_required && (
         <label className="check">
-          <input type="checkbox" checked={inclUnapproved} onChange={(e) => setIncl(e.target.checked)} /> {t('Auch Zeiten, die noch nicht freigegeben sind')}
+          <input type="checkbox" checked={inclUnapproved} onChange={(e) => setIncl(e.target.checked)} /> {t('Also time that is not approved yet')}
         </label>
       )}
       {u.loading && !u.data ? (
@@ -799,14 +799,14 @@ function BillingTab({ meta }: { meta: Meta }) {
       ) : u.error ? (
         <p className="pm-error">{u.error}</p>
       ) : !u.data?.projects.length ? (
-        <Empty>{t('Nichts abzurechnen – alle abrechenbaren Zeiten sind bereits berechnet')}{u.data?.approval_required && !inclUnapproved ? t(' (oder noch nicht freigegeben)') : ''}.</Empty>
+        <Empty>{t('Nothing to bill – all billable time has already been invoiced')}{u.data?.approval_required && !inclUnapproved ? t(' (or is not approved yet)') : ''}.</Empty>
       ) : (
         <>
           <SortableGrid id="pm-time.stats-2" className="stats">
             <div className="stat card">
-              <div className="muted">{t('Offen')}</div>
+              <div className="muted">{t('Open')}</div>
               <div className="stat-value">{money(u.data.amount_cents)}</div>
-              <div className="muted small">{fmtHours(u.data.seconds)} in {u.data.entries} {t('Einträgen')}</div>
+              <div className="muted small">{fmtHours(u.data.seconds)} in {u.data.entries} {t('entries')}</div>
             </div>
           </SortableGrid>
           {u.data.projects.map((p) => (
@@ -814,15 +814,15 @@ function BillingTab({ meta }: { meta: Meta }) {
               <div className="grow">
                 <strong>{p.name}</strong>
                 <div className="muted small">
-                  {t.plural(p.entries, { other: '{n} Einträge ·' })} {fmtHours(p.seconds)}
-                  {p.billed_seconds !== p.seconds ? t(' (berechnet {hours})', { hours: fmtHours(p.billed_seconds) }) : ''}
+                  {t.plural(p.entries, { other: '{n} entries ·' })} {fmtHours(p.seconds)}
+                  {p.billed_seconds !== p.seconds ? t(' (billed {hours})', { hours: fmtHours(p.billed_seconds) }) : ''}
                 </div>
-                {p.no_rate && <div className="pm-bad small">{t('Für einen Teil fehlt ein Stundensatz (Projekt, Person oder Standard festlegen).')}</div>}
+                {p.no_rate && <div className="pm-bad small">{t('Part of it has no hourly rate (set one for the project, the person or the default).')}</div>}
               </div>
               <strong>{money(p.amount_cents)}</strong>
               {p.project_id !== '-' && (
                 <button type="button" className="btn" onClick={() => setBill(p)} data-tour="pm-bill-btn">
-                  {t('In Rechnung stellen')}
+                  {t('Invoice')}
                 </button>
               )}
             </section>
@@ -841,12 +841,12 @@ function BillModal({ project, meta, unapproved, onClose, onDone }: { project: Un
   const preview = useLoad(() => api.get<{ entries: { id: string }[] }>(`/api/pm/billing/entries?project_id=${project.project_id}${f.from ? `&from=${f.from}` : ''}${f.to ? `&to=${f.to}` : ''}${f.incl ? '&include_unapproved=1' : ''}`), [f.from, f.to, f.incl]);
   return (
     <Modal
-      title={t('{name} abrechnen', { name: project.name })}
+      title={t('Bill {name}', { name: project.name })}
       onClose={onClose}
       footer={
         <>
           <button type="button" className="btn secondary" onClick={onClose}>
-            {t('Abbrechen')}
+            {t('Cancel')}
           </button>
           <button
             type="button"
@@ -858,47 +858,47 @@ function BillModal({ project, meta, unapproved, onClose, onDone }: { project: Un
               const r = await act(() => api.post<{ invoice: { id: string; number: string }; hours: number; amount_cents: number }>('/api/pm/billing/invoice', { project_id: project.project_id, title: f.title || undefined, group_by: f.group_by, from: f.from || undefined, to: f.to || undefined, notes: f.notes || undefined, include_unapproved: f.incl }));
               setBusy(false);
               if (r) {
-                toast(t('Rechnungsentwurf {number} angelegt ({amount})', { number: r.invoice.number, amount: money(r.amount_cents) }));
+                toast(t('Draft invoice {number} created ({amount})', { number: r.invoice.number, amount: money(r.amount_cents) }));
                 onDone();
                 navigate(`invoices/${r.invoice.id}`);
               }
             }}
           >
-            {t('Rechnungsentwurf anlegen')}
+            {t('Create draft invoice')}
           </button>
         </>
       }
     >
-      <Field label={t('Titel der Rechnung')} hint={t('Leer lassen für „Projektname (Zeitraum)“')}>
+      <Field label={t('Invoice title')} hint={t('Leave empty for “Project name (period)”')}>
         <input value={f.title} onChange={(e) => setF({ ...f, title: e.target.value })} placeholder={project.name} />
       </Field>
       <div className="grid3">
-        <Field label={t('Von')}>
+        <Field label={t('From')}>
           <input type="date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value })} />
         </Field>
-        <Field label={t('Bis')}>
+        <Field label={t('To')}>
           <input type="date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value })} />
         </Field>
-        <Field label={t('Positionen je')}>
+        <Field label={t('One line per')}>
           <select value={f.group_by} onChange={(e) => setF({ ...f, group_by: e.target.value })}>
-            <option value="task">{t('Aufgabe')}</option>
+            <option value="task">{t('Task')}</option>
             <option value="user">{t('Person')}</option>
-            <option value="project">{t('Projekt')}</option>
-            <option value="entry">{t('Einzelner Eintrag')}</option>
+            <option value="project">{t('Project')}</option>
+            <option value="entry">{t('Single entry')}</option>
           </select>
         </Field>
       </div>
-      <Field label={t('Hinweis auf der Rechnung')}>
+      <Field label={t('Note on the invoice')}>
         <input value={f.notes} onChange={(e) => setF({ ...f, notes: e.target.value })} />
       </Field>
       {meta.settings.approval_required && (
         <label className="check">
-          <input type="checkbox" checked={f.incl} onChange={(e) => setF({ ...f, incl: e.target.checked })} /> {t('Auch nicht freigegebene Zeiten')}
+          <input type="checkbox" checked={f.incl} onChange={(e) => setF({ ...f, incl: e.target.checked })} /> {t('Also time that is not approved')}
         </label>
       )}
       <p className="muted small">
-        {preview.data ? t.plural(preview.data.entries.length, { other: '{n} Einträge werden berechnet.' }) : t('Lädt…')}
-        {meta.settings.round_up_minutes ? t(' Jeder Eintrag wird auf {n} Minuten aufgerundet.', { n: meta.settings.round_up_minutes }) : ''} {t('Die Rechnung bleibt ein Entwurf, bis du sie versendest. Wird sie storniert, sind die Zeiten wieder frei.')}
+        {preview.data ? t.plural(preview.data.entries.length, { other: '{n} entries are billed.' }) : t('Loading…')}
+        {meta.settings.round_up_minutes ? t(' Each entry is rounded up to {n} minutes.', { n: meta.settings.round_up_minutes }) : ''} {t('The invoice stays a draft until you send it. If it is cancelled, the time is free again.')}
       </p>
     </Modal>
   );
@@ -913,38 +913,38 @@ function SettingsTab({ meta, payments }: { meta: Meta; payments: boolean }) {
   return (
     <div className="pm-time-settings" data-tour="pm-time-settings">
       <section className="card">
-        <h2>{t('Zeiterfassung')}</h2>
+        <h2>{t('Time tracking')}</h2>
         <div className="grid2">
-          <Field label={t('Kapazität pro Woche (Std.)')} hint={t('Grundlage der Auslastungsansicht')}>
+          <Field label={t('Capacity per week (h)')} hint={t('Basis of the workload view')}>
             <input type="number" min={1} max={80} value={s.capacity_hours} onChange={(e) => setS({ ...s, capacity_hours: e.target.value })} />
           </Field>
-          <Field label={t('Timer automatisch stoppen nach (Std.)')} hint={t('Vergessene Timer laufen nicht über Nacht weiter')}>
+          <Field label={t('Stop timers automatically after (h)')} hint={t('Forgotten timers do not run overnight')}>
             <input type="number" min={1} max={24} value={s.max_timer_hours} onChange={(e) => setS({ ...s, max_timer_hours: e.target.value })} />
           </Field>
         </div>
         <label className="check">
-          <input type="checkbox" checked={s.approval_required} onChange={(e) => setS({ ...s, approval_required: e.target.checked })} /> {t('Wochenzettel müssen freigegeben werden, bevor Zeiten abgerechnet werden')}
+          <input type="checkbox" checked={s.approval_required} onChange={(e) => setS({ ...s, approval_required: e.target.checked })} /> {t('Timesheets must be approved before time is billed')}
         </label>
         <label className="check">
-          <input type="checkbox" checked={s.allow_overlap} onChange={(e) => setS({ ...s, allow_overlap: e.target.checked })} /> {t('Überschneidende Zeiten einer Person erlauben')}
+          <input type="checkbox" checked={s.allow_overlap} onChange={(e) => setS({ ...s, allow_overlap: e.target.checked })} /> {t('Allow overlapping time for one person')}
         </label>
         {payments && (
           <>
-            <h3 className="pm-h3">{t('Abrechnung')}</h3>
+            <h3 className="pm-h3">{t('Charged')}</h3>
             <div className="grid3">
-              <Field label={t('Standard-Stundensatz (€)')} hint={t('Wenn weder Projekt noch Person einen Satz haben')}>
+              <Field label={t('Default hourly rate (€)')} hint={t('When neither the project nor the person has a rate')}>
                 <input value={s.default_rate} inputMode="decimal" onChange={(e) => setS({ ...s, default_rate: e.target.value })} />
               </Field>
-              <Field label={t('Aufrunden auf')} hint={t('Jeder Eintrag wird beim Abrechnen aufgerundet')}>
+              <Field label={t('Round up to')} hint={t('Each entry is rounded up when billing')}>
                 <select value={s.round_up_minutes} onChange={(e) => setS({ ...s, round_up_minutes: e.target.value })}>
                   {[0, 5, 6, 10, 15, 30, 60].map((m) => (
                     <option key={m} value={m}>
-                      {m ? t.plural(m, { other: '{n} Minuten' }) : t('Exakt')}
+                      {m ? t.plural(m, { other: '{n} minutes' }) : t('Exact')}
                     </option>
                   ))}
                 </select>
               </Field>
-              <Field label={t('Steuersatz auf Rechnungen (%)')} hint={t('Leer = Standard der Rechnungen')}>
+              <Field label={t('Tax rate on invoices (%)')} hint={t('Empty = the invoice default')}>
                 <input type="number" min={0} max={100} value={s.tax_rate} onChange={(e) => setS({ ...s, tax_rate: e.target.value })} />
               </Field>
             </div>
@@ -955,27 +955,27 @@ function SettingsTab({ meta, payments }: { meta: Meta; payments: boolean }) {
           className="btn"
           onClick={async () => {
             const rate = s.default_rate.trim() ? eurosToCents(s.default_rate) : 0;
-            if (rate === null) return toast(t('Stundensatz bitte als Zahl angeben'));
+            if (rate === null) return toast(t('Please enter the hourly rate as a number'));
             const body: Record<string, unknown> = { capacity_hours: Number(s.capacity_hours), approval_required: s.approval_required, allow_overlap: s.allow_overlap, max_timer_hours: Number(s.max_timer_hours) };
             if (payments) Object.assign(body, { default_rate_cents: rate, round_up_minutes: Number(s.round_up_minutes), tax_rate: s.tax_rate === '' ? null : Number(s.tax_rate) });
-            if (await act(() => api.put('/api/pm/settings', body), t('Gespeichert'))) refreshMeta();
+            if (await act(() => api.put('/api/pm/settings', body), t('Saved'))) refreshMeta();
           }}
         >
-          {t('Speichern')}
+          {t('Save')}
         </button>
       </section>
       {payments && (
         <section className="card">
-          <h2>{t('Stundensätze je Person')}</h2>
-          <p className="muted small">{t('Gilt in allen Projekten, in denen die Person keinen eigenen Satz hat. Sätze pro Projekt stellst du in den Projekteinstellungen ein.')}</p>
+          <h2>{t('Hourly rates per person')}</h2>
+          <p className="muted small">{t('Applies in all projects where the person has no rate of their own. You set rates per project in the project settings.')}</p>
           {meta.team.map((p) => {
             const r = rates.data?.rates.find((x) => !x.project_id && x.user_id === p.id);
             return (
               <div key={p.id} className="pm-set-row">
                 <Avatar person={p} size={22} />
                 <span className="grow">{p.name}</span>
-                <PersonRate value={r?.rate_cents} onSave={async (cents) => (await act(() => api.put('/api/pm/billing/rates', { user_id: p.id, rate_cents: cents }), t('Gespeichert'))) && rates.reload()} />
-                <span className="muted small">{t('€ / Std.')}</span>
+                <PersonRate value={r?.rate_cents} onSave={async (cents) => (await act(() => api.put('/api/pm/billing/rates', { user_id: p.id, rate_cents: cents }), t('Saved'))) && rates.reload()} />
+                <span className="muted small">{t('€ / h')}</span>
               </div>
             );
           })}
@@ -993,14 +993,14 @@ function PersonRate({ value, onSave }: { value: number | undefined; onSave: (cen
     <input
       className="pm-rate"
       value={v}
-      placeholder={t('Standard')}
+      placeholder={t('Default')}
       inputMode="decimal"
-      aria-label={t('Stundensatz in Euro')}
+      aria-label={t('Hourly rate in euros')}
       onChange={(e) => setV(e.target.value)}
       onBlur={() => {
         if (v === centsToEuros(value)) return;
         const cents = v.trim() ? eurosToCents(v) : null;
-        if (v.trim() && cents === null) return toast(t('Stundensatz bitte als Zahl angeben'));
+        if (v.trim() && cents === null) return toast(t('Please enter the hourly rate as a number'));
         onSave(cents);
       }}
     />

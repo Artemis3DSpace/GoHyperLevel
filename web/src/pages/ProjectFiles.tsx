@@ -21,8 +21,8 @@ export function ProjectFilesCard() {
   return (
     <div className="card" data-tour="project-files">
       <h2>
-        <Icon name="doc" size={18} /> {t('Dateien')}
-        {files.data && list.length > 0 && <span className="muted small"> · {t.plural(files.data.total, { one: '{n} Datei', other: '{n} Dateien' })}, {size(files.data.bytes)}</span>}
+        <Icon name="doc" size={18} /> {t('Files')}
+        {files.data && list.length > 0 && <span className="muted small"> · {t.plural(files.data.total, { one: '{n} Datei', other: '{n} files' })}, {size(files.data.bytes)}</span>}
       </h2>
       {!files.data ? (
         <Spinner />
@@ -39,10 +39,10 @@ export function ProjectFilesCard() {
                 </div>
               </div>
               <span className="doc-actions">
-                <a className="icon-btn" title={t('Herunterladen')} aria-label={t('Herunterladen')} href={`/api/project-files/${encodeURIComponent(f.id)}/raw?locationId=${encodeURIComponent(currentLocation())}`}>
+                <a className="icon-btn" title={t('Download')} aria-label={t('Download')} href={`/api/project-files/${encodeURIComponent(f.id)}/raw?locationId=${encodeURIComponent(currentLocation())}`}>
                   <Icon name="download" size={14} />
                 </a>
-                <button className="icon-btn" title={t('Löschen')} aria-label={t('Löschen')} onClick={async () => (await confirmAsk(t('„{path}“ endgültig löschen?', { path: f.path }))) && (await act(() => api.del(`/api/project-files/${f.id}`), t('Gelöscht'))) && files.reload()}>
+                <button className="icon-btn" title={t('Delete')} aria-label={t('Delete')} onClick={async () => (await confirmAsk(t('Delete “{path}” for good?', { path: f.path }))) && (await act(() => api.del(`/api/project-files/${f.id}`), t('Deleted'))) && files.reload()}>
                   <Icon name="trash" size={14} />
                 </button>
               </span>
@@ -50,7 +50,7 @@ export function ProjectFilesCard() {
           ))}
         </div>
       ) : (
-        <p className="muted small">{t('Noch keine Dateien. Claude legt hier Anweisungen und Wissensdateien eines Claude-Projekts oder Dateien aus einem Repo ab (MCP: ghl_import_claude_project, ghl_upload_files).')}</p>
+        <p className="muted small">{t('No files yet. Claude stores the instructions and knowledge files of a Claude project or files from a repository here (MCP: ghl_import_claude_project, ghl_upload_files).')}</p>
       )}
     </div>
   );

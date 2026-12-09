@@ -51,7 +51,7 @@ export function useFeedbackMe(): FeedbackMe | undefined {
   return m;
 }
 
-export const KIND: Record<string, [string, IconName]> = { bug: ['Fehler', 'bug'], question: ['Frage', 'faq'], wish: ['Wunsch', 'idea'], auto: ['Automatisch erfasst', 'activity'] };
+export const KIND: Record<string, [string, IconName]> = { bug: ['Error', 'bug'], question: ['Question', 'faq'], wish: ['Request', 'idea'], auto: ['Captured automatically', 'activity'] };
 export function StatusPill({ s }: { s: { label: string; tone: string } }) {
   return <Badge tone={(s.tone as Tone) ?? 'gray'}>{s.label}</Badge>;
 }
@@ -72,7 +72,7 @@ const fileToDataUrl = (f: Blob) =>
   new Promise<string>((resolve, reject) => {
     const r = new FileReader();
     r.onload = () => resolve(String(r.result));
-    r.onerror = () => reject(new Error('Datei konnte nicht gelesen werden'));
+    r.onerror = () => reject(new Error('The file could not be read'));
     r.readAsDataURL(f);
   });
 const sizeOf = (dataUrl: string) => Math.floor(((dataUrl.length - dataUrl.indexOf(',') - 1) * 3) / 4);
@@ -95,7 +95,7 @@ export async function shrink(dataUrl: string, max = 3 * 1024 * 1024): Promise<st
     const out = drawScaled(img, w, q);
     if (sizeOf(out) <= max) return out;
   }
-  throw new Error('Das Bild ist zu groß');
+  throw new Error('the Bild is to groß');
 }
 function drawScaled(img: CanvasImageSource & { naturalWidth?: number; naturalHeight?: number; videoWidth?: number; videoHeight?: number }, maxW: number, q: number) {
   const w0 = img.naturalWidth || img.videoWidth || 1;
@@ -165,7 +165,7 @@ export function ScreenshotPicker({ value, onChange, compact }: { value: string; 
     <div className={`fb-drop${compact ? ' compact' : ''}`} data-tour="fb-screenshot">
       {!compact && (
         <span className="muted small">
-          <Icon name="image" size={14} /> Screenshot einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>), Datei wählen{canCaptureScreen() ? ' oder Bildschirm aufnehmen' : ''} – optional
+          <Icon name="image" size={14} /> Screenshot einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>), Datei wählen{canCaptureScreen() ? ' or Bildschirm aufnehmen' : ''} – optional
         </span>
       )}
       <span className="actions">
@@ -197,7 +197,7 @@ export function ScreenshotPicker({ value, onChange, compact }: { value: string; 
 // --- diagnostics block -----------------------------------------------------------------------------
 type DiagKey = 'page' | 'account' | 'version' | 'browser' | 'window' | 'errors' | 'api';
 const DIAG_LABEL: Record<DiagKey, string> = {
-  page: 'Seite',
+  page: 'Page',
   account: 'Sub-Account & Rolle',
   version: 'App-Version',
   browser: 'Browser & System',
@@ -239,7 +239,7 @@ function DiagnosticsView({ d, removed, setRemoved, accountName, role }: { d: Dia
         <span className="actions">
           {keys.length > 0 && (
             <button type="button" className="btn small ghost" onClick={() => setOpen(!open)} aria-expanded={open}>
-              {open ? 'Ausblenden' : 'Ansehen'}
+              {open ? 'Hide' : 'View'}
             </button>
           )}
           {removed.size > 0 ? (
@@ -278,7 +278,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
   const session = useSession();
   const me = useFeedbackMe();
   const [category, setCategory] = useState<'bug' | 'wish' | 'question'>(initial);
-  const [f, setF] = useState({ what: '', expected: '', steps: '', severity: 'mittel', title: '', area: 'Sonstiges' });
+  const [f, setF] = useState({ what: '', expected: '', steps: '', severity: 'mittel', title: '', area: 'Other' });
   const [shot, setShot] = useState('');
   const [diag] = useState(() => collectDiagnostics());
   const [removed, setRemoved] = useState<Set<DiagKey>>(new Set());
@@ -318,7 +318,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
       <Modal title="Danke!" onClose={onClose}>
         <div className="fb-done" data-tour="fb-done">
           <Icon name="ok" size={36} />
-          <h2>{done.kind === 'wish' ? 'Dein Wunsch steht in der Wunschliste' : `Deine ${done.kind === 'question' ? 'Frage' : 'Meldung'} ist angekommen`}</h2>
+          <h2>{done.kind === 'wish' ? 'Dein Wunsch steht in der Wunschliste' : `Deine ${done.kind === 'question' ? 'Question' : 'Notice'} ist angekommen`}</h2>
           <p>
             {done.kind === 'wish' ? 'Andere können jetzt dafür stimmen.' : 'Ticketnummer'} <strong>#{done.number}</strong>
             {done.kind !== 'wish' && <> – du bekommst Bescheid, sobald das Team antwortet oder sich der Status ändert.</>}
@@ -344,7 +344,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
 
   return (
     <Modal
-      title={category === 'wish' ? 'Wunsch einreichen' : category === 'question' ? 'Frage stellen' : 'Fehler melden'}
+      title={category === 'wish' ? 'Submit a wish' : category === 'question' ? 'Ask a question' : 'Report a bug'}
       onClose={onClose}
       footer={
         <>
@@ -352,17 +352,17 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
             Abbrechen
           </button>
           <button className="btn" data-tour="fb-send" disabled={busy} onClick={send}>
-            <Icon name="send" size={14} /> {busy ? 'Wird gesendet…' : 'Senden'}
+            <Icon name="send" size={14} /> {busy ? 'Wird gesendet…' : 'Send'}
           </button>
         </>
       }
     >
-      <div className="fb-seg" role="radiogroup" aria-label="Art" data-tour="fb-category">
+      <div className="fb-seg" role="radiogroup" aria-label="Type" data-tour="fb-category">
         {(
           me?.categories ?? [
-            ['bug', 'Fehler'],
+            ['bug', 'Error'],
             ['wish', 'Verbesserungswunsch'],
-            ['question', 'Frage'],
+            ['question', 'Question'],
           ]
         ).map(([k, l]) => (
           <button key={k} type="button" role="radio" aria-checked={category === k} className={category === k ? 'on' : ''} onClick={() => setCategory(k as any)}>
@@ -372,14 +372,14 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
       </div>
       {category === 'wish' ? (
         <>
-          <Field label="Titel" tour="fb-title">
+          <Field label="Title" tour="fb-title">
             <Input value={f.title} onChange={set('title')} placeholder="z. B. Termine direkt aus der Rechnung buchen" maxLength={200} autoFocus />
           </Field>
-          <Field label="Beschreibung" hint="Was möchtest du erreichen? Wie oft brauchst du das?">
+          <Field label="Description" hint="what möchtest du erreichen? Wie oft brauchst du the?">
             <Textarea value={f.what} onChange={set('what')} rows={4} />
           </Field>
-          <Field label="Bereich">
-            <Select value={f.area} onChange={set('area')} options={me?.areas ?? ['Sonstiges']} />
+          <Field label="Scope">
+            <Select value={f.area} onChange={set('area')} options={me?.areas ?? ['Other']} />
           </Field>
           <p className="muted small fb-hint">
             <Icon name="community" size={13} /> Wünsche sind für alle Nutzer sichtbar – ohne deinen Namen und ohne Sub-Account. Andere können dafür stimmen.
@@ -387,7 +387,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
         </>
       ) : (
         <>
-          <Field label={category === 'question' ? 'Deine Frage' : 'Was ist passiert?'} tour="fb-what">
+          <Field label={category === 'question' ? 'Your question' : 'What happened?'} tour="fb-what">
             <Textarea
               value={f.what}
               onChange={set('what')}
@@ -406,8 +406,8 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
                   <Textarea value={f.steps} onChange={set('steps')} rows={2} placeholder={'1. …\n2. …'} />
                 </Field>
               </div>
-              <Field label="Wie schlimm ist es?" tour="fb-severity">
-                <Select value={f.severity} onChange={set('severity')} options={me?.severities ?? [['mittel', 'Stört bei der Arbeit']]} />
+              <Field label="How bad is it? " tour="fb-severity">
+                <Select value={f.severity} onChange={set('severity')} options={me?.severities ?? [['mittel', 'Disturbs work']]} />
               </Field>
             </>
           )}
@@ -493,8 +493,8 @@ export function FeedbackButton() {
         data-tour="feedback-button"
         onClick={() => setOpen(!open)}
         aria-expanded={open}
-        aria-label={`${t('Feedback: Fehler melden, Wünsche, Was ist neu')}${badge ? ` (${t('{n} neu', { n: badge })})` : ''}`}
-        title={t('Fehler melden, Wunschliste, Was ist neu (Strg+Umschalt+F)')}
+        aria-label={`${t('Feedback: report a bug, wishes, what\'s new')}${badge ? ` (${t('{n} new', { n: badge })})` : ''}`}
+        title={t('Report a bug, wish list, what\'s new (Ctrl+Shift+F)')}
       >
         <Icon name="bug" size={16} />
         <span className="fb-btn-label">{t('Feedback')}</span>
@@ -504,40 +504,40 @@ export function FeedbackButton() {
         <div className="help-pop fb-pop" role="dialog" aria-label={t('Feedback')}>
           <div className="help-head">
             <strong>{t('Feedback')}</strong>
-            <button className="icon-btn" onClick={() => setOpen(false)} aria-label={t('Schließen')}>
+            <button className="icon-btn" onClick={() => setOpen(false)} aria-label={t('Close')}>
               ✕
             </button>
           </div>
           <MenuRow
             tour="fb-menu-report"
             icon="bug"
-            label={t('Fehler melden')}
+            label={t('Report a bug')}
             sub={
               <>
-                {t('Etwas klappt nicht?')} <kbd>{t('Strg')}</kbd> <kbd>⇧</kbd> <kbd>F</kbd>
+                {t('Something not working?')} <kbd>{t('Ctrl')}</kbd> <kbd>⇧</kbd> <kbd>F</kbd>
               </>
             }
             onClick={() => (setOpen(false), setModal('bug'))}
           />
-          <MenuRow tour="fb-menu-wish" icon="idea" label={t('Wunsch einreichen')} sub={t('Idee für eine neue Funktion')} onClick={() => (setOpen(false), setModal('wish'))} />
-          <MenuRow tour="fb-menu-question" icon="faq" label={t('Frage stellen')} sub={t('Das Team antwortet dir')} onClick={() => (setOpen(false), setModal('question'))} />
+          <MenuRow tour="fb-menu-wish" icon="idea" label={t('Submit a wish')} sub={t('An idea for a new feature')} onClick={() => (setOpen(false), setModal('wish'))} />
+          <MenuRow tour="fb-menu-question" icon="faq" label={t('Ask a question')} sub={t('The team answers you')} onClick={() => (setOpen(false), setModal('question'))} />
           <div className="fb-sep" />
           <MenuRow
             tour="fb-menu-mine"
             icon="inbox"
-            label={t('Meine Meldungen')}
-            sub={me?.reports_open ? t('{n} offen', { n: me.reports_open }) : t('Status und Antworten')}
+            label={t('My reports')}
+            sub={me?.reports_open ? t('{n} open', { n: me.reports_open }) : t('Status and answers')}
             onClick={() => go('feedback')}
             extra={me?.unread ? <span className="fb-badge inline">{me.unread}</span> : null}
           />
-          <MenuRow tour="fb-menu-wishes" icon="vote" label={t('Wunschliste')} sub={t('Abstimmen, was als Nächstes kommt')} onClick={() => go('wishes')} />
+          <MenuRow tour="fb-menu-wishes" icon="vote" label={t('Wish list')} sub={t('Vote on what comes next')} onClick={() => go('wishes')} />
           <MenuRow
             tour="fb-menu-news"
             icon="sparkles"
-            label={t('Was ist neu')}
-            sub={t('Neue Funktionen und Fehlerbehebungen')}
+            label={t('What\'s new')}
+            sub={t('New features and fixes')}
             onClick={() => go('wishes/changelog')}
-            extra={me?.changelog_new ? <span className="fb-badge inline">{t('neu')}</span> : null}
+            extra={me?.changelog_new ? <span className="fb-badge inline">{t('new')}</span> : null}
           />
         </div>
       )}
@@ -551,7 +551,7 @@ function Prefs() {
   const me = useFeedbackMe();
   if (!me) return null;
   const save = async (p: Record<string, unknown>) => {
-    if (await act(() => api.put('/api/feedback/prefs', p), 'Gespeichert')) void refreshFeedback();
+    if (await act(() => api.put('/api/feedback/prefs', p), 'Saved')) void refreshFeedback();
   };
   return (
     <div className="card" data-tour="fb-prefs">
@@ -561,11 +561,11 @@ function Prefs() {
         onChange={(v) => save({ auto_capture: v })}
         label={
           <span>
-            Fehler automatisch melden <span className="muted small">– technische Fehler im Browser gehen ohne Inhalte ans Team{me.auto_capture_default ? ' (für Admins Standard)' : ''}</span>
+            Fehler automatisch melden <span className="muted small">– technische Fehler im Browser gehen ohne Inhalte ans Team{me.auto_capture_default ? ' (for Admins Standard)' : ''}</span>
           </span>
         }
       />
-      <Check checked={me.prefs.email} onChange={(v) => save({ email: v })} label="E-Mail, wenn das Team antwortet oder sich der Status ändert" />
+      <Check checked={me.prefs.email} onChange={(v) => save({ email: v })} label="E-Mail, wenn the Team antwortet or sich the Status ändert" />
       <p className="muted small" style={{ margin: '6px 0 0' }}>
         Push-Benachrichtigungen stellst du unter Einstellungen → Mein Konto ein.
       </p>
@@ -579,7 +579,7 @@ export function MyReports() {
   const list = (data ?? []).filter((r) => (filter === 'all' ? true : filter === 'open' ? !r.status.done : r.status.done));
   return (
     <>
-      <PageHead title="Meine Meldungen" sub="Deine Fehlermeldungen, Fragen und Wünsche – mit Status und Antworten des Teams.">
+      <PageHead title="My reports" sub="Deine Fehlermeldungen, Fragen and Wünsche – with Status and Antworten des Teams.">
         <button className="btn secondary" onClick={() => navigate('wishes')}>
           <Icon name="vote" size={14} /> Wunschliste
         </button>
@@ -590,9 +590,9 @@ export function MyReports() {
       <div className="chips" style={{ marginBottom: 12 }} data-tour="fb-filter">
         {(
           [
-            ['all', 'Alle'],
-            ['open', 'Offen'],
-            ['done', 'Erledigt'],
+            ['all', 'All'],
+            ['open', 'Open'],
+            ['done', 'Done'],
           ] as const
         ).map(([k, l]) => (
           <button key={k} className={`chip${filter === k ? ' on' : ''}`} onClick={() => setFilter(k)}>
@@ -620,7 +620,7 @@ export function MyReports() {
                   {r.duplicate_of ? ` · zusammengeführt mit #${r.duplicate_of.number}` : ''}
                 </small>
               </span>
-              {r.unread && <span className="fb-dot" aria-label="Neu" />}
+              {r.unread && <span className="fb-dot" aria-label="New" />}
               <StatusPill s={r.status} />
             </a>
           ))}
@@ -634,7 +634,7 @@ export function MyReports() {
             </button>
           }
         >
-          {filter === 'all' ? 'Noch keine Meldungen. Fällt dir etwas auf, das nicht klappt? Melde es mit einem Klick – mit Screenshot.' : 'Hier ist gerade nichts.'}
+          {filter === 'all' ? 'still no Meldungen. Fällt dir etwas on, the not klappt? Melde es with einem click – with Screenshot.' : 'Hier ist gerade nichts.'}
         </Empty>
       )}
       <Prefs />
@@ -678,7 +678,7 @@ export function Shots({ files }: { files: { id: string; url: string }[] }) {
   );
 }
 
-function ReplyBox({ id, onDone, placeholder = 'Weitere Infos für das Team…' }: { id: string; onDone: (d: any) => void; placeholder?: string }) {
+function ReplyBox({ id, onDone, placeholder = 'Weitere Infos for the Team…' }: { id: string; onDone: (d: any) => void; placeholder?: string }) {
   const [text, setText] = useState('');
   const [shot, setShot] = useState('');
   const [busy, setBusy] = useState(false);
@@ -692,7 +692,7 @@ function ReplyBox({ id, onDone, placeholder = 'Weitere Infos für das Team…' }
           disabled={busy || (!text.trim() && !shot)}
           onClick={async () => {
             setBusy(true);
-            const r = await act(() => api.post(`/api/feedback/reports/${id}/messages`, { body: text, screenshot: shot || undefined }), 'Gesendet');
+            const r = await act(() => api.post(`/api/feedback/reports/${id}/messages`, { body: text, screenshot: shot || undefined }), 'Sent');
             setBusy(false);
             if (r) (setText(''), setShot(''), onDone(r));
           }}
@@ -756,7 +756,7 @@ export function ReportDetail({ id }: { id: string }) {
       )}
       {r.version && (
         <div className="card notice-card ok">
-          <Icon name="ok" size={15} /> {r.kind === 'wish' ? 'Umgesetzt' : 'Behoben'} in Version <strong>{r.version}</strong>
+          <Icon name="ok" size={15} /> {r.kind === 'wish' ? 'Umgesetzt' : 'Resolved'} in Version <strong>{r.version}</strong>
           {r.note ? ` – ${r.note}` : ''}
         </div>
       )}
@@ -764,7 +764,7 @@ export function ReportDetail({ id }: { id: string }) {
       <div className="fb-detail">
         <div>
           <div className="card">
-            <h2>{r.kind === 'question' ? 'Deine Frage' : r.kind === 'auto' ? 'Fehler' : 'Deine Meldung'}</h2>
+            <h2>{r.kind === 'question' ? 'Your question' : r.kind === 'auto' ? 'Error' : 'Deine Meldung'}</h2>
             {data.body ? <p className="fb-text">{data.body}</p> : <p className="muted">Automatisch erfasst – Details sieht das Team.</p>}
             {data.expected && (
               <>
@@ -798,7 +798,7 @@ export function ReportDetail({ id }: { id: string }) {
             <button
               className="btn"
               onClick={async () => {
-                const d = await act(() => api.post(`/api/feedback/reports/${id}/reopen`, { reason }), 'Wieder geöffnet');
+                const d = await act(() => api.post(`/api/feedback/reports/${id}/reopen`, { reason }), 'Reopened');
                 if (d) (setData(d), setReopen(false));
               }}
             >

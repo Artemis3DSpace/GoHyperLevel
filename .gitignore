@@ -1,43 +1,44 @@
-# Dependencies and build output
-node_modules
-/dist-web/
-/dist-server/
-/oss-export/
 
-# Runtime data: database, uploads, backups, the generated secret – never commit.
+!.env.example
 # (Anchored to the repository root: a bare "data" would also hide source folders such as
+# Android app (android/)
+# Dependencies and build output
+# Editors / OS
+# Local configuration and secrets
+# Private terms for scripts/oss-check.mjs (never commit)
+# Runtime data: database, uploads, backups, the generated secret – never commit.
 # android/app/src/main/java/org/gohigh/android/data.)
-/data/
-.env
+*.aab
+*.apk
 *.db
 *.db-*
-
-# Local configuration and secrets
+*.iml
+*.jks
+*.key
+*.keystore
+*.pem
+.DS_Store
 .env
 .env.*
-!.env.example
-*.pem
-*.key
-
-# Android app (android/)
-android/.gradle/
-android/.kotlin/
-android/build/
-android/app/build/
-android/local.properties
-android/.idea/
-*.iml
-*.apk
-*.aab
-*.jks
-*.keystore
-signing.properties
-
-# Editors / OS
-.DS_Store
 .idea/
-.vscode/
-
-# Private terms for scripts/oss-check.mjs (never commit)
 .oss-denylist
+.venv-i18n/
+.vscode/
+/data/
+/dist-server/
+/dist-web/
+/oss-export/
 /perf-data/
+android/.gradle/
+android/.idea/
+android/.kotlin/
+android/app/build/
+android/build/
+android/local.properties
+node_modules
+signing.properties
+web/src/i18n/_gen/
+
+# Local DB backups (English localisation)
+demo-data/backups/
+

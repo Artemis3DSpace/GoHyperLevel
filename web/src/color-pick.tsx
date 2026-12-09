@@ -15,14 +15,14 @@ export function ColorPick({ value, onChange, label }: { value: string; onChange:
   const [open, setOpen] = useState(false);
   return (
     <span className="tag-palette">
-      <button type="button" className={`tag-swatch${value ? '' : ' none'}`} style={value ? ({ '--sw': value } as CSSProperties) : undefined} aria-expanded={open} aria-label={t('Farbe von {name} wählen', { name: label })} onClick={() => setOpen(!open)} />
+      <button type="button" className={`tag-swatch${value ? '' : ' none'}`} style={value ? ({ '--sw': value } as CSSProperties) : undefined} aria-expanded={open} aria-label={t('Choose the colour of {name}', { name: label })} onClick={() => setOpen(!open)} />
       {open && (
-        <span className="tag-palette" role="group" aria-label={t('Farben')}>
-          <button type="button" className="tag-swatch none" aria-pressed={!value} aria-label={t('Keine Farbe')} onClick={() => (onChange(''), setOpen(false))} />
+        <span className="tag-palette" role="group" aria-label={t('Colours')}>
+          <button type="button" className="tag-swatch none" aria-pressed={!value} aria-label={t('No colour')} onClick={() => (onChange(''), setOpen(false))} />
           {PALETTE.map((c) => (
             <button key={c} type="button" className="tag-swatch" style={{ '--sw': c } as CSSProperties} aria-pressed={value === c} aria-label={c} onClick={() => (onChange(c), setOpen(false))} />
           ))}
-          <input type="color" value={value || '#3b82f6'} onChange={(e) => onChange(e.target.value)} aria-label={t('Eigene Farbe')} />
+          <input type="color" value={value || '#3b82f6'} onChange={(e) => onChange(e.target.value)} aria-label={t('Custom colour')} />
         </span>
       )}
     </span>

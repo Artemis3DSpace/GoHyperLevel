@@ -15,7 +15,7 @@ const FILE_TYPES = `${IMAGE_TYPES},application/pdf`;
 export async function uploadFile(file: File): Promise<Upload | undefined> {
   const t = tr('core');
   if (file.size > 8 * 1024 * 1024) {
-    await act(() => Promise.reject(new Error(t('Datei größer als 8 MB'))));
+    await act(() => Promise.reject(new Error(t('File larger than 8 MB'))));
     return undefined;
   }
   const data = await new Promise<string>((r) => {
@@ -35,8 +35,8 @@ export function UploadsModal({ images, onPick, onClose }: { images?: boolean; on
   const [q, setQ] = useState('');
   const items = (list.data ?? []).filter((u) => (!images || u.mime.startsWith('image/')) && u.name.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Modal title={images ? t('Bild aus Uploads wählen') : t('Datei aus Uploads wählen')} onClose={onClose} wide>
-      <Input value={q} onChange={setQ} placeholder={t('Suchen…')} autoFocus />
+    <Modal title={images ? t('Choose an image from uploads') : t('Choose a file from uploads')} onClose={onClose} wide>
+      <Input value={q} onChange={setQ} placeholder={t('Search…')} autoFocus />
       {list.loading && !list.data ? (
         <Spinner />
       ) : items.length ? (
@@ -50,7 +50,7 @@ export function UploadsModal({ images, onPick, onClose }: { images?: boolean; on
           ))}
         </div>
       ) : (
-        <Empty>{q ? t('Nichts gefunden.') : t('Noch keine Uploads.')}</Empty>
+        <Empty>{q ? t('Nothing found.') : t('No uploads yet.')}</Empty>
       )}
     </Modal>
   );
@@ -66,18 +66,18 @@ export function ImagePicker({ value, onChange }: { value: string | undefined; on
     <div className="image-picker">
       {value ? <img src={value} alt="" className="image-preview" /> : <div className="image-preview empty"><Icon name="image" size={22} /></div>}
       <div className="grow">
-        <Input value={value} onChange={onChange} placeholder={t('https://… oder hochladen')} />
+        <Input value={value} onChange={onChange} placeholder={t('https://… or upload')} />
         <div className="actions" style={{ marginTop: 6 }}>
           <button type="button" className="btn small secondary" disabled={busy} onClick={() => file.current?.click()}>
-            {busy ? t('Lädt…') : t('Hochladen')}
+            {busy ? t('Loading…') : t('Upload')}
           </button>
           <button type="button" className="btn small secondary" onClick={() => setPick(true)}>
-            {t('Aus Uploads')}
+            {t('From uploads')}
           </button>
-          <GenImageButton label={t('KI-Bild')} onPick={(u) => onChange(u.url)} />
+          <GenImageButton label={t('AI image')} onPick={(u) => onChange(u.url)} />
           {value && (
             <button type="button" className="btn small ghost" onClick={() => onChange('')}>
-              {t('Entfernen')}
+              {t('Remove')}
             </button>
           )}
         </div>
@@ -142,22 +142,22 @@ export function MarkdownEditor({ value, onChange, rows = 16, placeholder, label 
     select(at + out.length, at + out.length);
   };
   const tools: [string, string, () => void][] = [
-    ['B', t('Fett'), () => wrap('**')],
-    ['I', t('Kursiv'), () => wrap('*')],
-    ['H2', t('Zwischenüberschrift'), () => prefix('## ')],
-    ['H3', t('Kleine Überschrift'), () => prefix('### ')],
-    ['•', t('Liste'), () => prefix('- ')],
-    ['1.', t('Nummerierte Liste'), () => prefix((i) => `${i + 1}. `)],
-    ['❝', t('Zitat'), () => prefix('> ')],
+    ['B', t('Bold'), () => wrap('**')],
+    ['I', t('Italic'), () => wrap('*')],
+    ['H2', t('Subheading'), () => prefix('## ')],
+    ['H3', t('Small heading'), () => prefix('### ')],
+    ['•', t('List'), () => prefix('- ')],
+    ['1.', t('Numbered list'), () => prefix((i) => `${i + 1}. `)],
+    ['❝', t('Quote'), () => prefix('> ')],
     ['🔗', t('Link'), () => {
-      const url = window.prompt(t('Link-Adresse (https://…)'));
-      if (url) wrap('[', `](${url.trim()})`, t('Linktext'));
+      const url = window.prompt(t('Link address (https://…)'));
+      if (url) wrap('[', `](${url.trim()})`, t('link text'));
     }],
     ['▶', t('Video (YouTube, Vimeo, Loom, MP4)'), () => {
-      const url = window.prompt(t('Video-Link (YouTube, Vimeo, Loom oder https://….mp4)'));
+      const url = window.prompt(t('Video link (YouTube, Vimeo, Loom or https://….mp4)'));
       if (url) insertBlock(url.trim());
     }],
-    ['—', t('Trennlinie'), () => insertBlock('---')],
+    ['—', t('Divider'), () => insertBlock('---')],
   ];
   return (
     <div className="md-editor">
@@ -167,10 +167,10 @@ export function MarkdownEditor({ value, onChange, rows = 16, placeholder, label 
             {label}
           </button>
         ))}
-        <button type="button" title={t('Bild hochladen')} aria-label={t('Bild hochladen')} onClick={() => file.current?.click()}>
+        <button type="button" title={t('Upload image')} aria-label={t('Upload image')} onClick={() => file.current?.click()}>
           <Icon name="image" size={14} />
         </button>
-        <button type="button" title={t('Bild aus Uploads')} aria-label={t('Bild aus Uploads')} onClick={() => setPick(true)}>
+        <button type="button" title={t('Image from uploads')} aria-label={t('Image from uploads')} onClick={() => setPick(true)}>
           <Icon name="file" size={14} />
         </button>
         <input
@@ -188,7 +188,7 @@ export function MarkdownEditor({ value, onChange, rows = 16, placeholder, label 
       </div>
       <textarea ref={ref} value={value} onChange={(e) => onChange(e.target.value)} rows={rows} placeholder={placeholder} className="md-area" aria-label={label} />
       <small className="muted">
-        {t('Markdown: **fett**, *kursiv*, ## Überschrift, - Liste, [Link](https://…), ![Bild](https://…) – eine Zeile nur mit einem YouTube-/Vimeo-Link wird zum Video.')}
+        {t('Markdown: **bold**, *italic*, ## Heading, - List, [Link](https://…), ![Image](https://…) – a line with only a YouTube/Vimeo link becomes a video.')}
       </small>
       {pick && <UploadsModal images onPick={(u) => insertBlock(`![${u.name.replace(/\.[a-z0-9]+$/i, '')}](${u.url})`)} onClose={() => setPick(false)} />}
     </div>
@@ -209,20 +209,20 @@ export function DownloadsField({ value, onChange }: { value: Download[]; onChang
       {value.map((d, i) => (
         <div key={d.upload_id} className="download-row">
           <Icon name="download" />
-          <input value={d.name} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} aria-label={t('Anzeigename')} />
-          <button type="button" className="icon-btn" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={t('Entfernen')}>
+          <input value={d.name} onChange={(e) => onChange(value.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)))} aria-label={t('Display name')} />
+          <button type="button" className="icon-btn" onClick={() => onChange(value.filter((_, j) => j !== i))} aria-label={t('Remove')}>
             ✕
           </button>
         </div>
       ))}
       <div className="actions">
         <button type="button" className="btn small secondary" disabled={busy} onClick={() => file.current?.click()}>
-          {busy ? t('Lädt…') : t('+ Datei hochladen')}
+          {busy ? t('Loading…') : t('+ Upload file')}
         </button>
         <button type="button" className="btn small secondary" onClick={() => setPick(true)}>
-          {t('Aus Uploads')}
+          {t('From uploads')}
         </button>
-        <span className="muted small">{t('PDF oder Bild, max. 8 MB – nur für Mitglieder mit Zugang abrufbar.')}</span>
+        <span className="muted small">{t('PDF or image, max. 8 MB – only members with access can download it.')}</span>
       </div>
       <input
         ref={file}

@@ -16,7 +16,7 @@ import '../agent/agent.css';
  * ElevenLabs, Runway, Luma, custom HTTP). Card grid of presets, capability chips, sealed keys,
  * „Verbindung testen“, model picker (live list + free text) and routing per usage (agent chat, quick
  * texts, summaries, embeddings, images, video, speech, transcription) – per sub-account or agency-wide.
- * On top: "Mit deinem Abo" (Mit ChatGPT anmelden, Mit Claude verbinden – AiSubscriptions.tsx); below: the provider gallery with search,
+ * On top: "With your subscription" (Mit ChatGPT anmelden, Mit Claude verbinden – AiSubscriptions.tsx); below: the provider gallery with search,
  * filters and EU-Hosting badges (AiGallery.tsx).
  */
 
@@ -26,8 +26,8 @@ const AUTH: [string, string][] = [
   ['key', 'Authorization: Key <Schlüssel> (fal.ai)'],
   ['token', 'Authorization: Token <Schlüssel> (Deepgram)'],
   ['header', 'Eigener Header'],
-  ['query', 'Als URL-Parameter (?name=<Schlüssel>)'],
-  ['none', 'Ohne Schlüssel'],
+  ['query', 'as URL-Parameter (?name=<Schlüssel>)'],
+  ['none', 'without key'],
 ];
 
 function Caps({ caps, labels, on, onToggle }: { caps: string[]; labels: Record<string, string>; on?: string[]; onToggle?: (c: string) => void }) {
@@ -62,7 +62,7 @@ export function ModelPicker({ value, onChange, connectionId, suggestions, placeh
     if (r) {
       setLive(r.models);
       // "$0,80 / $3,20 je 1 Mio." next to the model id where the provider's list states prices
-      setPrices(Object.fromEntries((r.details ?? []).filter((d: any) => d.in !== undefined).map((d: any) => [d.id, d.free ? 'kostenlos' : `$${d.in} / $${d.out} je 1 Mio. Tokens`])));
+      setPrices(Object.fromEntries((r.details ?? []).filter((d: any) => d.in !== undefined).map((d: any) => [d.id, d.free ? 'free' : `$${d.in} / $${d.out} je 1 Mio. Tokens`])));
       if (r.error) toast(`Modell-Liste nicht verfügbar: ${r.error}`);
     }
   };
@@ -103,7 +103,7 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
     template: conn?.options?.template ? JSON.stringify(conn.options.template, null, 2) : '',
     headers: (conn?.extra_header_names ?? []).map((n: string) => ({ name: n, value: '' })),
   }));
-  // "Erweitert" opens by itself when the connection holds a value there (nothing set is ever hidden).
+  // "Advanced" opens by itself when the connection holds a value there (nothing set is ever hidden).
   const [advanced, setAdvanced] = useState(() => !!conn && !!(conn.extra_header_names?.length || conn.options?.price_in != null || conn.options?.price_out != null || conn.options?.api_version || conn.options?.template || conn.webhook_secret_set || conn.options?.allow_private || (conn.auth_style && conn.auth_style !== preset.auth)));
   const [test, setTest] = useState<any>(null);
   const [testing, setTesting] = useState(false);
@@ -132,18 +132,18 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
     }
   };
   const save = async () => {
-    const r = await act(() => (conn ? api.patch(`/api/ai-connections/${conn.id}`, body()) : api.post('/api/ai-connections', body())), 'Gespeichert');
+    const r = await act(() => (conn ? api.patch(`/api/ai-connections/${conn.id}`, body()) : api.post('/api/ai-connections', body())), 'Saved');
     if (r) onSaved();
   };
   return (
     <Modal
-      title={`${conn ? 'Verbindung bearbeiten' : 'Verbinden'}: ${preset.label}`}
+      title={`${conn ? 'Verbindung bearbeiten' : 'Connect'}: ${preset.label}`}
       onClose={onClose}
       wide
       footer={
         <>
           <button className="btn secondary" onClick={runTest} disabled={testing} data-tour="aic-test">
-            {testing ? 'Teste …' : 'Verbindung testen'}
+            {testing ? 'Testing …' : 'Test connection'}
           </button>
           <button className="btn" onClick={save}>
             Speichern
@@ -157,21 +157,21 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
           <Input value={f.label} onChange={(v) => set({ label: v })} placeholder={preset.label} />
         </Field>
         {!conn && admin ? (
-          <Field label="Gilt für">
-            <Select value={f.scope} onChange={(v) => set({ scope: v })} options={[['location', 'Diesen Sub-Account'], ['agency', 'Alle Sub-Accounts (Agentur)']]} />
+          <Field label="Applies to">
+            <Select value={f.scope} onChange={(v) => set({ scope: v })} options={[['location', 'This sub-account'], ['agency', 'Alle Sub-Accounts (Agentur)']]} />
           </Field>
         ) : (
           <div />
         )}
       </div>
       {preset.custom_url && (
-        <Field label="Adresse (Base URL)" hint={preset.local ? 'Läuft der Server auf einem anderen Rechner, dessen Adresse eintragen. Lokale Netze gibt ein Agentur-Admin frei.' : 'z. B. https://…/v1'}>
+        <Field label="Adresse (Base URL)" hint={preset.local ? 'Läuft the Server on einem anderen Rechner, dessen Adresse eintragen. Lokale Netze gibt a Agentur-Admin frei.' : 'z. B. https://…/v1'}>
           <Input value={f.base_url} onChange={(v) => set({ base_url: v })} placeholder={preset.base_url || 'https://…/v1'} />
         </Field>
       )}
       {(preset.key_required || preset.auth !== 'none' || f.auth_style !== 'none') && (
         <Field
-          label="API-Schlüssel"
+          label="API key"
           tour="aic-key"
           hint={
             <>
@@ -188,7 +188,7 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
           <Input type="password" autoComplete="off" value={f.api_key} onChange={(v) => set({ api_key: v })} placeholder={preset.key_hint} />
         </Field>
       )}
-      <Field label="Fähigkeiten">
+      <Field label="Skills">
         <Caps caps={meta.capabilities.map((c: any) => c.id).filter((c: string) => preset.wire !== 'http' || c !== 'text')} labels={capLabels} on={f.capabilities} onToggle={(c) => set({ capabilities: f.capabilities.includes(c) ? f.capabilities.filter((x: string) => x !== c) : [...f.capabilities, c] })} />
       </Field>
       {f.capabilities.map((c: string) => (
@@ -196,14 +196,14 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
           <ModelPicker value={f.models[c] ?? ''} onChange={(v) => set({ models: { ...f.models, [c]: v } })} connectionId={conn?.id} suggestions={preset.models[c] ?? preset.models.text ?? []} placeholder={(preset.models[c] ?? [])[0] ?? (preset.id === 'azure' ? 'Name des Deployments' : 'Modell-ID')} />
         </Field>
       ))}
-      <Check checked={f.enabled} onChange={(v) => set({ enabled: v })} label="Aktiv" />
+      <Check checked={f.enabled} onChange={(v) => set({ enabled: v })} label="Active" />
       <button type="button" className="btn small ghost" onClick={() => setAdvanced(!advanced)}>
         {advanced ? '▾' : '▸'} Erweitert (Anmeldung, Header, Preise)
       </button>
       {advanced && (
         <div className="card" style={{ marginTop: 8 }}>
           <div className="grid2">
-            <Field label="Anmeldung">
+            <Field label="Sign-in">
               <Select value={f.auth_style} onChange={(v) => set({ auth_style: v })} options={AUTH.filter(([k]) => k !== 'query' || preset.wire === 'http')} />
             </Field>
             {(f.auth_style === 'header' || f.auth_style === 'query') && (
@@ -222,11 +222,11 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
               <Textarea rows={6} value={f.template} onChange={(v) => set({ template: v })} placeholder='{"url": "https://api.example.com/v1/generate", "body": "{\"prompt\": \"{{prompt}}\"}", "result_path": "images[0].url"}' style={{ fontFamily: 'ui-monospace, Menlo, monospace', fontSize: 12 }} />
             </Field>
           )}
-          <Field label="Zusätzliche Header" hint="z. B. OpenAI-Organization oder ein Header deines Proxys. Werte werden verschlüsselt und nicht wieder angezeigt (leer = behalten).">
+          <Field label="Zusätzliche Header" hint="z. B. OpenAI-Organization or a Header deines Proxys. values are verschlüsselt and not wieder angezeigt (leer = behalten).">
             {f.headers.map((h: any, i: number) => (
               <div key={i} className="aic-headers">
                 <Input value={h.name} onChange={(v) => set({ headers: f.headers.map((x: any, j: number) => (j === i ? { ...x, name: v } : x)) })} placeholder="Header" />
-                <Input value={h.value} onChange={(v) => set({ headers: f.headers.map((x: any, j: number) => (j === i ? { ...x, value: v } : x)) })} placeholder={conn?.extra_header_names?.includes(h.name) ? '(hinterlegt)' : 'Wert'} />
+                <Input value={h.value} onChange={(v) => set({ headers: f.headers.map((x: any, j: number) => (j === i ? { ...x, value: v } : x)) })} placeholder={conn?.extra_header_names?.includes(h.name) ? '(hinterlegt)' : 'Value'} />
                 <button className="icon-btn" aria-label="Header entfernen" onClick={() => set({ headers: f.headers.filter((_: any, j: number) => j !== i) })}>
                   ✕
                 </button>
@@ -251,7 +251,7 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
               <Input value={f.options.api_version} onChange={(v) => set({ options: { ...f.options, api_version: v } })} />
             </Field>
           )}
-          {admin && preset.custom_url && <Check checked={f.options.allow_private} onChange={(v) => set({ options: { ...f.options, allow_private: v } })} label="Lokales Netz erlauben (z. B. Ollama auf diesem Server oder im LAN) – nur Agentur-Admins" />}
+          {admin && preset.custom_url && <Check checked={f.options.allow_private} onChange={(v) => set({ options: { ...f.options, allow_private: v } })} label="Lokales Netz erlauben (z. B. Ollama on diesem Server or in LAN) – nur Agentur-Admins" />}
         </div>
       )}
       {test && (
@@ -271,13 +271,13 @@ function Routing({ data, meta, agency, onChange }: { data: any; meta: any; agenc
   const [scope, setScope] = useState<'location' | 'agency'>(agency ? 'agency' : 'location');
   const routing = scope === 'agency' ? data.routing.agency : data.routing.location;
   const save = async (usage: string, connection_id: string, model = '', fallbacks?: string) => {
-    if (await act(() => api.put('/api/ai-connections/routing', { scope, usage, connection_id, model, ...(fallbacks !== undefined ? { fallbacks } : {}) }), 'Gespeichert')) onChange();
+    if (await act(() => api.put('/api/ai-connections/routing', { scope, usage, connection_id, model, ...(fallbacks !== undefined ? { fallbacks } : {}) }), 'Saved')) onChange();
   };
   return (
     <div className="card" data-tour="aic-routing">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>Wofür welches Modell?</h2>
-        {admin && !agency && <Select value={scope} onChange={(v) => setScope(v as any)} options={[['location', 'Dieser Sub-Account'], ['agency', 'Agentur-Standard']]} />}
+        {admin && !agency && <Select value={scope} onChange={(v) => setScope(v as any)} options={[['location', 'This sub-account'], ['agency', 'Agentur-Standard']]} />}
       </div>
       <p className="muted small">„Automatisch“ nimmt die erste passende Verbindung (Sub-Account vor Agentur). Schnelle KI-Texte und Zusammenfassungen bleiben ohne Zuordnung beim Anbieter des KI-Assistenten.</p>
       <table className="aic-routing">
@@ -298,10 +298,10 @@ function Routing({ data, meta, agency, onChange }: { data: any; meta: any; agenc
               <tr key={u.id}>
                 <td>{u.label}</td>
                 <td>
-                  <Select value={r?.connection_id ?? ''} onChange={(v) => void save(u.id, v)} options={[['', 'Automatisch'], ...options.map((c: any) => [c.id, `${c.label}${c.scope === 'agency' && scope === 'location' ? ' (Agentur)' : ''}`] as [string, string])]} />
+                  <Select value={r?.connection_id ?? ''} onChange={(v) => void save(u.id, v)} options={[['', 'Automatic'], ...options.map((c: any) => [c.id, `${c.label}${c.scope === 'agency' && scope === 'location' ? ' (Agentur)' : ''}`] as [string, string])]} />
                 </td>
                 <td>
-                  {r?.connection_id ? <input key={`${r.connection_id}:${r.model ?? ''}`} defaultValue={r.model ?? ''} placeholder="Standard der Verbindung" onBlur={(e) => e.target.value.trim() !== (r.model ?? '') && void save(u.id, r.connection_id, e.target.value.trim())} /> : <span className="muted small">–</span>}
+                  {r?.connection_id ? <input key={`${r.connection_id}:${r.model ?? ''}`} defaultValue={r.model ?? ''} placeholder="Connection standard" onBlur={(e) => e.target.value.trim() !== (r.model ?? '') && void save(u.id, r.connection_id, e.target.value.trim())} /> : <span className="muted small">–</span>}
                   {r?.connection_id && u.capability === 'text' && (
                     // Ersatzmodelle (docs/agent.md#ersatzmodelle): tried in order when the model fails – expert setting, folded in Einfach-Modus
                     <MoreFields id={`aic-fallbacks-${scope}-${u.id}`} values={[r.fallbacks?.length ? 1 : '']} label="Ersatzmodelle">
@@ -310,7 +310,7 @@ function Routing({ data, meta, agency, onChange }: { data: any; meta: any; agenc
                         defaultValue={(r.fallbacks ?? []).join(', ')}
                         placeholder="z. B. claude-sonnet-5, claude-haiku-5-5"
                         aria-label="Ersatzmodelle, durch Komma getrennt"
-                        title="Fällt das Modell aus (Überlastung, 5xx, 429), versucht der Agent diese Modelle derselben Verbindung der Reihe nach – danach die anderen Text-Verbindungen. Leer = Standardreihenfolge des Anbieters."
+                        title="Fällt the Modell from (Überlastung, 5xx, 429), versucht the Agent diese Modelle derselben Verbindung the Reihe after – danach the anderen Text-Verbindungen. Leer = Standardreihenfolge des Anbieters."
                         onBlur={(e) => e.target.value.trim() !== (r.fallbacks ?? []).join(', ') && void save(u.id, r.connection_id, r.model ?? '', e.target.value.trim())}
                       />
                     </MoreFields>
@@ -378,7 +378,7 @@ export function AiConnections({ agency = false }: { agency?: boolean }) {
               </div>
               {c.status_message && <div className="muted small">{c.status_message}</div>}
               <div className="muted small">
-                {c.key_set ? `Schlüssel ${c.key_hint}` : 'ohne Schlüssel'}
+                {c.key_set ? `Schlüssel ${c.key_hint}` : 'without Schlüssel'}
                 {u ? ` · diesen Monat ${u.calls} Aufrufe, ${usd(u.cost_usd)}` : ''}
               </div>
               <div className="row">
@@ -393,7 +393,7 @@ export function AiConnections({ agency = false }: { agency?: boolean }) {
                     void data.reload();
                   }}
                 >
-                  {busy === c.id ? 'Teste …' : 'Testen'}
+                  {busy === c.id ? 'Testing …' : 'Test'}
                 </button>
                 {presetOf(c.provider)?.list_models && (
                   <button className="btn small secondary" onClick={() => setModels(c)}>
@@ -405,7 +405,7 @@ export function AiConnections({ agency = false }: { agency?: boolean }) {
                     <button className="btn small secondary" onClick={() => setForm({ preset: presetOf(c.provider), conn: c })}>
                       Bearbeiten
                     </button>
-                    <button className="btn small ghost" onClick={async () => confirmAsk(`„${c.label}“ entfernen?`) && (await act(() => api.del(`/api/ai-connections/${c.id}`), 'Entfernt')) && data.reload()}>
+                    <button className="btn small ghost" onClick={async () => confirmAsk(`„${c.label}“ entfernen?`) && (await act(() => api.del(`/api/ai-connections/${c.id}`), 'Removed')) && data.reload()}>
                       Entfernen
                     </button>
                   </>

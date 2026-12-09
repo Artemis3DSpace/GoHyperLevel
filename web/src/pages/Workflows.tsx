@@ -47,145 +47,145 @@ import { ALL_FOLDERS, inWorkflowFolder, WorkflowFolderBar, type WorkflowFolderFi
 
 /** German labels (message ids of the workflows catalog); shown through t(). */
 export const TRIGGER_LABELS: Record<string, string> = {
-  'contact.created': 'Kontakt angelegt',
-  'contact.tag_added': 'Tag hinzugefügt',
-  'contact.tag_removed': 'Tag entfernt',
-  'contact.updated': 'Kontakt geändert',
-  'contact.unsubscribed': 'Kontakt hat sich abgemeldet',
-  'form.submitted': 'Formular ausgefüllt',
-  'appointment.booked': 'Termin gebucht',
-  'appointment.status_changed': 'Terminstatus geändert',
-  'opportunity.created': 'Opportunity angelegt',
-  'opportunity.stage_changed': 'Pipeline-Stufe geändert',
-  'opportunity.status_changed': 'Opportunity-Status geändert',
-  'message.inbound': 'Nachricht empfangen',
-  'invoice.paid': 'Rechnung bezahlt',
-  'product.purchased': 'Produkt gekauft',
-  'review.received': 'Bewertung erhalten',
-  'email.opened': 'E-Mail geöffnet',
-  'email.clicked': 'Link in E-Mail geklickt',
-  'link.clicked': 'Trigger-Link geklickt',
-  'date.reached': 'Geburtstag / Datum erreicht',
-  'contract.signed': 'Vertrag unterschrieben',
-  'contract.declined': 'Vertrag abgelehnt',
-  'ai.handoff': 'KI-Assistent übergibt an Team',
-  'call.missed': 'Anruf verpasst',
-  'call.voicemail': 'Voicemail erhalten',
-  'call.completed': 'Anruf beendet',
-  'voice_ai.completed': 'KI-Anruf beendet',
-  'google_review.received': 'Neue Google-Bewertung',
-  'course.enrolled': 'Kurszugang erhalten',
-  'course.started': 'Kurs begonnen',
-  'lesson.completed': 'Lektion abgeschlossen',
-  'course.completed': 'Kurs abgeschlossen',
-  'community.post_created': 'Community-Beitrag erstellt',
-  'community.member_joined': 'Mitglied ist Gruppe beigetreten',
-  'community.level_reached': 'Level erreicht',
-  'affiliate.created': 'Neuer Affiliate',
-  'affiliate.commission_created': 'Provision erstellt',
-  'company.created': 'Firma angelegt',
-  'company.updated': 'Firma geändert',
-  'company.property_changed': 'Firmen-Eigenschaft geändert',
-  'record.created': 'Datensatz (eigenes Objekt) angelegt',
-  'record.updated': 'Datensatz (eigenes Objekt) geändert',
-  'record.property_changed': 'Eigenschaft eines Datensatzes geändert',
-  'lead_score.threshold_reached': 'Lead-Score erreicht Schwelle',
-  'lead_score.changed': 'Lead-Score geändert',
-  'ticket.created': 'Ticket angelegt',
-  'ticket.status_changed': 'Ticket-Status geändert',
-  'ticket.assigned': 'Ticket zugewiesen',
-  'sla.warning': 'SLA läuft bald ab',
-  'sla.breached': 'SLA überschritten',
-  'health_score.dropped': 'Health-Score gesunken',
-  manual: 'Manuell (Kontakt / Massenaktion)',
-  webhook: 'Eingehender Webhook',
-  'webhook.received': 'Webhook empfangen (mit Feldzuordnung)',
-  'task.completed': 'Aufgabe erledigt',
-  'task.created': 'Aufgabe angelegt (Projektplanung)',
-  'task.status_changed': 'Aufgaben-Status geändert (Projektplanung)',
-  'task.overdue': 'Aufgabe überfällig (Projektplanung)',
-  'task.assigned': 'Aufgabe zugewiesen (Projektplanung)',
-  'shorts.ready': 'Shorts fertig (Video-Studio)',
-  'composio.event': 'App-Ereignis (Composio)',
-  'telegram.started': 'Telegram-Bot gestartet',
-  'email.bounced': 'E-Mail unzustellbar (Bounce)',
-  'email.complained': 'E-Mail als Spam gemeldet',
-  'genmedia.completed': 'KI-Medium fertig (KI-Studio)',
+  'contact.created': 'Contact created',
+  'contact.tag_added': 'Tag added',
+  'contact.tag_removed': 'Tag removed',
+  'contact.updated': 'Contact updated',
+  'contact.unsubscribed': 'Contact unsubscribed',
+  'form.submitted': 'Form submitted',
+  'appointment.booked': 'Appointment booked',
+  'appointment.status_changed': 'Appointment status changed',
+  'opportunity.created': 'Opportunity created',
+  'opportunity.stage_changed': 'Pipeline stage changed',
+  'opportunity.status_changed': 'Opportunity status changed',
+  'message.inbound': 'Message received',
+  'invoice.paid': 'Invoice paid',
+  'product.purchased': 'Product purchased',
+  'review.received': 'Review received',
+  'email.opened': 'Email opened',
+  'email.clicked': 'Email link clicked',
+  'link.clicked': 'Trigger link clicked',
+  'date.reached': 'Birthday / date reached',
+  'contract.signed': 'Contract signed',
+  'contract.declined': 'Contract declined',
+  'ai.handoff': 'AI assistant hands over to the team',
+  'call.missed': 'Call missed',
+  'call.voicemail': 'Voicemail received',
+  'call.completed': 'Call ended',
+  'voice_ai.completed': 'AI call ended',
+  'google_review.received': 'New Google review',
+  'course.enrolled': 'Course access granted',
+  'course.started': 'Course started',
+  'lesson.completed': 'Lesson completed',
+  'course.completed': 'Course completed',
+  'community.post_created': 'Community post created',
+  'community.member_joined': 'Member joined group',
+  'community.level_reached': 'Level reached',
+  'affiliate.created': 'New affiliate',
+  'affiliate.commission_created': 'Commission created',
+  'company.created': 'Company created',
+  'company.updated': 'Company updated',
+  'company.property_changed': 'Company property changed',
+  'record.created': 'Record (custom object) created',
+  'record.updated': 'Record (custom object) updated',
+  'record.property_changed': 'Record property changed',
+  'lead_score.threshold_reached': 'Lead score reaches threshold',
+  'lead_score.changed': 'Lead score changed',
+  'ticket.created': 'Ticket created',
+  'ticket.status_changed': 'Ticket status changed',
+  'ticket.assigned': 'Ticket assigned',
+  'sla.warning': 'SLA about to expire',
+  'sla.breached': 'SLA breached',
+  'health_score.dropped': 'Health score dropped',
+  manual: 'Manual (contact / bulk action)',
+  webhook: 'Inbound webhook',
+  'webhook.received': 'Webhook received (with field mapping)',
+  'task.completed': 'Task completed',
+  'task.created': 'Task created (project planning)',
+  'task.status_changed': 'Task status changed (project planning)',
+  'task.overdue': 'Task overdue (project planning)',
+  'task.assigned': 'Task assigned (project planning)',
+  'shorts.ready': 'Shorts ready (Video Studio)',
+  'composio.event': 'App event (Composio)',
+  'telegram.started': 'Telegram bot started',
+  'email.bounced': 'Email bounced',
+  'email.complained': 'Email marked as spam',
+  'genmedia.completed': 'AI media ready (AI Studio)',
   // Back-Office
-  'stock.low': 'Mindestbestand unterschritten (Lager)',
-  'purchase_order.received': 'Bestellung vollständig geliefert (Lager)',
-  'receipt.received': 'Beleg eingegangen (Buchhaltung)',
-  'receipt.booked': 'Beleg gebucht (Buchhaltung)',
-  'absence.requested': 'Abwesenheit beantragt (Personal)',
-  'absence.approved': 'Abwesenheit genehmigt (Personal)',
-  'absence.rejected': 'Abwesenheit abgelehnt (Personal)',
-  'ads.lead': 'Neuer Lead aus Anzeige (Meta Lead Ads)',
+  'stock.low': 'Stock below minimum (inventory)',
+  'purchase_order.received': 'Purchase order fully delivered (inventory)',
+  'receipt.received': 'Receipt received (accounting)',
+  'receipt.booked': 'Receipt booked (accounting)',
+  'absence.requested': 'Absence requested (HR)',
+  'absence.approved': 'Absence approved (HR)',
+  'absence.rejected': 'Absence rejected (HR)',
+  'ads.lead': 'New lead from an ad (Meta Lead Ads)',
 };
 
 const STEP_LABELS: Record<string, [IconName, string]> = {
-  send_email: ['email', 'E-Mail senden'],
-  send_sms: ['sms', 'SMS senden'],
-  wait: ['wait', 'Warten'],
-  if: ['branch', 'Wenn / Sonst'],
-  goal: ['goal', 'Ziel erreicht? → Ende'],
-  add_tag: ['tag', 'Tag hinzufügen'],
-  remove_tag: ['tag', 'Tag entfernen'],
-  update_field: ['edit', 'Feld setzen'],
-  set_dnd: ['dnd', 'Nicht stören'],
-  create_opportunity: ['deal', 'Opportunity anlegen'],
-  move_opportunity: ['move', 'Opportunity verschieben'],
-  set_opportunity_status: ['flag', 'Opportunity-Status'],
-  create_task: ['todo', 'Aufgabe anlegen'],
-  pm_create_task: ['gantt', 'Aufgabe im Projekt anlegen'],
-  pm_move_task: ['move', 'Aufgabe: Status setzen'],
-  pm_assign_task: ['contact', 'Aufgabe zuweisen'],
-  add_note: ['note', 'Notiz hinzufügen'],
-  notify: ['notify', 'Team benachrichtigen'],
-  webhook: ['webhook', 'Webhook aufrufen'],
-  review_request: ['reviews', 'Bewertung anfragen'],
-  add_to_workflow: ['workflows', 'In anderen Workflow'],
-  remove_from_workflow: ['stop', 'Aus Workflow entfernen'],
-  social_post: ['social', 'Social-Post erstellen'],
-  google_post: ['place', 'Google-Beitrag erstellen'],
-  ai_text: ['ai', 'KI-Text erzeugen'],
-  agent_run: ['bot', 'KI-Agent ausführen'],
-  whatsapp_send: ['whatsapp', 'WhatsApp senden'],
-  telegram_send: ['telegram', 'Telegram senden'],
-  discord_send: ['discord', 'Discord senden'],
-  push_contact: ['push', 'Push an Kontakt'],
-  course_grant: ['courses', 'Kurszugang geben'],
-  course_revoke: ['courses', 'Kurszugang entziehen'],
-  create_record: ['objects', 'Firma/Datensatz anlegen'],
-  update_record: ['edit', 'Firma/Datensatz ändern'],
-  associate_records: ['link', 'Datensätze verknüpfen'],
-  ticket_create: ['ticket', 'Ticket anlegen'],
-  ticket_update: ['ticket', 'Ticket ändern / eskalieren'],
-  shorts_create: ['studio', 'Shorts aus Video erstellen'],
-  video_recycle: ['studio', 'Video recyceln'],
-  github_issue: ['github', 'GitHub-Issue für Codex anlegen'],
-  plugin_action: ['puzzle', 'Plugin-Aktion ausführen'],
-  composio_action: ['apps', 'App-Aktion ausführen (Composio)'],
-  composio_ai: ['ai', 'KI-Agent mit Apps (Composio)'],
-  chat_notify: ['chat', 'Benachrichtigung an Slack/Discord'],
-  notion_append: ['doc', 'Notion-Seite ergänzen'],
-  nango_request: ['link', 'API-Aufruf über Nango'],
-  mcp_tool: ['bot', 'MCP-Werkzeug ausführen'],
-  genmedia_image: ['sparkles', 'KI-Bild generieren'],
-  genmedia_video: ['video', 'KI-Video generieren'],
-  genmedia_tts: ['audio', 'Text in Sprache'],
-  end: ['end', 'Ende'],
+  send_email: ['email', 'Send email'],
+  send_sms: ['sms', 'Send SMS'],
+  wait: ['wait', 'Wait'],
+  if: ['branch', 'If / else'],
+  goal: ['goal', 'Goal reached? → End'],
+  add_tag: ['tag', 'Add tag'],
+  remove_tag: ['tag', 'Remove tag'],
+  update_field: ['edit', 'Set field'],
+  set_dnd: ['dnd', 'Do not disturb'],
+  create_opportunity: ['deal', 'Create opportunity'],
+  move_opportunity: ['move', 'Move opportunity'],
+  set_opportunity_status: ['flag', 'Opportunity status'],
+  create_task: ['todo', 'Create task'],
+  pm_create_task: ['gantt', 'Create task in project'],
+  pm_move_task: ['move', 'Task: set status'],
+  pm_assign_task: ['contact', 'Assign task'],
+  add_note: ['note', 'Add note'],
+  notify: ['notify', 'Notify team'],
+  webhook: ['webhook', 'Call webhook'],
+  review_request: ['reviews', 'Request a review'],
+  add_to_workflow: ['workflows', 'Add to another workflow'],
+  remove_from_workflow: ['stop', 'Remove from workflow'],
+  social_post: ['social', 'Create social post'],
+  google_post: ['place', 'Create Google post'],
+  ai_text: ['ai', 'Generate AI text'],
+  agent_run: ['bot', 'Run AI agent'],
+  whatsapp_send: ['whatsapp', 'Send WhatsApp'],
+  telegram_send: ['telegram', 'Send Telegram message'],
+  discord_send: ['discord', 'Send Discord message'],
+  push_contact: ['push', 'Push to contact'],
+  course_grant: ['courses', 'Grant course access'],
+  course_revoke: ['courses', 'Revoke course access'],
+  create_record: ['objects', 'Create company/record'],
+  update_record: ['edit', 'Update company/record'],
+  associate_records: ['link', 'Associate records'],
+  ticket_create: ['ticket', 'Create ticket'],
+  ticket_update: ['ticket', 'Update / escalate ticket'],
+  shorts_create: ['studio', 'Create shorts from video'],
+  video_recycle: ['studio', 'Recycle video'],
+  github_issue: ['github', 'Create GitHub issue for Codex'],
+  plugin_action: ['puzzle', 'Run plugin action'],
+  composio_action: ['apps', 'Run app action (Composio)'],
+  composio_ai: ['ai', 'AI agent with apps (Composio)'],
+  chat_notify: ['chat', 'Notify Slack/Discord'],
+  notion_append: ['doc', 'Append to Notion page'],
+  nango_request: ['link', 'API call via Nango'],
+  mcp_tool: ['bot', 'Run MCP tool'],
+  genmedia_image: ['sparkles', 'Generate AI image'],
+  genmedia_video: ['video', 'Generate AI video'],
+  genmedia_tts: ['audio', 'Text to speech'],
+  end: ['end', 'End'],
 };
 
 const COND_FIELDS: [string, string][] = [
-  ['tag', 'Tag'],
-  ['email', 'E-Mail'],
-  ['phone', 'Telefon'],
-  ['first_name', 'Vorname'],
-  ['last_name', 'Nachname'],
-  ['company', 'Firma'],
-  ['city', 'Ort'],
-  ['source', 'Quelle'],
-  ['dnd', 'Nicht stören (1/0)'],
+  ['tag', 'Day'],
+  ['email', 'Email'],
+  ['phone', 'Phone'],
+  ['first_name', 'First name'],
+  ['last_name', 'Last name'],
+  ['company', 'Company'],
+  ['city', 'City'],
+  ['source', 'Source'],
+  ['dnd', 'Do not disturb (1/0)'],
 ];
 
 type Step = { id: string; type: string; then?: Step[]; else?: Step[]; [k: string]: any };
@@ -229,17 +229,17 @@ function summary(s: Step, cat?: Catalog): string {
     case 'push_contact':
       return (s.title || s.body || '').slice(0, 50);
     case 'whatsapp_send':
-      return s.mode === 'template' ? t('Vorlage {name}', { name: s.template || '?' }) : (s.body || (s.template ? t('Vorlage {name}', { name: s.template }) : '')).slice(0, 50);
+      return s.mode === 'template' ? t('Template {name}', { name: s.template || '?' }) : (s.body || (s.template ? t('Template {name}', { name: s.template }) : '')).slice(0, 50);
     case 'wait': {
-      if (s.mode === 'date') return t('bis {date} {time}', { date: s.date || '?', time: s.time || '09:00' });
+      if (s.mode === 'date') return t('until {date} {time}', { date: s.date || '?', time: s.time || '09:00' });
       if (s.mode === 'field') {
-        const field = s.field === 'date_of_birth' ? t('Geburtstag') : s.field || '?';
+        const field = s.field === 'date_of_birth' ? t('Birthday') : s.field || '?';
         const off = Number(s.offset_days);
-        return off ? t.plural(Math.abs(off), { other: 'bis {field} {offset} Tage' }, { field, offset: `${off > 0 ? '+' : ''}${s.offset_days}` }) : t('bis {field}', { field });
+        return off ? t.plural(Math.abs(off), { other: 'until {field} {offset} days' }, { field, offset: `${off > 0 ? '+' : ''}${s.offset_days}` }) : t('until {field}', { field });
       }
-      if (s.mode === 'weekday') return t('bis {date} {time}', { date: (s.days?.length ? s.days : ['mon', 'tue', 'wed', 'thu', 'fri']).map((d: string) => { const w = WEEKDAYS.find((x) => x[0] === d)?.[1]; return w && t(w); }).join(', '), time: s.time || '09:00' });
+      if (s.mode === 'weekday') return t('until {date} {time}', { date: (s.days?.length ? s.days : ['mon', 'tue', 'wed', 'thu', 'fri']).map((d: string) => { const w = WEEKDAYS.find((x) => x[0] === d)?.[1]; return w && t(w); }).join(', '), time: s.time || '09:00' });
       const amount = Number(s.amount) || 0;
-      const unit = s.unit === 'days' ? { other: '{n} Tage' } : s.unit === 'hours' ? { other: '{n} Stunden' } : { other: '{n} Minuten' };
+      const unit = s.unit === 'days' ? { other: '{n} days' } : s.unit === 'hours' ? { other: '{n} hours' } : { other: '{n} minutes' };
       return t.plural(amount, unit, { n: s.amount || 0 });
     }
     case 'add_tag':
@@ -247,7 +247,7 @@ function summary(s: Step, cat?: Catalog): string {
       return (s.tags ?? []).join(', ');
     case 'if':
     case 'goal':
-      return (s.conditions ?? []).map((c: any) => `${c.field} ${c.op} ${c.value ?? ''}`).join(` ${s.match === 'any' ? t('oder') : t('und')} `);
+      return (s.conditions ?? []).map((c: any) => `${c.field} ${c.op} ${c.value ?? ''}`).join(` ${s.match === 'any' ? t('or') : t('and')} `);
     case 'create_task':
     case 'pm_create_task':
       return s.title || '';
@@ -285,7 +285,7 @@ function summary(s: Step, cat?: Catalog): string {
     case 'create_record':
     case 'update_record':
     case 'associate_records':
-      return s.object === 'company' ? t('Firma') : s.object || '';
+      return s.object === 'company' ? t('Company') : s.object || '';
     default:
       return genericSummary(cat?.actions.find((a) => a.type === s.type), s);
   }
@@ -297,7 +297,7 @@ function AddStep({ onAdd }: { onAdd: (type: string) => void }) {
   return (
     <div className="wf-add" data-tour="wf-add">
       <button className="btn small secondary" onClick={(e) => (e.stopPropagation(), setOpen(true))}>
-        {t('+ Schritt')}
+        {t('+ Step')}
       </button>
       {open && <ActionPicker builtin={STEP_LABELS} onPick={onAdd} onClose={() => setOpen(false)} />}
     </div>
@@ -329,12 +329,12 @@ function StepList({ steps, onChange, sel, onSel, counts, cat, ops, issues, paren
                   {s.name ? <span className="wt-step-name"> – {s.name}</span> : null}
                 </strong>
                 <span className="actions">
-                  {counts[s.id] ? <Badge tone="blue">{t('{n} hier', { n: counts[s.id] })}</Badge> : null}
+                  {counts[s.id] ? <Badge tone="blue">{t('{n} here', { n: counts[s.id] })}</Badge> : null}
                   <StepActions ops={ops} step={s} />
-                  <button className="icon-btn" disabled={!i} onClick={(e) => (e.stopPropagation(), onChange(steps.map((x, j) => (j === i - 1 ? steps[i] : j === i ? steps[i - 1] : x))))} aria-label={t('Hoch')}>
+                  <button className="icon-btn" disabled={!i} onClick={(e) => (e.stopPropagation(), onChange(steps.map((x, j) => (j === i - 1 ? steps[i] : j === i ? steps[i - 1] : x))))} aria-label={t('Up')}>
                     ↑
                   </button>
-                  <button className="icon-btn" onClick={(e) => (e.stopPropagation(), confirmAsk(t('Schritt entfernen?')) && onChange(steps.filter((_, j) => j !== i)))} aria-label={t('Entfernen')}>
+                  <button className="icon-btn" onClick={(e) => (e.stopPropagation(), confirmAsk(t('Remove this step?')) && onChange(steps.filter((_, j) => j !== i)))} aria-label={t('Remove')}>
                     ✕
                   </button>
                 </span>
@@ -369,11 +369,11 @@ function SocialStep({ step, set }: { step: Step; set: (p: any) => void }) {
   const t = useT('workflows');
   const s = useLoad(() => api.get<any>('/api/social'), []);
   if (!s.data) return <Spinner />;
-  if (!s.data.configured || !s.data.channels.length) return <p className="muted">{t('Erst im Social Planner einen Kanal verbinden.')}</p>;
+  if (!s.data.configured || !s.data.channels.length) return <p className="muted">{t('Connect a channel in the Social Planner first.')}</p>;
   const ids: string[] = step.integration_ids ?? [];
   return (
     <>
-      <Field label={t('Kanäle')}>
+      <Field label={t('Channels')}>
         {s.data.channels
           .filter((c: any) => c.supported)
           .map((c: any) => (
@@ -384,31 +384,31 @@ function SocialStep({ step, set }: { step: Step; set: (p: any) => void }) {
         <Textarea value={step.body} onChange={(v) => set({ body: v })} rows={5} />
       </Field>
       <MergeHint />
-      <Field label={t('Veröffentlichen')}>
-        <Select value={step.mode ?? 'draft'} onChange={(v) => set({ mode: v })} options={[['draft', t('Als Entwurf – erst nach Freigabe in Postiz')], ['now', t('Sofort veröffentlichen')]]} />
+      <Field label={t('Publish')}>
+        <Select value={step.mode ?? 'draft'} onChange={(v) => set({ mode: v })} options={[['draft', t('As a draft – only after approval in Postiz')], ['now', t('Publish right away')]]} />
       </Field>
     </>
   );
 }
 
 const WEEKDAYS: [string, string][] = [
-  ['mon', 'Mo'],
-  ['tue', 'Di'],
-  ['wed', 'Mi'],
-  ['thu', 'Do'],
-  ['fri', 'Fr'],
-  ['sat', 'Sa'],
-  ['sun', 'So'],
+  ['mon', 'Mon'],
+  ['tue', 'Tue'],
+  ['wed', 'Wed'],
+  ['thu', 'Thu'],
+  ['fri', 'Fri'],
+  ['sat', 'Sat'],
+  ['sun', 'Sun'],
 ];
 
 function DateFieldPicker({ c, set, customFields }: { c: any; set: (p: any) => void; customFields: any[] }) {
   const t = useT('workflows');
   return (
     <div className="grid2">
-      <Field label={t('Datumsfeld')}>
-        <Select value={c.field ?? 'date_of_birth'} onChange={(v) => set({ field: v })} options={[['date_of_birth', t('Geburtstag')], ...customFields.filter((f: any) => f.type === 'date' || f.type === 'text').map((f: any) => [`custom.${f.key}`, t('Feld: {name}', { name: f.label })] as [string, string])]} />
+      <Field label={t('Date field')}>
+        <Select value={c.field ?? 'date_of_birth'} onChange={(v) => set({ field: v })} options={[['date_of_birth', t('Birthday')], ...customFields.filter((f: any) => f.type === 'date' || f.type === 'text').map((f: any) => [`custom.${f.key}`, t('Field: {name}', { name: f.label })] as [string, string])]} />
       </Field>
-      <Field label={t('Tage davor (−) / danach (+)')}>
+      <Field label={t('Days before (−) / after (+)')}>
         <Input type="number" value={c.offset_days ?? 0} onChange={(v) => set({ offset_days: Number(v) })} />
       </Field>
     </div>
@@ -417,7 +417,7 @@ function DateFieldPicker({ c, set, customFields }: { c: any; set: (p: any) => vo
 
 /**
  * Secondary settings of the steps with their own editor (rules: web/src/areas/marketing-fields.ts → STEP_MORE) and, in
- * Einfach-Modus, the folded fields of catalogue-built steps. Rendered inside the step's "Weitere Felder".
+ * Einfach-Modus, the folded fields of catalogue-built steps. Rendered inside the step's "More fields".
  */
 function StepMore({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx: any }) {
   const t = useT('workflows');
@@ -426,7 +426,7 @@ function StepMore({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx: 
     case 'send_email':
       return (
         <>
-          {!step.design && <Check checked={!!step.isHtml} onChange={(v) => set({ isHtml: v })} label={t('Text ist HTML')} />}
+          {!step.design && <Check checked={!!step.isHtml} onChange={(v) => set({ isHtml: v })} label={t('Text is HTML')} />}
           <ServiceMessageFlag step={step} set={set} />
         </>
       );
@@ -435,7 +435,7 @@ function StepMore({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx: 
     case 'if':
     case 'goal':
       return (
-        <Field label={t('Oder ein Ausdruck (optional)')} hint={t('Wenn gesetzt, gilt nur der Ausdruck – z. B. contact.custom.budget > 1000 && \'vip\' in contact.tags')}>
+        <Field label={t('Or an expression (optional)')} hint={t('When set, only the expression counts – e.g. contact.custom.budget > 1000 && \'vip\' in contact.tags')}>
           <Textarea className="wt-code" spellCheck={false} value={step.expression} onChange={(v) => set({ expression: v })} rows={2} />
         </Field>
       );
@@ -446,26 +446,26 @@ function StepMore({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx: 
             <Input value={step.name} onChange={(v) => set({ name: v })} />
           </Field>
           <div className="grid2">
-            <Field label={t('Währung (leer = EUR)')}>
+            <Field label={t('Currency (empty = EUR)')}>
               <Input value={step.currency} onChange={(v) => set({ currency: v })} placeholder="EUR" />
             </Field>
-            <Field label={t('Erwarteter Abschluss in … Tagen (optional)')}>
+            <Field label={t('Expected close in … days (optional)')}>
               <Input type="number" value={step.expected_close_in_days} onChange={(v) => set({ expected_close_in_days: v })} />
             </Field>
           </div>
         </>
       );
     case 'move_opportunity':
-      return <Check checked={step.create_if_missing !== false} onChange={(v) => set({ create_if_missing: v })} label={t('Anlegen, wenn keine offene existiert')} />;
+      return <Check checked={step.create_if_missing !== false} onChange={(v) => set({ create_if_missing: v })} label={t('Create one if there is no open one')} />;
     case 'set_opportunity_status':
       return (
-        <Field label={t('Nur in Pipeline (optional)')}>
-          <Select value={step.pipeline_id} onChange={(v) => set({ pipeline_id: v })} placeholder={t('jede')} options={ctx.pipelines.map((p: any) => [p.id, p.name])} />
+        <Field label={t('Only in pipeline (optional)')}>
+          <Select value={step.pipeline_id} onChange={(v) => set({ pipeline_id: v })} placeholder={t('any')} options={ctx.pipelines.map((p: any) => [p.id, p.name])} />
         </Field>
       );
     case 'webhook':
       return (
-        <Field label={t('Methode')}>
+        <Field label={t('Method')}>
           <Select value={step.method ?? 'POST'} onChange={(v) => set({ method: v })} options={['POST', 'GET']} />
         </Field>
       );
@@ -481,11 +481,11 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
   const pipeFields = (
     <>
       <Field label="Pipeline">
-        <Select value={step.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder={t('wählen…')} options={ctx.pipelines.map((p: any) => [p.id, p.name])} />
+        <Select value={step.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder={t('choose…')} options={ctx.pipelines.map((p: any) => [p.id, p.name])} />
       </Field>
       {pipe && (
-        <Field label={t('Stufe')}>
-          <Select value={step.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('erste Stufe')} options={pipe.stages.map((s: any) => [s.id, s.name])} />
+        <Field label={t('Stage')}>
+          <Select value={step.stage_id} onChange={(v) => set({ stage_id: v })} placeholder={t('first stage')} options={pipe.stages.map((s: any) => [s.id, s.name])} />
         </Field>
       )}
     </>
@@ -495,22 +495,22 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
       return (
         <>
           {ctx.templates.filter((x: any) => x.channel === 'email').length > 0 && (
-            <Field label={t('Vorlage laden')}>
+            <Field label={t('Load template')}>
               <Select value="" placeholder="–" options={ctx.templates.filter((x: any) => x.channel === 'email').map((x: any) => [x.id, x.name])} onChange={(v) => { const tpl = ctx.templates.find((x: any) => x.id === v); if (tpl) set({ subject: tpl.subject, body: tpl.body, isHtml: !!tpl.is_html, design: tpl.design ?? null, text: tpl.body_text || undefined }); }} />
             </Field>
           )}
-          <Field label={t('Betreff')}>
+          <Field label={t('Subject')}>
             <Input value={step.subject} onChange={(v) => set({ subject: v })} />
           </Field>
           <div className="field">
-            <span>{t('Inhalt')}</span>
+            <span>{t('Content')}</span>
             <EmailDesignField
               design={step.design}
               subject={step.subject ?? ''}
               mode="workflow"
               onChange={(r) => {
                 set({ design: r.design, body: r.html, text: r.text, isHtml: true, subject: r.subject });
-                toast(t('Übernommen – Workflow speichern nicht vergessen'));
+                toast(t('Applied – don’t forget to save the workflow'));
               }}
               onRemove={() => set({ design: null, body: designPlainText(step.text), text: undefined, isHtml: false })}
             />
@@ -526,7 +526,7 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
     case 'send_sms':
       return (
         <>
-          <Field label={t('SMS-Text')} hint={t.plural((step.body ?? '').length, { other: '{n} Zeichen' })}>
+          <Field label={t('SMS text')} hint={t.plural((step.body ?? '').length, { other: '{n} characters' })}>
             <Textarea value={step.body} onChange={(v) => set({ body: v })} />
           </Field>
           <MergeHint />
@@ -536,27 +536,27 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
       const mode = step.mode ?? 'delay';
       return (
         <>
-          <Field label={t('Warten')}>
-            <Select value={mode} onChange={(v) => set({ mode: v })} options={[['delay', t('eine Zeit lang')], ['date', t('bis zu einem Datum')], ['field', t('bis zu einem Kontakt-Datum (z. B. Geburtstag)')], ['weekday', t('bis zum nächsten Wochentag/Uhrzeit')]]} />
+          <Field label={t('Wait')}>
+            <Select value={mode} onChange={(v) => set({ mode: v })} options={[['delay', t('for a while')], ['date', t('until a date')], ['field', t('until a contact date (e.g. birthday)')], ['weekday', t('until the next weekday/time')]]} />
           </Field>
           {mode === 'delay' && (
             <div className="grid2">
-              <Field label={t('Dauer')}>
+              <Field label={t('Duration')}>
                 <Input type="number" value={step.amount} onChange={(v) => set({ amount: Number(v) })} />
               </Field>
-              <Field label={t('Einheit')}>
-                <Select value={step.unit ?? 'days'} onChange={(v) => set({ unit: v })} options={[['minutes', t('Minuten')], ['hours', t('Stunden')], ['days', t('Tage')]]} />
+              <Field label={t('Unit')}>
+                <Select value={step.unit ?? 'days'} onChange={(v) => set({ unit: v })} options={[['minutes', t('Minutes')], ['hours', t('Hours')], ['days', t('Days')]]} />
               </Field>
             </div>
           )}
           {mode === 'date' && (
-            <Field label={t('Datum')}>
+            <Field label={t('Date')}>
               <Input type="date" value={step.date} onChange={(v) => set({ date: v })} />
             </Field>
           )}
           {mode === 'field' && <DateFieldPicker c={step} set={set} customFields={ctx.customFields} />}
           {mode === 'weekday' && (
-            <Field label={t('Tage')}>
+            <Field label={t('Days')}>
               <div className="row">
                 {WEEKDAYS.map(([k, l]) => {
                   const days: string[] = step.days?.length ? step.days : ['mon', 'tue', 'wed', 'thu', 'fri'];
@@ -566,7 +566,7 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
             </Field>
           )}
           {mode !== 'delay' && (
-            <Field label={t('Uhrzeit (Zeitzone des Sub-Accounts)')} hint={t('Liegt der Zeitpunkt schon in der Vergangenheit, geht es sofort weiter.')}>
+            <Field label={t('Time (sub-account’s time zone)')} hint={t('If that moment has already passed, the workflow goes on right away.')}>
               <Input type="time" value={step.time ?? '09:00'} onChange={(v) => set({ time: v })} />
             </Field>
           )}
@@ -577,7 +577,7 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
     case 'goal':
       return (
         <>
-          {step.type === 'goal' && <p className="muted">{t('Ist die Bedingung erfüllt (z. B. Tag „termin-gebucht“), endet der Workflow hier für den Kontakt.')}</p>}
+          {step.type === 'goal' && <p className="muted">{t('When the condition is met (e.g. the tag “termin-gebucht”), the workflow ends here for the contact.')}</p>}
           <ConditionsEditor conditions={step.conditions ?? []} match={step.match} onChange={set} customFields={ctx.customFields} />
         </>
       );
@@ -591,21 +591,21 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
     case 'update_field':
       return (
         <>
-          <Field label={t('Feld')}>
-            <Select value={step.field} onChange={(v) => set({ field: v })} placeholder={t('wählen…')} options={[...COND_FIELDS.filter(([k]) => !['tag', 'dnd'].includes(k)).map(([k, l]) => [k, t(l)] as [string, string]), ...ctx.customFields.map((f: any) => [`custom.${f.key}`, t('Feld: {name}', { name: f.label })])]} />
+          <Field label={t('Field')}>
+            <Select value={step.field} onChange={(v) => set({ field: v })} placeholder={t('choose…')} options={[...COND_FIELDS.filter(([k]) => !['tag', 'dnd'].includes(k)).map(([k, l]) => [k, t(l)] as [string, string]), ...ctx.customFields.map((f: any) => [`custom.${f.key}`, t('Field: {name}', { name: f.label })])]} />
           </Field>
-          <Field label={t('Wert (Platzhalter erlaubt)')}>
+          <Field label={t('Value (placeholders allowed)')}>
             <Input value={step.value} onChange={(v) => set({ value: v })} />
           </Field>
         </>
       );
     case 'set_dnd':
-      return <Check checked={!!step.value} onChange={(v) => set({ value: v })} label={t('„Nicht stören“ einschalten')} />;
+      return <Check checked={!!step.value} onChange={(v) => set({ value: v })} label={t('Turn on “Do not disturb”')} />;
     case 'create_opportunity':
       return (
         <>
           {pipeFields}
-          <Field label={t('Wert')}>
+          <Field label={t('Value')}>
             <Input value={step.value} onChange={(v) => set({ value: v })} />
           </Field>
         </>
@@ -616,11 +616,11 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
       return (
         <>
           <Field label="Status">
-            <Select value={step.status} onChange={(v) => set({ status: v })} options={[['won', t('Gewonnen')], ['lost', t('Verloren')], ['abandoned', t('Aufgegeben')], ['open', t('Offen')]]} />
+            <Select value={step.status} onChange={(v) => set({ status: v })} options={[['won', t('Won')], ['lost', t('Lost')], ['abandoned', t('Abandoned')], ['open', t('Open')]]} />
           </Field>
           {step.status === 'lost' && (
-            <Field label={t('Verlustgrund')} hint={t('Platzhalter erlaubt. Leer = „Per Automation“.')}>
-              <Input value={step.lost_reason} onChange={(v) => set({ lost_reason: v })} placeholder={t('Keine Rückmeldung')} />
+            <Field label={t('Loss reason')} hint={t('Placeholders allowed. Empty = “Per Automation”.')}>
+              <Input value={step.lost_reason} onChange={(v) => set({ lost_reason: v })} placeholder={t('No response')} />
             </Field>
           )}
         </>
@@ -628,13 +628,13 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
     case 'create_task':
       return (
         <>
-          <Field label={t('Titel')}>
+          <Field label={t('Title')}>
             <Input value={step.title} onChange={(v) => set({ title: v })} />
           </Field>
-          <Field label={t('Beschreibung')}>
+          <Field label={t('Description')}>
             <Textarea value={step.description} onChange={(v) => set({ description: v })} />
           </Field>
-          <Field label={t('Fällig in (Tagen)')}>
+          <Field label={t('Due in (days)')}>
             <Input type="number" value={step.due_in_days} onChange={(v) => set({ due_in_days: v })} />
           </Field>
         </>
@@ -644,10 +644,10 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
     case 'notify':
       return (
         <>
-          <Field label={t('An (leer = Firmen-E-Mail)')}>
+          <Field label={t('To (empty = company email)')}>
             <Input value={step.to} onChange={(v) => set({ to: v })} />
           </Field>
-          <Field label={t('Betreff')}>
+          <Field label={t('Subject')}>
             <Input value={step.subject} onChange={(v) => set({ subject: v })} />
           </Field>
           <Field label={t('Text')}>
@@ -712,21 +712,21 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
       return <GenMediaStep type={step.type} step={step} set={set} customFields={ctx.customFields} />;
     case 'webhook':
       return (
-        <Field label="URL" hint={t('Bekommt {contact, event, location} als JSON')}>
+        <Field label="URL" hint={t('Receives {contact, event, location} as JSON')}>
           <Input value={step.url} onChange={(v) => set({ url: v })} placeholder="https://…" />
         </Field>
       );
     case 'review_request':
       return (
-        <Field label={t('Kanal')}>
-          <Select value={step.channel ?? 'email'} onChange={(v) => set({ channel: v })} options={[['email', t('E-Mail')], ['sms', 'SMS']]} />
+        <Field label={t('Channel')}>
+          <Select value={step.channel ?? 'email'} onChange={(v) => set({ channel: v })} options={[['email', t('Email')], ['sms', 'SMS']]} />
         </Field>
       );
     case 'add_to_workflow':
     case 'remove_from_workflow':
       return (
-        <Field label={t('Workflow')}>
-          <Select value={step.workflow_id} onChange={(v) => set({ workflow_id: v })} placeholder={t('wählen…')} options={ctx.workflows.map((w: any) => [w.id, w.name])} />
+        <Field label={t('workflow')}>
+          <Select value={step.workflow_id} onChange={(v) => set({ workflow_id: v })} placeholder={t('choose…')} options={ctx.workflows.map((w: any) => [w.id, w.name])} />
         </Field>
       );
     default:
@@ -742,12 +742,12 @@ function TriggerConfig({ wf, set, ctx }: { wf: any; set: (trigger: any) => void;
   const pipe = ctx.pipelines.find((p: any) => p.id === c.pipeline_id);
   return (
     <>
-      <Field label={t('Auslöser')} tour="wf-trigger-type">
+      <Field label={t('Trigger')} tour="wf-trigger-type">
         <TriggerSelect value={trig.type} onChange={(v) => set({ type: v, config: {} })} labels={TRIGGER_LABELS} />
       </Field>
       <TriggerDoc type={trig.type} config={c} setC={setC} ctx={ctx} />
       {['contact.tag_added', 'contact.tag_removed'].includes(trig.type) && (
-        <Field label={t('Tag (leer = jeder)')}>
+        <Field label={t('Tag (empty = any)')}>
           <Input value={c.tag} onChange={(v) => setC({ tag: v })} list="wf-tags" />
           <datalist id="wf-tags">
             {ctx.tags.map((x: string) => (
@@ -757,67 +757,67 @@ function TriggerConfig({ wf, set, ctx }: { wf: any; set: (trigger: any) => void;
         </Field>
       )}
       {trig.type === 'form.submitted' && (
-        <Field label={t('Formular')}>
-          <Select value={c.form_id} onChange={(v) => setC({ form_id: v })} placeholder={t('jedes Formular')} options={ctx.forms.map((f: any) => [f.id, f.name])} />
+        <Field label={t('Form')}>
+          <Select value={c.form_id} onChange={(v) => setC({ form_id: v })} placeholder={t('any form')} options={ctx.forms.map((f: any) => [f.id, f.name])} />
         </Field>
       )}
       {['appointment.booked', 'appointment.status_changed'].includes(trig.type) && (
-        <Field label={t('Kalender')}>
-          <Select value={c.calendar_id} onChange={(v) => setC({ calendar_id: v })} placeholder={t('jeder Kalender')} options={ctx.calendars.map((f: any) => [f.id, f.name])} />
+        <Field label={t('Calendar')}>
+          <Select value={c.calendar_id} onChange={(v) => setC({ calendar_id: v })} placeholder={t('any calendar')} options={ctx.calendars.map((f: any) => [f.id, f.name])} />
         </Field>
       )}
       {trig.type === 'appointment.status_changed' && (
-        <Field label={t('Neuer Status')}>
-          <Select value={c.status} onChange={(v) => setC({ status: v })} placeholder={t('jeder')} options={[['confirmed', t('bestätigt')], ['cancelled', t('abgesagt')], ['showed', t('erschienen')], ['noshow', t('nicht erschienen')]]} />
+        <Field label={t('New status')}>
+          <Select value={c.status} onChange={(v) => setC({ status: v })} placeholder={t('any')} options={[['confirmed', t('confirmed')], ['cancelled', t('cancelled')], ['showed', t('showed')], ['noshow', t('no-show')]]} />
         </Field>
       )}
       {trig.type.startsWith('opportunity.') && (
         <Field label="Pipeline">
-          <Select value={c.pipeline_id} onChange={(v) => setC({ pipeline_id: v, stage_id: '' })} placeholder={t('jede')} options={ctx.pipelines.map((p: any) => [p.id, p.name])} />
+          <Select value={c.pipeline_id} onChange={(v) => setC({ pipeline_id: v, stage_id: '' })} placeholder={t('any')} options={ctx.pipelines.map((p: any) => [p.id, p.name])} />
         </Field>
       )}
       {trig.type === 'opportunity.stage_changed' && pipe && (
-        <Field label={t('In Stufe')}>
-          <Select value={c.stage_id} onChange={(v) => setC({ stage_id: v })} placeholder={t('jede')} options={pipe.stages.map((s: any) => [s.id, s.name])} />
+        <Field label={t('Into stage')}>
+          <Select value={c.stage_id} onChange={(v) => setC({ stage_id: v })} placeholder={t('any')} options={pipe.stages.map((s: any) => [s.id, s.name])} />
         </Field>
       )}
       {trig.type === 'opportunity.status_changed' && (
         <Field label="Status">
-          <Select value={c.status} onChange={(v) => setC({ status: v })} placeholder={t('jeder')} options={[['won', t('Gewonnen')], ['lost', t('Verloren')], ['abandoned', t('Aufgegeben')], ['open', t('Offen')]]} />
+          <Select value={c.status} onChange={(v) => setC({ status: v })} placeholder={t('any')} options={[['won', t('Won')], ['lost', t('Lost')], ['abandoned', t('Abandoned')], ['open', t('Open')]]} />
         </Field>
       )}
       {trig.type === 'message.inbound' && (
-        <Field label={t('Kanal')}>
-          <Select value={c.channel} onChange={(v) => setC({ channel: v })} placeholder={t('alle')} options={[['email', t('E-Mail')], ['sms', 'SMS'], ['chat', t('Live-Chat')], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram'], ['discord', 'Discord']]} />
+        <Field label={t('Channel')}>
+          <Select value={c.channel} onChange={(v) => setC({ channel: v })} placeholder={t('all')} options={[['email', t('Email')], ['sms', 'SMS'], ['chat', t('Live chat')], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram'], ['telegram', 'Telegram'], ['discord', 'Discord']]} />
         </Field>
       )}
       {trig.type === 'call.completed' && (
-        <Field label={t('Richtung')}>
-          <Select value={c.direction} onChange={(v) => setC({ direction: v })} placeholder={t('ein- und ausgehend')} options={[['in', t('Eingehend (angenommen)')], ['out', t('Ausgehend (verbunden)')]]} />
+        <Field label={t('Direction')}>
+          <Select value={c.direction} onChange={(v) => setC({ direction: v })} placeholder={t('inbound and outbound')} options={[['in', t('Inbound (answered)')], ['out', t('Outbound (connected)')]]} />
         </Field>
       )}
       {trig.type === 'telegram.started' && <TelegramTriggerFilter value={c.campaign} onChange={(v) => setC({ campaign: v })} />}
       {trig.type === 'voice_ai.completed' && <VoiceOutcomeFilter value={c.outcome} onChange={(v) => setC({ outcome: v })} />}
       {['review.received', 'google_review.received'].includes(trig.type) && (
-        <Field label={t('Nur bis Sterne (z. B. 3 = schlechte Bewertungen)')}>
+        <Field label={t('Only up to stars (e.g. 3 = bad reviews)')}>
           <Input type="number" value={c.max_rating} onChange={(v) => setC({ max_rating: v })} />
         </Field>
       )}
       {trig.type === 'product.purchased' && <ProductTriggerField value={c.product_id} onChange={(v) => setC({ product_id: v })} />}
       {trig.type === 'link.clicked' && (
-        <Field label={t('Trigger-Link')}>
-          <Select value={c.link_id} onChange={(v) => setC({ link_id: v })} placeholder={t('jeder')} options={ctx.links.map((l: any) => [l.id, l.name])} />
+        <Field label={t('Trigger link')}>
+          <Select value={c.link_id} onChange={(v) => setC({ link_id: v })} placeholder={t('any')} options={ctx.links.map((l: any) => [l.id, l.name])} />
         </Field>
       )}
       {trig.type === 'date.reached' && (
         <>
           <DateFieldPicker c={c} set={setC} customFields={ctx.customFields} />
           <div className="grid2">
-            <Field label={t('Uhrzeit')}>
+            <Field label={t('Time')}>
               <Input type="time" value={c.time ?? '09:00'} onChange={(v) => setC({ time: v })} />
             </Field>
             <Field label=" ">
-              <Check checked={c.yearly ?? (c.field ?? 'date_of_birth') === 'date_of_birth'} onChange={(v) => setC({ yearly: v })} label={t('Jedes Jahr wiederholen')} />
+              <Check checked={c.yearly ?? (c.field ?? 'date_of_birth') === 'date_of_birth'} onChange={(v) => setC({ yearly: v })} label={t('Repeat every year')} />
             </Field>
           </div>
         </>
@@ -828,7 +828,7 @@ function TriggerConfig({ wf, set, ctx }: { wf: any; set: (trigger: any) => void;
       {trig.type.startsWith('lead_score.') && <LeadScoreTriggerFilter type={trig.type} config={c} set={setC} />}
       {(trig.type.startsWith('ticket.') || trig.type.startsWith('sla.') || trig.type === 'health_score.dropped') && <TicketTriggerFilter type={trig.type} config={c} set={setC} />}
       {trig.type === 'email.clicked' && (
-        <Field label={t('Nur wenn die URL enthält (optional)')}>
+        <Field label={t('Only if the URL contains (optional)')}>
           <Input value={c.url_contains} onChange={(v) => setC({ url_contains: v })} placeholder="/angebot" />
         </Field>
       )}
@@ -836,8 +836,8 @@ function TriggerConfig({ wf, set, ctx }: { wf: any; set: (trigger: any) => void;
       {trig.type === 'webhook.received' && <InboundWebhookTrigger workflowId={wf.id} />}
       {trig.type === 'composio.event' && <ComposioTriggerFilter config={c} set={setC} />}
       {trig.type === 'webhook' && (
-        <Field label={t('Webhook-URL (POST JSON mit email, phone, first_name…)')}>
-          {wf.webhook_url ? <CodeBox text={wf.webhook_url} /> : <span className="muted">{t('Erst speichern.')}</span>}
+        <Field label={t('Webhook URL (POST JSON with email, phone, first_name…)')}>
+          {wf.webhook_url ? <CodeBox text={wf.webhook_url} /> : <span className="muted">{t('Save first.')}</span>}
         </Field>
       )}
       {trig.type !== 'manual' && <TriggerFilters type={trig.type} config={c} setC={setC} customFields={ctx.customFields} />}
@@ -886,7 +886,7 @@ export function WorkflowEditor({ id }: { id: string }) {
     setDirty(true);
   };
   const save = async (extra: any = {}) => {
-    const r = await act(() => api.patch(`/api/workflows/${id}`, { name: w.name, trigger: w.trigger, steps: w.steps, settings: w.settings, ...extra }), t('Gespeichert'));
+    const r = await act(() => api.patch(`/api/workflows/${id}`, { name: w.name, trigger: w.trigger, steps: w.steps, settings: w.settings, ...extra }), t('Saved'));
     if (r) {
       wf.setData(r);
       setDirty(false);
@@ -898,7 +898,7 @@ export function WorkflowEditor({ id }: { id: string }) {
   const setStep = (sid: string) => (p: any) => update({ steps: mapSteps(w.steps, (s) => (s.id === sid ? { ...s, ...p } : s)) });
   /** The settings of a step – the list's side panel and the canvas's drawer show the same form. */
   const stepForm = (s: Step, set: (p: any) => void) => {
-    // Einfach-Modus: the action's own fields stay, its name, error handling and fine-tuning go behind "Weitere Felder".
+    // Einfach-Modus: the action's own fields stay, its name, error handling and fine-tuning go behind "More fields".
     const meta = cat?.actions.find((a) => a.type === s.type);
     const folded = !hasStepMore(s.type) && meta && !meta.custom ? changedFieldValues(splitCatalogFields(meta.fields).more, s) : [];
     return (
@@ -919,34 +919,34 @@ export function WorkflowEditor({ id }: { id: string }) {
 
   return (
     <>
-      <PageHead title={w.name} sub={<Badge tone={w.status === 'active' ? 'green' : w.status === 'paused' ? 'yellow' : 'gray'}>{w.status === 'active' ? t('aktiv') : w.status === 'paused' ? t('pausiert') : t('Entwurf')}</Badge>}>
+      <PageHead title={w.name} sub={<Badge tone={w.status === 'active' ? 'green' : w.status === 'paused' ? 'yellow' : 'gray'}>{w.status === 'active' ? t('active') : w.status === 'paused' ? t('paused') : t('Draft')}</Badge>}>
         <Link to="workflows" className="btn secondary">
           {t('← Workflows')}
         </Link>
         <CanvasPin kind="workflow" id={w.id} name={w.name} />
         {w.status === 'active' ? (
           <button className="btn secondary" onClick={() => save({ status: 'paused' })}>
-            {t('Pausieren')}
+            {t('Pause')}
           </button>
         ) : (
           <button className="btn secondary" data-tour="wf-activate" onClick={() => confirmActivate(Object.keys(allIssues).length) && save({ status: 'active' })}>
-            {t('▶ Aktivieren')}
+            {t('▶ Activate')}
           </button>
         )}
         <button className="btn secondary" data-tour="wf-test" onClick={() => setTesting(true)}>
-          <Icon name="play" /> {t('Testlauf')}
+          <Icon name="play" /> {t('Test run')}
         </button>
         <WorkflowAiButton mode="edit" workflowId={id} dirty={dirty} onApplied={() => (draft.reload(), setTab('versions'))} />
         <button className="btn" data-tour="wf-save" disabled={!dirty} onClick={() => save()}>
-          {dirty ? t('Speichern') : t('Gespeichert ✓')}
+          {dirty ? t('Save') : t('Saved ✓')}
         </button>
       </PageHead>
-      <Tabs tabs={[['builder', t('Ablauf')], ['runs', t('Verlauf ({n})', { n: runs.data?.runs.length ?? 0 })], ['versions', t('Versionen')], ['settings', t('Einstellungen')]]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['builder', t('Flow')], ['runs', t('History ({n})', { n: runs.data?.runs.length ?? 0 })], ['versions', t('Versions')], ['settings', t('Settings')]]} value={tab} onChange={setTab} />
       {tab === 'builder' && draft.data?.draft && (
         <div className="card" style={{ marginBottom: 12 }} data-tour="wf-draft-banner">
-          {t('Es gibt einen Entwurf von')} <strong>{draft.data.draft.user_name || t('jemandem')}</strong> ({dt(draft.data.draft.updated_at)}).{' '}
+          {t('There is a draft by')} <strong>{draft.data.draft.user_name || t('someone')}</strong> ({dt(draft.data.draft.updated_at)}).{' '}
           <button className="btn small secondary" onClick={() => setTab('versions')}>
-            {t('Entwurf ansehen / veröffentlichen')}
+            {t('View / publish draft')}
           </button>
         </div>
       )}
@@ -984,20 +984,20 @@ export function WorkflowEditor({ id }: { id: string }) {
         <div className="builder" style={{ gridTemplateColumns: '1fr 380px' }}>
           <div className="card" style={{ background: 'var(--bg)' }} onClick={() => setSel('trigger')} data-tour="wf-flow">
             <div className={`wf-step${sel === 'trigger' ? ' on' : ''}`} style={{ borderColor: 'var(--green)' }} data-tour="wf-trigger" {...pressable((e) => (e.stopPropagation(), setSel('trigger')))}>
-              <strong><Icon name="trigger" /> {t('Auslöser:')} {triggerLabel(w.trigger?.type)}</strong>
-              <div className="muted small">{Object.values(w.trigger?.config ?? {}).filter(Boolean).length ? t('mit Filter') : t('ohne Filter')}</div>
+              <strong><Icon name="trigger" /> {t('Trigger:')} {triggerLabel(w.trigger?.type)}</strong>
+              <div className="muted small">{Object.values(w.trigger?.config ?? {}).filter(Boolean).length ? t('with filters') : t('no filters')}</div>
             </div>
             <div className="wf-line" />
             <StepList steps={w.steps} onChange={(s) => update({ steps: s })} sel={sel} onSel={setSel} counts={runs.data?.at ?? {}} cat={cat} ops={ops} issues={issues} />
             <div className="wf-line" />
             <div style={{ textAlign: 'center' }} className="muted">
-              <Icon name="end" /> {t('Ende')}
+              <Icon name="end" /> {t('End')}
             </div>
           </div>
           <div className="card" style={{ position: 'sticky', top: 70 }} data-tour="wf-config">
             {sel === 'trigger' ? (
               <>
-                <h2>{t('Auslöser')}</h2>
+                <h2>{t('Trigger')}</h2>
                 <TriggerConfig wf={w} set={(trigger) => update({ trigger })} ctx={toolCtx} />
               </>
             ) : step ? (
@@ -1009,7 +1009,7 @@ export function WorkflowEditor({ id }: { id: string }) {
                 {stepForm(step, setStep(step.id))}
               </>
             ) : (
-              <p className="muted">{t('Schritt wählen.')}</p>
+              <p className="muted">{t('Choose a step.')}</p>
             )}
           </div>
         </div>
@@ -1021,10 +1021,10 @@ export function WorkflowEditor({ id }: { id: string }) {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Kontakt')}</th>
+                <th>{t('Contact')}</th>
                 <th>Status</th>
-                <th>{t('Gestartet')}</th>
-                <th>{t('Weiter am')}</th>
+                <th>{t('Started')}</th>
+                <th>{t('Continues on')}</th>
                 <th></th>
               </tr>
             </thead>
@@ -1041,11 +1041,11 @@ export function WorkflowEditor({ id }: { id: string }) {
                   <td className="muted">{r.status === 'waiting' ? dt(r.next_run_at) : ''}</td>
                   <td className="actions">
                     <button className="btn small secondary" onClick={() => setOpenRun(r)}>
-                      {t('Protokoll')}
+                      {t('Log')}
                     </button>
                     {['waiting', 'active'].includes(r.status) && (
                       <button className="btn small ghost" onClick={() => act(() => api.post(`/api/workflow-runs/${r.id}/stop`)).then(runs.reload)}>
-                        {t('Stoppen')}
+                        {t('Stop')}
                       </button>
                     )}
                     <RetryButton run={r} onDone={runs.reload} />
@@ -1054,7 +1054,7 @@ export function WorkflowEditor({ id }: { id: string }) {
               ))}
             </tbody>
           </table>
-          {!runs.data?.runs.length && <Empty>{t('Noch niemand in diesem Workflow.')}</Empty>}
+          {!runs.data?.runs.length && <Empty>{t('Nobody in this workflow yet.')}</Empty>}
         </div>
       )}
       {tab === 'settings' && (
@@ -1062,17 +1062,17 @@ export function WorkflowEditor({ id }: { id: string }) {
           <Field label="Name">
             <Input value={w.name} onChange={(v) => update({ name: v })} />
           </Field>
-          <Check checked={!!w.settings?.allow_reentry} onChange={(v) => update({ settings: { ...w.settings, allow_reentry: v } })} label={t('Kontakte dürfen den Workflow mehrfach durchlaufen')} />
-          <Check checked={!!w.settings?.stop_on_error} onChange={(v) => update({ settings: { ...w.settings, stop_on_error: v } })} label={t('Bei Fehler anhalten (sonst nächster Schritt)')} />
-          <MoreFields id="wf-settings" label={t('Fehlerbehandlung')} values={[w.settings?.on_error_workflow_id, w.settings?.error_bell, w.settings?.error_email]}>
+          <Check checked={!!w.settings?.allow_reentry} onChange={(v) => update({ settings: { ...w.settings, allow_reentry: v } })} label={t('Contacts may go through the workflow more than once')} />
+          <Check checked={!!w.settings?.stop_on_error} onChange={(v) => update({ settings: { ...w.settings, stop_on_error: v } })} label={t('Stop on error (otherwise go on with the next step)')} />
+          <MoreFields id="wf-settings" label={t('Error handling')} values={[w.settings?.on_error_workflow_id, w.settings?.error_bell, w.settings?.error_email]}>
             <ErrorSettings w={w} update={update} />
           </MoreFields>
           <hr />
           <button className="btn secondary" data-tour="wf-export" onClick={() => exportWorkflow(id, w.name)} style={{ marginRight: 8 }}>
-            {t('Als JSON exportieren')}
+            {t('Export as JSON')}
           </button>
-          <button className="btn danger" onClick={async () => confirmAsk(t('Workflow löschen?')) && (await act(() => api.del(`/api/workflows/${id}`))) && navigate('workflows')}>
-            {t('Workflow löschen')}
+          <button className="btn danger" onClick={async () => confirmAsk(t('Delete this workflow?')) && (await act(() => api.del(`/api/workflows/${id}`))) && navigate('workflows')}>
+            {t('Delete workflow')}
           </button>
         </div>
       )}
@@ -1110,18 +1110,18 @@ export function Workflows() {
   const [folder, setFolder] = useState<WorkflowFolderFilter>(ALL_FOLDERS);
   const triggerLabel = useTriggerLabel(TRIGGER_LABELS);
   const create = async (recipe?: string) => {
-    const r = await act(() => api.post('/api/workflows', recipe ? { recipe } : { name: t('Neuer Workflow') }));
+    const r = await act(() => api.post('/api/workflows', recipe ? { recipe } : { name: t('New workflow') }));
     if (r) navigate(`workflows/${r.id}`);
   };
   return (
     <>
-      <PageHead title={t('Automationen')} sub={t('Workflows: Auslöser → Aktionen, mit Wartezeiten und Wenn/Sonst')}>
+      <PageHead title={t('Automations')} sub={t('Workflows: trigger → actions, with waits and if/else')}>
         <button className="btn secondary" data-tour="workflows-import" onClick={() => setImporting(true)}>
-          {t('Importieren')}
+          {t('Import')}
         </button>
         {!!list.data?.length && (
           <button className="btn secondary" data-tour="workflows-export" onClick={() => exportAll()}>
-            {t('Alle exportieren')}
+            {t('Export all')}
           </button>
         )}
         <WorkflowAiButton mode="create" onApplied={(r) => navigate(`workflows/${r.workflow_id}`)} />
@@ -1139,10 +1139,10 @@ export function Workflows() {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>{t('Auslöser')}</th>
+                <th>{t('Trigger')}</th>
                 <th>Status</th>
-                <th>{t('Aktiv / Gesamt')}</th>
-                <th>{t('Geändert')}</th>
+                <th>{t('Active / total')}</th>
+                <th>{t('Changed')}</th>
               </tr>
             </thead>
             <tbody>
@@ -1150,11 +1150,11 @@ export function Workflows() {
                 <tr key={w.id} className="click" {...pressable(() => navigate(`workflows/${w.id}`))}>
                   <td>
                     <strong>{w.name}</strong>
-                    <div className="muted small">{t.plural(w.steps.length, { other: '{n} Schritte' })}</div>
+                    <div className="muted small">{t.plural(w.steps.length, { other: '{n} steps' })}</div>
                   </td>
                   <td>{triggerLabel(w.trigger?.type)}</td>
                   <td>
-                    <Badge tone={w.status === 'active' ? 'green' : w.status === 'paused' ? 'yellow' : 'gray'}>{w.status === 'active' ? t('aktiv') : w.status === 'paused' ? t('pausiert') : t('Entwurf')}</Badge>
+                    <Badge tone={w.status === 'active' ? 'green' : w.status === 'paused' ? 'yellow' : 'gray'}>{w.status === 'active' ? t('active') : w.status === 'paused' ? t('paused') : t('Draft')}</Badge>
                   </td>
                   <td>
                     {w.active_runs} / {w.enrolled}
@@ -1167,15 +1167,15 @@ export function Workflows() {
         </div>
         </>
       ) : (
-        <Empty learn action={<button className="btn" onClick={() => setModal(true)}>{t('Ersten Workflow bauen')}</button>}>{t('Noch keine Automationen.')}</Empty>
+        <Empty learn action={<button className="btn" onClick={() => setModal(true)}>{t('Build your first workflow')}</button>}>{t('No automations yet.')}</Empty>
       )}
       {importing && <ImportModal onClose={() => setImporting(false)} onDone={list.reload} />}
       {modal && (
-        <Modal title={t('Neuer Workflow')} onClose={() => setModal(false)}>
+        <Modal title={t('New workflow')} onClose={() => setModal(false)}>
           <button className="btn secondary" data-tour="workflows-blank" style={{ width: '100%', marginBottom: 8 }} onClick={() => create()}>
-            {t('Leer starten')}
+            {t('Start from scratch')}
           </button>
-          <p className="muted">{t('…oder mit einer Vorlage:')}</p>
+          <p className="muted">{t('…or from a template:')}</p>
           {(meta.data?.recipes ?? []).map((r: any) => (
             <button key={r.key} className="btn secondary" style={{ width: '100%', marginBottom: 6, justifyContent: 'flex-start' }} onClick={() => create(r.key)}>
               <Icon name="trigger" /> {r.name}

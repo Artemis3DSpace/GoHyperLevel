@@ -57,11 +57,11 @@ export const fmtMonth = (ymd: string) => dFmt(MONTH).format(at(ymd));
 export const fmtMon = (ymd: string) => dFmt(MON).format(at(ymd));
 export const fmtWeekday = (ymd: string) => dFmt({ weekday: 'short' }).format(at(ymd));
 
-/** "Heute", "Morgen", "Gestern" or "Mo, 05.10." */
+/** "Today", "Tomorrow", "Yesterday" or "Mo, 05.10." */
 export function relDay(ymd: string, today: string): string {
   const t = tr('pm');
   const n = diffDay(today, ymd);
-  return n === 0 ? t('Heute') : n === 1 ? t('Morgen') : n === -1 ? t('Gestern') : fmtWd(ymd);
+  return n === 0 ? t('Today') : n === 1 ? t('Tomorrow') : n === -1 ? t('Yesterday') : fmtWd(ymd);
 }
 
 
@@ -84,7 +84,7 @@ export function fmtMinutes(min: number | null | undefined): string {
   const h = Math.floor(min / 60);
   const m = Math.round(min % 60);
   const t = tr('pm');
-  return h && m ? t('{h} Std. {m} Min.', { h, m }) : h ? t('{h} Std.', { h }) : t('{m} Min.', { m });
+  return h && m ? t('{h} h {m} min', { h, m }) : h ? t('{h} h', { h }) : t('{m} min', { m });
 }
 /** 5400 → "1:30" */
 export const fmtHM = (seconds: number) => {
@@ -98,7 +98,7 @@ export const fmtHMS = (seconds: number) => {
 export const hoursOf = (seconds: number) => Math.round((seconds / 3600) * 100) / 100;
 export const fmtHours = (seconds: number) => {
   const t = tr('pm');
-  return t('{h} Std.', { h: hoursOf(seconds).toLocaleString(intlLocale()) });
+  return t('{h} h', { h: hoursOf(seconds).toLocaleString(intlLocale()) });
 };
 /** "1:30", "1,5", "90m", "2h", "45" (minutes) → minutes; null when it is not a duration. */
 export function parseDuration(text: string): number | null {

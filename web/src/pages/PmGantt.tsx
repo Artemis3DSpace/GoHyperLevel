@@ -57,7 +57,7 @@ const BAR_H = 18;
 const HEAD_H = 54;
 const GAP = 9;
 // German labels (message ids of the pm catalog), shown through t()
-const DEP_LABEL: Record<string, string> = { FS: 'Ende → Start', SS: 'Start → Start', FF: 'Ende → Ende', SF: 'Start → Ende' };
+const DEP_LABEL: Record<string, string> = { FS: 'Finish → start', SS: 'Start → start', FF: 'Finish → finish', SF: 'Start → finish' };
 
 type Row = { kind: 'section'; key: string; name: string; count: number } | { kind: 'task'; key: string; t: GTask };
 interface Drag {
@@ -121,7 +121,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
         const key = tk.section_id ?? '';
         if (key !== lastSection) {
           lastSection = key;
-          const name = data.sections.find((s) => s.id === key)?.name ?? (data.sections.length ? t('Ohne Abschnitt') : '');
+          const name = data.sections.find((s) => s.id === key)?.name ?? (data.sections.length ? t('No section') : '');
           if (name) out.push({ kind: 'section', key: `sec:${key}`, name, count: sectionCount.get(key) ?? 0 });
         }
         if (collapsed.has(`sec:${key}`)) {
@@ -162,12 +162,12 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
         bottom.push({ x: i * dw, w: dw, label: String(Number(d.slice(8))), sub: fmtWeekday(d).slice(0, 2), we: isWeekend(d), today: d === axis.today });
         if (new Date(`${d}T00:00:00Z`).getUTCDay() === 1) {
           const w = Math.min(7, axis.days - i);
-          top.push({ x: i * dw, w: w * dw, label: `${t('KW {n}', { n: isoWeek(d) })} · ${fmtShort(d)}` });
+          top.push({ x: i * dw, w: w * dw, label: `${t('W{n}', { n: isoWeek(d) })} · ${fmtShort(d)}` });
         }
       });
     } else if (zoom === 'week') {
       days.forEach((d, i) => {
-        if (new Date(`${d}T00:00:00Z`).getUTCDay() === 1) bottom.push({ x: i * dw, w: Math.min(7, axis.days - i) * dw, label: t('KW {n}', { n: isoWeek(d) }), today: axis.today >= d && axis.today <= addDay(d, 6) });
+        if (new Date(`${d}T00:00:00Z`).getUTCDay() === 1) bottom.push({ x: i * dw, w: Math.min(7, axis.days - i) * dw, label: t('W{n}', { n: isoWeek(d) }), today: axis.today >= d && axis.today <= addDay(d, 6) });
         if (i === 0 || d.slice(8) === '01') {
           const month = d.slice(0, 7);
           let n = 0;
@@ -287,7 +287,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
     if (!d) return;
     if (d.kind === 'link') {
       if (!d.target) return;
-      const r = await act(() => api.post(`/api/pm/tasks/${d.target}/dependencies`, { depends_on: d.id, type: 'FS', lag: 0 }), t('Abhängigkeit angelegt'));
+      const r = await act(() => api.post(`/api/pm/tasks/${d.target}/dependencies`, { depends_on: d.id, type: 'FS', lag: 0 }), t('Dependency created'));
       if (!r) return;
       // The new successor may start too early: push it (and everything after it) behind its predecessor.
       const pred = byId.get(d.id);
@@ -308,7 +308,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
   };
 
   if (g.error && !data) return <p className="pm-error">{g.error}</p>;
-  if (!data) return <div className="pm-loading">{t('Gantt lädt…')}</div>;
+  if (!data) return <div className="pm-loading">{t('Loading Gantt…')}</div>;
 
   const violated = data.deps.filter((d) => d.violated).length;
   const critCount = data.tasks.filter((tk) => tk.critical).length;
@@ -317,14 +317,14 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
   const autoSchedule = async () => {
     const dry = await act(() => api.post<{ changed: number; tasks: { title: string; start: string; end: string }[] }>(`/api/pm/projects/${project.id}/auto-schedule`, { dry_run: true }));
     if (!dry) return;
-    if (!dry.changed) return toast(t('Alle Aufgaben sind bereits so früh wie möglich terminiert'));
+    if (!dry.changed) return toast(t('All tasks are already scheduled as early as possible'));
     const list = dry.tasks.slice(0, 8).map((x) => `• ${x.title}: ${fmtShort(x.start)} – ${fmtShort(x.end)}`).join('\n');
-    if (!confirmAsk(t.plural(dry.changed, { other: '{n} Aufgaben rücken nach vorn, so früh es die Abhängigkeiten erlauben:\n\n{list}\n\nJetzt anwenden?' }, { list: `${list}${dry.changed > 8 ? '\n…' : ''}` }))) return;
-    if (await act(() => api.post(`/api/pm/projects/${project.id}/auto-schedule`, {}), t('Automatisch terminiert'))) await reload();
+    if (!confirmAsk(t.plural(dry.changed, { other: '{n} tasks move forward, as early as the dependencies allow:\n\n{list}\n\nApply now?' }, { list: `${list}${dry.changed > 8 ? '\n…' : ''}` }))) return;
+    if (await act(() => api.post(`/api/pm/projects/${project.id}/auto-schedule`, {}), t('Scheduled automatically'))) await reload();
   };
-  const days = (n: number) => t.plural(n, { one: '{n} Tag', other: '{n} Tage' });
+  const days = (n: number) => t.plural(n, { one: '{n} day', other: '{n} days' });
   const tip = (tk: GTask, d: { start: string; end: string }) =>
-    `${tk.title}\n${fmtShort(d.start)} – ${fmtShort(d.end)} · ${days(durationOf(d, cal))}${tk.float !== null && !tk.done ? `\n${t('Puffer: {days}', { days: days(tk.float) })}${tk.critical ? t(' (kritischer Pfad)') : ''}` : ''}${tk.assignees.length ? `\n${tk.assignees.map((a) => a.name).join(', ')}` : ''}`;
+    `${tk.title}\n${fmtShort(d.start)} – ${fmtShort(d.end)} · ${days(durationOf(d, cal))}${tk.float !== null && !tk.done ? `\n${t('Slack: {days}', { days: days(tk.float) })}${tk.critical ? t(' (critical path)') : ''}` : ''}${tk.assignees.length ? `\n${tk.assignees.map((a) => a.name).join(', ')}` : ''}`;
 
   return (
     <div className="pm-ganttview" data-tour="pm-gantt">
@@ -332,36 +332,36 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
         <div className="pm-seg" role="group" aria-label="Zoom" data-tour="pm-gantt-zoom">
           {(['day', 'week', 'month'] as Zoom[]).map((z) => (
             <button key={z} type="button" className={zoom === z ? 'on' : ''} aria-pressed={zoom === z} onClick={() => setZoom(z)}>
-              {z === 'day' ? t('Tag') : z === 'week' ? t('Woche') : t('Monat')}
+              {z === 'day' ? t('Day') : z === 'week' ? t('Week') : t('Month')}
             </button>
           ))}
         </div>
         <button type="button" className="btn small secondary" onClick={() => scroller.current && (scroller.current.scrollLeft = Math.max(0, X(axis.today) - scroller.current.clientWidth / 3))}>
-          {t('Heute')}
+          {t('Today')}
         </button>
         <label className="check pm-check-inline" data-tour="pm-gantt-crit">
-          <input type="checkbox" checked={crit === 'on'} onChange={(e) => setCrit(e.target.checked ? 'on' : 'off')} /> {t('Kritischer Pfad')}
-          {crit === 'on' && critCount > 0 && <span className="muted small">({critCount}{data.critical_end ? t(' · Ende {date}', { date: fmtShort(data.critical_end) }) : ''})</span>}
+          <input type="checkbox" checked={crit === 'on'} onChange={(e) => setCrit(e.target.checked ? 'on' : 'off')} /> {t('Critical path')}
+          {crit === 'on' && critCount > 0 && <span className="muted small">({critCount}{data.critical_end ? t(' · ends {date}', { date: fmtShort(data.critical_end) }) : ''})</span>}
         </label>
         <label className="check pm-check-inline" data-tour="pm-gantt-base">
-          <input type="checkbox" checked={base === 'on'} onChange={(e) => setBase(e.target.checked ? 'on' : 'off')} /> {t('Basisplan')}
+          <input type="checkbox" checked={base === 'on'} onChange={(e) => setBase(e.target.checked ? 'on' : 'off')} /> {t('Baseline')}
         </label>
         <label className="check pm-check-inline">
-          <input type="checkbox" checked={hideDone === 'on'} onChange={(e) => setHideDone(e.target.checked ? 'on' : 'off')} /> {t('Erledigte ausblenden')}
+          <input type="checkbox" checked={hideDone === 'on'} onChange={(e) => setHideDone(e.target.checked ? 'on' : 'off')} /> {t('Hide completed')}
         </label>
         <span className="grow" />
         {violated > 0 && (
-          <span className="badge red" title={t('Abhängigkeiten, die nicht eingehalten werden – „Automatisch planen“ löst sie auf')}>
-            {violated} {violated === 1 ? t('Konflikt') : t('Konflikte')}
+          <span className="badge red" title={t('Dependencies that are not met – “Schedule automatically” resolves them')}>
+            {violated} {violated === 1 ? t('Conflict') : t('Conflicts')}
           </span>
         )}
         <Pop
-          label={t('Basisplan verwalten')}
+          label={t('Manage baseline')}
           width={270}
           className="btn small secondary"
           button={
             <>
-              {t('Basisplan')} <span aria-hidden="true">▾</span>
+              {t('Baseline')} <span aria-hidden="true">▾</span>
             </>
           }
         >
@@ -371,28 +371,28 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
                 type="button"
                 onClick={async () => {
                   close();
-                  if (await act(() => api.post(`/api/pm/projects/${project.id}/baseline`, {}), t('Basisplan gesetzt'))) (setBase('on'), await reload());
+                  if (await act(() => api.post(`/api/pm/projects/${project.id}/baseline`, {}), t('Baseline set'))) (setBase('on'), await reload());
                 }}
               >
-                {data.project.baseline_at ? t('Aktuelle Termine als neuen Basisplan festhalten') : t('Aktuelle Termine als Basisplan festhalten')}
+                {data.project.baseline_at ? t('Save the current dates as a new baseline') : t('Save the current dates as the baseline')}
               </button>
               {data.project.baseline_at && (
                 <button
                   type="button"
                   onClick={async () => {
                     close();
-                    if (confirmAsk(t('Basisplan löschen?')) && (await act(() => api.del(`/api/pm/projects/${project.id}/baseline`), t('Basisplan gelöscht')))) await reload();
+                    if (confirmAsk(t('Delete the baseline?')) && (await act(() => api.del(`/api/pm/projects/${project.id}/baseline`), t('Baseline deleted')))) await reload();
                   }}
                 >
-                  {t('Basisplan löschen')}
+                  {t('Delete baseline')}
                 </button>
               )}
-              <p className="muted small">{t('Der Basisplan hält die Termine von heute als Vergleich fest. Später verschobene Aufgaben zeigen darunter einen dünnen grauen Balken.')}</p>
+              <p className="muted small">{t('The baseline keeps today’s dates for comparison. Tasks moved later show a thin grey bar below them.')}</p>
             </div>
           )}
         </Pop>
         <button type="button" className="btn small secondary" onClick={autoSchedule} data-tour="pm-gantt-auto">
-          <Icon name="refresh" size={13} /> {t('Automatisch planen')}
+          <Icon name="refresh" size={13} /> {t('Schedule automatically')}
         </button>
       </div>
 
@@ -400,7 +400,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
         <div className="pm-g-inner" style={{ width: leftW + width }}>
           <div className="pm-g-head" style={{ height: HEAD_H }}>
             <div className="pm-g-corner" style={{ width: leftW }}>
-              {t('Aufgabe')}
+              {t('Task')}
             </div>
             <div className="pm-g-scale" style={{ width }}>
               {head.top.map((h) => (
@@ -421,7 +421,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
               {rows.map((r) =>
                 r.kind === 'section' ? (
                   <div key={r.key} className="pm-g-row pm-g-sec" style={{ height: ROW_H }}>
-                    <button type="button" className="pm-caret" aria-expanded={!collapsed.has(r.key)} aria-label={`${r.name} ${collapsed.has(r.key) ? t('aufklappen') : t('zuklappen')}`} onClick={() => setCollapsed((c) => (c.has(r.key) ? new Set([...c].filter((x) => x !== r.key)) : new Set([...c, r.key])))}>
+                    <button type="button" className="pm-caret" aria-expanded={!collapsed.has(r.key)} aria-label={`${r.name} ${collapsed.has(r.key) ? t('expand') : t('collapse')}`} onClick={() => setCollapsed((c) => (c.has(r.key) ? new Set([...c].filter((x) => x !== r.key)) : new Set([...c, r.key])))}>
                       {collapsed.has(r.key) ? '▸' : '▾'}
                     </button>
                     <strong>{r.name}</strong> <span className="muted small">{r.count}</span>
@@ -429,7 +429,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
                 ) : (
                   <div key={r.key} className={`pm-g-row${r.t.done ? ' done' : ''}${drag?.target === r.t.id ? ' target' : ''}`} style={{ height: ROW_H, paddingLeft: 8 + r.t.depth * 14 }}>
                     {r.t.has_children ? (
-                      <button type="button" className="pm-caret" aria-expanded={!collapsed.has(r.t.id)} aria-label={collapsed.has(r.t.id) ? t('Unteraufgaben aufklappen') : t('Unteraufgaben zuklappen')} onClick={() => setCollapsed((c) => (c.has(r.t.id) ? new Set([...c].filter((x) => x !== r.t.id)) : new Set([...c, r.t.id])))}>
+                      <button type="button" className="pm-caret" aria-expanded={!collapsed.has(r.t.id)} aria-label={collapsed.has(r.t.id) ? t('Expand subtasks') : t('Collapse subtasks')} onClick={() => setCollapsed((c) => (c.has(r.t.id) ? new Set([...c].filter((x) => x !== r.t.id)) : new Set([...c, r.t.id])))}>
                         {collapsed.has(r.t.id) ? '▸' : '▾'}
                       </button>
                     ) : (
@@ -442,8 +442,8 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
                     </button>
                     {!narrow && r.t.assignees[0] && <Avatar person={r.t.assignees[0]} size={18} />}
                     {!r.t.scheduled && (
-                      <span className="muted small" title={t('Noch ohne Termin – im Diagramm einen Zeitraum aufziehen')}>
-                        {t('ohne Termin')}
+                      <span className="muted small" title={t('No dates yet – drag a period in the chart')}>
+                        {t('no dates')}
                       </span>
                     )}
                   </div>
@@ -452,7 +452,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
               <div className="pm-g-addrow">
                 <QuickAdd
                   small
-                  placeholder={t('Aufgabe hinzufügen…')}
+                  placeholder={t('Add a task…')}
                   onAdd={async (title) => {
                     const start = axis.today;
                     if (await taskApi.create({ title, project_id: project.id, start_at: start, due_at: addDay(start, 2) })) await reload();
@@ -470,7 +470,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
               onPointerUp={() => void onUp()}
               onPointerCancel={() => setDrag(null)}
               role="img"
-              aria-label={t('Zeitplan: Balken je Aufgabe, Pfeile für Abhängigkeiten')}
+              aria-label={t('Schedule: a bar per task, arrows for dependencies')}
               onClick={() => setSelDep(null)}
             >
               <defs>
@@ -522,7 +522,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
                         setSelDep({ id: d.id, x: p.x, y: p.y });
                       }}
                     >
-                      <title>{`${byId.get(d.on)?.title} → ${byId.get(d.task)?.title} (${t(DEP_LABEL[d.type] ?? '')}${d.lag ? t.plural(d.lag, { other: ', {lag} Tage' }, { lag: `${d.lag > 0 ? '+' : ''}${d.lag}` }) : ''})${d.violated ? t(' – nicht eingehalten') : ''}`}</title>
+                      <title>{`${byId.get(d.on)?.title} → ${byId.get(d.task)?.title} (${t(DEP_LABEL[d.type] ?? '')}${d.lag ? t.plural(d.lag, { other: ', {lag} days' }, { lag: `${d.lag > 0 ? '+' : ''}${d.lag}` }) : ''})${d.violated ? t(' – not met') : ''}`}</title>
                     </path>
                   </g>
                 );
@@ -573,7 +573,7 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
                     {/* connector: drag from here onto another task so it waits for this one */}
                     {!tk.milestone && (
                       <circle cx={x + w + 11} cy={y + BAR_H / 2} r={5} className="pm-g-conn" onPointerDown={(e) => startDrag(e, 'link', tk)}>
-                        <title>{t('Ziehen, um eine Abhängigkeit anzulegen (die andere Aufgabe wartet auf diese)')}</title>
+                        <title>{t('Drag to create a dependency (the other task waits for this one)')}</title>
                       </circle>
                     )}
                     {tk.milestone && <circle cx={x + dw / 2 + 17} cy={y + BAR_H / 2} r={5} className="pm-g-conn" onPointerDown={(e) => startDrag(e, 'link', tk)} />}
@@ -597,19 +597,19 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
               })()}
             </svg>
             {selDep && selDepRow && (
-              <div className="pm-g-depbox" style={{ left: leftW + Math.min(selDep.x, width - 250), top: Math.min(selDep.y + 8, height) }} role="dialog" aria-label={t('Abhängigkeit')} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setSelDep(null))}>
+              <div className="pm-g-depbox" style={{ left: leftW + Math.min(selDep.x, width - 250), top: Math.min(selDep.y + 8, height) }} role="dialog" aria-label={t('Dependency')} onKeyDown={(e) => e.key === 'Escape' && (e.stopPropagation(), setSelDep(null))}>
                 <div className="pm-g-depbox-head">
                   <strong>
                     {byId.get(selDepRow.on)?.title} → {byId.get(selDepRow.task)?.title}
                   </strong>
-                  <button type="button" className="icon-btn" aria-label={t('Schließen')} onClick={() => setSelDep(null)}>
+                  <button type="button" className="icon-btn" aria-label={t('Close')} onClick={() => setSelDep(null)}>
                     ✕
                   </button>
                 </div>
                 <div className="pm-g-depbox-row">
                   <select
                     value={selDepRow.type}
-                    aria-label={t('Art')}
+                    aria-label={t('Type')}
                     onChange={async (e) => {
                       if (await act(() => api.patch(`/api/pm/dependencies/${selDepRow.id}`, { type: e.target.value }))) await reload();
                     }}
@@ -623,37 +623,37 @@ export function PmGantt({ project, meta, version, reload, openTask }: { project:
                   <input
                     type="number"
                     defaultValue={selDepRow.lag}
-                    aria-label={t('Versatz in Tagen')}
-                    title={t('Versatz in Tagen (negativ = Überlappung)')}
+                    aria-label={t('Lag in days')}
+                    title={t('Lag in days (negative = overlap)')}
                     onBlur={async (e) => {
                       const lag = Number(e.target.value) || 0;
                       if (lag !== selDepRow.lag && (await act(() => api.patch(`/api/pm/dependencies/${selDepRow.id}`, { lag })))) await reload();
                     }}
                   />
-                  <span className="muted small">{t('Tage')}</span>
+                  <span className="muted small">{t('Days')}</span>
                 </div>
-                {selDepRow.violated && <p className="small pm-bad">{t('Wird nicht eingehalten – „Automatisch planen“ schiebt die Folgeaufgabe.')}</p>}
+                {selDepRow.violated && <p className="small pm-bad">{t('Not met – “Schedule automatically” moves the following task.')}</p>}
                 <button
                   type="button"
                   className="btn small danger"
                   onClick={async () => {
-                    if (await act(() => api.del(`/api/pm/dependencies/${selDepRow.id}`), t('Abhängigkeit gelöst'))) (setSelDep(null), await reload());
+                    if (await act(() => api.del(`/api/pm/dependencies/${selDepRow.id}`), t('Dependency removed'))) (setSelDep(null), await reload());
                   }}
                 >
-                  {t('Abhängigkeit lösen')}
+                  {t('Remove dependency')}
                 </button>
               </div>
             )}
           </div>
         </div>
       </div>
-      <div className="pm-g-legend" aria-label={t('Legende')}>
-        <span><i className="lg bar" /> {t('Aufgabe')}</span>
-        <span><i className="lg done" /> {t('Erledigt')}</span>
-        <span><i className="lg crit" /> {t('Kritischer Pfad')}</span>
-        <span><i className="lg ms" /> {t('Meilenstein')}</span>
-        <span><i className="lg base" /> {t('Basisplan')}</span>
-        <span className="muted small">{t('Balken ziehen = verschieben · Rand ziehen = Dauer · Punkt am Ende auf eine andere Aufgabe ziehen = Abhängigkeit · Folgeaufgaben rücken automatisch nach')}</span>
+      <div className="pm-g-legend" aria-label={t('Legend')}>
+        <span><i className="lg bar" /> {t('Task')}</span>
+        <span><i className="lg done" /> {t('Done')}</span>
+        <span><i className="lg crit" /> {t('Critical path')}</span>
+        <span><i className="lg ms" /> {t('Milestone')}</span>
+        <span><i className="lg base" /> {t('Baseline')}</span>
+        <span className="muted small">{t('Drag a bar = move · drag an edge = duration · drag the dot at the end onto another task = dependency · following tasks move along automatically')}</span>
       </div>
     </div>
   );
