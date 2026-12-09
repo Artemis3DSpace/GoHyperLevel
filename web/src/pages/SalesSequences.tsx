@@ -518,7 +518,7 @@ export function SalesSequences() {
       {!list.data ? (
         <Spinner />
       ) : list.data.length === 0 ? (
-        <Empty action={<button className="btn" onClick={() => setCreate(true)}>Erste Sequenz anlegen</button>}>Mit Sequenzen sprichst du neue Kontakte in mehreren Schritten an – E-Mail, Anruf, LinkedIn – und hörst automatisch auf, sobald jemand antwortet.</Empty>
+        <Empty action={<button className="btn" onClick={() => setCreate(true)}>Create first sequence</button>}>With sequences you reach new contacts in several steps – email, call, LinkedIn – and stop automatically as soon as someone replies.</Empty>
       ) : (
         <div className="table-wrap">
           <table className="sales-table stack">

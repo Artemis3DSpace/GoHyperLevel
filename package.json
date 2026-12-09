@@ -44,13 +44,16 @@
     "oss:check": "node scripts/oss-check.mjs",
     "docs:check": "node scripts/check-docs.mjs",
     "i18n:check": "node scripts/i18n-check.mjs",
+    "fusion:english-audit": "node scripts/fusion-english-overlay.mjs && node scripts/fusion-english-audit.mjs",
+    "fusion:english-audit:strict": "node scripts/fusion-english-audit.mjs --strict",
     "docs:gen": "node --no-warnings --import tsx scripts/gen-docs.ts",
     "oss:export": "bash scripts/oss-export.sh",
     "screenshots": "node scripts/screenshots.mjs",
     "landing:assets": "node scripts/landing-assets.mjs",
     "ios:shots": "node scripts/ios-shots.mjs",
     "rotate-secret": "node --no-warnings --import tsx server/cli/rotate-secret.ts",
-    "backup:restore": "node --no-warnings --import tsx server/cli/backup-restore.ts"
+    "backup:restore": "node --no-warnings --import tsx server/cli/backup-restore.ts",
+    "fusion:english-verify": "node scripts/fusion-english-overlay.mjs && node scripts/fusion-english-audit.mjs --strict"
   },
   "dependencies": {
     "@twilio/voice-sdk": "^2.18.5",

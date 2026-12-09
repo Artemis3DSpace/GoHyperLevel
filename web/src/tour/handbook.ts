@@ -1,3 +1,4 @@
+import { overlayEn } from '../i18n/overlayEn';
 import { JOURNEY, MODULE_TOURS, GROUPS } from './catalog';
 import { HANDBOOK_EN } from './handbook.en';
 import { slug } from './slug';
@@ -343,8 +344,8 @@ function chapter(t: Tour, brand: string, lang: HandbookLang): string {
   return out.join('\n');
 }
 
-/** German stays as written; English comes from handbook.en.ts (a text without a line falls back to German). */
-const translator = (lang: HandbookLang) => (s: string) => (lang === 'en' ? (HANDBOOK_EN[s] ?? s) : s);
+/** German stays as written; English prefers handbook.en.ts, then the Fusion overlay map. */
+const translator = (lang: HandbookLang) => (s: string) => (lang === 'en' ? (HANDBOOK_EN[s] ?? overlayEn(s)) : s);
 
 /** A tour text (title, summary, group, chapter step) in the UI language – what the handbook translates; the rest stays German. */
 export const tourText = (s: string, lang: HandbookLang): string => translator(lang)(s);

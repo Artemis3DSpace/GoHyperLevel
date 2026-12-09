@@ -31,7 +31,7 @@ export function WerkstattPage() {
   ];
   return (
     <>
-      <PageHead title={NAMES.werkstatt} sub="here are Wünsche gebaut – only nur for dich, später for alle.">
+      <PageHead title={NAMES.werkstatt} sub="Wishes are built here – only for you at first, later for everyone.">
         <Link to="marktplatz" className="btn secondary">
           <Icon name="store" size={14} /> {NAMES.marktplatz}
         </Link>

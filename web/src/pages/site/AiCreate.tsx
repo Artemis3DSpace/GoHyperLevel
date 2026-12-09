@@ -31,7 +31,7 @@ export function SiteAiCreate({ onClose, onCreated }: { onClose(): void; onCreate
   const status = useAiStatus();
   const [step, setStep] = useState<'brief' | 'plan' | 'review'>('brief');
   const [busy, setBusy] = useState('');
-  const [brief, setBrief] = useState({ business: '', offer: '', audience: '', extra: '', page_type: 'landing', goal: 'leads', tone: 'freundlich', address: 'there', language: 'de' });
+  const [brief, setBrief] = useState({ business: '', offer: '', audience: '', extra: '', page_type: 'landing', goal: 'leads', tone: 'friendly', address: 'there', language: 'en' });
   const [plan, setPlan] = useState<Plan | null>(null);
   const [planCost, setPlanCost] = useState(0);
   const [gen, setGen] = useState<Generated | null>(null);
@@ -175,7 +175,7 @@ export function SiteAiCreate({ onClose, onCreated }: { onClose(): void; onCreate
           <RadioCards name="ai-tone" label={t('Tone')} small value={brief.tone} onChange={(v) => set({ tone: v })} options={TONES.map(([value, title]) => ({ value, title }))} />
           <div className="grid2">
             <RadioCards name="ai-address" label={t('Form of address')} small value={brief.address} onChange={(v) => set({ address: v })} options={[{ value: 'there', title: t('Informal (du)') }, { value: 'sie', title: t('Formal (Sie)') }]} />
-            <RadioCards name="ai-lang" label={t('Language')} small value={brief.language} onChange={(v) => set({ language: v })} options={[{ value: 'de', title: t('German') }, { value: 'en', title: t('English') }]} />
+            <RadioCards name="ai-lang" label={t('Language')} small value={brief.language} onChange={(v) => set({ language: v })} options={[{ value: 'en', title: t('English') }]} />
           </div>
           <CostLine estimate={est} status={status.data} />
         </>

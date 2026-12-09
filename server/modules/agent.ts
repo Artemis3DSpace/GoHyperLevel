@@ -84,7 +84,7 @@ export const DEFAULT_AGENT: Omit<AgentConfig, 'mode'> = {
   id: null,
   name: 'HyperLevel Agent',
   emoji: '✨',
-  description: 'Allround-Assistent für das ganze CRM: findet, fasst zusammen, legt an und erledigt Aufgaben im Auftrag des Nutzers.',
+  description: 'All-round assistant for the whole CRM: finds, summarises, creates and completes tasks on behalf of the user.',
   instructions: '',
   confirmSensitive: true,
   tools: null,

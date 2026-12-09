@@ -27,12 +27,12 @@ export function Inventory({ tab }: { tab?: string }) {
   const label = (k: string, l: string) => (k === 'stock' && st?.low ? `${l} (${st.low} knapp)` : k === 'orders' && st?.open_orders ? `${l} (${st.open_orders})` : l);
   return (
     <>
-      <PageHead title="Inventory & purchasing" sub="Artikel, Bestände, Bestellungen and Inventur – verknüpft with Produkten and invoices." />
+      <PageHead title="Inventory & purchasing" sub="Items, stock levels, purchase orders and stocktakes – linked to products and invoices." />
       <SortableGrid id="inv-stats" className="stats" data-tour="inv-stats">
-        <Stat label="Items" value={st?.articles ?? '–'} sub={`${st?.places ?? 0} Lagerorte`} />
-        <Stat label="Unter Mindestbestand" value={<span className={st?.low ? 'bo-neg' : undefined}>{st?.low ?? '–'}</span>} sub="löst Benachrichtigung and Workflow from" />
-        <Stat label="Lagerwert" value={money(st?.value_cents ?? 0)} sub="gleitender Durchschnittspreis" />
-        <Stat label="Offene Bestellungen" value={st?.open_orders ?? '–'} sub={st?.open_counts ? `${st.open_counts} Inventur läuft` : undefined} />
+        <Stat label="Items" value={st?.articles ?? '–'} sub={`${st?.places ?? 0} locations`} />
+        <Stat label="Below minimum stock" value={<span className={st?.low ? 'bo-neg' : undefined}>{st?.low ?? '–'}</span>} sub="triggers notification and workflow" />
+        <Stat label="Stock value" value={money(st?.value_cents ?? 0)} sub="moving average price" />
+        <Stat label="Open purchase orders" value={st?.open_orders ?? '–'} sub={st?.open_counts ? `${st.open_counts} stocktake in progress` : undefined} />
       </SortableGrid>
       <Tabs tabs={TABS.map(([k, l]) => [k, label(k, l)])} value={t} onChange={(v) => navigate(`inventory/${v}`)} />
       {t === 'stock' && <Stock articles={articles.data ?? []} places={places.data ?? []} loading={articles.loading && !articles.data} onChange={refresh} />}
@@ -127,7 +127,7 @@ function Stock({ articles, places, loading, onChange }: { articles: any[]; place
           </table>
         </div>
       ) : (
-        <Empty action={<button className="btn" onClick={() => setEdit({})}>Ersten Artikel anlegen</button>}>{articles.length ? 'No Artikel for diese Auswahl.' : 'Noch keine Artikel.'}</Empty>
+        <Empty action={<button className="btn" onClick={() => setEdit({})}>Create first item</button>}>{articles.length ? 'No items for this selection.' : 'No items yet.'}</Empty>
       )}
       {edit && <ArticleModal article={edit.id ? edit : undefined} articles={articles} places={places} onClose={() => setEdit(undefined)} onDone={() => (setEdit(undefined), onChange())} />}
       {move && <MovementModal articles={articles} places={places} initial={move} onClose={() => setMove(undefined)} onDone={() => (setMove(undefined), onChange())} />}

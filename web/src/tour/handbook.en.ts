@@ -165,7 +165,8 @@ export const HANDBOOK_EN: Record<string, string> = {
   'Geplante Posts for Instagram, Facebook, LinkedIn & Co. in Monatskalender.': 'Scheduled posts for Instagram, Facebook, LinkedIn & co. in a monthly calendar.',
   'Woher kommen die Kunden?': 'Where do the customers come from?',
   'Attribution zeigt Leads, Deals and Umsatz je Quelle, Kampagne or Funnel – ganz without Fremd-Tracking.': 'Attribution shows leads, deals and revenue per source, campaign or funnel – without any third-party tracking.',
-  'Marketing': 'Advertising',
+  // Advertising section title (distinct from top-level Marketing label above)
+  'Werbung': 'Advertising',
   'are Meta- or Google-Ads connected: Kosten pro Lead and Umsatz pro Werbe-Euro je Kampagne. So siehst du, welche Anzeige sich lohnt.': 'If Meta or Google Ads are connected: cost per lead and revenue per euro spent on ads, for each campaign. That shows you which ad pays off.',
   'Affiliates': 'Affiliates',
   'Partner, the dich empfehlen, bekommen Provision. Einmal in month: Provisionen freigeben and auszahlen.': 'Partners who recommend you earn commission. Once a month: approve and pay out commissions.',

@@ -89,10 +89,53 @@ CURATED = {
 }
 
 SKIP_TABLE = re.compile(r'(_fts|_fts_data|_fts_idx|_fts_docsize|_fts_config|sqlite_|migrations)', re.I)
+# Immutable fiscal snapshots / checksums (SQLite triggers reject updates).
+SKIP_TABLE_HARD = re.compile(r'^(invoice_payments)$', re.I)
 SKIP_COL = re.compile(
-  r'^(id|.*_id|password|password_hash|hash|token|secret|key|webhook|external_id|slug|email|phone|website|logo_url|avatar|mime|path|blob|binary|cursor|position|status|kind|type|role|lang|timezone|currency|provider)$',
+  r'^(id|.*_id|password|password_hash|hash|token|secret|key|webhook|external_id|slug|email|phone|website|logo_url|avatar|mime|path|blob|binary|cursor|position|status|kind|type|role|lang|timezone|currency|provider|snapshot|checksum|sha256|digest)$',
   re.I,
 )
+SKIP_COL_BY_TABLE = {
+  'invoices': re.compile(r'^(snapshot|items|checksum|sha256|digest)$', re.I),
+  'invoice_payments': re.compile(r'.+', re.I),
+}
+
+WORD_MAP = {
+  'Notiz': 'Note', 'hinzugefügt': 'added', 'Termin': 'Appointment', 'bestätigt': 'confirmed',
+  'Rechnung': 'Invoice', 'Angebot': 'Proposal', 'Überweisung': 'Bank transfer', 'Automatik': 'Automatic',
+  'Kunde': 'Customer', 'Kunden': 'Customers', 'Kontakt': 'Contact', 'Branche': 'Industry',
+  'Größe': 'Size', 'Lebensmittel': 'Food', 'Interessent': 'Prospect', 'manuell': 'manual',
+  'hoch': 'high', 'Neu': 'New', 'Willkommen': 'Welcome', 'Nachricht': 'Message', 'Nachname': 'Last name',
+  'Vorname': 'First name', 'Hallo': 'Hello', 'Vielen Dank': 'Thank you', 'Liebe Grüße': 'Kind regards',
+  'Mit freundlichen Grüßen': 'Kind regards', 'Büromiete': 'Office rent', 'Öffnungszeiten': 'Opening hours',
+  'Fotos': 'Photos', 'Überfällig': 'Overdue', 'Fällig': 'Due', 'Aufgabe': 'Task', 'Aufgaben': 'Tasks',
+  'Hintergrund': 'Background', 'hängen': 'are stuck', 'Letzte': 'Last', 'Runde': 'run', 'vor': 'ago',
+  'seit': 'since', 'heute': 'today', 'Morgen': 'morning', 'komme': 'can get', 'nicht': 'not',
+  'mehr': 'anymore', 'in': 'into', 'den': 'the', 'Kundenbereich': 'customer area', 'Login': 'Login',
+  'funktioniert': 'works', 'Super': 'Great', 'Support': 'Support', 'Problem': 'problem', 'sofort': 'immediately',
+  'gelöst': 'resolved', 'Immer': 'Always', 'freundlich': 'friendly', 'und': 'and', 'schnell': 'fast',
+  'gerne': 'gladly', 'wieder': 'again', 'Sehr': 'Very', 'zuverlässig': 'reliable', 'klare': 'clear',
+  'Empfehlung': 'recommendation', 'kompetent': 'competent', 'bei': 'at', 'uns': 'us', 'Wir': 'We',
+  'helfen': 'help', 'dir': 'you', 'gewinnen': 'win', 'Zum': 'To', 'Start': 'start', 'unser': 'our',
+  'für': 'for', 'dich': 'you', 'Anforderungen': 'Requirements', 'Ziele': 'goals', 'klären': 'clarify',
+  'Arbeit': 'Work', 'an': 'on', 'Danke': 'Thanks', 'alle': 'everyone', 'starken': 'strong', 'Monat': 'month',
+  'Möchte': 'Wants', 'im': 'in', 'Frühjahr': 'spring', 'starten': 'start', 'Budget': 'budget', 'ist': 'is',
+  'freigegeben': 'approved', 'Ruft': 'Calls', 'am': 'in the', 'liebsten': 'preferably', 'vormittags': 'mornings',
+  'Unsere': 'Our', 'neue': 'new', 'Website': 'website', 'schneller': 'faster', 'bringt': 'brings',
+  'spürbar': 'noticeably', 'Anfragen': 'enquiries', 'Termine': 'Appointments', 'wurden': 'were',
+  'immer': 'always', 'eingehalten': 'kept', 'Tipp': 'Tip', 'Antworte': 'Reply', 'auf': 'to', 'jede': 'every',
+  'Google-Bewertung': 'Google review', 'auch': 'also', 'die': 'the', 'kritischen': 'critical ones',
+  'Interessenten': 'Prospects', 'lesen': 'read', 'Antworten': 'replies', 'mit': 'too',
+  'Hier': 'Here', 'steht': 'is', 'alles': 'everything', 'was': 'that', 'neue': 'new',
+  'Kolleginnen': 'colleagues', 'Kollegen': 'colleagues', 'ersten': 'first', 'Woche': 'week',
+  'brauchen': 'need', 'Abläufe': 'Processes', 'Ansprechpartner': 'contacts',
+  'Technische': 'Technical', 'Anlagen': 'equipment', 'Maschinen': 'machinery',
+  'Präventionskurs': 'Prevention course', 'Rücken': 'back', 'Website-Paket': 'Website package',
+  'Kostenloses': 'Free', 'Demo-Termin': 'Demo appointment', 'Regeln': 'Rules', 'geändert': 'changed',
+  'verknüpft': 'linked', 'Tag': 'Tag', 'geändert': 'changed', 'Domain': 'Domain',
+  'nimmt': 'accepts', 'keine': 'no', 'E-Mails': 'emails', 'kein': 'no', 'Mailserver': 'mail server',
+  'eingetragen': 'listed', 'Gelöschtes': 'Deleted items', 'Papierkorb': 'bin',
+}
 
 def load_pairs():
   m = dict(CURATED)
@@ -101,7 +144,7 @@ def load_pairs():
     if not p.exists():
       continue
     for de, en in json.loads(p.read_text()).items():
-      if isinstance(de, str) and isinstance(en, str) and len(de) >= 12 and de != en and de not in m:
+      if isinstance(de, str) and isinstance(en, str) and len(de) >= 4 and de != en and de not in m:
         m[de] = en
   return sorted(m.items(), key=lambda x: (-len(x[0]), x[0]))
 
@@ -118,15 +161,28 @@ def translate(value: str, pairs):
   for de, en in pairs:
     if de not in out:
       continue
-    if len(de) < 10:
+    if len(de) < 8:
       if out == de:
         out = en
       else:
         q = f'"{de}"'
         if q in out:
           out = out.replace(q, f'"{en}"')
+        elif re.search(rf'(?<![A-Za-zÄÖÜäöüß]){re.escape(de)}(?![A-Za-zÄÖÜäöüß])', out):
+          out = re.sub(rf'(?<![A-Za-zÄÖÜäöüß]){re.escape(de)}(?![A-Za-zÄÖÜäöüß])', en, out)
       continue
     out = out.replace(de, en)
+  # Word map for residual German tokens (preserve proper names with length>12 without umlauts handled above).
+  if re.search(r'[äöüÄÖÜß]', out) or re.search(r'\b(und|für|nicht|Rechnung|Willkommen|Nachricht|Aufgabe|Termin|Kunde|Kontakt)\b', out, re.I):
+    def repl(m):
+      w = m.group(0)
+      en = WORD_MAP.get(w) or WORD_MAP.get(w.lower())
+      if not en:
+        return w
+      if w[0].isupper() and en[0].islower():
+        return en[:1].upper() + en[1:]
+      return en
+    out = re.sub(r'[A-Za-zÄÖÜäöüß]+', repl, out)
   return out
 
 def main():
@@ -138,16 +194,19 @@ def main():
   samples = []
   con.execute('BEGIN')
   for table in tables:
-    if SKIP_TABLE.search(table):
+    if SKIP_TABLE.search(table) or SKIP_TABLE_HARD.search(table):
       continue
     info = list(con.execute(f'PRAGMA table_info("{table}")'))
     pk = [c[1] for c in info if c[5]]
     if not pk:
       continue
+    table_skip = SKIP_COL_BY_TABLE.get(table)
     text_cols = []
     for c in info:
       name, typ = c[1], (c[2] or '').upper()
       if SKIP_COL.match(name):
+        continue
+      if table_skip and table_skip.match(name):
         continue
       if (not typ) or 'CHAR' in typ or 'TEXT' in typ or 'CLOB' in typ:
         text_cols.append(name)
@@ -177,10 +236,14 @@ def main():
       if not sets:
         continue
       where = ' AND '.join(f'"{k}"=?' for k in pk)
-      con.execute(
-        f'UPDATE "{table}" SET {", ".join(sets)} WHERE {where}',
-        vals + [data[k] for k in pk],
-      )
+      try:
+        con.execute(
+          f'UPDATE "{table}" SET {", ".join(sets)} WHERE {where}',
+          vals + [data[k] for k in pk],
+        )
+      except sqlite3.IntegrityError:
+        # Trigger-protected fiscal rows — leave unchanged.
+        continue
   con.commit()
   report = root / 'demo-data' / 'backups' / f'english-demo-db-{int(time.time())}.json'
   report.parent.mkdir(parents=True, exist_ok=True)

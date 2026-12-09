@@ -1067,7 +1067,7 @@ export const videoStudioModule: Module = {
         icon: 'studio',
         scope: 'agency',
         setup: { agency: 'agency/integrations' },
-        description: 'Lange Videos → KI-gewählte 9:16-Shorts mit Untertiteln, Review im Video-Studio und Planung im Social Planner.',
+        description: 'Long videos → AI-picked 9:16 shorts with subtitles, review in Video Studio and scheduling in Social Planner.',
         credentials: 'Adresse der eigenen OpenShorts-Instanz (z. B. http://openshorts:8000) oder https://api.openshorts.app mit API-Schlüssel (osk_…) unter Agentur → Integrationen → Einrichtung. Gemini bzw. LLM_BASE_URL stehen in der OpenShorts-Umgebung; ElevenLabs/fal.ai optional hier.',
         docs: 'docs/video-studio.md',
         guide: [
