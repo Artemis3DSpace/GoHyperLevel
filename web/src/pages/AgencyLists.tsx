@@ -27,7 +27,7 @@ export function AllContacts() {
     <>
       <div className="row" style={{ marginBottom: 12 }}>
         <div className="grow" style={{ maxWidth: 420 }}>
-          <Input value={q} onChange={setQ} placeholder="Name, E-Mail, Firma, Telefon…" />
+          <Input value={q} onChange={setQ} placeholder="Name, email, company, phone…" />
         </div>
         <div style={{ width: 260 }}>
           <Select value={loc} onChange={setLoc} placeholder="All projects" options={projects.filter((p) => p.stats?.contacts).map((p) => [p.id, `${p.name} (${p.stats!.contacts})`])} />
@@ -37,16 +37,16 @@ export function AllContacts() {
         <Spinner />
       ) : data.data.contacts.length ? (
         <>
-          <p className="muted small">{data.data.total} Kontakte{data.data.total > data.data.contacts.length ? `, die ${data.data.contacts.length} zuletzt aktiven` : ''}</p>
+          <p className="muted small">{data.data.total} contacts{data.data.total > data.data.contacts.length ? `, showing the ${data.data.contacts.length} most recently active` : ''}</p>
           <div className="table-wrap">
             <table className="t">
               <thead>
                 <tr>
                   <th>Name</th>
-                  <th>E-Mail / Telefon</th>
-                  <th>Projekt</th>
+                  <th>Email / phone</th>
+                  <th>Project</th>
                   <th>Deals</th>
-                  <th>Aktiv</th>
+                  <th>Active</th>
                 </tr>
               </thead>
               <tbody>
@@ -73,7 +73,7 @@ export function AllContacts() {
           </div>
         </>
       ) : (
-        <Empty>Keine Kontakte gefunden.</Empty>
+        <Empty>No contacts found.</Empty>
       )}
     </>
   );
@@ -161,7 +161,7 @@ export function ElsewhereHint({ kind }: { kind: 'contacts' | 'opportunities' }) 
   return (
     <div className="card elsewhere">
       <strong>
-        {kind === 'contacts' ? `${total} Kontakte` : `${total} offene Deals`} liegen in deinen anderen Projekten:
+        {kind === 'contacts' ? `${total} contacts` : `${total} open deals`} are in your other projects:
       </strong>
       <div className="chips">
         {others.map((p) => (
@@ -172,7 +172,7 @@ export function ElsewhereHint({ kind }: { kind: 'contacts' | 'opportunities' }) 
         ))}
       </div>
       <a href="#" className="small" onClick={(e) => (e.preventDefault(), navigate(kind === 'contacts' ? 'agency/contacts' : 'agency/deals'))}>
-        {kind === 'contacts' ? 'All contacts' : 'All deals'} auf einen Blick →
+        {kind === 'contacts' ? 'All contacts' : 'All deals'} at a glance →
       </a>
     </div>
   );

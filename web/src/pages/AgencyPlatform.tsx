@@ -159,19 +159,19 @@ export function AllTasks() {
   return (
     <>
       <div className="row" style={{ marginBottom: 12, maxWidth: 420 }}>
-        <Select value={project} onChange={setProject} placeholder={`Alle Projekte (${tasks.data.length})`} options={projects.map(([id, name]) => [id, name])} />
+        <Select value={project} onChange={setProject} placeholder={`All projects (${tasks.data.length})`} options={projects.map(([id, name]) => [id, name])} />
       </div>
       {!shown.length ? (
-        <Empty>Keine offenen Aufgaben – alles erledigt.</Empty>
+        <Empty>No open tasks – all done.</Empty>
       ) : (
         <div className="table-wrap">
           <table className="t">
             <thead>
               <tr>
                 <th style={{ width: 40 }}></th>
-                <th>Aufgabe</th>
-                <th>Projekt</th>
-                <th>Fällig</th>
+                <th>Task</th>
+                <th>Project</th>
+                <th>Due</th>
               </tr>
             </thead>
             <tbody>
