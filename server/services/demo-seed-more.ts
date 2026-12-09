@@ -329,7 +329,7 @@ const TEAM: Record<string, [first: string, last: string, position: string, depar
   physio: [['Katrin', 'Sonnleitner', 'Praxisinhaberin', 'Leitung', 'full', 40], ['Lena', 'Maurer', 'Physiotherapeutin', 'Therapie', 'full', 38], ['Daniel', 'Huber', 'Physiotherapeut', 'Therapie', 'full', 38], ['Sabine', 'Ostermann', 'Empfang', 'Verwaltung', 'part', 25], ['Jonas', 'Weiss', 'Masseur', 'Therapie', 'part', 20]],
   craft: [['Thomas', 'Meyer', 'Elektrotechnikermeister', 'Leitung', 'full', 40], ['Jan', 'Kowalski', 'Elektroniker', 'Montage', 'full', 40], ['Ali', 'Yıldız', 'Elektroniker', 'Montage', 'full', 40], ['Kevin', 'Brandes', 'Auszubildender', 'Montage', 'intern', 40], ['Petra', 'Meyer', 'Buero', 'Verwaltung', 'part', 20]],
   coach: [['Nina', 'Falk', 'Coach & Gruenderin', 'Leitung', 'full', 40], ['Robin', 'Albers', 'Community-Manager', 'Community', 'part', 25], ['Jule', 'Peters', 'Video & Social Media', 'Marketing', 'freelance', 15]],
-  saas: [['Martin', 'Vogt', 'CEO', 'Leitung', 'full', 40], ['Selin', 'Arslan', 'CTO', 'Entwicklung', 'full', 40], ['Felix', 'Gross', 'Entwickler', 'Entwicklung', 'full', 40], ['Hanna', 'Lehmann', 'Customer Success', 'Support', 'full', 40], ['Erik', 'Schroeder', 'Vertrieb', 'Vertrieb', 'full', 40]],
+  saas: [['Martin', 'Vogt', 'CEO', 'Leadership', 'full', 40], ['Selin', 'Arslan', 'CTO', 'Engineering', 'full', 40], ['Felix', 'Gross', 'Developer', 'Engineering', 'full', 40], ['Hanna', 'Lehmann', 'Customer Success', 'Support', 'full', 40], ['Erik', 'Schroeder', 'Sales', 'Sales', 'full', 40]],
   shop: [['Kai', 'Thomsen', 'Roester & Inhaber', 'Leitung', 'full', 40], ['Freya', 'Nielsen', 'Barista', 'Laden', 'part', 30], ['Ole', 'Carstens', 'Versand', 'Lager', 'mini', 12]],
 };
 

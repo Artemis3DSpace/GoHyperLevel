@@ -19,12 +19,12 @@ export const STATUS: Record<string, [string, any]> = {
 
 export function UptimeDot({ uptime }: { uptime: any }) {
   const last = uptime?.last;
-  if (!last) return <span className="muted small">nicht geprüft</span>;
+  if (!last) return <span className="muted small">not checked</span>;
   return (
     <span className="small" title={`HTTP ${last.status || '–'} · ${last.ms} ms · ${ago(last.at)}`}>
       <span className={`dot ${last.ok ? 'up' : 'down'}`} />
       {last.ok ? 'online' : 'offline'}
-      {uptime.week_pct !== null ? ` · ${String(uptime.week_pct).replace('.', ',')} % (7 T.)` : ''}
+      {uptime.week_pct !== null ? ` · ${String(uptime.week_pct).replace(',', '.')} % (7d)` : ''}
     </span>
   );
 }
@@ -43,7 +43,7 @@ function ListEditor({ items, onChange, fields }: { items: any[]; onChange: (v: a
         </div>
       ))}
       <button className="btn small secondary" onClick={() => onChange([...items, fields.length === 1 && fields[0][0] === '' ? '' : Object.fromEntries(fields.map(([k]) => [k, '']))])}>
-        + Hinzufügen
+        + Add
       </button>
     </div>
   );
@@ -190,25 +190,25 @@ export function ProjectsOverview() {
                   {displayHost(l.profile.website)}
                 </a>
               ) : (
-                <span className="muted">keine Website</span>
+                <span className="muted">no website</span>
               )}
               <UptimeDot uptime={l.profile.uptime} />
             </div>
             <div className="proj-kpis">
               <div>
                 <b>{l.stats.open_opportunities}</b>
-                <span>offene Deals</span>
+                <span>open deals</span>
               </div>
               <div>
                 <b>{l.stats.open_tasks}</b>
-                <span>Aufgaben{l.stats.overdue_tasks ? ` (${l.stats.overdue_tasks} überf.)` : ''}</span>
+                <span>Tasks{l.stats.overdue_tasks ? ` (${l.stats.overdue_tasks} overdue)` : ''}</span>
               </div>
               <div>
                 <b>{l.stats.unread + l.stats.drafts}</b>
-                <span>Post & Entwürfe</span>
+                <span>Mail & drafts</span>
               </div>
             </div>
-            <div className="muted small">{l.stats.contacts} Kontakte · {l.stats.last_activity ? `aktiv ${ago(l.stats.last_activity)}` : 'still no Aktivität'}</div>
+            <div className="muted small">{l.stats.contacts} contacts · {l.stats.last_activity ? `active ${ago(l.stats.last_activity)}` : 'no activity yet'}</div>
           </div>
         ))}
       </SortableGrid>

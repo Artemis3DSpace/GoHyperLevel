@@ -1,25 +1,26 @@
 import type { Module } from '../core/app.js';
 import { bad } from '../core/http.js';
+import { FUSION_UI_EN } from '../i18n/fusion-en.js';
 
 /**
- * Sprache der Oberfläche (i18n, Phase 1 – docs/translating.md): die Wahl jeder Person am Benutzer, die Browser-Sprache
- * (Accept-Language) als Vorgabe für Anmeldeseite und alle, die nichts gewählt haben.
+ * Surface language (i18n – docs/translating.md). Artemis Fusion locks the customer UI to English:
+ * Accept-Language, prior German profile prefs, and the language switcher no longer change the UI.
+ * Internal catalogs still use German source strings as message ids.
  *
- *   GET /api/language          public – { lang, locales }: die Sprache, die der Browser verlangt (Accept-Language)
- *   GET /api/me/language       user   – { lang: gewählt oder null, auto: aus Accept-Language }
- *   PUT /api/me/language       user   – { lang: 'de' | 'en' | null }  (null = wieder der Browser-Sprache folgen)
- *
- * GET /api/me trägt `user.lang` (über app.services.meFields), damit die App ohne zweite Anfrage in der richtigen Sprache startet.
- * Die Texte selbst liegen in der App (web/src/i18n); der Server antwortet weiter auf Deutsch.
+ *   GET /api/language          public – { lang, locales }
+ *   GET /api/me/language       user   – { lang, auto, locales }
+ *   PUT /api/me/language       user   – { lang: 'de' | 'en' | null } (forced to en when Fusion lock is on)
  */
 
 export const UI_LOCALES = ['de', 'en'] as const;
 export type UiLocale = (typeof UI_LOCALES)[number];
-const DEFAULT: UiLocale = 'de';
+const DEFAULT: UiLocale = FUSION_UI_EN ? 'en' : 'de';
+const OFFERED: readonly UiLocale[] = FUSION_UI_EN ? (['en'] as const) : UI_LOCALES;
 const isUiLocale = (v: unknown): v is UiLocale => typeof v === 'string' && (UI_LOCALES as readonly string[]).includes(v);
 
-/** `en-US,en;q=0.9,de;q=0.8` → the supported language with the highest weight (ties: order of the header); German when none. */
+/** `en-US,en;q=0.9,de;q=0.8` → supported language with highest weight; Fusion lock always returns English. */
 export function pickLocale(header: string | string[] | undefined): UiLocale {
+  if (FUSION_UI_EN) return 'en';
   const raw = (Array.isArray(header) ? header.join(',') : (header ?? '')).slice(0, 1000);
   const ranked = raw
     .split(',')
@@ -36,10 +37,24 @@ export function pickLocale(header: string | string[] | undefined): UiLocale {
 
 export const languageModule: Module = {
   name: 'language',
-  migrations: [['001-user-lang', `ALTER TABLE users ADD COLUMN lang TEXT;`]],
+  migrations: [
+    ['001-user-lang', `ALTER TABLE users ADD COLUMN lang TEXT;`],
+    // Artemis Fusion: coerce saved German / null preferences to English so refresh/restart stay English.
+    [
+      '002-fusion-ui-en',
+      FUSION_UI_EN
+        ? `UPDATE users SET lang = 'en' WHERE lang IS NULL OR lang = '' OR lang = 'de';`
+        : `SELECT 1;`,
+    ],
+  ],
   register(app) {
     const { router, db } = app;
+    if (FUSION_UI_EN) {
+      // Idempotent repair for databases that already ran 001 before the Fusion lock existed.
+      db.run(`UPDATE users SET lang = 'en' WHERE lang IS NULL OR lang = '' OR lang = 'de'`);
+    }
     const saved = (userId: string): UiLocale | null => {
+      if (FUSION_UI_EN) return 'en';
       const v = db.get<{ lang: string | null }>('SELECT lang FROM users WHERE id = ?', userId)?.lang;
       return isUiLocale(v) ? v : null;
     };
@@ -47,13 +62,24 @@ export const languageModule: Module = {
     // /api/me answers with the saved language, so the app starts in it without another request.
     app.services.meFields = [...(app.services.meFields ?? []), (user: { id: string }) => ({ lang: saved(user.id) })];
 
-    router.get('/api/language', 'public', (ctx) => ({ lang: pickLocale(ctx.req.headers['accept-language']), locales: UI_LOCALES }));
+    router.get('/api/language', 'public', (ctx) => ({
+      lang: FUSION_UI_EN ? 'en' : pickLocale(ctx.req.headers['accept-language']),
+      locales: OFFERED,
+    }));
 
-    router.get('/api/me/language', 'user', (ctx) => ({ lang: saved(ctx.user!.id), auto: pickLocale(ctx.req.headers['accept-language']), locales: UI_LOCALES }));
+    router.get('/api/me/language', 'user', (ctx) => ({
+      lang: saved(ctx.user!.id),
+      auto: FUSION_UI_EN ? 'en' : pickLocale(ctx.req.headers['accept-language']),
+      locales: OFFERED,
+    }));
 
     router.put('/api/me/language', 'user', (ctx) => {
+      if (FUSION_UI_EN) {
+        db.run('UPDATE users SET lang = ? WHERE id = ?', 'en', ctx.user!.id);
+        return { lang: 'en' as UiLocale };
+      }
       const lang = ctx.body?.lang ?? null;
-      if (lang !== null && !isUiLocale(lang)) throw bad(`Unbekannte Sprache – erlaubt: ${UI_LOCALES.join(', ')}`);
+      if (lang !== null && !isUiLocale(lang)) throw bad(`Unknown language – allowed: ${UI_LOCALES.join(', ')}`);
       db.run('UPDATE users SET lang = ? WHERE id = ?', lang, ctx.user!.id);
       return { lang };
     });

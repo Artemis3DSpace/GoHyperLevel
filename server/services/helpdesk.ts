@@ -5,6 +5,7 @@ import { isValidTz } from '../core/time.js';
 import { slugify } from '../core/util.js';
 import { DAY_KEYS, defaultHours, type BusinessHours, type SlaPolicy } from './helpdesk-sla.js';
 import { cleanHealthConfig, defaultHealthConfig, type HealthConfig } from './health-score.js';
+import { fe } from '../i18n/fusion-en.js';
 
 /**
  * Pure building blocks of the helpdesk (Service): priorities, sources, ticket pipelines, settings,
@@ -13,7 +14,12 @@ import { cleanHealthConfig, defaultHealthConfig, type HealthConfig } from './hea
 
 export const PRIORITIES = ['niedrig', 'normal', 'hoch', 'dringend'] as const;
 export type Priority = (typeof PRIORITIES)[number];
-export const PRIORITY_LABELS: Record<Priority, string> = { niedrig: 'Niedrig', normal: 'Normal', hoch: 'Hoch', dringend: 'Dringend' };
+export const PRIORITY_LABELS: Record<Priority, string> = {
+  niedrig: fe('Niedrig', 'Low'),
+  normal: 'Normal',
+  hoch: fe('Hoch', 'High'),
+  dringend: fe('Dringend', 'Urgent'),
+};
 export const isPriority = (v: unknown): v is Priority => PRIORITIES.includes(v as Priority);
 export function raisePriority(p: string): Priority {
   const i = PRIORITIES.indexOf(p as Priority);
@@ -38,11 +44,12 @@ export interface Stage {
 }
 
 export const defaultStages = (): Stage[] => [
-  { id: 'neu', name: 'Neu', kind: 'new' },
-  { id: 'in_bearbeitung', name: 'In Bearbeitung', kind: 'open' },
-  { id: 'wartet', name: 'Wartet auf Kunde', kind: 'waiting', pause_sla: true },
-  { id: 'geloest', name: 'Gelöst', kind: 'resolved' },
-  { id: 'geschlossen', name: 'Geschlossen', kind: 'closed' },
+  // ids stay stable (API / stored tickets); labels follow Fusion English lock.
+  { id: 'neu', name: fe('Neu', 'New'), kind: 'new' },
+  { id: 'in_bearbeitung', name: fe('In Bearbeitung', 'In progress'), kind: 'open' },
+  { id: 'wartet', name: fe('Wartet auf Kunde', 'Waiting on customer'), kind: 'waiting', pause_sla: true },
+  { id: 'geloest', name: fe('Gelöst', 'Resolved'), kind: 'resolved' },
+  { id: 'geschlossen', name: fe('Geschlossen', 'Closed'), kind: 'closed' },
 ];
 
 export function cleanStages(input: unknown): Stage[] {

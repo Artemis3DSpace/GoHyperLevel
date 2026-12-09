@@ -46,48 +46,66 @@ export function cleanSteps(input: unknown, depth = 0): Step[] {
 }
 
 type Recipe = { name: string; trigger: any; steps: Omit<Step, 'id'>[]; settings?: Record<string, unknown> };
+/** Starter workflows — English for Artemis Fusion (German source kept only when UI lock is off). */
 const RECIPES: Record<string, Recipe> = {
   new_lead: {
-    name: 'Neuer Lead: Willkommen + Follow-up',
+    name: 'New lead: welcome + follow-up',
     trigger: { type: 'form.submitted', config: {} },
     steps: [
       { type: 'add_tag', tags: ['lead'] },
-      { type: 'send_email', purpose: 'transactional', subject: 'Danke für deine Anfrage, {{contact.first_name|}}!', body: 'Hallo {{contact.first_name|du}},\n\ndanke für deine Nachricht! Wir melden uns innerhalb von 24 Stunden.\n\nViele Grüße\n{{location.name}}' },
-      { type: 'notify', subject: 'Neuer Lead: {{contact.name}}', body: '{{contact.name}} ({{contact.email}}, {{contact.phone}}) hat ein Formular ausgefüllt.' },
+      {
+        type: 'send_email',
+        purpose: 'transactional',
+        subject: 'Thanks for your enquiry, {{contact.first_name|}}!',
+        body: 'Hello {{contact.first_name|there}},\n\nthanks for getting in touch! We will reply within 24 hours.\n\nKind regards\n{{location.name}}',
+      },
+      { type: 'notify', subject: 'New lead: {{contact.name}}', body: '{{contact.name}} ({{contact.email}}, {{contact.phone}}) submitted a form.' },
       { type: 'wait', amount: 2, unit: 'days' },
       { type: 'goal', conditions: [{ field: 'tag', op: 'has', value: 'termin-gebucht' }] },
-      { type: 'send_email', subject: 'Kurze Rückfrage', body: 'Hallo {{contact.first_name|du}},\n\nmagst du direkt einen Termin buchen? Hier geht es zum Kalender: …\n\n{{location.name}}' },
+      {
+        type: 'send_email',
+        subject: 'Quick follow-up',
+        body: 'Hello {{contact.first_name|there}},\n\nwould you like to book a time directly? Here is the calendar: …\n\n{{location.name}}',
+      },
     ],
   },
   booked: {
-    name: 'Termin gebucht: Tag + Aufgabe',
+    name: 'Appointment booked: tag + task',
     trigger: { type: 'appointment.booked', config: {} },
     steps: [
       { type: 'add_tag', tags: ['termin-gebucht'] },
-      { type: 'create_task', title: 'Termin mit {{contact.name}} vorbereiten', due_in_days: 0 },
+      { type: 'create_task', title: 'Prepare appointment with {{contact.name}}', due_in_days: 0 },
     ],
   },
   noshow: {
-    name: 'No-Show: neu buchen lassen',
+    name: 'No-show: rebook',
     trigger: { type: 'appointment.status_changed', config: { status: 'noshow' } },
     steps: [
-      { type: 'send_email', subject: 'Schade, dass es nicht geklappt hat', body: 'Hallo {{contact.first_name|du}},\n\nwir haben dich heute verpasst. Buch dir gern einen neuen Termin.\n\n{{location.name}}' },
+      {
+        type: 'send_email',
+        subject: 'Sorry we missed you',
+        body: 'Hello {{contact.first_name|there}},\n\nwe missed you today. Feel free to book a new appointment.\n\n{{location.name}}',
+      },
       { type: 'wait', amount: 1, unit: 'days' },
-      { type: 'send_sms', body: 'Hi {{contact.first_name|}}, sollen wir einen neuen Termin finden? {{location.name}}' },
+      { type: 'send_sms', body: 'Hi {{contact.first_name|}}, shall we find a new time? {{location.name}}' },
     ],
   },
   review: {
-    name: 'Nach dem Termin: Bewertung anfragen',
+    name: 'After the appointment: ask for a review',
     trigger: { type: 'appointment.status_changed', config: { status: 'showed' } },
     steps: [{ type: 'wait', amount: 2, unit: 'hours' }, { type: 'review_request', channel: 'email' }],
   },
   won: {
-    name: 'Deal gewonnen: Kunde taggen',
+    name: 'Deal won: tag customer',
     trigger: { type: 'opportunity.status_changed', config: { status: 'won' } },
     steps: [
       { type: 'add_tag', tags: ['kunde'] },
       { type: 'remove_tag', tags: ['lead'] },
-      { type: 'send_email', subject: 'Willkommen an Bord!', body: 'Hallo {{contact.first_name|du}},\n\nschön, dass wir zusammenarbeiten!\n\n{{location.name}}' },
+      {
+        type: 'send_email',
+        subject: 'Welcome aboard!',
+        body: 'Hello {{contact.first_name|there}},\n\ngreat to be working together!\n\n{{location.name}}',
+      },
     ],
   },
 };

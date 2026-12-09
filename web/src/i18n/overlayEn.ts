@@ -1,7 +1,9 @@
 import { UI_LOCALE_LOCK } from './lock-flag';
 import overlay from './overlay-map.json';
+import supplement from './overlay-supplement.json';
 
-const dict = overlay as Record<string, string>;
+/** Catalogs + generated overlay + curated supplement (supplement wins on conflict). */
+const dict = { ...(overlay as Record<string, string>), ...(supplement as Record<string, string>) };
 
 /** Artemis Fusion English lock: look up a German UI literal in the overlay map (catalogs + generated). */
 export function overlayEn(text: string | undefined | null): string {

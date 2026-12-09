@@ -627,7 +627,7 @@ export function Agency({ tab = 'projects' }: { tab?: string }) {
   const cloud = !!useAppInfo()?.cloud?.enabled;
   return (
     <>
-      <PageHead title="Agency" sub="Alle Projekte and Kunden, Vorlagen, Domains, White-Label, API and Protokoll to einem Ort">
+      <PageHead title="Agency" sub="All projects and clients, templates, domains, white-label, API and log in one place">
         <LearnLink label="learn" />
       </PageHead>
       <AgencyTabs

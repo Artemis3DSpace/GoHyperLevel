@@ -1,14 +1,18 @@
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { id, now } from '../core/util.js';
+import { fe } from '../i18n/fusion-en.js';
 import { getContact, logActivity } from './contacts.js';
 
 export const OPP_STATUSES = ['open', 'won', 'lost', 'abandoned'] as const;
 
 /** Reasons offered when a deal is lost, until a pipeline brings its own list (pipelines.lost_reasons). */
-export const DEFAULT_LOST_REASONS = ['Preis zu hoch', 'Kein Budget', 'Mitbewerber gewählt', 'Kein Bedarf mehr', 'Keine Rückmeldung', 'Zeitpunkt passt nicht', 'Sonstiges'];
+export const DEFAULT_LOST_REASONS = fe(
+  ['Preis zu hoch', 'Kein Budget', 'Mitbewerber gewählt', 'Kein Bedarf mehr', 'Keine Rückmeldung', 'Zeitpunkt passt nicht', 'Sonstiges'],
+  ['Price too high', 'No budget', 'Chose a competitor', 'No longer needed', 'No response', 'Timing does not fit', 'Other'],
+);
 /** Reason of a deal that a workflow, which has no person to ask, marks as lost. */
-export const AUTO_LOST_REASON = 'Per Automation';
+export const AUTO_LOST_REASON = fe('Per Automation', 'Via automation');
 export const DEAL_CURRENCIES = ['EUR', 'USD', 'CHF', 'GBP'];
 
 export function getPipeline(app: App, locationId: string, pipelineId: string) {

@@ -199,14 +199,16 @@ const ERROR_PATTERNS: [RegExp, string][] = [
   [/^Fehler (\d{3})$/, 'Fehler {id}'],
 ];
 export function serverText(message: string): string {
-  if (current === SOURCE_LOCALE || !message) return message;
-  const exact = lookup(current, 'errors', message);
-  if (exact !== undefined) return translate(current, 'errors', message);
+  if (!message) return message;
+  if (current === SOURCE_LOCALE && !UI_LOCALE_LOCK) return message;
+  const exact = lookup(UI_LOCALE_LOCK ?? current, 'errors', message);
+  if (exact !== undefined) return translate(UI_LOCALE_LOCK ?? current, 'errors', message);
   for (const [re, key] of ERROR_PATTERNS) {
     const m = re.exec(message);
-    if (m) return translate(current, 'errors', key, { id: m[1] });
+    if (m) return translate(UI_LOCALE_LOCK ?? current, 'errors', key, { id: m[1] });
   }
-  return message;
+  // Artemis Fusion: fall back through the English overlay for uncatalogued server messages.
+  return UI_LOCALE_LOCK === 'en' ? overlayEn(message) : message;
 }
 
 // --- formatting ---------------------------------------------------------------------------------------------------

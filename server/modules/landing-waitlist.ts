@@ -9,7 +9,7 @@ import { callRoute } from '../services/route-call.js';
  * workflows as any public form. The landing page itself lives elsewhere (it only calls these routes).
  *
  *   PGHL_LANDING_LOCATION  sub-account id that receives the sign-ups (off when empty)
- *   PGHL_LANDING_FORM      form id in that sub-account; empty = its newest form named „Warteliste & Newsletter“
+ *   PGHL_LANDING_FORM      form id in that sub-account; empty = its newest form named “Waitlist & newsletter”
  *                          (the form of the „Software- & SaaS-Firma (HQ)“ template)
  *
  * GET  /api/public/landing/waitlist  → { enabled, form_id?, fields? }  what to render
@@ -20,7 +20,9 @@ import { callRoute } from '../services/route-call.js';
  * See docs/company-playbook.md#landing-page-waitlist-dogfooding.
  */
 
-export const LANDING_FORM_NAME = 'Warteliste & Newsletter';
+export const LANDING_FORM_NAME = 'Waitlist & newsletter';
+/** Pre–Artemis Fusion English edition form title. */
+const LANDING_FORM_NAME_LEGACY = 'Warteliste & Newsletter';
 
 export function landingConfig(app: App): { locationId: string; form: any } | null {
   const locationId = (process.env.PGHL_LANDING_LOCATION ?? '').trim();
@@ -28,13 +30,18 @@ export function landingConfig(app: App): { locationId: string; form: any } | nul
   const formId = (process.env.PGHL_LANDING_FORM ?? '').trim();
   const row = formId
     ? app.db.get('SELECT * FROM forms WHERE id = ? AND location_id = ?', formId, locationId)
-    : app.db.get('SELECT * FROM forms WHERE location_id = ? AND name = ? ORDER BY created_at DESC LIMIT 1', locationId, LANDING_FORM_NAME);
+    : app.db.get(
+        'SELECT * FROM forms WHERE location_id = ? AND name IN (?, ?) ORDER BY created_at DESC LIMIT 1',
+        locationId,
+        LANDING_FORM_NAME,
+        LANDING_FORM_NAME_LEGACY,
+      );
   return row ? { locationId, form: parseJson(row, ['fields', 'settings']) } : null;
 }
 
 async function submit(app: App, ctx: Ctx, body: Record<string, any>) {
   const cfg = landingConfig(app);
-  if (!cfg) throw new HttpError(404, 'Die Warteliste ist gerade nicht verfügbar');
+  if (!cfg) throw new HttpError(404, 'The waitlist is not available right now');
   const names = new Set<string>((cfg.form.fields ?? []).map((f: any) => String(f.name)));
   const raw: Record<string, any> = { ...(body ?? {}) };
   if (raw.plan !== undefined && names.has('custom.plan') && raw['custom.plan'] === undefined) raw['custom.plan'] = raw.plan;

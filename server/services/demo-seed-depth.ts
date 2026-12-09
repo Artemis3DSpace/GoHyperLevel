@@ -261,34 +261,34 @@ export async function seedWorkflowRuns(k: Kit) {
 // --- helpdesk: answered tickets with customer ratings ------------------------------------------------------------------------------
 
 const TICKETS: [subject: string, text: string, category: string][] = [
-  ['Frage zur Rechnung', 'Auf meiner letzten Rechnung steht ein Posten, den ich nicht zuordnen kann. Koennen Sie das erklaeren?', 'Abrechnung'],
-  ['Reschedule appointment', 'Ich muss meinen Termin leider verschieben. Welche Zeiten haben Sie in der naechsten Woche frei?', 'Termine'],
-  ['Zugang zum Kundenbereich', 'Ich komme nicht mehr in meinen Kundenbereich. Ein neues Passwort kam nicht an.', 'Zugang'],
-  ['Angebot anpassen', 'Koennten Sie das Angebot um einen zweiten Standort erweitern? Please mit neuem Gesamtpreis.', 'Vertrieb'],
-  ['Lieferung noch nicht angekommen', 'Meine Bestellung sollte laut Mail yesterday kommen. Gibt es eine Sendungsnummer?', 'Versand'],
-  ['Kuendigungsfrist', 'Wie lange laeuft mein Vertrag noch und bis wann muss ich kuendigen?', 'Vertrag'],
-  ['Please um Callback', 'Ich haette gern einen Callback zu meiner Anfrage – am besten vormittags.', 'Allgemein'],
-  ['Dokument fehlt', 'In der Email war der Anhang nicht dabei. Koennen Sie ihn nochmal schicken?', 'Dokumente'],
-  ['Wie funktioniert der Export?', 'Ich moechte meine Daten als Tabelle herunterladen. Wo finde ich das?', 'Bedienung'],
-  ['Lob und eine Frage', 'Thank you fuer die tolle Betreuung! Eine Frage haette ich noch zur Wartung.', 'Allgemein'],
+  ['Question about my invoice', 'There is a line on my last invoice I cannot place. Could you explain it?', 'Billing'],
+  ['Reschedule appointment', 'I need to move my appointment. Which times do you have free next week?', 'Appointments'],
+  ['Customer portal access', 'I can no longer get into my customer portal. A new password never arrived.', 'Access'],
+  ['Adjust the proposal', 'Could you extend the proposal with a second site, please with a new total price?', 'Sales'],
+  ['Delivery not arrived yet', 'My order was meant to arrive yesterday according to the email. Is there a tracking number?', 'Shipping'],
+  ['Notice period', 'How long is my contract still running and by when do I need to cancel?', 'Contract'],
+  ['Please call me back', 'I would like a callback on my enquiry – mornings work best.', 'General'],
+  ['Document missing', 'The attachment was not in the email. Could you send it again?', 'Documents'],
+  ['How does export work?', 'I want to download my data as a spreadsheet. Where do I find that?', 'How-to'],
+  ['Praise and a question', 'Thank you for the great support! One more question about maintenance.', 'General'],
 ];
 const SAAS_TICKETS: [string, string, string][] = [
-  ['Schichtplan laesst sich nicht veroeffentlichen', 'Beim Veroeffentlichen kommt eine Warnung wegen der Ruhezeiten. Wie finde ich die betroffene Schicht?', 'Bedienung'],
-  ['Tauschboerse zeigt keine Angebote', 'Mein Team sieht keine offenen Schichten in der Tauschboerse. Haben wir etwas falsch eingestellt?', 'Bedienung'],
-  ['Export fuer die Lohnabrechnung', 'Kann ich die Stunden pro Person im CSV-Format exportieren, mit Zuschlaegen?', 'Export'],
-  ['Neuer Standort anlegen', 'Wir eroeffnen eine zweite Filiale. Wie lege ich den Standort an und weise Mitarbeitende zu?', 'Einrichtung'],
-  ['Rechnung zum Tarifwechsel', 'Wir wechseln von Team auf Business. Wann wird die Differenz berechnet?', 'Abrechnung'],
-  ['Kalender-Abo aktualisiert nicht', 'Mein Handy-Kalender zeigt neue Schichten erst nach Stunden. Ist das normal?', 'Schnittstellen'],
-  ['Mitarbeiter-Import per CSV', 'Der Import bricht bei Umlauten ab. Welche Kodierung erwartet ihr?', 'Einrichtung'],
-  ['Datenschutz: Auftragsverarbeitung', 'Wir brauchen den AVV fuer unseren Datenschutzbeauftragten. Wo bekomme ich ihn?', 'Datenschutz'],
-  ['Trial verlaengern', 'Wir sind noch nicht ganz durch mit dem Test. Ist eine Verlaengerung um eine Woche moeglich?', 'Vertrieb'],
-  ['Feature request: Schichtgruppen', 'Wir wuerden gern Schichten fuer Gruppen planen (z. B. Kueche, Service). Ist das geplant?', 'Feature request'],
+  ['Cannot publish the rota', 'Publishing shows a warning about rest periods. How do I find the affected shift?', 'How-to'],
+  ['Shift swap board empty', 'My team sees no open shifts on the swap board. Have we misconfigured something?', 'How-to'],
+  ['Export for payroll', 'Can I export hours per person as CSV, including allowances?', 'Export'],
+  ['Add a new site', 'We are opening a second branch. How do I create the site and assign people?', 'Setup'],
+  ['Invoice for plan change', 'We are moving from Team to Business. When is the difference charged?', 'Billing'],
+  ['Calendar feed not updating', 'My phone calendar only shows new shifts after hours. Is that normal?', 'Integrations'],
+  ['Employee CSV import', 'The import stops on accented characters. Which encoding do you expect?', 'Setup'],
+  ['Privacy: data processing agreement', 'We need the DPA for our data protection officer. Where do I get it?', 'Privacy'],
+  ['Extend the trial', 'We are not quite finished testing. Can we extend by one week?', 'Sales'],
+  ['Feature request: shift groups', 'We would like to plan shifts for groups (e.g. kitchen, front of house). Is that on the roadmap?', 'Feature request'],
 ];
 const CSAT_COMMENTS: Record<number, string[]> = {
-  5: ['Schnell und freundlich geholfen, danke!', 'Super Support – Problem sofort geloest.', 'Sehr kompetent, gern wieder.', ''],
-  4: ['Gut geloest, die Antwort haette etwas schneller kommen koennen.', 'Alles geklaert, danke.'],
-  3: ['Es hat etwas gedauert, aber am Ende hat es geklappt.'],
-  2: ['Meine Frage wurde erst nach mehreren Messageen beantwortet.'],
+  5: ['Helped quickly and kindly, thanks!', 'Great support – problem solved immediately.', 'Very competent, happy to recommend.', ''],
+  4: ['Well resolved; the reply could have been a bit faster.', 'All sorted, thanks.'],
+  3: ['It took a while, but it worked in the end.'],
+  2: ['My question was only answered after several messages.'],
 };
 
 /**
