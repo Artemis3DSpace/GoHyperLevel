@@ -111,7 +111,6 @@ const { OAuthConsent } = lazyPages(() => import('./pages/OAuthConsent'), 'OAuthC
 const { AgentButton, AgentPanel } = lazyPages(() => import('./agent/Panel'), 'AgentButton', 'AgentPanel');
 const { AgentsPage } = lazyPages(() => import('./agent/AgentsPage'), 'AgentsPage');
 const { IntelligencePage } = lazyPages(() => import('./pages/Intelligence'), 'IntelligencePage');
-const { FusionPendingPage } = lazyPages(() => import('./pages/FusionPending'), 'FusionPendingPage');
 const { TregSurfacePage } = lazyPages(() => import('./pages/TregSurface'), 'TregSurfacePage');
 const { FeedbackButton, FeedbackPage } = lazyPages(() => import('./pages/Feedback'), 'FeedbackButton', 'FeedbackPage');
 const { WishesPage } = lazyPages(() => import('./pages/Wishes'), 'WishesPage');
@@ -140,28 +139,13 @@ const { CanvasPage } = lazyPages(() => import('./canvas/CanvasPage').then((m) =>
 type NavItem = [string, IconName, string, string];
 /**
  * Artemis Fusion navigation hierarchy (collapsible groups in Sidebar).
- * Existing GoHL routes preserved; new discovery routes use FusionPending until SingleFile captures arrive.
- * Sequences reuses Campaigns. Enrich/Web Arena + Data Providers deep-link to live Treg.
+ * Only real GoHL modules + live Treg surfaces appear in the menu.
+ * Apollo/Thomasnet/Clay discovery pages are tracked in docs until native UI is built from captures — no placeholder routes.
  */
 const NAV: (['group', string] | NavItem)[] = [
   ['dashboard', 'dashboard', 'Dashboard', 'dashboard'],
 
-  ['group', 'Prospect & Enrich'],
-  ['find-people', 'contacts', 'Find People', 'contacts'],
-  ['find-companies', 'company', 'Find Companies', 'contacts'],
-  ['buying-intent', 'trendUp', 'Buying Intent', 'contacts'],
-  ['lists', 'bookmark', 'Lists', 'contacts'],
-  ['data-enrichment', 'layers', 'Data Enrichment', 'contacts'],
-
-  ['group', 'Find Suppliers'],
-  ['supplier-discovery', 'warehouse', 'Supplier Discovery', 'contacts'],
-  ['company-directory', 'company', 'Company Directory', 'contacts'],
-  ['product-catalogs', 'products', 'Product Catalogs', 'contacts'],
-  ['instant-quotes', 'quote', 'Instant Quotes', 'payments'],
-  ['certification-glossary', 'award', 'Certification Glossary', 'contacts'],
-
   ['group', 'GTM Engineering'],
-  ['fusion-tables', 'objects', 'Fusion Tables', 'contacts'],
   ['enrich-arena', 'sparkles', 'Enrich Arena', '*'],
   ['web-arena', 'website', 'Web Arena', '*'],
   ['data-providers', 'apps', 'Data Providers', '*'],
@@ -175,7 +159,6 @@ const NAV: (['group', string] | NavItem)[] = [
   ['lead-scoring', 'gauge', 'Lead-Scoring', 'contacts'],
 
   ['group', 'Engage'],
-  ['sequences', 'campaigns', 'Sequences', 'campaigns'],
   ['conversations', 'conversations', 'Konversationen', 'conversations'],
   ['calls', 'phone', 'Anrufe', 'conversations'],
   ['calendars', 'calendars', 'Kalender', 'calendars'],
@@ -268,9 +251,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], dunning: [Dunning], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
   agents: [AgentsPage], intelligence: [IntelligencePage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
-  'find-people': [FusionPendingPage], 'find-companies': [FusionPendingPage], 'buying-intent': [FusionPendingPage], lists: [FusionPendingPage], 'data-enrichment': [FusionPendingPage],
-  'supplier-discovery': [FusionPendingPage], 'company-directory': [FusionPendingPage], 'product-catalogs': [FusionPendingPage], 'instant-quotes': [FusionPendingPage], 'certification-glossary': [FusionPendingPage],
-  'fusion-tables': [FusionPendingPage], 'enrich-arena': [TregSurfacePage], 'web-arena': [TregSurfacePage], 'data-providers': [TregSurfacePage], sequences: [Campaigns],
+  'enrich-arena': [TregSurfacePage], 'web-arena': [TregSurfacePage], 'data-providers': [TregSurfacePage],
 };
 const preloadRoute = (route: string) => preload(...(ROUTE_PAGES[route] ?? []));
 
@@ -458,24 +439,10 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <AgentsPage tab={id} />;
     case 'intelligence':
       return <IntelligencePage />;
-    case 'find-people':
-    case 'find-companies':
-    case 'buying-intent':
-    case 'lists':
-    case 'data-enrichment':
-    case 'supplier-discovery':
-    case 'company-directory':
-    case 'product-catalogs':
-    case 'instant-quotes':
-    case 'certification-glossary':
-    case 'fusion-tables':
-      return <FusionPendingPage route={page} />;
     case 'enrich-arena':
     case 'web-arena':
     case 'data-providers':
       return <TregSurfacePage kind={page} />;
-    case 'sequences':
-      return id && !['segments', 'gallery', 'templates', 'deliverability', 'links'].includes(id) ? <CampaignEditor id={id} /> : <Campaigns tab={id} />;
     case 'settings':
       return <Settings tab={id} />;
     case 'academy':

@@ -97,7 +97,7 @@ export function Sidebar({ session, cur, route, open, entries, childrenOf, preloa
   const [fly, setFly] = useState<{ route: string; label: string; x: number; y: number } | null>(null);
   // Artemis Fusion: collapsible nav groups (persisted). Default-open: Prospect, Suppliers, GTM, CRM.
   const NAV_GROUP_STORE = 'pghl.navGroupCollapsed';
-  const DEFAULT_OPEN_GROUPS = new Set(['Prospect & Enrich', 'Find Suppliers', 'GTM Engineering', 'CRM & Sales']);
+  const DEFAULT_OPEN_GROUPS = new Set(['GTM Engineering', 'CRM & Sales']);
   const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>(() => {
     try {
       const raw = localStorage.getItem(NAV_GROUP_STORE);
