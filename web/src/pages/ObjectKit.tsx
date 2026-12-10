@@ -35,18 +35,18 @@ export interface User {
 
 export const TYPE_LABELS: Record<string, string> = {
   text: 'Text',
-  textarea: 'Mehrzeiliger Text',
+  textarea: 'Multi-line text',
   number: 'Number',
   currency: 'Currency (€)',
   date: 'Date',
-  datetime: 'Datum & Uhrzeit',
+  datetime: 'Date & time',
   select: 'Choice',
-  multiselect: 'Mehrfachauswahl',
+  multiselect: 'Multi-select',
   checkbox: 'Checkbox',
   url: 'URL',
   email: 'Email',
   phone: 'Phone',
-  user: 'Nutzer',
+  user: 'User',
   file: 'File',
 };
 

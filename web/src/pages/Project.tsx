@@ -61,27 +61,27 @@ export function Project() {
   const loc = session.locations.find((l) => l.id === session.locationId);
   return (
     <>
-      <PageHead title={loc?.name ?? 'Project'} sub={v.tagline || 'Projekt-Steckbrief'}>
+      <PageHead title={loc?.name ?? 'Project'} sub={v.tagline || 'Project profile'}>
         <Badge tone={STATUS[v.status]?.[1]}>{STATUS[v.status]?.[0] ?? v.status}</Badge>
         <ClaudeButton sessions={p.data.claude_sessions} />
         <CodexButton sessions={p.data.codex_sessions} />
         {v.website && (
           <a className="btn secondary" href={v.website} target="_blank" rel="noreferrer">
-            Website öffnen
+            Open website
           </a>
         )}
         {edit && (
           <button className="btn" data-tour="project-save" onClick={async () => (await act(() => api.put('/api/project', v), 'Saved')) && (p.reload(), void refreshProjects(session))}>
-            Speichern
+            Save
           </button>
         )}
       </PageHead>
       <SortableGrid id="project.stats" className="stats" data-tour="project-stats">
         <Stat key="contacts" label="Contacts" value={s.contacts} />
         <Stat key="deals" label="Open deals" value={s.open_opportunities} sub={euro(s.open_value)} />
-        <Stat key="tasks" label="Aufgaben offen" value={s.open_tasks} sub={s.overdue_tasks ? `${s.overdue_tasks} überfällig` : undefined} />
-        <Stat key="inbox" label="Ungelesen / Entwürfe" value={`${s.unread} / ${s.drafts}`} />
-        <Stat key="website" tour="project-uptime" label="Website" value={<UptimeDot uptime={p.data.uptime} />} sub={s.last_activity ? `Aktiv ${ago(s.last_activity)}` : undefined} />
+        <Stat key="tasks" label="Open tasks" value={s.open_tasks} sub={s.overdue_tasks ? `${s.overdue_tasks} overdue` : undefined} />
+        <Stat key="inbox" label="Unread / drafts" value={`${s.unread} / ${s.drafts}`} />
+        <Stat key="website" tour="project-uptime" label="Website" value={<UptimeDot uptime={p.data.uptime} />} sub={s.last_activity ? `Active ${ago(s.last_activity)}` : undefined} />
       </SortableGrid>
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div className="card" style={{ flex: '2 1 460px' }}>
@@ -90,20 +90,20 @@ export function Project() {
               <Select value={v.status} onChange={(x) => set({ status: x })} options={Object.entries(STATUS).map(([k, [l]]) => [k, l])} />
             </Field>
             <Field label="Category">
-              <Input value={v.category} onChange={(x) => set({ category: x })} placeholder="z. B. App, Spiel, Marktplatz" />
+              <Input value={v.category} onChange={(x) => set({ category: x })} placeholder="e.g. App, game, marketplace" />
             </Field>
           </div>
           <Field label="Summary">
             <Input value={v.tagline} onChange={(x) => set({ tagline: x })} />
           </Field>
-          <Field label="Website" hint="is alle 10 Minuten on Erreichbarkeit geprüft." tour="project-website">
+          <Field label="Website" hint="Checked for reachability every 10 minutes." tour="project-website">
             <Input value={v.website} onChange={(x) => set({ website: x })} placeholder="https://…" />
           </Field>
           <Field label="Description">
             <Textarea value={v.description} onChange={(x) => set({ description: x })} rows={5} />
           </Field>
           <Field label="Goals" tour="project-goals">
-            <Textarea value={v.goals} onChange={(x) => set({ goals: x })} rows={4} placeholder="Was soll bis wann erreicht sein?" />
+            <Textarea value={v.goals} onChange={(x) => set({ goals: x })} rows={4} placeholder="What should be achieved by when?" />
           </Field>
           <Field label="Notes">
             <Textarea value={v.notes} onChange={(x) => set({ notes: x })} rows={6} />
@@ -113,7 +113,7 @@ export function Project() {
           <ProjectDocs />
           <Slot name="project.files" />
           <div className="card" data-tour="project-kpis">
-            <h2>Kennzahlen</h2>
+            <h2>Metrics</h2>
             <ListEditor items={v.kpis} onChange={(kpis) => set({ kpis })} fields={[['label', 'Number'], ['value', 'Actual'], ['target', 'Goal']]} />
           </div>
           <div className="card">
@@ -130,22 +130,22 @@ export function Project() {
             )}
           </div>
           <div className="card" data-tour="project-claude">
-            <h2>Claude-Sitzungen</h2>
-            <p className="muted small" style={{ marginTop: -4 }}>Link aus claude.ai/code einfügen – dann springst du von überall mit einem Klick in die Sitzung zum Projekt.</p>
-            <ListEditor items={v.claude_sessions ?? []} onChange={(claude_sessions) => set({ claude_sessions })} fields={[['label', 'z. B. Go-to-Market'], ['url', 'https://claude.ai/code/session_…']]} />
+            <h2>Claude sessions</h2>
+            <p className="muted small" style={{ marginTop: -4 }}>Paste a link from claude.ai/code – then you can jump into the project session from anywhere with one click.</p>
+            <ListEditor items={v.claude_sessions ?? []} onChange={(claude_sessions) => set({ claude_sessions })} fields={[['label', 'e.g. Go-to-Market'], ['url', 'https://claude.ai/code/session_…']]} />
           </div>
           <div className="card" data-tour="project-codex">
-            <h2>Codex-Aufgaben</h2>
-            <p className="muted small" style={{ marginTop: -4 }}>Link aus chatgpt.com/codex einfügen (Aufgabe oder Umgebung) – der Codex-Knopf öffnet sie von überall, auch über Strg+K.</p>
-            <ListEditor items={v.codex_sessions ?? []} onChange={(codex_sessions) => set({ codex_sessions })} fields={[['label', 'z. B. Checkout-Bug'], ['url', 'https://chatgpt.com/codex/tasks/task_e_…']]} />
+            <h2>Codex tasks</h2>
+            <p className="muted small" style={{ marginTop: -4 }}>Paste a link from chatgpt.com/codex (task or environment) – the Codex button opens it from anywhere, including via Ctrl+K.</p>
+            <ListEditor items={v.codex_sessions ?? []} onChange={(codex_sessions) => set({ codex_sessions })} fields={[['label', 'e.g. Checkout bug'], ['url', 'https://chatgpt.com/codex/tasks/task_e_…']]} />
           </div>
           <div className="card" data-tour="project-servers">
-            <h2>Code & Server</h2>
+            <h2>Code & servers</h2>
             <Field label="Repositories">
               <ListEditor items={v.repos} onChange={(repos) => set({ repos })} fields={[['', 'owner/repo']]} />
             </Field>
-            <Field label="Server / Deployments">
-              <ListEditor items={v.servers} onChange={(servers) => set({ servers })} fields={[['name', 'z. B. KVM 8'], ['detail', 'Docker-Projekt, Port …']]} />
+            <Field label="Server / deployments">
+              <ListEditor items={v.servers} onChange={(servers) => set({ servers })} fields={[['name', 'e.g. KVM 8'], ['detail', 'Docker project, port …']]} />
             </Field>
           </div>
         </div>

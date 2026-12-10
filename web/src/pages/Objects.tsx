@@ -123,7 +123,7 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
     if (r) (refreshAssocTypes(), onSaved(r));
   };
   const addExtra = async () => {
-    const r = await act(() => api.post('/api/properties', { object: type.key, ...toApi(extra) }), 'Eigenschaft angelegt');
+    const r = await act(() => api.post('/api/properties', { object: type.key, ...toApi(extra) }), 'Property created');
     if (r) {
       setExtra(blankProp());
       setCur({ ...cur, properties: [...cur.properties, r] });
@@ -133,7 +133,7 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
   const eligible = (cur?.properties ?? []).filter((p: any) => ['text', 'email', 'phone', 'url', 'number', 'date'].includes(p.type));
   return (
     <Modal
-      title={type ? `${type.plural} bearbeiten` : 'Neues Objekt'}
+      title={type ? `Edit ${type.plural}` : 'New object'}
       onClose={onClose}
       wide
       footer={
@@ -142,15 +142,15 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
             <button
               className="btn danger"
               onClick={async () => {
-                if (!confirmAsk(`Objekt „${type.plural}“ mit allen ${type.records} Datensätzen löschen?`)) return;
+                if (!confirmAsk(`Delete object “${type.plural}” with all ${type.records} records?`)) return;
                 if (await act(() => api.del(`/api/object-types/${type.id}?force=1`), 'Deleted')) (refreshAssocTypes(), onSaved(null));
               }}
             >
-              Löschen
+              Delete
             </button>
           )}
           <button className="btn" disabled={!f.singular?.trim()} onClick={save}>
-            {type ? 'Save' : 'Objekt anlegen'}
+            {type ? 'Save' : 'Create object'}
           </button>
         </>
       }
@@ -158,27 +158,27 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
       <div className="builder-grid" data-tour="obj-builder">
         <div>
           <div className="grid2">
-            <Field label="Name (Einzahl) *" tour="obj-singular">
-              <Input value={f.singular} onChange={(v) => setF({ ...f, singular: v })} placeholder="Fahrzeug" autoFocus />
+            <Field label="Name (singular) *" tour="obj-singular">
+              <Input value={f.singular} onChange={(v) => setF({ ...f, singular: v })} placeholder="Vehicle" autoFocus />
             </Field>
-            <Field label="Name (Mehrzahl)">
-              <Input value={f.plural} onChange={(v) => setF({ ...f, plural: v })} placeholder="Fahrzeuge" />
+            <Field label="Name (plural)">
+              <Input value={f.plural} onChange={(v) => setF({ ...f, plural: v })} placeholder="Vehicles" />
             </Field>
           </div>
           <Field label="Description">
-            <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={2} placeholder="Wofür is the Objekt da?" />
+            <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={2} placeholder="What is this object for?" />
           </Field>
           {!type ? (
             <div className="grid2">
-              <Field label="Anzeige-Eigenschaft" hint="Name a Datensatzes in Listen and Verknüpfungen">
+              <Field label="Display property" hint="Name of a record in lists and associations">
                 <Input value={f.primary_label} onChange={(v) => setF({ ...f, primary_label: v })} placeholder="Name" />
               </Field>
               <Field label=" ">
-                <Check checked={f.primary_unique} onChange={(v) => setF({ ...f, primary_unique: v })} label="Eindeutig (z. B. Kennzeichen)" />
+                <Check checked={f.primary_unique} onChange={(v) => setF({ ...f, primary_unique: v })} label="Unique (e.g. registration)" />
               </Field>
             </div>
           ) : (
-            <Field label="Anzeige-Eigenschaft" hint="Text, E-Mail, Telefon, URL, Zahl or date">
+            <Field label="Display property" hint="Text, email, phone, URL, number or date">
               <Select value={f.primary_property} onChange={(v) => setF({ ...f, primary_property: v })} options={eligible.map((p: any) => [p.key, p.label] as [string, string])} />
             </Field>
           )}
@@ -187,7 +187,7 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
           <Field label="Icon" tour="obj-icon">
             <div className="icon-grid">
               {OBJECT_ICONS.map((n) => (
-                <button type="button" key={n} className={f.icon === n ? 'on' : ''} onClick={() => setF({ ...f, icon: n })} aria-label={`Symbol ${n}`} aria-pressed={f.icon === n}>
+                <button type="button" key={n} className={f.icon === n ? 'on' : ''} onClick={() => setF({ ...f, icon: n })} aria-label={`Icon ${n}`} aria-pressed={f.icon === n}>
                   <Icon name={n} size={18} />
                 </button>
               ))}
@@ -196,7 +196,7 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
         </div>
       </div>
       <hr />
-      <h3 style={{ marginBottom: 8 }} data-tour="obj-props">Eigenschaften</h3>
+      <h3 style={{ marginBottom: 8 }} data-tour="obj-props">Properties</h3>
       {type ? (
         <>
           <div className="table-scroll">
@@ -205,12 +205,12 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
               {(cur?.properties ?? []).map((p: any) => (
                 <tr key={p.key}>
                   <td>
-                    <strong>{p.label}</strong> {p.key === cur.primary_property && <Badge tone="blue">Anzeige</Badge>}
+                    <strong>{p.label}</strong> {p.key === cur.primary_property && <Badge tone="blue">Display</Badge>}
                   </td>
                   <td className="mono muted">{p.key}</td>
                   <td>{TYPE_LABELS[p.type] ?? p.type}</td>
                   <td>
-                    {p.required && <Badge tone="yellow">Pflicht</Badge>} {p.unique && <Badge tone="purple">eindeutig</Badge>}
+                    {p.required && <Badge tone="yellow">Required</Badge>} {p.unique && <Badge tone="purple">unique</Badge>}
                   </td>
                 </tr>
               ))}
@@ -220,23 +220,23 @@ export function ObjectBuilder({ type, onClose, onSaved }: { type?: any; onClose:
           <div className="prop-add">
             <PropRowEditor p={extra} onChange={setExtra} />
             <button className="btn small secondary" disabled={!extra.label.trim()} onClick={addExtra}>
-              + Eigenschaft
+              + Property
             </button>
           </div>
           <p className="muted small">
-            Gruppen, Beschreibungen und Änderungen: <Link to={`properties/${type.key}`}>Eigenschaften verwalten →</Link>
+            Groups, descriptions and edits: <Link to={`properties/${type.key}`}>Manage properties →</Link>
           </p>
         </>
       ) : (
         <>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Die Anzeige-Eigenschaft ({f.primary_label || 'Name'}) gibt es immer. Weitere jetzt oder später unter Eigenschaften.
+            The display property ({f.primary_label || 'Name'}) always exists. Add more now or later under Properties.
           </p>
           {props.map((p, i) => (
             <PropRowEditor key={i} p={p} onChange={(x) => setProps(props.map((y, j) => (j === i ? x : y)))} onRemove={() => setProps(props.filter((_, j) => j !== i))} />
           ))}
           <button className="btn small secondary" onClick={() => setProps([...props, blankProp()])}>
-            + Weitere Eigenschaft
+            + Another property
           </button>
         </>
       )}
@@ -253,47 +253,47 @@ export function ObjectsHome() {
     <>
       <PageHead title="Objects" sub="Custom record types alongside contacts, companies and deals — e.g. vehicles, contracts, properties">
         <Link to="properties" className="btn secondary">
-          <Icon name="properties" /> Eigenschaften
+          <Icon name="properties" /> Properties
         </Link>
         <button className="btn" onClick={() => setModal({})}>
-          + Objekt
+          + Object
         </button>
       </PageHead>
       <SortableGrid id="obj-cards" className="obj-cards" data-tour="obj-cards" pinned={['add']}>
         <div className="card obj-card builtin" role="button" {...pressable(() => navigate('contacts'))}>
           <Icon name="contacts" size={22} />
-          <h3>Kontakte</h3>
-          <span className="muted small">Standard-Objekt</span>
+          <h3>Contacts</h3>
+          <span className="muted small">Standard object</span>
         </div>
         <div className="card obj-card builtin" role="button" {...pressable(() => navigate('companies'))}>
           <Icon name="company" size={22} />
-          <h3>Firmen</h3>
-          <span className="muted small">Standard-Objekt</span>
+          <h3>Companies</h3>
+          <span className="muted small">Standard object</span>
         </div>
         <div className="card obj-card builtin" role="button" {...pressable(() => navigate('opportunities'))}>
           <Icon name="deal" size={22} />
           <h3>Deals</h3>
-          <span className="muted small">Standard-Objekt</span>
+          <span className="muted small">Standard object</span>
         </div>
         {types.map((t) => (
           <div key={t.key} className="card obj-card" data-tour="obj-custom" {...pressable(() => navigate(`objects/${t.key}`))}>
             <div className="row" style={{ justifyContent: 'space-between', width: '100%' }}>
               <Icon name={objIcon(t.icon)} size={22} />
-              <button className="icon-btn" onClick={(e) => (e.stopPropagation(), setModal(t))} aria-label={`${t.plural} bearbeiten`}>
+              <button className="icon-btn" onClick={(e) => (e.stopPropagation(), setModal(t))} aria-label={`Edit ${t.plural}`}>
                 <Icon name="edit" size={15} />
               </button>
             </div>
             <h3>{t.plural}</h3>
             <span className="muted small">
-              {t.records} Datensätze · {t.properties.length} Eigenschaften
+              {t.records} records · {t.properties.length} properties
             </span>
             {t.description && <span className="small">{t.description}</span>}
           </div>
         ))}
         <button key="add" className="card obj-card add" data-tour="obj-add" onClick={() => setModal({})}>
           <Icon name="objects" size={22} />
-          <h3>Neues Objekt</h3>
-          <span className="muted small">Name, Symbol und Eigenschaften festlegen</span>
+          <h3>New object</h3>
+          <span className="muted small">Set name, icon and properties</span>
         </button>
       </SortableGrid>
       {modal && (

@@ -10,17 +10,17 @@ function CategoryModal({ cat, onClose, onSaved }: { cat?: any; onClose: () => vo
   const save = async () => (await act(() => (cat ? api.patch(`/api/kb/categories/${cat.id}`, c) : api.post('/api/kb/categories', c)), 'Saved')) && onSaved();
   return (
     <Modal
-      title={cat ? 'Kategorie bearbeiten' : 'New category'}
+      title={cat ? 'Edit category' : 'New category'}
       onClose={onClose}
       footer={
         <>
           {cat && (
-            <button className="btn danger" onClick={async () => confirmAsk(`Kategorie „${cat.name}“ löschen? Die Artikel bleiben (ohne Kategorie).`) && (await act(() => api.del(`/api/kb/categories/${cat.id}`))) && onSaved()}>
-              Löschen
+            <button className="btn danger" onClick={async () => confirmAsk(`Delete category “${cat.name}”? Articles remain (uncategorised).`) && (await act(() => api.del(`/api/kb/categories/${cat.id}`))) && onSaved()}>
+              Delete
             </button>
           )}
           <button className="btn" onClick={save}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -28,11 +28,11 @@ function CategoryModal({ cat, onClose, onSaved }: { cat?: any; onClose: () => vo
       <Field label="Name">
         <Input value={c.name} onChange={(v) => setC({ ...c, name: v })} autoFocus />
       </Field>
-      <Field label="Beschreibung (öffentlich)">
+      <Field label="Description (public)">
         <Input value={c.description} onChange={(v) => setC({ ...c, description: v })} />
       </Field>
       {cat && (
-        <Field label="Address" hint="Teil der URL im Hilfe-Center">
+        <Field label="Address" hint="Part of the help centre URL">
           <Input value={c.slug} onChange={(v) => setC({ ...c, slug: v })} />
         </Field>
       )}
@@ -58,23 +58,23 @@ function ArticleEditor({ id, cats, onClose, onSaved }: { id?: string; cats: any[
   };
   return (
     <Modal
-      title={id ? 'Artikel bearbeiten' : 'Neuer Artikel'}
+      title={id ? 'Edit article' : 'New article'}
       wide
       onClose={onClose}
       footer={
         <>
           {id && (
             <button className="btn danger" onClick={async () => confirmAsk('Delete article?') && (await act(() => api.del(`/api/kb/articles/${id}`))) && onSaved()}>
-              Löschen
+              Delete
             </button>
           )}
           {a.preview_url && (
             <a className="btn secondary" href={a.preview_url} target="_blank" rel="noopener">
-              Vorschau öffnen
+              Open preview
             </a>
           )}
           <button className="btn secondary" onClick={() => save(a.status === 'published' ? 'draft' : undefined)}>
-            {a.status === 'published' ? 'Zurück on Entwurf' : 'Save as draft'}
+            {a.status === 'published' ? 'Back to draft' : 'Save as draft'}
           </button>
           <button className="btn" data-tour="kb-publish" onClick={() => save('published')}>
             {a.status === 'published' ? 'Save' : 'Publish'}
@@ -83,40 +83,40 @@ function ArticleEditor({ id, cats, onClose, onSaved }: { id?: string; cats: any[
       }
     >
       <Field label="Title" tour="kb-title">
-        <Input value={a.title} onChange={(v) => setA({ ...a, title: v })} autoFocus={!id} placeholder="z. B. Passwort zurücksetzen" />
+        <Input value={a.title} onChange={(v) => setA({ ...a, title: v })} autoFocus={!id} placeholder="e.g. Reset password" />
       </Field>
       <div className="grid2">
         <Field label="Category" tour="kb-category">
-          <Select value={a.category_id} onChange={(v) => setA({ ...a, category_id: v })} placeholder="– ohne –" options={cats.map((c) => [c.id, c.name])} />
+          <Select value={a.category_id} onChange={(v) => setA({ ...a, category_id: v })} placeholder="– none –" options={cats.map((c) => [c.id, c.name])} />
         </Field>
-        <Field label="Tags (Suchbegriffe)" tour="kb-tags">
+        <Field label="Tags (search terms)" tour="kb-tags">
           <TagInput value={a.tags ?? []} onChange={(v) => setA({ ...a, tags: v })} />
         </Field>
       </div>
-      <Tabs tabs={[['text', 'Text (Markdown)'], ['preview', 'Preview'], ['seo', 'SEO & Adresse']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['text', 'Text (Markdown)'], ['preview', 'Preview'], ['seo', 'SEO & address']]} value={tab} onChange={setTab} />
       {tab === 'text' && (
-        <Field tour="kb-body" label="Text" hint="## Überschrift, **fett**, *kursiv*, - Liste, 1. Liste, [Link](https://…), ![Bild](https://…), > Hinweis, ``` Code; a YouTube-/Vimeo-Link allein in a Zeile is to Video.">
+        <Field tour="kb-body" label="Text" hint="## Heading, **bold**, *italic*, - list, 1. list, [Link](https://…), ![Image](https://…), > note, ``` code; a YouTube/Vimeo link alone on a line becomes a video.">
           <Textarea value={a.body} onChange={(v) => setA({ ...a, body: v })} rows={16} className="mono" />
         </Field>
       )}
-      {tab === 'preview' && <div className="card kb-preview prose" dangerouslySetInnerHTML={{ __html: preview || '<p class="muted">Kein Text.</p>' }} />}
+      {tab === 'preview' && <div className="card kb-preview prose" dangerouslySetInnerHTML={{ __html: preview || '<p class="muted">No text.</p>' }} />}
       {tab === 'seo' && (
         <>
-          <Field label="Summary" hint="Erscheint in Listen and Suchergebnissen – leer = Anfang des Textes">
+          <Field label="Summary" hint="Shown in lists and search results – leave blank to use the start of the body">
             <Textarea value={a.excerpt} onChange={(v) => setA({ ...a, excerpt: v })} rows={2} />
           </Field>
-          <Field label="SEO-Titel">
+          <Field label="SEO title">
             <Input value={a.seo?.title} onChange={(v) => setA({ ...a, seo: { ...a.seo, title: v } })} placeholder={a.title} />
           </Field>
-          <Field label="SEO-Beschreibung (meta description)">
+          <Field label="SEO description (meta description)">
             <Textarea value={a.seo?.description} onChange={(v) => setA({ ...a, seo: { ...a.seo, description: v } })} rows={2} />
           </Field>
           {id && (
-            <Field label="Adresse (Slug)">
+            <Field label="Address (slug)">
               <Input value={a.slug} onChange={(v) => setA({ ...a, slug: v })} />
             </Field>
           )}
-          <Check checked={!!a.seo?.noindex} onChange={(v) => setA({ ...a, seo: { ...a.seo, noindex: v } })} label="Nicht in Suchmaschinen anzeigen (noindex)" />
+          <Check checked={!!a.seo?.noindex} onChange={(v) => setA({ ...a, seo: { ...a.seo, noindex: v } })} label="Do not show in search engines (noindex)" />
         </>
       )}
     </Modal>
@@ -134,47 +134,47 @@ export function KnowledgeBase() {
   const reload = () => (setModal(null), arts.reload(), cats.reload());
   return (
     <>
-      <PageHead title="Knowledge base" sub="Hilfe-Artikel for dein öffentliches Hilfe-Center – and as suggestions beim Beantworten von Tickets">
+      <PageHead title="Knowledge base" sub="Help articles for your public help centre – and as suggestions when replying to tickets">
         {info.data && (
           <a className="btn secondary" data-tour="kb-public" href={info.data.url} target="_blank" rel="noopener">
-            <Icon name="external" size={14} /> Hilfe-Center {info.data.enabled ? 'open' : '(not öffentlich)'}
+            <Icon name="external" size={14} /> Help centre {info.data.enabled ? 'open' : '(not public)'}
           </a>
         )}
         <button className="btn secondary" data-tour="kb-new-cat" onClick={() => setModal({ kind: 'cat' })}>
-          + Kategorie
+          + Category
         </button>
         <button className="btn" data-tour="kb-new" onClick={() => setModal({ kind: 'art' })}>
-          + Artikel
+          + Article
         </button>
       </PageHead>
       {info.data && !info.data.enabled && (
         <div className="card notice-card" data-tour="kb-notice">
-          Das Hilfe-Center ist noch nicht öffentlich. Einschalten unter <Link to="settings/helpdesk">Einstellungen → Service</Link> (Bereich „Kundenportal & Hilfe-Center“).
+          The help centre is not public yet. Enable it under <Link to="settings/helpdesk">Settings → Service</Link> (section “Customer portal & help centre”).
         </div>
       )}
       <div className="kb-layout">
         <aside className="card kb-cats" data-tour="kb-cats">
           <button className={`kb-cat${cat === '' ? ' on' : ''}`} onClick={() => setCat('')}>
-            Alle Artikel
+            All articles
           </button>
           {(cats.data ?? []).map((c) => (
             <div key={c.id} className={`kb-cat${cat === c.id ? ' on' : ''}`}>
               <button onClick={() => setCat(c.id)}>
                 {c.name} <span className="muted small">{c.articles}</span>
               </button>
-              <button className="icon-btn" aria-label={`Kategorie ${c.name} bearbeiten`} onClick={() => setModal({ kind: 'cat', cat: c })}>
+              <button className="icon-btn" aria-label={`Edit category ${c.name}`} onClick={() => setModal({ kind: 'cat', cat: c })}>
                 <Icon name="edit" size={13} />
               </button>
             </div>
           ))}
           <button className={`kb-cat${cat === 'none' ? ' on' : ''}`} onClick={() => setCat('none')}>
-            <span className="muted">Ohne Kategorie</span>
+            <span className="muted">No category</span>
           </button>
         </aside>
         <div style={{ minWidth: 0 }}>
           <div className="row" style={{ marginBottom: 12 }} data-tour="kb-search">
             <div className="grow">
-              <Input value={q} onChange={setQ} placeholder="Artikel suchen…" />
+              <Input value={q} onChange={setQ} placeholder="Search articles…" />
             </div>
             <div style={{ width: 170 }}>
               <Select value={status} onChange={setStatus} placeholder="All statuses" options={[['published', 'Published'], ['draft', 'Draft']]} />
@@ -187,11 +187,11 @@ export function KnowledgeBase() {
               <table className="t">
                 <thead>
                   <tr>
-                    <th>Artikel</th>
+                    <th>Article</th>
                     <th>Status</th>
-                    <th>Aufrufe</th>
-                    <th>Hilfreich</th>
-                    <th>Geändert</th>
+                    <th>Views</th>
+                    <th>Helpful</th>
+                    <th>Changed</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -202,18 +202,18 @@ export function KnowledgeBase() {
                         <td>
                           <strong>{a.title}</strong>
                           <div className="muted small">
-                            {a.category_name || 'ohne Kategorie'}
+                            {a.category_name || 'uncategorised'}
                             {a.status === 'published' && (
                               <>
                                 {' · '}
                                 <a href={a.url} target="_blank" rel="noopener" onClick={(e) => e.stopPropagation()}>
-                                  ansehen
+                                  view
                                 </a>
                               </>
                             )}
                           </div>
                         </td>
-                        <td>{a.status === 'published' ? <Badge tone="green">Veröffentlicht</Badge> : <Badge>Entwurf</Badge>}</td>
+                        <td>{a.status === 'published' ? <Badge tone="green">Published</Badge> : <Badge>Draft</Badge>}</td>
                         <td>{a.views}</td>
                         <td>{votes ? `${Math.round((a.helpful_yes / votes) * 100)} % (${votes})` : <span className="muted">–</span>}</td>
                         <td className="muted small">{dt(a.updated_at)}</td>
@@ -224,7 +224,7 @@ export function KnowledgeBase() {
               </table>
             </div>
           ) : (
-            <Empty action={<button className="btn" onClick={() => setModal({ kind: 'art' })}>Ersten Artikel schreiben</button>}>Noch keine Artikel{q || status || cat ? ' for diese Filter' : ''}.</Empty>
+            <Empty action={<button className="btn" onClick={() => setModal({ kind: 'art' })}>Write first article</button>}>No articles yet{q || status || cat ? ' for these filters' : ''}.</Empty>
           )}
         </div>
       </div>

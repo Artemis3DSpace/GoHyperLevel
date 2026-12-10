@@ -22,6 +22,45 @@ const FORBIDDEN_FRAGMENTS = [
   'Zinsen and ähnliche Aufwendungen',
 ];
 
+describe('localisation regression routes (Batch 1 core)', () => {
+  it('Calls / Project / Objects / Canvas / Knowledge base chrome is UK English at source', () => {
+    const calls = read('web/src/pages/Calls.tsx');
+    expect(calls).toContain("['log', 'Call list', false]");
+    expect(calls).toContain("['numbers', 'Numbers', true]");
+    expect(calls).not.toMatch(/\['log', 'Anrufliste'/);
+    expect(calls).toContain('No calls yet. Calls to your Twilio number');
+
+    const project = read('web/src/pages/Project.tsx');
+    expect(project).toContain('Open tasks');
+    expect(project).toContain('Claude sessions');
+    expect(project).not.toMatch(/Aufgaben offen|Claude-Sitzungen|überfällig/);
+
+    const docs = read('web/src/pages/Docs.tsx');
+    expect(docs).toContain('Reports & artefacts');
+    expect(docs).toContain('+ File');
+    expect(docs).not.toMatch(/Berichte & Artefakte|\+ Ablegen/);
+
+    const objects = read('web/src/pages/Objects.tsx');
+    expect(objects).toContain('+ Object');
+    expect(objects).toContain('Standard object');
+    expect(objects).not.toMatch(/\+ Objekt|Standard-Objekt|Neues Objekt/);
+
+    const canvas = read('web/src/canvas/CanvasPage.tsx');
+    expect(canvas).toContain('Draw with AI');
+    expect(canvas).not.toMatch(/Zeichnen lassen|Neues Board/);
+
+    const kb = read('web/src/pages/KnowledgeBase.tsx');
+    expect(kb).toContain('+ Article');
+    expect(kb).toContain('Helpful');
+    expect(kb).not.toMatch(/\+ Artikel|Hilfreich|Hilfe-Center \(not öffentlich\)/);
+
+    const hq = read('server/services/hq-template.ts');
+    expect(hq).toContain("project: 'CEO routines'");
+    expect(hq).toContain('Morning round (15 min): inbox, SLA tickets, tasks, trial phases');
+    expect(hq).not.toMatch(/CEO-Routinen|Morgenrunde \(15 Min\.\)/);
+  });
+});
+
 describe('localisation regression routes (P1)', () => {
   it('source files for trash / workshop / telephony / import / billing use UK English chrome', () => {
     const trash = read('web/src/undo/shared.ts');

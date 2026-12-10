@@ -218,8 +218,8 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
       if (co?.id) await call('PATCH', `/api/companies/${co.id}`, { industry, city, country: 'DE', size: ['1-10', '11-50', '51-200'][name.length % 3] });
     }
     // saved lists for the contact list view
-    await call('POST', '/api/smart-lists', { name: `${tagNames[0]} (alle)`, filter: { q: '', tags: [tagNames[0]] } });
-    await call('POST', '/api/smart-lists', { name: `${tagNames[1]} – nachfassen`, filter: { q: '', tags: [tagNames[1]] } });
+    await call('POST', '/api/smart-lists', { name: `${tagNames[0]} (all)`, filter: { q: '', tags: [tagNames[0]] } });
+    await call('POST', '/api/smart-lists', { name: `${tagNames[1]} – follow up`, filter: { q: '', tags: [tagNames[1]] } });
 
     // notes with titles, colours and pinning
     for (const [i, [title, body, color, pinned]] of ([
@@ -264,14 +264,14 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
 
     // --- tasks -------------------------------------------------------------------------------
     const taskList: [string, number, boolean][] = [
-      ['Angebot nachfassen', -2, false],
-      ['Callback: Fragen zum Vertrag', 0, false],
+      ['Follow up quote', -2, false],
+      ['Callback: questions about the contract', 0, false],
       ['Prepare documents for appointment', 1, false],
       ['Review and approve invoice', 3, false],
-      ['Feedback-Gespraech planen', 6, false],
-      ['Bewertung anfragen', 9, false],
-      ['Kundenliste aufraeumen', -5, true],
-      ['Monatsbericht verschicken', -1, true],
+      ['Plan feedback call', 6, false],
+      ['Request a review', 9, false],
+      ['Clean up contact list', -5, true],
+      ['Send monthly report', -1, true],
     ];
     for (const [i, [title, due, done]] of taskList.entries()) {
       const t = await call('POST', '/api/tasks', { title, contact_id: i % 2 ? contact(i + 2).id : undefined, due_at: inDays(due, 10 + (i % 6)) });

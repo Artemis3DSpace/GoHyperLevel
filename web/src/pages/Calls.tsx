@@ -124,12 +124,12 @@ const TABS: [string, string][] = [
 
 /** Pages behind "Calls": the log, the telephone menu builder, numbers (buy, route, track), the power dialer and the conversation analysis. */
 const TOP: [string, string, boolean][] = [
-  ['log', 'Anrufliste', false],
-  ['dialer', 'Power-Dialer', false],
+  ['log', 'Call list', false],
+  ['dialer', 'Power dialler', false],
   ['intel', 'Conversations', false],
   ['scripts', 'Guidelines', true],
   ['ivr', 'Phone menu', true],
-  ['numbers', 'Nummern', true],
+  ['numbers', 'Numbers', true],
 ];
 
 export function Calls({ tab, item }: { tab?: string; item?: string }) {
@@ -139,11 +139,11 @@ export function Calls({ tab, item }: { tab?: string; item?: string }) {
   const cur = tops.some(([k]) => k === tab) ? tab! : 'log';
   return (
     <>
-      <PageHead title="Calls" sub="Ein- and ausgehende Anrufe over Twilio – verpasste Anrufe, Telefonmenüs, Nummern, Power-Dialer and Gesprächsauswertung">
+      <PageHead title="Calls" sub="Inbound and outbound Twilio calls – missed calls, phone menus, numbers, power dialler and call analysis">
         <PhoneDialButton />
         {canSettings && (
           <Link to="settings/telephony" className="btn secondary">
-            Einstellungen
+            Settings
           </Link>
         )}
       </PageHead>
@@ -178,23 +178,23 @@ function CallLog() {
       {status.data && !status.data.ready && (
         <div className="card call-setup" data-tour="calls-setup">
           <strong>
-            <Icon name="phone" /> Telefonie ist noch nicht eingerichtet.
+            <Icon name="phone" /> Telephony is not set up yet.
           </strong>{' '}
-          Es fehlt: {status.data.missing.join(', ')}. {canSettings ? <Link to="settings/telephony">Jetzt einrichten</Link> : 'Bitte die Agentur fragen.'}
+          Missing: {status.data.missing.join(', ')}. {canSettings ? <Link to="settings/telephony">Set up now</Link> : 'Please ask the agency.'}
         </div>
       )}
       {st && (
         <SortableGrid id="calls-stats" className="stats" data-tour="calls-stats">
-          <Stat label={`Anrufe (${st.days} Tage)`} value={st.total} sub={`${st.inbound} eingehend · ${st.outbound} ausgehend`} />
-          <Stat label="Missed" value={st.missed + st.voicemail} sub={`davon ${st.voicemail} mit Voicemail`} />
-          <Stat label="Answered" value={st.answered} sub={st.total ? `${Math.round((st.answered / st.total) * 100)} % aller Anrufe` : '–'} />
+          <Stat label={`Calls (${st.days} days)`} value={st.total} sub={`${st.inbound} inbound · ${st.outbound} outbound`} />
+          <Stat label="Missed" value={st.missed + st.voicemail} sub={`of which ${st.voicemail} with voicemail`} />
+          <Stat label="Answered" value={st.answered} sub={st.total ? `${Math.round((st.answered / st.total) * 100)}% of all calls` : '–'} />
           <Stat label="Call time" value={`${Math.floor(st.talk_seconds / 3600)}:${String(Math.floor((st.talk_seconds % 3600) / 60)).padStart(2, '0')} h`} />
         </SortableGrid>
       )}
       <div className="row" style={{ alignItems: 'center', marginBottom: 10 }}>
         <Tabs tabs={TABS} value={tab} onChange={setTab} />
         <div style={{ width: 260, marginLeft: 'auto' }} data-tour="calls-search">
-          <Input value={q} onChange={setQ} placeholder="Nummer, Name, Transkription…" />
+          <Input value={q} onChange={setQ} placeholder="Number, name, transcript…" />
         </div>
       </div>
       {!list.data ? (
@@ -205,11 +205,11 @@ function CallLog() {
             <thead>
               <tr>
                 <th></th>
-                <th>Kontakt</th>
+                <th>Contact</th>
                 <th>Status</th>
-                <th>Dauer</th>
-                <th>Wann</th>
-                <th>Voicemail / Aufnahme</th>
+                <th>Duration</th>
+                <th>When</th>
+                <th>Voicemail / recording</th>
                 <th></th>
               </tr>
             </thead>
@@ -219,11 +219,11 @@ function CallLog() {
                 const number = c.direction === 'in' ? c.from_number : c.to_number;
                 return (
                   <tr key={c.id} className={c.missed ? 'missed' : ''}>
-                    <td title={c.direction === 'in' ? 'eingehend' : 'ausgehend'}>
+                    <td title={c.direction === 'in' ? 'inbound' : 'outbound'}>
                       <Icon name={callIcon(c)} />
                     </td>
                     <td>
-                      {c.contact_id ? <Link to={`contacts/${c.contact_id}`}>{c.contact_name || name(c)}</Link> : <span className="muted">Unbekannt</span>}
+                      {c.contact_id ? <Link to={`contacts/${c.contact_id}`}>{c.contact_name || name(c)}</Link> : <span className="muted">Unknown</span>}
                       <div className="muted small">{number || 'Number blocked'}</div>
                       <CallMeta c={c} />
                     </td>
@@ -232,10 +232,10 @@ function CallLog() {
                       {String(c.reason).startsWith('ai') && (
                         <>
                           {' '}
-                          <Badge tone="purple">KI</Badge>
+                          <Badge tone="purple">AI</Badge>
                         </>
                       )}
-                      {c.missed && c.reason === 'closed' && <div className="muted small">außerhalb der Zeiten</div>}
+                      {c.missed && c.reason === 'closed' && <div className="muted small">outside business hours</div>}
                       {c.error && <div className="muted small">{c.error}</div>}
                     </td>
                     <td>{c.answered ? mmss(c.duration) : c.status === 'voicemail' ? mmss(c.recording_duration) : '–'}</td>
@@ -253,9 +253,9 @@ function CallLog() {
                         {c.has_recording && (
                           <button
                             className="icon-btn"
-                            title="Aufnahme delete (also for Twilio)"
-                            aria-label="Aufnahme delete"
-                            onClick={async () => confirmAsk('Aufnahme endgültig delete – also for Twilio?') && (await act(() => api.del(`/api/calls/${c.id}/recording`), 'Aufnahme deleted')) && list.reload()}
+                            title="Delete recording (including at Twilio)"
+                            aria-label="Delete recording"
+                            onClick={async () => confirmAsk('Permanently delete this recording – including at Twilio?') && (await act(() => api.del(`/api/calls/${c.id}/recording`), 'Recording deleted')) && list.reload()}
                           >
                             <Icon name="trash" size={14} />
                           </button>
@@ -269,7 +269,7 @@ function CallLog() {
           </table>
         </div>
       ) : (
-        <Empty>{tab === 'all' && !q ? 'still no Anrufe. Anrufe on deine Twilio-Nummer and Klicks on „Anrufen“ beim Kontakt landen here.' : 'Keine Anrufe in dieser Ansicht.'}</Empty>
+        <Empty>{tab === 'all' && !q ? 'No calls yet. Calls to your Twilio number and clicks on “Call” on a contact appear here.' : 'No calls in this view.'}</Empty>
       )}
     </>
   );

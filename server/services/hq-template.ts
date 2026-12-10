@@ -411,15 +411,15 @@ const dashboards: TemplateExtras['dashboards'] = [
 
 const weekly = (weekday: number) => ({ freq: 'weekly', interval: 1, weekdays: [weekday], mode: 'due', end: { type: 'never' } });
 const routines: TemplateExtras['routines'] = {
-  project: 'CEO-Routinen',
-  description: 'Die wiederkehrenden Aufgaben aus docs/company-playbook.md – täglich, wöchentlich, monatlich, quartalsweise, jährlich.',
+  project: 'CEO routines',
+  description: 'Recurring tasks from docs/company-playbook.md – daily, weekly, monthly, quarterly and yearly.',
   tasks: [
-    { title: 'Morgenrunde (15 Min.): Posteingang, Tickets mit SLA, Aufgaben, Testphasen', description: 'Reihenfolge: SLA-gefährdete Tickets → neue Nachrichten → heute fällige Aufgaben → Testphasen, die heute Tag 3/7/12 haben.', due_in_days: 1, recurrence: { freq: 'daily', interval: 1, mode: 'due', end: { type: 'never' } } },
-    { title: 'Wochen-Review (30 Min.) mit dem CEO-Cockpit', description: 'MRR, Testphasen, Lead → Kunde, Kündigungen, SLA-Quote. Drei Entscheidungen für die Woche notieren.', due_in_days: 1, recurrence: weekly(1) },
-    { title: 'Roadmap-Runde: Feature-Wünsche sichten', description: 'Kontakte mit Tag roadmap:wunsch und die Einsendungen „Feature-Wunsch“ durchgehen, Top 3 festhalten, Antworten schicken.', due_in_days: 4, recurrence: weekly(5) },
-    { title: 'Monatsabschluss: Rechnungen, Mahnungen, DATEV-Export, Kennzahlen', description: 'Offene Rechnungen und Mahnstufen prüfen, Belege vollständig, Export an die Steuerberatung, Monatszahlen ins Wiki.', due_in_days: 3, recurrence: { freq: 'monthly', interval: 1, day_of_month: 3, mode: 'due', end: { type: 'never' } } },
-    { title: 'Quartals-Review: Preise, Kanäle, Ziele, Rechte', description: 'Gewinnrechner mit echten Zahlen aktualisieren, Kanäle nach Kosten je Kunde bewerten, Ziele fürs nächste Quartal, Team-Rechte und API-Schlüssel prüfen.', due_in_days: 30, recurrence: { freq: 'monthly', interval: 3, mode: 'due', end: { type: 'never' } } },
-    { title: 'Jahres-Check: Jahresabschluss, AVV, Aufbewahrung, Versicherungen', description: 'Unterlagen an die Steuerberatung, Auftragsverarbeitungsverträge und Löschfristen prüfen, Datenschutz-Dokumentation aktualisieren.', due_in_days: 60, recurrence: { freq: 'yearly', interval: 1, mode: 'due', end: { type: 'never' } } },
+    { title: 'Morning round (15 min): inbox, SLA tickets, tasks, trial phases', description: 'Order: SLA-risk tickets → new messages → tasks due today → trials that hit day 3/7/12 today.', due_in_days: 1, recurrence: { freq: 'daily', interval: 1, mode: 'due', end: { type: 'never' } } },
+    { title: 'Weekly review (30 min) with the CEO cockpit', description: 'MRR, trials, lead → customer, cancellations, SLA rate. Note three decisions for the week.', due_in_days: 1, recurrence: weekly(1) },
+    { title: 'Roadmap round: review feature requests', description: 'Review contacts tagged roadmap:wish and “Feature request” submissions, keep a top 3, send replies.', due_in_days: 4, recurrence: weekly(5) },
+    { title: 'Month-end: invoices, dunning, DATEV export, KPIs', description: 'Check open invoices and dunning stages, complete receipts, export to the tax adviser, put monthly figures in the wiki.', due_in_days: 3, recurrence: { freq: 'monthly', interval: 1, day_of_month: 3, mode: 'due', end: { type: 'never' } } },
+    { title: 'Quarterly review: prices, channels, goals, permissions', description: 'Update the profit calculator with real figures, score channels by cost per customer, set next-quarter goals, check team permissions and API keys.', due_in_days: 30, recurrence: { freq: 'monthly', interval: 3, mode: 'due', end: { type: 'never' } } },
+    { title: 'Yearly check: accounts, DPAs, retention, insurance', description: 'Send documents to the tax adviser, review processing agreements and deletion periods, update privacy documentation.', due_in_days: 60, recurrence: { freq: 'yearly', interval: 1, mode: 'due', end: { type: 'never' } } },
   ],
 };
 

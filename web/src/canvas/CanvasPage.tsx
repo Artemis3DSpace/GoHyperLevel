@@ -112,10 +112,10 @@ function BoardList() {
 
   return (
     <>
-      <PageHead title="Canvas" sub="Unendliche Boards to Zeichnen, Planen and Gestalten – with Live-Daten from the CRM.">
+      <PageHead title="Canvas" sub="Infinite boards for drawing, planning and designing – with live CRM data.">
         <input className="cv-search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search for boards" aria-label="Search for boards" />
         <button className="btn" onClick={() => setCreating(true)} data-tour="canvas-new">
-          <Icon name="canvas" /> Neues Board
+          <Icon name="canvas" /> New board
         </button>
       </PageHead>
       <div className="cv-ai-new card" data-tour="canvas-ai-new">
@@ -124,17 +124,17 @@ function BoardList() {
           value={prompt}
           onChange={(e) => setPrompt(e.target.value)}
           onKeyDown={(e) => e.key === 'Enter' && !busy && void drawNew()}
-          placeholder="Neues Board with KI: „Kundenreise for unseren Onlinekurs“, „Wireframe a Landingpage“ …"
+          placeholder='New board with AI: “Customer journey for our online course”, “Wireframe a landing page” …'
           disabled={busy}
-          aria-label="Board von der KI zeichnen lassen"
+          aria-label="Have AI draw a board"
         />
         <button className="btn" onClick={drawNew} disabled={busy || !prompt.trim()}>
-          {busy ? 'KI zeichnet …' : 'Zeichnen lassen'}
+          {busy ? 'AI is drawing…' : 'Draw with AI'}
         </button>
       </div>
       {!!list.data?.mentions && (
         <p className="cv-mention-note" data-tour="canvas-mentions">
-          <Icon name="chat" /> Du wurdest in {list.data.mentions} offenen Kommentar{list.data.mentions === 1 ? '' : 'en'} erwähnt.
+          <Icon name="chat" /> You were mentioned in {list.data.mentions} open comment{list.data.mentions === 1 ? '' : 's'}.
         </p>
       )}
       {list.loading && !list.data ? (
@@ -146,7 +146,7 @@ function BoardList() {
           tour="canvas-empty-list"
           action={
             <button className="btn" onClick={() => setCreating(true)}>
-              Erstes Board anlegen
+              Create first board
             </button>
           }
         >

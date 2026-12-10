@@ -369,12 +369,12 @@ ${k.plan.name}`, status: 'in_bearbeitung' });
 // --- knowledge: wiki, team chat, community ----------------------------------------------------------------------------------------------
 
 const WIKI: [title: string, body: string][] = [
-  ['Willkommen im Team-Handbuch', '# Willkommen\n\nHier steht alles, was neue Kolleginnen und Kollegen in der ersten Woche brauchen: Ablaeufe, Ansprechpartner und Checklisten.\n\n- Erfundener Demo-Inhalt\n- Du kannst alles frei bearbeiten'],
-  ['Erster Arbeitstag', '## Checkliste\n\n1. Zugang zu Email und Postfach einrichten\n2. Team vorstellen\n3. Erste Aufgaben mit der Patin oder dem Paten durchgehen\n4. Feedback-Gespraech am Freitag'],
-  ['So gehen wir mit Anfragen um', '## Antwortzeiten\n\nJede Anfrage bekommt innerhalb eines Werktags eine Antwort. Dringende Faelle (Ausfall, Stoerung) rufen wir innerhalb von zwei Stunden zurueck.\n\n## Ablauf\n\n1. Anfrage im Posteingang pruefen\n2. Kontakt anlegen oder ergaenzen\n3. Angebot oder Termin anbieten'],
-  ['Preisliste und Angebote', '## Grundsaetze\n\n- Angebote sind 30 Tage gueltig.\n- Rabatte ueber 10 % nur nach Ruecksprache.\n- Jede Rechnung nennt Leistungsdatum und Zahlungsziel.'],
-  ['Checkliste Monatsabschluss', '- Offene Rechnungen pruefen und nachfassen\n- Zahlungseingaenge abgleichen\n- Bewertungen anfragen\n- Monatsbericht verschicken'],
-  ['Datenschutz im Alltag', '## Regeln\n\n- Kein Versand personenbezogener Daten per Messenger.\n- Bildschirm sperren beim Verlassen des Platzes.\n- Auskunftsanfragen sofort an die Leitung weitergeben.'],
+  ['Welcome to the team handbook', '# Welcome\n\nEverything new colleagues need in their first week: processes, contacts and checklists.\n\n- Fictional demo content\n- You can edit everything freely'],
+  ['First day at work', '## Checklist\n\n1. Set up email and mailbox access\n2. Meet the team\n3. Walk through first tasks with your buddy\n4. Feedback conversation on Friday'],
+  ['How we handle enquiries', '## Response times\n\nEvery enquiry gets a reply within one working day. Urgent cases (outage, incident) we call back within two hours.\n\n## Process\n\n1. Check the enquiry in the inbox\n2. Create or update the contact\n3. Offer a quote or appointment'],
+  ['Price list and quotes', '## Principles\n\n- Quotes are valid for 30 days.\n- Discounts over 10% only after consultation.\n- Every invoice names the service date and payment terms.'],
+  ['Month-end checklist', '- Review and chase open invoices\n- Reconcile payments received\n- Request reviews\n- Send the monthly report'],
+  ['Privacy day to day', '## Rules\n\n- Do not send personal data via messenger.\n- Lock your screen when leaving your desk.\n- Pass subject-access requests to leadership immediately.'],
 ];
 const CHAT: [channel: string, topic: string, messages: string[]][] = [
   ['allgemein', 'Alles fuers ganze Team', ['Guten Morgen zusammen! ☕', 'Heute Nachmittag ist Teamrunde um 15 Uhr.', 'Neue Bewertung eingegangen – 5 Sterne 🎉', 'Please denkt an die Zeiterfassung vor dem Wochenende.', 'Danke an alle fuer den starken Monat!']],
@@ -384,7 +384,7 @@ const CHAT: [channel: string, topic: string, messages: string[]][] = [
 
 /** A team wiki with pages, team chat channels with a conversation each. */
 export async function seedKnowledge(k: Kit) {
-  const space = await k.call('POST', '/api/wiki/spaces', { name: 'Team-Handbuch', icon: '📘', description: 'Ablaeufe, Checklisten und Wissen des Teams' });
+  const space = await k.call('POST', '/api/wiki/spaces', { name: 'Team handbook', icon: '📘', description: 'Processes, checklists and team knowledge' });
   if (space?.id) {
     const home = await k.call('POST', '/api/wiki/pages', { space_id: space.id, title: WIKI[0][0], body: WIKI[0][1], icon: '👋' });
     for (const [title, body] of WIKI.slice(1)) await k.call('POST', '/api/wiki/pages', { space_id: space.id, parent_id: home?.id, title, body });
