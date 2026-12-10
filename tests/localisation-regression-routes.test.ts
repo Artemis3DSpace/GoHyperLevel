@@ -142,3 +142,45 @@ describe('localisation regression routes (P1)', () => {
     );
   });
 });
+
+describe('localisation regression routes (owner-approved Academy)', () => {
+  /** OWNER APPROVED /app/academy — must not regress to German handover/tour chrome or Start→Home overlay. */
+  it('Academy handover, handbook EN, and academy catalog stay UK English', () => {
+    const ho = read('web/src/tour/handover.tsx');
+    expect(ho).toContain("label: 'Stripe (online payments)'");
+    expect(ho).toContain("label: 'Google reviews / Business Profile'");
+    expect(ho).toContain("label: 'Moving over from HubSpot'");
+    expect(ho).toContain("off('No move from HubSpot')");
+    expect(ho).toContain('Handover status');
+    expect(ho).toContain('Open items');
+    expect(ho).toContain('This sub-account');
+    expect(ho).not.toMatch(/Online-Zahlung|Google-Bewertungen|Kein Umzug aus HubSpot|Offene Punkte|Dieser Sub-Account/);
+
+    const hb = read('web/src/tour/handbook.en.ts');
+    expect(hb).toContain("'Werkstatt: Wünsche bauen lassen': 'Workshop: have wishes built'");
+    expect(hb).not.toMatch(/'Werkstatt: Wünsche bauen lassen': 'Werkstatt:/);
+
+    const ac = read('web/src/i18n/en/academy.ts');
+    expect(ac).toContain("Start: 'Start'");
+    expect(ac).toContain("Starten: 'Start'");
+
+    const page = read('web/src/pages/Academy.tsx');
+    expect(page).toContain("t('Starten')");
+
+    const tel = read('server/modules/telephony.ts');
+    expect(tel).toContain("!numbers.length && 'Twilio number'");
+    expect(tel).toContain("!forward.length && 'Forwarding number (your phone)'");
+    expect(tel).not.toContain("!numbers.length && 'Twilio-Nummer'");
+    expect(tel).not.toContain("!forward.length && 'Weiterleitungsnummer (dein Handy)'");
+  });
+
+  it('overlay maps Academy Werkstatt title to Workshop and does not map Start→Home', () => {
+    const map = JSON.parse(read('web/src/i18n/overlay-map.json')) as Record<string, string>;
+    const supp = JSON.parse(read('web/src/i18n/overlay-supplement.json')) as Record<string, string>;
+    expect(map['Werkstatt: Wünsche bauen lassen']).toBe('Workshop: have wishes built');
+    expect(supp['Werkstatt: Wünsche bauen lassen']).toBe('Workshop: have wishes built');
+    // JSX English overlay would turn tour “Start” into “Home” if this key returned.
+    expect(map['Start']).not.toBe('Home');
+    expect(supp['Start']).toBeUndefined();
+  });
+});

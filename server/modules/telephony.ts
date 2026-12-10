@@ -129,8 +129,8 @@ export function telephonyConfig(app: App, locationId: string): Config {
   const missing = [
     !accountSid && 'Account SID',
     !token && 'Auth Token',
-    !numbers.length && 'Twilio-Nummer',
-    !forward.length && 'Weiterleitungsnummer (dein Handy)',
+    !numbers.length && 'Twilio number',
+    !forward.length && 'Forwarding number (your phone)',
   ].filter(Boolean) as string[];
   return { s, accountSid, token, numbers, forward, ownToken: !!row?.auth_token, smsFallback, ready: !missing.length, missing };
 }

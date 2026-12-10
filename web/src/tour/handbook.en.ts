@@ -620,7 +620,7 @@ export const HANDBOOK_EN: Record<string, string> = {
   'with your eigenen Claude-, OpenAI- or OpenRouter-Key kleine Apps and Websites in Chat bauen, in the Vorschau check and under a eigenen Adresse veröffentlichen.': 'With your own Claude, OpenAI or OpenRouter key, build small apps and websites in the chat, check them in the preview and publish them at their own address.',
   'KI-Studio: Bilder, Videos & Sprache': 'AI studio: images, videos & voice',
   'with your eigenen KI-Anbieter (fal.ai, kie.ai, Replicate, OpenAI, Gemini, ElevenLabs …) Bilder, Videos, Musik and Sprache erzeugen – with jedem Modell.': 'Generate images, videos, music and speech with your own AI provider (fal.ai, kie.ai, Replicate, OpenAI, Gemini, ElevenLabs …) – with any model.',
-  'Werkstatt: Wünsche bauen lassen': 'Werkstatt: have wishes built',
+  'Werkstatt: Wünsche bauen lassen': 'Workshop: have wishes built',
   'from einem Wunsch is a Plan, after deiner Bestätigung a Einrichtung or a eigenes Plugin – only nur for dich.': 'A wish becomes a plan and, after your confirmation, a setup or a plugin of your own – at first just for you.',
   'Marktplatz: Plugins entdecken and installieren': 'Marketplace: discovering and installing plugins',
   'Plugins with Kategorien, Suche, Live-Vorschau and Bewertungen – installieren with a klaren Berechtigungsliste.': 'Plugins with categories, search, live preview and ratings – installed with a clear list of permissions.',

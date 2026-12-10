@@ -36,7 +36,7 @@ const CHECKS: Check[] = [
     load: async () => {
       const l = await api.get('/api/location');
       const e = l.settings?.email ?? {};
-      return e.provider && e.provider !== 'log' ? ok(`SMTP ${e.host ?? ''}`.trim()) : missing('Nur speichern – es geht keine E-Mail raus');
+      return e.provider && e.provider !== 'log' ? ok(`SMTP ${e.host ?? ''}`.trim()) : missing('Save only – no email goes out');
     },
   },
   {
@@ -48,18 +48,18 @@ const CHECKS: Check[] = [
     load: async () => {
       const l = await api.get('/api/location');
       const p = l.settings?.sms?.provider;
-      return p && p !== 'log' ? ok(p === 'twilio' ? 'Twilio' : 'HTTP-Gateway') : off('Nur speichern');
+      return p && p !== 'log' ? ok(p === 'twilio' ? 'Twilio' : 'HTTP gateway') : off('Save only');
     },
   },
   {
     key: 'invoices',
-    label: 'Rechnungsdaten (IBAN, Steuernummer)',
+    label: 'Invoice details (IBAN, tax number)',
     scope: 'location',
     to: 'settings/billing',
     load: async () => {
       const l = await api.get('/api/location');
       const s = l.settings?.invoices ?? {};
-      return s.iban && (s.tax_id || s.small_business) ? ok('IBAN and Steuerangaben hinterlegt') : missing(!s.iban ? 'IBAN fehlt' : 'Steuernummer / USt-ID fehlt');
+      return s.iban && (s.tax_id || s.small_business) ? ok('IBAN and tax details on file') : missing(!s.iban ? 'IBAN missing' : 'Tax number / VAT ID missing');
     },
   },
   {
@@ -76,24 +76,24 @@ const CHECKS: Check[] = [
   },
   {
     key: 'telephony',
-    label: 'Telefonie (Twilio)',
+    label: 'Telephony (Twilio)',
     scope: 'location',
     to: 'settings/telephony',
     optional: true,
     load: async () => {
       const s = await api.get('/api/calls/status');
-      return s.ready ? ok((s.numbers ?? []).join(', ') || 'ready') : off(s.missing?.length ? `Fehlt: ${s.missing.join(', ')}` : 'Not set');
+      return s.ready ? ok((s.numbers ?? []).join(', ') || 'ready') : off(s.missing?.length ? `Missing: ${s.missing.join(', ')}` : 'Not set');
     },
   },
   {
     key: 'phone',
-    label: 'Browser-Telefon',
+    label: 'Browser phone',
     scope: 'location',
     to: 'settings/telephony',
     optional: true,
     load: async () => {
       const s = await api.get('/api/phone/status');
-      return s.enabled && s.ready ? ok('ready') : off(s.enabled ? `Fehlt: ${(s.missing ?? []).join(', ')}` : 'Off');
+      return s.enabled && s.ready ? ok('ready') : off(s.enabled ? `Missing: ${(s.missing ?? []).join(', ')}` : 'Off');
     },
   },
   {
@@ -116,30 +116,30 @@ const CHECKS: Check[] = [
     load: async () => {
       const s = await api.get('/api/voice-ai/settings');
       const mode = s.settings?.mode ?? 'off';
-      return mode !== 'off' ? (s.ai_ready && s.telephony_ready ? ok(`Modus: ${mode}`) : missing(s.ai_problem || 'Telefonie nicht bereit')) : off('Off');
+      return mode !== 'off' ? (s.ai_ready && s.telephony_ready ? ok(`Mode: ${mode}`) : missing(s.ai_problem || 'Telephony not ready')) : off('Off');
     },
   },
   {
     key: 'stripe',
-    label: 'Stripe (Online-Zahlung)',
+    label: 'Stripe (online payments)',
     scope: 'location',
     to: 'settings/stripe',
     optional: true,
     load: async () => {
       const s = await api.get('/api/stripe');
       if (!s.connected) return off('Not connected');
-      return s.webhook_set ? ok(`${s.account?.name ?? 'connected'}${s.live ? ' · Live' : ' · Testmodus'}`) : missing('Webhook-Signing-Secret fehlt – Zahlungen werden nicht verbucht');
+      return s.webhook_set ? ok(`${s.account?.name ?? 'connected'}${s.live ? ' · Live' : ' · Test mode'}`) : missing('Webhook signing secret missing – payments will not be recorded');
     },
   },
   {
     key: 'google',
-    label: 'Google-Bewertungen / Unternehmensprofil',
+    label: 'Google reviews / Business Profile',
     scope: 'location',
     to: 'settings/reviews',
     optional: true,
     load: async () => {
       const [b, p] = await Promise.all([api.get('/api/google-reviews/business').catch(() => ({})), api.get('/api/google-reviews/settings').catch(() => ({}))]);
-      if (b.connected) return b.needs_reconnect ? missing('Unternehmensprofil neu verbinden') : ok(b.location_title || 'Unternehmensprofil verbunden');
+      if (b.connected) return b.needs_reconnect ? missing('Reconnect Business Profile') : ok(b.location_title || 'Business Profile connected');
       return p.api_key_set && p.place_id ? ok(p.place_name || 'Places API') : off('Not connected');
     },
   },
@@ -185,7 +185,7 @@ const CHECKS: Check[] = [
   },
   {
     key: 'hubspot',
-    label: 'Umzug aus HubSpot',
+    label: 'Moving over from HubSpot',
     scope: 'location',
     to: 'settings/import',
     optional: true,
@@ -193,63 +193,63 @@ const CHECKS: Check[] = [
       const s = await api.get('/api/import/hubspot');
       const job = s.job;
       if (job?.status === 'running') return ok('Import running now');
-      if (job && job.status !== 'done') return missing('Import unterbrochen – under Settings → Import fortsetzen');
-      if (job) return ok(`Importiert am ${d(job.finished_at ?? job.updated_at)}${s.connection?.connected ? ' · Token noch verbunden (nach dem Umzug trennen)' : ''}`);
-      return s.connection?.connected ? missing('Verbunden, aber noch nicht importiert') : off('Kein Umzug aus HubSpot');
+      if (job && job.status !== 'done') return missing('Import interrupted – resume under Settings → Import');
+      if (job) return ok(`Imported on ${d(job.finished_at ?? job.updated_at)}${s.connection?.connected ? ' · Token still connected (disconnect after the move)' : ''}`);
+      return s.connection?.connected ? missing('Connected, but not imported yet') : off('No move from HubSpot');
     },
   },
   {
     key: 'branding',
-    label: 'White-Label (Name, Logo, App-Domain)',
+    label: 'White label (name, logo, app domain)',
     scope: 'agency',
     to: 'agency/branding',
     load: async () => {
       const b = await api.get('/api/agency/branding');
-      const dom = b.app_domain ? `${b.app_domain}${b.app_domain_status?.status === 'active' ? '' : ' (noch nicht aktiv)'}` : 'keine eigene Domain';
+      const dom = b.app_domain ? `${b.app_domain}${b.app_domain_status?.status === 'active' ? '' : ' (not active yet)'}` : 'no custom domain';
       return b.name && b.name !== 'HyperLevel' ? ok(`${b.name} · ${dom}`) : missing('Agency name and logo missing');
     },
   },
   {
     key: 'domains',
-    label: 'Eigene Domains',
+    label: 'Custom domains',
     scope: 'agency',
     to: 'agency/domains',
     optional: true,
     load: async () => {
       const s = await api.get('/api/agency/domains');
       const list: any[] = s.domains ?? [];
-      if (!list.length) return off('Keine eingetragen');
+      if (!list.length) return off('None added');
       const bad = list.filter((x) => x.status !== 'active');
-      return bad.length ? missing(`${bad.length} von ${list.length} nicht aktiv: ${bad.map((x) => x.domain).slice(0, 3).join(', ')}`) : ok(`${list.length} aktiv`);
+      return bad.length ? missing(`${bad.length} of ${list.length} not active: ${bad.map((x) => x.domain).slice(0, 3).join(', ')}`) : ok(`${list.length} active`);
     },
   },
   {
     key: 'oauth',
-    label: 'Google-/Microsoft-Anmeldung (OAuth)',
+    label: 'Google/Microsoft sign-in (OAuth)',
     scope: 'agency',
     to: 'agency/integrations/setup',
     optional: true,
     load: async () => {
       const s = await api.get('/api/agency/oauth');
       const on = [s.google?.configured && 'Google', s.microsoft?.configured && 'Microsoft'].filter(Boolean);
-      return on.length ? ok(on.join(', ')) : off('Keine OAuth-App');
+      return on.length ? ok(on.join(', ')) : off('No OAuth app');
     },
   },
   {
     key: 'mail',
-    label: 'Postfach-Sync (IMAP)',
+    label: 'Mailbox sync (IMAP)',
     scope: 'agency',
     to: 'agency/integrations/setup',
     optional: true,
     load: async () => {
       const list: any[] = await api.get('/api/agency/mail-accounts');
       const on = list.filter((m) => m.enabled);
-      return on.length ? ok(on.map((m) => m.own_address || m.username).join(', ')) : off('Kein Postfach');
+      return on.length ? ok(on.map((m) => m.own_address || m.username).join(', ')) : off('No mailbox');
     },
   },
   {
     key: 'supabase',
-    label: 'Supabase-Spiegel',
+    label: 'Supabase mirror',
     scope: 'agency',
     to: 'agency/integrations/setup',
     optional: true,
@@ -260,7 +260,7 @@ const CHECKS: Check[] = [
   },
   {
     key: 'todoist',
-    label: 'Todoist-Abgleich',
+    label: 'Todoist sync',
     scope: 'agency',
     to: 'agency/integrations/setup',
     optional: true,
@@ -277,7 +277,7 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/saas/settings');
-      return s.connected ? (s.webhook_set ? ok(`${s.account?.name ?? 'connected'}${s.live ? ' · Live' : ' · Testmodus'}`) : missing('Webhook-Signing-Secret fehlt')) : off('Nicht genutzt');
+      return s.connected ? (s.webhook_set ? ok(`${s.account?.name ?? 'connected'}${s.live ? ' · Live' : ' · Test mode'}`) : missing('Webhook signing secret missing')) : off('Not used');
     },
   },
   {
@@ -287,11 +287,11 @@ const CHECKS: Check[] = [
     to: 'settings/locations',
     load: async () => {
       const s = await api.get('/api/admin/backups');
-      if (!s.enabled) return missing('Automatische Backups sind aus (PGHL_BACKUPS=0)');
+      if (!s.enabled) return missing('Automatic backups are off (PGHL_BACKUPS=0)');
       const latest = (s.backups ?? [])[0];
-      if (!latest) return missing('Noch kein Backup vorhanden');
+      if (!latest) return missing('No backup yet');
       const age = (Date.now() - new Date(latest.at).getTime()) / 864e5;
-      return age > 2 ? missing(`Letztes Backup vom ${d(latest.at)}`) : ok(`Letztes Backup ${d(latest.at)}`);
+      return age > 2 ? missing(`Last backup from ${d(latest.at)}`) : ok(`Last backup ${d(latest.at)}`);
     },
   },
   {
@@ -307,16 +307,16 @@ const CHECKS: Check[] = [
   },
   {
     key: 'mobile',
-    label: 'Android-App (Handy gekoppelt)',
+    label: 'Android app (phone paired)',
     scope: 'agency',
     to: 'settings/account',
     optional: true,
     load: async () => {
       const [release, devices] = await Promise.all([api.get('/api/mobile/app').catch(() => null), api.get('/api/mobile/devices').catch(() => [])]);
-      if (!release) return off('Die App ist noch nicht hochgeladen');
+      if (!release) return off('The app has not been uploaded yet');
       const list: any[] = Array.isArray(devices) ? devices : [];
       const version = release.version_name ? ` · App ${release.version_name}` : '';
-      return list.length ? ok(`${list.length} ${list.length === 1 ? 'Phone' : 'Handys'} gekoppelt${version}`) : off(`Noch kein Handy gekoppelt${version}`);
+      return list.length ? ok(`${list.length} phone${list.length === 1 ? '' : 's'} paired${version}`) : off(`No phone paired yet${version}`);
     },
   },
 ];
@@ -349,12 +349,12 @@ export function Handover() {
   const unread = real.reduce((s, p) => s + (p.stats?.unread ?? 0), 0);
   const required = CHECKS.filter((c) => !c.optional);
   const crit: { text: string; to: string }[] = [
-    ...no2fa.map((u) => ({ text: `${u.name} (Admin) hat keinen Zwei-Faktor-Login`, to: 'settings/account' })),
+    ...no2fa.map((u) => ({ text: `${u.name} (admin) has no two-factor login`, to: 'settings/account' })),
     ...required.filter((c) => res[c.key]?.state === 'missing').map((c) => ({ text: `${c.label}: ${res[c.key].detail}`, to: c.to })),
     ...CHECKS.filter((c) => c.optional && res[c.key]?.state === 'missing').map((c) => ({ text: `${c.label}: ${res[c.key].detail}`, to: c.to })),
-    ...down.map((p) => ({ text: `Website von „${p.name}“ ist nicht erreichbar`, to: 'agency/projects' })),
+    ...down.map((p) => ({ text: `Website for “${p.name}” is unreachable`, to: 'agency/projects' })),
     ...(overdue ? [{ text: `${overdue} overdue task${overdue === 1 ? '' : 's'} across all projects`, to: 'agency/tasks' }] : []),
-    ...(unread > 20 ? [{ text: `${unread} ungelesene Nachrichten in allen Projekten`, to: 'agency/projects' }] : []),
+    ...(unread > 20 ? [{ text: `${unread} unread messages across all projects`, to: 'agency/projects' }] : []),
   ];
   const loc = session.locations.find((l) => l.id === session.locationId)?.name ?? '';
   const done = CHECKS.filter((c) => res[c.key]?.state === 'ok').length;
@@ -384,12 +384,12 @@ export function Handover() {
           <Icon name="shield" size={18} /> Handover status
         </h2>
         <span className="muted small">
-          {done} von {CHECKS.length} Punkten eingerichtet · Geheimnisse werden nie angezeigt
+          {done} of {CHECKS.length} items set up · secrets are never shown
         </span>
       </div>
       <div className="ho-grid">
         <div>
-          <h3>Offene Punkte</h3>
+          <h3>Open items</h3>
           {users === null || projects === null ? (
             <Spinner />
           ) : crit.length ? (
@@ -406,10 +406,10 @@ export function Handover() {
             </ul>
           ) : (
             <p className="tour-ok">
-              <Icon name="ok" size={15} /> Nichts Dringendes offen.
+              <Icon name="ok" size={15} /> Nothing urgent open.
             </p>
           )}
-          <h3 style={{ marginTop: 14 }}>Wer hat Zugang?</h3>
+          <h3 style={{ marginTop: 14 }}>Who has access?</h3>
           {users === null ? (
             <Spinner />
           ) : (
@@ -423,7 +423,7 @@ export function Handover() {
                       {u.role === 'admin' ? 'Agency admin — sees everything' : `Member · ${u.locations?.length ?? 0} Sub-Account(s) · ${u.permissions ? `${u.permissions.length} areas` : 'all areas'}`}
                     </small>
                   </span>
-                  {u.totp_enabled ? <Badge tone="green">2FA</Badge> : <Badge tone={u.role === 'admin' ? 'red' : 'gray'}>ohne 2FA</Badge>}
+                  {u.totp_enabled ? <Badge tone="green">2FA</Badge> : <Badge tone={u.role === 'admin' ? 'red' : 'gray'}>no 2FA</Badge>}
                 </li>
               ))}
             </ul>
@@ -433,7 +433,7 @@ export function Handover() {
           </p>
         </div>
         <div>
-          <h3>Dieser Sub-Account{loc ? `: ${loc}` : ''}</h3>
+          <h3>This sub-account{loc ? `: ${loc}` : ''}</h3>
           <ul className="ho-list">
             {CHECKS.filter((c) => c.scope === 'location').map((c) => (
               <Row key={c.key} c={c} />

@@ -59,7 +59,7 @@ function TourCard({ tour, p }: { tour: Tour; p?: TourProgress }) {
       <div className="actions">
         {p?.done && <Badge tone="green">{t('✓ done')}</Badge>}
         <button className={`btn small${p?.done ? ' secondary' : ''}`} onClick={() => startTour(tour.id, at)}>
-          <Icon name="play" size={14} /> {at ? t('Continue') : p?.done ? t('Again') : t('Start')}
+          <Icon name="play" size={14} /> {at ? t('Continue') : p?.done ? t('Again') : t('Starten')}
         </button>
         {p && !p.done && at > 0 && (
           <button className="btn small ghost" onClick={() => act(() => resetTour(tour.id)).then(() => startTour(tour.id, 0))}>
