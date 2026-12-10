@@ -84,15 +84,15 @@ function Plans() {
               </span>
             </div>
             <div className="calc-grid-f">
-              <N p={`pricing.plans.${i}.mix`} label="Kunden-Anteil" />
-              <N p={`pricing.plans.${i}.base_price`} label="Grundpreis" />
-              <N p={`pricing.plans.${i}.included_units`} label="Inklusive Einheiten" unit="pcs" />
-              <N p={`pricing.plans.${i}.unit_price`} label="Je weitere Einheit" />
-              <N p={`pricing.plans.${i}.cap`} label="Deckel (0 = keiner)" />
-              <N p={`pricing.plans.${i}.setup_fee`} label="Einrichtung einmalig" />
-              <N p={`pricing.plans.${i}.users`} label="Nutzer je Kunde" unit="Nutzer" />
-              <N p={`pricing.plans.${i}.avg_units`} label="Ø Einheiten (0 = Vorgabe)" unit="pcs" />
-              <N p={`pricing.plans.${i}.extra_cost`} label="Zusatzkosten" />
+              <N p={`pricing.plans.${i}.mix`} label="Customer share" />
+              <N p={`pricing.plans.${i}.base_price`} label="Base price" />
+              <N p={`pricing.plans.${i}.included_units`} label="Included units" unit="pcs" />
+              <N p={`pricing.plans.${i}.unit_price`} label="Per extra unit" />
+              <N p={`pricing.plans.${i}.cap`} label="Cap (0 = none)" />
+              <N p={`pricing.plans.${i}.setup_fee`} label="One-off setup" />
+              <N p={`pricing.plans.${i}.users`} label="Users per customer" unit="users" />
+              <N p={`pricing.plans.${i}.avg_units`} label="Avg units (0 = default)" unit="pcs" />
+              <N p={`pricing.plans.${i}.extra_cost`} label="Extra costs" />
               <T p={`pricing.plans.${i}.note`} label="Note" wide />
             </div>
           </div>
@@ -197,8 +197,8 @@ function CustomersSection() {
         <N p="customers.count" label="Zahlende Kunden" unit="Customers" />
         <N p="customers.avg_units" label="Ø Einheiten je Kunde" unit="pcs" />
         <N p="customers.churn" label="Withdrawals" />
-        <N p="customers.max_lifetime_months" label="Höchste Laufzeit" />
-        <N p="customers.b2b_share" label="Geschäftskunden" />
+        <N p="customers.max_lifetime_months" label="Maximum term" />
+        <N p="customers.b2b_share" label="Business customers" />
         <N p="customers.eu_share" label="Kunden im EU-Ausland" />
       </div>
       <h4>Verteilung der Einheiten</h4>
@@ -285,7 +285,7 @@ function CostLine({ p, title }: { p: string; title: string }) {
 
 function CostsSection() {
   return (
-    <Sec title="Variable Kosten" tour="calc-costs" hint="Gebühren, Hosting, KI, Support">
+    <Sec title="Variable costs" tour="calc-costs" hint="Fees, hosting, AI, support">
       <h4>Zahlungsanbieter</h4>
       <Methods />
       <h4>Kosten, die mit jedem Kunden steigen</h4>
@@ -398,8 +398,8 @@ function TaxSection() {
             <Chk p="tax.joint" label="Zusammenveranlagung (Splitting)" />
             <Chk p="tax.church.enabled" label="Kirchensteuer" />
             {input.tax.church.enabled && <N p="tax.church.rate" label="Kirchensteuersatz" />}
-            <N p="tax.other_income" label="Weitere Einkünfte" />
-            <N p="tax.deductions" label="Weitere Abzüge" />
+            <N p="tax.other_income" label="Other income" />
+            <N p="tax.deductions" label="Other deductions" />
             <N p="tax.vorsorge_monat" label="Kranken-/Rentenversicherung" />
             <N p="tax.soli.rate" label="Soli" />
             <N p="tax.soli.freigrenze" label="Soli-Freigrenze" />

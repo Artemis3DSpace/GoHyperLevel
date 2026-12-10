@@ -12,11 +12,11 @@ const API = 'https://api.mollie.com/v2';
 export const MOLLIE_METHODS: [string, string][] = [
   ['ideal', 'iDEAL'],
   ['creditcard', 'Kreditkarte'],
-  ['banktransfer', 'SEPA-Überweisung'],
+  ['banktransfer', 'SEPA bank transfer'],
   ['klarna', 'Klarna'],
   ['bancontact', 'Bancontact'],
   ['eps', 'eps'],
-  ['paypal', 'PayPal (über Mollie)'],
+  ['paypal', 'PayPal (via Mollie)'],
   ['applepay', 'Apple Pay'],
 ];
 export const isMollieKey = (k: string) => /^(test|live)_[A-Za-z0-9]{20,}$/.test(k);

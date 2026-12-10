@@ -105,7 +105,7 @@ export function MetaSettings() {
           <Field label="Telefonnummer-ID" hint="WhatsApp → API-Einrichtung: „Phone number ID“ (nicht die Telefonnummer selbst)">
             <Input value={f.wa_phone_number_id} onChange={(v) => set({ wa_phone_number_id: v })} placeholder="z. B. 106540352242922" inputMode="numeric" />
           </Field>
-          <Field label="WhatsApp-Business-Konto-ID" hint="„WhatsApp Business Account ID“ – nötig for Vorlagen">
+          <Field label="WhatsApp Business account ID" hint="“WhatsApp Business Account ID” – required for templates">
             <Input value={f.wa_business_account_id} onChange={(v) => set({ wa_business_account_id: v })} placeholder="z. B. 102290129340398" inputMode="numeric" />
           </Field>
           <Field label="Dauerhafter Zugriffstoken" hint="Von einem System-Benutzer in Business-Manager (läuft not ab), Rechte whatsapp_business_messaging + whatsapp_business_management">
@@ -171,7 +171,7 @@ export function MetaSettings() {
         </div>
         <ResultLine r={results.webhook} />
         <p className="muted small" style={{ marginBottom: 0 }}>
-          <b>Kosten:</b> Antworten im 24-Stunden-Fenster sind kostenlos, WhatsApp-Vorlagen außerhalb kosten je Nachricht (Meta-Preisliste). Messenger und Instagram sind kostenlos.
+          <b>Cost:</b> Replies inside the 24-hour window are free; WhatsApp templates outside it cost per message (Meta price list). Messenger and Instagram are free.
         </p>
       </div>
     </div>

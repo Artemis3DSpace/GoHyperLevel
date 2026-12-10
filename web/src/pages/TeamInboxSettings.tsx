@@ -121,7 +121,7 @@ function Rules({ tab }: { tab: string }) {
           <div className="tx-checks">
             <Check checked={a.respect_availability} onChange={(v) => edit((d) => (d.assignment.respect_availability = v))} label="Abwesende and pausierte Personen überspringen" />
             <Check checked={a.prefer_contact_owner} onChange={(v) => edit((d) => (d.assignment.prefer_contact_owner = v))} label="Zuständige Person des Kontakts zuerst" />
-            <Check checked={a.reassign_when_away} onChange={(v) => edit((d) => (d.assignment.reassign_when_away = v))} label="is the zuständige Person abwesend, geht the nächste Nachricht to jemand anderen" />
+            <Check checked={a.reassign_when_away} onChange={(v) => edit((d) => (d.assignment.reassign_when_away = v))} label="If the assigned person is away, the next message goes to someone else" />
             <Check checked={a.assign_on_reply} onChange={(v) => edit((d) => (d.assignment.assign_on_reply = v))} label="Wer eine nicht zugewiesene Konversation beantwortet, bekommt sie" />
           </div>
           </MoreFields>
@@ -179,8 +179,8 @@ function Rules({ tab }: { tab: string }) {
           <MoreFields id="inbox-notifications" label="Notifications" values={[draft.notifications.assign_email, draft.notifications.mention_email]}>
           <div className="tx-checks">
             <Check checked={draft.notifications.assign_push} onChange={(v) => edit((d) => (d.notifications.assign_push = v))} label="Zuweisung per Push and in the App melden" />
-            <Check checked={draft.notifications.assign_email} onChange={(v) => edit((d) => (d.notifications.assign_email = v))} label="Zuweisung zusätzlich per E-Mail" />
-            <Check checked={draft.notifications.mention_email} onChange={(v) => edit((d) => (d.notifications.mention_email = v))} label="Erwähnungen in Notizen zusätzlich per E-Mail" />
+            <Check checked={draft.notifications.assign_email} onChange={(v) => edit((d) => (d.notifications.assign_email = v))} label="Also notify assignment by email" />
+            <Check checked={draft.notifications.mention_email} onChange={(v) => edit((d) => (d.notifications.mention_email = v))} label="Also notify mentions in notes by email" />
           </div>
           </MoreFields>
         </>

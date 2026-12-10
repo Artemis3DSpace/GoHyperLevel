@@ -187,7 +187,7 @@ describe('settings', () => {
     expect((await t.api.put('/api/pay/providers/mollie', { api_key: 'test_wrongMollieKeyForTests000000' })).status).toBe(400);
     const ok = await t.api.put('/api/pay/providers/mollie', { api_key: MOLLIE_KEY });
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
-    expect(ok.data.providers.find((p: any) => p.id === 'mollie')).toMatchObject({ ready: true, methods: ['iDEAL', 'Kreditkarte', 'SEPA-Überweisung', 'Klarna'] });
+    expect(ok.data.providers.find((p: any) => p.id === 'mollie')).toMatchObject({ ready: true, methods: ['iDEAL', 'Card', 'SEPA bank transfer', 'Klarna'] });
     expect((await t.api.post('/api/pay/providers/mollie/test', {})).data).toMatchObject({ ok: true, mode: 'test', methods: ['ideal', 'creditcard', 'klarna'] });
     expect((await t.api.put('/api/pay/providers/stripe', {})).status).toBe(404);
   });

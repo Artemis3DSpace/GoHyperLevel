@@ -71,7 +71,7 @@ function Overview() {
     <>
       <SortableGrid id="hr-stats" className="stats" data-tour="hr-stats">
         <Stat label="Aktive Mitarbeiter" value={s?.employees ?? '–'} />
-        <Stat label="Offene Anträge" value={<span className={s?.pending_requests ? 'bo-neg' : undefined}>{s?.pending_requests ?? '–'}</span>} />
+        <Stat label="Open requests" value={<span className={s?.pending_requests ? 'bo-neg' : undefined}>{s?.pending_requests ?? '–'}</span>} />
         <Stat label="Heute im Urlaub" value={away.vacation ?? 0} />
         <Stat label="Heute abwesend (krank, sonstiges)" value={(away.sick ?? 0) + (away.other ?? 0)} />
         <Stat label="Offene Checklisten" value={s?.open_checklists ?? '–'} />

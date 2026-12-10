@@ -22,7 +22,7 @@ export const DEPTS = [
   { id: 'pages', label: 'Seiten & Funnels', hue: 350 },
   { id: 'ai', label: 'AI', hue: 320 },
   { id: 'agency', label: 'Agency', hue: 292 },
-  { id: 'system', label: 'Einstellungen & Hilfe', hue: 262, neutral: true },
+  { id: 'system', label: 'Settings & help', hue: 262, neutral: true },
 ] as const;
 export type DeptId = (typeof DEPTS)[number]['id'];
 

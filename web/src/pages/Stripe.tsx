@@ -85,14 +85,14 @@ export function StripeSettings() {
           </span>
         </p>
       )}
-      <Field tour="stripe-key" label="Secret key" hint={<>Stripe-Dashboard → Entwickler → API-Schlüssel. Zum Ausprobieren erst den Testschlüssel (sk_test_…) nehmen. <SignupLink id="stripe" /></>}>
+      <Field tour="stripe-key" label="Secret key" hint={<>Stripe Dashboard → Developers → API keys. For trying it out, use the test key (sk_test_…) first. <SignupLink id="stripe" /></>}>
         <Input type="password" value={f.secret_key} onChange={(v) => setF({ ...f, secret_key: v.trim() })} placeholder={s.key_set ? `gespeichert (${s.key_hint}) – leer lassen zum Behalten` : 'sk_live_… or sk_test_…'} autoComplete="off" />
       </Field>
 
       <h3 style={{ marginTop: 18 }} data-tour="stripe-webhook">Webhook {s.webhook_set ? <Badge tone="green">eingerichtet</Badge> : <Badge tone="yellow">fehlt</Badge>}</h3>
       <MoreFields id="stripe-webhook" label="Webhook einrichten" values={[s.key_set && !s.webhook_set]}>
       <ol className="steps small">
-        <li>Stripe-Dashboard → Entwickler → Webhooks → „Endpunkt hinzufügen“.</li>
+        <li>Stripe Dashboard → Developers → Webhooks → “Add endpoint”.</li>
         <li>
           Endpunkt-URL: <CodeBox text={s.webhook_url} />
         </li>

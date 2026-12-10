@@ -99,7 +99,7 @@ function TtsTest({ s, d }: { s: any; d: any }) {
   };
   return (
     <div className="voice-test" data-tour="voice-test">
-      <Field label="Stimme testen" hint="Spricht diesen Text with the Settings oben (ungespeicherte Änderungen zählen already).">
+      <Field label="Test voice" hint="Speaks this text with the settings above (unsaved changes already count).">
         <Textarea value={text} onChange={setText} rows={2} maxLength={300} />
       </Field>
       <div className="row">
@@ -326,8 +326,8 @@ export function VoiceSettingsPage() {
           </h2>
           <Badge tone={plan.engine === 'own' && plan.transport !== 'twilio' ? 'green' : 'gray'}>{TRANSPORT_NAME[plan.transport]}</Badge>
         </div>
-        <Field label="Stimme and Zuhören am Telefon" tour="voice-phone-engine">
-          <Select value={s.phone.engine} onChange={(v) => set('phone', { engine: v })} options={[['twilio', 'Twilio (Standard) – deutsche Stimmen von Amazon Polly and Google'], ['own', 'Eigener Anbieter – deine Stimme and Spracherkennung']]} />
+        <Field label="Voice and listening on the phone" tour="voice-phone-engine">
+          <Select value={s.phone.engine} onChange={(v) => set('phone', { engine: v })} options={[['twilio', 'Twilio (default) – German voices from Amazon Polly and Google'], ['own', 'Own provider – your voice and speech recognition']]} />
         </Field>
         {own && (
           <>
@@ -384,7 +384,7 @@ export function VoiceSettingsPage() {
           ))}
           {own && !d.phone.twilio_ready && <div className="voice-warn small">Twilio access and number are still missing (Settings → Telephony).</div>}
           {own && !d.phone.agent_ready && <div className="voice-warn small">The AI phone agent needs the AI assistant enabled (Settings → Telephony).</div>}
-          <div className="muted small">Fällt der eigene Anbieter mitten im Gespräch aus, spricht Twilio weiter – der Anruf bleibt nie stumm.</div>
+          <div className="muted small">If your own provider drops mid-call, Twilio continues speaking – the call never goes silent.</div>
         </div>
         <h3 style={{ marginTop: 16 }}>Antwortzeiten der letzten Anrufe</h3>
         <Latency l={d.latency} />
@@ -407,7 +407,7 @@ export function VoiceSettingsPage() {
         </h2>
         <div className="row" style={{ gap: 18, flexWrap: 'wrap' }}>
           <Check checked={s.voicemail_transcribe} onChange={(v) => setS({ ...s, voicemail_transcribe: v })} label="Voicemails mit der eigenen Spracherkennung transkribieren" />
-          <Check checked={s.call_summary} onChange={(v) => setS({ ...s, call_summary: v })} label="Kurze Zusammenfassung with nächstem Schritt dazuschreiben (nutzt the KI-Assistenten)" />
+          <Check checked={s.call_summary} onChange={(v) => setS({ ...s, call_summary: v })} label="Add a short summary with the next step (uses the AI assistant)" />
         </div>
         <p className="muted small">The text appears on the call and in the inbox. Please turn off Twilio transcription then (Settings → Telephony).</p>
       </div>

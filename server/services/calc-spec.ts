@@ -250,7 +250,7 @@ export const SPEC: ObjNode = obj('Eingaben des Gewinnrechners', {
     }),
     cac: num(150, 'Kosten je Neukunde (CAC: Werbung, Vertrieb, Onboarding)', { unit: EUR, max: 10_000_000 }),
   }),
-  tax: obj('Steuern (Schätzung, keine Steuerberatung)', {
+  tax: obj('Tax (estimate, not tax advice)', {
     legal_form: pick('einzelunternehmen', ['einzelunternehmen', 'kapitalgesellschaft', 'keine'], 'Rechtsform: Einzelunternehmen (ESt), GmbH/UG (KSt) oder keine Steuern (Ergebnis vor Steuern)'),
     est: obj('Einkommensteuer-Tarif § 32a EStG (Grundtarif)', {
       year: int(LATEST_EST_YEAR, 'Veranlagungsjahr der Tarifwerte (nur Beschriftung; 2024–2026 sind eingebaut, „year“ allein lädt die Werte)', { min: 2000, max: 2100 }),
@@ -464,4 +464,4 @@ export function normalizeInput(raw: unknown, base?: CalcInput): CalcInput {
   return out;
 }
 
-export const DISCLAIMER = 'Schätzung, keine Steuerberatung';
+export const DISCLAIMER = 'Estimate, not tax advice';

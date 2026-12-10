@@ -85,8 +85,8 @@ describe('run', () => {
     const r = await t.api.post('/api/calc/run', {});
     expect(r.status).toBe(200);
     expect(r.data.headline).toMatch(/^Bei 100 Kunden zu 49 €: Umsatz netto/);
-    expect(r.data.headline).toContain('Schätzung, keine Steuerberatung');
-    expect(r.data.disclaimer).toBe('Schätzung, keine Steuerberatung');
+    expect(r.data.headline).toContain('Estimate, not tax advice');
+    expect(r.data.disclaimer).toBe('Estimate, not tax advice');
     expect(r.data.rows).toEqual([10, 25, 50, 100, 250, 500, 1000, 5000]);
     expect(r.data.columns.map((c: any) => c.price)).toEqual([29, 49, 79, 99, 149]);
     expect(r.data.matrix).toHaveLength(8);
@@ -306,7 +306,7 @@ describe('scenarios', () => {
     expect(net.deltas[0]).toBeNull();
     expect(net.deltas[1]).toBeCloseTo(net.values[1] - net.values[0], 1);
     expect(net.best).toBe(net.values[0] > net.values[1] ? 0 : 1);
-    expect(r.data.disclaimer).toBe('Schätzung, keine Steuerberatung');
+    expect(r.data.disclaimer).toBe('Estimate, not tax advice');
     expect((await t.api.post('/api/calc/compare', { ids: [sid] })).status).toBe(400);
     expect((await t.api.post('/api/calc/compare', { ids: [sid, 'x'.repeat(16)] })).status).toBe(404);
     expect((await t.api.post('/api/calc/compare', { ids: Array.from({ length: 7 }, (_, i) => `id${i}`) })).status).toBe(400);
@@ -323,7 +323,7 @@ describe('scenarios', () => {
     const body = raw.toString('utf8');
     expect(body.slice(1).startsWith('Kunden;Preis;Umsatz brutto/Monat')).toBe(true);
     expect(body.split('\r\n').length).toBeGreaterThan(30);
-    expect(body).toContain('Schätzung, keine Steuerberatung');
+    expect(body).toContain('Estimate, not tax advice');
     expect(audit('export:calc/scenarios/:id/export.csv').length).toBeGreaterThan(0);
   });
 
@@ -435,7 +435,7 @@ describe('MCP tools and the HyperLevel Agent', () => {
     expect(ro('ghl_calc_scenario_save')).toBe(false);
     // the descriptions tell an agent when to use them and what to say
     const desc = tools.find((x) => x.name === 'ghl_calc_run').description;
-    expect(desc).toContain('Schätzung, keine Steuerberatung');
+    expect(desc).toContain('Estimate, not tax advice');
     expect(desc).toContain('gohigh-staffel');
     expect(desc).toContain('pricing.plans[]');
     // the agent's safety layer lets it calculate freely and asks before saving
@@ -547,7 +547,7 @@ describe('the native app', () => {
     expect(r.status).toBe(200);
     expect(r.data.focus.customers).toBe(200);
     expect(r.data.assumptions.churn_pct_per_month).toBe(4);
-    expect(r.data.disclaimer).toBe('Schätzung, keine Steuerberatung');
+    expect(r.data.disclaimer).toBe('Estimate, not tax advice');
     expect(t.app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM audit_log')!.n).toBe(before);
     expect((await app('POST', `/api/mobile/calc/scenarios/${s.id}/run`, { location_id: loc, input: { nope: 1 } })).status).toBe(400);
   });

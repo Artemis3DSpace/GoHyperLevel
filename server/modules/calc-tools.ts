@@ -28,7 +28,7 @@ matrix {customers[], columns: price|factor|plan, prices[], factors[], plan_index
 Das vollständige Schema mit allen Standardwerten liefert die REST-Route GET /api/calc/schema.`;
 
 const HINT =
-  'Nutze das, wenn jemand nach Preisen, Gewinn, Marge, Break-even, Kundenwert, Kosten, Steuern oder „was bleibt übrig?“ fragt. Nenne in der Antwort die Kernzahlen (Umsatz, Nettogewinn, Break-even) UND die Annahmen (assumptions), auf denen sie beruhen, und weise darauf hin: „Schätzung, keine Steuerberatung“. Frage nach, wenn Preis oder Kundenzahl fehlen, statt zu raten.';
+  'Nutze das, wenn jemand nach Preisen, Gewinn, Marge, Break-even, Kundenwert, Kosten, Steuern oder „was bleibt übrig?“ fragt. Nenne in der Antwort die Kernzahlen (Umsatz, Nettogewinn, Break-even) UND die Annahmen (assumptions), auf denen sie beruhen, und weise darauf hin: „Estimate, not tax advice“. Frage nach, wenn Preis oder Kundenzahl fehlen, statt zu raten.';
 
 const PRESET_KEYS = PRESETS.map((p) => p.key);
 const PRESET_DOC = `Vorlage (preset): ${PRESETS.map((p) => `${p.key} = ${p.name}`).join('; ')}.`;

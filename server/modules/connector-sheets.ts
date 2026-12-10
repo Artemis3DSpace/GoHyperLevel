@@ -61,7 +61,7 @@ export const connectorSheetsModule: Module = {
       probe: (_a, loc) => {
         const c = conn(loc);
         if (c) return { status: 'ok', detail: `Verbunden: ${c.account_email || 'Google-Konto'}` };
-        return clientConfig(app, 'google') ? { status: 'info', detail: 'Bereit – mit Google verbinden' } : { status: 'missing', detail: 'Google-OAuth-App fehlt (Agentur)' };
+        return clientConfig(app, 'google') ? { status: 'info', detail: 'Ready – connect with Google' } : { status: 'missing', detail: 'Google OAuth app missing (agency)' };
       },
     });
 

@@ -35,7 +35,7 @@ const slug = (s: string) =>
     .replace(/[̀-ͯ]/g, '')
     .replace(/[^a-z0-9]+/g, '-')
     .replace(/^-|-$/g, '') || 'szenario';
-const SHORT: Record<string, string> = { 'gohigh-staffel': 'HyperLevel Staffel', 'gohigh-standort': 'HyperLevel Standort-Modell', 'saas-pro-nutzer': 'SaaS pro Nutzer', 'agentur-retainer': 'Agentur-Retainer', 'kurs-community': 'Kurs/Community', handwerk: 'Handwerk' };
+const SHORT: Record<string, string> = { 'gohigh-staffel': 'HyperLevel tiers', 'gohigh-standort': 'HyperLevel location model', 'saas-pro-nutzer': 'SaaS per user', 'agentur-retainer': 'Agency retainer', 'kurs-community': 'Course/community', handwerk: 'Trades' };
 
 const draftKey = () => `pghl.calc.draft.${currentLocation()}`;
 const readDraft = (): CalcInput | null => {
@@ -196,7 +196,7 @@ export function Calc({ id }: { id?: string }) {
   return (
     <CalcContext.Provider value={ctx}>
       <div className="calc" data-pane={pane}>
-        <PageHead title="Profit calculator" sub="what bleibt for welchem Preis and wie vielen Kunden after Steuern, Gebühren and Kosten übrig? values ändern – the Tabelle rechnet immediately.">
+        <PageHead title="Profit calculator" sub="What remains for which price and how many customers after tax, fees and costs? Change the values – the table recalculates immediately.">
           <div className="calc-actions">
             <button type="button" className="btn secondary small" onClick={() => setModal('scenarios')} data-tour="calc-scenarios">
               Szenarien{list.data?.length ? ` (${list.data.length})` : ''}
@@ -272,7 +272,7 @@ export function Calc({ id }: { id?: string }) {
               <p className="muted small">Der Agent und externe KI-Clients (Claude, ChatGPT, Codex über MCP) benutzen genau diesen Rechner: Fragen stellen, Szenarien speichern, vergleichen. Ein Klick legt die Frage in den Agenten.</p>
               <div className="calc-agent-chips">
                 {[
-                  'what bleibt for 300 Kunden in HyperLevel Standort-Modell after allen Kosten and Steuern übrig?',
+                  'What remains for 300 customers on the HyperLevel location model after all costs and taxes?',
                   'Ab wie vielen Kunden bin ich mit der HyperLevel Staffel im Plus?',
                   'Welcher Grundpreis bringt bei 200 Kunden 5.000 € Nettogewinn im Monat?',
                   'Vergleiche meine gespeicherten Szenarien im Gewinnrechner.',

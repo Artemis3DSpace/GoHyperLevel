@@ -94,7 +94,7 @@ function MarktList() {
   const d = l.data;
   return (
     <>
-      <PageHead title={NAMES.marktplatz} sub="Plugins from the Agentur and the Community – prüfe sie live with Beispieldaten and installiere sie for deinen Sub-Account.">
+      <PageHead title={NAMES.marktplatz} sub="Plugins from the agency and the community – try them live with sample data and install them for your sub-account.">
         <Link to="werkstatt" className="btn secondary">
           <Icon name="hammer" size={14} /> {NAMES.werkstatt}
         </Link>

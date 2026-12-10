@@ -315,7 +315,7 @@ async function calcView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
       { label: 'Marge', value: k.margin_pct ?? null, format: 'percent' },
       { label: 'Break-even', value: k.breakeven_customers != null ? `${k.breakeven_customers} Kunden` : '–' },
     ],
-    hint: 'Schätzung, keine Steuerberatung',
+    hint: 'Estimate, not tax advice',
     url: `/app/calc/${s.id}`,
   };
 }

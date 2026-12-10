@@ -518,7 +518,7 @@ describe('matrix, columns and run()', () => {
     for (let c = 0; c < 5; c++) for (let i = 1; i < 8; i++) expect(r.matrix[i][c].m.net_profit).toBeGreaterThan(r.matrix[i - 1][c].m.net_profit);
     for (let i = 0; i < 8; i++) for (let c = 1; c < 5; c++) expect(r.matrix[i][c].m.revenue_net).toBeGreaterThan(r.matrix[i][c - 1].m.revenue_net);
     expect(r.unit).toHaveLength(5);
-    expect(r.disclaimer).toBe('Schätzung, keine Steuerberatung');
+    expect(r.disclaimer).toBe('Estimate, not tax advice');
   });
 
   it('price columns replace the base price of the chosen plan only', () => {
@@ -557,7 +557,7 @@ describe('matrix, columns and run()', () => {
     expect(other.focus.sensitivity).toBeUndefined();
     expect(run(input, { sensitivity: true }).focus.sensitivity!.bars.length).toBeGreaterThan(3);
     expect(headline(input, r.focus)).toContain('Bei 300 Kunden zu 49 €');
-    expect(headline(input, r.focus)).toContain('Schätzung, keine Steuerberatung');
+    expect(headline(input, r.focus)).toContain('Estimate, not tax advice');
   });
 
   it('warns when the mix, the units or the payment methods do not add up to 100 %', () => {
@@ -575,7 +575,7 @@ describe('matrix, columns and run()', () => {
     const csv = csvDe(rows);
     expect(csv.startsWith('﻿Kunden;Preis;')).toBe(true);
     expect(csv).toContain("'=HYPERLINK");
-    expect(csv).toContain('Schätzung, keine Steuerberatung');
+    expect(csv).toContain('Estimate, not tax advice');
     expect(csvDe([['a;b', 'c"d', 1.5, 'x\ny']])).toBe('﻿"a;b";"c""d";1,5;"x\ny"');
   });
 
@@ -685,7 +685,7 @@ describe('input: defaults, JSON schema, validation', () => {
     expect(m, 'markers <!-- defaults:start --> … <!-- defaults:end -->').toBeTruthy();
     expect(m![1]).toBe(specMarkdown());
     // the sources of the tax parameters are named
-    for (const word of ['§ 32a EStG', 'Steuerfortentwicklungsgesetz', 'Freigrenze', '§ 35 EStG', 'Schätzung, keine Steuerberatung']) expect(doc).toContain(word);
+    for (const word of ['§ 32a EStG', 'Steuerfortentwicklungsgesetz', 'Freigrenze', '§ 35 EStG', 'Estimate, not tax advice']) expect(doc).toContain(word);
   });
 });
 

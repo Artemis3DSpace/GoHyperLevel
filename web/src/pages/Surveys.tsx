@@ -247,7 +247,7 @@ export function Surveys({ tab }: { tab?: string }) {
   const cur = tab === 'nps' ? 'nps' : 'csat';
   return (
     <>
-      <PageHead title="Surveys" sub="Zufriedenheit after gelösten Tickets (CSAT) and Weiterempfehlung (NPS)" />
+      <PageHead title="Surveys" sub="Satisfaction after resolved tickets (CSAT) and recommendation (NPS)" />
       <Tabs tabs={[['csat', 'Satisfaction (CSAT)'], ['nps', 'Recommendation (NPS)']]} value={cur} onChange={(v) => navigate(`surveys/${v}`)} />
       <div style={{ marginTop: 14 }}>{cur === 'csat' ? <Csat /> : <Nps />}</div>
     </>

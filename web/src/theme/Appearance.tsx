@@ -33,17 +33,17 @@ const DEPT_LEVEL_HINT: Record<DeptLevel, string> = {
   vibrant: 'Verlauf in offenen Menüpunkt and in Seitenkopf.',
 };
 const PALETTE_LABEL: Record<DeptPalette, [string, string]> = {
-  harmonic: ['Harmonisch', 'Farben rund um deine Akzentfarbe – ein ruhiges Gesamtbild.'],
-  rainbow: ['Regenbogen', 'Gleichmäßig verteilt and kräftig – am leichtesten to unterscheiden.'],
-  muted: ['Gedeckt', 'the same Verteilung, aber zurückgenommen.'],
+  harmonic: ['Harmonic', 'Colours around your accent – a calm overall look.'],
+  rainbow: ['Rainbow', 'Evenly spaced and strong – easiest to tell apart.'],
+  muted: ['Muted', 'The same spacing, but dialled back.'],
 };
 const PACKS: Record<IconPackId, [string, string]> = {
-  line: ['Linien', 'Der Standard: klare Linien.'],
-  fine: ['Fein', 'Dünne, leichte Linien.'],
-  bold: ['Strong', 'Dicke, abgerundete Linien.'],
-  square: ['Square', 'Kantig wie ein Pixel-Raster.'],
-  duotone: ['Duotone', 'Linien with zarter Farbfläche in the Bereichsfarbe.'],
-  solid: ['Double-flowered', 'Handgezeichnete, gefüllte Symbole for the Menü.'],
+  line: ['Line', 'The default: clear lines.'],
+  fine: ['Fine', 'Thin, light lines.'],
+  bold: ['Strong', 'Thick, rounded lines.'],
+  square: ['Square', 'Angular like a pixel grid.'],
+  duotone: ['Duotone', 'Lines with a soft fill in the area colour.'],
+  solid: ['Solid', 'Hand-drawn filled icons for the menu.'],
 };
 const SAMPLE_ICONS: IconName[] = ['dashboard', 'contacts', 'calendars', 'invoices', 'settings'];
 
@@ -296,11 +296,11 @@ export function Appearance() {
         <Themes p={p} lock={!!L.theme} />
       </Section>
 
-      <Section title="Stil & Fenster" tour="appearance-style" lock={L.style} hint="Wie Fenster, Karten, Leisten and Hintergrund aussehen – unabhängig von the Farben. a click on a Voreinstellung, darunter fein abstimmen.">
+      <Section title="Style & windows" tour="appearance-style" lock={L.style} hint="How windows, cards, bars and background look – independent of the colours. Click a preset, then fine-tune below.">
         <LookStyle p={p} lock={!!L.style} />
       </Section>
 
-      <Section title="Akzentfarbe" tour="appearance-accent" lock={L.accent} hint="for Buttons, Links, Auswahl and Fokus. Hover-Farbe and lesbare Schrift (schwarz or weiß) are automatisch abgeleitet.">
+      <Section title="Accent colour" tour="appearance-accent" lock={L.accent} hint="For buttons, links, selection and focus. Hover colour and readable text (black or white) are derived automatically.">
         <AccentPicker p={p} lock={!!L.accent} />
       </Section>
 
