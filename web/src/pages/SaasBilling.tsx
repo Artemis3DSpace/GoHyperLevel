@@ -38,7 +38,7 @@ export async function loadSaasAccount(): Promise<SaasAccount | null> {
 
 export const SAAS_STATUS: Record<string, [string, 'green' | 'blue' | 'yellow' | 'red' | 'gray']> = {
   active: ['active', 'green'],
-  trialing: ['Testphase', 'blue'],
+  trialing: ['Trial', 'blue'],
   past_due: ['Payment pending', 'yellow'],
   paused: ['paused', 'red'],
   canceled: ['ended', 'gray'],
@@ -77,10 +77,10 @@ export function PlanLocked() {
   return (
     <div className="card plan-locked">
       <Icon name="lock" size={28} />
-      <h2>Nicht in deinem Tarif</h2>
-      <p className="muted">Dieser Bereich ist in deinem aktuellen Tarif nicht enthalten. Mit einem größeren Tarif schaltest du ihn frei.</p>
+      <h2>Not in your plan</h2>
+      <p className="muted">This area is not included in your current plan. A larger plan unlocks it.</p>
       <Link to="settings/subscription" className="btn">
-        Tarif ansehen
+        View plan
       </Link>
     </div>
   );
@@ -114,7 +114,7 @@ function Meter({ label, used, limit, billed }: { label: string; used: number; li
           <div style={{ width: `${pct}%` }} />
         </div>
       )}
-      {over && <small className="muted">{billed ? 'Darüber hinaus is after Verbrauch abgerechnet.' : 'Limit erreicht – for mehr please the Tarif wechseln.'}</small>}
+      {over && <small className="muted">{billed ? 'Usage beyond this is billed by consumption.' : 'Limit reached — please switch to a larger plan for more.'}</small>}
     </div>
   );
 }
@@ -125,7 +125,7 @@ export function SubscriptionSettings() {
   const acc = useLoad(() => api.get<SaasAccount>('/api/saas/account'), []);
   const a = acc.data;
   if (!a) return <Spinner />;
-  if (!a.plan) return <p className="muted">Für diesen Sub-Account ist kein Tarif hinterlegt.</p>;
+  if (!a.plan) return <p className="muted">No plan is set for this sub-account.</p>;
   const refresh = async () => {
     acc.reload();
     await session.reload();
@@ -141,7 +141,7 @@ export function SubscriptionSettings() {
       <div className="card">
         <div className="saas-plan-head">
           <div>
-            <div className="muted small">Dein Tarif</div>
+            <div className="muted small">Your plan</div>
             <h2>
               {a.plan.name} <Badge tone={tone}>{label}</Badge> {a.cancel_at_period_end && <Badge tone="yellow">gekündigt</Badge>}
             </h2>
@@ -159,9 +159,9 @@ export function SubscriptionSettings() {
           </div>
         </div>
         <ul className="saas-facts">
-          {a.status === 'trialing' && a.trial_end && <li>Testphase bis {d(a.trial_end)}</li>}
+          {a.status === 'trialing' && a.trial_end && <li>Trial until {d(a.trial_end)}</li>}
           {a.current_period_end && <li>{a.cancel_at_period_end ? `Endet am ${d(a.current_period_end)}` : `Nächste Verlängerung: ${d(a.current_period_end)}`}</li>}
-          {a.status === 'past_due' && a.grace_until && <li>Bitte Zahlung bis {d(a.grace_until)} erledigen – danach wird das Konto pausiert.</li>}
+          {a.status === 'past_due' && a.grace_until && <li>Please pay by {d(a.grace_until)} — after that the account will be paused.</li>}
           {a.read_only && <li>Das Konto ist nur lesbar, bis die Zahlung da ist.</li>}
           <li>{a.billing === 'stripe' ? 'Abrechnung over Stripe (Karte, SEPA …)' : 'Abrechnung direkt over deine Agentur'}</li>
         </ul>
@@ -185,7 +185,7 @@ export function SubscriptionSettings() {
             </>
           ) : (
             <p className="muted small" style={{ margin: 0 }}>
-              Fragen zu Tarif oder Rechnung? {a.support_email ? <a href={`mailto:${a.support_email}`}>{a.support_email}</a> : 'Bitte wende dich an deine Agentur.'}
+              Questions about plan or invoice? {a.support_email ? <a href={`mailto:${a.support_email}`}>{a.support_email}</a> : 'Please contact your agency.'}
             </p>
           )}
         </div>
@@ -203,7 +203,7 @@ export function SubscriptionSettings() {
 
       {!!a.disabled_areas?.length && (
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Nicht in deinem Tarif</h3>
+          <h3 style={{ marginTop: 0 }}>Not in your plan</h3>
           <div className="saas-locked-list">
             {a.disabled_areas.map((x) => (
               <span key={x.key}>
@@ -212,7 +212,7 @@ export function SubscriptionSettings() {
             ))}
           </div>
           <p className="muted small" style={{ marginBottom: 0 }}>
-            Für diese Bereiche {a.support_email ? <a href={`mailto:${a.support_email}?subject=${encodeURIComponent('Tarif-Upgrade')}`}>frag nach einem größeren Tarif</a> : 'frag deine Agentur after einem größeren Tarif'}.
+            For these areas {a.support_email ? <a href={`mailto:${a.support_email}?subject=${encodeURIComponent('Plan upgrade')}`}>ask for a larger plan</a> : 'ask your agency for a larger plan'}.
           </p>
         </div>
       )}

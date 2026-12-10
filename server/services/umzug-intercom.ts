@@ -223,7 +223,7 @@ const steps = (): StepDef[] => [
 export const INTERCOM: SourceDef = {
   key: 'intercom',
   label: 'Intercom',
-  tagline: 'Kontakte (Nutzer und Leads), Unternehmen, Gespräche als Postfach-Verlauf, Hilfe-Artikel',
+  tagline: 'Contacts (users and leads), companies, conversations as inbox history, help articles',
   credentials: [
     { key: 'access_token', label: 'Zugriffs-Token', secret: true, hint: 'Intercom → Einstellungen → Integrationen → Developer Hub → Apps → neue App → Authentifizierung → Zugriffs-Token' },
     { key: 'region', label: 'Region (optional)', optional: true, placeholder: 'us, eu oder au', hint: 'Wo dein Workspace liegt: us (Standard), eu oder au – steht unter Einstellungen → Workspace → Daten-Hosting' },

@@ -47,16 +47,16 @@ export const connectorSheetsModule: Module = {
     registerConnector(app, {
       key: 'google_sheets',
       name: 'Google Sheets',
-      category: 'Daten',
+      category: 'Data',
       icon: 'csv',
-      description: 'Kontakte in eine Google-Tabelle exportieren oder aus einer importieren – über die Google-OAuth-App der Agentur.',
-      credentials: 'Mit Google verbinden unter Apps → Direkt-Verbindungen (braucht die Google-OAuth-App der Agentur mit der zusätzlichen Weiterleitungs-URI …/oauth/google/sheets/callback).',
+      description: 'Export contacts to a Google Sheet or import from one – via the agency Google OAuth app.',
+      credentials: 'Connect with Google under Apps → Direct connections (needs the agency Google OAuth app with the extra redirect URI …/oauth/google/sheets/callback).',
       fields: [],
       custom: true,
       guide: [
-        'Agentur: In der Google Cloud Console die Google Sheets API aktivieren und bei der OAuth-App die Weiterleitungs-URI https://<deine-domain>/oauth/google/sheets/callback ergänzen.',
-        'Im Sub-Account Apps → Direkt-Verbindungen → Google Sheets → „Mit Google verbinden“.',
-        'Exportieren legt eine neue Tabelle (oder einen neuen Reiter) an; Importieren liest die erste Zeile als Spaltennamen (E-Mail, Vorname, Telefon …).',
+        'Agency: In Google Cloud Console enable the Google Sheets API and add redirect URI https://<your-domain>/oauth/google/sheets/callback to the OAuth app.',
+        'In the sub-account Apps → Direct connections → Google Sheets → “Connect with Google”.',
+        'Export creates a new spreadsheet (or a new sheet); import reads the first row as column names (email, first name, phone …).',
       ],
       probe: (_a, loc) => {
         const c = conn(loc);
@@ -68,7 +68,7 @@ export const connectorSheetsModule: Module = {
     /** A valid access token for the sub-account (refreshed when it is about to expire). */
     const accessToken = async (loc: string): Promise<string> => {
       const c = conn(loc);
-      if (!c) throw new HttpError(409, 'Google Sheets ist nicht verbunden (Apps → Direkt-Verbindungen).');
+      if (!c) throw new HttpError(409, 'Google Sheets ist nicht verbunden (Apps → Direct connections).');
       if (c.access_token && c.expires_at && Date.parse(c.expires_at) - Date.now() > 60_000) return openSecret(app, c.access_token);
       const cfg = clientConfig(app, 'google');
       if (!cfg) throw new HttpError(409, 'Die Google-OAuth-App der Agentur fehlt (Agentur → Integrationen).');

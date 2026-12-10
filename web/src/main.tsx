@@ -203,7 +203,7 @@ const NAV: (['group', string] | NavItem)[] = [
   ['werkstatt', 'hammer', 'Workshop', '*'],
   ['marktplatz', 'store', 'Marketplace', '*'],
   ['apps', 'apps', 'Apps', 'settings'],
-  ['umzug', 'umzug', 'Switch over', 'settings'],
+  ['switch-over', 'umzug', 'Switch over', 'settings'],
   ['academy', 'academy', 'Academy', '*'],
   ['trash', 'trash', 'Trash', '*'],
   ['settings', 'settings', 'Settings', 'settings'],
@@ -221,7 +221,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   'ki-studio': [KiStudio], 'ai-studio': [AiStudio], attribution: [Attribution], ads: [AdsManager], 'lead-scoring': [LeadScoring], funnels: [Funnels], forms: [Forms], courses: [Courses],
   community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], dunning: [Dunning], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
-  agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
+  agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], 'switch-over': [UmzugAssistent], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
 };
 const preloadRoute = (route: string) => preload(...(ROUTE_PAGES[route] ?? []));
 
@@ -403,6 +403,7 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <TeamChat id={id} />;
     case 'apps':
       return <AppsHub tab={id} />;
+    case 'switch-over':
     case 'umzug':
       return <UmzugAssistent />;
     case 'agents':

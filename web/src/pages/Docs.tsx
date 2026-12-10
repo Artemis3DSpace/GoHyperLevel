@@ -168,7 +168,7 @@ export function AgencyDocs() {
           </div>
         </div>
       ))}
-      {!inbox.length && !groups.size && <Empty>Keine Dokumente gefunden.</Empty>}
+      {!inbox.length && !groups.size && <Empty>No documents found.</Empty>}
     </>
   );
 }

@@ -169,7 +169,7 @@ const steps = (): StepDef[] => [
 export const TEACHABLE: SourceDef = {
   key: 'teachable',
   label: 'Teachable',
-  tagline: 'Teilnehmer, Kurse mit Abschnitten und Lektionen, Preispläne, Einschreibungen mit Fortschritt',
+  tagline: 'Participants, courses with sections and lessons, price plans, enrollments with progress',
   credentials: [
     { key: 'api_key', label: 'API-Schlüssel', secret: true, hint: 'Teachable → Einstellungen → „Public API“ (Pro-Tarif oder höher)' },
     { key: 'school', label: 'Schul-Adresse (optional)', optional: true, placeholder: 'meineschule.teachable.com', hint: 'Damit bleibt die Zuordnung bestehen, falls du den Schlüssel später wechselst.' },

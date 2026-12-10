@@ -232,7 +232,7 @@ const steps = (): StepDef[] => [
 export const MAILCHIMP: SourceDef = {
   key: 'mailchimp',
   label: 'Mailchimp',
-  tagline: 'Audiences, Kontakte mit Tags und Status, Segmente, Vorlagen',
+  tagline: 'Audiences, contacts with tags and status, segments, templates',
   credentials: [{ key: 'api_key', label: 'API-Key', secret: true, placeholder: '0123456789abcdef0123456789abcdef-us12', hint: 'Mailchimp → Konto → Extras → API-Keys → „Key erstellen“. Der Teil nach dem Bindestrich (us12) gehört dazu.' }],
   howto: ['In Mailchimp unten links auf dein Profil klicken → „Profile“ → Reiter „Extras“ → „API keys“.', '„Create A Key“ wählen, benennen (z. B. „Umzug“) und den Schlüssel hier einfügen – mit dem Teil hinter dem Bindestrich.', 'Der Key braucht nur Lesezugriff auf Audiences und Vorlagen; nach dem Umzug kannst du ihn in Mailchimp wieder löschen.'],
   limits: ['Berichte und Statistiken (nur optional als Notiz je Kontakt: Kampagne erhalten/geöffnet)','Automationen (Customer Journeys): nicht per API lesbar – in HyperLevel als Workflow neu bauen','Landing Pages, Formulare, Pop-ups und Websites','Dynamische Segmente werden zur festen Liste der aktuellen Mitglieder','Bilder in Vorlagen bleiben bei Mailchimp verlinkt – vor der Kündigung herunterladen und neu hochladen'],

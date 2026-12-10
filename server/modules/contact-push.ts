@@ -284,7 +284,7 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
     app.services.catalogExtra = [
       ...(app.services.catalogExtra ?? []),
       {
-        entry: { key: 'contact_push', name: 'Web-Push an Kontakte', category: 'Marketing', icon: 'push', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Besucher von Funnels erlauben Browser-Benachrichtigungen; Workflow-Aktion „Push an Kontakt“.', credentials: 'Keine – nur einschalten unter Einstellungen → Weitere Kanäle (eigene VAPID-Schlüssel).', docs: 'docs/channels.md#web-push-to-contacts' },
+        entry: { key: 'contact_push', name: 'Web push to contacts', category: 'Marketing', icon: 'push', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Funnel visitors allow browser notifications; workflow action “Push to contact”.', credentials: 'None – just enable under Settings → More channels (own VAPID keys).', docs: 'docs/channels.md#web-push-to-contacts' },
         location: (_ctx: Ctx, loc: string) => {
           if (!on(getAccount(app, loc, CH))) return { status: 'info', detail: 'Aus' };
           const n = db.get<{ all: number; linked: number }>('SELECT COUNT(*) AS "all", COUNT(contact_id) AS linked FROM contact_push_subs WHERE location_id = ?', loc)!;
@@ -299,7 +299,7 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
         const t = (s: unknown) => render(String(s ?? ''), vars);
         const r: any = await pushToContact(run.location_id, { contactId: run.contact_id, title: t(step.title) || undefined, body: t(step.body), url: t(step.url).trim() || undefined, source: 'Workflow' });
         if (r.status === 'failed') throw new Error(r.error);
-        return `Push an ${r.devices} ${r.devices === 1 ? 'Gerät' : 'Geräte'}`;
+        return `Push to ${r.devices} ${r.devices === 1 ? 'device' : 'devices'}`;
       },
     };
   },

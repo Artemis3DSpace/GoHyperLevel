@@ -53,8 +53,8 @@ interface Settings {
 type Job = { id: string; location_id: string; invoice_id: string; provider: Provider; status: string; attempts: number; stage: string; remote_id: string; remote_total_cents: number };
 
 const KEY_HELP: Record<Provider, { label: string; help: string; docs: string }> = {
-  lexware: { label: 'API-Schlüssel (Lexware Office Public API)', help: 'Lexware Office → Einstellungen → Erweiterungen → Public API → „Schlüssel erstellen“ (Tarif mit API-Zugang).', docs: 'https://developers.lexware.io/docs/' },
-  sevdesk: { label: 'API-Token (sevDesk)', help: 'sevDesk → Einstellungen → Benutzer → dein Benutzer → API-Token (32 Zeichen).', docs: 'https://api.sevdesk.de/' },
+  lexware: { label: 'API key (Lexware Office Public API)', help: 'Lexware Office → Settings → Extensions → Public API → “Create key” (plan with API access).', docs: 'https://developers.lexware.io/docs/' },
+  sevdesk: { label: 'API token (sevDesk)', help: 'sevDesk → Settings → Users → your user → API token (32 characters).', docs: 'https://api.sevdesk.de/' },
 };
 
 export const booksSyncModule: Module = {
@@ -529,12 +529,12 @@ export const booksSyncModule: Module = {
     // --- catalogue ------------------------------------------------------------------------------------------------------------
     const probe = (provider: Provider) => (_ctx: Ctx, loc: string) => {
       const s = settings(loc);
-      if (!s?.apiKey || s.provider !== provider) return { status: 'missing', detail: 'Nicht verbunden' };
+      if (!s?.apiKey || s.provider !== provider) return { status: 'missing', detail: 'Not connected' };
       if (!s.enabled) return { status: 'info', detail: 'Pausiert' };
       const failed = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM books_sync_jobs WHERE location_id = ? AND status = 'failed'`, loc)!.n;
       if (failed) return { status: 'partial', detail: `${failed} Beleg(e) mit Fehler` };
       if (s.row.last_test_ok === 0) return { status: 'partial', detail: `Test fehlgeschlagen: ${String(s.row.last_test_result).slice(0, 80)}` };
-      return { status: 'ok', detail: 'Verbunden – Rechnungen werden übertragen' };
+      return { status: 'ok', detail: 'Connected – invoices are synced' };
     };
     app.services.catalogExtra = [
       ...(app.services.catalogExtra ?? []),
@@ -542,12 +542,12 @@ export const booksSyncModule: Module = {
         entry: {
           key: `books_${p}`,
           name: `${PROVIDER_LABEL[p]} (Live-Sync)`,
-          category: 'Zahlungen',
+          category: 'Payments',
           icon: 'invoices',
           scope: 'location' as const,
           setup: { location: 'apps/books' },
-          description: 'Festgeschriebene Rechnungen und Gutschriften automatisch übertragen (Kontakt, Positionen, Steuersätze' + (p === 'lexware' ? ', PDF' : '') + '), Zahlungseingänge zurückholen.',
-          credentials: `${KEY_HELP[p].label} unter Apps → Buchhaltung.`,
+          description: 'Automatically sync posted invoices and credit notes (contact, line items, tax rates' + (p === 'lexware' ? ', PDF' : '') + ') and pull payment receipts back.',
+          credentials: `${KEY_HELP[p].label} under Apps → Accounting.`,
           docs: 'docs/integrations.md#lexware-office-and-sevdesk-live-sync',
         },
         location: probe(p),

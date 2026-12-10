@@ -860,7 +860,10 @@ export function Settings({ tab: rawTab = 'company' }: { tab?: string }) {
   const admin = session.user.role === 'admin';
   // Hosted cloud mode: "Subscription & billing" becomes the cloud account (plan, team, data, deletion); settings/cloud is its address.
   const cloud = !!useAppInfo()?.cloud?.enabled;
-  const tab = cloud && rawTab === 'cloud' ? 'subscription' : rawTab;
+  useEffect(() => {
+    if (rawTab === 'umzug') navigate('settings/switch-over');
+  }, [rawTab]);
+  const tab = cloud && rawTab === 'cloud' ? 'subscription' : rawTab === 'umzug' ? 'switch-over' : rawTab;
   const tabs: [string, string][] = [
     ['company', t('Company')],
     ['messaging', t('Email & SMS')],
@@ -884,7 +887,7 @@ export function Settings({ tab: rawTab = 'company' }: { tab?: string }) {
     ['voice', t('Voice')],
     ['memory', t('Memory')],
     ['import', t('Import')],
-    ['umzug', t('Switch over')],
+    ['switch-over', t('Switch over')],
     ...(admin ? ([['team', t('Team')], ['locations', t('Sub-accounts')]] as [string, string][]) : []),
     ...(session.saas?.plan ? ([['subscription', cloud ? t('Cloud account') : t('Subscription & billing')]] as [string, string][]) : []),
     ['appearance', t('Appearance')],
@@ -970,7 +973,7 @@ export function Settings({ tab: rawTab = 'company' }: { tab?: string }) {
           <GhlImport />
         </>
       )}
-      {tab === 'umzug' && (
+      {(tab === 'switch-over' || tab === 'umzug') && (
         <PageSuspense>
           <UmzugAssistent embedded />
         </PageSuspense>

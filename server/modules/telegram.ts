@@ -291,12 +291,12 @@ export const telegramModule: Module = {
     app.services.catalogExtra = [
       ...(app.services.catalogExtra ?? []),
       {
-        entry: { key: 'telegram', name: 'Telegram', category: 'Kommunikation', icon: 'telegram', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Telegram-Bot im Posteingang: Nachrichten, Fotos, Sprachnachrichten, Dokumente; Deep Links t.me/<bot>?start=<kampagne> als Lead-Quelle.', credentials: 'Bot-Token von @BotFather unter Einstellungen → Weitere Kanäle, dann „Webhook setzen“.', docs: 'docs/channels.md#telegram' },
+        entry: { key: 'telegram', name: 'Telegram', category: 'Communication', icon: 'telegram', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Telegram bot in the inbox: messages, photos, voice notes, documents; deep links t.me/<bot>?start=<campaign> as lead source.', credentials: 'Bot token from @BotFather under Settings → More channels, then “Set webhook”.', docs: 'docs/channels.md#telegram' },
         location: (_ctx: Ctx, loc: string) => {
           const a = getAccount(app, loc, CH);
-          if (!configured(a)) return { status: 'missing', detail: 'Kein Bot-Token' };
+          if (!configured(a)) return { status: 'missing', detail: 'No bot token' };
           if (a.last_error) return { status: 'partial', detail: `Fehler: ${a.last_error.slice(0, 80)}` };
-          return a.info.webhook_set_at ? { status: 'ok', detail: `@${a.info.username}` } : { status: 'partial', detail: `@${a.info.username} · Webhook noch nicht gesetzt` };
+          return a.info.webhook_set_at ? { status: 'ok', detail: `@${a.info.username}` } : { status: 'partial', detail: `@${a.info.username} · webhook not set yet` };
         },
       },
     ];

@@ -22,7 +22,7 @@ export function pickTabs(entries: (readonly unknown[])[], visible: (route: strin
   // Nobody should end up without tabs (a login with a single area): fall back to the first entries of the menu.
   for (const n of items) {
     if (chosen.length >= 4) break;
-    if (!chosen.includes(n) && visible(n[0]) && !['settings', 'academy', 'trash', 'agents', 'apps', 'umzug'].includes(n[0])) chosen.push(n);
+    if (!chosen.includes(n) && visible(n[0]) && !['settings', 'academy', 'trash', 'agents', 'apps', 'umzug', 'switch-over'].includes(n[0])) chosen.push(n);
   }
   return chosen.map(([route, icon, label]) => ({ route, icon, label: SHORT[route] ?? label }));
 }

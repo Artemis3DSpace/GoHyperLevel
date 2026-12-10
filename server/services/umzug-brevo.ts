@@ -192,7 +192,7 @@ const steps = (): StepDef[] => [
 export const BREVO: SourceDef = {
   key: 'brevo',
   label: 'Brevo',
-  tagline: 'Kontakte mit Attributen, Listen, Sperrliste und Double-Opt-in, Segmente, Vorlagen',
+  tagline: 'Contacts with attributes, lists, blocklist and double opt-in, segments, templates',
   credentials: [{ key: 'api_key', label: 'API-Schlüssel (v3)', secret: true, placeholder: 'xkeysib-…', hint: 'Brevo → Konto (oben rechts) → „SMTP & API“ → „API-Schlüssel“ → „Neuen API-Schlüssel erstellen“' }],
   howto: [
     'In Brevo oben rechts auf deinen Namen → „SMTP & API“ → Reiter „API-Schlüssel“.',

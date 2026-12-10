@@ -228,14 +228,14 @@ export function MailAccounts() {
   return (
     <div className="card" data-tour="mail-accounts">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2>E-Mail-Postfächer</h2>
+        <h2>Email mailboxes</h2>
         <button className="btn small" onClick={() => setEdit({ name: 'Gmail', host: 'imap.gmail.com', port: 993, secure: true, username: '', password: '', rules: [], default_location_id: '' })}>
-          + Postfach
+          + Mailbox
         </button>
       </div>
-      <p className="muted small">Liest Posteingang, Gesendet und Entwürfe alle 5 Minuten (IMAP) und ordnet Mails per Regel einem Projekt zu. Mails ohne passende Regel werden ignoriert, außer du wählst ein Standard-Projekt. Gmail: App-Passwort unter myaccount.google.com → Sicherheit → App-Passwörter. <SignupLink id="google_workspace" /></p>
+      <p className="muted small">Reads inbox, sent and drafts every 5 minutes (IMAP) and assigns mail to a project by rule. Mail without a matching rule is ignored unless you choose a default project. Gmail: app password under myaccount.google.com → Security → App passwords. <SignupLink id="google_workspace" /></p>
       {!list.data.length ? (
-        <Empty>Noch kein Postfach verbunden.</Empty>
+        <Empty>No mailbox connected yet.</Empty>
       ) : (
         <table className="t">
           <tbody>
@@ -244,20 +244,20 @@ export function MailAccounts() {
                 <td>
                   <strong>{a.name}</strong> <span className="muted small">{a.username}</span>
                   <div className="muted small">
-                    {a.rules.length} Regeln · {a.last_sync_at ? `zuletzt ${dt(a.last_sync_at)}` : 'noch nie synchronisiert'}
-                    {a.last_result ? ` · ${a.last_result.created} neu` : ''}
+                    {a.rules.length} rules · {a.last_sync_at ? `last ${dt(a.last_sync_at)}` : 'never synced'}
+                    {a.last_result ? ` · ${a.last_result.created} new` : ''}
                   </div>
                   {a.last_error && <div className="small" style={{ color: 'var(--red)' }}>{a.last_error}</div>}
                 </td>
                 <td className="actions">
-                  <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/agency/mail-accounts/${a.id}/sync`), 'Synchronisiert')) && list.reload()}>
-                    Jetzt abrufen
+                  <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/agency/mail-accounts/${a.id}/sync`), 'Synced')) && list.reload()}>
+                    Fetch now
                   </button>
                   <button className="btn small secondary" onClick={() => setEdit({ ...a, password: '' })}>
-                    Bearbeiten
+                    Edit
                   </button>
-                  <button className="btn small ghost" onClick={async () => confirmAsk(`Postfach „${a.name}“ entfernen? Importierte Mails bleiben.`) && (await act(() => api.del(`/api/agency/mail-accounts/${a.id}`))) && list.reload()}>
-                    Entfernen
+                  <button className="btn small ghost" onClick={async () => confirmAsk(`Remove mailbox “${a.name}”? Imported mail stays.`) && (await act(() => api.del(`/api/agency/mail-accounts/${a.id}`))) && list.reload()}>
+                    Remove
                   </button>
                 </td>
               </tr>
@@ -266,37 +266,37 @@ export function MailAccounts() {
         </table>
       )}
       {edit && (
-        <Modal title={edit.id ? `Postfach: ${edit.name}` : 'Postfach verbinden'} onClose={() => setEdit(null)} wide footer={<button className="btn" onClick={save}>Speichern</button>}>
+        <Modal title={edit.id ? `Mailbox: ${edit.name}` : 'Connect mailbox'} onClose={() => setEdit(null)} wide footer={<button className="btn" onClick={save}>Save</button>}>
           <div className="grid2">
             <Field label="Name">
               <Input value={edit.name} onChange={(v) => setEdit({ ...edit, name: v })} />
             </Field>
-            <Field label="IMAP-Server">
+            <Field label="IMAP server">
               <Input value={edit.host} onChange={(v) => setEdit({ ...edit, host: v })} />
             </Field>
-            <Field label="Benutzer / E-Mail">
+            <Field label="User / email">
               <Input value={edit.username} onChange={(v) => setEdit({ ...edit, username: v })} autoComplete="off" />
             </Field>
-            <Field label={edit.id ? 'Passwort (leer = unverändert)' : 'Passwort / App-Passwort'}>
+            <Field label={edit.id ? 'Password (empty = unchanged)' : 'Password / app password'}>
               <Input type="password" value={edit.password} onChange={(v) => setEdit({ ...edit, password: v })} autoComplete="new-password" />
             </Field>
           </div>
-          <Field label="Standard-Projekt (for Mails without Regel)" hint="Leer lassen, damit Newsletter & Co. draußen bleiben.">
-            <Select value={edit.default_location_id ?? ''} onChange={(v) => setEdit({ ...edit, default_location_id: v })} placeholder="– keins (nur Regeln) –" options={options} />
+          <Field label="Default project (for mail without a rule)" hint="Leave empty so newsletters & co. stay out.">
+            <Select value={edit.default_location_id ?? ''} onChange={(v) => setEdit({ ...edit, default_location_id: v })} placeholder="– none (rules only) –" options={options} />
           </Field>
-          <Field label="Regeln (erste passende gewinnt)">
+          <Field label="Rules (first match wins)">
             {edit.rules.map((r: any, i: number) => (
               <div key={i} className="list-row" style={{ gridTemplateColumns: '160px minmax(0,1fr) minmax(0,1fr) auto' }}>
                 <Select value={r.field} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, field: v } : x)) })} options={RULE_FIELDS} />
-                <Input value={r.value} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, value: v } : x)) })} placeholder="z. B. partner-firma.de" />
-                <Select value={r.location_id} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, location_id: v } : x)) })} placeholder="→ Projekt" options={options} />
+                <Input value={r.value} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, value: v } : x)) })} placeholder="e.g. partner-company.com" />
+                <Select value={r.location_id} onChange={(v) => setEdit({ ...edit, rules: edit.rules.map((x: any, j: number) => (j === i ? { ...x, location_id: v } : x)) })} placeholder="→ Project" options={options} />
                 <button className="btn small ghost" aria-label="Remove rule" onClick={() => setEdit({ ...edit, rules: edit.rules.filter((_: any, j: number) => j !== i) })}>
                   ✕
                 </button>
               </div>
             ))}
             <button className="btn small secondary" onClick={() => setEdit({ ...edit, rules: [...edit.rules, { field: 'domain', value: '', location_id: options[0]?.[0] ?? '' }] })}>
-              + Regel
+              + Rule
             </button>
           </Field>
         </Modal>

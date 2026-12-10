@@ -132,23 +132,23 @@ export const aiProvidersModule: Module = {
         entry: {
           key: 'openai',
           name: 'OpenAI (GPT)',
-          category: 'KI',
+          category: 'AI',
           icon: 'ai',
           scope: 'location',
           setup: { location: 'settings/ai', agency: 'agency/ai-tools' },
-          description: 'KI-Assistent mit GPT statt Claude: Antwortvorschläge, Chat-Bot, KI-Texte in Workflows, Telefonagent, Video-Recycling.',
-          credentials: 'OpenAI-API-Schlüssel (sk-…) unter Einstellungen → KI-Assistent → KI-Anbieter – oder einer für alle unter Agentur → KI-Werkzeuge.',
+          description: 'AI assistant with GPT instead of Claude: reply suggestions, chat bot, AI copy in workflows, phone agent, video recycling.',
+          credentials: 'OpenAI API key (sk-…) under Settings → AI assistant → AI provider – or one for everyone under Agency → AI tools.',
           docs: 'docs/ai-assistant.md#ai-provider-anthropic-or-openai',
-          guide: ['Schlüssel unter platform.openai.com → API keys erzeugen.', 'Einstellungen → KI-Assistent → KI-Anbieter „OpenAI“ wählen, Schlüssel eintragen, Modell wählen, „OpenAI testen“.', 'Assistent einschalten – Limit und Protokoll gelten wie bei Claude.'],
+          guide: ['Create a key at platform.openai.com → API keys.', 'Settings → AI assistant → choose AI provider “OpenAI”, enter the key, pick a model, “Test OpenAI”.', 'Turn the assistant on – limit and log work the same as with Claude.'],
         },
         location: (_ctx: unknown, loc: string) => {
           const r = resolve(loc);
-          if (r.provider !== 'openai') return { status: 'info', detail: 'Nicht gewählt (Claude aktiv)' };
-          return r.apiKey ? { status: 'ok', detail: `${r.model} · ${r.keySource === 'account' ? 'eigener Schlüssel' : r.keySource === 'agency' ? 'Agentur-Schlüssel' : 'Server-Schlüssel'}` } : { status: 'missing', detail: 'Kein OpenAI-Schlüssel' };
+          if (r.provider !== 'openai') return { status: 'info', detail: 'Not selected (Claude active)' };
+          return r.apiKey ? { status: 'ok', detail: `${r.model} · ${r.keySource === 'account' ? 'own key' : r.keySource === 'agency' ? 'agency key' : 'server key'}` } : { status: 'missing', detail: 'No OpenAI key' };
         },
         agency: () => {
           const a = agency();
-          return a.provider === 'openai' ? { status: a.openai_key || envKey() ? 'ok' : 'missing', detail: `Standard: OpenAI ${a.openai_model || DEFAULT_MODEL}` } : { status: 'info', detail: 'Standard: Claude' };
+          return a.provider === 'openai' ? { status: a.openai_key || envKey() ? 'ok' : 'missing', detail: `Default: OpenAI ${a.openai_model || DEFAULT_MODEL}` } : { status: 'info', detail: 'Default: Claude' };
         },
       },
     ];

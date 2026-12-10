@@ -66,7 +66,7 @@ export const connectorTregModule: Module = {
       description:
         'Artemis Fusion intelligence: provider catalogue, enrichment and search via a self-hosted or hosted Treg instance. Does not fabricate balances or paid results.',
       credentials:
-        'Treg base URL (e.g. http://127.0.0.1:18790) and optional API token or session cookie under Apps → Direkt-Verbindungen.',
+        'Treg base URL (e.g. http://127.0.0.1:18790) and optional API token or session cookie under Apps → Direct connections.',
       docs: 'docs/connectors.md',
       fields: [
         {
@@ -89,10 +89,10 @@ export const connectorTregModule: Module = {
       test,
       guide: [
         'Start local Treg (scripts/local/start-treg.sh) or set the hosted API URL.',
-        'Open Apps → Direkt-Verbindungen → Treg, enter the base URL, save, then Verbindung testen.',
+        'Open Apps → Direct connections → Treg, enter the base URL, save, then Test connection.',
         'Paid provider calls stay off until ALLOW_PAID_PROVIDER_CALLS is explicitly enabled.',
       ],
-      steps: ['Treg-Katalog suchen'],
+      steps: ['Search Treg catalogue'],
       actions: {
         treg_catalog_search: async (a, cfg, _run, step) => {
           const q = String(step.query ?? step.q ?? 'enrich').slice(0, 200);

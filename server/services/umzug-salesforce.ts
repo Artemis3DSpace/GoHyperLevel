@@ -266,7 +266,7 @@ const steps = (): StepDef[] => [
 export const SALESFORCE: SourceDef = {
   key: 'salesforce',
   label: 'Salesforce',
-  tagline: 'Accounts, Kontakte, Leads, Opportunities mit Phasen, Aufgaben',
+  tagline: 'Accounts, contacts, leads, opportunities with stages, tasks',
   credentials: [
     { key: 'instance_url', label: 'Adresse deiner Org', placeholder: 'https://meinefirma.my.salesforce.com', hint: 'Die My-Domain-Adresse aus der Adresszeile (bei Lightning ohne „.lightning.force.com“-Teil geht es auch)' },
     { key: 'client_id', label: 'Client-ID (Consumer Key)', optional: true, hint: 'Aus einer App mit „Client Credentials Flow“ – oder stattdessen unten einen Zugriffs-Token eintragen' },

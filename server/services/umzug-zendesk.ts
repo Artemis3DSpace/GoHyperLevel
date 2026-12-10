@@ -215,7 +215,7 @@ const steps = (): StepDef[] => [
 export const ZENDESK: SourceDef = {
   key: 'zendesk',
   label: 'Zendesk',
-  tagline: 'Tickets mit allen Kommentaren, Kunden und Organisationen, Hilfe-Artikel',
+  tagline: 'Tickets with all comments, customers and organizations, help articles',
   credentials: [
     { key: 'subdomain', label: 'Subdomain', placeholder: 'meinefirma', hint: 'Der Teil vor .zendesk.com' },
     { key: 'email', label: 'E-Mail des Admins', placeholder: 'admin@meinefirma.de', hint: 'Der Zugang gehört einem Admin – der API-Token wird für diesen Nutzer ausgestellt' },

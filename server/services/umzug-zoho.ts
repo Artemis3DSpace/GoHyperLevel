@@ -302,7 +302,7 @@ const steps = (): StepDef[] => [
 export const ZOHO: SourceDef = {
   key: 'zoho',
   label: 'Zoho CRM',
-  tagline: 'Accounts, Kontakte, Leads, Deals mit Pipelines und Phasen, Aufgaben, Notizen',
+  tagline: 'Accounts, contacts, leads, deals with pipelines and stages, tasks, notes',
   credentials: [
     { key: 'data_center', label: 'Region', placeholder: 'com, eu, in, com.au, jp, ca, sa oder cn', optional: true, hint: 'So endet die Adresse deines Zoho-Logins (zoho.eu → eu); leer = com' },
     { key: 'client_id', label: 'Client-ID', hint: 'Zoho API-Konsole → „Self Client“ → Client-ID' },

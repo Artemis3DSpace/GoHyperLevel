@@ -202,7 +202,7 @@ const steps = (): StepDef[] => [
 export const PIPEDRIVE: SourceDef = {
   key: 'pipedrive',
   label: 'Pipedrive',
-  tagline: 'Personen mit eigenen Feldern, Organisationen, Pipelines, Deals, Aktivitäten, Notizen',
+  tagline: 'People with custom fields, organizations, pipelines, deals, activities, notes',
   credentials: [
     { key: 'api_token', label: 'API-Token', secret: true, hint: 'Pipedrive → Persönliche Einstellungen → „API“' },
     { key: 'company', label: 'Firmen-Domain (optional)', optional: true, placeholder: 'meinefirma', hint: 'Der Teil vor .pipedrive.com – nötig, wenn dein Konto eine eigene Domain hat.' },

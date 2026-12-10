@@ -11,11 +11,11 @@ import { registerActionMeta, requireText, rowsOf, text, tzOf, type ActionMeta, t
  * Native app steps without Composio, part 2 – business tools: HubSpot (create/update contact), Mailchimp and Brevo (add to list),
  * Shopify (create discount code, get order), WooCommerce (get order), Stripe (create customer / payment link, with the
  * sub-account's own Stripe key), Calendly (cancel meeting), Typeform (fetch a response) and Zoom (create meeting).
- * Credentials: Apps → Direkt-Verbindungen (API key/token) or a Nango integration for OAuth. Docs: docs/workflow-actions.md#apps.
+ * Credentials: Apps → Direct connections (API key/token) or a Nango integration for OAuth. Docs: docs/workflow-actions.md#apps.
  */
 
 const needToken = (cfg: ConnectorConfig, what: string) => {
-  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token fehlt (Apps → Direkt-Verbindungen)`);
+  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token fehlt (Apps → Direct connections)`);
 };
 const bearer = (c: ConnectorConfig): Record<string, string> => (c.token ? { authorization: `Bearer ${c.token}` } : {});
 const stableId = (run: any, step: any, extra = '') => sha256(`${run.id}:${step.id ?? ''}:${extra}`).slice(0, 32);
@@ -161,11 +161,11 @@ export const connectorAppsBizModule: Module = {
     registerConnector(app, {
       key: 'hubspot',
       name: 'HubSpot',
-      category: 'CRM & Vertrieb',
+      category: 'CRM & sales',
       icon: 'contacts',
-      description: 'Kontakte in HubSpot anlegen oder aktualisieren – ohne Zwischendienst.',
-      credentials: 'Token einer privaten HubSpot-App (Einstellungen → Integrationen → Private Apps, Recht crm.objects.contacts.write) unter Apps → Direkt-Verbindungen – oder eine Nango-Integration.',
-      guide: ['HubSpot → Einstellungen → Integrationen → Private Apps → App erstellen → Bereiche „crm.objects.contacts.read“ und „.write“.', 'Das Zugriffstoken (pat-…) hier eintragen und „Verbindung testen“.', 'Im Workflow „HubSpot: Kontakt anlegen“ oder „… aktualisieren“.'],
+      description: 'Create or update contacts in HubSpot – without a middleman.',
+      credentials: 'Token of a private HubSpot app (Settings → Integrations → Private Apps, scope crm.objects.contacts.write) under Apps → Direct connections – or a Nango integration.',
+      guide: ['HubSpot → Settings → Integrations → Private Apps → create app → scopes “crm.objects.contacts.read” and “.write”.', 'Enter the access token (pat-…) here and “Test connection”.', 'In the workflow “HubSpot: create contact” or “… update”.'],
       fields: [{ key: 'token', label: 'Zugriffstoken', secret: true, max: 300, pattern: /^pat-[a-z0-9]+-[\w-]{20,200}$/i, patternHint: 'Das Token einer privaten App beginnt mit pat-', placeholder: 'pat-eu1-…' }, NANGO_FIELD],
       steps: ['HubSpot: Kontakt anlegen', 'HubSpot: Kontakt aktualisieren'],
       test: async (a, cfg) => {
@@ -205,8 +205,8 @@ export const connectorAppsBizModule: Module = {
       },
     });
     const HUBSPOT_PERSON: FieldDef[] = [...PERSON_FIELDS(), { key: 'company', label: 'Firma', type: 'text', default: '{{contact.company}}' }, propertyRows('Weitere Eigenschaften', 'lifecyclestage')];
-    meta(appMeta('HubSpot', { type: 'hubspot_create_contact', label: 'HubSpot: Kontakt anlegen', summary: 'Legt einen Kontakt in HubSpot an – ein vorhandener (gleiche E-Mail) wird aktualisiert.', doc: 'Die E-Mail ist Pflicht. Leere Felder werden nicht übertragen. Weitere Eigenschaften über ihren internen Namen (HubSpot → Einstellungen → Eigenschaften), z. B. lifecyclestage = lead. Existiert der Kontakt schon, wird er aktualisiert – oder bleibt unverändert, wenn du den Haken wegnimmst. Danach {{var.hubspot_contact_id}}.', icon: 'contacts', needs: 'Apps → Direkt-Verbindungen → HubSpot', keywords: 'hubspot crm kontakt contact anlegen', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...HUBSPOT_PERSON, { key: 'update_existing', label: 'Vorhandenen Kontakt aktualisieren', type: 'bool', default: true }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_created'], sample: { email: '{{contact.email}}', first_name: '{{contact.first_name}}', rows: [{ property: 'lifecyclestage', value: 'lead' }] } }));
-    meta(appMeta('HubSpot', { type: 'hubspot_update_contact', label: 'HubSpot: Kontakt aktualisieren', summary: 'Ändert Eigenschaften eines HubSpot-Kontakts – gefunden über die ID oder die E-Mail.', doc: 'Entweder die HubSpot-ID oder die E-Mail zum Suchen angeben. Nur ausgefüllte Eigenschaften werden geändert. „Anlegen, wenn nicht gefunden“ macht ein Upsert (braucht die E-Mail). {{var.hubspot_found}} sagt, ob er schon existierte.', icon: 'contacts', needs: 'Apps → Direkt-Verbindungen → HubSpot', keywords: 'hubspot crm kontakt contact ändern update upsert', fields: [{ key: 'contact_id', label: 'HubSpot-ID', type: 'text', placeholder: '{{var.hubspot_contact_id}}' }, { key: 'email', label: 'oder E-Mail zum Suchen', type: 'text', default: '{{contact.email}}' }, ...HUBSPOT_PERSON, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_found'], sample: { email: '{{contact.email}}', rows: [{ property: 'lifecyclestage', value: 'customer' }], create_if_missing: true } }));
+    meta(appMeta('HubSpot', { type: 'hubspot_create_contact', label: 'HubSpot: Kontakt anlegen', summary: 'Legt einen Kontakt in HubSpot an – ein vorhandener (gleiche E-Mail) wird aktualisiert.', doc: 'Die E-Mail ist Pflicht. Leere Felder werden nicht übertragen. Weitere Eigenschaften über ihren internen Namen (HubSpot → Einstellungen → Eigenschaften), z. B. lifecyclestage = lead. Existiert der Kontakt schon, wird er aktualisiert – oder bleibt unverändert, wenn du den Haken wegnimmst. Danach {{var.hubspot_contact_id}}.', icon: 'contacts', needs: 'Apps → Direct connections → HubSpot', keywords: 'hubspot crm kontakt contact anlegen', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...HUBSPOT_PERSON, { key: 'update_existing', label: 'Vorhandenen Kontakt aktualisieren', type: 'bool', default: true }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_created'], sample: { email: '{{contact.email}}', first_name: '{{contact.first_name}}', rows: [{ property: 'lifecyclestage', value: 'lead' }] } }));
+    meta(appMeta('HubSpot', { type: 'hubspot_update_contact', label: 'HubSpot: Kontakt aktualisieren', summary: 'Ändert Eigenschaften eines HubSpot-Kontakts – gefunden über die ID oder die E-Mail.', doc: 'Entweder die HubSpot-ID oder die E-Mail zum Suchen angeben. Nur ausgefüllte Eigenschaften werden geändert. „Anlegen, wenn nicht gefunden“ macht ein Upsert (braucht die E-Mail). {{var.hubspot_found}} sagt, ob er schon existierte.', icon: 'contacts', needs: 'Apps → Direct connections → HubSpot', keywords: 'hubspot crm kontakt contact ändern update upsert', fields: [{ key: 'contact_id', label: 'HubSpot-ID', type: 'text', placeholder: '{{var.hubspot_contact_id}}' }, { key: 'email', label: 'oder E-Mail zum Suchen', type: 'text', default: '{{contact.email}}' }, ...HUBSPOT_PERSON, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_found'], sample: { email: '{{contact.email}}', rows: [{ property: 'lifecyclestage', value: 'customer' }], create_if_missing: true } }));
 
     // ---- Mailchimp -----------------------------------------------------------------------------------
     registerConnector(app, {
@@ -214,9 +214,9 @@ export const connectorAppsBizModule: Module = {
       name: 'Mailchimp',
       category: 'Marketing',
       icon: 'email',
-      description: 'Kontakte zu einer Mailchimp-Audience hinzufügen oder aktualisieren, mit Tags.',
-      credentials: 'API-Key (Mailchimp → Konto → Extras → API-Keys, endet auf -us21 o. ä.) unter Apps → Direkt-Verbindungen; optional die Standard-Audience – oder eine Nango-Integration.',
-      guide: ['Mailchimp → Profil → Extras → API-Keys → „Key erstellen“.', 'Die Audience-ID steht unter Audience → Einstellungen → „Audience name and defaults“.', 'Im Workflow „Mailchimp: Zur Audience hinzufügen“ – nur für Kontakte mit Einwilligung.'],
+      description: 'Add or update contacts in a Mailchimp audience, with tags.',
+      credentials: 'API key (Mailchimp → Account → Extras → API keys, ends with -us21 etc.) under Apps → Direct connections; optional default audience – or a Nango integration.',
+      guide: ['Mailchimp → profile → Extras → API keys → “Create a key”.', 'The audience ID is under Audience → Settings → “Audience name and defaults”.', 'In the workflow “Mailchimp: add to audience” – only for contacts with consent.'],
       fields: [{ key: 'api_key', label: 'API-Key', secret: true, max: 100, pattern: /^[a-f0-9]{32}-[a-z]{2,4}\d{1,2}$/, patternHint: 'Der Key hat die Form 32 Zeichen-us21', placeholder: '…-us21' }, { key: 'default_list_id', label: 'Standard-Audience (ID)', max: 20, pattern: /^[a-f0-9]{6,20}$/i, patternHint: 'Audience-IDs bestehen aus Buchstaben a–f und Ziffern' }, NANGO_FIELD],
       steps: ['Mailchimp: Zur Audience hinzufügen'],
       test: async (a, cfg) => {
@@ -226,7 +226,7 @@ export const connectorAppsBizModule: Module = {
       },
       actions: {
         mailchimp_add_member: async (a, cfg, run, step, vars) => {
-          if (!usesNango(cfg) && !cfg.api_key) throw new Error('Mailchimp: API-Key fehlt (Apps → Direkt-Verbindungen)');
+          if (!usesNango(cfg) && !cfg.api_key) throw new Error('Mailchimp: API-Key fehlt (Apps → Direct connections)');
           const list = text(step.list_id, vars).trim() || cfg.default_list_id;
           if (!list || !/^[a-zA-Z0-9]{4,30}$/.test(list)) throw new Error('Audience fehlt oder ist ungültig (im Schritt oder als Standard-Audience)');
           const email = requireText(text(step.email, vars), 'E-Mail').toLowerCase();
@@ -254,7 +254,7 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('Mailchimp', { type: 'mailchimp_add_member', label: 'Mailchimp: Zur Audience hinzufügen', summary: 'Fügt eine E-Mail-Adresse einer Mailchimp-Audience hinzu (oder aktualisiert sie), optional mit Tags.', doc: 'Nur für Kontakte mit Einwilligung! „Bestätigung per E-Mail (Double-Opt-In)“ lässt Mailchimp erst eine Bestätigungsmail schicken. Bereits abgemeldete Mitglieder bleiben abgemeldet. Merge-Tags (FNAME, LNAME, PHONE, …) werden aus den Feldern gefüllt; weitere über die Zeilen. Tags komma-getrennt. Danach {{var.mailchimp_status}}.', icon: 'email', needs: 'Apps → Direkt-Verbindungen → Mailchimp', keywords: 'mailchimp newsletter audience liste list tag abonnent', fields: [{ key: 'list_id', label: 'Audience (ID)', type: 'text' }, { key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'status', label: 'Status für neue Mitglieder', type: 'select', options: [['subscribed', 'Angemeldet'], ['pending', 'Bestätigung per E-Mail (Double-Opt-In)'], ['unsubscribed', 'Abgemeldet']], default: 'subscribed' }, { key: 'tags', label: 'Tags (komma-getrennt)', type: 'text', placeholder: 'kunde, newsletter' }, { key: 'rows', label: 'Weitere Merge-Tags', type: 'rows', addLabel: '+ Merge-Tag', rows: [{ key: 'tag', label: 'Tag', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.mailchimp_status', 'var.mailchimp_member_id'], sample: { email: '{{contact.email}}', status: 'pending', tags: 'kunde' } }));
+    meta(appMeta('Mailchimp', { type: 'mailchimp_add_member', label: 'Mailchimp: Zur Audience hinzufügen', summary: 'Fügt eine E-Mail-Adresse einer Mailchimp-Audience hinzu (oder aktualisiert sie), optional mit Tags.', doc: 'Nur für Kontakte mit Einwilligung! „Bestätigung per E-Mail (Double-Opt-In)“ lässt Mailchimp erst eine Bestätigungsmail schicken. Bereits abgemeldete Mitglieder bleiben abgemeldet. Merge-Tags (FNAME, LNAME, PHONE, …) werden aus den Feldern gefüllt; weitere über die Zeilen. Tags komma-getrennt. Danach {{var.mailchimp_status}}.', icon: 'email', needs: 'Apps → Direct connections → Mailchimp', keywords: 'mailchimp newsletter audience liste list tag abonnent', fields: [{ key: 'list_id', label: 'Audience (ID)', type: 'text' }, { key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'status', label: 'Status für neue Mitglieder', type: 'select', options: [['subscribed', 'Angemeldet'], ['pending', 'Bestätigung per E-Mail (Double-Opt-In)'], ['unsubscribed', 'Abgemeldet']], default: 'subscribed' }, { key: 'tags', label: 'Tags (komma-getrennt)', type: 'text', placeholder: 'kunde, newsletter' }, { key: 'rows', label: 'Weitere Merge-Tags', type: 'rows', addLabel: '+ Merge-Tag', rows: [{ key: 'tag', label: 'Tag', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.mailchimp_status', 'var.mailchimp_member_id'], sample: { email: '{{contact.email}}', status: 'pending', tags: 'kunde' } }));
 
     // ---- Brevo ---------------------------------------------------------------------------------------
     registerConnector(app, {
@@ -262,9 +262,9 @@ export const connectorAppsBizModule: Module = {
       name: 'Brevo',
       category: 'Marketing',
       icon: 'email',
-      description: 'Kontakte in Brevo (früher Sendinblue) anlegen oder aktualisieren und Listen zuordnen.',
-      credentials: 'API-Key (Brevo → SMTP & API → API-Keys) unter Apps → Direkt-Verbindungen; optional Standard-Listen.',
-      guide: ['Brevo → Profilname → SMTP & API → API-Keys → neuen Key erzeugen.', 'Listen-IDs stehen unter Kontakte → Listen.', 'Im Workflow „Brevo: Kontakt hinzufügen“ – nur für Kontakte mit Einwilligung.'],
+      description: 'Create or update contacts in Brevo (formerly Sendinblue) and assign lists.',
+      credentials: 'API key (Brevo → SMTP & API → API keys) under Apps → Direct connections; optional default lists.',
+      guide: ['Brevo → profile name → SMTP & API → API keys → create a new key.', 'List IDs are under Contacts → Lists.', 'In the workflow “Brevo: add contact” – only for contacts with consent.'],
       fields: [{ key: 'api_key', label: 'API-Key', secret: true, max: 200, pattern: /^[\w-]{30,200}$/, patternHint: 'Der API-Key besteht nur aus Buchstaben, Ziffern und Bindestrichen' }, { key: 'default_list_ids', label: 'Standard-Listen (IDs, komma-getrennt)', max: 60, pattern: /^\d+(\s*,\s*\d+)*$/, patternHint: 'Listen-IDs sind Zahlen, komma-getrennt' }],
       steps: ['Brevo: Kontakt hinzufügen'],
       test: async (a, cfg) => {
@@ -274,7 +274,7 @@ export const connectorAppsBizModule: Module = {
       },
       actions: {
         brevo_add_contact: async (a, cfg, run, step, vars) => {
-          if (!cfg.api_key) throw new Error('Brevo: API-Key fehlt (Apps → Direkt-Verbindungen)');
+          if (!cfg.api_key) throw new Error('Brevo: API-Key fehlt (Apps → Direct connections)');
           const email = requireText(text(step.email, vars), 'E-Mail').toLowerCase();
           if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-Mail ist ungültig');
           const attrs: Record<string, string> = {};
@@ -297,11 +297,11 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('Brevo', { type: 'brevo_add_contact', label: 'Brevo: Kontakt hinzufügen', summary: 'Legt einen Kontakt in Brevo an oder aktualisiert ihn und trägt ihn in Listen ein.', doc: 'Nur für Kontakte mit Einwilligung! Listen-IDs komma-getrennt (leer = Standard-Listen der Verbindung). Die Telefonnummer wird ins internationale Format gebracht (SMS-Attribut). Weitere Attribute über ihren Namen in Großbuchstaben (z. B. COMPANY). Danach {{var.brevo_contact_id}}.', icon: 'email', needs: 'Apps → Direkt-Verbindungen → Brevo', keywords: 'brevo sendinblue newsletter liste kontakt', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'list_ids', label: 'Listen (IDs, komma-getrennt)', type: 'text', placeholder: '3, 7' }, { key: 'update_existing', label: 'Vorhandenen Kontakt aktualisieren', type: 'bool', default: true }, { key: 'rows', label: 'Weitere Attribute', type: 'rows', addLabel: '+ Attribut', rows: [{ key: 'attribute', label: 'Attribut', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.brevo_contact_id'], sample: { email: '{{contact.email}}', list_ids: '3' } }));
+    meta(appMeta('Brevo', { type: 'brevo_add_contact', label: 'Brevo: Kontakt hinzufügen', summary: 'Legt einen Kontakt in Brevo an oder aktualisiert ihn und trägt ihn in Listen ein.', doc: 'Nur für Kontakte mit Einwilligung! Listen-IDs komma-getrennt (leer = Standard-Listen der Verbindung). Die Telefonnummer wird ins internationale Format gebracht (SMS-Attribut). Weitere Attribute über ihren Namen in Großbuchstaben (z. B. COMPANY). Danach {{var.brevo_contact_id}}.', icon: 'email', needs: 'Apps → Direct connections → Brevo', keywords: 'brevo sendinblue newsletter liste kontakt', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'list_ids', label: 'Listen (IDs, komma-getrennt)', type: 'text', placeholder: '3, 7' }, { key: 'update_existing', label: 'Vorhandenen Kontakt aktualisieren', type: 'bool', default: true }, { key: 'rows', label: 'Weitere Attribute', type: 'rows', addLabel: '+ Attribut', rows: [{ key: 'attribute', label: 'Attribut', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.brevo_contact_id'], sample: { email: '{{contact.email}}', list_ids: '3' } }));
 
     // ---- Shopify (Admin GraphQL) ---------------------------------------------------------------------
     const gql = async (a: App, locationId: string, cfg: ConnectorConfig, query: string, variables: Record<string, unknown>) => {
-      if (!usesNango(cfg) && !cfg.token) throw new Error('Shopify: Token fehlt (Apps → Direkt-Verbindungen)');
+      if (!usesNango(cfg) && !cfg.token) throw new Error('Shopify: Token fehlt (Apps → Direct connections)');
       const r = await appCall(a, locationId, cfg, shopifySpec(cfg), { method: 'POST', path: '/graphql.json', body: { query, variables } });
       if (Array.isArray(r.data?.errors) && r.data.errors.length) throw new Error(`Shopify: ${String(r.data.errors[0]?.message ?? 'Fehler').slice(0, 200)}`);
       return r.data?.data ?? {};
@@ -311,9 +311,9 @@ export const connectorAppsBizModule: Module = {
       name: 'Shopify',
       category: 'E-Commerce',
       icon: 'cart',
-      description: 'Rabattcodes erzeugen und Bestellungen abrufen – über die Shopify-Admin-API.',
-      credentials: 'Shop-Adresse (name.myshopify.com) und Admin-API-Zugriffstoken einer eigenen App (shpat_…, Rechte write_discounts, read_orders) unter Apps → Direkt-Verbindungen – oder eine Nango-Integration.',
-      guide: ['Shopify-Admin → Einstellungen → Apps und Vertriebskanäle → App-Entwicklung → App erstellen → Admin-API-Bereiche „write_discounts“ und „read_orders“ → installieren.', 'Das „Admin API access token“ (shpat_…) und die Adresse name.myshopify.com hier eintragen.', 'Bestellungen älter als 60 Tage braucht zusätzlich das Recht read_all_orders.'],
+      description: 'Create discount codes and fetch orders – via the Shopify Admin API.',
+      credentials: 'Shop URL (name.myshopify.com) and Admin API access token of a custom app (shpat_…, scopes write_discounts, read_orders) under Apps → Direct connections – or a Nango integration.',
+      guide: ['Shopify admin → Settings → Apps and sales channels → Develop apps → create app → Admin API scopes “write_discounts” and “read_orders” → install.', 'Enter the “Admin API access token” (shpat_…) and the address name.myshopify.com here.', 'Orders older than 60 days also need the read_all_orders scope.'],
       fields: [
         { key: 'shop', label: 'Shop-Adresse', required: true, max: 100, pattern: /^[a-z0-9][a-z0-9-]{0,60}\.myshopify\.com$/, patternHint: 'Erwartet name.myshopify.com (ohne https://)', placeholder: 'mein-shop.myshopify.com' },
         { key: 'token', label: 'Admin-API-Token', secret: true, max: 200, pattern: /^shp(at|ca|ua)_[a-f0-9]{20,100}$/i, patternHint: 'Das Token beginnt mit shpat_', placeholder: 'shpat_…' },
@@ -370,8 +370,8 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('Shopify', { type: 'shopify_create_discount', label: 'Shopify: Rabattcode erstellen', summary: 'Erzeugt einen Rabattcode im Shopify-Shop – prozentual oder als Betrag.', doc: 'Leerer Code = HyperLevel erzeugt einen (gleich bei Wiederholung, es entsteht kein zweiter). Prozent oder fester Betrag in der Währung des Shops, optional Mindestbestellwert, Gültigkeit in Tagen und Nutzungslimit. Standard: einmal pro Kunde. Danach {{var.discount_code}} z. B. in einer E-Mail.', icon: 'cart', needs: 'Apps → Direkt-Verbindungen → Shopify', keywords: 'shopify rabatt gutschein code discount coupon', fields: [{ key: 'code', label: 'Code (leer = automatisch)', type: 'text', placeholder: 'WILLKOMMEN10' }, { key: 'title', label: 'Titel im Shopify-Admin', type: 'text', placeholder: 'Willkommensrabatt {{contact.name}}' }, { key: 'kind', label: 'Art', type: 'select', options: [['percent', 'Prozent'], ['fixed', 'Fester Betrag']], default: 'percent' }, { key: 'value', label: 'Wert', type: 'text', default: '10', required: true }, { key: 'minimum', label: 'Mindestbestellwert', type: 'text' }, { key: 'valid_days', label: 'Gültig (Tage)', type: 'number', default: 14 }, { key: 'usage_limit', label: 'Nutzungslimit gesamt', type: 'number' }, { key: 'once_per_customer', label: 'Einmal pro Kunde', type: 'bool', default: true }, MAP_FIELD], provides: ['var.discount_code', 'var.discount_id'], sample: { kind: 'percent', value: '10', valid_days: 14 } }));
-    meta(appMeta('Shopify', { type: 'shopify_get_order', label: 'Shopify: Bestellung abrufen', summary: 'Liest eine Shopify-Bestellung (Nummer oder ID): Status, Versand, Summe, Positionen.', doc: 'Bestellnummer wie #1001 oder die lange Bestell-ID. Ohne Treffer läuft der Workflow weiter und {{var.shopify_found}} ist falsch – prüfe das mit einer Bedingung. Danach: shopify_order_status (paid, pending, refunded …), shopify_fulfillment (fulfilled, unfulfilled …), shopify_order_total, shopify_order_items, shopify_order_email.', icon: 'cart', needs: 'Apps → Direkt-Verbindungen → Shopify', keywords: 'shopify bestellung order abrufen status versand', fields: [{ key: 'order', label: 'Bestellung (Nummer oder ID)', type: 'text', placeholder: '#1001  ·  {{event.order_number}}', required: true }, MAP_FIELD], provides: ['var.shopify_found', 'var.shopify_order_status', 'var.shopify_fulfillment', 'var.shopify_order_total', 'var.shopify_order_items', 'var.shopify_order_email'], sample: { order: '#1001' } }));
+    meta(appMeta('Shopify', { type: 'shopify_create_discount', label: 'Shopify: Rabattcode erstellen', summary: 'Erzeugt einen Rabattcode im Shopify-Shop – prozentual oder als Betrag.', doc: 'Leerer Code = HyperLevel erzeugt einen (gleich bei Wiederholung, es entsteht kein zweiter). Prozent oder fester Betrag in der Währung des Shops, optional Mindestbestellwert, Gültigkeit in Tagen und Nutzungslimit. Standard: einmal pro Kunde. Danach {{var.discount_code}} z. B. in einer E-Mail.', icon: 'cart', needs: 'Apps → Direct connections → Shopify', keywords: 'shopify rabatt gutschein code discount coupon', fields: [{ key: 'code', label: 'Code (leer = automatisch)', type: 'text', placeholder: 'WILLKOMMEN10' }, { key: 'title', label: 'Titel im Shopify-Admin', type: 'text', placeholder: 'Willkommensrabatt {{contact.name}}' }, { key: 'kind', label: 'Art', type: 'select', options: [['percent', 'Prozent'], ['fixed', 'Fester Betrag']], default: 'percent' }, { key: 'value', label: 'Wert', type: 'text', default: '10', required: true }, { key: 'minimum', label: 'Mindestbestellwert', type: 'text' }, { key: 'valid_days', label: 'Gültig (Tage)', type: 'number', default: 14 }, { key: 'usage_limit', label: 'Nutzungslimit gesamt', type: 'number' }, { key: 'once_per_customer', label: 'Einmal pro Kunde', type: 'bool', default: true }, MAP_FIELD], provides: ['var.discount_code', 'var.discount_id'], sample: { kind: 'percent', value: '10', valid_days: 14 } }));
+    meta(appMeta('Shopify', { type: 'shopify_get_order', label: 'Shopify: Bestellung abrufen', summary: 'Liest eine Shopify-Bestellung (Nummer oder ID): Status, Versand, Summe, Positionen.', doc: 'Bestellnummer wie #1001 oder die lange Bestell-ID. Ohne Treffer läuft der Workflow weiter und {{var.shopify_found}} ist falsch – prüfe das mit einer Bedingung. Danach: shopify_order_status (paid, pending, refunded …), shopify_fulfillment (fulfilled, unfulfilled …), shopify_order_total, shopify_order_items, shopify_order_email.', icon: 'cart', needs: 'Apps → Direct connections → Shopify', keywords: 'shopify bestellung order abrufen status versand', fields: [{ key: 'order', label: 'Bestellung (Nummer oder ID)', type: 'text', placeholder: '#1001  ·  {{event.order_number}}', required: true }, MAP_FIELD], provides: ['var.shopify_found', 'var.shopify_order_status', 'var.shopify_fulfillment', 'var.shopify_order_total', 'var.shopify_order_items', 'var.shopify_order_email'], sample: { order: '#1001' } }));
 
     // ---- WooCommerce ---------------------------------------------------------------------------------
     registerConnector(app, {
@@ -379,9 +379,9 @@ export const connectorAppsBizModule: Module = {
       name: 'WooCommerce',
       category: 'E-Commerce',
       icon: 'cart',
-      description: 'Bestellungen aus einem WooCommerce-Shop abrufen.',
-      credentials: 'Shop-Adresse (https://…) sowie Consumer Key und Secret (WooCommerce → Einstellungen → Erweitert → REST-API, Leserechte) unter Apps → Direkt-Verbindungen.',
-      guide: ['WooCommerce → Einstellungen → Erweitert → REST-API → „Schlüssel hinzufügen“ (Berechtigung: Lesen).', 'Consumer Key (ck_…) und Secret (cs_…) hier mit der Shop-Adresse eintragen. Der Shop muss über https erreichbar sein.'],
+      description: 'Fetch orders from a WooCommerce shop.',
+      credentials: 'Shop URL (https://…) plus consumer key and secret (WooCommerce → Settings → Advanced → REST API, read permission) under Apps → Direct connections.',
+      guide: ['WooCommerce → Settings → Advanced → REST API → “Add key” (permission: Read).', 'Enter consumer key (ck_…) and secret (cs_…) here with the shop URL. The shop must be reachable over https.'],
       fields: [
         { key: 'store_url', label: 'Shop-Adresse', required: true, max: 200, pattern: /^https:\/\/[a-z0-9]([a-z0-9.-]*[a-z0-9])?(:\d{2,5})?(\/[\w.~-]+)*\/?$/i, patternHint: 'Erwartet https://mein-shop.de (ohne Pfad nach /wp-json)', placeholder: 'https://mein-shop.de' },
         { key: 'consumer_key', label: 'Consumer Key', required: true, max: 80, pattern: /^ck_[a-f0-9]{20,60}$/i, patternHint: 'Der Key beginnt mit ck_' },
@@ -404,7 +404,7 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('WooCommerce', { type: 'woocommerce_get_order', label: 'WooCommerce: Bestellung abrufen', summary: 'Liest eine WooCommerce-Bestellung: Status, Summe, Positionen, Zahlart.', doc: 'Die Bestellnummer ist in WooCommerce die ID der Bestellung. Ohne Treffer läuft der Workflow weiter und {{var.woo_found}} ist falsch. Danach: woo_order_status (pending, processing, completed, refunded …), woo_order_total, woo_order_items, woo_order_email, woo_payment_method.', icon: 'cart', needs: 'Apps → Direkt-Verbindungen → WooCommerce', keywords: 'woocommerce woo bestellung order wordpress shop', fields: [{ key: 'order_id', label: 'Bestellnummer', type: 'text', placeholder: '1234  ·  {{event.order_id}}', required: true }, MAP_FIELD], provides: ['var.woo_found', 'var.woo_order_status', 'var.woo_order_total', 'var.woo_order_items', 'var.woo_order_email'], sample: { order_id: '1234' } }));
+    meta(appMeta('WooCommerce', { type: 'woocommerce_get_order', label: 'WooCommerce: Bestellung abrufen', summary: 'Liest eine WooCommerce-Bestellung: Status, Summe, Positionen, Zahlart.', doc: 'Die Bestellnummer ist in WooCommerce die ID der Bestellung. Ohne Treffer läuft der Workflow weiter und {{var.woo_found}} ist falsch. Danach: woo_order_status (pending, processing, completed, refunded …), woo_order_total, woo_order_items, woo_order_email, woo_payment_method.', icon: 'cart', needs: 'Apps → Direct connections → WooCommerce', keywords: 'woocommerce woo bestellung order wordpress shop', fields: [{ key: 'order_id', label: 'Bestellnummer', type: 'text', placeholder: '1234  ·  {{event.order_id}}', required: true }, MAP_FIELD], provides: ['var.woo_found', 'var.woo_order_status', 'var.woo_order_total', 'var.woo_order_items', 'var.woo_order_email'], sample: { order_id: '1234' } }));
 
     // ---- Stripe (the sub-account's own key from Einstellungen → Stripe) ------------------------------------
     const stripeFor = (run: any): string => {
@@ -462,17 +462,17 @@ export const connectorAppsBizModule: Module = {
     };
     const stripeNeeds = 'Einstellungen → Stripe (Secret Key des Sub-Accounts)';
     meta(appMeta('Stripe', { type: 'stripe_create_customer', label: 'Stripe: Kunde anlegen', summary: 'Legt einen Kunden in Stripe an – einen vorhandenen mit gleicher E-Mail nimmt HyperLevel wieder.', doc: 'Nutzt den Stripe-Key des Sub-Accounts. Mit „Vorhandenen Kunden verwenden“ (Standard) entsteht kein Duplikat. Danach {{var.stripe_customer_id}}, z. B. in einem Kontaktfeld gespeichert. Mit einem Live-Key entstehen echte Kunden.', icon: 'card', needs: stripeNeeds, keywords: 'stripe kunde customer anlegen', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}' }, { key: 'name', label: 'Name', type: 'text', default: '{{contact.name}}' }, { key: 'phone', label: 'Telefon', type: 'text', default: '{{contact.phone}}' }, { key: 'description', label: 'Beschreibung', type: 'text' }, { key: 'reuse_existing', label: 'Vorhandenen Kunden verwenden', type: 'bool', default: true }, MAP_FIELD], provides: ['var.stripe_customer_id', 'var.stripe_customer_created'], sample: { email: '{{contact.email}}', name: '{{contact.name}}' } }));
-    meta(appMeta('Stripe', { type: 'stripe_create_payment_link', label: 'Stripe: Zahlungslink erstellen', summary: 'Erzeugt einen Stripe-Zahlungslink für einen Betrag, einmalig oder als Abo.', doc: 'Legt Produkt, Preis und Zahlungslink an (bei Wiederholung des Schritts ohne Duplikate). Betrag mit Komma oder Punkt (z. B. 49,90). Optional als Abo (Woche/Monat/Jahr), mit wählbarer Menge und Weiterleitung nach der Zahlung. Danach {{var.stripe_payment_link}} z. B. in einer Nachricht. Die Zahlung erscheint in Stripe; HyperLevel bucht sie nicht als Rechnung – dafür gibt es „Rechnung erstellen / Zahlungslink“ im Bereich Zahlung. Mit einem Live-Key echte Links.', icon: 'card', needs: stripeNeeds, keywords: 'stripe zahlungslink payment link bezahlen checkout abo', fields: [{ key: 'name', label: 'Produktname', type: 'text', default: 'Beratung', required: true }, { key: 'amount', label: 'Betrag', type: 'text', default: '49,90', required: true }, { key: 'currency', label: 'Währung', type: 'text', default: 'eur' }, { key: 'interval', label: 'Wiederkehrend', type: 'select', options: [['', 'Einmalig'], ['week', 'Wöchentlich'], ['month', 'Monatlich'], ['year', 'Jährlich']], default: '' }, { key: 'max_quantity', label: 'Wählbare Menge bis (0 = fest 1)', type: 'number', default: 0 }, { key: 'redirect_url', label: 'Weiterleitung nach Zahlung (https)', type: 'text' }, MAP_FIELD], provides: ['var.stripe_payment_link', 'var.stripe_payment_link_id'], sample: { name: 'Beratung', amount: '49,90', currency: 'eur' } }));
+    meta(appMeta('Stripe', { type: 'stripe_create_payment_link', label: 'Stripe: Zahlungslink erstellen', summary: 'Creates a Stripe payment link for an amount, one-off or as a subscription.', doc: 'Legt Produkt, Preis und Zahlungslink an (bei Wiederholung des Schritts ohne Duplikate). Betrag mit Komma oder Punkt (z. B. 49,90). Optional als Abo (Woche/Monat/Jahr), mit wählbarer Menge und Weiterleitung nach der Zahlung. Danach {{var.stripe_payment_link}} z. B. in einer Nachricht. Die Zahlung erscheint in Stripe; HyperLevel bucht sie nicht als Rechnung – dafür gibt es „Rechnung erstellen / Zahlungslink“ im Bereich Zahlung. Mit einem Live-Key echte Links.', icon: 'card', needs: stripeNeeds, keywords: 'stripe zahlungslink payment link bezahlen checkout abo', fields: [{ key: 'name', label: 'Produktname', type: 'text', default: 'Beratung', required: true }, { key: 'amount', label: 'Betrag', type: 'text', default: '49,90', required: true }, { key: 'currency', label: 'Währung', type: 'text', default: 'eur' }, { key: 'interval', label: 'Wiederkehrend', type: 'select', options: [['', 'Einmalig'], ['week', 'Wöchentlich'], ['month', 'Monatlich'], ['year', 'Jährlich']], default: '' }, { key: 'max_quantity', label: 'Wählbare Menge bis (0 = fest 1)', type: 'number', default: 0 }, { key: 'redirect_url', label: 'Weiterleitung nach Zahlung (https)', type: 'text' }, MAP_FIELD], provides: ['var.stripe_payment_link', 'var.stripe_payment_link_id'], sample: { name: 'Beratung', amount: '49,90', currency: 'eur' } }));
 
     // ---- Calendly ---------------------------------------------------------------------------------------
     registerConnector(app, {
       key: 'calendly',
       name: 'Calendly',
-      category: 'Termine',
+      category: 'Scheduling',
       icon: 'calendars',
-      description: 'Calendly-Termine aus einem Workflow absagen – z. B. nach einer Stornierung im CRM.',
-      credentials: 'Personal Access Token (Calendly → Integrationen → API & Webhooks) unter Apps → Direkt-Verbindungen – oder eine Nango-Integration.',
-      guide: ['Calendly → Integrationen → API & Webhooks → „Personal Access Token“ erzeugen.', 'Die Termin-ID kommt z. B. aus einem Calendly-Webhook (eingehender Webhook-Trigger: Feld event.uri) – die Bezahl-Funktion „Webhook-Abonnements“ ist bei Calendly nötig.', 'Im Workflow „Calendly: Termin absagen“.'],
+      description: 'Cancel Calendly events from a workflow – e.g. after a cancellation in the CRM.',
+      credentials: 'Personal access token (Calendly → Integrations → API & Webhooks) under Apps → Direct connections – or a Nango integration.',
+      guide: ['Calendly → Integrations → API & Webhooks → create a “Personal Access Token”.', 'The event ID comes e.g. from a Calendly webhook (inbound webhook trigger: field event.uri) – Calendly’s paid “Webhook subscriptions” feature is required.', 'In the workflow “Calendly: cancel event”.'],
       fields: [{ key: 'token', label: 'Personal Access Token', secret: true, max: 1000, pattern: /^[\w.-]{30,1000}$/, patternHint: 'Das Token besteht aus Buchstaben, Ziffern, Punkten und Bindestrichen' }, NANGO_FIELD],
       steps: ['Calendly: Termin absagen'],
       test: async (a, cfg) => {
@@ -491,17 +491,17 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('Calendly', { type: 'calendly_cancel_event', label: 'Calendly: Termin absagen', summary: 'Sagt einen Calendly-Termin ab und teilt dem Gast optional den Grund mit.', doc: 'Die Termin-ID oder -URI (…/scheduled_events/<id>), meist aus einem Calendly-Webhook über den Trigger „Eingehender Webhook“ (z. B. {{event.payload.event}}). Der Grund geht an den Gast. Das Absagen lässt sich nicht zurücknehmen.', icon: 'calendars', needs: 'Apps → Direkt-Verbindungen → Calendly', keywords: 'calendly termin absagen stornieren cancel', fields: [{ key: 'event', label: 'Termin (URI oder ID)', type: 'text', placeholder: '{{event.payload.event}}', required: true }, { key: 'reason', label: 'Grund (geht an den Gast)', type: 'textarea' }], provides: ['var.calendly_cancelled'], sample: { event: 'https://api.calendly.com/scheduled_events/00000000-0000-0000-0000-000000000000', reason: 'Der Termin muss leider ausfallen.' } }));
+    meta(appMeta('Calendly', { type: 'calendly_cancel_event', label: 'Calendly: Termin absagen', summary: 'Sagt einen Calendly-Termin ab und teilt dem Gast optional den Grund mit.', doc: 'Die Termin-ID oder -URI (…/scheduled_events/<id>), meist aus einem Calendly-Webhook über den Trigger „Eingehender Webhook“ (z. B. {{event.payload.event}}). Der Grund geht an den Gast. Das Absagen lässt sich nicht zurücknehmen.', icon: 'calendars', needs: 'Apps → Direct connections → Calendly', keywords: 'calendly termin absagen stornieren cancel', fields: [{ key: 'event', label: 'Termin (URI oder ID)', type: 'text', placeholder: '{{event.payload.event}}', required: true }, { key: 'reason', label: 'Grund (geht an den Gast)', type: 'textarea' }], provides: ['var.calendly_cancelled'], sample: { event: 'https://api.calendly.com/scheduled_events/00000000-0000-0000-0000-000000000000', reason: 'Der Termin muss leider ausfallen.' } }));
 
     // ---- Typeform ---------------------------------------------------------------------------------------
     registerConnector(app, {
       key: 'typeform',
       name: 'Typeform',
-      category: 'Formulare',
+      category: 'Forms',
       icon: 'survey',
-      description: 'Antworten aus Typeform abrufen und im Workflow verwenden.',
-      credentials: 'Personal Access Token (Typeform → Konto → Persönliche Token, Recht responses:read, forms:read) unter Apps → Direkt-Verbindungen – oder eine Nango-Integration.',
-      guide: ['Typeform → Konto → „Persönliche Token“ → Token mit „Responses: Read“ (und „Forms: Read“ für die Fragentitel).', 'EU-Konten tragen als Adresse https://api.eu.typeform.com ein.', 'Im Workflow „Typeform: Antwort abrufen“ – mit der Antwort-ID aus einem Webhook oder die neueste/über eine Suche.'],
+      description: 'Fetch Typeform responses and use them in the workflow.',
+      credentials: 'Personal access token (Typeform → Account → Personal tokens, scopes responses:read, forms:read) under Apps → Direct connections – or a Nango integration.',
+      guide: ['Typeform → Account → “Personal tokens” → token with “Responses: Read” (and “Forms: Read” for question titles).', 'EU accounts enter https://api.eu.typeform.com as the address.', 'In the workflow “Typeform: fetch response” – with the response ID from a webhook, or the latest / via a search.'],
       fields: [{ key: 'token', label: 'Personal Access Token', secret: true, max: 200, pattern: /^[\w.-]{20,200}$/ }, { key: 'base_url', label: 'API-Adresse (nur EU)', max: 60, pattern: /^https:\/\/api(\.eu)?\.typeform\.com$/, patternHint: 'Nur https://api.typeform.com oder https://api.eu.typeform.com', placeholder: 'https://api.eu.typeform.com' }, NANGO_FIELD],
       steps: ['Typeform: Antwort abrufen'],
       test: async (a, cfg) => {
@@ -533,17 +533,17 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('Typeform', { type: 'typeform_get_response', label: 'Typeform: Antwort abrufen', summary: 'Holt eine Typeform-Antwort (per ID, über eine Suche oder die neueste) und stellt sie als Variablen bereit.', doc: 'Formular-ID aus der Typeform-URL. Mit Antwort-ID (z. B. aus dem Typeform-Webhook) genau diese Antwort, sonst – mit „Suche“ (z. B. die E-Mail des Kontakts) – die erste passende, ohne beides die neueste. Die Antworten stehen als {{var.typeform.<referenz>}} (Referenz je Frage in Typeform → Frage → Einstellungen) und gesammelt als {{var.typeform_text}} („Frage: Antwort“).', icon: 'survey', needs: 'Apps → Direkt-Verbindungen → Typeform', keywords: 'typeform antwort response formular umfrage', fields: [{ key: 'form_id', label: 'Formular-ID', type: 'text', required: true, placeholder: 'AbC123xY' }, { key: 'response_id', label: 'Antwort-ID', type: 'text', placeholder: '{{event.form_response.token}}' }, { key: 'query', label: 'oder Suche in den Antworten', type: 'text', placeholder: '{{contact.email}}' }, MAP_FIELD], provides: ['var.typeform_found', 'var.typeform', 'var.typeform_text', 'var.typeform_response_id', 'var.typeform_hidden'], sample: { form_id: 'AbC123xY', query: '{{contact.email}}' } }));
+    meta(appMeta('Typeform', { type: 'typeform_get_response', label: 'Typeform: Antwort abrufen', summary: 'Holt eine Typeform-Antwort (per ID, über eine Suche oder die neueste) und stellt sie als Variablen bereit.', doc: 'Formular-ID aus der Typeform-URL. Mit Antwort-ID (z. B. aus dem Typeform-Webhook) genau diese Antwort, sonst – mit „Suche“ (z. B. die E-Mail des Kontakts) – die erste passende, ohne beides die neueste. Die Antworten stehen als {{var.typeform.<referenz>}} (Referenz je Frage in Typeform → Frage → Einstellungen) und gesammelt als {{var.typeform_text}} („Frage: Antwort“).', icon: 'survey', needs: 'Apps → Direct connections → Typeform', keywords: 'typeform antwort response formular umfrage', fields: [{ key: 'form_id', label: 'Formular-ID', type: 'text', required: true, placeholder: 'AbC123xY' }, { key: 'response_id', label: 'Antwort-ID', type: 'text', placeholder: '{{event.form_response.token}}' }, { key: 'query', label: 'oder Suche in den Antworten', type: 'text', placeholder: '{{contact.email}}' }, MAP_FIELD], provides: ['var.typeform_found', 'var.typeform', 'var.typeform_text', 'var.typeform_response_id', 'var.typeform_hidden'], sample: { form_id: 'AbC123xY', query: '{{contact.email}}' } }));
 
     // ---- Zoom (Server-to-Server OAuth) --------------------------------------------------------------------
     registerConnector(app, {
       key: 'zoom',
       name: 'Zoom',
-      category: 'Termine',
+      category: 'Scheduling',
       icon: 'video',
-      description: 'Zoom-Meetings aus einem Workflow anlegen und den Beitrittslink weitergeben.',
-      credentials: 'Account-ID, Client-ID und Client-Secret einer Server-to-Server-OAuth-App (Zoom App Marketplace, Recht meeting:write:meeting:admin) und die E-Mail des Gastgebers unter Apps → Direkt-Verbindungen – oder eine Nango-Integration.',
-      guide: ['marketplace.zoom.us → Develop → Build App → „Server-to-Server OAuth“ → Bereich „meeting:write:meeting:admin“ → aktivieren.', 'Account-ID, Client-ID und Client-Secret hier eintragen sowie die E-Mail eines Zoom-Nutzers als Gastgeber.', 'Im Workflow „Zoom: Meeting anlegen“; {{var.zoom_join_url}} an den Kontakt schicken.'],
+      description: 'Create Zoom meetings from a workflow and pass on the join link.',
+      credentials: 'Account ID, client ID and client secret of a Server-to-Server OAuth app (Zoom App Marketplace, scope meeting:write:meeting:admin) and the host email under Apps → Direct connections – or a Nango integration.',
+      guide: ['marketplace.zoom.us → Develop → Build App → “Server-to-Server OAuth” → scope “meeting:write:meeting:admin” → activate.', 'Enter account ID, client ID and client secret here plus the email of a Zoom user as host.', 'In the workflow “Zoom: create meeting”; send {{var.zoom_join_url}} to the contact.'],
       fields: [
         { key: 'account_id', label: 'Account-ID', max: 60, pattern: /^[\w-]{10,60}$/, patternHint: 'Buchstaben, Ziffern, - und _' },
         { key: 'client_id', label: 'Client-ID', max: 60, pattern: /^[\w-]{10,60}$/, patternHint: 'Buchstaben, Ziffern, - und _' },
@@ -564,7 +564,7 @@ export const connectorAppsBizModule: Module = {
       actions: {
         zoom_create_meeting: async (a, cfg, run, step, vars) => {
           const direct = !usesNango(cfg);
-          if (direct && !(cfg.account_id && cfg.client_id && cfg.client_secret)) throw new Error('Zoom: Zugangsdaten fehlen (Apps → Direkt-Verbindungen)');
+          if (direct && !(cfg.account_id && cfg.client_id && cfg.client_secret)) throw new Error('Zoom: Zugangsdaten fehlen (Apps → Direct connections)');
           const topic = short(requireText(text(step.topic, vars), 'Thema'), 200);
           const { start, minutes } = whenOf(app, loc(run), step, vars);
           const host = text(step.host, vars).trim() || cfg.default_host || 'me';
@@ -578,7 +578,7 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('Zoom', { type: 'zoom_create_meeting', label: 'Zoom: Meeting anlegen', summary: 'Legt ein geplantes Zoom-Meeting an und liefert den Beitrittslink.', doc: 'Thema, Zeitpunkt (in X Stunden/Tagen oder zu einem Datum, dazu Uhrzeit) und Dauer. Gastgeber leer = der Gastgeber der Verbindung. Mit Warteraum (Standard) lässt der Gastgeber Teilnehmer einzeln hinein. Danach {{var.zoom_join_url}}, {{var.zoom_meeting_id}} und {{var.zoom_password}}. Bei Wiederholung des Schritts nach einem Fehler kann ein zweites Meeting entstehen – Zoom bietet keinen Schutz davor.', icon: 'video', needs: 'Apps → Direkt-Verbindungen → Zoom', keywords: 'zoom meeting videocall besprechung termin link', fields: [{ key: 'topic', label: 'Thema', type: 'text', default: 'Gespräch mit {{contact.name}}', required: true }, { key: 'agenda', label: 'Beschreibung', type: 'textarea' }, ...WHEN_FIELDS, { key: 'host', label: 'Gastgeber (E-Mail, leer = Standard)', type: 'text' }, { key: 'waiting_room', label: 'Warteraum', type: 'bool', default: true }, MAP_FIELD], provides: ['var.zoom_join_url', 'var.zoom_meeting_id', 'var.zoom_password'], sample: { topic: 'Gespräch mit {{contact.name}}', when: 'in', amount: 2, unit: 'days', time: '10:00', duration: 30 } }));
+    meta(appMeta('Zoom', { type: 'zoom_create_meeting', label: 'Zoom: Meeting anlegen', summary: 'Legt ein geplantes Zoom-Meeting an und liefert den Beitrittslink.', doc: 'Thema, Zeitpunkt (in X Stunden/Tagen oder zu einem Datum, dazu Uhrzeit) und Dauer. Gastgeber leer = der Gastgeber der Verbindung. Mit Warteraum (Standard) lässt der Gastgeber Teilnehmer einzeln hinein. Danach {{var.zoom_join_url}}, {{var.zoom_meeting_id}} und {{var.zoom_password}}. Bei Wiederholung des Schritts nach einem Fehler kann ein zweites Meeting entstehen – Zoom bietet keinen Schutz davor.', icon: 'video', needs: 'Apps → Direct connections → Zoom', keywords: 'zoom meeting videocall besprechung termin link', fields: [{ key: 'topic', label: 'Thema', type: 'text', default: 'Gespräch mit {{contact.name}}', required: true }, { key: 'agenda', label: 'Beschreibung', type: 'textarea' }, ...WHEN_FIELDS, { key: 'host', label: 'Gastgeber (E-Mail, leer = Standard)', type: 'text' }, { key: 'waiting_room', label: 'Warteraum', type: 'bool', default: true }, MAP_FIELD], provides: ['var.zoom_join_url', 'var.zoom_meeting_id', 'var.zoom_password'], sample: { topic: 'Gespräch mit {{contact.name}}', when: 'in', amount: 2, unit: 'days', time: '10:00', duration: 30 } }));
 
     app.services.workflowActions = { ...(app.services.workflowActions ?? {}), ...stripeActions };
     registerActionMeta(app, metas);

@@ -335,14 +335,14 @@ export const LOCK_KEYS = ['theme', 'accent', 'dept', 'sidebar', 'icons', 'densit
 export type LockKey = (typeof LOCK_KEYS)[number];
 export type Locks = Partial<Record<LockKey, boolean>>;
 export const LOCK_LABELS: Record<LockKey, string> = {
-  theme: 'Theme und Hell/Dunkel',
-  accent: 'Akzentfarbe',
-  dept: 'Bereichsfarben',
-  sidebar: 'Seitenleiste (voll/schmal)',
-  icons: 'Icon-Pack',
-  density: 'Dichte und Schriftgröße',
-  style: 'Stil & Fenster (Formen, Schrift, Hintergrund)',
-  modules: 'Sichtbare Bereiche',
+  theme: 'Theme and light/dark',
+  accent: 'Accent colour',
+  dept: 'Area colours',
+  sidebar: 'Sidebar (full/narrow)',
+  icons: 'Icon pack',
+  density: 'Density and font size',
+  style: 'Style & windows (shapes, typeface, background)',
+  modules: 'Visible areas',
 };
 export const LOCK_OF: Record<keyof Prefs, LockKey | null> = {
   theme: 'theme',

@@ -53,62 +53,62 @@ export function OAuthApps() {
   const count = (p: string, purpose: string) => s.data.connections.find((c: any) => c.provider === p && c.purpose === purpose)?.n ?? 0;
   const status = (p: string) =>
     s.data[p].configured ? (
-      <Badge tone="green">eingerichtet{s.data[p].from_env ? ' (Umgebung)' : ''}</Badge>
+      <Badge tone="green">set up{s.data[p].from_env ? ' (env)' : ''}</Badge>
     ) : (
-      <Badge>nicht eingerichtet</Badge>
+      <Badge>not set up</Badge>
     );
   return (
     <div className="card oauth-apps" data-tour="oauth-apps">
       <h2>Google & Microsoft (OAuth)</h2>
       <p className="muted small">
-        Einmal für die Agentur: Damit verbindet jeder Login seinen Google- oder Outlook-Kalender (<em>Einstellungen → Mein Konto</em>) und jeder Sub-Account sein Google-Unternehmensprofil (
-        <em>Einstellungen → Bewertungen</em>). Anleitung: <code>docs/self-hosting.md</code>, Abschnitt „Google & Microsoft verbinden“.
+        Once for the agency: every login can connect their Google or Outlook calendar (<em>Settings → My account</em>) and every sub-account its Google Business Profile (
+        <em>Settings → Reviews</em>). Guide: <code>docs/self-hosting.md</code>, section “Connect Google & Microsoft”.
       </p>
       <div className="grid2">
         <div>
           <h3>
             Google {status('google')} <SignupLink id="google_cloud" />
           </h3>
-          <Field label="Client ID" hint="Google Cloud Console → APIs & Dienste → Anmeldedaten → OAuth-Client-ID (Webanwendung)">
+          <Field label="Client ID" hint="Google Cloud Console → APIs & Services → Credentials → OAuth client ID (Web application)">
             <Input value={f.google.client_id} onChange={(v) => set('google', { client_id: v })} placeholder="…apps.googleusercontent.com" />
           </Field>
-          <Field label="Clientschlüssel" hint="Stored encrypted and never shown again.">
-            <Input type="password" value={f.google.client_secret} onChange={(v) => set('google', { client_secret: v })} placeholder={s.data.google.secret_set ? '•••••••• (gespeichert)' : 'GOCSPX-…'} autoComplete="new-password" />
+          <Field label="Client secret" hint="Stored encrypted and never shown again.">
+            <Input type="password" value={f.google.client_secret} onChange={(v) => set('google', { client_secret: v })} placeholder={s.data.google.secret_set ? '•••••••• (saved)' : 'GOCSPX-…'} autoComplete="new-password" />
           </Field>
-          <Field label="Autorisierte Weiterleitungs-URI (bei Google eintragen)">
+          <Field label="Authorised redirect URI (enter at Google)">
             {s.data.google.redirect_uris.map((u: string) => (
               <CodeBox key={u} text={u} />
             ))}
           </Field>
           <p className="muted small">
-            APIs aktivieren: Google Calendar API; für Bewertungen/Beiträge die Business Profile APIs (Freischaltung durch Google nötig); für den Postfach-Sync die Gmail API (Bereiche gmail.modify und gmail.send sind bei Google „eingeschränkt“ – <code>docs/mailbox-sync.md</code>). Verbunden: Kalender {count('google', 'calendar')} · Unternehmensprofile {count('google', 'business')} · Postfächer {count('google', 'mail')}.
+            Enable APIs: Google Calendar API; for reviews/posts the Business Profile APIs (Google approval required); for mailbox sync the Gmail API (scopes gmail.modify and gmail.send are “restricted” at Google – <code>docs/mailbox-sync.md</code>). Connected: calendars {count('google', 'calendar')} · business profiles {count('google', 'business')} · mailboxes {count('google', 'mail')}.
           </p>
         </div>
         <div>
           <h3>
             Microsoft {status('microsoft')} <SignupLink id="microsoft365" />
           </h3>
-          <Field label="Anwendungs-ID (Client-ID)" hint="Microsoft Entra Admin Center → App-Registrierungen → Neue Registrierung">
+          <Field label="Application (client) ID" hint="Microsoft Entra admin center → App registrations → New registration">
             <Input value={f.microsoft.client_id} onChange={(v) => set('microsoft', { client_id: v })} placeholder="00000000-0000-0000-0000-000000000000" />
           </Field>
-          <Field label="Geheimer Clientschlüssel (Wert)" hint="Zertifikate & Geheimnisse → Neuer geheimer Clientschlüssel. Verschlüsselt gespeichert.">
-            <Input type="password" value={f.microsoft.client_secret} onChange={(v) => set('microsoft', { client_secret: v })} placeholder={s.data.microsoft.secret_set ? '•••••••• (gespeichert)' : ''} autoComplete="new-password" />
+          <Field label="Client secret (value)" hint="Certificates & secrets → New client secret. Stored encrypted.">
+            <Input type="password" value={f.microsoft.client_secret} onChange={(v) => set('microsoft', { client_secret: v })} placeholder={s.data.microsoft.secret_set ? '•••••••• (saved)' : ''} autoComplete="new-password" />
           </Field>
-          <Field label="Mandant" hint="common = Geschäfts- and private Konten; organizations = nur Geschäftskonten; or the Mandanten-ID">
+          <Field label="Tenant" hint="common = work and personal accounts; organizations = work accounts only; or the tenant ID">
             <Input value={f.microsoft.tenant} onChange={(v) => set('microsoft', { tenant: v })} placeholder="common" />
           </Field>
-          <Field label="Umleitungs-URI (Plattform „Web“)">
+          <Field label="Redirect URI (platform “Web”)">
             {s.data.microsoft.redirect_uris.map((u: string) => (
               <CodeBox key={u} text={u} />
             ))}
           </Field>
           <p className="muted small">
-            API-Berechtigungen (delegiert): Calendars.ReadWrite, offline_access, openid, email; für Postfächer Mail.ReadWrite, Mail.Send (gemeinsame Postfächer: .Shared) – in manchen Mandanten braucht es die Zustimmung eines Administrators. Verbunden: Kalender {count('microsoft', 'calendar')} · Postfächer {count('microsoft', 'mail')}.
+            API permissions (delegated): Calendars.ReadWrite, offline_access, openid, email; for mailboxes Mail.ReadWrite, Mail.Send (shared mailboxes: .Shared) – some tenants need an admin’s consent. Connected: calendars {count('microsoft', 'calendar')} · mailboxes {count('microsoft', 'mail')}.
           </p>
         </div>
       </div>
       <button className="btn" onClick={save}>
-        Speichern
+        Save
       </button>
     </div>
   );

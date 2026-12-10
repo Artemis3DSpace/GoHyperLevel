@@ -238,13 +238,13 @@ export const emailProvidersModule: Module = {
       {
         entry: {
           key: 'mail_providers',
-          name: 'E-Mail-Anbieter (Resend, Postmark, SES, Brevo, Mailgun)',
-          category: 'Kommunikation',
+          name: 'Email providers (Resend, Postmark, SES, Brevo, Mailgun)',
+          category: 'Communication',
           icon: 'email',
           scope: 'location',
           setup: { location: 'settings/messaging' },
-          description: 'Transaktionaler Versand über eine E-Mail-API mit Zustell-Meldungen (zugestellt, Bounce, Spam → „Nicht stören“) und optional eingehenden Mails per Webhook.',
-          credentials: 'API-Schlüssel des Anbieters und bestätigte Absender-Adresse unter Einstellungen → E-Mail & SMS; Webhook-Adresse beim Anbieter eintragen.',
+          description: 'Transactional sending via an email API with delivery events (delivered, bounce, spam → “Do not disturb”) and optional inbound mail via webhook.',
+          credentials: 'Provider API key and confirmed sender address under Settings → Email & SMS; enter the webhook URL at the provider.',
           docs: 'docs/channels.md#email-providers',
         },
         location: (_ctx: Ctx, loc: string) => providerProbe(app, loc),
@@ -255,9 +255,9 @@ export const emailProvidersModule: Module = {
 
 function providerProbe(app: App, loc: string) {
   const p = app.location(loc)?.settings.email?.provider;
-  if (!isMailProvider(p)) return { status: 'info' as const, detail: p === 'smtp' ? 'SMTP aktiv' : 'Kein API-Anbieter gewählt' };
+  if (!isMailProvider(p)) return { status: 'info' as const, detail: p === 'smtp' ? 'SMTP active' : 'No API provider selected' };
   const a = getAccount(app, loc, chan(p));
-  if (!mailConfigured(p, a)) return { status: 'partial' as const, detail: `${MAIL_PROVIDERS[p].label} unvollständig` };
+  if (!mailConfigured(p, a)) return { status: 'partial' as const, detail: `${MAIL_PROVIDERS[p].label} incomplete` };
   if (a.last_error) return { status: 'partial' as const, detail: `${MAIL_PROVIDERS[p].label}: ${a.last_error.slice(0, 80)}` };
-  return { status: 'ok' as const, detail: `${MAIL_PROVIDERS[p].label}${a.last_webhook_at ? ' · Meldungen kommen an' : ' · noch keine Zustell-Meldung'}` };
+  return { status: 'ok' as const, detail: `${MAIL_PROVIDERS[p].label}${a.last_webhook_at ? ' · events arriving' : ' · no delivery event yet'}` };
 }

@@ -20,7 +20,7 @@ export interface Choice<K extends string> {
 
 export const DATA_CHOICES: Choice<DataChoice>[] = [
   { id: 'import', icon: 'csv', label: 'Import contacts', text: 'Upload a CSV file from Excel, Google Sheets or your old tool.', to: 'contacts?import=1' },
-  { id: 'umzug', icon: 'umzug', label: 'Move from another tool', text: 'Bring over contacts, deals and appointments from GoHighLevel, HubSpot, Pipedrive & co.', to: 'umzug' },
+  { id: 'umzug', icon: 'umzug', label: 'Move from another tool', text: 'Bring over contacts, deals and appointments from GoHighLevel, HubSpot, Pipedrive & co.', to: 'switch-over' },
   { id: 'practice', icon: 'academy', label: 'Practise first', text: 'A practice company with made-up contacts, appointments and deals – nothing is sent.', to: 'dashboard' },
   { id: 'empty', icon: 'rocket', label: 'Start from scratch', text: 'I’ll get going myself – I can bring in data any time later.', to: 'dashboard' },
 ];

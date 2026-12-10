@@ -1,21 +1,21 @@
 import { Link } from '../ui';
 
-/** A small card on the Settings tabs that points to the Umzug assistant and the delivery check (both are lazy pages of their own). */
+/** A small card on the Settings tabs that points to the switch-over assistant and the delivery check (both are lazy pages of their own). */
 export function UmzugPointer({ kind }: { kind: 'umzug' | 'deliverability' }) {
   return kind === 'umzug' ? (
     <div className="card notice-card" data-tour="umzug-pointer">
-      <strong>Wechsel von Mailchimp, Klaviyo, Zendesk, Salesforce, monday.com, Notion, Typeform, Calendly, sevDesk oder einem anderen Tool?</strong>
-      <p className="muted">Der Umzugsassistent holt Kontakte, Deals, Tickets, Projekte, Wiki-Seiten, Formulare, Termine und mehr per Schlüssel oder Export-Datei – mit Vorschau, Probelauf und Rückgängig.</p>
-      <Link to="settings/umzug" className="btn secondary">
-        Zum Umzugsassistenten
+      <strong>Switching from Mailchimp, Klaviyo, Zendesk, Salesforce, monday.com, Notion, Typeform, Calendly, sevDesk or another tool?</strong>
+      <p className="muted">The switch-over assistant brings contacts, deals, tickets, projects, wiki pages, forms, appointments and more via key or export file — with preview, dry run and undo.</p>
+      <Link to="settings/switch-over" className="btn secondary">
+        Open switch-over assistant
       </Link>
     </div>
   ) : (
     <div className="card notice-card" data-tour="deliverability-pointer">
-      <strong>Kommen deine Mails an?</strong>
-      <p className="muted">Prüfe SPF, DKIM und DMARC deiner Absender-Domain und kopiere die fehlenden DNS-Einträge.</p>
+      <strong>Are your emails arriving?</strong>
+      <p className="muted">Check SPF, DKIM and DMARC for your sender domain and copy any missing DNS records.</p>
       <Link to="settings/deliverability" className="btn secondary">
-        E-Mail-Zustellung prüfen
+        Check email deliverability
       </Link>
     </div>
   );

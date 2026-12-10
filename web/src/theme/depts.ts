@@ -65,6 +65,7 @@ export const DEPT_OF_ROUTE: Record<string, DeptId> = {
   workflows: 'automation',
   apps: 'automation',
   umzug: 'system',
+  'switch-over': 'system',
   'video-studio': 'ai',
   'ki-studio': 'ai',
   'ai-studio': 'ai',

@@ -225,7 +225,7 @@ const steps = (): StepDef[] => [
 export const KLICKTIPP: SourceDef = {
   key: 'klicktipp',
   label: 'KlickTipp',
-  tagline: 'Kontakte mit Feldern und Tags, Opt-in-Status in den Einwilligungs-Nachweis',
+  tagline: 'Contacts with fields and tags, opt-in status into the consent record',
   credentials: [
     { key: 'username', label: 'Benutzername', hint: 'Dein KlickTipp-Login (am besten ein eigener Benutzer nur für den Umzug)' },
     { key: 'password', label: 'Passwort', secret: true, password: true, hint: 'Das Passwort dieses Benutzers – es wird verschlüsselt gespeichert und nur für den Umzug gelesen' },

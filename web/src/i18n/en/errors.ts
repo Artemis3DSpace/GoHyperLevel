@@ -71,4 +71,18 @@ export default {
   'Du kannst dir die Admin-Rolle nicht selbst nehmen': 'You cannot remove your own admin role',
   'Du kannst dich nicht selbst löschen': 'You cannot delete yourself',
   'Der letzte Sub-Account kann nicht gelöscht werden': 'The last sub-account cannot be deleted',
+  // switch-over (umzug)
+  'Es läuft gerade ein Umzug – bitte erst abwarten oder pausieren': 'A switch-over is already running — please wait or pause it first',
+  'Es läuft gerade ein Umzug': 'A switch-over is already running',
+  'Es läuft schon ein Umzug in diesem Sub-Account': 'A switch-over is already running in this sub-account',
+  'Es läuft gerade ein Umzug in diesem Sub-Account': 'A switch-over is already running in this sub-account',
+  'Dieser Umzug läuft nicht': 'This switch-over is not running',
+  'Dieser Umzug ist schon rückgängig gemacht': 'This switch-over has already been undone',
+  'Dieser Umzug läuft noch': 'This switch-over is still running',
+  'Nur abgebrochene oder pausierte Umzüge lassen sich fortsetzen': 'Only failed or paused switch-overs can be resumed',
+  'Mindestens einen Teil wählen': 'Select at least one part',
+  'Bitte mindestens eine Datei hochladen': 'Please upload at least one file',
+  'Die Datei fehlt (Inhalt als Rohdaten im Body)': 'The file is missing (raw body content)',
+  'Unbekannte Art der Datei': 'Unknown file type',
+  'Zugangsdaten trägst du nur in der Oberfläche ein': 'Enter credentials only in the UI',
 } satisfies Catalog;

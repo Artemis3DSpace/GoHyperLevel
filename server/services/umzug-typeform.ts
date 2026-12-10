@@ -279,7 +279,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
 export const TYPEFORM: SourceDef = {
   key: 'typeform',
   label: 'Typeform',
-  tagline: 'Formulare und alle abgeschickten Antworten, Absender als Kontakte',
+  tagline: 'Forms and all submitted answers, senders as contacts',
   credentials: [
     { key: 'token', label: 'Persönlicher Zugangs-Token', secret: true, placeholder: 'tfp_…', hint: 'Typeform → Konto → „Persönliche Tokens“ → „Neuen Token erzeugen“ mit den Rechten „Forms: Read“ und „Responses: Read“' },
     { key: 'data_center', label: 'Rechenzentrum (optional)', optional: true, placeholder: 'us oder eu', hint: '„eu“, wenn dein Konto im EU-Rechenzentrum liegt (Adresse admin.eu.typeform.com), sonst leer lassen' },

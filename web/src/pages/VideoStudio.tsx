@@ -1055,80 +1055,80 @@ export function OpenShortsSetup() {
   };
   const test = async () => {
     setBusy(true);
-    const r = await act(() => api.post('/api/agency/video-studio/test'), 'Verbindung steht');
+    const r = await act(() => api.post('/api/agency/video-studio/test'), 'Connection OK');
     setBusy(false);
     void r;
     s.reload();
   };
   const i = v.info;
   const FEATURE_LABELS: [string, string][] = [
-    ['uploads', 'Datei-Uploads'],
-    ['youtube_studio', 'YouTube-Studio'],
+    ['uploads', 'File uploads'],
+    ['youtube_studio', 'YouTube Studio'],
     ['thumbnails', 'Thumbnails'],
-    ['ai_shorts', 'KI-Shorts'],
-    ['translate', 'Vertonung'],
-    ['subtitles', 'Untertitel-Stile'],
-    ['rerender', 'Bildausschnitt'],
+    ['ai_shorts', 'AI shorts'],
+    ['translate', 'Voice-over'],
+    ['subtitles', 'Subtitle styles'],
+    ['rerender', 'Framing'],
   ];
   const clear = (field: string) => save({ [field]: null });
   return (
     <div className="card vs-setup" data-tour="integrations-openshorts">
       <h2>
-        <Icon name="studio" /> OpenShorts (Video-Studio)
+        <Icon name="studio" /> OpenShorts (Video Studio)
       </h2>
-      <p className="muted small">Schneidet aus langen Videos Shorts mit Untertiteln. Selbst gehostet neben HyperLevel (Vorlage: deploy/openshorts/docker-compose.yml) oder die gehostete API von openshorts.app.</p>
-      <Field label="Address" hint="Selbst gehostet: das Backend im Docker-Netz, z. B. http://openshorts:8000 · gehostet: https://api.openshorts.app">
+      <p className="muted small">Cuts shorts with subtitles from long videos. Self-hosted next to HyperLevel (template: deploy/openshorts/docker-compose.yml) or the hosted API at openshorts.app.</p>
+      <Field label="Address" hint="Self-hosted: the backend on the Docker network, e.g. http://openshorts:8000 · hosted: https://api.openshorts.app">
         <Input value={url ?? v.url} onChange={setUrl} placeholder="http://openshorts:8000" />
       </Field>
-      <Field label="API-Schlüssel (nur openshorts.app)" hint="openshorts.app → Konto → API keys (osk_…). Selbst gehostet bleibt the leer – then the Backend not öffentlich erreichbar machen.">
+      <Field label="API key (openshorts.app only)" hint="openshorts.app → Account → API keys (osk_…). Leave empty when self-hosted – then do not expose the backend publicly.">
         <div className="vs-inline">
-          <Input type="password" value={key} onChange={setKey} placeholder={v.key_set ? `•••••••• ${v.key_hint} (gespeichert)` : ''} autoComplete="off" />
+          <Input type="password" value={key} onChange={setKey} placeholder={v.key_set ? `•••••••• ${v.key_hint} (saved)` : ''} autoComplete="off" />
           {v.key_set && v.key_hint !== 'Environment' && (
             <button className="btn small ghost" onClick={() => clear('api_key')}>
-              Entfernen
+              Remove
             </button>
           )}
         </div>
       </Field>
       <details className="vs-details">
-        <summary>Eigene Schlüssel für Vertonung und KI-Shorts (optional)</summary>
-        <p className="muted small">Gemini (bzw. LLM_BASE_URL) steht in der Umgebung von OpenShorts selbst. ElevenLabs und fal.ai nimmt OpenShorts nur pro Anfrage an – HyperLevel schickt sie verschlüsselt gespeichert mit. <SignupLink id="gemini" label="Gemini-Konto anlegen" /></p>
-        <Field label="ElevenLabs-Schlüssel" hint={<>KI-Vertonung in andere Sprachen und Stimmen für KI-Shorts <SignupLink id="elevenlabs" /></>}>
+        <summary>Own keys for voice-over and AI shorts (optional)</summary>
+        <p className="muted small">Gemini (or LLM_BASE_URL) lives in OpenShorts’ own environment. ElevenLabs and fal.ai are accepted per request – HyperLevel sends them encrypted. <SignupLink id="gemini" label="Create Gemini account" /></p>
+        <Field label="ElevenLabs key" hint={<>AI voice-over into other languages and voices for AI shorts <SignupLink id="elevenlabs" /></>}>
           <div className="vs-inline">
-            <Input type="password" value={eleven} onChange={setEleven} placeholder={v.elevenlabs_set ? `•••••••• ${v.elevenlabs_hint} (gespeichert)` : ''} autoComplete="off" />
+            <Input type="password" value={eleven} onChange={setEleven} placeholder={v.elevenlabs_set ? `•••••••• ${v.elevenlabs_hint} (saved)` : ''} autoComplete="off" />
             {v.elevenlabs_set && (
               <button className="btn small ghost" onClick={() => clear('elevenlabs_key')}>
-                Entfernen
+                Remove
               </button>
             )}
           </div>
         </Field>
-        <Field label="fal.ai-Schlüssel" hint={<>KI-Darsteller, Lippensynchron-Video und B-Roll für KI-Shorts <SignupLink id="fal" /></>}>
+        <Field label="fal.ai key" hint={<>AI presenters, lip-sync video and B-roll for AI shorts <SignupLink id="fal" /></>}>
           <div className="vs-inline">
-            <Input type="password" value={fal} onChange={setFal} placeholder={v.fal_set ? `•••••••• ${v.fal_hint} (gespeichert)` : ''} autoComplete="off" />
+            <Input type="password" value={fal} onChange={setFal} placeholder={v.fal_set ? `•••••••• ${v.fal_hint} (saved)` : ''} autoComplete="off" />
             {v.fal_set && (
               <button className="btn small ghost" onClick={() => clear('fal_key')}>
-                Entfernen
+                Remove
               </button>
             )}
           </div>
         </Field>
       </details>
       <div className="grid2">
-        <Field label="Max. Dateigröße (MB)" hint="OpenShorts nimmt bis 2048 MB">
+        <Field label="Max file size (MB)" hint="OpenShorts accepts up to 2048 MB">
           <Input type="number" min={10} max={2048} value={maxMb ?? v.max_upload_mb} onChange={setMaxMb} />
         </Field>
-        <Field label="Laufende Jobs je Sub-Account">
+        <Field label="Active jobs per sub-account">
           <Input type="number" min={1} max={20} value={maxActive ?? v.max_active} onChange={setMaxActive} />
         </Field>
       </div>
       <div className="vs-inline">
         <button className="btn" disabled={busy} onClick={() => save()}>
-          Speichern & testen
+          Save & test
         </button>
         {v.configured && (
           <button className="btn secondary" disabled={busy} onClick={test}>
-            Verbindung testen
+            Test connection
           </button>
         )}
       </div>
@@ -1136,12 +1136,12 @@ export function OpenShortsSetup() {
         <div className="vs-status">
           {v.error ? (
             <p>
-              <Badge tone="red">Fehler</Badge> <span className="small">{v.error}</span>
+              <Badge tone="red">Error</Badge> <span className="small">{v.error}</span>
             </p>
           ) : i ? (
             <>
               <p>
-                <Badge tone="green">verbunden</Badge> <span className="small">{i.mode === 'hosted' ? `openshorts.app${i.plan ? ` · Tarif ${i.plan}` : ''}${i.minutes_remaining !== null && i.minutes_remaining !== undefined ? ` · ${i.minutes_remaining} Minuten übrig` : ''}` : `Selbst gehostet${i.local_llm ? ` · eigenes LLM ${i.local_llm}` : ''}`}</span>
+                <Badge tone="green">connected</Badge> <span className="small">{i.mode === 'hosted' ? `openshorts.app${i.plan ? ` · plan ${i.plan}` : ''}${i.minutes_remaining !== null && i.minutes_remaining !== undefined ? ` · ${i.minutes_remaining} minutes left` : ''}` : `Self-hosted${i.local_llm ? ` · own LLM ${i.local_llm}` : ''}`}</span>
               </p>
               <div className="vs-feats">
                 {FEATURE_LABELS.map(([k, l]) => (
@@ -1151,13 +1151,13 @@ export function OpenShortsSetup() {
                 ))}
               </div>
               <p className="muted small">
-                {v.webhooks ? 'Fertig-Meldungen kommen per signiertem Webhook; zusätzlich fragt HyperLevel regelmäßig after.' : `HyperLevel ist unter ${v.base_url} nicht öffentlich erreichbar – Status kommt per Abfrage (alle 20 s), Postiz kann Clips erst mit https-Adresse abholen.`}
-                {i.retention_hours ? ` OpenShorts hebt Jobs ${hours(i.retention_hours)} auf (JOB_RETENTION_SECONDS).` : ''}
-                {!i.youtube_urls ? ' YouTube-Links sind in dieser Instanz abgeschaltet.' : ''}
+                {v.webhooks ? 'Completion events arrive via signed webhook; HyperLevel also polls regularly.' : `HyperLevel is not publicly reachable at ${v.base_url} – status comes from polling (every 20 s); Postiz can only fetch clips with an https URL.`}
+                {i.retention_hours ? ` OpenShorts keeps jobs for ${hours(i.retention_hours)} (JOB_RETENTION_SECONDS).` : ''}
+                {!i.youtube_urls ? ' YouTube links are disabled on this instance.' : ''}
               </p>
             </>
           ) : (
-            <p className="muted small">Noch nicht getestet.</p>
+            <p className="muted small">Not tested yet.</p>
           )}
         </div>
       )}

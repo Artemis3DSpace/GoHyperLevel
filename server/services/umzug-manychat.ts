@@ -101,7 +101,7 @@ const steps = (): StepDef[] => [
 export const MANYCHAT: SourceDef = {
   key: 'manychat',
   label: 'ManyChat',
-  tagline: 'Kontakte aus der Export-Datei mit Kanälen, Tags und Feldern – dazu Tags und die Flow-Liste über die Schnittstelle',
+  tagline: 'Contacts from the export file with channels, tags and fields — plus tags and the flow list via the API',
   credentials: [{ key: 'api_token', label: 'API-Schlüssel', secret: true, placeholder: '123456789:abcdef…', hint: 'ManyChat → Einstellungen → „API“ → „Generate Your API Key“ (Pro-Tarif)' }],
   howto: [
     'In ManyChat links unten auf „Settings“ → „API“ → „Generate Your API Key“ (die Schnittstelle gehört zum Pro-Tarif). Den Schlüssel – er beginnt mit der Seiten-Nummer, einem Doppelpunkt und dem Token – hier einfügen.',

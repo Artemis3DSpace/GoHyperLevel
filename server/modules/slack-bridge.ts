@@ -220,13 +220,13 @@ export const slackBridgeModule: Module = {
     app.services.catalogExtra = [
       ...(app.services.catalogExtra ?? []),
       {
-        entry: { key: 'slack', name: 'Slack (Team)', category: 'Kommunikation', icon: 'slack', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Neue Kundennachrichten als Thread in einem Slack-Kanal; Antworten im Thread gehen an den Kunden zurück.', credentials: 'Bot-Token (xoxb-…), Kanal-ID und Signing Secret – oder nur eine Incoming-Webhook-Adresse – unter Einstellungen → Weitere Kanäle.', docs: 'docs/channels.md#slack' },
+        entry: { key: 'slack', name: 'Slack (Team)', category: 'Communication', icon: 'slack', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'New customer messages as a thread in a Slack channel; replies in the thread go back to the customer.', credentials: 'Bot token (xoxb-…), channel ID and signing secret – or only an incoming webhook URL – under Settings → More channels.', docs: 'docs/channels.md#slack' },
         location: (_ctx: Ctx, loc: string) => {
           const a = getAccount(app, loc, CH);
           if (!ready(a)) return { status: 'missing', detail: 'Nicht eingerichtet' };
           if (a.last_error) return { status: 'partial', detail: `Fehler: ${a.last_error.slice(0, 80)}` };
-          if (mode(a) === 'webhook') return { status: 'ok', detail: 'Benachrichtigungen per Webhook' };
-          return a.secrets.signing_secret ? { status: 'ok', detail: `${a.info.team || 'Slack'} · Antworten aus Slack an` } : { status: 'partial', detail: 'Nur Benachrichtigungen – Signing Secret fehlt für Antworten' };
+          if (mode(a) === 'webhook') return { status: 'ok', detail: 'Notifications via webhook' };
+          return a.secrets.signing_secret ? { status: 'ok', detail: `${a.info.team || 'Slack'} · Antworten aus Slack an` } : { status: 'partial', detail: 'Notifications only – signing secret missing for replies' };
         },
       },
     ];

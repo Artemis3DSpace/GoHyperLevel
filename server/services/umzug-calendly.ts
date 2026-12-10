@@ -265,7 +265,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
 export const CALENDLY: SourceDef = {
   key: 'calendly',
   label: 'Calendly',
-  tagline: 'Termintypen als Kalender, alle Termine mit Teilnehmern und Antworten',
+  tagline: 'Event types as calendars, all appointments with participants and answers',
   credentials: [{ key: 'token', label: 'Persönlicher Zugangs-Token', secret: true, placeholder: 'eyJraWQi…', hint: 'Calendly → Integrationen → „API & Webhooks“ → „Persönliche Zugangs-Tokens“ → „Token erzeugen“' }],
   howto: [
     'Bei Calendly unter „Integrationen“ → „API & Webhooks“ → „Persönliche Zugangs-Tokens“ einen Token erzeugen und kopieren.',

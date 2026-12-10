@@ -32,7 +32,7 @@ export const SETTINGS_GROUPS: readonly TabGroup[] = [
   { id: 'money', tabs: ['billing', 'stripe', 'reviews'] },
   { id: 'ai', tabs: ['ai-providers', 'ai', 'ai-tools', 'voice', 'memory'] },
   { id: 'service', tabs: ['helpdesk'] },
-  { id: 'data', tabs: ['fields', 'custom-values', 'consent', 'api', 'import', 'umzug'] },
+  { id: 'data', tabs: ['fields', 'custom-values', 'consent', 'api', 'import', 'switch-over'] },
   { id: 'account', tabs: ['company', 'team', 'locations', 'subscription', 'appearance', 'account'] },
 ];
 
@@ -60,6 +60,7 @@ export const SETTINGS_KEYWORDS: Readonly<Record<string, string>> = {
   voice: 'Stimme Sprachausgabe TTS ElevenLabs voice',
   memory: 'Gedächtnis Cognee Wissen memory',
   import: 'Import HubSpot GoHighLevel CSV',
+  'switch-over': 'Switch over migration GoHighLevel move umzug',
   umzug: 'Umzug Wechsel Migration GoHighLevel move',
   team: 'Benutzer Mitarbeiter Rollen Rechte 2FA users roles',
   locations: 'Sub-Accounts Kunden Backups clients',
@@ -75,7 +76,7 @@ export const AGENCY_ESSENTIAL = ['projects', 'clients', 'saas', 'cloud', 'snapsh
 
 export const AGENCY_GROUPS: readonly TabGroup[] = [
   { id: 'overview', tabs: ['projects', 'contacts', 'deals', 'tasks', 'docs'] },
-  { id: 'clients', tabs: ['clients', 'saas', 'cloud', 'snapshots', 'umzug'] },
+  { id: 'clients', tabs: ['clients', 'saas', 'cloud', 'snapshots', 'switch-over'] },
   { id: 'brand', tabs: ['domains', 'branding', 'login'] },
   { id: 'connect', tabs: ['integrations', 'partner-links', 'api', 'mcp-servers', 'ai-tools', 'ai-providers'] },
   { id: 'system', tabs: ['feedback', 'audit', 'system'] },
@@ -91,6 +92,7 @@ export const AGENCY_KEYWORDS: Readonly<Record<string, string>> = {
   saas: 'SaaS Tarife Abo Preise Rebilling plans',
   cloud: 'Cloud Konsole',
   snapshots: 'Snapshots Vorlagen Startpaket templates',
+  'switch-over': 'Switch over migration GoHighLevel umzug',
   umzug: 'Umzug Migration GoHighLevel',
   domains: 'Domains DNS SSL HTTPS',
   branding: 'White-Label Logo Farbe Login-Seite Favicon branding',

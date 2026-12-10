@@ -30,31 +30,31 @@ export const connectorChatModule: Module = {
     const fields = (service: Service) => [
       {
         key: 'webhook_url',
-        label: 'Incoming-Webhook-URL',
+        label: 'Incoming webhook URL',
         secret: true,
         required: true,
         max: 400,
         pattern: service === 'slack' ? SLACK_WEBHOOK : DISCORD_WEBHOOK,
         placeholder: service === 'slack' ? 'https://hooks.slack.com/services/…' : 'https://discord.com/api/webhooks/…',
-        patternHint: service === 'slack' ? 'Slack-Webhook-URLs beginnen mit https://hooks.slack.com/services/' : 'Discord-Webhook-URLs beginnen mit https://discord.com/api/webhooks/',
-        help: service === 'slack' ? 'Slack → Apps → „Incoming Webhooks“ → Kanal wählen → Webhook-URL kopieren.' : 'Discord → Kanal bearbeiten → Integrationen → Webhooks → Neuer Webhook → URL kopieren.',
+        patternHint: service === 'slack' ? 'Slack webhook URLs start with https://hooks.slack.com/services/' : 'Discord webhook URLs start with https://discord.com/api/webhooks/',
+        help: service === 'slack' ? 'Slack → Apps → “Incoming Webhooks” → choose channel → copy webhook URL.' : 'Discord → edit channel → Integrations → Webhooks → New Webhook → copy URL.',
       },
     ];
     for (const service of ['slack', 'discord'] as Service[]) {
       registerConnector(app, {
         key: service,
         name: `${LABEL[service]} (Webhook)`,
-        category: 'Kommunikation',
+        category: 'Communication',
         icon: 'chat',
-        description: `Benachrichtigungen aus Workflows direkt in einen ${LABEL[service]}-Kanal – ohne Composio, ohne Bot.`,
-        credentials: `${LABEL[service]}-Incoming-Webhook-URL unter Apps → Direkt-Verbindungen (wird verschlüsselt gespeichert).`,
+        description: `Send workflow notifications straight to a ${LABEL[service]} channel – no Composio, no bot.`,
+        credentials: `${LABEL[service]} incoming webhook URL under Apps → Direct connections (stored encrypted).`,
         fields: fields(service),
-        steps: ['Benachrichtigung an Slack/Discord'],
-        test: (a, cfg) => post(a, service, cfg.webhook_url, '✅ HyperLevel ist verbunden – Benachrichtigungen aus Workflows kommen hier an.'),
+        steps: ['Notify Slack/Discord'],
+        test: (a, cfg) => post(a, service, cfg.webhook_url, '✅ HyperLevel is connected – workflow notifications will appear here.'),
         guide:
           service === 'slack'
-            ? ['In Slack: api.slack.com/apps → App erstellen → „Incoming Webhooks“ aktivieren → „Add New Webhook to Workspace“ → Kanal wählen.', 'Die Webhook-URL unter Apps → Direkt-Verbindungen → Slack eintragen und testen.', 'Im Workflow den Schritt „Benachrichtigung an Slack/Discord“ einfügen.']
-            : ['In Discord: Servereinstellungen oder Kanal bearbeiten → Integrationen → Webhooks → „Neuer Webhook“ → URL kopieren.', 'Unter Apps → Direkt-Verbindungen → Discord eintragen und testen.', 'Im Workflow den Schritt „Benachrichtigung an Slack/Discord“ einfügen.'],
+            ? ['In Slack: api.slack.com/apps → create app → enable “Incoming Webhooks” → “Add New Webhook to Workspace” → choose a channel.', 'Enter the webhook URL under Apps → Direct connections → Slack and test.', 'In the workflow add the step “Notify Slack/Discord”.']
+            : ['In Discord: server settings or edit channel → Integrations → Webhooks → “New Webhook” → copy URL.', 'Enter it under Apps → Direct connections → Discord and test.', 'In the workflow add the step “Notify Slack/Discord”.'],
       });
     }
 
@@ -68,7 +68,7 @@ export const connectorChatModule: Module = {
         let url = String(step.webhook_url ?? '').trim();
         if (!url) {
           const cfg: ConnectorConfig | null = app.services.connectorConfig?.(run.location_id, service) ?? null;
-          if (!cfg) throw new Error(`${LABEL[service]} ist in diesem Sub-Account nicht eingerichtet (Apps → Direkt-Verbindungen).`);
+          if (!cfg) throw new Error(`${LABEL[service]} ist in diesem Sub-Account nicht eingerichtet (Apps → Direct connections).`);
           url = cfg.webhook_url;
         }
         return post(app, service, url, text, title);

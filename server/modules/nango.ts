@@ -547,29 +547,29 @@ export const nangoModule: Module = {
     const catalog: CatalogExtra = {
       entry: {
         key: 'nango',
-        name: 'Nango (eigene OAuth-Apps)',
-        category: 'Automatisierung',
+        name: 'Nango (your own OAuth apps)',
+        category: 'Automation',
         icon: 'link',
         scope: 'both',
         setup: { location: 'apps/nango', agency: 'agency/integrations' },
-        description: 'Hunderte APIs mit Anmeldung über Nango (Cloud oder selbst gehostet): eigene OAuth-Apps der Agentur, Verbinden je Sub-Account, API-Aufrufe über den Proxy in Workflows, für die KI und über MCP.',
-        credentials: 'Agentur: Nango-Adresse + Secret-Key unter Agentur → Integrationen → Einrichtung → Nango und je Anbieter einmal eine OAuth-App im Nango-Dashboard. Sub-Accounts: nur „Verbinden“ unter Apps → Nango.',
+        description: 'Hundreds of APIs with sign-in via Nango (cloud or self-hosted): agency-owned OAuth apps, connect per sub-account, API calls via the proxy in workflows, for AI and via MCP.',
+        credentials: 'Agency: Nango URL + secret key under Agency → Integrations → Setup → Nango, and one OAuth app per provider in the Nango dashboard. Sub-accounts: just “Connect” under Apps → Nango.',
         docs: 'docs/nango.md',
         guide: [
-          'Konto bei Nango Cloud anlegen oder Nango selbst hosten (docker compose --profile nango).',
-          'Im Nango-Dashboard je Anbieter eine Integration mit eigener OAuth-App (Client-ID/Secret) anlegen.',
-          'In HyperLevel unter Agentur → Integrationen → Einrichtung → Nango Adresse und Secret-Key eintragen, „Verbindung testen“.',
-          'Im Sub-Account Apps → Nango: Integration wählen, „Verbinden“. Danach Workflow-Schritt „API-Aufruf über Nango“ nutzen.',
+          'Create a Nango Cloud account or self-host Nango (docker compose --profile nango).',
+          'In the Nango dashboard create one integration per provider with your own OAuth app (client ID/secret).',
+          'In HyperLevel under Agency → Integrations → Setup → Nango enter the URL and secret key, “Test connection”.',
+          'In the sub-account Apps → Nango: choose an integration, “Connect”. Then use the workflow step “API call via Nango”.',
         ],
       },
       location: (_ctx, loc) => {
         if (!config()) return { status: 'missing', detail: 'Nango nicht eingerichtet' };
         const on = db.all(`SELECT DISTINCT integration FROM nango_connections WHERE location_id = ? AND status = 'active'`, loc).map((r) => String(r.integration));
-        return on.length ? { status: 'ok', detail: `${on.length} verbunden: ${on.slice(0, 4).join(', ')}${on.length > 4 ? ' …' : ''}` } : { status: 'info', detail: 'Bereit – noch nichts verbunden' };
+        return on.length ? { status: 'ok', detail: `${on.length} connected: ${on.slice(0, 4).join(', ')}${on.length > 4 ? ' …' : ''}` } : { status: 'info', detail: 'Ready – nothing connected yet' };
       },
       agency: () => {
         const cfg = config();
-        return cfg ? { status: 'ok', detail: `${cfg.base === NANGO_CLOUD ? 'Nango Cloud' : cfg.base} · Schlüssel ${cfg.hint}` } : { status: 'missing', detail: 'Kein Nango-Zugang' };
+        return cfg ? { status: 'ok', detail: `${cfg.base === NANGO_CLOUD ? 'Nango Cloud' : cfg.base} · key ${cfg.hint}` } : { status: 'missing', detail: 'No Nango access' };
       },
     };
     app.services.catalogExtra = [...(app.services.catalogExtra ?? []), catalog];

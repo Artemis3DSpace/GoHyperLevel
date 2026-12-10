@@ -72,7 +72,7 @@ export function registerConnector(app: App, def: ConnectorDef) {
       location: (ctx: Ctx, loc: string) => {
         if (def.probe) return def.probe(app, loc, ctx);
         const st = app.services.connectorStatus?.(loc, def.key);
-        return st ?? { status: 'unavailable', detail: 'Modul nicht installiert' };
+        return st ?? { status: 'unavailable', detail: 'Module not installed' };
       },
     },
   ];

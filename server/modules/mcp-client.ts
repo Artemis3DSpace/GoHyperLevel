@@ -831,24 +831,24 @@ export const mcpClientModule: Module = {
     const catalog: CatalogExtra = {
       entry: {
         key: 'mcp_client',
-        name: 'Externe MCP-Server',
-        category: 'KI',
+        name: 'External MCP servers',
+        category: 'AI',
         icon: 'bot',
         scope: 'both',
         setup: { location: 'apps/mcp', agency: 'agency/mcp-servers' },
-        description: 'Beliebige MCP-Server (GitHub, Notion, Linear, Atlassian, Zapier, Make, Stripe, Supabase, Sentry, Cloudflare, AnythingMCP …) als Werkzeuge für Workflows, den KI-Agenten und Claude/Codex über HyperLevels /mcp.',
-        credentials: 'Server-Adresse und – je nach Server – Token oder „Verbinden“ (OAuth) unter Agentur → MCP-Server oder Apps → MCP-Server; einzelne Werkzeuge freigeben.',
+        description: 'Any MCP servers (GitHub, Notion, Linear, Atlassian, Zapier, Make, Stripe, Supabase, Sentry, Cloudflare, AnythingMCP …) as tools for workflows, the AI agent and Claude/Codex via HyperLevel’s /mcp.',
+        credentials: 'Server URL and – depending on the server – a token or “Connect” (OAuth) under Agency → MCP servers or Apps → MCP servers; enable individual tools.',
         docs: 'docs/mcp-client.md',
       },
       location: (_ctx, loc) => {
         const list = available(loc);
         const on = list.filter((s) => s.enabled.length);
-        if (!list.length) return { status: 'info', detail: 'Bereit – noch kein MCP-Server' };
-        return on.length ? { status: 'ok', detail: `${on.length} Server mit ${on.reduce((n, s) => n + s.enabled.length, 0)} Werkzeugen` } : { status: 'partial', detail: `${list.length} Server – noch kein Werkzeug freigegeben` };
+        if (!list.length) return { status: 'info', detail: 'Ready – no MCP server yet' };
+        return on.length ? { status: 'ok', detail: `${on.length} servers with ${on.reduce((n, s) => n + s.enabled.length, 0)} tools` } : { status: 'partial', detail: `${list.length} servers – no tool enabled yet` };
       },
       agency: () => {
         const n = Number(db.get('SELECT COUNT(*) AS n FROM mcp_servers WHERE location_id IS NULL')?.n ?? 0);
-        return n ? { status: 'ok', detail: `${n} Agentur-Server` } : { status: 'info', detail: 'Bereit – noch kein Agentur-Server' };
+        return n ? { status: 'ok', detail: `${n} agency servers` } : { status: 'info', detail: 'Ready – no agency server yet' };
       },
     };
     app.services.catalogExtra = [...(app.services.catalogExtra ?? []), catalog];

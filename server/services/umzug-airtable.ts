@@ -330,7 +330,7 @@ async function describe(h: VendorHttp, parts: PartKey[], creds: Record<string, s
 export const AIRTABLE: SourceDef = {
   key: 'airtable',
   label: 'Airtable',
-  tagline: 'Tabellen als eigene Objekte mit Feldtypen, Datensätzen und Verknüpfungen',
+  tagline: 'Tables as custom objects with field types, records and links',
   credentials: [
     { key: 'token', label: 'Persönlicher Zugangs-Token', secret: true, placeholder: 'pat…', hint: 'airtable.com/create/tokens → „Create new token“ → Scopes „data.records:read“ und „schema.bases:read“, die Bases freigeben' },
     { key: 'base_id', label: 'Base-ID (optional)', optional: true, placeholder: 'appXXXXXXXXXXXXXX', hint: 'Nur nötig, wenn du nur eine Base mitnehmen willst – steht in der Adresse deiner Base' },

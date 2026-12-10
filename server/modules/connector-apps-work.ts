@@ -11,7 +11,7 @@ import { registerActionMeta, requireText, rowsOf, text, tzOf, type ActionMeta, t
  * Native app steps without Composio, part 1 – work tools: Slack (bot token, post to a channel), Microsoft Teams (webhook),
  * Trello (card), Asana (task), ClickUp (task), Notion (database item, with the existing Notion token), Airtable (create/update
  * record), Google Sheets (append/update row, through the existing Google connection) and Google Calendar (create event, through
- * a connected calendar). Credentials: Apps → Direkt-Verbindungen (or a Nango integration for OAuth). Docs: docs/workflow-actions.md#apps.
+ * a connected calendar). Credentials: Apps → Direct connections (or a Nango integration for OAuth). Docs: docs/workflow-actions.md#apps.
  */
 
 /** An optional due date for task tools: a date text, or "in N days". */
@@ -139,7 +139,7 @@ const clickupSpec: AppSpec = { name: 'ClickUp', base: () => 'https://api.clickup
 const airtableSpec: AppSpec = { name: 'Airtable', base: () => 'https://api.airtable.com/v0', headers: (c): Record<string, string> => (c.token ? { authorization: `Bearer ${c.token}` } : {}), nangoPrefix: '/v0' };
 
 const needToken = (cfg: ConnectorConfig, what: string) => {
-  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token fehlt (Apps → Direkt-Verbindungen)`);
+  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token fehlt (Apps → Direct connections)`);
 };
 
 export const connectorAppsWorkModule: Module = {
@@ -152,12 +152,12 @@ export const connectorAppsWorkModule: Module = {
     // ---- Slack bot ----------------------------------------------------------------------------
     registerConnector(app, {
       key: 'slack_bot',
-      name: 'Slack (Bot-Token)',
-      category: 'Kommunikation',
+      name: 'Slack (bot token)',
+      category: 'Communication',
       icon: 'slack',
-      description: 'Nachrichten in beliebige Slack-Kanäle posten – mit einem Bot-Token statt einer Webhook-URL je Kanal.',
-      credentials: 'Bot-Token (xoxb-…) einer Slack-App mit chat:write unter Apps → Direkt-Verbindungen; optional ein Standardkanal.',
-      guide: ['api.slack.com/apps: neue App → OAuth & Permissions → Bot Token Scope „chat:write“ (und „chat:write.public“ für Kanäle ohne Einladung) → App installieren.', 'Den „Bot User OAuth Token“ (xoxb-…) hier eintragen, optional einen Standardkanal wie #vertrieb.', 'Im Workflow „Slack: Nachricht in Kanal“ – Kanal und Text mit Platzhaltern.'],
+      description: 'Post messages to any Slack channel – with a bot token instead of a webhook URL per channel.',
+      credentials: 'Bot token (xoxb-…) of a Slack app with chat:write under Apps → Direct connections; optional default channel.',
+      guide: ['api.slack.com/apps: new app → OAuth & Permissions → bot token scope “chat:write” (and “chat:write.public” for channels without invite) → install app.', 'Enter the “Bot User OAuth Token” (xoxb-…) here, optionally a default channel like #sales.', 'In the workflow “Slack: message to channel” – channel and text with placeholders.'],
       fields: [
         { key: 'token', label: 'Bot-Token', secret: true, max: 200, pattern: /^xox[bp]-[\w-]{10,}$/, patternHint: 'Slack-Bot-Tokens beginnen mit xoxb-', placeholder: 'xoxb-…' },
         { key: 'default_channel', label: 'Standardkanal', max: 100, placeholder: '#vertrieb oder C0123456', help: 'Kanalname mit # oder die Kanal-ID.' },
@@ -183,7 +183,7 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('Slack', { type: 'slack_post_message', label: 'Slack: Nachricht in Kanal', summary: 'Postet eine Nachricht in einen Slack-Kanal (Bot-Token).', doc: 'Kanal als #name oder ID (leer = Standardkanal der Verbindung). Text mit Platzhaltern, optional fetter Titel; mit „Thread-Zeitstempel“ antwortest du in einem Thread ({{var.slack_ts}} aus einer früheren Nachricht). Der Bot muss im Kanal sein (oder chat:write.public haben). Für einfache Benachrichtigungen reicht auch der Webhook-Schritt „Benachrichtigung an Slack/Discord“.', icon: 'slack', needs: 'Apps → Direkt-Verbindungen → Slack (Bot-Token)', keywords: 'slack kanal channel chat nachricht bot', fields: [{ key: 'channel', label: 'Kanal', type: 'text', placeholder: '#vertrieb' }, { key: 'title', label: 'Titel (fett)', type: 'text' }, { key: 'text', label: 'Text', type: 'textarea', default: 'Neuer Lead: {{contact.name}} ({{contact.email}})', required: true }, { key: 'thread_ts', label: 'Antwort in Thread (ts)', type: 'text', placeholder: '{{var.slack_ts}}' }, { key: 'unfurl', label: 'Link-Vorschau zeigen', type: 'bool' }], provides: ['var.slack_ts', 'var.slack_channel'], sample: { channel: '#vertrieb', text: 'Neuer Lead: {{contact.name}}' } }));
+    meta(appMeta('Slack', { type: 'slack_post_message', label: 'Slack: Nachricht in Kanal', summary: 'Postet eine Nachricht in einen Slack-Kanal (Bot-Token).', doc: 'Kanal als #name oder ID (leer = Standardkanal der Verbindung). Text mit Platzhaltern, optional fetter Titel; mit „Thread-Zeitstempel“ antwortest du in einem Thread ({{var.slack_ts}} aus einer früheren Nachricht). Der Bot muss im Kanal sein (oder chat:write.public haben). Für einfache Benachrichtigungen reicht auch der Webhook-Schritt „Benachrichtigung an Slack/Discord“.', icon: 'slack', needs: 'Apps → Direct connections → Slack (Bot-Token)', keywords: 'slack kanal channel chat nachricht bot', fields: [{ key: 'channel', label: 'Kanal', type: 'text', placeholder: '#vertrieb' }, { key: 'title', label: 'Titel (fett)', type: 'text' }, { key: 'text', label: 'Text', type: 'textarea', default: 'Neuer Lead: {{contact.name}} ({{contact.email}})', required: true }, { key: 'thread_ts', label: 'Antwort in Thread (ts)', type: 'text', placeholder: '{{var.slack_ts}}' }, { key: 'unfurl', label: 'Link-Vorschau zeigen', type: 'bool' }], provides: ['var.slack_ts', 'var.slack_channel'], sample: { channel: '#vertrieb', text: 'Neuer Lead: {{contact.name}}' } }));
 
     // ---- Microsoft Teams --------------------------------------------------------------------------
     const TEAMS = /^https:\/\/(?:[\w-]+\.webhook\.office\.com\/webhook(?:b2|2)?\/|outlook\.office\.com\/webhook\/|[\w.-]+\.logic\.azure\.com(?::443)?\/workflows\/|[\w.-]+\.powerplatform\.com(?::443)?\/powerautomate\/automations\/)[\w@./?=&%+~:,-]{10,800}$/;
@@ -215,11 +215,11 @@ export const connectorAppsWorkModule: Module = {
     registerConnector(app, {
       key: 'teams',
       name: 'Microsoft Teams (Webhook)',
-      category: 'Kommunikation',
+      category: 'Communication',
       icon: 'chat',
-      description: 'Nachrichten als Karte in einen Teams-Kanal posten – über einen Workflows-/Incoming-Webhook.',
-      credentials: 'Webhook-URL des Kanals (Teams → Kanal → Workflows „Beim Eingang einer Webhookanforderung in einem Kanal posten“) unter Apps → Direkt-Verbindungen.',
-      guide: ['In Teams im Kanal: ••• → Workflows → „Beim Eingang einer Webhookanforderung in einem Kanal posten“ einrichten (oder – falls noch verfügbar – den Konnektor „Incoming Webhook“).', 'Die erzeugte URL hier eintragen und „Verbindung testen“ klicken.', 'Im Workflow „Teams: Nachricht in Kanal“.'],
+      description: 'Post messages as a card to a Teams channel – via a Workflows / incoming webhook.',
+      credentials: 'Channel webhook URL (Teams → channel → Workflows “Post to a channel when a webhook request is received”) under Apps → Direct connections.',
+      guide: ['In Teams on the channel: ••• → Workflows → set up “Post to a channel when a webhook request is received” (or – if still available – the “Incoming Webhook” connector).', 'Enter the generated URL here and click “Test connection”.', 'In the workflow “Teams: message to channel”.'],
       fields: [{ key: 'webhook_url', label: 'Webhook-URL', secret: true, required: true, max: 900, pattern: TEAMS, patternHint: 'Teams-Webhook-URL erwartet (…webhook.office.com/… oder Workflows-URL)', placeholder: 'https://…webhook.office.com/…' }],
       steps: ['Teams: Nachricht in Kanal'],
       test: async (a, cfg) => {
@@ -238,17 +238,17 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('Microsoft Teams', { type: 'teams_post', label: 'Teams: Nachricht in Kanal', summary: 'Postet eine Karte mit Titel, Text und optionalem Link in einen Teams-Kanal.', doc: 'Nutzt die Webhook-URL der Verbindung (oder eine andere URL für einen anderen Kanal). Titel und Text mit Platzhaltern; ein optionaler Button öffnet einen https-Link, z. B. den Kontakt im CRM.', icon: 'chat', needs: 'Apps → Direkt-Verbindungen → Microsoft Teams', keywords: 'teams microsoft kanal chat webhook', fields: [{ key: 'title', label: 'Titel', type: 'text', default: 'Neuer Lead' }, { key: 'text', label: 'Text', type: 'textarea', default: '{{contact.name}} ({{contact.email}})', required: true }, { key: 'link_title', label: 'Button-Text', type: 'text', default: 'Öffnen' }, { key: 'link_url', label: 'Button-Link (https)', type: 'text' }, { key: 'webhook_url', label: 'Andere Webhook-URL (optional)', type: 'text' }], sample: { title: 'Neuer Lead', text: '{{contact.name}}' } }));
+    meta(appMeta('Microsoft Teams', { type: 'teams_post', label: 'Teams: Nachricht in Kanal', summary: 'Postet eine Karte mit Titel, Text und optionalem Link in einen Teams-Kanal.', doc: 'Nutzt die Webhook-URL der Verbindung (oder eine andere URL für einen anderen Kanal). Titel und Text mit Platzhaltern; ein optionaler Button öffnet einen https-Link, z. B. den Kontakt im CRM.', icon: 'chat', needs: 'Apps → Direct connections → Microsoft Teams', keywords: 'teams microsoft kanal chat webhook', fields: [{ key: 'title', label: 'Titel', type: 'text', default: 'Neuer Lead' }, { key: 'text', label: 'Text', type: 'textarea', default: '{{contact.name}} ({{contact.email}})', required: true }, { key: 'link_title', label: 'Button-Text', type: 'text', default: 'Öffnen' }, { key: 'link_url', label: 'Button-Link (https)', type: 'text' }, { key: 'webhook_url', label: 'Andere Webhook-URL (optional)', type: 'text' }], sample: { title: 'Neuer Lead', text: '{{contact.name}}' } }));
 
     // ---- Trello ---------------------------------------------------------------------------------
     registerConnector(app, {
       key: 'trello',
       name: 'Trello',
-      category: 'Produktivität',
+      category: 'Productivity',
       icon: 'kanban',
-      description: 'Karten in Trello-Listen anlegen – z. B. für jeden neuen Auftrag.',
-      credentials: 'API-Key und Token (trello.com/power-ups/admin) unter Apps → Direkt-Verbindungen; optional die ID der Standard-Liste.',
-      guide: ['trello.com/power-ups/admin → neues Power-Up → API-Key; dort „Token“ erzeugen.', 'Key und Token hier eintragen; die Listen-ID steht im JSON einer Karte (…/c/…​.json → idList) oder per Trello-API.', 'Im Workflow „Trello: Karte anlegen“.'],
+      description: 'Create cards in Trello lists – e.g. for every new order.',
+      credentials: 'API key and token (trello.com/power-ups/admin) under Apps → Direct connections; optional default list ID.',
+      guide: ['trello.com/power-ups/admin → new Power-Up → API key; create a “Token” there.', 'Enter key and token here; the list ID is in a card’s JSON (…/c/….json → idList) or via the Trello API.', 'In the workflow “Trello: create card”.'],
       fields: [
         { key: 'api_key', label: 'API-Key', max: 100, pattern: /^[a-f0-9]{32}$/i, patternHint: 'Der Key hat 32 Zeichen (0–9, a–f)' },
         { key: 'token', label: 'Token', secret: true, max: 200, pattern: /^[\w-]{30,200}$/ },
@@ -263,7 +263,7 @@ export const connectorAppsWorkModule: Module = {
       },
       actions: {
         trello_create_card: async (a, cfg, run, step, vars) => {
-          if (!usesNango(cfg) && !(cfg.api_key && cfg.token)) throw new Error('Trello: API-Key und Token fehlen (Apps → Direkt-Verbindungen)');
+          if (!usesNango(cfg) && !(cfg.api_key && cfg.token)) throw new Error('Trello: API-Key und Token fehlen (Apps → Direct connections)');
           const list = text(step.list_id, vars).trim() || cfg.default_list_id;
           if (!list) throw new Error('Liste fehlt (im Schritt oder als Standard-Liste)');
           const name = requireText(text(step.name, vars), 'Kartentitel');
@@ -274,17 +274,17 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('Trello', { type: 'trello_create_card', label: 'Trello: Karte anlegen', summary: 'Legt eine Karte in einer Trello-Liste an.', doc: 'Liste (ID) leer = Standard-Liste der Verbindung. Titel und Beschreibung mit Platzhaltern, optional Fälligkeit und Label-IDs (komma-getrennt). Danach stehen {{var.trello_card_url}} und {{var.trello_card_id}} bereit.', icon: 'kanban', needs: 'Apps → Direkt-Verbindungen → Trello', keywords: 'trello karte card board kanban', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: '{{contact.name}} – Auftrag', required: true }, { key: 'desc', label: 'Beschreibung', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'labels', label: 'Label-IDs (komma-getrennt)', type: 'text' }, { key: 'pos', label: 'Position', type: 'select', options: [['top', 'Oben'], ['bottom', 'Unten']], default: 'top' }, MAP_FIELD], provides: ['var.trello_card_url', 'var.trello_card_id'], sample: { name: '{{contact.name}} – Auftrag', due_in_days: 7 } }));
+    meta(appMeta('Trello', { type: 'trello_create_card', label: 'Trello: Karte anlegen', summary: 'Legt eine Karte in einer Trello-Liste an.', doc: 'Liste (ID) leer = Standard-Liste der Verbindung. Titel und Beschreibung mit Platzhaltern, optional Fälligkeit und Label-IDs (komma-getrennt). Danach stehen {{var.trello_card_url}} und {{var.trello_card_id}} bereit.', icon: 'kanban', needs: 'Apps → Direct connections → Trello', keywords: 'trello karte card board kanban', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: '{{contact.name}} – Auftrag', required: true }, { key: 'desc', label: 'Beschreibung', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'labels', label: 'Label-IDs (komma-getrennt)', type: 'text' }, { key: 'pos', label: 'Position', type: 'select', options: [['top', 'Oben'], ['bottom', 'Unten']], default: 'top' }, MAP_FIELD], provides: ['var.trello_card_url', 'var.trello_card_id'], sample: { name: '{{contact.name}} – Auftrag', due_in_days: 7 } }));
 
     // ---- Asana ----------------------------------------------------------------------------------
     registerConnector(app, {
       key: 'asana',
       name: 'Asana',
-      category: 'Produktivität',
+      category: 'Productivity',
       icon: 'tasks',
-      description: 'Aufgaben in Asana-Projekten anlegen.',
-      credentials: 'Persönliches Zugriffstoken (app.asana.com/0/my-apps) unter Apps → Direkt-Verbindungen; optional Standardprojekt und Workspace.',
-      guide: ['app.asana.com → Profilbild → Meine Einstellungen → Apps → „Persönliche Zugriffstoken“ → neues Token.', 'Token hier eintragen; Projekt-ID (gid) aus der URL des Projekts: …/0/<projekt-gid>/list.', 'Im Workflow „Asana: Aufgabe anlegen“.'],
+      description: 'Create tasks in Asana projects.',
+      credentials: 'Personal access token (app.asana.com/0/my-apps) under Apps → Direct connections; optional default project and workspace.',
+      guide: ['app.asana.com → profile picture → My Settings → Apps → “Personal access tokens” → new token.', 'Enter the token here; project ID (gid) from the project URL: …/0/<project-gid>/list.', 'In the workflow “Asana: create task”.'],
       fields: [
         { key: 'token', label: 'Zugriffstoken', secret: true, max: 200, pattern: /^[\w/.:-]{20,200}$/ },
         { key: 'default_project_gid', label: 'Standardprojekt (gid)', max: 30, pattern: /^\d{5,30}$/, patternHint: 'Nur Ziffern' },
@@ -315,17 +315,17 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('Asana', { type: 'asana_create_task', label: 'Asana: Aufgabe anlegen', summary: 'Legt eine Aufgabe in einem Asana-Projekt an.', doc: 'Projekt (gid) leer = Standardprojekt. Titel/Notizen mit Platzhaltern, Fälligkeit als Datum, Verantwortlicher als „me“, E-Mail oder gid. Danach {{var.asana_task_url}}.', icon: 'tasks', needs: 'Apps → Direkt-Verbindungen → Asana', keywords: 'asana aufgabe task projekt', fields: [{ key: 'project_gid', label: 'Projekt (gid)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Rückruf: {{contact.name}}', required: true }, { key: 'notes', label: 'Notizen', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'assignee', label: 'Verantwortlich', type: 'text', placeholder: 'me  ·  name@firma.de' }, MAP_FIELD], provides: ['var.asana_task_url', 'var.asana_task_gid'], sample: { name: 'Rückruf: {{contact.name}}', due_in_days: 2, assignee: 'me' } }));
+    meta(appMeta('Asana', { type: 'asana_create_task', label: 'Asana: Aufgabe anlegen', summary: 'Legt eine Aufgabe in einem Asana-Projekt an.', doc: 'Projekt (gid) leer = Standardprojekt. Titel/Notizen mit Platzhaltern, Fälligkeit als Datum, Verantwortlicher als „me“, E-Mail oder gid. Danach {{var.asana_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → Asana', keywords: 'asana aufgabe task projekt', fields: [{ key: 'project_gid', label: 'Projekt (gid)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Rückruf: {{contact.name}}', required: true }, { key: 'notes', label: 'Notizen', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'assignee', label: 'Verantwortlich', type: 'text', placeholder: 'me  ·  name@firma.de' }, MAP_FIELD], provides: ['var.asana_task_url', 'var.asana_task_gid'], sample: { name: 'Rückruf: {{contact.name}}', due_in_days: 2, assignee: 'me' } }));
 
     // ---- ClickUp --------------------------------------------------------------------------------
     registerConnector(app, {
       key: 'clickup',
       name: 'ClickUp',
-      category: 'Produktivität',
+      category: 'Productivity',
       icon: 'tasks',
-      description: 'Aufgaben in ClickUp-Listen anlegen.',
-      credentials: 'Persönliches API-Token (ClickUp → Einstellungen → Apps, beginnt mit pk_) unter Apps → Direkt-Verbindungen; optional die Standard-Liste.',
-      guide: ['ClickUp → Avatar → Einstellungen → Apps → „API-Token“ erzeugen (pk_…).', 'Listen-ID: in der Listen-URL oder per „Link kopieren“ (…/li/<id>).', 'Im Workflow „ClickUp: Aufgabe anlegen“.'],
+      description: 'Create tasks in ClickUp lists.',
+      credentials: 'Personal API token (ClickUp → Settings → Apps, starts with pk_) under Apps → Direct connections; optional default list.',
+      guide: ['ClickUp → avatar → Settings → Apps → create “API Token” (pk_…).', 'List ID: in the list URL or via “Copy link” (…/li/<id>).', 'In the workflow “ClickUp: create task”.'],
       fields: [
         { key: 'token', label: 'API-Token', secret: true, max: 200, pattern: /^[\w.-]{20,200}$/ },
         { key: 'default_list_id', label: 'Standard-Liste (ID)', max: 30, pattern: /^\d{5,20}$/, patternHint: 'Nur Ziffern' },
@@ -357,17 +357,17 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('ClickUp', { type: 'clickup_create_task', label: 'ClickUp: Aufgabe anlegen', summary: 'Legt eine Aufgabe in einer ClickUp-Liste an.', doc: 'Liste (ID) leer = Standard-Liste. Priorität 1 (dringend) bis 4 (niedrig), Verantwortliche als Nutzer-IDs, Tags komma-getrennt. Danach {{var.clickup_task_url}}.', icon: 'tasks', needs: 'Apps → Direkt-Verbindungen → ClickUp', keywords: 'clickup aufgabe task liste', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Neuer Auftrag: {{contact.name}}', required: true }, { key: 'description', label: 'Beschreibung', type: 'textarea' }, ...DUE_FIELDS, { key: 'priority', label: 'Priorität', type: 'select', options: [['', 'keine'], ['1', 'Dringend'], ['2', 'Hoch'], ['3', 'Normal'], ['4', 'Niedrig']] }, { key: 'assignees', label: 'Verantwortliche (Nutzer-IDs)', type: 'text' }, { key: 'tags', label: 'Tags', type: 'text' }, MAP_FIELD], provides: ['var.clickup_task_url', 'var.clickup_task_id'], sample: { name: 'Neuer Auftrag: {{contact.name}}', priority: '2' } }));
+    meta(appMeta('ClickUp', { type: 'clickup_create_task', label: 'ClickUp: Aufgabe anlegen', summary: 'Legt eine Aufgabe in einer ClickUp-Liste an.', doc: 'Liste (ID) leer = Standard-Liste. Priorität 1 (dringend) bis 4 (niedrig), Verantwortliche als Nutzer-IDs, Tags komma-getrennt. Danach {{var.clickup_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → ClickUp', keywords: 'clickup aufgabe task liste', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Neuer Auftrag: {{contact.name}}', required: true }, { key: 'description', label: 'Beschreibung', type: 'textarea' }, ...DUE_FIELDS, { key: 'priority', label: 'Priorität', type: 'select', options: [['', 'keine'], ['1', 'Dringend'], ['2', 'Hoch'], ['3', 'Normal'], ['4', 'Niedrig']] }, { key: 'assignees', label: 'Verantwortliche (Nutzer-IDs)', type: 'text' }, { key: 'tags', label: 'Tags', type: 'text' }, MAP_FIELD], provides: ['var.clickup_task_url', 'var.clickup_task_id'], sample: { name: 'Neuer Auftrag: {{contact.name}}', priority: '2' } }));
 
     // ---- Airtable -------------------------------------------------------------------------------
     registerConnector(app, {
       key: 'airtable',
       name: 'Airtable',
-      category: 'Daten',
+      category: 'Data',
       icon: 'csv',
-      description: 'Datensätze in Airtable-Tabellen anlegen oder aktualisieren.',
-      credentials: 'Personal Access Token (airtable.com/create/tokens, Rechte data.records:read und :write) und die Base-ID (app…) unter Apps → Direkt-Verbindungen.',
-      guide: ['airtable.com/create/tokens: Token mit „data.records:read“ und „data.records:write“ für deine Base erzeugen.', 'Die Base-ID (app…) steht in der URL der Base bzw. in der API-Dokumentation.', 'Im Workflow „Airtable: Datensatz anlegen/ändern“.'],
+      description: 'Create or update records in Airtable tables.',
+      credentials: 'Personal access token (airtable.com/create/tokens, scopes data.records:read and :write) and the base ID (app…) under Apps → Direct connections.',
+      guide: ['airtable.com/create/tokens: create a token with “data.records:read” and “data.records:write” for your base.', 'The base ID (app…) is in the base URL or the API docs.', 'In the workflow “Airtable: create/update record”.'],
       fields: [
         { key: 'token', label: 'Personal Access Token', secret: true, max: 300, pattern: /^pat[\w.-]{20,300}$/, patternHint: 'Airtable-Tokens beginnen mit pat', placeholder: 'pat…' },
         { key: 'base_id', label: 'Standard-Base (ID)', max: 30, pattern: /^app[A-Za-z0-9]{10,20}$/, patternHint: 'Base-IDs beginnen mit app' },
@@ -413,15 +413,15 @@ export const connectorAppsWorkModule: Module = {
       },
     });
     const airtableRows: FieldDef = { key: 'rows', label: 'Felder', type: 'rows', addLabel: '+ Feld', rows: [{ key: 'field', label: 'Feldname in Airtable', type: 'text' }, { key: 'value', label: 'Wert', type: 'text', placeholder: '{{contact.email}}' }] };
-    meta(appMeta('Airtable', { type: 'airtable_create_record', label: 'Airtable: Datensatz anlegen', summary: 'Legt einen Datensatz in einer Airtable-Tabelle an.', doc: 'Base leer = Standard-Base. Tabelle als Name oder ID. Pro Zeile ein Feld (genau der Spaltenname) und ein Wert mit Platzhaltern; Airtable wandelt Texte passend um (typecast). Danach {{var.airtable_record_id}}.', icon: 'csv', needs: 'Apps → Direkt-Verbindungen → Airtable', keywords: 'airtable datenbank tabelle record datensatz', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true, placeholder: 'Leads' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id'], sample: { table: 'Leads', rows: [{ field: 'E-Mail', value: '{{contact.email}}' }, { field: 'Name', value: '{{contact.name}}' }] } }));
-    meta(appMeta('Airtable', { type: 'airtable_update_record', label: 'Airtable: Datensatz ändern', summary: 'Ändert einen Airtable-Datensatz – per ID oder gesucht über ein Feld; optional anlegen, wenn er fehlt.', doc: 'Entweder die Datensatz-ID (recXXXX, z. B. {{var.airtable_record_id}}) oder ein Suchfeld mit Suchwert (der erste Treffer wird geändert). „Anlegen, wenn nicht gefunden“ macht daraus ein Upsert. {{var.airtable_found}} sagt, ob einer gefunden wurde.', icon: 'csv', needs: 'Apps → Direkt-Verbindungen → Airtable', keywords: 'airtable update ändern upsert', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true }, { key: 'record_id', label: 'Datensatz-ID', type: 'text', placeholder: '{{var.airtable_record_id}}' }, { key: 'match_field', label: 'oder Suchfeld', type: 'text', default: 'E-Mail' }, { key: 'match_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}' }, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id', 'var.airtable_found'], sample: { table: 'Leads', match_field: 'E-Mail', match_value: '{{contact.email}}', rows: [{ field: 'Status', value: 'Kunde' }], create_if_missing: true } }));
+    meta(appMeta('Airtable', { type: 'airtable_create_record', label: 'Airtable: Datensatz anlegen', summary: 'Legt einen Datensatz in einer Airtable-Tabelle an.', doc: 'Base leer = Standard-Base. Tabelle als Name oder ID. Pro Zeile ein Feld (genau der Spaltenname) und ein Wert mit Platzhaltern; Airtable wandelt Texte passend um (typecast). Danach {{var.airtable_record_id}}.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable datenbank tabelle record datensatz', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true, placeholder: 'Leads' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id'], sample: { table: 'Leads', rows: [{ field: 'E-Mail', value: '{{contact.email}}' }, { field: 'Name', value: '{{contact.name}}' }] } }));
+    meta(appMeta('Airtable', { type: 'airtable_update_record', label: 'Airtable: Datensatz ändern', summary: 'Ändert einen Airtable-Datensatz – per ID oder gesucht über ein Feld; optional anlegen, wenn er fehlt.', doc: 'Entweder die Datensatz-ID (recXXXX, z. B. {{var.airtable_record_id}}) oder ein Suchfeld mit Suchwert (der erste Treffer wird geändert). „Anlegen, wenn nicht gefunden“ macht daraus ein Upsert. {{var.airtable_found}} sagt, ob einer gefunden wurde.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable update ändern upsert', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true }, { key: 'record_id', label: 'Datensatz-ID', type: 'text', placeholder: '{{var.airtable_record_id}}' }, { key: 'match_field', label: 'oder Suchfeld', type: 'text', default: 'E-Mail' }, { key: 'match_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}' }, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id', 'var.airtable_found'], sample: { table: 'Leads', match_field: 'E-Mail', match_value: '{{contact.email}}', rows: [{ field: 'Status', value: 'Kunde' }], create_if_missing: true } }));
 
     // ---- Notion database item (uses the Notion token of the "Notion" connection) ------------------
     const notion = async (a: App, token: string, method: string, path: string, body?: unknown) =>
       readJson(await connectorFetch(a)(`https://api.notion.com/v1${path}`, { method, headers: { authorization: `Bearer ${token}`, 'notion-version': NOTION_VERSION, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), timeoutMs: 20_000, maxBytes: 1024 * 1024 }), 'Notion');
     const notionCreate = async (run: any, step: any, vars: Record<string, any>) => {
       const cfg = app.services.connectorConfig?.(run.location_id, 'notion') as ConnectorConfig | null;
-      if (!cfg?.token) throw new Error('Notion ist in diesem Sub-Account nicht eingerichtet (Apps → Direkt-Verbindungen → Notion).');
+      if (!cfg?.token) throw new Error('Notion ist in diesem Sub-Account nicht eingerichtet (Apps → Direct connections → Notion).');
       const dbId = notionPageId(text(step.database_id, vars));
       if (!dbId) throw new Error('Datenbank-Link oder -ID fehlt oder ist ungültig');
       const db = await notion(app, cfg.token, 'GET', `/databases/${dbId}`);
@@ -430,7 +430,7 @@ export const connectorAppsWorkModule: Module = {
       const page = await notion(app, cfg.token, 'POST', '/pages', { parent: { database_id: dbId }, properties: props });
       return saveResult(setVars({ result: `Notion: Eintrag angelegt${page?.url ? ` (${String(page.url).slice(0, 80)})` : ''}`, output: { id: page?.id, url: page?.url } }, { notion_page_id: page?.id, notion_page_url: page?.url }), step, page?.url);
     };
-    meta(appMeta('Notion', { type: 'notion_create_item', label: 'Notion: Datenbank-Eintrag anlegen', summary: 'Legt einen Eintrag (Seite) in einer Notion-Datenbank an.', doc: 'Datenbank als Link oder ID – sie muss mit der Integration geteilt sein (Notion → ••• → Verbindungen). Titel füllt die Titel-Spalte; weitere Zeilen setzen Spalten nach ihrem Namen (Text, Zahl, Auswahl, Mehrfachauswahl, Status, Haken, Datum, E-Mail, Telefon, URL). Danach {{var.notion_page_url}}.', icon: 'doc', needs: 'Apps → Direkt-Verbindungen → Notion (Token)', keywords: 'notion datenbank database eintrag seite item', fields: [{ key: 'database_id', label: 'Datenbank (Link oder ID)', type: 'text', required: true }, { key: 'title', label: 'Titel', type: 'text', default: '{{contact.name}}' }, { key: 'rows', label: 'Weitere Spalten', type: 'rows', addLabel: '+ Spalte', rows: [{ key: 'property', label: 'Spalte', type: 'text' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.notion_page_url', 'var.notion_page_id'], sample: { database_id: 'https://www.notion.so/…', title: '{{contact.name}}', rows: [{ property: 'E-Mail', value: '{{contact.email}}' }] } }));
+    meta(appMeta('Notion', { type: 'notion_create_item', label: 'Notion: Datenbank-Eintrag anlegen', summary: 'Legt einen Eintrag (Seite) in einer Notion-Datenbank an.', doc: 'Datenbank als Link oder ID – sie muss mit der Integration geteilt sein (Notion → ••• → Verbindungen). Titel füllt die Titel-Spalte; weitere Zeilen setzen Spalten nach ihrem Namen (Text, Zahl, Auswahl, Mehrfachauswahl, Status, Haken, Datum, E-Mail, Telefon, URL). Danach {{var.notion_page_url}}.', icon: 'doc', needs: 'Apps → Direct connections → Notion (Token)', keywords: 'notion datenbank database eintrag seite item', fields: [{ key: 'database_id', label: 'Datenbank (Link oder ID)', type: 'text', required: true }, { key: 'title', label: 'Titel', type: 'text', default: '{{contact.name}}' }, { key: 'rows', label: 'Weitere Spalten', type: 'rows', addLabel: '+ Spalte', rows: [{ key: 'property', label: 'Spalte', type: 'text' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.notion_page_url', 'var.notion_page_id'], sample: { database_id: 'https://www.notion.so/…', title: '{{contact.name}}', rows: [{ property: 'E-Mail', value: '{{contact.email}}' }] } }));
 
     // ---- Google Sheets (through the existing Google connection) ---------------------------------
     const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
@@ -447,8 +447,8 @@ export const connectorAppsWorkModule: Module = {
       return { id, tab: text(step.sheet, vars).trim() };
     };
     const cell = (v: string) => v.slice(0, 5000);
-    meta(appMeta('Google Sheets', { type: 'gsheets_append_row', label: 'Google Sheets: Zeile anhängen', summary: 'Hängt eine neue Zeile unten an eine Google-Tabelle an.', doc: 'Nutzt die Google-Verbindung des Sub-Accounts (Apps → Direkt-Verbindungen → Google Sheets → „Mit Google verbinden“). Tabelle als Link oder ID, optional der Reiter. Jede Zeile unten ist eine Spalte von links nach rechts (A, B, C …); Werte mit Platzhaltern. Texte mit „=“ am Anfang werden als Text gespeichert, nicht als Formel.', icon: 'csv', needs: 'Apps → Direkt-Verbindungen → Google Sheets (mit Google verbinden)', keywords: 'google sheets tabelle zeile anhängen append spreadsheet', fields: [{ key: 'spreadsheet', label: 'Tabelle (Link oder ID)', type: 'text', required: true }, { key: 'sheet', label: 'Reiter', type: 'text', placeholder: 'Tabelle1 (leer = erster Reiter)' }, { key: 'columns', label: 'Spalten (von links)', type: 'rows', addLabel: '+ Spalte', rows: [{ key: 'value', label: 'Wert', type: 'text', placeholder: '{{contact.email}}' }] }], provides: ['var.sheet_range'], sample: { spreadsheet: 'https://docs.google.com/spreadsheets/d/…', columns: [{ value: '{{contact.name}}' }, { value: '{{contact.email}}' }, { value: '{{contact.custom.budget}}' }] } }));
-    meta(appMeta('Google Sheets', { type: 'gsheets_update_row', label: 'Google Sheets: Zeile ändern', summary: 'Sucht eine Zeile über einen Wert in einer Spalte und ändert Zellen – oder hängt sie an.', doc: 'Suchspalte (z. B. B) und Suchwert (z. B. {{contact.email}}): die erste passende Zeile wird geändert (Groß/Klein egal). Pro Zeile unten eine Spalte (Buchstabe) mit neuem Wert. „Anhängen, wenn nicht gefunden“ macht ein Upsert: Die neue Zeile bekommt die Zellen an den angegebenen Spalten und den Suchwert in der Suchspalte.', icon: 'csv', needs: 'Apps → Direkt-Verbindungen → Google Sheets (mit Google verbinden)', keywords: 'google sheets tabelle zeile ändern update upsert suchen', fields: [{ key: 'spreadsheet', label: 'Tabelle (Link oder ID)', type: 'text', required: true }, { key: 'sheet', label: 'Reiter', type: 'text' }, { key: 'key_column', label: 'Suchspalte', type: 'text', default: 'A', required: true }, { key: 'key_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}', required: true }, { key: 'cells', label: 'Zellen setzen', type: 'rows', addLabel: '+ Zelle', rows: [{ key: 'column', label: 'Spalte', type: 'text', placeholder: 'C' }, { key: 'value', label: 'Wert', type: 'text' }] }, { key: 'append_if_missing', label: 'Anhängen, wenn nicht gefunden', type: 'bool' }], provides: ['var.sheet_row'], sample: { key_column: 'B', key_value: '{{contact.email}}', cells: [{ column: 'C', value: 'Kunde' }], append_if_missing: true } }));
+    meta(appMeta('Google Sheets', { type: 'gsheets_append_row', label: 'Google Sheets: Zeile anhängen', summary: 'Hängt eine neue Zeile unten an eine Google-Tabelle an.', doc: 'Nutzt die Google-Verbindung des Sub-Accounts (Apps → Direct connections → Google Sheets → „Mit Google verbinden“). Tabelle als Link oder ID, optional der Reiter. Jede Zeile unten ist eine Spalte von links nach rechts (A, B, C …); Werte mit Platzhaltern. Texte mit „=“ am Anfang werden als Text gespeichert, nicht als Formel.', icon: 'csv', needs: 'Apps → Direct connections → Google Sheets (mit Google verbinden)', keywords: 'google sheets tabelle zeile anhängen append spreadsheet', fields: [{ key: 'spreadsheet', label: 'Tabelle (Link oder ID)', type: 'text', required: true }, { key: 'sheet', label: 'Reiter', type: 'text', placeholder: 'Tabelle1 (leer = erster Reiter)' }, { key: 'columns', label: 'Spalten (von links)', type: 'rows', addLabel: '+ Spalte', rows: [{ key: 'value', label: 'Wert', type: 'text', placeholder: '{{contact.email}}' }] }], provides: ['var.sheet_range'], sample: { spreadsheet: 'https://docs.google.com/spreadsheets/d/…', columns: [{ value: '{{contact.name}}' }, { value: '{{contact.email}}' }, { value: '{{contact.custom.budget}}' }] } }));
+    meta(appMeta('Google Sheets', { type: 'gsheets_update_row', label: 'Google Sheets: Zeile ändern', summary: 'Sucht eine Zeile über einen Wert in einer Spalte und ändert Zellen – oder hängt sie an.', doc: 'Suchspalte (z. B. B) und Suchwert (z. B. {{contact.email}}): die erste passende Zeile wird geändert (Groß/Klein egal). Pro Zeile unten eine Spalte (Buchstabe) mit neuem Wert. „Anhängen, wenn nicht gefunden“ macht ein Upsert: Die neue Zeile bekommt die Zellen an den angegebenen Spalten und den Suchwert in der Suchspalte.', icon: 'csv', needs: 'Apps → Direct connections → Google Sheets (mit Google verbinden)', keywords: 'google sheets tabelle zeile ändern update upsert suchen', fields: [{ key: 'spreadsheet', label: 'Tabelle (Link oder ID)', type: 'text', required: true }, { key: 'sheet', label: 'Reiter', type: 'text' }, { key: 'key_column', label: 'Suchspalte', type: 'text', default: 'A', required: true }, { key: 'key_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}', required: true }, { key: 'cells', label: 'Zellen setzen', type: 'rows', addLabel: '+ Zelle', rows: [{ key: 'column', label: 'Spalte', type: 'text', placeholder: 'C' }, { key: 'value', label: 'Wert', type: 'text' }] }, { key: 'append_if_missing', label: 'Anhängen, wenn nicht gefunden', type: 'bool' }], provides: ['var.sheet_row'], sample: { key_column: 'B', key_value: '{{contact.email}}', cells: [{ column: 'C', value: 'Kunde' }], append_if_missing: true } }));
 
     const sheetsActions = {
       gsheets_append_row: async (run: any, step: any, vars: Record<string, any>) => {

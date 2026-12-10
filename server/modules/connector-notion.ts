@@ -36,18 +36,18 @@ export const connectorNotionModule: Module = {
   register(app) {
     registerConnector(app, {
       key: 'notion',
-      name: 'Notion (Token)',
-      category: 'Produktivität',
+      name: 'Notion (token)',
+      category: 'Productivity',
       icon: 'doc',
-      description: 'Notizen, Lead-Infos oder KI-Texte aus Workflows an eine Notion-Seite anhängen – mit eigenem Integrations-Token.',
-      credentials: 'Internal-Integration-Token (secret_…/ntn_…) und Standard-Seite unter Apps → Direkt-Verbindungen; die Seite muss mit der Integration geteilt sein.',
+      description: 'Append notes, lead info or AI copy from workflows to a Notion page – with your own integration token.',
+      credentials: 'Internal integration token (secret_…/ntn_…) and default page under Apps → Direct connections; the page must be shared with the integration.',
       fields: [
         { key: 'token', label: 'Integrations-Token', secret: true, required: true, pattern: NOTION_TOKEN, patternHint: 'Notion-Tokens beginnen mit secret_ oder ntn_', placeholder: 'ntn_…', help: 'notion.so/my-integrations → Neue Integration (intern) → „Internal Integration Secret“.' },
-        { key: 'page_id', label: 'Standard-Seite (Link oder ID)', required: true, max: 300, placeholder: 'https://www.notion.so/…', help: 'Auf der Seite: ••• → Verbindungen → deine Integration hinzufügen.' },
+        { key: 'page_id', label: 'Standard-Seite (Link oder ID)', required: true, max: 300, placeholder: 'https://www.notion.so/…', help: 'On the page: ••• → Connections → add your integration.' },
       ],
       test,
-      steps: ['Notion-Seite ergänzen'],
-      guide: ['notion.so/my-integrations: neue interne Integration anlegen und das Secret kopieren.', 'Die Zielseite in Notion öffnen → ••• → Verbindungen → Integration hinzufügen.', 'Token und Seiten-Link unter Apps → Direkt-Verbindungen → Notion eintragen und testen.'],
+      steps: ['Append to Notion page'],
+      guide: ['notion.so/my-integrations: create a new internal integration and copy the secret.', 'Open the target page in Notion → ••• → Connections → Add connection.', 'Enter the token and page link under Apps → Direct connections → Notion and test.'],
       actions: {
         notion_append: async (a, cfg, _run, step, vars) => {
           const page = notionPageId(step.page_id ? render(String(step.page_id), vars) : cfg.page_id);

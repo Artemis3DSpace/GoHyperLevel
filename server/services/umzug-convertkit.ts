@@ -160,7 +160,7 @@ const steps = (): StepDef[] => [
 export const KIT: SourceDef = {
   key: 'kit',
   label: 'Kit (ConvertKit)',
-  tagline: 'Abonnenten mit Tags und Feldern, Formulare, Sequenzen und Broadcasts',
+  tagline: 'Subscribers with tags and fields, forms, sequences and broadcasts',
   credentials: [{ key: 'api_key', label: 'API-Schlüssel (v4)', secret: true, hint: 'Kit → Einstellungen → Developer → „API Keys“ → „Add a new API Key“' }],
   howto: ['In Kit oben rechts auf dein Profil → „Settings“ → „Developer“.', 'Bei „API Keys“ einen neuen Schlüssel anlegen und hier einfügen (v4-Schlüssel, nicht der alte „API Secret“).', 'Nach dem Umzug kannst du den Schlüssel dort wieder löschen.'],
   limits: ['Der Inhalt der Sequenz-E-Mails (die API liefert ihn nicht)','Landing Pages, Formular-Design und Commerce-Produkte','Visual Automations','Bedingungsbasierte Segmente'],

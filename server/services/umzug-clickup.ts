@@ -403,7 +403,7 @@ async function describe(h: VendorHttp, parts: PartKey[], creds: Record<string, s
 export const CLICKUP: SourceDef = {
   key: 'clickup',
   label: 'ClickUp',
-  tagline: 'Listen als Projekte mit Aufgaben, Unteraufgaben, Checklisten, Kommentaren und Docs als Wiki',
+  tagline: 'Lists as projects with tasks, subtasks, checklists, comments and docs as wiki',
   credentials: [
     { key: 'token', label: 'Persönlicher API-Token', secret: true, placeholder: 'pk_12345678_…', hint: 'ClickUp → Avatar → Einstellungen → Apps → „API-Token“ → Generieren' },
     { key: 'workspace', label: 'Workspace-ID (optional)', optional: true, placeholder: '9012345', hint: 'Nur nötig, wenn du nur einen von mehreren Workspaces mitnehmen willst – die Zahl in der Adresse (app.clickup.com/<Zahl>/…)' },

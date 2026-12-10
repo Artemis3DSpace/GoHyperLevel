@@ -239,7 +239,7 @@ const steps = (): StepDef[] => [
 export const ACTIVECAMPAIGN: SourceDef = {
   key: 'activecampaign',
   label: 'ActiveCampaign',
-  tagline: 'Kontakte mit Listen, Tags und Feldern, Firmen, Deals, Notizen, Automationen als Entwurf',
+  tagline: 'Contacts with lists, tags and fields, companies, deals, notes, automations as drafts',
   credentials: [
     { key: 'url', label: 'API-URL', placeholder: 'https://meinekonto.api-us1.com', hint: 'ActiveCampaign → Einstellungen → Entwickler → „API-Zugriff“' },
     { key: 'api_key', label: 'API-Schlüssel', secret: true, hint: 'Steht am selben Ort unter „Schlüssel“' },

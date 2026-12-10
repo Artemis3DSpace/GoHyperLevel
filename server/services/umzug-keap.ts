@@ -232,7 +232,7 @@ const steps = (): StepDef[] => [
 export const KEAP: SourceDef = {
   key: 'keap',
   label: 'Keap',
-  tagline: 'Kontakte mit Tags und Feldern, Firmen, Opportunities, Notizen, Aufgaben, Produkte',
+  tagline: 'Contacts with tags and fields, companies, opportunities, notes, tasks, products',
   credentials: [{ key: 'api_key', label: 'Service Account Key (oder OAuth-Token)', secret: true, hint: 'Keap → Einstellungen → API → „Service Account Key“ erstellen' }],
   howto: ['In Keap: Einstellungen → „Keap Developer“ bzw. „API“ → „Service Account Key“ erstellen (Lesezugriff genügt).', 'Den Schlüssel hier einfügen. Ein OAuth-Access-Token (Anfang „Bearer …“) geht auch.', 'Kampagnen („Campaign Builder“) lassen sich über die REST-API nicht auslesen – sie musst du in HyperLevel als Workflow neu bauen.'],
   limits: ['Campaign Builder (Kampagnen) – nicht per REST-API lesbar','Rechnungen, Bestellungen und Abos','Formulare und Landing Pages','Pipeline-Stufen kommen aus der Konfiguration bzw. den vorhandenen Opportunities'],

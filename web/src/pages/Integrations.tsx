@@ -25,8 +25,8 @@ interface Item {
 }
 
 const STATUS: Record<Status, [string, 'green' | 'yellow' | 'gray' | 'blue']> = {
-  ok: ['Eingerichtet', 'green'],
-  partial: ['Unvollständig', 'yellow'],
+  ok: ['Set up', 'green'],
+  partial: ['Incomplete', 'yellow'],
   missing: ['Not set', 'gray'],
   info: ['Ready', 'blue'],
   unavailable: ['Not available', 'gray'],
@@ -45,7 +45,7 @@ function Guide({ item, agency, onClose }: { item: Item; agency: boolean; onClose
       footer={
         target ? (
           <button className="btn" onClick={() => (onClose(), navigate(target))}>
-            Zur Einrichtung
+            Go to setup
           </button>
         ) : undefined
       }
@@ -54,11 +54,11 @@ function Guide({ item, agency, onClose }: { item: Item; agency: boolean; onClose
       <p>
         <Badge tone={STATUS[item.status][1]}>{STATUS[item.status][0]}</Badge> <span className="muted small">{item.detail}</span>
       </p>
-      <h3 className="integ-h">Zugangsdaten</h3>
+      <h3 className="integ-h">Credentials</h3>
       <p className="muted">{item.credentials} <SignupLink id={item.key} /></p>
       {item.guide?.length ? (
         <>
-          <h3 className="integ-h">So geht’s</h3>
+          <h3 className="integ-h">How it works</h3>
           <ol className="integ-steps">
             {item.guide.map((g, i) => (
               <li key={i}>{g.replace(/<deine-domain>/g, location.host)}</li>
@@ -68,21 +68,21 @@ function Guide({ item, agency, onClose }: { item: Item; agency: boolean; onClose
       ) : null}
       {isApi && (
         <>
-          <h3 className="integ-h">Adressen</h3>
+          <h3 className="integ-h">Addresses</h3>
           <div className="integ-codes">
             <CodeBox text={origin} />
             {item.key === 'mcp' || item.key === 'norman' ? <CodeBox text={`${origin}/mcp`} /> : <CodeBox text={`${origin}/api/openapi.json`} />}
           </div>
           <p className="small">
             <a href="/api/docs.html" target="_blank" rel="noopener">
-              API-Referenz öffnen <Icon name="external" size={13} />
+              Open API reference <Icon name="external" size={13} />
             </a>
           </p>
         </>
       )}
       {item.docs && (
         <p className="muted small">
-          Ausführlich im Repo: <code>{item.docs}</code>
+          Full details in the repo: <code>{item.docs}</code>
         </p>
       )}
     </Modal>
@@ -115,24 +115,24 @@ export function IntegrationsCatalog({ agency, after }: { agency: boolean; after?
     <div className="integ">
       <div className="integ-summary" data-tour="integ-summary">
         <span>
-          <b>{n('ok')}</b> eingerichtet
+          <b>{n('ok')}</b> set up
         </span>
         <span>
-          <b>{n('partial')}</b> unvollständig
+          <b>{n('partial')}</b> incomplete
         </span>
         <span>
-          <b>{n('missing')}</b> offen
+          <b>{n('missing')}</b> open
         </span>
         <span>
-          <b>{n('info')}</b> sofort nutzbar
+          <b>{n('info')}</b> ready to use
         </span>
-        {agency && <span className="muted">Status je Sub-Account zusammengefasst ({data.data.locations} {data.data.locations === 1 ? 'Sub-account' : 'Sub-accounts'})</span>}
+        {agency && <span className="muted">Status summarised per sub-account ({data.data.locations} {data.data.locations === 1 ? 'sub-account' : 'sub-accounts'})</span>}
       </div>
       <div className="integ-toolbar" data-tour="integ-toolbar">
-        <input type="search" placeholder="Suchen: Stripe, WhatsApp, Zapier …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Integrationen durchsuchen" />
+        <input type="search" placeholder="Search: Stripe, WhatsApp, Zapier …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search integrations" />
         <div className="chips">
           <button className={`chip${cat === '' ? ' on' : ''}`} onClick={() => setCat('')}>
-            Alle
+            All
           </button>
           {cats.map((c) => (
             <button key={c} className={`chip${cat === c ? ' on' : ''}`} onClick={() => setCat(cat === c ? '' : c)}>
@@ -174,7 +174,7 @@ export function IntegrationsCatalog({ agency, after }: { agency: boolean; after?
           ))}
         </SortableGrid>
       ) : (
-        <Empty>Keine Integration passt zur Suche.</Empty>
+        <Empty>No integration matches the search.</Empty>
       )}
       {after?.(q)}
       {open && <Guide item={open} agency={agency} onClose={() => setOpen(null)} />}
@@ -182,7 +182,7 @@ export function IntegrationsCatalog({ agency, after }: { agency: boolean; after?
   );
 }
 
-/** Agentur → Integrationen: "Katalog" (default) and "Einrichtung" (the existing settings cards). */
+/** Agency → Integrations: "Catalog" (default) and "Setup" (the existing settings cards). */
 export function AgencyIntegrationsHub({ children }: { children: ReactNode }) {
   const route = useRoute();
   const sub = route[2] === 'setup' ? 'setup' : 'catalog';
@@ -190,8 +190,8 @@ export function AgencyIntegrationsHub({ children }: { children: ReactNode }) {
     <>
       <Tabs
         tabs={[
-          ['catalog', 'Katalog'],
-          ['setup', 'Einrichtung'],
+          ['catalog', 'Catalog'],
+          ['setup', 'Setup'],
         ]}
         value={sub}
         onChange={(v) => navigate(v === 'setup' ? 'agency/integrations/setup' : 'agency/integrations')}

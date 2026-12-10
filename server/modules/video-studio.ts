@@ -1068,22 +1068,22 @@ export const videoStudioModule: Module = {
         scope: 'agency',
         setup: { agency: 'agency/integrations' },
         description: 'Long videos → AI-picked 9:16 shorts with subtitles, review in Video Studio and scheduling in Social Planner.',
-        credentials: 'Adresse der eigenen OpenShorts-Instanz (z. B. http://openshorts:8000) oder https://api.openshorts.app mit API-Schlüssel (osk_…) unter Agentur → Integrationen → Einrichtung. Gemini bzw. LLM_BASE_URL stehen in der OpenShorts-Umgebung; ElevenLabs/fal.ai optional hier.',
+        credentials: 'URL of your OpenShorts instance (e.g. http://openshorts:8000) or https://api.openshorts.app with API key (osk_…) under Agency → Integrations → Setup. Gemini / LLM_BASE_URL live in the OpenShorts environment; ElevenLabs/fal.ai optional here.',
         docs: 'docs/video-studio.md',
         guide: [
-          'OpenShorts neben HyperLevel starten: deploy/openshorts/docker-compose.yml (CPU, 1 Job gleichzeitig, Speicher begrenzt) – oder ein Konto auf openshorts.app anlegen.',
-          'In der OpenShorts-Umgebung GEMINI_API_KEY setzen (kostenlos bei Google AI Studio) oder LLM_BASE_URL auf einen OpenAI-kompatiblen Server.',
-          'Agentur → Integrationen → Einrichtung → OpenShorts: Adresse (selbst gehostet z. B. http://openshorts:8000) und ggf. API-Schlüssel eintragen, „Verbindung testen“.',
-          'Im Sub-Account Marketing → Video-Studio: Link einfügen oder Video hochladen, Clips prüfen und im Social Planner einplanen.',
+          'Start OpenShorts alongside HyperLevel: deploy/openshorts/docker-compose.yml (CPU, 1 job at a time, memory capped) – or create an account on openshorts.app.',
+          'In the OpenShorts environment set GEMINI_API_KEY (free at Google AI Studio) or LLM_BASE_URL to an OpenAI-compatible server.',
+          'Agency → Integrations → Setup → OpenShorts: enter the URL (self-hosted e.g. http://openshorts:8000) and API key if needed, “Test connection”.',
+          'In the sub-account Marketing → Video Studio: paste a link or upload a video, review clips and schedule them in Social Planner.',
         ],
       },
       agency: () => {
         const c = config();
         if (!c) return { status: 'missing', detail: 'No OpenShorts address' };
         const s = stored();
-        if (s.error) return { status: 'partial', detail: `Fehler: ${s.error.slice(0, 80)}` };
-        if (!s.info) return { status: 'partial', detail: 'Gespeichert – Verbindung noch nicht getestet' };
-        return { status: 'ok', detail: s.info.mode === 'hosted' ? `openshorts.app${s.info.plan ? ` · Tarif ${s.info.plan}` : ''}` : 'Selbst gehostet' };
+        if (s.error) return { status: 'partial', detail: `Error: ${s.error.slice(0, 80)}` };
+        if (!s.info) return { status: 'partial', detail: 'Saved – connection not tested yet' };
+        return { status: 'ok', detail: s.info.mode === 'hosted' ? `openshorts.app${s.info.plan ? ` · plan ${s.info.plan}` : ''}` : 'Self-hosted' };
       },
     };
     app.services.catalogExtra = [...(app.services.catalogExtra ?? []), catalog];

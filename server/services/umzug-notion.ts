@@ -849,7 +849,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
 export const NOTION: SourceDef = {
   key: 'notion',
   label: 'Notion',
-  tagline: 'Datenbanken als Projekte oder eigene Objekte, Seiten als Wiki, Kommentare',
+  tagline: 'Databases as projects or custom objects, pages as wiki, comments',
   credentials: [{ key: 'token', label: 'Integrations-Token', secret: true, placeholder: 'ntn_… oder secret_…', hint: 'notion.so/profile/integrations → „Neue Integration“ → Typ „Intern“ → Token kopieren' }],
   howto: [
     'In Notion unter notion.so/profile/integrations eine neue Integration vom Typ „Intern“ anlegen (nur Lese-Rechte nötig: „Inhalt lesen“, optional „Kommentare lesen“ und „Nutzerinformationen mit E-Mail-Adressen“) und den Token kopieren.',

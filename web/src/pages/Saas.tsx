@@ -14,41 +14,41 @@ import { SortableGrid } from '../sortable/Sortable';
 
 const LIMIT_LABELS: [string, string][] = [
   ['contacts', 'Contacts'],
-  ['users', 'Nutzer'],
+  ['users', 'Users'],
   ['funnels', 'Funnels & websites'],
   ['courses', 'Courses'],
-  ['emails', 'E-Mails / Monat'],
-  ['sms', 'SMS / Monat'],
-  ['ai', 'KI-Aufrufe / Monat'],
+  ['emails', 'Emails / month'],
+  ['sms', 'SMS / month'],
+  ['ai', 'AI calls / month'],
 ];
 const USAGE: [string, string][] = [
-  ['emails', 'E-Mails'],
+  ['emails', 'Emails'],
   ['sms', 'SMS'],
-  ['ai', 'KI-Aufrufe'],
+  ['ai', 'AI calls'],
 ];
 const EVENT_LABEL: Record<string, string> = {
-  signup: 'Neue Anmeldung',
-  subscribed: 'Abo gestartet',
-  plan_assigned: 'Tarif vergeben',
+  signup: 'New signup',
+  subscribed: 'Subscription started',
+  plan_assigned: 'Plan assigned',
   plan_changed: 'Plan changed',
-  plan_removed: 'Tarif entfernt',
+  plan_removed: 'Plan removed',
   past_due: 'Payment pending',
   paused: 'Paused',
-  reactivated: 'Wieder aktiv',
+  reactivated: 'Active again',
   active: 'Active',
-  trialing: 'Testphase',
+  trialing: 'Trial',
   canceled: 'Ended',
-  cancel_scheduled: 'Gekündigt to Laufzeitende',
+  cancel_scheduled: 'Cancelled at period end',
   cancel_undone: 'Cancellation withdrawn',
-  usage_billed: 'Mehrverbrauch berechnet',
-  checkout_link: 'Bezahllink erstellt',
-  invite_accepted: 'Login eingerichtet',
-  mail_failed: 'E-Mail fehlgeschlagen',
-  snapshot_failed: 'Snapshot fehlgeschlagen',
+  usage_billed: 'Overage billed',
+  checkout_link: 'Payment link created',
+  invite_accepted: 'Login set up',
+  mail_failed: 'Email failed',
+  snapshot_failed: 'Snapshot failed',
 };
 
 export function StatusBadge({ status }: { status?: string | null }) {
-  if (!status) return <Badge>kein Tarif</Badge>;
+  if (!status) return <Badge>no plan</Badge>;
   const [label, tone] = SAAS_STATUS[status] ?? [status, 'gray'];
   return <Badge tone={tone}>{label}</Badge>;
 }
@@ -67,18 +67,18 @@ function Overview({ goSettings }: { goSettings: () => void }) {
     <>
       {!x.stripe_connected && (
         <div className="notice-warn">
-          Agentur-Stripe ist noch nicht verbunden – Tarife lassen sich nur ohne Stripe vergeben.{' '}
+          Agency Stripe is not connected yet — plans can only be assigned without Stripe.{' '}
           <a href="#" onClick={(e) => (e.preventDefault(), goSettings())}>
-            Jetzt einrichten
+            Set up now
           </a>
         </div>
       )}
       <SortableGrid id="saas.stats" className="stats">
         <Stat label="MRR" value={money(x.mrr_cents, cur)} sub={`ARR ${money(x.arr_cents, cur)}`} />
-        <Stat label="Active subscriptions" value={x.counts.active} sub={`${x.new_30d} neu in 30 Tagen`} />
-        <Stat label="Testphase" value={x.counts.trialing} sub="No sales yet" />
-        <Stat label="Payment pending" value={x.counts.past_due + x.counts.paused} sub={`${x.counts.paused} davon pausiert`} />
-        <Stat label="Churn (30 Tage)" value={`${String(x.churn.rate_percent).replace('.', ',')} %`} sub={`${x.churn.lost_30d} beendet`} />
+        <Stat label="Active subscriptions" value={x.counts.active} sub={`${x.new_30d} new in 30 days`} />
+        <Stat label="Trial" value={x.counts.trialing} sub="No sales yet" />
+        <Stat label="Payment pending" value={x.counts.past_due + x.counts.paused} sub={`${x.counts.paused} of them paused`} />
+        <Stat label="Churn (30 days)" value={`${Number(x.churn.rate_percent)} %`} sub={`${x.churn.lost_30d} ended`} />
       </SortableGrid>
       <SortableGrid id="saas.cards" className="grid2 saas-grid">
         <div className="card">
@@ -87,7 +87,7 @@ function Overview({ goSettings }: { goSettings: () => void }) {
             <table className="t saas-plan-table">
               <thead>
                 <tr>
-                  <th>Tarif</th>
+                  <th>Plan</th>
                   <th>Accounts</th>
                   <th>MRR</th>
                 </tr>
@@ -98,10 +98,10 @@ function Overview({ goSettings }: { goSettings: () => void }) {
                     <td>{p.name}</td>
                     <td>
                       {p.count}
-                      {p.trialing ? <span className="muted small"> ({p.trialing} Test)</span> : null}
+                      {p.trialing ? <span className="muted small"> ({p.trialing} trial)</span> : null}
                     </td>
                     <td style={{ width: '45%' }}>
-                      <div className="saas-mrr" title={`${p.name}: ${money(p.mrr_cents, cur)} pro Monat`}>
+                      <div className="saas-mrr" title={`${p.name}: ${money(p.mrr_cents, cur)} per month`}>
                         <div className="saas-mrr-track">
                           <div className="saas-mrr-bar" style={{ width: `${Math.max(p.mrr_cents ? 3 : 0, Math.round((p.mrr_cents / maxMrr) * 100))}%` }} />
                         </div>
@@ -113,11 +113,11 @@ function Overview({ goSettings }: { goSettings: () => void }) {
               </tbody>
             </table>
           ) : (
-            <Empty>Noch keine Tarife.</Empty>
+            <Empty>No plans yet.</Empty>
           )}
         </div>
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Anstehende Verlängerungen (30 Tage)</h3>
+          <h3 style={{ marginTop: 0 }}>Upcoming renewals (30 days)</h3>
           {x.renewals.length ? (
             <table className="t">
               <tbody>
@@ -131,18 +131,18 @@ function Overview({ goSettings }: { goSettings: () => void }) {
                       </div>
                     </td>
                     <td className="nowrap">{money(r.amount_cents, r.currency)}</td>
-                    <td>{r.ends ? <Badge tone="yellow">endet</Badge> : <StatusBadge status={r.status} />}</td>
+                    <td>{r.ends ? <Badge tone="yellow">ending</Badge> : <StatusBadge status={r.status} />}</td>
                   </tr>
                 ))}
               </tbody>
             </table>
           ) : (
-            <Empty>Keine Verlängerungen in den nächsten 30 Tagen.</Empty>
+            <Empty>No renewals in the next 30 days.</Empty>
           )}
         </div>
       </SortableGrid>
       <div className="card" style={{ marginTop: 14 }}>
-        <h3 style={{ marginTop: 0 }}>Letzte Ereignisse</h3>
+        <h3 style={{ marginTop: 0 }}>Recent events</h3>
         {x.events.length ? (
           <ul className="saas-events">
             {x.events.map((e: any) => (
@@ -155,7 +155,7 @@ function Overview({ goSettings }: { goSettings: () => void }) {
             ))}
           </ul>
         ) : (
-          <Empty>Noch nichts passiert.</Empty>
+          <Empty>Nothing has happened yet.</Empty>
         )}
       </div>
     </>
@@ -186,66 +186,66 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
   const save = async () => {
     setBusy(true);
     const body = { ...f, trial_days: Number(f.trial_days || 0), sort: Number(f.sort || 0), markup_percent: f.markup_percent === '' ? null : Number(f.markup_percent) };
-    const r = await act(() => (plan ? api.patch(`/api/saas/plans/${plan.id}`, body) : api.post('/api/saas/plans', body)), 'Tarif gespeichert');
+    const r = await act(() => (plan ? api.patch(`/api/saas/plans/${plan.id}`, body) : api.post('/api/saas/plans', body)), 'Plan saved');
     setBusy(false);
     if (r) onSaved();
   };
   const markup = f.markup_percent === '' ? settings.markup_percent : Number(f.markup_percent);
   const resale = (k: string) => {
     const c = (settings.unit_cost?.[k] ?? 0) * (1 + markup / 100);
-    return c >= 1 ? `${c.toFixed(2).replace('.', ',')} ct` : `${(c * 10).toFixed(2).replace('.', ',')} € je 1.000`;
+    return c >= 1 ? `${c.toFixed(2)} ct` : `${(c * 10).toFixed(2)} € per 1,000`;
   };
   return (
     <Modal
-      title={plan ? `Tarif „${plan.name}“` : 'Neuer Tarif'}
+      title={plan ? `Plan “${plan.name}”` : 'New plan'}
       onClose={onClose}
       wide
       footer={
         <button className="btn" disabled={busy || !f.name} onClick={save}>
-          Speichern{settings.connected ? ' & mit Stripe abgleichen' : ''}
+          Save{settings.connected ? ' & sync with Stripe' : ''}
         </button>
       }
     >
       <Field label="Name *">
-        <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} autoFocus placeholder="z. B. Starter" />
+        <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} autoFocus placeholder="e.g. Starter" />
       </Field>
-      <Field label="Description" hint="Steht auf der Anmeldeseite unter dem Preis">
+      <Field label="Description" hint="Shown on the signup page under the price">
         <Textarea value={f.description} onChange={(v) => setF({ ...f, description: v })} rows={2} />
       </Field>
       <div className="grid3">
-        <Field label="Preis pro Monat (€)" hint="leer = kein Monatspreis">
+        <Field label="Price per month (€)" hint="blank = no monthly price">
           <Input value={f.price_month} onChange={(v) => setF({ ...f, price_month: v })} inputMode="decimal" placeholder="49" />
         </Field>
-        <Field label="Preis pro Jahr (€)" hint="leer = kein Jahrespreis">
+        <Field label="Price per year (€)" hint="blank = no yearly price">
           <Input value={f.price_year} onChange={(v) => setF({ ...f, price_year: v })} inputMode="decimal" placeholder="490" />
         </Field>
-        <Field label="Testphase (Tage)" hint="0 = sofort zahlen">
+        <Field label="Trial (days)" hint="0 = pay immediately">
           <Input type="number" min={0} max={365} value={f.trial_days} onChange={(v) => setF({ ...f, trial_days: v })} />
         </Field>
       </div>
       <div className="actions">
-        <Check checked={f.public} onChange={(v) => setF({ ...f, public: v })} label="Auf der Anmeldeseite zeigen (sonst nur per Link ?plan=…)" />
-        <Check checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="Aktiv (buchbar)" />
+        <Check checked={f.public} onChange={(v) => setF({ ...f, public: v })} label="Show on the signup page (otherwise only via ?plan=… link)" />
+        <Check checked={f.active} onChange={(v) => setF({ ...f, active: v })} label="Active (bookable)" />
       </div>
 
-      <h4>Bereiche im Tarif</h4>
+      <h4>Areas in the plan</h4>
       {perms.data ? (
         <div className="grid3">
           {Object.entries(perms.data).map(([k, label]) => (
-            <Check key={k} checked={k === 'settings' || f.features.includes(k)} onChange={(on) => k !== 'settings' && setF({ ...f, features: on ? [...f.features, k] : f.features.filter((x: string) => x !== k) })} label={k === 'settings' ? `${label} (immer)` : label} />
+            <Check key={k} checked={k === 'settings' || f.features.includes(k)} onChange={(on) => k !== 'settings' && setF({ ...f, features: on ? [...f.features, k] : f.features.filter((x: string) => x !== k) })} label={k === 'settings' ? `${label} (always)` : label} />
           ))}
         </div>
       ) : (
         <Spinner />
       )}
 
-      <MoreFields id="saas-plan-limits" label="Snapshot, Limits and Mehrverbrauch" values={[f.snapshot_id, Object.values(f.limits).some((x) => x !== '' && x != null), Object.values(f.overage).includes('bill'), f.markup_percent]}>
-      <Field label="Snapshot for new Konten" hint="Startpaket (Websites, Formulare, Workflows …); leer = Standard from the Settings">
+      <MoreFields id="saas-plan-limits" label="Snapshot, limits and overage" values={[f.snapshot_id, Object.values(f.limits).some((x) => x !== '' && x != null), Object.values(f.overage).includes('bill'), f.markup_percent]}>
+      <Field label="Snapshot for new accounts" hint="Starter pack (websites, forms, workflows …); blank = default from Settings">
         <Select value={f.snapshot_id} onChange={(v) => setF({ ...f, snapshot_id: v })} options={(snaps.data ?? []).map((s) => [s.id, s.name] as [string, string])} placeholder="Default" />
       </Field>
       <h4>Limits</h4>
       <p className="muted small" style={{ marginTop: 0 }}>
-        Leer = unbegrenzt. Kontakte, Nutzer, Funnels und Kurse werden beim Anlegen geprüft; E-Mails, SMS und KI-Aufrufe zählen je Kalendermonat.
+        Blank = unlimited. Contacts, users, funnels and courses are checked when creating; emails, SMS and AI calls count per calendar month.
       </p>
       <div className="grid3">
         {LIMIT_LABELS.map(([k, label]) => (
@@ -255,15 +255,15 @@ function PlanEditor({ plan, settings, onClose, onSaved }: { plan?: any; settings
         ))}
       </div>
 
-      <h4>Mehrverbrauch (E-Mails, SMS, KI)</h4>
+      <h4>Overage (emails, SMS, AI)</h4>
       <div className="grid3">
         {USAGE.map(([k, label]) => (
-          <Field key={k} label={`${label} über dem Limit`} hint={f.overage[k] === 'bill' ? `Kunde zahlt ${resale(k)} je Stück` : undefined}>
-            <Select value={f.overage[k]} onChange={(v) => setF({ ...f, overage: { ...f.overage, [k]: v } })} options={[['block', 'sperren'], ['bill', 'weiterberechnen (Stripe)']]} />
+          <Field key={k} label={`${label} above the limit`} hint={f.overage[k] === 'bill' ? `Customer pays ${resale(k)} each` : undefined}>
+            <Select value={f.overage[k]} onChange={(v) => setF({ ...f, overage: { ...f.overage, [k]: v } })} options={[['block', 'block'], ['bill', 'bill onwards (Stripe)']]} />
           </Field>
         ))}
       </div>
-      <Field label="Aufschlag auf deine Kosten (%)" hint={`leer = Standard (${settings.markup_percent} %). Deine Kosten je Stück stehen unter Einstellungen.`}>
+      <Field label="Markup on your costs (%)" hint={`blank = default (${settings.markup_percent} %). Your unit costs are under Settings.`}>
         <Input type="number" min={0} value={f.markup_percent} onChange={(v) => setF({ ...f, markup_percent: v })} placeholder={String(settings.markup_percent)} />
       </Field>
       </MoreFields>
@@ -279,10 +279,10 @@ function Plans({ settings }: { settings: any }) {
     <>
       <div className="actions" style={{ justifyContent: 'space-between', marginBottom: 12 }}>
         <p className="muted" style={{ margin: 0 }}>
-          Tarife bestimmen, welche Bereiche ein Kunden-Account sieht und wie viel er nutzen darf. Preise landen als Produkt + Preise in deinem Stripe-Konto.
+          Plans determine which areas a customer account can see and how much they can use. Prices are created as product + prices in your Stripe account.
         </p>
         <button className="btn" onClick={() => setEdit({})}>
-          + Neuer Tarif
+          + New plan
         </button>
       </div>
       {plans.data.length ? (
@@ -292,52 +292,52 @@ function Plans({ settings }: { settings: any }) {
               <div className="saas-plan-top">
                 <h3>{p.name}</h3>
                 <span>
-                  {!p.active && <Badge>inaktiv</Badge>} {!p.public && <Badge tone="purple">versteckt</Badge>}
+                  {!p.active && <Badge>inactive</Badge>} {!p.public && <Badge tone="purple">hidden</Badge>}
                 </span>
               </div>
               <div className="saas-price">
-                {p.free ? 'Kostenlos' : p.price_month_cents ? money(p.price_month_cents, p.currency) : money(p.price_year_cents, p.currency)}
+                {p.free ? 'Free' : p.price_month_cents ? money(p.price_month_cents, p.currency) : money(p.price_year_cents, p.currency)}
                 {!p.free && <span className="muted"> / {p.price_month_cents ? 'Month' : 'Year'}</span>}
               </div>
               <div className="muted small">
-                {p.price_month_cents && p.price_year_cents ? `oder ${money(p.price_year_cents, p.currency)} / Jahr · ` : ''}
-                {p.trial_days ? `${p.trial_days} Tage Test` : 'ohne Testphase'}
+                {p.price_month_cents && p.price_year_cents ? `or ${money(p.price_year_cents, p.currency)} / year · ` : ''}
+                {p.trial_days ? `${p.trial_days}-day trial` : 'no trial'}
               </div>
               <ul className="saas-limits">
                 {LIMIT_LABELS.filter(([k]) => p.limits?.[k] !== undefined && p.limits?.[k] !== null).map(([k, label]) => (
                   <li key={k}>
-                    {Number(p.limits[k]).toLocaleString('de-DE')} {label}
-                    {USAGE.some(([u]) => u === k) && p.overage?.[k] === 'bill' ? ' (+ Mehrverbrauch)' : ''}
+                    {Number(p.limits[k]).toLocaleString('en-GB')} {label}
+                    {USAGE.some(([u]) => u === k) && p.overage?.[k] === 'bill' ? ' (+ overage)' : ''}
                   </li>
                 ))}
-                <li>{p.features.length - 1} Bereiche</li>
+                <li>{p.features.length - 1} areas</li>
               </ul>
               <div className="saas-plan-foot">
                 <span className="muted small">
                   {p.subscribers} {p.subscribers === 1 ? 'Account' : 'Accounts'} ·{' '}
                   {p.sync_error ? (
                     <span title={p.sync_error} style={{ color: 'var(--red)' }}>
-                      Stripe-Fehler
+                      Stripe error
                     </span>
                   ) : p.stripe_product_id ? (
-                    'mit Stripe abgeglichen'
+                    'synced with Stripe'
                   ) : settings.connected ? (
-                    'noch nicht abgeglichen'
+                    'not synced yet'
                   ) : (
-                    'ohne Stripe'
+                    'without Stripe'
                   )}
                 </span>
                 <span className="actions">
                   {settings.connected && (
-                    <button className="btn small ghost" title="Mit Stripe abgleichen" onClick={() => act(() => api.post(`/api/saas/plans/${p.id}/sync`), 'Abgeglichen').then(() => plans.reload())}>
+                    <button className="btn small ghost" title="Sync with Stripe" onClick={() => act(() => api.post(`/api/saas/plans/${p.id}/sync`), 'Synced').then(() => plans.reload())}>
                       <Icon name="refresh" size={14} />
                     </button>
                   )}
                   <button className="btn small secondary" onClick={() => setEdit(p)}>
-                    Bearbeiten
+                    Edit
                   </button>
                   {!p.subscribers && (
-                    <button className="btn small ghost" title="Delete" onClick={() => confirmAsk(`Tarif „${p.name}“ löschen?`) && act(() => api.del(`/api/saas/plans/${p.id}`), 'Deleted').then(() => plans.reload())}>
+                    <button className="btn small ghost" title="Delete" onClick={() => confirmAsk(`Delete plan “${p.name}”?`) && act(() => api.del(`/api/saas/plans/${p.id}`), 'Deleted').then(() => plans.reload())}>
                       <Icon name="trash" size={14} />
                     </button>
                   )}
@@ -347,7 +347,7 @@ function Plans({ settings }: { settings: any }) {
           ))}
         </div>
       ) : (
-        <Empty action={<button className="btn" onClick={() => setEdit({})}>Ersten Tarif anlegen</button>}>Noch keine Tarife.</Empty>
+        <Empty action={<button className="btn" onClick={() => setEdit({})}>Create first plan</button>}>No plans yet.</Empty>
       )}
       {edit && (
         <PlanEditor
@@ -383,11 +383,11 @@ function AccountEditor({ row, plans, onClose, onSaved }: { row: any; plans: any[
   const intervals: string[] = plan?.intervals ?? ['month'];
   const iv = intervals.includes(f.interval) ? f.interval : intervals[0];
   return (
-    <Modal title={`Tarif – ${row.name}`} onClose={onClose}>
+    <Modal title={`Plan – ${row.name}`} onClose={onClose}>
       {sub && (
         <p>
-          Jetzt: <strong>{row.plan?.name}</strong> <StatusBadge status={sub.status} /> {sub.billing === 'stripe' ? <Badge tone="blue">Stripe</Badge> : <Badge>ohne Stripe</Badge>}
-          {sub.cancel_at_period_end ? <Badge tone="yellow">endet {d(sub.current_period_end)}</Badge> : null}
+          Now: <strong>{row.plan?.name}</strong> <StatusBadge status={sub.status} /> {sub.billing === 'stripe' ? <Badge tone="blue">Stripe</Badge> : <Badge>without Stripe</Badge>}
+          {sub.cancel_at_period_end ? <Badge tone="yellow">ends {d(sub.current_period_end)}</Badge> : null}
         </p>
       )}
       <div className="grid2">
@@ -400,22 +400,22 @@ function AccountEditor({ row, plans, onClose, onSaved }: { row: any; plans: any[
       </div>
       {stripeLive ? (
         <>
-          <p className="muted small">Läuft über Stripe: eine Tarif-Änderung stellt das Abo bei Stripe um (anteilige Verrechnung). Der Status kommt von Stripe.</p>
+          <p className="muted small">Runs via Stripe: changing the plan updates the subscription in Stripe (prorated). Status comes from Stripe.</p>
           <div className="actions">
             <button className="btn" disabled={busy} onClick={() => run(() => api.put(`/api/saas/locations/${row.location_id}`, { plan_id: f.plan_id, interval: iv }), 'Plan changed')}>
-              Tarif ändern
+              Change plan
             </button>
             {sub.cancel_at_period_end ? (
               <button className="btn secondary" disabled={busy} onClick={() => run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, { undo: true }), 'Cancellation withdrawn')}>
-                Kündigung zurücknehmen
+                Undo cancellation
               </button>
             ) : (
-              <button className="btn secondary" disabled={busy} onClick={() => confirmAsk('to Ende des Zeitraums kündigen?') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, {}), 'Cancelled')}>
-                Zum Laufzeitende kündigen
+              <button className="btn secondary" disabled={busy} onClick={() => confirmAsk('Cancel at the end of the period?') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, {}), 'Cancelled')}>
+                Cancel at period end
               </button>
             )}
-            <button className="btn ghost" disabled={busy} onClick={() => confirmAsk('Abo sofort beenden? Das Konto wird nur noch lesbar.') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, { now: true }), 'Ended')}>
-              Sofort beenden
+            <button className="btn ghost" disabled={busy} onClick={() => confirmAsk('End the subscription immediately? The account will become read-only.') && run(() => api.post(`/api/saas/locations/${row.location_id}/cancel`, { now: true }), 'Ended')}>
+              End immediately
             </button>
           </div>
         </>
@@ -423,32 +423,32 @@ function AccountEditor({ row, plans, onClose, onSaved }: { row: any; plans: any[
         <>
           <div className="actions" style={{ margin: '4px 0 10px' }}>
             <label className="check">
-              <input type="radio" checked={f.mode === 'manual'} onChange={() => setF({ ...f, mode: 'manual' })} /> Ohne Stripe vergeben
+              <input type="radio" checked={f.mode === 'manual'} onChange={() => setF({ ...f, mode: 'manual' })} /> Assign without Stripe
             </label>
             <label className="check">
-              <input type="radio" checked={f.mode === 'stripe'} onChange={() => setF({ ...f, mode: 'stripe' })} /> Stripe-Bezahllink an den Kunden
+              <input type="radio" checked={f.mode === 'stripe'} onChange={() => setF({ ...f, mode: 'stripe' })} /> Stripe payment link to the customer
             </label>
           </div>
           {f.mode === 'manual' ? (
             <>
-              <Field label="Status" hint="z. B. „pausiert“ sperrt das Konto auf nur lesen">
+              <Field label="Status" hint="e.g. “paused” locks the account to read-only">
                 <Select value={f.status} onChange={(v) => setF({ ...f, status: v })} options={Object.entries(SAAS_STATUS).map(([k, [l]]) => [k, l] as [string, string])} />
               </Field>
               <div className="actions">
-                <button className="btn" disabled={busy || !f.plan_id} onClick={() => run(() => api.put(`/api/saas/locations/${row.location_id}`, { plan_id: f.plan_id, interval: iv, status: f.status }), 'Tarif gespeichert')}>
-                  Speichern
+                <button className="btn" disabled={busy || !f.plan_id} onClick={() => run(() => api.put(`/api/saas/locations/${row.location_id}`, { plan_id: f.plan_id, interval: iv, status: f.status }), 'Plan saved')}>
+                  Save
                 </button>
                 {sub && (
-                  <button className="btn ghost" disabled={busy} onClick={() => confirmAsk('Tarif entfernen? Dann gelten keine Limits mehr.') && run(() => api.del(`/api/saas/locations/${row.location_id}`), 'Tarif entfernt')}>
-                    Tarif entfernen
+                  <button className="btn ghost" disabled={busy} onClick={() => confirmAsk('Remove plan? Limits will no longer apply.') && run(() => api.del(`/api/saas/locations/${row.location_id}`), 'Plan removed')}>
+                    Remove plan
                   </button>
                 )}
               </div>
             </>
           ) : (
             <>
-              <Field label="E-Mail des Kunden" hint="füllt Stripe Checkout vor">
-                <Input type="email" value={f.email} onChange={(v) => setF({ ...f, email: v })} placeholder="kunde@firma.de" />
+              <Field label="Customer email" hint="pre-fills Stripe Checkout">
+                <Input type="email" value={f.email} onChange={(v) => setF({ ...f, email: v })} placeholder="customer@company.com" />
               </Field>
               <button
                 className="btn"
@@ -458,12 +458,12 @@ function AccountEditor({ row, plans, onClose, onSaved }: { row: any; plans: any[
                   if (r?.url) setLink(r.url);
                 }}
               >
-                Bezahllink erstellen
+                Create payment link
               </button>
               {link && (
                 <div style={{ marginTop: 10 }}>
                   <CodeBox text={link} />
-                  <p className="muted small">Schick den Link an den Kunden. Sobald er bezahlt hat, läuft das Abo über Stripe und erscheint hier.</p>
+                  <p className="muted small">Send the link to the customer. Once they pay, the subscription runs via Stripe and appears here.</p>
                 </div>
               )}
             </>
@@ -485,48 +485,48 @@ function Accounts() {
   return (
     <>
       <div className="actions" style={{ marginBottom: 12 }}>
-        <Input value={q} onChange={setQ} placeholder="Sub-Account suchen…" style={{ maxWidth: 280 }} />
-        <span className="muted small">Verbrauch: aktueller Monat</span>
+        <Input value={q} onChange={setQ} placeholder="Search sub-account…" style={{ maxWidth: 280 }} />
+        <span className="muted small">Usage: current month</span>
       </div>
       <div className="table-wrap">
         <table className="t">
           <thead>
             <tr>
               <th>Sub-Account</th>
-              <th>Tarif</th>
+              <th>Plan</th>
               <th>Status</th>
-              <th>Verlängerung</th>
+              <th>Renewal</th>
               <th>E-Mails</th>
               <th>SMS</th>
-              <th>KI</th>
+              <th>AI</th>
               <th>MRR</th>
               <th />
             </tr>
           </thead>
           <tbody>
             {list.map((r) => {
-              const lim = (k: string) => (r.limits?.[k] === null || r.limits?.[k] === undefined ? '' : ` / ${Number(r.limits[k]).toLocaleString('de-DE')}`);
+              const lim = (k: string) => (r.limits?.[k] === null || r.limits?.[k] === undefined ? '' : ` / ${Number(r.limits[k]).toLocaleString('en-GB')}`);
               return (
                 <tr key={r.location_id}>
                   <td>{r.name}</td>
                   <td>
                     {r.plan?.name ?? <span className="muted">–</span>}
-                    {r.subscription && <div className="muted small">{r.subscription.billing === 'stripe' ? 'Stripe' : 'ohne Stripe'} · {r.subscription.interval === 'year' ? 'yearly' : 'monthly'}</div>}
+                    {r.subscription && <div className="muted small">{r.subscription.billing === 'stripe' ? 'Stripe' : 'without Stripe'} · {r.subscription.interval === 'year' ? 'yearly' : 'monthly'}</div>}
                   </td>
                   <td>
-                    {r.subscription ? <StatusBadge status={r.subscription.status} /> : <span className="muted">–</span>} {r.subscription?.cancel_at_period_end ? <Badge tone="yellow">gekündigt</Badge> : null}
+                    {r.subscription ? <StatusBadge status={r.subscription.status} /> : <span className="muted">–</span>} {r.subscription?.cancel_at_period_end ? <Badge tone="yellow">cancelled</Badge> : null}
                   </td>
                   <td className="nowrap">{r.subscription?.current_period_end ? d(r.subscription.current_period_end) : '–'}</td>
                   {['emails', 'sms', 'ai'].map((k) => (
                     <td key={k} className="nowrap small">
-                      {(r.usage?.[k] ?? 0).toLocaleString('de-DE')}
+                      {(r.usage?.[k] ?? 0).toLocaleString('en-GB')}
                       <span className="muted">{lim(k)}</span>
                     </td>
                   ))}
                   <td className="nowrap">{r.mrr_cents ? money(r.mrr_cents) : '–'}</td>
                   <td>
                     <button className="btn small secondary" disabled={!plans.data!.length} onClick={() => setEdit(r)}>
-                      Tarif
+                      Plan
                     </button>
                   </td>
                 </tr>
@@ -537,7 +537,7 @@ function Accounts() {
       </div>
       {signups.data && signups.data.length > 0 && (
         <div className="card" style={{ marginTop: 14 }}>
-          <h3 style={{ marginTop: 0 }}>Anmeldungen über die Anmeldeseite</h3>
+          <h3 style={{ marginTop: 0 }}>Signups via the signup page</h3>
           <table className="t">
             <tbody>
               {signups.data.slice(0, 20).map((s) => (
@@ -557,11 +557,11 @@ function Accounts() {
                       <button
                         className="btn small ghost"
                         onClick={async () => {
-                          const r = await act(() => api.post(`/api/saas/signups/${s.id}/invite`), 'Neue Einladung erstellt');
-                          if (r?.url) window.prompt('Einladungslink (7 days gültig):', r.url);
+                          const r = await act(() => api.post(`/api/saas/signups/${s.id}/invite`), 'New invite created');
+                          if (r?.url) window.prompt('Invite link (valid for 7 days):', r.url);
                         }}
                       >
-                        Einladung neu
+                        Resend invite
                       </button>
                     )}
                   </td>
@@ -611,28 +611,28 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
     <>
       <div className="card" style={{ maxWidth: 820 }}>
         <h2 style={{ marginTop: 0 }}>
-          <Icon name="card" /> Agentur-Stripe {data.connected ? <Badge tone="green">verbunden</Badge> : <Badge>nicht verbunden</Badge>} {data.connected && <Badge tone={data.live ? 'blue' : 'yellow'}>{data.live ? 'Live' : 'Testmodus'}</Badge>}
+          <Icon name="card" /> Agency Stripe {data.connected ? <Badge tone="green">connected</Badge> : <Badge>not connected</Badge>} {data.connected && <Badge tone={data.live ? 'blue' : 'yellow'}>{data.live ? 'Live' : 'Test mode'}</Badge>}
         </h2>
         <p className="muted" style={{ marginTop: 0 }}>
-          Dein eigenes Stripe-Konto für die Abos deiner Kunden – getrennt vom Stripe, das ein Sub-Account für seine eigenen Rechnungen nutzt.
+          Your own Stripe account for your customers’ subscriptions — separate from the Stripe a sub-account uses for its own invoices.
         </p>
         {data.account && (
           <p>
-            Konto: <strong>{data.account.name}</strong> <span className="muted small">{data.account.id} · {data.key_hint}</span>
+            Account: <strong>{data.account.name}</strong> <span className="muted small">{data.account.id} · {data.key_hint}</span>
           </p>
         )}
-        <Field label="Secret key" hint="Stripe-Dashboard → Entwickler → API-Schlüssel (to Ausprobieren sk_test_…)">
-          <Input type="password" value={keys.secret_key} onChange={(v) => setKeys({ ...keys, secret_key: v.trim() })} placeholder={data.key_set ? `gespeichert (${data.key_hint}) – leer lassen zum Behalten` : 'sk_live_… or sk_test_…'} autoComplete="off" />
+        <Field label="Secret key" hint="Stripe Dashboard → Developers → API keys (use sk_test_… to try)">
+          <Input type="password" value={keys.secret_key} onChange={(v) => setKeys({ ...keys, secret_key: v.trim() })} placeholder={data.key_set ? `saved (${data.key_hint}) — leave blank to keep` : 'sk_live_… or sk_test_…'} autoComplete="off" />
         </Field>
-        <h3>Webhook {data.webhook_set ? <Badge tone="green">eingerichtet</Badge> : <Badge tone="yellow">fehlt</Badge>}</h3>
-        <MoreFields id="saas-webhook" label="Webhook einrichten" values={[data.key_set && !data.webhook_set]}>
+        <h3>Webhook {data.webhook_set ? <Badge tone="green">set up</Badge> : <Badge tone="yellow">missing</Badge>}</h3>
+        <MoreFields id="saas-webhook" label="Set up webhook" values={[data.key_set && !data.webhook_set]}>
         <ol className="steps small">
-          <li>Stripe → Entwickler → Webhooks → „Endpunkt hinzufügen“</li>
+          <li>Stripe → Developers → Webhooks → “Add endpoint”</li>
           <li>
             URL: <CodeBox text={data.webhook_url} />
           </li>
           <li>
-            Ereignisse:{' '}
+            Events:{' '}
             {HOOK_EVENTS.map((e, i) => (
               <span key={e}>
                 {i ? ', ' : ''}
@@ -640,7 +640,7 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
               </span>
             ))}
           </li>
-          <li>Signing Secret (whsec_…) hier eintragen</li>
+          <li>Enter the signing secret (whsec_…) here</li>
         </ol>
         <Field label="Webhook Signing Secret">
           <Input type="password" value={keys.webhook_secret} onChange={(v) => setKeys({ ...keys, webhook_secret: v.trim() })} placeholder={data.webhook_set ? 'Saved – leave blank to keep' : 'whsec_…'} autoComplete="off" />
@@ -648,78 +648,78 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
         </MoreFields>
         <div className="actions">
           <button className="btn" disabled={busy || (!keys.secret_key && !keys.webhook_secret)} onClick={() => save(keys).then((r) => r && setKeys({ secret_key: '', webhook_secret: '' }))}>
-            Speichern
+            Save
           </button>
           <button className="btn secondary" disabled={busy || (!data.key_set && !keys.secret_key)} onClick={async () => setCheck(await act(() => api.post('/api/saas/settings/test', keys.secret_key ? { secret_key: keys.secret_key } : {})))}>
-            Verbindung testen
+            Test connection
           </button>
           {data.connected && (
-            <button className="btn ghost" onClick={() => confirmAsk('Agentur-Stripe trennen? new Abos and Bezahllinks gehen then not mehr.') && act(() => api.del('/api/saas/settings/stripe'), 'Disconnected').then((r) => r && onChange(r))}>
-              Trennen
+            <button className="btn ghost" onClick={() => confirmAsk('Disconnect Agency Stripe? New subscriptions and payment links will stop working.') && act(() => api.del('/api/saas/settings/stripe'), 'Disconnected').then((r) => r && onChange(r))}>
+              Disconnect
             </button>
           )}
         </div>
         {check && (
           <p className="small">
-            <Badge tone="green">✓ Verbindung klappt</Badge> {check.account.name} ({check.live ? 'Live' : 'Testmodus'})
+            <Badge tone="green">✓ Connection works</Badge> {check.account.name} ({check.live ? 'Live' : 'Test mode'})
           </p>
         )}
       </div>
 
       <div className="card" style={{ maxWidth: 820 }}>
-        <h2 style={{ marginTop: 0 }}>Anmeldeseite</h2>
-        <Check checked={!!f.signup_enabled} onChange={(v) => setF({ ...f, signup_enabled: v })} label="Anmeldeseite aktiv – Kunden buchen selbst einen Tarif" />
-        <Field label="Address" hint="läuft also on deiner App-Domain from the White-Label">
+        <h2 style={{ marginTop: 0 }}>Signup page</h2>
+        <Check checked={!!f.signup_enabled} onChange={(v) => setF({ ...f, signup_enabled: v })} label="Signup page active — customers book a plan themselves" />
+        <Field label="Address" hint="also runs on your white-label app domain">
           <div className="actions">
             <CodeBox text={data.signup_url} />
             <a className="btn small secondary" href="/signup" target="_blank" rel="noopener">
-              Öffnen
+              Open
             </a>
           </div>
         </Field>
         <Field label="Heading">
-          <Input value={f.signup_title} onChange={(v) => setF({ ...f, signup_title: v })} placeholder="Name jetzt starten" />
+          <Input value={f.signup_title} onChange={(v) => setF({ ...f, signup_title: v })} placeholder="Start with your name" />
         </Field>
-        <Field label="Text under the Überschrift">
+        <Field label="Text under the heading">
           <Textarea value={f.signup_text} onChange={(v) => setF({ ...f, signup_text: v })} rows={2} />
         </Field>
         <MoreFields id="saas-signup" values={[f.terms_url, f.default_snapshot_id, f.mail_location_id, f.activate_workflows]}>
-        <Field label="Link zu deinen AGB" hint="dann muss der Kunde sie anhaken">
+        <Field label="Link to your terms" hint="then the customer must tick to accept">
           <Input value={f.terms_url} onChange={(v) => setF({ ...f, terms_url: v })} placeholder="https://…" />
         </Field>
         <div className="grid2">
-          <Field label="Standard-Snapshot for new Konten" hint="wenn der Tarif keinen eigenen hat">
-            <Select value={f.default_snapshot_id} onChange={(v) => setF({ ...f, default_snapshot_id: v })} options={(snaps.data ?? []).map((s) => [s.id, s.name] as [string, string])} placeholder="keiner (leeres Konto)" />
+          <Field label="Default snapshot for new accounts" hint="when the plan has none of its own">
+            <Select value={f.default_snapshot_id} onChange={(v) => setF({ ...f, default_snapshot_id: v })} options={(snaps.data ?? []).map((s) => [s.id, s.name] as [string, string])} placeholder="none (empty account)" />
           </Field>
-          <Field label="Einladungs-Mails senden over" hint="dessen E-Mail-Einstellungen (SMTP) are genutzt">
-            <Select value={f.mail_location_id} onChange={(v) => setF({ ...f, mail_location_id: v })} options={(locs.data ?? []).map((l) => [l.location_id, l.name] as [string, string])} placeholder="den neuen Sub-Account" />
+          <Field label="Send invite emails via" hint="uses that account’s email settings (SMTP)">
+            <Select value={f.mail_location_id} onChange={(v) => setF({ ...f, mail_location_id: v })} options={(locs.data ?? []).map((l) => [l.location_id, l.name] as [string, string])} placeholder="the new sub-account" />
           </Field>
         </div>
-        <Check checked={!!f.activate_workflows} onChange={(v) => setF({ ...f, activate_workflows: v })} label="Workflows aus dem Snapshot gleich aktivieren (sonst als Entwurf)" />
+        <Check checked={!!f.activate_workflows} onChange={(v) => setF({ ...f, activate_workflows: v })} label="Activate workflows from the snapshot immediately (otherwise as drafts)" />
         </MoreFields>
       </div>
 
       <div className="card" style={{ maxWidth: 820 }}>
-        <h2 style={{ marginTop: 0 }}>Zahlungsverzug & Weiterberechnung</h2>
+        <h2 style={{ marginTop: 0 }}>Payment overdue & rebilling</h2>
         <div className="grid2">
-          <Field label="Kulanzzeit bei offener Zahlung (Tage)" hint="danach wird das Konto pausiert (nur lesen)">
+          <Field label="Grace period for unpaid invoices (days)" hint="after that the account is paused (read-only)">
             <Input type="number" min={0} max={60} value={f.grace_days} onChange={(v) => setF({ ...f, grace_days: v })} />
           </Field>
         </div>
-        <MoreFields id="saas-costs" label="Aufschlag and deine Kosten">
+        <MoreFields id="saas-costs" label="Markup and your costs">
         <div className="grid2">
-          <Field label="Standard-Aufschlag (%)" hint="on deine Kosten for Mehrverbrauch">
+          <Field label="Default markup (%)" hint="on your costs for overage">
             <Input type="number" min={0} value={f.markup_percent} onChange={(v) => setF({ ...f, markup_percent: v })} />
           </Field>
         </div>
         <div className="grid3">
           {USAGE.map(([k, label]) => (
-            <Field key={k} label={`Deine Kosten je ${label === 'E-Mails' ? 'Email' : label === 'KI-Aufrufe' ? 'KI-Aufruf' : 'SMS'} (Cent)`}>
+            <Field key={k} label={`Your cost per ${label === 'Emails' ? 'email' : label === 'AI calls' ? 'AI call' : 'SMS'} (cents)`}>
               <Input value={String(f.unit_cost?.[k] ?? '').replace('.', ',')} onChange={(v) => setF({ ...f, unit_cost: { ...f.unit_cost, [k]: v } })} inputMode="decimal" />
             </Field>
           ))}
         </div>
-        <p className="muted small">Mehrverbrauch eines Monats geht nach Monatsende als Rechnungsposten an die nächste Stripe-Rechnung des Kunden.</p>
+        <p className="muted small">Overage for a month is added as a line item on the customer’s next Stripe invoice after month-end.</p>
         </MoreFields>
         <button
           className="btn"
@@ -739,7 +739,7 @@ function Settings({ data, onChange }: { data: any; onChange: (s: any) => void })
             })
           }
         >
-          Einstellungen speichern
+          Save settings
         </button>
       </div>
     </>
@@ -756,14 +756,14 @@ export function SaasAdmin() {
         <Tabs
           tabs={[
             ['overview', 'Overview'],
-            ['plans', 'Tarife'],
+            ['plans', 'Plans'],
             ['accounts', 'Customer subscriptions'],
             ['settings', 'Settings'],
           ]}
           value={tab}
           onChange={setTab}
         />
-        {settings.data.signup_enabled && <Copy text={settings.data.signup_url} label="Anmelde-Link kopieren" />}
+        {settings.data.signup_enabled && <Copy text={settings.data.signup_url} label="Copy signup link" />}
       </div>
       {tab === 'overview' && <Overview goSettings={() => setTab('settings')} />}
       {tab === 'plans' && <Plans settings={settings.data} />}

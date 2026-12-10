@@ -554,7 +554,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
 export const MONDAY: SourceDef = {
   key: 'monday',
   label: 'monday.com',
-  tagline: 'Boards als Projekte mit Aufgaben, Unteraufgaben, Kommentaren und Docs als Wiki',
+  tagline: 'Boards as projects with tasks, subtasks, comments and docs as wiki',
   credentials: [{ key: 'token', label: 'API-Token', secret: true, placeholder: 'eyJhbGciOi…', hint: 'monday.com → Profilbild → Developers → „My access tokens“ → „Show“ und kopieren' }],
   howto: [
     'Bei monday.com oben rechts auf dein Profilbild klicken → „Developers“ → „My access tokens“ → den Token anzeigen und kopieren (Admins finden ihn auch unter Verwaltung → Verbindungen → API).',

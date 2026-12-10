@@ -68,30 +68,30 @@ export function NangoAgencySetup() {
   return (
     <div className="card" style={{ flex: '1 1 340px' }} data-tour="nango-agency">
       <h2>
-        Nango (eigene OAuth-Apps) <SignupLink id="nango" />
+        Nango (your own OAuth apps) <SignupLink id="nango" />
       </h2>
       <p className="muted small">
-        Hunderte APIs über <a href="https://nango.dev" target="_blank" rel="noopener">Nango</a> – Cloud oder selbst gehostet. Du legst je Anbieter einmal eine eigene OAuth-App im Nango-Dashboard an; danach klicken Sub-Accounts nur noch „Verbinden“. Nango steht unter der Elastic License 2.0 (quelloffen, nicht OSI); die kostenlose selbst gehostete Version kann Anmeldung + Proxy – genau das, was HyperLevel nutzt.
+        Hundreds of APIs via <a href="https://nango.dev" target="_blank" rel="noopener">Nango</a> – cloud or self-hosted. You create one OAuth app per provider in the Nango dashboard; after that sub-accounts only click “Connect”. Nango is under the Elastic License 2.0 (open source, not OSI); the free self-hosted build covers sign-in + proxy – exactly what HyperLevel uses.
       </p>
-      <Field label="Nango-Adresse" hint="Nango Cloud: https://api.nango.dev · selbst gehostet: the Server-Adresse (z. B. https://nango.example.com or http://nango-server:3003 in selben Docker-Netz).">
-        <Select value={cloud ? 'cloud' : 'self'} onChange={(x) => set({ base_url: x === 'cloud' ? 'https://api.nango.dev' : '' })} options={[['cloud', 'Nango Cloud'], ['self', 'Selbst gehostet']]} />
+      <Field label="Nango URL" hint="Nango Cloud: https://api.nango.dev · self-hosted: your server URL (e.g. https://nango.example.com or http://nango-server:3003 on the same Docker network).">
+        <Select value={cloud ? 'cloud' : 'self'} onChange={(x) => set({ base_url: x === 'cloud' ? 'https://api.nango.dev' : '' })} options={[['cloud', 'Nango Cloud'], ['self', 'Self-hosted']]} />
         {!cloud && <Input value={f.base_url} onChange={(x) => set({ base_url: x })} placeholder="https://nango.example.com" />}
       </Field>
-      <Field label="Secret-Key" hint="Nango → Environment Settings → Secret Key (je Umgebung, z. B. prod). is verschlüsselt gespeichert and never wieder angezeigt.">
-        <Input type="password" value={f.secret_key} onChange={(x) => set({ secret_key: x })} autoComplete="off" placeholder={v.configured ? `•••••••• ${v.key_hint}${v.source === 'env' ? ' (aus der Umgebung)' : ''}` : ''} />
+      <Field label="Secret key" hint="Nango → Environment Settings → Secret Key (per environment, e.g. prod). Stored encrypted and never shown again.">
+        <Input type="password" value={f.secret_key} onChange={(x) => set({ secret_key: x })} autoComplete="off" placeholder={v.configured ? `•••••••• ${v.key_hint}${v.source === 'env' ? ' (from env)' : ''}` : ''} />
       </Field>
       <button type="button" className="btn small ghost" onClick={() => setMore(!more)}>
-        {more ? '▾' : '▸'} Webhooks, Connect-UI, internes Netz
+        {more ? '▾' : '▸'} Webhooks, Connect UI, private network
       </button>
       {more && (
         <>
-          <Field label="Webhook-Signaturschlüssel (optional)" hint={<>Nango Cloud/Enterprise: Environment Settings → Webhooks → Signing key. Webhook-URL in Nango: <code>{v.webhook_url}</code>. Ohne Webhooks (kostenlose selbst gehostete Version) gleicht HyperLevel beim Zurückkommen ab.</>}>
-            <Input type="password" value={f.webhook_key} onChange={(x) => set({ webhook_key: x })} autoComplete="off" placeholder={v.webhook_key_set ? '•••••••• gespeichert' : ''} />
+          <Field label="Webhook signing key (optional)" hint={<>Nango Cloud/Enterprise: Environment Settings → Webhooks → Signing key. Webhook URL in Nango: <code>{v.webhook_url}</code>. Without webhooks (free self-hosted) HyperLevel reconciles when you return.</>}>
+            <Input type="password" value={f.webhook_key} onChange={(x) => set({ webhook_key: x })} autoComplete="off" placeholder={v.webhook_key_set ? '•••••••• saved' : ''} />
           </Field>
-          <Field label="Connect-UI-Adresse (optional)" hint="Nur nötig, wenn deine Nango-Version keinen connect_link liefert (selbst gehostet: NANGO_PUBLIC_CONNECT_URL, z. B. https://connect.nango.example.com).">
+          <Field label="Connect UI URL (optional)" hint="Only needed if your Nango build does not return a connect_link (self-hosted: NANGO_PUBLIC_CONNECT_URL, e.g. https://connect.nango.example.com).">
             <Input value={f.connect_url} onChange={(x) => set({ connect_url: x })} placeholder="https://connect.nango.dev" />
           </Field>
-          <Check checked={f.allow_private} onChange={(x) => set({ allow_private: x })} label="Internes Netz erlauben (Nango läuft in selben Docker-Netz or LAN)" />
+          <Check checked={f.allow_private} onChange={(x) => set({ allow_private: x })} label="Allow private network (Nango runs on the same Docker network or LAN)" />
         </>
       )}
       <div className="row" style={{ gap: 6, marginTop: 8 }}>
@@ -105,26 +105,26 @@ export function NangoAgencySetup() {
             if (await act(() => api.put('/api/agency/nango', body), 'Saved')) (set({ secret_key: '', webhook_key: '' }), s.reload());
           }}
         >
-          Speichern
+          Save
         </button>
         {v.configured && (
           <button className="btn secondary" onClick={async () => setTest((await act(() => api.post('/api/agency/nango/test'))) ?? null)}>
-            Verbindung testen
+            Test connection
           </button>
         )}
         {v.configured && v.source !== 'env' && (
-          <button className="btn ghost" onClick={async () => confirmAsk('Nango-Zugang der Agentur entfernen? Verbundene Apps der Sub-Accounts funktionieren dann nicht mehr.') && (await act(() => api.del('/api/agency/nango'), 'Removed')) && (setF(null), s.reload())}>
-            Entfernen
+          <button className="btn ghost" onClick={async () => confirmAsk('Remove the agency Nango access? Connected apps on sub-accounts will stop working.') && (await act(() => api.del('/api/agency/nango'), 'Removed')) && (setF(null), s.reload())}>
+            Remove
           </button>
         )}
       </div>
       {test && (
         <p className="small">
-          <Badge tone="green">verbunden</Badge> {test.integrations} Integration{test.integrations === 1 ? '' : 'en'} in Nango{test.names?.length ? `: ${test.names.join(', ')}` : ' – leg im Nango-Dashboard die erste an'}
+          <Badge tone="green">connected</Badge> {test.integrations} integration{test.integrations === 1 ? '' : 's'} in Nango{test.names?.length ? `: ${test.names.join(', ')}` : ' – create the first one in the Nango dashboard'}
         </p>
       )}
       <p className="muted small">
-        {v.connections} Verbindungen in {v.locations} Sub-Accounts. Wer was einrichtet (Agentur einmal je Anbieter, Nutzer nur „Verbinden“): <code>docs/nango.md</code>
+        {v.connections} connections in {v.locations} sub-accounts. Who sets what up (agency once per provider, users only “Connect”): <code>docs/nango.md</code>
       </p>
     </div>
   );

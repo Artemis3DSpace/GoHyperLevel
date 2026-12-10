@@ -7,7 +7,7 @@ import { postizConfig } from './social.js';
 /**
  * Integrations catalogue with live status. Every probe reads an existing status endpoint
  * in-process (same rights as the viewer) – nothing calls an external API. A module that is not
- * installed shows "nicht verfügbar"; agency settings show "Agentur" for client logins.
+ * installed shows "unavailable"; agency settings show "Agency" for client logins.
  */
 
 export type Probe = (ctx: Ctx, loc: string) => Promise<ProbeResult> | ProbeResult;
@@ -23,7 +23,7 @@ function probes(app: App) {
     Number(app.db.get(`SELECT COUNT(*) n FROM rest_hooks WHERE location_id = ? AND status = 'active'${source ? ' AND source = ?' : ''}`, loc, ...(source ? [source] : []))?.n ?? 0);
   const viaApp = (source: string, name: string): Probe => (_ctx, loc) => {
     const n = hooks(loc, source);
-    return n ? ok(`${plural(n, 'active trigger', 'active triggers')} über ${name}`) : info(`Ready – ${name} – connect with an API key`);
+    return n ? ok(`${plural(n, 'active trigger', 'active triggers')} via ${name}`) : info(`Ready – ${name} – connect with an API key`);
   };
 
   const location: Record<string, Probe> = {

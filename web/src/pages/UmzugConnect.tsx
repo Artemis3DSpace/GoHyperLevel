@@ -1,8 +1,9 @@
 import { useState } from 'react';
+import { serverText } from '../i18n';
 import { Badge, Field, Input, Tabs, act, confirmAsk, toastError } from '../ui';
 import { sizeLabel, type Conn, type SourceInfo, type UFile, type UmzugApi } from './umzug-format';
 
-/** Schritt 2 des Umzugs: mit der Schnittstelle verbinden (API-Schlüssel) oder Export-Dateien hochladen. */
+/** Step 2 of the switch-over: connect via API key or upload export files. */
 
 export function UmzugConnect({
   api,
@@ -39,7 +40,7 @@ export function UmzugConnect({
 
   const connect = async () => {
     setBusy('connect');
-    const r = await act(() => api.put(`/api/umzug/connections/${src.key}`, creds), `${src.label} ist verbunden`);
+    const r = await act(() => api.put(`/api/umzug/connections/${src.key}`, creds), `${src.label} is connected`);
     setBusy('');
     if (r) {
       setCreds({});
@@ -48,7 +49,7 @@ export function UmzugConnect({
     }
   };
   const disconnect = async () => {
-    if (!confirmAsk(`Verbindung zu ${src.label} trennen? Der gespeicherte Schlüssel wird gelöscht – schon übernommene Daten bleiben.`)) return;
+    if (!confirmAsk(`Disconnect from ${src.label}? The stored key will be deleted — data already imported stays.`)) return;
     await act(() => api.del(`/api/umzug/connections/${src.key}`), 'Disconnected');
     onChanged();
   };
@@ -59,7 +60,7 @@ export function UmzugConnect({
     const added: string[] = [];
     for (const file of list) {
       if (file.size > maxMb * 1024 * 1024) {
-        toastError(new Error(`„${file.name}“ ist größer als ${maxMb} MB`));
+        toastError(new Error(`“${file.name}” is larger than ${maxMb} MB`));
         continue;
       }
       const r = await act(() => api.upload(src.key, file, kind));
@@ -84,8 +85,8 @@ export function UmzugConnect({
     <div className="um-connect" data-tour="um-connect">
       <Tabs
         tabs={[
-          ['api', 'with Schlüssel verbinden'],
-          ['file', 'Export-Datei hochladen'],
+          ['api', 'Connect with key'],
+          ['file', 'Upload export file'],
         ]}
         value={mode}
         onChange={(m) => onMode(m as 'api' | 'file')}
@@ -93,23 +94,23 @@ export function UmzugConnect({
       {mode === 'api' ? (
         <div className="um-two">
           <div className="card">
-            <h3>{src.label} verbinden</h3>
+            <h3>Connect {src.label}</h3>
             {connected ? (
               <>
                 <p>
-                  <Badge tone="green">verbunden</Badge> <strong>{conn?.label || conn?.account}</strong>
-                  {conn?.hint && <span className="muted small"> · Schlüssel {conn.hint}</span>}
+                  <Badge tone="green">connected</Badge> <strong>{conn?.label || conn?.account}</strong>
+                  {conn?.hint && <span className="muted small"> · key {conn.hint}</span>}
                 </p>
-                <p className="muted small">Der Schlüssel liegt verschlüsselt auf deinem Server und wird nur für den Umzug gelesen.</p>
+                <p className="muted small">The key is stored encrypted on your server and is only read for the switch-over.</p>
                 <div className="um-actions">
                   <button className="btn" onClick={onNext} data-tour="um-next-preview">
-                    Weiter zur Vorschau
+                    Continue to preview
                   </button>
                   <button className="btn secondary" onClick={() => setReconnect(true)}>
-                    Anderen Schlüssel eintragen
+                    Enter a different key
                   </button>
                   <button className="btn ghost" onClick={disconnect}>
-                    Trennen
+                    Disconnect
                   </button>
                 </div>
               </>
@@ -121,17 +122,17 @@ export function UmzugConnect({
                 }}
               >
                 {src.credentials.map((c) => (
-                  <Field key={c.key} label={c.label} hint={c.hint}>
+                  <Field key={c.key} label={serverText(c.label)} hint={c.hint ? serverText(c.hint) : c.hint}>
                     <Input type={c.secret ? 'password' : 'text'} autoComplete="off" spellCheck={false} placeholder={c.placeholder} value={creds[c.key] ?? ''} onChange={(v) => setCreds({ ...creds, [c.key]: v })} />
                   </Field>
                 ))}
                 <div className="um-actions">
                   <button className="btn" type="submit" disabled={!ready || !!busy}>
-                    {busy === 'connect' ? 'Checking …' : 'Verbinden and check'}
+                    {busy === 'connect' ? 'Checking …' : 'Connect and check'}
                   </button>
                   {reconnect && (
                     <button className="btn ghost" type="button" onClick={() => setReconnect(false)}>
-                      Abbrechen
+                      Cancel
                     </button>
                   )}
                 </div>
@@ -139,10 +140,10 @@ export function UmzugConnect({
             )}
           </div>
           <div className="card um-howto">
-            <h3>So kommst du an den Schlüssel</h3>
+            <h3>How to get the key</h3>
             <ol>
               {src.howto.map((h) => (
-                <li key={h}>{h}</li>
+                <li key={h}>{serverText(h)}</li>
               ))}
             </ol>
           </div>
@@ -150,14 +151,14 @@ export function UmzugConnect({
       ) : (
         <div className="um-two">
           <div className="card" data-tour="um-upload">
-            <h3>Dateien hochladen</h3>
-            <p className="muted small">Bis {maxMb} MB je Datei. Die Dateien liegen nur auf deinem Server und werden nach dem Import gelöscht.</p>
+            <h3>Upload files</h3>
+            <p className="muted small">Up to {maxMb} MB per file. Files stay only on your server and are deleted after import.</p>
             <div className="um-exports">
               {src.exports.map((x) => (
                 <div key={x.key} className="um-export">
                   <div>
-                    <strong>{x.label}</strong>
-                    <div className="muted small">{x.describe}</div>
+                    <strong>{serverText(x.label)}</strong>
+                    <div className="muted small">{serverText(x.describe)}</div>
                   </div>
                   <label className={`btn secondary${busy ? ' disabled' : ''}`}>
                     {busy === `up-${x.key}` ? 'Uploading …' : 'Choose file'}
@@ -172,26 +173,26 @@ export function UmzugConnect({
             </div>
             {files.length > 0 && (
               <div className="um-files">
-                <h4>Bereitliegende Dateien</h4>
+                <h4>Ready files</h4>
                 {files.map((f) => (
                   <div key={f.id} className="um-file">
-                    <input type="checkbox" aria-label={`${f.name} verwenden`} checked={selected.includes(f.id)} onChange={(e) => onSelected(e.target.checked ? [...selected, f.id] : selected.filter((x) => x !== f.id))} />
+                    <input type="checkbox" aria-label={`Use ${f.name}`} checked={selected.includes(f.id)} onChange={(e) => onSelected(e.target.checked ? [...selected, f.id] : selected.filter((x) => x !== f.id))} />
                     <div className="um-file-main">
                       <strong>{f.name}</strong>
                       <div className="muted small">
-                        {sizeLabel(f.size)} · {f.rows ?? 0} Zeilen{f.detected ? ` · erkannt: ${f.detected}` : ''}
+                        {sizeLabel(f.size)} · {f.rows ?? 0} rows{f.detected ? ` · detected: ${f.detected}` : ''}
                       </div>
-                      {f.tables && f.tables.length > 0 && <div className="muted small um-cols">Spalten: {f.tables[0].header.slice(0, 8).join(', ')}{f.tables[0].columns > 8 ? ' …' : ''}</div>}
+                      {f.tables && f.tables.length > 0 && <div className="muted small um-cols">Columns: {f.tables[0].header.slice(0, 8).join(', ')}{f.tables[0].columns > 8 ? ' …' : ''}</div>}
                     </div>
-                    <select aria-label={`Art von ${f.name}`} value={f.kind} onChange={(e) => void setKind(f, e.target.value)}>
+                    <select aria-label={`Type of ${f.name}`} value={f.kind} onChange={(e) => void setKind(f, e.target.value)}>
                       {fileKinds.map((k) => (
                         <option key={k.key} value={k.key}>
-                          {k.label}
+                          {serverText(k.label)}
                         </option>
                       ))}
                     </select>
-                    <button className="btn small ghost" onClick={() => void remove(f)} aria-label={`${f.name} löschen`}>
-                      Löschen
+                    <button className="btn small ghost" onClick={() => void remove(f)} aria-label={`Delete ${f.name}`}>
+                      Delete
                     </button>
                   </div>
                 ))}
@@ -199,28 +200,28 @@ export function UmzugConnect({
             )}
             <div className="um-actions">
               <button className="btn" disabled={!selected.length} onClick={onNext} data-tour="um-next-preview-file">
-                Weiter zur Vorschau
+                Continue to preview
               </button>
             </div>
           </div>
           <div className="card um-howto">
-            <h3>Welche Dateien gehen?</h3>
+            <h3>Which files work?</h3>
             <ul>
               {src.exports.map((x) => (
                 <li key={x.key}>
-                  <strong>{x.label}</strong> ({x.accept.join(', ')}) – {x.describe}
+                  <strong>{serverText(x.label)}</strong> ({x.accept.join(', ')}) – {serverText(x.describe)}
                 </li>
               ))}
             </ul>
-            <p className="muted small">Die Art einer Datei wird erkannt – stimmt sie nicht, wähle sie in der Liste um.</p>
+            <p className="muted small">File type is detected — if it is wrong, change it in the list.</p>
           </div>
         </div>
       )}
       <details className="um-limits">
-        <summary>Was nicht mitkommt</summary>
+        <summary>What does not come across</summary>
         <ul>
           {src.limits.map((l) => (
-            <li key={l}>{l}</li>
+            <li key={l}>{serverText(l)}</li>
           ))}
         </ul>
       </details>

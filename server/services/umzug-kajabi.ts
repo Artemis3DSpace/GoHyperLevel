@@ -186,7 +186,7 @@ const steps = (): StepDef[] => [
 export const KAJABI: SourceDef = {
   key: 'kajabi',
   label: 'Kajabi',
-  tagline: 'Kontakte mit Tags, Produkte als Kurse, Angebote, Kurszugänge',
+  tagline: 'Contacts with tags, products as courses, offers, course access',
   credentials: [
     { key: 'client_id', label: 'Client-ID', hint: 'Kajabi → Einstellungen → Entwickler (API) → „Create API Key“' },
     { key: 'client_secret', label: 'Client-Secret', secret: true },

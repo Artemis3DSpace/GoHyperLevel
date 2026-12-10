@@ -233,7 +233,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
 export const SEVDESK: SourceDef = {
   key: 'sevdesk',
   label: 'sevDesk',
-  tagline: 'Kunden als Kontakte und Firmen, Belege als Verlauf der Kontakte',
+  tagline: 'Customers as contacts and companies, documents as contact history',
   credentials: [{ key: 'token', label: 'API-Token', secret: true, placeholder: '32 Zeichen', hint: 'sevDesk → Einstellungen → Benutzer → dein Benutzer → „API-Token“ (nur Administratoren sehen ihn)' }],
   howto: [
     'In sevDesk unter Einstellungen → Benutzer deinen Benutzer öffnen: dort steht der API-Token (32 Zeichen, nur für Administratoren sichtbar).',

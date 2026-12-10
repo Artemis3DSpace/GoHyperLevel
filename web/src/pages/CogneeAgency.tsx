@@ -41,50 +41,50 @@ export function CogneeAgencySetup() {
 
   return (
     <div className="card" style={{ flex: '1 1 420px' }} data-tour="cognee-agency">
-      <h2>Wissensgedächtnis (Cognee)</h2>
+      <h2>Knowledge memory (Cognee)</h2>
       <p className="muted small">
-        Verbindet HyperLevel mit einem selbst gehosteten <a href="https://github.com/topoteretes/cognee" target="_blank" rel="noopener">Cognee</a>-Server (Wissensgraph, Apache-2.0) über dessen REST-Schnittstelle. Jeder Sub-Account entscheidet selbst, ob und welche Daten er teilt – Standard: aus. Jeder Sub-Account bekommt eigene Datasets (<code>gh_&lt;ID&gt;_&lt;Typ&gt;</code>), andere Datasets werden nie gelesen oder beschrieben. Einrichtung, Server-Einstellungen und was gesendet wird: <code>docs/cognee.md</code>
+        Connects HyperLevel to a self-hosted <a href="https://github.com/topoteretes/cognee" target="_blank" rel="noopener">Cognee</a> server (knowledge graph, Apache-2.0) via its REST API. Each sub-account chooses whether and which data to share – default: off. Each sub-account gets its own datasets (<code>gh_&lt;ID&gt;_&lt;type&gt;</code>); other datasets are never read or written. Setup, server settings and what is sent: <code>docs/cognee.md</code>
       </p>
-      <Note level="info">Auf dem Cognee-Server muss <code>ENABLE_BACKEND_ACCESS_CONTROL=true</code> gesetzt sein, und HyperLevel sollte einen eigenen Cognee-Nutzer bekommen – so liegt jedes Dataset getrennt.</Note>
+      <Note level="info">On the Cognee server <code>ENABLE_BACKEND_ACCESS_CONTROL=true</code> must be set, and HyperLevel should get its own Cognee user – so each dataset stays separate.</Note>
       {v.configured && v.posture?.state === 'open' && (
         <Note level="critical">
-          Der Cognee-Server antwortet ohne Anmeldung – die Zugriffskontrolle ist aus. Es wird nichts übertragen, bis <code>ENABLE_BACKEND_ACCESS_CONTROL=true</code> gesetzt ist. {v.posture.reason}
+          The Cognee server responds without sign-in – access control is off. Nothing is transferred until <code>ENABLE_BACKEND_ACCESS_CONTROL=true</code> is set. {v.posture.reason}
         </Note>
       )}
-      <Field label="Adresse des Cognee-Servers" hint="z. B. https://cognee.example.com – or http://cognee:8000 in selben Docker-Netz. without http:// nur in eigenen Netz.">
+      <Field label="Cognee server URL" hint="e.g. https://cognee.example.com – or http://cognee:8000 on the same Docker network. Without http:// only on a private network.">
         <Input value={f.base_url} onChange={(x) => set({ base_url: x })} placeholder="https://cognee.example.com" autoComplete="off" />
       </Field>
       <Field label="Sign-in">
-        <Select value={f.auth_mode} onChange={(x) => set({ auth_mode: x, secret: '' })} options={[['password', 'E-Mail and Passwort (Cognee-Nutzer for HyperLevel)'], ['api_key', 'API-Schlüssel (Cognee → /api/v1/auth/api-keys)']]} />
+        <Select value={f.auth_mode} onChange={(x) => set({ auth_mode: x, secret: '' })} options={[['password', 'Email and password (Cognee user for HyperLevel)'], ['api_key', 'API key (Cognee → /api/v1/auth/api-keys)']]} />
       </Field>
       {password && (
-        <Field label="E-Mail des Cognee-Nutzers">
+        <Field label="Cognee user email">
           <Input type="email" value={f.email} onChange={(x) => set({ email: x })} placeholder="gohigh@example.com" autoComplete="off" />
         </Field>
       )}
-      <Field label={password ? 'Password' : 'API key'} hint="is verschlüsselt gespeichert and never wieder angezeigt. Leer lassen = bisherigen Wert behalten.">
+      <Field label={password ? 'Password' : 'API key'} hint="Stored encrypted and never shown again. Leave empty to keep the current value.">
         <Input type="password" value={f.secret} onChange={(x) => set({ secret: x })} autoComplete="new-password" placeholder={v.configured && v.secret_set && v.auth_mode === f.auth_mode ? `•••••••• ${v.hint}` : ''} />
       </Field>
-      <Check checked={f.allow_private} onChange={(x) => set({ allow_private: x })} label={`Internes Netz erlauben (Cognee läuft im selben Docker-Netz oder LAN)${hostLooksInternal && !f.allow_private ? ' – vermutlich nötig' : ''}`} />
-      <Check checked={f.locations_may_enable} onChange={(x) => set({ locations_may_enable: x })} label="Sub-Account-Admins dürfen the Gedächtnis selbst einschalten (from: nur the Agentur)" />
+      <Check checked={f.allow_private} onChange={(x) => set({ allow_private: x })} label={`Allow private network (Cognee runs on the same Docker network or LAN)${hostLooksInternal && !f.allow_private ? ' – likely required' : ''}`} />
+      <Check checked={f.locations_may_enable} onChange={(x) => set({ locations_may_enable: x })} label="Sub-account admins may turn memory on themselves (otherwise: agency only)" />
       <button type="button" className="btn small ghost" onClick={() => setMore(!more)}>
-        {more ? '▾' : '▸'} Weitere Einstellungen
+        {more ? '▾' : '▸'} More settings
       </button>
-      {more && <Check checked={f.allow_open_server} onChange={(x) => set({ allow_open_server: x })} label="Auch an einen Server ohne Zugriffskontrolle senden (nicht empfohlen – Sub-Accounts liegen dort nicht getrennt)" />}
+      {more && <Check checked={f.allow_open_server} onChange={(x) => set({ allow_open_server: x })} label="Also send to a server without access control (not recommended – sub-accounts are not separated there)" />}
       <div className="row" style={{ gap: 6, marginTop: 8 }}>
         <button className="btn" disabled={busy || !f.base_url || (password && !f.email) || (!v.configured && !f.secret)} onClick={save} data-tour="cognee-save">
-          Speichern &amp; testen
+          Save &amp; test
         </button>
         {v.configured && (
           <button className="btn secondary" onClick={runTest} data-tour="cognee-test">
-            Verbindung testen
+            Test connection
           </button>
         )}
         {v.configured && (
           <button
             className="btn ghost"
             onClick={async () => {
-              if (!confirmAsk('Verbindung to Cognee entfernen? the geht nur, wenn kein Sub-Account mehr Daten teilt or in Cognee liegen has.')) return;
+              if (!confirmAsk('Remove the Cognee connection? Only possible if no sub-account still shares data or has data in Cognee.')) return;
               try {
                 await api.del('/api/agency/cognee');
                 toast('Removed');
@@ -92,7 +92,7 @@ export function CogneeAgencySetup() {
                 setTest(null);
                 void s.reload();
               } catch (e) {
-                if (confirmAsk(`${(e as Error).message}\n\nTrotzdem entfernen? Die Daten bleiben dann auf dem Server und lassen sich über HyperLevel nicht mehr löschen.`)) {
+                if (confirmAsk(`${(e as Error).message}\n\nRemove anyway? The data then stays on the server and can no longer be deleted via HyperLevel.`)) {
                   await act(() => api.del('/api/agency/cognee?force=1'), 'Removed');
                   setF(null);
                   setTest(null);
@@ -101,14 +101,14 @@ export function CogneeAgencySetup() {
               }
             }}
           >
-            Entfernen
+            Remove
           </button>
         )}
       </div>
       {test && <TestResult r={test} />}
       {v.configured && !test && v.last_test && (
         <p className="muted small">
-          Letzter Test {dt(v.last_test.at)}: {v.last_test.ok ? <Badge tone="green">ok</Badge> : <Badge tone="red">fehlgeschlagen</Badge>} <PostureBadge state={v.posture?.state} />
+          Last test {dt(v.last_test.at)}: {v.last_test.ok ? <Badge tone="green">ok</Badge> : <Badge tone="red">failed</Badge>} <PostureBadge state={v.posture?.state} />
         </p>
       )}
       {v.configured && <CogneeOverview />}
@@ -122,13 +122,13 @@ function TestResult({ r }: { r: Json }) {
       <ul className="cg-steps">
         {r.steps.map((st: Json) => (
           <li key={st.key}>
-            <Badge tone={st.ok ? (st.warn ? 'yellow' : 'green') : 'red'}>{st.ok ? (st.warn ? 'unklar' : 'ok') : 'Error'}</Badge>
+            <Badge tone={st.ok ? (st.warn ? 'yellow' : 'green') : 'red'}>{st.ok ? (st.warn ? 'unclear' : 'ok') : 'Error'}</Badge>
             <span className="cg-step-label">{st.label}</span>
             <span className="muted small">{st.detail}</span>
           </li>
         ))}
       </ul>
-      {r.ok && <Note level="ok">Verbunden{r.version ? ` mit Cognee ${r.version}` : ''}. Sub-Accounts können das Gedächtnis jetzt unter Einstellungen → Gedächtnis einschalten.</Note>}
+      {r.ok && <Note level="ok">Connected{r.version ? ` to Cognee ${r.version}` : ''}. Sub-accounts can now turn memory on under Settings → Memory.</Note>}
     </div>
   );
 }
@@ -144,19 +144,19 @@ function CogneeOverview() {
   const active = rows.filter((r) => r.enabled).length;
   return (
     <div style={{ marginTop: 16 }} data-tour="cognee-overview">
-      <h3 style={{ marginBottom: 4 }}>Sub-Accounts im Überblick</h3>
+      <h3 style={{ marginBottom: 4 }}>Sub-accounts overview</h3>
       <p className="muted small">
-        {active} von {rows.length} Sub-Accounts teilen Daten. Eingeschaltet wird in den Einstellungen des Sub-Accounts (Reiter „Gedächtnis“); hier siehst du den Stand und kannst ausschalten.
+        {active} of {rows.length} sub-accounts share data. Turned on in the sub-account settings (Memory tab); here you see the status and can turn it off.
       </p>
       <div className="table-wrap">
         <table className="t cg-status">
           <thead>
             <tr>
               <th>Sub-Account</th>
-              <th>Freigabe</th>
-              <th>Einträge</th>
-              <th>Letzter Abgleich</th>
-              <th>Zugang</th>
+              <th>Sharing</th>
+              <th>Entries</th>
+              <th>Last sync</th>
+              <th>Access</th>
               <th />
             </tr>
           </thead>
@@ -165,22 +165,22 @@ function CogneeOverview() {
               <tr key={r.id}>
                 <td>{r.name}</td>
                 <td>
-                  {r.enabled ? <Badge tone="green">an</Badge> : <Badge>aus</Badge>} {r.enabled && <span className="muted small">{r.types.length} Datentyp{r.types.length === 1 ? '' : 'en'}</span>}
+                  {r.enabled ? <Badge tone="green">on</Badge> : <Badge>off</Badge>} {r.enabled && <span className="muted small">{r.types.length} data type{r.types.length === 1 ? '' : 's'}</span>}
                   {r.errors > 0 && (
                     <>
                       {' '}
-                      <Badge tone="red">{r.errors} Fehler</Badge>
+                      <Badge tone="red">{r.errors} errors</Badge>
                     </>
                   )}
                 </td>
                 <td>
                   {r.items}
-                  {r.pending_deletions > 0 && <span className="muted small"> · {r.pending_deletions} Löschung(en) offen</span>}
+                  {r.pending_deletions > 0 && <span className="muted small"> · {r.pending_deletions} deletion(s) pending</span>}
                 </td>
                 <td>{r.last_sync_at ? dt(r.last_sync_at) : '–'}</td>
                 <td>
                   <button className="btn small ghost" onClick={() => setAccount(r)}>
-                    {r.account === 'override' ? <Badge tone="blue">eigener: {r.account_label}</Badge> : 'Agentur-Zugang'}
+                    {r.account === 'override' ? <Badge tone="blue">own: {r.account_label}</Badge> : 'Agency access'}
                   </button>
                 </td>
                 <td style={{ whiteSpace: 'nowrap' }}>
@@ -188,7 +188,7 @@ function CogneeOverview() {
                     <button
                       className="btn small secondary"
                       onClick={async () => {
-                        if (!confirmAsk(`Teilen für „${r.name}“ ausschalten? Es wird nichts mehr übertragen; die vorhandenen Daten in Cognee kannst du danach löschen.`)) return;
+                        if (!confirmAsk(`Turn off sharing for “${r.name}”? Nothing more is transferred; you can delete the existing data in Cognee afterwards.`)) return;
                         const res = await act(() => api.put<Json>(`/api/agency/cognee/locations/${r.id}/settings`, { enabled: false }), 'Off');
                         if (res) {
                           const labels = Object.fromEntries((res.settings.catalog as Json[]).map((c) => [c.key, c.label]));
@@ -197,7 +197,7 @@ function CogneeOverview() {
                         }
                       }}
                     >
-                      Ausschalten
+                      Turn off
                     </button>
                   )}
                   {!r.enabled && r.items > 0 && (
@@ -205,10 +205,10 @@ function CogneeOverview() {
                       className="btn small secondary"
                       onClick={() => setPurge({ id: r.id, types: Object.keys(r.by_type).filter((t) => r.by_type[t] > 0), labels: o.data!.labels })}
                     >
-                      Daten löschen …
+                      Delete data…
                     </button>
                   )}{' '}
-                  <button className="btn small ghost" onClick={() => session.switchLocation(r.id, 'settings/memory')} title="Settings → Gedächtnis dieses Sub-Accounts">
+                  <button className="btn small ghost" onClick={() => session.switchLocation(r.id, 'settings/memory')} title="Settings → Memory of this sub-account">
                     <Icon name="settings" size={13} />
                   </button>
                 </td>
@@ -250,7 +250,7 @@ function AccountDialog({ row, onClose }: { row: Json; onClose: () => void }) {
   const own = row.account === 'override';
   return (
     <Modal
-      title={`Cognee-Zugang für ${row.name}`}
+      title={`Cognee access for ${row.name}`}
       onClose={onClose}
       footer={
         <>
@@ -258,10 +258,10 @@ function AccountDialog({ row, onClose }: { row: Json; onClose: () => void }) {
             <button
               className="btn ghost danger-text"
               onClick={async () => {
-                if (await act(() => api.del(`/api/agency/cognee/locations/${row.id}/account`), 'Zugang entfernt')) onClose();
+                if (await act(() => api.del(`/api/agency/cognee/locations/${row.id}/account`), 'Access removed')) onClose();
               }}
             >
-              Eigenen Zugang entfernen
+              Remove own access
             </button>
           )}
           <button
@@ -274,22 +274,22 @@ function AccountDialog({ row, onClose }: { row: Json; onClose: () => void }) {
               }
             }}
           >
-            Speichern &amp; testen
+            Save &amp; test
           </button>
         </>
       }
     >
       <p className="muted small">
-        Standard ist der Zugang der Agentur (ein Cognee-Nutzer für alle). Mit einem eigenen Cognee-Nutzer für diesen Sub-Account gehören seine Datasets diesem Nutzer – die Trennung gilt dann auch in Cognee selbst. Wechseln geht nur, solange in Cognee noch keine Daten dieses Sub-Accounts liegen.
+        Default is the agency access (one Cognee user for everyone). With a dedicated Cognee user for this sub-account, its datasets belong to that user – separation then also applies inside Cognee. Switching only works while this sub-account has no data in Cognee yet.
       </p>
       <p>
-        Jetzt: {own ? <Badge tone="blue">eigener Zugang ({row.account_label})</Badge> : <Badge>Zugang der Agentur</Badge>}
+        Now: {own ? <Badge tone="blue">own access ({row.account_label})</Badge> : <Badge>Agency access</Badge>}
       </p>
       <Field label="Sign-in">
-        <Select value={mode} onChange={setMode} options={[['password', 'E-Mail and Passwort'], ['api_key', 'API key']]} />
+        <Select value={mode} onChange={setMode} options={[['password', 'Email and password'], ['api_key', 'API key']]} />
       </Field>
       {mode === 'password' && (
-        <Field label="E-Mail des Cognee-Nutzers">
+        <Field label="Cognee user email">
           <Input type="email" value={email} onChange={setEmail} autoComplete="off" />
         </Field>
       )}

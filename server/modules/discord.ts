@@ -339,13 +339,13 @@ export const discordModule: Module = {
     app.services.catalogExtra = [
       ...(app.services.catalogExtra ?? []),
       {
-        entry: { key: 'discord', name: 'Discord', category: 'Kommunikation', icon: 'discord', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Bot für deinen Community-Server: Direktnachrichten, gewählte Kanäle und /support landen im Posteingang, Antworten gehen zurück.', credentials: 'Bot-Token aus dem Discord Developer Portal (Message Content Intent an) unter Einstellungen → Weitere Kanäle.', docs: 'docs/channels.md#discord' },
+        entry: { key: 'discord', name: 'Discord', category: 'Communication', icon: 'discord', scope: 'location', setup: { location: 'settings/more-channels' }, description: 'Bot for your community server: direct messages, chosen channels and /support land in the inbox; replies go back.', credentials: 'Bot token from the Discord Developer Portal (Message Content Intent on) under Settings → More channels.', docs: 'docs/channels.md#discord' },
         location: (_ctx: Ctx, loc: string) => {
           const a = getAccount(app, loc, CH);
-          if (!configured(a)) return { status: 'missing', detail: 'Kein Bot-Token' };
+          if (!configured(a)) return { status: 'missing', detail: 'No bot token' };
           const g = gateways.get(loc);
           if (g?.status === 'error' || a.last_error) return { status: 'partial', detail: `Fehler: ${(g?.error || a.last_error || '').slice(0, 80)}` };
-          return { status: 'ok', detail: `${a.info.bot_name || 'Bot'}${g?.status === 'ready' ? ' · verbunden' : ''}` };
+          return { status: 'ok', detail: `${a.info.bot_name || 'Bot'}${g?.status === 'ready' ? ' · connected' : ''}` };
         },
       },
     ];

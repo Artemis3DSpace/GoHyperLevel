@@ -605,31 +605,31 @@ export const composioModule: Module = {
       entry: {
         key: 'composio',
         name: 'Composio (250+ Apps)',
-        category: 'Automatisierung',
+        category: 'Automation',
         icon: 'apps',
         scope: 'both',
         setup: { location: 'apps/composio', agency: 'agency/integrations' },
-        description: 'Slack, Notion, HubSpot, Shopify, Google Sheets, Calendly & 250+ weitere Apps mit verwalteter Anmeldung – als Workflow-Aktion, App-Ereignis, für die KI und über MCP.',
-        credentials: 'Composio-API-Schlüssel der Agentur unter Agentur → Integrationen → Einrichtung (optional ein eigener je Sub-Account unter Apps → Composio); Apps verbinden je Sub-Account mit „Verbinden“.',
+        description: 'Slack, Notion, HubSpot, Shopify, Google Sheets, Calendly & 250+ more apps with managed sign-in – as a workflow action, app event, for AI and via MCP.',
+        credentials: 'Agency Composio API key under Agency → Integrations → Setup (optional own key per sub-account under Apps → Composio); connect apps per sub-account with “Connect”.',
         docs: 'docs/connectors.md',
         guide: [
-          'Bei composio.dev ein Konto anlegen (es gibt einen kostenlosen Einstieg) und unter Settings → API Keys einen Projekt-Schlüssel erzeugen.',
-          'Schlüssel unter Agentur → Integrationen → Einrichtung → Composio eintragen und „Verbindung testen“.',
-          'Im Sub-Account Apps → Composio: App suchen, „Verbinden“ – die Anmeldung läuft bei Composio, danach geht es zurück zu HyperLevel.',
-          'In Workflows die Aktion „App-Aktion ausführen (Composio)“ oder den Auslöser „App-Ereignis (Composio)“ nutzen.',
+          'Create an account at composio.dev (there is a free tier) and under Settings → API Keys create a project key.',
+          'Enter the key under Agency → Integrations → Setup → Composio and “Test connection”.',
+          'In the sub-account Apps → Composio: search for an app, “Connect” – sign-in happens at Composio, then you return to HyperLevel.',
+          'In workflows use the action “Run app action (Composio)” or the trigger “App event (Composio)”.',
         ],
       },
       location: (_ctx, loc) => {
         const info = keyInfo(loc);
-        if (!info) return { status: 'missing', detail: 'Kein Composio-Schlüssel' };
+        if (!info) return { status: 'missing', detail: 'No Composio key' };
         const on = db.all(`SELECT DISTINCT toolkit_name, toolkit FROM composio_connections WHERE location_id = ? AND status = 'active' AND scope = ?`, loc, info.scope);
-        if (!on.length) return { status: 'info', detail: 'Bereit – noch keine App verbunden' };
+        if (!on.length) return { status: 'info', detail: 'Ready – no app connected yet' };
         const names = on.map((r) => r.toolkit_name || r.toolkit);
         return { status: 'ok', detail: `${names.length} ${names.length === 1 ? 'App' : 'Apps'}: ${names.slice(0, 4).join(', ')}${names.length > 4 ? ' …' : ''}` };
       },
       agency: () => {
         const info = agencyKey();
-        return info ? { status: 'ok', detail: `Agentur-Schlüssel ${info.hint}${info.source === 'env' ? ' (Umgebung)' : ''}` } : { status: 'missing', detail: 'Kein Composio-Schlüssel' };
+        return info ? { status: 'ok', detail: `Agency key ${info.hint}${info.source === 'env' ? ' (env)' : ''}` } : { status: 'missing', detail: 'No Composio key' };
       },
     };
     app.services.catalogExtra = [...(app.services.catalogExtra ?? []), catalog];

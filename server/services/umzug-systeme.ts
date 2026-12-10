@@ -424,7 +424,7 @@ const steps = (): StepDef[] => [
 export const SYSTEME: SourceDef = {
   key: 'systeme',
   label: 'systeme.io',
-  tagline: 'Kontakte mit Tags und Feldern, Produkte, Kurse, Zugänge, Newsletter, E-Mail-Folgen, Regeln und die Funnel-Liste',
+  tagline: 'Contacts with tags and fields, products, courses, access, newsletters, email sequences, rules and the funnel list',
   credentials: [{ key: 'api_key', label: 'API-Schlüssel', secret: true, hint: 'systeme.io → Profilbild → Einstellungen → „MCP & API-Schlüssel“ → „Erstellen“' }],
   howto: [
     'In systeme.io oben rechts auf dein Profilbild → „Einstellungen“ → „MCP & API-Schlüssel“.',

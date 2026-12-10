@@ -179,7 +179,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
 export const LEXOFFICE: SourceDef = {
   key: 'lexoffice',
   label: 'Lexware Office (lexoffice)',
-  tagline: 'Kunden als Kontakte und Firmen, Belege als Verlauf der Kontakte',
+  tagline: 'Customers as contacts and companies, documents as contact history',
   credentials: [{ key: 'token', label: 'API-Schlüssel', secret: true, placeholder: 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx', hint: 'Lexware Office → Einstellungen → Öffentliche API (app.lexware.de/addons/public-api) → „Schlüssel erstellen“' }],
   howto: [
     'In Lexware Office (lexoffice) unter app.lexware.de/addons/public-api einen neuen API-Schlüssel erstellen und kopieren.',

@@ -270,7 +270,7 @@ const steps = (): StepDef[] => [
 export const KLAVIYO: SourceDef = {
   key: 'klaviyo',
   label: 'Klaviyo',
-  tagline: 'Profile mit Eigenschaften und Einwilligung (E-Mail und SMS), Listen, Segmente, Vorlagen und die Flow-Liste',
+  tagline: 'Profiles with properties and consent (email and SMS), lists, segments, templates and the flow list',
   credentials: [{ key: 'api_key', label: 'Privater API-Schlüssel', secret: true, placeholder: 'pk_…', hint: 'Klaviyo → Einstellungen → API Keys → „Create Private API Key“ (Lesezugriff reicht)' }],
   howto: [
     'In Klaviyo unten links auf dein Konto → „Settings“ → „API keys“.',

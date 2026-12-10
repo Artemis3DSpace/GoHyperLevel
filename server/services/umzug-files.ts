@@ -14,11 +14,11 @@ import { cleanHtml, stripHtml, toCents, toIso } from './umzug-text.js';
 
 export type FileKind = 'contacts' | 'deals' | 'courses' | 'students' | 'templates';
 export const FILE_KINDS: { key: FileKind; label: string; part: PartKey; accept: string[]; describe: string }[] = [
-  { key: 'contacts', label: 'Kontakte (CSV)', part: 'contacts', accept: ['.csv', '.tsv', '.txt', '.json', '.zip'], describe: 'Export deiner Kontakte/Abonnenten/Personen – eine oder mehrere CSV-Dateien, auch als ZIP.' },
-  { key: 'deals', label: 'Deals (CSV)', part: 'deals', accept: ['.csv', '.tsv', '.txt', '.json'], describe: 'Export deiner Deals bzw. Opportunities mit Pipeline, Stufe, Wert und Person.' },
-  { key: 'courses', label: 'Kursaufbau (CSV oder JSON)', part: 'courses', accept: ['.csv', '.json'], describe: 'Kursstruktur: Spalten course, module, lesson, video_url, text – oder JSON mit courses → modules → lessons.' },
-  { key: 'students', label: 'Teilnehmer und Zugänge (CSV)', part: 'students', accept: ['.csv', '.tsv', '.txt'], describe: 'Wer hat welchen Kurs: E-Mail, Kurs, Datum, optional Fortschritt.' },
-  { key: 'templates', label: 'E-Mail-Vorlagen (HTML)', part: 'templates', accept: ['.html', '.htm', '.zip'], describe: 'HTML-Dateien deiner Vorlagen oder Broadcasts, auch als ZIP.' },
+  { key: 'contacts', label: 'Contacts (CSV)', part: 'contacts', accept: ['.csv', '.tsv', '.txt', '.json', '.zip'], describe: 'Export of your contacts/subscribers/people — one or more CSV files, also as a ZIP.' },
+  { key: 'deals', label: 'Deals (CSV)', part: 'deals', accept: ['.csv', '.tsv', '.txt', '.json'], describe: 'Export of your deals or opportunities with pipeline, stage, value and person.' },
+  { key: 'courses', label: 'Course structure (CSV or JSON)', part: 'courses', accept: ['.csv', '.json'], describe: 'Course structure: columns course, module, lesson, video_url, text — or JSON with courses → modules → lessons.' },
+  { key: 'students', label: 'Participants and access (CSV)', part: 'students', accept: ['.csv', '.tsv', '.txt'], describe: 'Who has which course: email, course, date, optional progress.' },
+  { key: 'templates', label: 'Email templates (HTML)', part: 'templates', accept: ['.html', '.htm', '.zip'], describe: 'HTML files of your templates or broadcasts, also as a ZIP.' },
 ];
 export const isFileKind = (v: unknown): v is FileKind => FILE_KINDS.some((k) => k.key === v);
 
