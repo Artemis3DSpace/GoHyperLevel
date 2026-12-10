@@ -410,7 +410,7 @@ export function registerUndoEntities(app: App) {
     'invoice',
     tableEntity(app, {
       noun: 'Rechnungsentwurf',
-      plural: 'Rechnungsentwürfe',
+      plural: 'Invoice drafts',
       area: 'payments',
       table: 'invoices',
       title: (r) => String(r.title || r.number || 'Entwurf'),

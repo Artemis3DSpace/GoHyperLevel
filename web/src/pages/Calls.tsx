@@ -386,7 +386,7 @@ export function TelephonySettings() {
           </table>
         )}
         <MoreFields id="tel-webhooks" label="Webhook-Adressen">
-          <p className="muted small">„Verbinden“ trägt diese Adressen bei der Nummer ein. Von Hand: Twilio → Phone Numbers → Nummer → Voice Configuration.</p>
+          <p className="muted small">“Connect” writes these addresses onto the number. Manually: Twilio → Phone Numbers → Number → Voice Configuration.</p>
           <Field label="A call comes in (Webhook, POST)">
             <CodeBox text={d.webhooks.voice} />
           </Field>
@@ -398,24 +398,24 @@ export function TelephonySettings() {
 
       <div className="card" style={{ flex: '1 1 380px' }} data-tour="tel-incoming">
         <h2>
-          <Icon name="callIn" size={18} /> Eingehende Anrufe
+          <Icon name="callIn" size={18} /> Incoming calls
         </h2>
         <div className="grid2">
-          <Field label="Weiterleiten an (dein Handy)" hint="Mehrere Nummern klingeln gleichzeitig.">
+          <Field label="Forward to (your phone)" hint="Several numbers can ring at once.">
             <Input value={s.forward_to} onChange={(v) => set({ forward_to: v })} placeholder="+49151…" />
           </Field>
-          <Field label="Klingeldauer (Sekunden)" hint="Kürzer as deine Handy-Mailbox, otherwise nimmt the ab.">
+          <Field label="Ring duration (seconds)" hint="Keep this shorter than your phone voicemail, otherwise that picks up first.">
             <Input type="number" value={s.ring_timeout} onChange={(v) => set({ ring_timeout: Number(v) })} min={5} max={60} />
           </Field>
         </div>
-        <Field label="Erreichbarkeit">
+        <Field label="Availability">
           <Select
             value={s.hours_mode}
             onChange={(v) => set({ hours_mode: v })}
             options={[
-              ['hours', 'to Geschäftszeiten weiterleiten, otherwise Voicemail'],
-              ['always', 'Immer weiterleiten'],
-              ['never', 'Nie weiterleiten – immer Voicemail'],
+              ['hours', 'Forward during business hours, otherwise voicemail'],
+              ['always', 'Always forward'],
+              ['never', 'Never forward – always voicemail'],
             ]}
           />
         </Field>
@@ -444,7 +444,7 @@ export function TelephonySettings() {
         <Check checked={s.voicemail} onChange={(v) => set({ voicemail: v })} label="Nach der Ansage eine Voicemail aufnehmen" />
         {s.voicemail && (
           <MoreFields id="tel-voicemail" values={[s.transcribe]}>
-            <Field label="Höchstlänge (Sekunden)">
+            <Field label="Maximum length (seconds)">
               <Input type="number" value={s.max_length} onChange={(v) => set({ max_length: Number(v) })} min={10} max={600} />
             </Field>
             <Check checked={s.transcribe} onChange={(v) => set({ transcribe: v })} label="Voicemail transkribieren (Twilio, until 2 Minuten; zuverlässig nur on Englisch, kostet extra)" />
@@ -501,7 +501,7 @@ export function TelephonySettings() {
           >
             <Icon name="phone" size={14} /> Testanruf an mein Handy
           </button>
-          <span className="muted small">Tipp: Workflow-Vorlage „Verpasster Anruf: SMS zurück + Rückruf-Aufgabe“ unter Automationen.</span>
+          <span className="muted small">Tip: workflow template “Missed call: SMS back + callback task” under Automations.</span>
         </div>
       </div>
     </div>

@@ -73,7 +73,7 @@ export const ENTITY: Record<string, { name: string; icon: IconName }> = {
   message: { name: 'Drafts', icon: 'email' },
   ticket: { name: 'Tickets', icon: 'ticket' },
   product: { name: 'Products', icon: 'products' },
-  invoice: { name: 'Rechnungsentwürfe', icon: 'invoices' },
+  invoice: { name: 'Invoice drafts', icon: 'invoices' },
   form: { name: 'Forms', icon: 'forms' },
   funnel: { name: 'Funnels', icon: 'funnels' },
   funnel_page: { name: 'Pages', icon: 'website' },
@@ -82,11 +82,11 @@ export const ENTITY: Record<string, { name: string; icon: IconName }> = {
   wiki_page: { name: 'Wiki', icon: 'wiki' },
   canvas: { name: 'Canvas', icon: 'canvas' },
   canvas_content: { name: 'Canvas', icon: 'canvas' },
-  contact_merge: { name: 'Zusammenführungen', icon: 'merge' },
+  contact_merge: { name: 'Merges', icon: 'merge' },
   custom_value: { name: 'Custom values', icon: 'tag' },
-  tag_category: { name: 'Tag-Kategorien', icon: 'tag' },
-  blocked_contact: { name: 'Blockierte Absender', icon: 'shield' },
-  call_script: { name: 'Gesprächsleitfäden', icon: 'doc' },
+  tag_category: { name: 'Tag categories', icon: 'tag' },
+  blocked_contact: { name: 'Blocked senders', icon: 'shield' },
+  call_script: { name: 'Call scripts', icon: 'doc' },
 };
 export const entityIcon = (e: string): IconName => ENTITY[e]?.icon ?? 'edit';
 /** The filter offers one entry per name (canvas and canvas content share it). */

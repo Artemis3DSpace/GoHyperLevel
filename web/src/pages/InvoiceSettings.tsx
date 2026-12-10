@@ -4,8 +4,8 @@ import { Check, Field, Input, Select, Spinner, act, confirmAsk, useLoad } from '
 import { MoreFields, SimpleOnly } from '../areas/fields';
 
 /**
- * Settings → Rechnungen: who sends the invoice (the mandatory seller data), bank, tax defaults, the checks before finalising,
- * the e-invoice and the number ranges (gap-free, per document type).
+ * Settings → Invoices: who sends the invoice (mandatory seller data), bank, tax defaults, checks before finalising,
+ * e-invoice options and number ranges (gap-free, per document type).
  */
 
 const RANGE_ORDER = ['invoice', 'credit', 'storno', 'estimate'] as const;
@@ -47,9 +47,9 @@ export function InvoiceSettings() {
   return (
     <div style={{ maxWidth: 760 }} data-tour="settings-billing">
       <div className="card">
-        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Absender auf Rechnungen</h3>
+        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Sender on invoices</h3>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Das sind Pflichtangaben nach § 14 UStG – und für die XRechnung. Firmenname, E-Mail und Telefon kommen aus „Firma“.
+          These are mandatory details under § 14 UStG – and for XRechnung. Company name, email and phone come from “Company”.
         </p>
         <Field label="Street and house number">
           <Input value={s.street} onChange={(v) => set({ street: v })} />
@@ -61,32 +61,32 @@ export function InvoiceSettings() {
           <Field label="City">
             <Input value={s.city} onChange={(v) => set({ city: v })} />
           </Field>
-          <Field label="Country" hint="Name or Kürzel, z. B. DE">
+          <Field label="Country" hint="Name or code, e.g. DE">
             <Input value={s.country} onChange={(v) => set({ country: v })} placeholder="DE" />
           </Field>
         </div>
         <div className="grid2">
-          <Field label="Steuernummer" hint="vom Finanzamt, z. B. 12/345/67890">
+          <Field label="Tax number" hint="From the tax office, e.g. 12/345/67890">
             <Input value={s.tax_number} onChange={(v) => set({ tax_number: v })} />
           </Field>
-          <Field label="USt-IdNr." hint="nötig for Reverse Charge and innergemeinschaftlichen Lieferungen">
+          <Field label="VAT ID" hint="Required for reverse charge and intra-community supplies">
             <Input value={s.vat_id} onChange={(v) => set({ vat_id: v })} placeholder="DE123456789" />
           </Field>
         </div>
         <MoreFields id="invoice-sender" values={[s.contact_name, s.contact_email, s.contact_phone, s.footer]}>
         <div className="grid2">
-          <Field label="Ansprechpartner (for the XRechnung)">
+          <Field label="Contact (for XRechnung)">
             <Input value={s.contact_name} onChange={(v) => set({ contact_name: v })} />
           </Field>
-          <Field label="E-Mail des Ansprechpartners">
+          <Field label="Contact email">
             <Input value={s.contact_email} onChange={(v) => set({ contact_email: v })} />
           </Field>
-          <Field label="Telefon des Ansprechpartners">
+          <Field label="Contact phone">
             <Input value={s.contact_phone} onChange={(v) => set({ contact_phone: v })} />
           </Field>
         </div>
         <Field label="Footer">
-          <Input value={s.footer} onChange={(v) => set({ footer: v })} placeholder="Geschäftsführer, Registergericht, Handelsregisternummer …" />
+          <Input value={s.footer} onChange={(v) => set({ footer: v })} placeholder="Managing directors, register court, company number …" />
         </Field>
         </MoreFields>
       </div>
@@ -97,7 +97,7 @@ export function InvoiceSettings() {
           <Field label="Bank">
             <Input value={s.bank} onChange={(v) => set({ bank: v })} />
           </Field>
-          <Field label="IBAN" tour="settings-iban" hint="steht on the invoice and in GiroCode (QR to Überweisen)">
+          <Field label="IBAN" tour="settings-iban" hint="Shown on the invoice and in the GiroCode (QR for bank transfer)">
             <Input value={s.iban} onChange={(v) => set({ iban: v })} />
           </Field>
           <Field label="BIC">
@@ -105,26 +105,26 @@ export function InvoiceSettings() {
           </Field>
         </div>
         <MoreFields id="invoice-bank" values={[s.paypal]}>
-          <Field label="PayPal.me-Name (optional)">
+          <Field label="PayPal.me name (optional)">
             <Input value={s.paypal} onChange={(v) => set({ paypal: v })} />
           </Field>
         </MoreFields>
       </div>
 
       <div className="card" style={{ marginTop: 12 }}>
-        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Steuer und Zahlung</h3>
+        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Tax and payment</h3>
         <div className="grid2">
-          <Field label="Standard-USt %">
+          <Field label="Default VAT %">
             <Input type="number" value={s.tax_rate ?? 19} onChange={(v) => set({ tax_rate: Number(v) })} />
           </Field>
-          <Field label="Zahlungsziel (Tage)">
+          <Field label="Payment terms (days)">
             <Input type="number" value={s.payment_terms_days ?? 14} onChange={(v) => set({ payment_terms_days: Number(v) })} />
           </Field>
         </div>
-        <Check checked={!!s.small_business} onChange={(v) => set({ small_business: v, ...(v ? { default_tax_mode: 'small_business' } : s.default_tax_mode === 'small_business' ? { default_tax_mode: 'standard' } : {}) })} label="Kleinunternehmer (§ 19 UStG) – ohne Umsatzsteuer, mit Pflichthinweis" />
+        <Check checked={!!s.small_business} onChange={(v) => set({ small_business: v, ...(v ? { default_tax_mode: 'small_business' } : s.default_tax_mode === 'small_business' ? { default_tax_mode: 'standard' } : {}) })} label="Small-business scheme (§ 19 UStG) – no VAT, with mandatory notice" />
         <MoreFields id="invoice-taxmode" values={[(s.default_tax_mode ?? 'standard') !== 'standard' && s.default_tax_mode !== 'small_business']}>
           <div style={{ maxWidth: 360 }}>
-            <Field label="Steuerbehandlung neuer Rechnungen" hint="Every invoice lässt sich einzeln umstellen; the Pflichttext kommt automatisch.">
+            <Field label="Tax treatment for new invoices" hint="Each invoice can be changed individually; the mandatory notice is added automatically.">
               <Select value={s.default_tax_mode ?? 'standard'} onChange={(v) => set({ default_tax_mode: v })} options={modes.map((m) => [m.key, m.label] as [string, string])} />
             </Field>
           </div>
@@ -132,56 +132,56 @@ export function InvoiceSettings() {
       </div>
 
       <div className="card" style={{ marginTop: 12 }}>
-        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Beim Festschreiben und Senden</h3>
-        <Check checked={s.attach_pdf !== false} onChange={(v) => set({ attach_pdf: v })} label="Rechnungs-PDF to the E-Mail anhängen" />
-        <MoreFields id="invoice-einvoice" label="E-Rechnung and Prüfungen" values={[s.finalise_strict, s.vies_check, s.attach_zugferd, s.attach_xrechnung, (s.einvoice_syntax ?? 'cii') !== 'cii']}>
-        <Check checked={!!s.finalise_strict} onChange={(v) => set({ finalise_strict: v })} label="Streng check: without vollständige Absenderdaten (Anschrift, Steuernummer or USt-IdNr.) not festschreiben" />
-        <Check checked={!!s.vies_check} onChange={(v) => set({ vies_check: v })} label="USt-IdNr. des Kunden beim EU-Dienst VIES check (Reverse Charge, innergemeinschaftliche Lieferung)" />
-        <Check checked={!!s.attach_zugferd} onChange={(v) => set({ attach_zugferd: v })} label="ZUGFeRD-PDF statt einfachem PDF anhängen (E-Rechnung in PDF, EN 16931)" />
-        <Check checked={!!s.attach_xrechnung} onChange={(v) => set({ attach_xrechnung: v })} label="XRechnung (XML) zusätzlich anhängen" />
+        <h3 style={{ marginTop: 0, marginBottom: 8 }}>When finalising and sending</h3>
+        <Check checked={s.attach_pdf !== false} onChange={(v) => set({ attach_pdf: v })} label="Attach invoice PDF to the email" />
+        <MoreFields id="invoice-einvoice" label="E-invoice and checks" values={[s.finalise_strict, s.vies_check, s.attach_zugferd, s.attach_xrechnung, (s.einvoice_syntax ?? 'cii') !== 'cii']}>
+        <Check checked={!!s.finalise_strict} onChange={(v) => set({ finalise_strict: v })} label="Strict check: do not finalise without complete sender details (address, tax number or VAT ID)" />
+        <Check checked={!!s.vies_check} onChange={(v) => set({ vies_check: v })} label="Check the customer’s VAT ID with the EU VIES service (reverse charge, intra-community supply)" />
+        <Check checked={!!s.attach_zugferd} onChange={(v) => set({ attach_zugferd: v })} label="Attach ZUGFeRD PDF instead of a plain PDF (e-invoice in PDF, EN 16931)" />
+        <Check checked={!!s.attach_xrechnung} onChange={(v) => set({ attach_xrechnung: v })} label="Also attach XRechnung (XML)" />
         <div style={{ maxWidth: 320, marginTop: 8 }}>
-          <Field label="Format der XRechnung">
-            <Select value={s.einvoice_syntax ?? 'cii'} onChange={(v) => set({ einvoice_syntax: v })} options={[['cii', 'CII (wie ZUGFeRD / Factur-X)'], ['ubl', 'UBL 2.1 (Peppol)']]} />
+          <Field label="XRechnung format">
+            <Select value={s.einvoice_syntax ?? 'cii'} onChange={(v) => set({ einvoice_syntax: v })} options={[['cii', 'CII (as ZUGFeRD / Factur-X)'], ['ubl', 'UBL 2.1 (Peppol)']]} />
           </Field>
         </div>
         <p className="muted small" style={{ marginBottom: 0 }}>
-          Festgeschriebene Rechnungen und ihre XRechnung bzw. ihr ZUGFeRD-PDF werden unveränderlich archiviert (SHA-256), Aufbewahrung 8 Jahre.
+          Finalised invoices and their XRechnung or ZUGFeRD PDF are archived immutably (SHA-256), retention 8 years.
         </p>
         </MoreFields>
       </div>
 
       <div className="card" style={{ marginTop: 12 }} data-tour="settings-ranges">
-        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Nummernkreise</h3>
+        <h3 style={{ marginTop: 0, marginBottom: 8 }}>Number ranges</h3>
         <p className="muted small" style={{ marginTop: 0 }}>
-          Eine Nummer wird erst beim Festschreiben vergeben – fortlaufend, ohne Lücken. Die nächste Nummer lässt sich nur erhöhen.
+          A number is assigned only when finalising – sequential, without gaps. The next number can only be increased.
         </p>
         <SimpleOnly>
           <ul className="muted small" style={{ margin: '0 0 4px', paddingLeft: 18 }}>
             {RANGE_ORDER.map((k) => ranges[k] && <li key={k}>{ranges[k].label}: {exampleOf(ranges[k], Number(ranges[k].next) || 0)}</li>)}
           </ul>
         </SimpleOnly>
-        <MoreFields id="invoice-ranges" label="Nummernkreise anpassen">
+        <MoreFields id="invoice-ranges" label="Adjust number ranges">
         {RANGE_ORDER.map((k) => {
           const r = ranges[k];
           if (!r) return null;
           return (
             <div key={k} style={{ borderTop: '1px solid var(--line)', paddingTop: 10, marginTop: 10 }}>
-              <strong>{r.label}</strong> <span className="muted small">· nächste Nummer: {exampleOf(r, Number(r.next) || 0)}</span>
+              <strong>{r.label}</strong> <span className="muted small">· next number: {exampleOf(r, Number(r.next) || 0)}</span>
               <div className="grid3" style={{ marginTop: 6 }}>
                 <Field label="Prefix">
                   <Input value={r.prefix} onChange={(v) => setRange(k, { prefix: v })} />
                 </Field>
-                <Field label="Stellen (0 = no Füllnullen)">
+                <Field label="Digits (0 = no leading zeros)">
                   <Input type="number" value={r.digits} onChange={(v) => setRange(k, { digits: v })} />
                 </Field>
-                <Field label="Nächste Nummer" hint={r.last ? `zuletzt vergeben: ${r.last}` : 'noch keine vergeben'}>
+                <Field label="Next number" hint={r.last ? `last issued: ${r.last}` : 'none issued yet'}>
                   <Input type="number" value={r.next} onChange={(v) => setRange(k, { next: v })} />
                 </Field>
               </div>
-              <Check checked={!!r.with_year} onChange={(v) => setRange(k, { with_year: v, ...(v ? {} : { year_reset: false }) })} label="Jahreszahl in der Nummer (RE-2026-1001)" />
-              <Check checked={!!r.year_reset} onChange={(v) => setRange(k, { year_reset: v, ...(v ? { with_year: true } : {}) })} label="Jedes Jahr neu bei der Startnummer beginnen" />
+              <Check checked={!!r.with_year} onChange={(v) => setRange(k, { with_year: v, ...(v ? {} : { year_reset: false }) })} label="Include year in the number (INV-2026-1001)" />
+              <Check checked={!!r.year_reset} onChange={(v) => setRange(k, { year_reset: v, ...(v ? { with_year: true } : {}) })} label="Restart from the start number each year" />
               {r.year_reset && (
-                <Field label="Startnummer (jedes Jahr)">
+                <Field label="Start number (each year)">
                   <Input type="number" value={r.start} onChange={(v) => setRange(k, { start: v })} />
                 </Field>
               )}
@@ -196,11 +196,11 @@ export function InvoiceSettings() {
           className="btn"
           onClick={() => {
             const moved = RANGE_ORDER.some((k) => String(ranges[k]?.next) !== String(cfg.data.ranges[k].next));
-            if (moved && !confirmAsk('Du hast a „nächste Nummer“ geändert. Übersprungene Nummern bleiben unbenutzt – the lässt sich not zurückdrehen. Speichern?')) return;
+            if (moved && !confirmAsk('You changed a “next number”. Skipped numbers stay unused – that cannot be undone. Save?')) return;
             void save();
           }}
         >
-          Speichern
+          Save
         </button>
       </div>
     </div>

@@ -176,7 +176,7 @@ function BuildsTab({ me }: { me?: WerkstattMe }) {
   if (!list.length)
     return (
       <Empty tour="wk-empty" action={<button className="btn" onClick={() => openBuild()}>{NAMES.build}</button>}>
-        Noch keine Aufträge. Beschreibe, was du dir wünschst – die KI schlägt einen Plan vor und baut ihn nach deiner Bestätigung.
+        No builds yet. Describe what you want – the AI proposes a plan and builds it after you confirm.
         {me && !me.can_build ? ` (${me.reason})` : ''}
       </Empty>
     );
@@ -312,7 +312,7 @@ function ApprovalsTab() {
       <h3>Warten auf Freigabe</h3>
       {waiting.length ? waiting.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">Nichts offen.</p>}
       <h3>Letzte Aufträge der Agentur</h3>
-      {rest.length ? rest.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">Noch keine Aufträge.</p>}
+      {rest.length ? rest.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">No builds yet.</p>}
       <h3>KI-Budget je Sub-Account</h3>
       <div className="table-wrap">
         <table>

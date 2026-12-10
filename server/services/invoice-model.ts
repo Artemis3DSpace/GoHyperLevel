@@ -58,26 +58,26 @@ export interface TaxModeDef {
 }
 
 export const TAX_MODES: Record<TaxMode, TaxModeDef> = {
-  standard: { label: 'Regelbesteuerung (19 % / 7 %)', note: '', category: null },
-  small_business: { label: 'Kleinunternehmer (§ 19 UStG)', note: 'Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.', category: 'E' },
+  standard: { label: 'Standard VAT (19% / 7%)', note: '', category: null },
+  small_business: { label: 'Small-business scheme (§ 19 UStG)', note: 'Under § 19 UStG no VAT is charged.', category: 'E' },
   reverse_charge: {
-    label: 'Reverse Charge (Steuerschuldner ist der Empfänger)',
-    note: 'Steuerschuldnerschaft des Leistungsempfängers (Reverse Charge) gemäß § 13b UStG bzw. Art. 196 MwStSystRL.',
+    label: 'Reverse charge (recipient is liable for the tax)',
+    note: 'Tax liability of the recipient (reverse charge) under § 13b UStG / Art. 196 VAT Directive.',
     category: 'AE',
     vatex: 'VATEX-EU-AE',
     needsBuyerVat: true,
     needsSellerVat: true,
   },
   ig_supply: {
-    label: 'Innergemeinschaftliche Lieferung (steuerfrei)',
-    note: 'Steuerfreie innergemeinschaftliche Lieferung gemäß § 4 Nr. 1b i. V. m. § 6a UStG.',
+    label: 'Intra-community supply (zero-rated)',
+    note: 'Zero-rated intra-community supply under § 4 No. 1b in conjunction with § 6a UStG.',
     category: 'K',
     vatex: 'VATEX-EU-IC',
     needsBuyerVat: true,
     needsSellerVat: true,
   },
-  export: { label: 'Ausfuhrlieferung in ein Drittland (steuerfrei)', note: 'Steuerfreie Ausfuhrlieferung gemäß § 4 Nr. 1a i. V. m. § 6 UStG.', category: 'G', vatex: 'VATEX-EU-G' },
-  tax_free: { label: 'Sonstige Steuerbefreiung (§ 4 UStG)', note: 'Steuerfreie Leistung gemäß § 4 Nr. … UStG.', category: 'E' },
+  export: { label: 'Export to a third country (zero-rated)', note: 'Zero-rated export supply under § 4 No. 1a in conjunction with § 6 UStG.', category: 'G', vatex: 'VATEX-EU-G' },
+  tax_free: { label: 'Other VAT exemption (§ 4 UStG)', note: 'VAT-exempt supply under § 4 No. … UStG.', category: 'E' },
 };
 export const isTaxMode = (v: unknown): v is TaxMode => typeof v === 'string' && Object.hasOwn(TAX_MODES, v);
 

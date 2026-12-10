@@ -68,18 +68,17 @@ export function HubSpotImport() {
     <div className="card hs-import" data-tour="hs-import">
       <h2>Von HubSpot umziehen</h2>
       <p className="muted">
-        Holt Owner (als Nutzer per E-Mail), Kontakte mit allen eigenen Eigenschaften, Firmen, Deals mit Pipelines, Notizen, Aufgaben, Anrufe/E-Mails/Meetings als Verlauf, Tickets und Listen (als Tags) in diesen Sub-Account. Mehrfach ausführbar – aktualisiert statt zu verdoppeln; ein
-        abgebrochener Import macht an derselben Stelle weiter.
+        Pulls owners (as users by email), contacts with custom properties, companies, deals with pipelines, notes, tasks, calls/emails/meetings as timeline, tickets and lists (as tags) into this sub-account. Safe to re-run – updates instead of duplicating; an interrupted import resumes where it left off.
       </p>
       <ol className="muted small">
         <li>
-          In HubSpot: <strong>Einstellungen → Integrationen → Private Apps → „Private App erstellen“</strong>.
+          In HubSpot: <strong>Settings → Integrations → Private Apps → “Create private app”</strong>.
         </li>
         <li>
           Scopes (lesen): <code>crm.objects.contacts.read</code>, <code>crm.objects.companies.read</code>, <code>crm.objects.deals.read</code>, <code>crm.objects.owners.read</code>, <code>crm.schemas.contacts.read</code>, <code>crm.lists.read</code>, <code>tickets</code>,{' '}
           <code>sales-email-read</code>.
         </li>
-        <li>Token (pat-…) hier eintragen – er wird verschlüsselt gespeichert und nie wieder angezeigt.</li>
+        <li>Enter the token (pat-…) here – it is stored encrypted and never shown again.</li>
       </ol>
 
       {s.connection.connected ? (

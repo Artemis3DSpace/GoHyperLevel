@@ -7,10 +7,10 @@ import { MoreFields } from '../areas/fields';
 /** KI-Telefonagent: settings card (Einstellungen → Telefonie), call details in the call log, workflow filter. */
 
 const MODES: [string, string][] = [
-  ['off', 'Nie – der Agent ist aus'],
-  ['no_answer', 'Wenn niemand abnimmt (statt Voicemail)'],
-  ['after_hours', 'Außerhalb the Geschäftszeiten (Zeiten siehe oben)'],
-  ['always', 'Immer – der Agent nimmt jeden Anruf an'],
+  ['off', 'Never – the agent is off'],
+  ['no_answer', 'When nobody answers (instead of voicemail)'],
+  ['after_hours', 'Outside business hours (times above)'],
+  ['always', 'Always – the agent answers every call'],
 ];
 
 export const VOICE_OUTCOMES: [string, string][] = [
@@ -88,11 +88,11 @@ export function VoiceAiSettings() {
         <Textarea value={s.greeting} onChange={(v) => set({ greeting: v })} rows={2} />
       </Field>
       <Field label="Instructions" hint="what soll the Agent tun – and what not?" tour="voice-instructions">
-        <Textarea value={s.instructions} onChange={(v) => set({ instructions: v })} rows={4} placeholder="Vergib Termine for Erstgespräche. for Notfällen immediately weiterverbinden. Nenne no Preise." />
+        <Textarea value={s.instructions} onChange={(v) => set({ instructions: v })} rows={4} placeholder="Book discovery calls. Transfer emergencies immediately. Do not quote prices." />
       </Field>
       <MoreFields id="voice-ai-persona" values={[s.persona]}>
-        <Field label="Persona am Telefon" hint="Ergänzt Tonfall and Wissen from „KI-Assistent“.">
-          <Textarea value={s.persona} onChange={(v) => set({ persona: v })} rows={4} placeholder="Ruhig, freundlich, siezt die Anrufer. Stellt sich als Assistenz der Praxis vor." />
+        <Field label="Phone persona" hint="Adds tone and knowledge from “AI assistant”.">
+          <Textarea value={s.persona} onChange={(v) => set({ persona: v })} rows={4} placeholder="Calm, friendly, uses formal address. Introduces itself as the practice assistant." />
         </Field>
       </MoreFields>
       <Field label="Verabschiedung">
@@ -123,7 +123,7 @@ export function VoiceAiSettings() {
       )}
       <Check checked={s.sms_link} onChange={(v) => set({ sms_link: v })} label="Auf Wunsch den Link zur Online-Buchung per SMS schicken" />
       <Check checked={s.tasks} onChange={(v) => set({ tasks: v })} label="Nachrichten as Rückruf-Aufgabe anlegen (and Aufgaben on Wunsch)" />
-      <Check checked={s.transfer} onChange={(v) => set({ transfer: v })} label="to einen Menschen weiterverbinden, wenn the Anrufer the möchte" />
+      <Check checked={s.transfer} onChange={(v) => set({ transfer: v })} label="Transfer to a person when the caller wants that" />
       {s.transfer && (
         <div className="voice-indent">
           <Field label="Weiterverbinden an" hint={`Leer = wie oben eingestellt${d.forward?.length ? ` (${d.forward.join(', ')})` : ''} plus erreichbare Browser-Telefone. Nimmt niemand ab, nimmt der Agent eine Nachricht auf.`}>
@@ -148,7 +148,7 @@ export function VoiceAiSettings() {
       <Check checked={s.notify_push} onChange={(v) => set({ notify_push: v })} label="Push-Benachrichtigung aufs Handy (wenn eingeschaltet)" />
       <MoreFields id="voice-ai-limits" label="Grenzen and Kosten">
       <div className="grid2">
-        <Field label="Höchstdauer (Minuten)">
+        <Field label="Maximum duration (minutes)">
           <Input type="number" min={1} max={30} value={s.max_minutes} onChange={(v) => set({ max_minutes: Number(v) })} />
         </Field>
         <Field label="Höchstens Gesprächsrunden je Anruf" hint="Danach verabschiedet sich der Agent; das Team bekommt die Zusammenfassung.">

@@ -17,14 +17,14 @@ export type VoiceMode = (typeof VOICE_MODES)[number];
 
 /** German neural voices Twilio's <Say> offers (Amazon Polly and Google). */
 export const VOICES: { id: string; label: string }[] = [
-  { id: 'Polly.Vicki-Neural', label: 'Vicki – weiblich (Amazon Polly, neural)' },
-  { id: 'Polly.Daniel-Neural', label: 'Daniel – männlich (Amazon Polly, neural)' },
-  { id: 'Google.de-DE-Neural2-F', label: 'Google Neural2 F – weiblich' },
-  { id: 'Google.de-DE-Neural2-C', label: 'Google Neural2 C – weiblich' },
-  { id: 'Google.de-DE-Neural2-B', label: 'Google Neural2 B – männlich' },
-  { id: 'Google.de-DE-Neural2-D', label: 'Google Neural2 D – männlich' },
-  { id: 'Google.de-DE-Wavenet-F', label: 'Google WaveNet F – weiblich' },
-  { id: 'Google.de-DE-Wavenet-B', label: 'Google WaveNet B – männlich' },
+  { id: 'Polly.Vicki-Neural', label: 'Vicki – female (Amazon Polly, neural)' },
+  { id: 'Polly.Daniel-Neural', label: 'Daniel – male (Amazon Polly, neural)' },
+  { id: 'Google.de-DE-Neural2-F', label: 'Google Neural2 F – female' },
+  { id: 'Google.de-DE-Neural2-C', label: 'Google Neural2 C – female' },
+  { id: 'Google.de-DE-Neural2-B', label: 'Google Neural2 B – male' },
+  { id: 'Google.de-DE-Neural2-D', label: 'Google Neural2 D – male' },
+  { id: 'Google.de-DE-Wavenet-F', label: 'Google WaveNet F – female' },
+  { id: 'Google.de-DE-Wavenet-B', label: 'Google WaveNet B – male' },
 ];
 export const LANGUAGE = 'de-DE';
 
@@ -109,7 +109,7 @@ export function cleanVoiceSettings(b: any, cur: VoiceAiSettings): VoiceAiSetting
     out.voice = b.voice;
   }
   if (b.language !== undefined && b.language !== LANGUAGE) throw bad('Sprache: nur Deutsch (de-DE)');
-  if (b.max_minutes !== undefined) out.max_minutes = clampInt(b.max_minutes, 1, 30, 'Höchstdauer (Minuten)');
+  if (b.max_minutes !== undefined) out.max_minutes = clampInt(b.max_minutes, 1, 30, 'Maximum duration (minutes)');
   if (b.max_turns !== undefined) out.max_turns = clampInt(b.max_turns, 2, 40, 'Höchstzahl Gesprächsrunden');
   if (b.transfer_number !== undefined) {
     const n = normalizePhone(String(b.transfer_number ?? ''));
