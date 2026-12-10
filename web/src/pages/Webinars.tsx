@@ -26,7 +26,7 @@ function NewWebinar({ onClose }: { onClose: () => void }) {
   };
   return (
     <Modal
-      title="Neues Webinar"
+      title="New webinar"
       onClose={onClose}
       footer={
         <>
@@ -76,7 +76,7 @@ function WebinarList() {
     <>
       <PageHead title="Webinars" sub="the Video läuft to Termin – for alle Angemeldeten zur gleichen Zeit. with Anmeldeseite, Erinnerungen, Fragen, Umfragen and Angebot.">
         <button className="btn" data-tour="webinars-new" onClick={() => setCreating(true)}>
-          <Icon name="webinar" /> Neues Webinar
+          <Icon name="webinar" /> New webinar
         </button>
       </PageHead>
       {loading && !data ? (
@@ -88,7 +88,7 @@ function WebinarList() {
           tour="webinars-empty"
           action={
             <button className="btn" onClick={() => setCreating(true)}>
-              Erstes Webinar anlegen
+              Create first webinar
             </button>
           }
         >

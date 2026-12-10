@@ -40,7 +40,7 @@ const COMPANY_FIELDS: [string, string][] = [
 const ATTR_FIELDS: [string, string][] = [
   ['attribution.first_source', 'Erste Quelle (UTM)'],
   ['attribution.last_source', 'Letzte Quelle (UTM)'],
-  ['attribution.first_medium', 'Erstes Medium'],
+  ['attribution.first_medium', 'First medium'],
   ['attribution.last_medium', 'Letztes Medium'],
   ['attribution.first_campaign', 'Erste Kampagne'],
   ['attribution.last_campaign', 'Letzte Kampagne'],
@@ -123,7 +123,7 @@ function ModelEditor({ model, meta, onSaved, onDeleted }: { model: any; meta: an
         <div className="card" data-tour="ls-model">
           <div className="row" style={{ alignItems: 'center' }}>
             <div className="grow">
-              <Input value={m.name} onChange={(v) => setM({ ...m, name: v })} aria-label="Name des Modells" className="ls-name" />
+              <Input value={m.name} onChange={(v) => setM({ ...m, name: v })} aria-label="Model name" className="ls-name" />
             </div>
             <Check checked={m.active} onChange={(v) => setM({ ...m, active: v })} label="Active" />
             <Check checked={m.is_primary} onChange={(v) => setM({ ...m, is_primary: v || model.is_primary })} label="Haupt-Score (Kontaktliste)" />
@@ -148,7 +148,7 @@ function ModelEditor({ model, meta, onSaved, onDeleted }: { model: any; meta: an
           </button>
           <p className="muted small">Negative Punkte ziehen ab (z. B. Freemail-Adresse, Wettbewerber-Domain). Der Score fällt nie unter 0.</p>
           <div className="actions" style={{ justifyContent: 'flex-end' }}>
-            <button className="btn danger" onClick={async () => confirmAsk(`Modell „${model.name}“ löschen? Alle Scores und der Verlauf gehen verloren.`) && (await act(() => api.del(`/api/lead-scoring/models/${model.id}`), 'Deleted')) && onDeleted()}>
+            <button className="btn danger" onClick={async () => confirmAsk(`Delete model “${model.name}”? All scores and history will be lost.`) && (await act(() => api.del(`/api/lead-scoring/models/${model.id}`), 'Deleted')) && onDeleted()}>
               Löschen
             </button>
             <button className="btn secondary" onClick={() => act(() => api.post(`/api/lead-scoring/models/${model.id}/recalculate`), 'Neu berechnet').then((r) => r && onSaved({ ...model, stats: r }))}>
@@ -242,7 +242,7 @@ export function LeadScoring() {
     const m = await act(
       () =>
         api.post('/api/lead-scoring/models', {
-          name: models.length ? `Modell ${models.length + 1}` : 'Lead score',
+          name: models.length ? `Model ${models.length + 1}` : 'Lead score',
           rules: [
             { kind: 'event', event: 'form.submitted', points: 10, max_points: 30 },
             { kind: 'event', event: 'email.clicked', points: 5, max_points: 25 },
@@ -252,28 +252,28 @@ export function LeadScoring() {
           decay: { percent: 10, days: 30 },
           max_score: 100,
         }),
-      'Modell angelegt',
+      'Model created',
     );
     if (m) (await list.reload(), setSel(m.id));
   };
   return (
     <>
-      <PageHead title="Lead scoring" sub="Punkte for passende Eigenschaften and Aktivität – Schwellen wie MQL and SQL starten Workflows">
+      <PageHead title="Lead scoring" sub="Points for matching properties and activity – thresholds like MQL and SQL start workflows">
         <button className="btn" data-tour="ls-new" onClick={create}>
-          + Modell
+          + Model
         </button>
       </PageHead>
       {!list.data || !meta.data ? (
         <Spinner />
       ) : !cur ? (
-        <Empty tour="ls-empty" action={<button className="btn" onClick={create}>Erstes Scoring-Modell anlegen</button>}>Noch kein Lead-Scoring. Wir starten mit einer Vorlage (Formulare, Klicks, Termine), die du anpasst.</Empty>
+        <Empty tour="ls-empty" action={<button className="btn" onClick={create}>Create first scoring model</button>}>No lead scoring yet. We start with a template (forms, clicks, appointments) that you can adapt.</Empty>
       ) : (
         <>
           {models.length > 1 && (
             <div className="views-bar">
               {models.map((m) => (
                 <button key={m.id} className={`chip${m.id === cur.id ? ' on' : ''}`} onClick={() => setSel(m.id)}>
-                  {m.is_primary && <Icon name="crown" size={13} />} {m.name} {!m.active && <span className="muted small">(pausiert)</span>}
+                  {m.is_primary && <Icon name="crown" size={13} />} {m.name} {!m.active && <span className="muted small">(paused)</span>}
                 </button>
               ))}
             </div>
@@ -408,7 +408,7 @@ export function LeadScoreFilter({ value, onChange }: { value: ScoreFilterValue; 
 export function LeadScoreTriggerFilter({ type, config, set }: { type: string; config: any; set: (p: any) => void }) {
   const models = useLoad(() => api.get<any[]>('/api/lead-scoring/models'), []);
   const model = (models.data ?? []).find((m) => m.id === config.model_id) ?? (models.data ?? []).find((m) => m.is_primary);
-  if (models.data && !models.data.length) return <p className="muted small">Erst unter <Link to="lead-scoring">Lead-Scoring</Link> ein Modell anlegen.</p>;
+  if (models.data && !models.data.length) return <p className="muted small">First create a model under <Link to="lead-scoring">Lead scoring</Link>.</p>;
   return (
     <>
       <Field label="Model">

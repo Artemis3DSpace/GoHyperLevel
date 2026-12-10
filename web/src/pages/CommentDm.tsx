@@ -19,7 +19,7 @@ const PLATFORM: [string, string][] = [
 const MODE: [string, string][] = [
   ['contains', 'enthält the Stichwort (ganzes Wort)'],
   ['exact', 'ist genau das Stichwort'],
-  ['any', 'jeder Kommentar'],
+  ['any', 'any comment'],
 ];
 const platformLabel = (p: string) => (p === 'facebook' ? 'Facebook' : p === 'both' ? 'Instagram + Facebook' : 'Instagram');
 
@@ -64,7 +64,7 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
   };
   const problem =
     r.match_mode !== 'any' && !r.keywords.length
-      ? 'Mindestens a Stichwort – or „jeder Kommentar“ wählen.'
+      ? 'Enter at least one keyword – or choose “any comment”.'
       : !r.dm_text.trim() && !r.link_url.trim() && !r.buttons.length
         ? 'the Direktnachricht braucht einen Text, einen Link or Buttons.'
         : r.scope === 'post' && !r.media_id.trim()
@@ -72,7 +72,7 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
           : '';
   const save = async () => {
     const body = { ...r, public_replies: r.public_replies.map((x) => x.trim()).filter(Boolean), buttons: r.buttons.filter((b) => b.title.trim()) };
-    if (await act(() => (rule ? api.patch(`/api/ig-comments/rules/${rule.id}`, body) : api.post('/api/ig-comments/rules', body)), 'Regel gespeichert')) {
+    if (await act(() => (rule ? api.patch(`/api/ig-comments/rules/${rule.id}`, body) : api.post('/api/ig-comments/rules', body)), 'Rule saved')) {
       onSaved();
       onClose();
     }
@@ -80,7 +80,7 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
   const setBtn = (i: number, p: Partial<Rule['buttons'][number]>) => set({ buttons: r.buttons.map((b, j) => (j === i ? { ...b, ...p } : b)) });
   return (
     <Modal
-      title={rule ? `Regel: ${rule.name}` : 'Neue Regel'}
+      title={rule ? `Rule: ${rule.name}` : 'New rule'}
       wide
       onClose={onClose}
       footer={
@@ -99,7 +99,7 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
           <Input value={r.name} onChange={(v) => set({ name: v })} maxLength={120} placeholder="Stichwort „Guide“" />
         </Field>
         <Field label="Trigger">
-          <Select value={r.kind} onChange={(v) => set({ kind: v as Rule['kind'], ...(v === 'story_reply' ? { platform: 'instagram', scope: 'all' as const } : {}) })} options={[['comment', 'Kommentar under einem Beitrag or Reel'], ['story_reply', 'Antwort auf eine Instagram-Story']]} />
+          <Select value={r.kind} onChange={(v) => set({ kind: v as Rule['kind'], ...(v === 'story_reply' ? { platform: 'instagram', scope: 'all' as const } : {}) })} options={[['comment', 'Comment under a post or reel'], ['story_reply', 'Reply to an Instagram story']]} />
         </Field>
       </div>
       <div className="cr-form-row" data-tour="igc-where">
@@ -149,7 +149,7 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
         </Field>
       )}
       {!story && (
-        <Field label="Öffentliche Antwort under the Kommentar (rotiert)" hint="Mehrere Texte wechseln sich ab – gleiche Texte under vielen Kommentaren können as Spam gelten. Leer = no öffentliche Antwort.">
+        <Field label="Public reply under the comment (rotates)" hint="Mehrere Texte wechseln sich ab – gleiche Texte under vielen Kommentaren können as Spam gelten. Leer = no öffentliche Antwort.">
           <div className="cr-lines" data-tour="igc-public">
             {r.public_replies.map((t, i) => (
               <div className="cr-line" key={i}>
@@ -224,7 +224,7 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
         </Field>
       </div>
       <Check checked={r.once_per_person} onChange={(v) => set({ once_per_person: v })} label="Jede Person bekommt die Direktnachricht nur einmal" />
-      <Check checked={r.enabled} onChange={(v) => set({ enabled: v })} label="Regel ist aktiv" />
+      <Check checked={r.enabled} onChange={(v) => set({ enabled: v })} label="Rule is active" />
     </Modal>
   );
 }
@@ -238,7 +238,7 @@ function TestBox({ rules }: { rules: number }) {
     if (r) setRes(r);
   };
   return (
-    <Panel title="Regel testen" sub="Schreib einen Beispielkommentar – es wird nichts gesendet." tour="igc-test">
+    <Panel title="Test rule" sub="Schreib einen Beispielkommentar – es wird nichts gesendet." tour="igc-test">
       <div className="cr-form-row">
         <Field label="Comment">
           <Input value={text} onChange={setText} placeholder="Guide bitte 🙏" onKeyDown={(e) => e.key === 'Enter' && text && void run()} />
@@ -261,7 +261,7 @@ function TestBox({ rules }: { rules: number }) {
             {res.tags.length > 0 && <p className="small">Tags: {res.tags.join(', ')}</p>}
           </Callout>
         ) : (
-          <Callout tone="warn">Kein Treffer – dieser Kommentar löst keine Regel aus.</Callout>
+          <Callout tone="warn">No match – this comment does not trigger a rule.</Callout>
         ))}
     </Panel>
   );
@@ -284,7 +284,7 @@ export function CommentDm() {
     if (await act(() => api.patch(`/api/ig-comments/rules/${r.id}`, { enabled: !r.enabled }))) rules.reload();
   };
   const remove = async (r: any) => {
-    if (!confirmAsk(`Die Regel „${r.name}“ löschen?`)) return;
+    if (!confirmAsk(`Delete rule “${r.name}”?`)) return;
     if (await act(() => api.del(`/api/ig-comments/rules/${r.id}`), 'Rule deleted')) refresh();
   };
   const subscribe = async () => {
@@ -295,22 +295,22 @@ export function CommentDm() {
     <div className="cr cr-igc">
       <PageHead title="Comment to DM" sub="Jemand kommentiert „Guide“ under your Beitrag – du antwortest öffentlich, schickst privat the Link, legst the Kontakt to and startest einen Workflow.">
         <button className="btn" data-tour="igc-new" disabled={!connected} onClick={() => setEditing({})}>
-          <Icon name="instagram" /> Neue Regel
+          <Icon name="instagram" /> New rule
         </button>
       </PageHead>
       {s && !connected && (
         <Callout tone="warn" tour="igc-connect">
-          <strong>Instagram oder Facebook ist noch nicht verbunden.</strong> Trage unter <Link to="settings/channels">Einstellungen → Kanäle</Link> Seiten-ID, Seiten-Token und Instagram-Konto ein. Die nötigen Berechtigungen der Meta-App stehen in der Anleitung.
+          <strong>Instagram or Facebook is not connected yet.</strong> Enter the page ID, page token and Instagram account under <Link to="settings/channels">Settings → Channels</Link>. The required Meta app permissions are in the guide.
         </Callout>
       )}
       <SortableGrid id="igc-stats" className="stats" data-tour="igc-stats">
         <Stat label="Treffer (7 Tage)" value={s?.last_7_days.matches ?? '–'} />
         <Stat label="Direktnachrichten gesendet" value={s?.last_7_days.dms ?? '–'} />
-        <Stat label="Failed" value={s?.last_7_days.failed ?? '–'} sub={s?.last_7_days.failed ? 'Details unter „Letzte Treffer“' : undefined} />
+        <Stat label="Failed" value={s?.last_7_days.failed ?? '–'} sub={s?.last_7_days.failed ? 'Details unter „Recent matches“' : undefined} />
         <Stat label="Gebremst (Limit)" value={s?.last_7_days.rate_limited ?? '–'} />
       </SortableGrid>
       <div className="cr-panels two">
-        <Panel title="Rules" sub="the erste passende Regel gewinnt; a Regel for einen bestimmten Beitrag schlägt a for alle." tour="igc-rules" wide>
+        <Panel title="Rules" sub="The first matching rule wins; a rule for a specific post beats one for all posts." tour="igc-rules" wide>
           {rules.loading && !rules.data ? (
             <Spinner />
           ) : rules.data?.length ? (
@@ -346,7 +346,7 @@ export function CommentDm() {
                 >
                   <strong>{r.name}</strong> <span className="muted">· {r.kind === 'story_reply' ? 'Story-Antwort' : platformLabel(r.platform)}{r.scope === 'post' ? ` · ${r.media_label || r.media_id}` : ''}</span>
                   <div className="cr-sub">
-                    {r.match_mode === 'any' ? 'Jeder Kommentar' : r.keywords.map((k: string) => `„${k}“`).join(', ')} → {r.dm_text ? `„${r.dm_text.slice(0, 70)}${r.dm_text.length > 70 ? '…' : ''}“` : r.link_url}
+                    {r.match_mode === 'any' ? 'Any comment' : r.keywords.map((k: string) => `„${k}“`).join(', ')} → {r.dm_text ? `„${r.dm_text.slice(0, 70)}${r.dm_text.length > 70 ? '…' : ''}“` : r.link_url}
                   </div>
                   <div className="cr-sub">
                     {r.stats.matches} Treffer · {r.stats.dms} Nachrichten · {r.stats.replies} öffentliche Antworten{r.stats.failed ? ` · ${r.stats.failed} Fehler` : ''}
@@ -356,11 +356,11 @@ export function CommentDm() {
               ))}
             </div>
           ) : (
-            <Empty action={connected ? <button className="btn" onClick={() => setEditing({})}>Erste Regel anlegen</button> : undefined}>Noch keine Regel.</Empty>
+            <Empty action={connected ? <button className="btn" onClick={() => setEditing({})}>Create first rule</button> : undefined}>No rules yet.</Empty>
           )}
         </Panel>
         <TestBox rules={rules.data?.length ?? 0} />
-        <Panel title="Verbindung zu Meta" sub="Kommentare kommen over the Webhook deiner Meta-App to." tour="igc-connection">
+        <Panel title="Meta connection" sub="Comments arrive via your Meta app webhook." tour="igc-connection">
           <div className="cr-list">
             <Item side={<Badge tone={s?.instagram.configured ? 'green' : 'gray'}>{s?.instagram.configured ? 'connected' : 'not connected'}</Badge>}>
               <strong>Instagram</strong>
@@ -373,7 +373,7 @@ export function CommentDm() {
           </div>
           <div className="actions" style={{ margin: '12px 0' }}>
             <button className="btn secondary" disabled={!connected} onClick={subscribe} data-tour="igc-subscribe">
-              Kommentare abonnieren
+              Subscribe to comments
             </button>
           </div>
           {sub && (
@@ -385,9 +385,9 @@ export function CommentDm() {
               ))}
             </Callout>
           )}
-          <Fold title="Webhook and Berechtigungen">
+          <Fold title="Webhook and permissions">
             <p className="small">
-              Callback-URL in der Meta-App (Webhooks): <span className="cr-code">{s?.webhook_url}</span>
+              Callback URL in the Meta app (webhooks): <span className="cr-code">{s?.webhook_url}</span>
             </p>
             <p className="small">
               <strong>Instagram:</strong> Felder {s?.webhook_fields.instagram.join(', ')} · Berechtigungen {s?.permissions.instagram.join(', ')}
@@ -397,7 +397,7 @@ export function CommentDm() {
             </p>
             <p className="small muted">Für fremde Konten braucht die App „Advanced Access“ (App Review). Für dein eigenes Konto reicht der Entwicklermodus.</p>
           </Fold>
-          <Fold title="Regeln von Meta">
+          <Fold title="Rules from Meta">
             <ul className="small" style={{ margin: 0, paddingLeft: 20 }}>
               {(s?.policy ?? []).map((p: string) => (
                 <li key={p}>{p}</li>
@@ -405,7 +405,7 @@ export function CommentDm() {
             </ul>
           </Fold>
         </Panel>
-        <Panel title="Letzte Treffer" sub="Was mit den letzten Kommentaren passiert ist." wide tour="igc-events">
+        <Panel title="Recent matches" sub="What happened with the recent comments." wide tour="igc-events">
           {events.data?.length ? (
             <div className="cr-list">
               {events.data.map((e) => (
@@ -421,7 +421,7 @@ export function CommentDm() {
               ))}
             </div>
           ) : (
-            <Empty>Noch kein Kommentar hat eine Regel getroffen.</Empty>
+            <Empty>No comment has matched a rule yet.</Empty>
           )}
         </Panel>
       </div>

@@ -151,7 +151,7 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz?: any; onClose: () => voi
   };
   return (
     <Modal
-      title={quiz ? `Quiz: ${quiz.title}` : 'Neues Quiz'}
+      title={quiz ? `Quiz: ${quiz.title}` : 'New quiz'}
       wide
       onClose={onClose}
       footer={
@@ -261,13 +261,13 @@ function QuizzesTab() {
   };
   return (
     <Panel
-      title="Quizze"
+      title="Quizzes"
       sub="a Quiz is a Lektion with Fragen. Es wertet selbst from and sperrt on Wunsch the nächste Lektion until to Bestehen."
       wide
       tour="quiz-list"
       actions={
         <button className="btn" data-tour="quiz-new" onClick={() => setEditing({})}>
-          <Icon name="award" /> Neues Quiz
+          <Icon name="award" /> New quiz
         </button>
       }
     >
@@ -316,7 +316,7 @@ function QuizzesTab() {
           ))}
         </div>
       ) : (
-        <Empty action={<button className="btn" onClick={() => setEditing({})}>Erstes Quiz anlegen</button>}>Noch kein Quiz. Lege es an einer Lektion deines Kurses an.</Empty>
+        <Empty action={<button className="btn" onClick={() => setEditing({})}>Create first quiz</button>}>No quiz yet. Create one on a lesson in your course.</Empty>
       )}
       {editing && <QuizDialog quiz={editing.id ? editing : undefined} onClose={() => setEditing(null)} onSaved={list.reload} />}
       {attempts && <AttemptsDialog quiz={attempts} onClose={() => setAttempts(null)} />}
@@ -330,7 +330,7 @@ export function Quizzes({ tab: tabParam }: { tab?: string }) {
   const pending = (reviews.data?.counts?.quiz_attempts ?? 0) + (reviews.data?.counts?.assignment_submissions ?? 0);
   return (
     <div className="cr cr-quizzes">
-      <PageHead title="Quizzes & certificates" sub="Wissen check, Aufgaben abnehmen and Zertifikate ausstellen – direkt in deinen Kursen.">
+      <PageHead title="Quizzes & certificates" sub="Check knowledge, review assignments and issue certificates – directly in your courses.">
         <Link to="courses" className="btn secondary">
           Zu den Kursen
         </Link>
@@ -345,10 +345,10 @@ export function Quizzes({ tab: tabParam }: { tab?: string }) {
       )}
       <Tabs
         tabs={[
-          ['quizzes', 'Quizze'],
+          ['quizzes', 'Quizzes'],
           ['assignments', 'Tasks'],
           ['reviews', `Prüfen${pending ? ` (${pending})` : ''}`],
-          ['certificates', 'Zertifikate'],
+          ['certificates', 'Certificates'],
         ]}
         value={tab}
         onChange={setTab}

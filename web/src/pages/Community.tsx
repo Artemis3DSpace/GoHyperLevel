@@ -107,12 +107,12 @@ export function Community({ tab: initial }: { tab?: string }) {
   const open = (groups.data ?? []).reduce((n, g) => n + (g.open_reports || 0), 0);
   return (
     <>
-      <PageHead title="Community" sub="Gruppen with Kanälen, Beiträgen, Terminen and Rangliste in Mitgliederbereich">
+      <PageHead title="Community" sub="Groups with channels, posts, events and a leaderboard in the members’ area">
         <button className="btn" data-tour="community-new" onClick={() => setModal(true)}>
-          + Neue Gruppe
+          + New group
         </button>
       </PageHead>
-      <Tabs tabs={[['groups', 'Gruppen'], ['reports', `Meldungen${open ? ` (${open})` : ''}`], ['settings', 'Settings']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['groups', 'Groups'], ['reports', `Reports${open ? ` (${open})` : ''}`], ['settings', 'Settings']]} value={tab} onChange={setTab} />
       {tab === 'reports' ? (
         <Reports onChange={groups.reload} />
       ) : tab === 'settings' ? (

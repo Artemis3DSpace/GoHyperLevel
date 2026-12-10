@@ -18,7 +18,7 @@ export function AdsAudiences() {
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <div>
-            <h2 style={{ margin: 0 }}>Zielgruppen aus Smart Lists</h2>
+            <h2 style={{ margin: 0 }}>Audiences from smart lists</h2>
             <p className="muted small" style={{ margin: '4px 0 0' }}>
               Deine Kontakte als Kundenliste bei Meta (Custom Audience) oder Google (Customer Match) – übertragen werden nur SHA-256-Hashes. Daraus lassen sich bei Meta Lookalikes machen.
             </p>
@@ -31,7 +31,7 @@ export function AdsAudiences() {
       {loading && !data ? (
         <Spinner />
       ) : !data?.length ? (
-        <Empty>Noch keine Zielgruppen. Lege eine Smart List an (Kontakte) und mach daraus eine Zielgruppe.</Empty>
+        <Empty>No audiences yet. Create a smart list (Contacts) and turn it into an audience.</Empty>
       ) : (
         <div className="table-wrap">
           <table className="t">

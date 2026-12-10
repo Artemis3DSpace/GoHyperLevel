@@ -33,8 +33,8 @@ export function Attribution({ tab }: { tab?: string }) {
       <Tabs
         tabs={[
           ['report', 'Report'],
-          ['ads', 'Werbung: CPL & ROAS'],
-          ['settings', 'Tracking & Werbekonten'],
+          ['ads', 'Ads: CPL & ROAS'],
+          ['settings', 'Tracking & ad accounts'],
         ]}
         value={t}
         onChange={(v) => navigate(`attribution/${v}`)}

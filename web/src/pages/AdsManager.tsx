@@ -18,10 +18,10 @@ import { SortableGrid } from '../sortable/Sortable';
 
 const TABS: [string, string][] = [
   ['campaigns', 'Campaigns'],
-  ['audiences', 'Zielgruppen'],
-  ['leads', 'Lead-Formulare'],
+  ['audiences', 'Audiences'],
+  ['leads', 'Lead forms'],
   ['rules', 'Rules'],
-  ['connections', 'Verbindungen'],
+  ['connections', 'Connections'],
 ];
 
 export function AdsManager({ path }: { path: string[] }) {
@@ -33,7 +33,7 @@ export function AdsManager({ path }: { path: string[] }) {
       <PageHead title="Ads" sub="Kampagnen for Meta and Google erstellen and steuern – alles is pausiert angelegt, aktiviert is with deiner Bestätigung.">
         {tab === 'campaigns' && (
           <button className="btn" data-tour="ads-new" onClick={() => navigate('ads/new')}>
-            + Neue Kampagne
+            + New campaign
           </button>
         )}
       </PageHead>

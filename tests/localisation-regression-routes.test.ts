@@ -61,6 +61,35 @@ describe('localisation regression routes (Batch 1 core)', () => {
   });
 });
 
+
+describe('localisation regression routes (Batch 2 marketing)', () => {
+  it('Ads / Attribution / Quizzes / Community / Lead scoring / Video studio chrome is UK English', () => {
+    const ads = read('web/src/pages/AdsManager.tsx');
+    expect(ads).toContain("['audiences', 'Audiences']");
+    expect(ads).toContain("['connections', 'Connections']");
+    expect(ads).not.toMatch(/Zielgruppen|Lead-Formulare/);
+
+    const attr = read('web/src/pages/Attribution.tsx');
+    expect(attr).toContain("['ads', 'Ads: CPL & ROAS']");
+
+    const qz = read('web/src/pages/Quizzes.tsx');
+    expect(qz).toContain("['quizzes', 'Quizzes']");
+    expect(qz).toContain("['certificates', 'Certificates']");
+
+    const com = read('web/src/pages/Community.tsx');
+    expect(com).toContain("['groups', 'Groups']");
+    expect(com).toContain('+ New group');
+
+    const ls = read('web/src/pages/LeadScoring.tsx');
+    expect(ls).toContain('Create first scoring model');
+    expect(ls).not.toMatch(/Erstes Scoring-Modell/);
+
+    const vs = read('web/src/pages/VideoStudio.tsx');
+    expect(vs).toContain('Connect OpenShorts');
+    expect(vs).toContain('Turn long videos into AI-picked shorts');
+  });
+});
+
 describe('localisation regression routes (P1)', () => {
   it('source files for trash / workshop / telephony / import / billing use UK English chrome', () => {
     const trash = read('web/src/undo/shared.ts');

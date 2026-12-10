@@ -39,6 +39,9 @@ node_modules
 signing.properties
 web/src/i18n/_gen/
 
-# Local DB backups (English localisation)
-demo-data/backups/
+# Local runtime data / demos / logs (never commit)
+demo-data/
+logs/
+**/secret
+**/pghl.db*
 

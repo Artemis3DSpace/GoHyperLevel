@@ -176,7 +176,7 @@ export function VideoStudio({ path = [] }: { path?: string[] }) {
   if (st.error) return <Empty>{st.error}</Empty>;
   if (!st.data) return <Spinner />;
   const s = st.data;
-  const head = <PageHead title="Video studio" sub="from langen Videos are KI-gewählte Shorts with Untertiteln – check, anpassen and direkt in Social Planner einplanen." />;
+  const head = <PageHead title="Video studio" sub="Turn long videos into AI-picked shorts with captions – review, edit and schedule them in Social Planner." />;
   if (!s.configured)
     return (
       <>
@@ -184,10 +184,10 @@ export function VideoStudio({ path = [] }: { path?: string[] }) {
         <div className="card vs-setup-hint">
           <Icon name="studio" size={28} />
           <h2>Noch nicht verbunden</h2>
-          <p className="muted">Das Video-Studio schneidet über OpenShorts – selbst gehostet neben HyperLevel oder über openshorts.app.</p>
+          <p className="muted">Video Studio cuts clips via OpenShorts – self-hosted beside HyperLevel or via openshorts.app.</p>
           {session.user.role === 'admin' ? (
             <button className="btn" onClick={() => navigate('agency/integrations/setup')}>
-              OpenShorts verbinden
+              Connect OpenShorts
             </button>
           ) : (
             <p className="muted small">Die Agentur richtet das unter Integrationen ein.</p>
@@ -239,7 +239,7 @@ function Jobs({ studio }: { studio: Studio }) {
         ) : jobs.data.length ? (
           jobs.data.map((j) => <JobRow key={j.id} j={j} />)
         ) : (
-          <Empty>Noch keine Shorts. Link einfügen oder Video hochladen – OpenShorts sucht die besten Momente.</Empty>
+          <Empty>No shorts yet. Paste a link or upload a video – OpenShorts finds the best moments.</Empty>
         )}
       </div>
     </div>
@@ -295,7 +295,7 @@ function NewJob({ studio, onCreated }: { studio: Studio; onCreated: () => void }
       const [min_seconds, max_seconds] = o.length ? o.length.split('-').map(Number) : [undefined, undefined];
       const { length: _len, ...rest } = o;
       await api.post('/api/video-studio/jobs', { url: mode === 'url' ? url.trim() : undefined, upload_id, title: title.trim() || undefined, options: { ...rest, min_seconds, max_seconds, clips: o.clips ? Number(o.clips) : undefined, dub_language: o.dub_language || undefined } });
-      toast(mode === 'file' ? 'Hochgeladen – OpenShorts legt los' : 'Job gestartet');
+      toast(mode === 'file' ? 'Uploaded – OpenShorts is starting' : 'Job started');
       setUrl('');
       setFile(null);
       setTitle('');

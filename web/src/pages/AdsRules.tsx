@@ -156,7 +156,7 @@ function RuleModal({ rule, onClose, onDone }: { rule: any; onClose: () => void; 
   };
   return (
     <AdsModal
-      title={rule.id ? 'Change rule' : 'Neue Regel'}
+      title={rule.id ? 'Change rule' : 'New rule'}
       onClose={onClose}
       footer={
         <>

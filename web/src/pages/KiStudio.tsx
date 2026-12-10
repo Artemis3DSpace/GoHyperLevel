@@ -40,7 +40,7 @@ export function KiStudio({ tab: initial }: { tab?: string }) {
           ['video', 'Video'],
           ['audio', 'Audio'],
           ['sprache', 'Language'],
-          ['anbieter', 'Eigene Anbieter'],
+          ['anbieter', 'Custom providers'],
         ]}
       />
       {meta.loading && !meta.data ? (
@@ -189,7 +189,7 @@ function Generator({ cap, meta, prefill, onStarted }: { cap: Capability; meta: G
         </Field>
       </div>
       {isCustom && (
-        <Field label="HTTP-Vorlage" tour="gm-template" hint={templates.length ? undefined : 'Noch keine Vorlage – unter „Eigene Anbieter“ anlegen'}>
+        <Field label="HTTP-Vorlage" tour="gm-template" hint={templates.length ? undefined : 'Noch keine Vorlage – create under “Custom providers”'}>
           <Select value={f.template_id ?? ''} onChange={(v) => set({ template_id: v })} placeholder="Neueste Vorlage" options={templates.map((x) => [x.id, x.name])} />
         </Field>
       )}
