@@ -23,7 +23,7 @@ const DAYS: [string, string][] = [
 ];
 const MODES: [string, string][] = [
   ['off', 'from – nur suggestions for the Team'],
-  ['after_hours', 'Außerhalb the Geschäftszeiten antworten'],
+  ['after_hours', 'Reply outside business hours'],
   ['always', 'Immer antworten'],
 ];
 const STATUS: Record<string, [string, 'green' | 'red' | 'yellow']> = { ok: ['ok', 'green'], error: ['Error', 'red'], blocked: ['Limit', 'yellow'] };
@@ -80,7 +80,7 @@ export function AiSettings() {
   const saveBtn = (
     <p>
       <button className="btn" onClick={() => save()}>
-        Speichern
+        Save
       </button>
     </p>
   );
@@ -107,7 +107,7 @@ export function AiSettings() {
       </div>
       <Tabs
         tabs={[
-          ['setup', 'Einrichtung'],
+          ['setup', 'Setup'],
           ['knowledge', 'Wissen'],
           ['bot', 'Live-Chat-Bot'],
           ['usage', 'Nutzung & Limit'],
@@ -122,10 +122,10 @@ export function AiSettings() {
           <>
           <Field
             tour="ai-key"
-            label="Anthropic-API-Schlüssel"
+            label="Anthropic-API key"
             hint={
               <>
-                Bekommst du in der <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic Console</a> unter „API Keys“. Er wird verschlüsselt gespeichert und nie wieder angezeigt; die Kosten laufen über dein Anthropic-Konto. <SignupLink id="anthropic" />
+                Bekommst du in der <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic Console</a> unter „API Keys“. Er wird stored encrypted und never shown again; die Kosten laufen über dein Anthropic-Konto. <SignupLink id="anthropic" />
               </>
             }
           >
@@ -135,25 +135,25 @@ export function AiSettings() {
                 <button className="btn small secondary" onClick={() => setEditKey(true)}>
                   Ersetzen
                 </button>
-                <button className="btn small secondary" onClick={() => confirmAsk('Schlüssel entfernen? the Assistent is then ausgeschaltet.') && save({ api_key: null, enabled: false })}>
+                <button className="btn small secondary" onClick={() => confirmAsk('Remove key? The assistant will then be switched off.') && save({ api_key: null, enabled: false })}>
                   Entfernen
                 </button>
               </div>
             ) : (
-              <Input type="password" autoComplete="off" value={key} onChange={setKey} placeholder={d.key_source === 'server' ? 'leer = Schlüssel des Servers nutzen' : 'sk-ant-…'} />
+              <Input type="password" autoComplete="off" value={key} onChange={setKey} placeholder={d.key_source === 'server' ? 'empty = use server key' : 'sk-ant-…'} />
             )}
           </Field>
-          {d.key_source === 'server' && !d.key_set && <p className="muted small">Es wird der Schlüssel aus der Server-Umgebung genutzt (PGHL_ANTHROPIC_API_KEY).</p>}
+          {d.key_source === 'server' && !d.key_set && <p className="muted small">The key from the server environment is used (PGHL_ANTHROPIC_API_KEY).</p>}
           <p>
             <button
               className="btn secondary"
               disabled={!key.trim() && !d.key_set && d.key_source !== 'server'}
               onClick={async () => {
                 const r = await act(() => api.post('/api/ai/test', { api_key: key.trim() || undefined, model: s.model }));
-                if (r) toast(`Verbindung ok – ${r.name} erreichbar`);
+                if (r) toast(`Connection ok – ${r.name} erreichbar`);
               }}
             >
-              Verbindung testen
+              Connection testen
             </button>
           </p>
           </>
@@ -161,23 +161,23 @@ export function AiSettings() {
           <Check checked={s.enabled} onChange={(v) => set({ enabled: v })} label="KI-Assistent einschalten" />
           <div className="grid2">
             {!openai && (
-              <Field tour="ai-model" label="Model" hint="Sonnet reicht for fast alles; Opus for knifflige Fälle, Haiku for viel Chat to kleinem Preis.">
+              <Field tour="ai-model" label="Model" hint="Sonnet covers almost everything; Opus for tricky cases; Haiku for lots of chat at low cost.">
                 <Select value={s.model} onChange={(v) => set({ model: v })} options={d.models.map((m: any) => [m.id, m.label])} />
               </Field>
             )}
           </div>
-          <Field tour="ai-facts" label="Fakten zum Unternehmen" hint="Leistungen, Preise, Region, Öffnungszeiten, Ansprechpartner, Links (Termin buchen, Preisliste) …">
+          <Field tour="ai-facts" label="Company facts" hint="Services, prices, region, opening hours, contacts, links (book appointment, price list) …">
             <Textarea value={s.facts} onChange={(v) => set({ facts: v })} rows={6} />
           </Field>
           <MoreFields id="ai-persona" values={[s.assistant_name, s.persona]}>
             <Field label="Name im Chat">
-              <Input value={s.assistant_name} onChange={(v) => set({ assistant_name: v })} placeholder="z. B. Paula" />
+              <Input value={s.assistant_name} onChange={(v) => set({ assistant_name: v })} placeholder="e.g. Paula" />
             </Field>
-            <Field tour="ai-persona" label="Tonfall & Persona" hint="Wie soll the Assistent klingen? Du or Sie, locker or förmlich, what is tabu?">
+            <Field tour="ai-persona" label="Tone & persona" hint="How should the assistant sound? Informal or formal, casual or serious, what is off-limits?">
               <Textarea value={s.persona} onChange={(v) => set({ persona: v })} rows={3} />
             </Field>
           </MoreFields>
-          {key.trim() && !s.enabled && <p className="muted small">Tipp: Haken bei „einschalten“ setzen, damit der Assistent nach dem Speichern loslegt.</p>}
+          {key.trim() && !s.enabled && <p className="muted small">Tipp: Haken bei „einschalten“ setzen, damit der Assistent nach dem Save loslegt.</p>}
           {saveBtn}
         </div>
       )}
@@ -187,7 +187,7 @@ export function AiSettings() {
           <p className="muted small">Der Assistent nutzt nur dieses Wissen als Fakten – was hier nicht steht, gibt er ans Team weiter.</p>
           {s.knowledge.map((k: any, i: number) => (
             <div key={i} className="ai-qa">
-              <Input value={k.q} onChange={(v) => set({ knowledge: s.knowledge.map((x: any, j: number) => (j === i ? { ...x, q: v } : x)) })} placeholder="Frage, z. B. Was kostet eine Website?" />
+              <Input value={k.q} onChange={(v) => set({ knowledge: s.knowledge.map((x: any, j: number) => (j === i ? { ...x, q: v } : x)) })} placeholder="Frage, e.g. Was kostet eine Website?" />
               <Textarea value={k.a} onChange={(v) => set({ knowledge: s.knowledge.map((x: any, j: number) => (j === i ? { ...x, a: v } : x)) })} rows={2} placeholder="Answer" />
               <button className="icon-btn" aria-label="Frage entfernen" onClick={() => set({ knowledge: s.knowledge.filter((_: any, j: number) => j !== i) })}>
                 ✕
@@ -196,14 +196,14 @@ export function AiSettings() {
           ))}
           <p>
             <button className="btn small secondary" onClick={() => set({ knowledge: [...s.knowledge, { q: '', a: '' }] })}>
-              + Frage hinzufügen
+              + Add question
             </button>
           </p>
-          <Field label="Weiteres Wissen (Freitext)" hint="Abläufe, Bedingungen, Lieferzeiten, Garantie, Datenschutz-Hinweise … No Passwörter or Zugangsdaten eintragen.">
+          <Field label="More knowledge (free text)" hint="Processes, terms, delivery times, warranty, privacy notes … Do not enter passwords or credentials.">
             <Textarea value={s.knowledge_text} onChange={(v) => set({ knowledge_text: v })} rows={8} />
           </Field>
           <Check checked={s.use_project_profile} onChange={(v) => set({ use_project_profile: v })} label={<>Projekt-Steckbrief mitschicken {d.sources.profile ? <Badge tone="green">vorhanden</Badge> : <Badge>leer</Badge>}</>} />
-          <Check checked={s.use_faq_blocks} onChange={(v) => set({ use_faq_blocks: v })} label={<>FAQ-Blöcke aus Funnels & Websites mitschicken <Badge tone={d.sources.faq_count ? 'green' : 'gray'}>{d.sources.faq_count} Fragen</Badge></>} />
+          <Check checked={s.use_faq_blocks} onChange={(v) => set({ use_faq_blocks: v })} label={<>Include FAQ blocks from funnels & websites <Badge tone={d.sources.faq_count ? 'green' : 'gray'}>{d.sources.faq_count} Fragen</Badge></>} />
           <p className="muted small">Kontaktdaten, die letzten 20 Nachrichten und dieses Wissen gehen bei jeder Anfrage an Claude; Schlüssel, Passwörter, Kartennummern und IBANs werden vorher entfernt. Das Wissen wird zwischengespeichert (Prompt-Caching), wiederholte Anfragen kosten dafür nur einen Bruchteil.</p>
           {saveBtn}
         </div>
@@ -222,17 +222,17 @@ function BotSettings({ s, set, d, saveBtn }: { s: any; set: (p: any) => void; d:
   const setDay = (day: string, p: any) => set({ business_hours: { ...hours, [day]: { ...hours[day], ...p } } });
   return (
     <div className="card">
-      <Field label="Website chat" hint={<>Der Bot antwortet im Live-Chat (Einstellungen → Live-Chat). Seine Nachrichten sind im Posteingang lila markiert und beginnen mit 🤖.</>}>
+      <Field label="Website chat" hint={<>Der Bot antwortet im Live-Chat (Settings → Live-Chat). Seine Nachrichten sind im Posteingang lila markiert und beginnen mit 🤖.</>}>
         <Select value={s.bot_mode} onChange={(v) => set({ bot_mode: v })} options={MODES} />
       </Field>
       {s.bot_mode !== 'off' && (
         <p className="small">
           {d.open_now ? 'Gerade is Geschäftszeit' : 'Gerade is außerhalb the Geschäftszeiten'} ({d.timezone}) – {d.bot_active_now ? <Badge tone="green">Bot antwortet</Badge> : <Badge>Bot schweigt</Badge>}
-          <span className="muted"> (Stand nach dem letzten Speichern)</span>
+          <span className="muted"> (Stand nach dem letzten Save)</span>
         </p>
       )}
       <h2 style={{ marginTop: 16 }}>Geschäftszeiten</h2>
-      <p className="muted small">Gleiche Uhrzeit bei „von“ und „bis“ (z. B. 00:00–00:00) = rund um die Uhr.</p>
+      <p className="muted small">Gleiche Uhrzeit bei „von“ und „bis“ (e.g. 00:00–00:00) = rund um die Uhr.</p>
       <div className="ai-hours">
         {DAYS.map(([k, l]) => (
           <div key={k} className="ai-hours-row">
@@ -351,7 +351,7 @@ function Usage({ s, set, saveBtn }: { s: any; set: (p: any) => void; saveBtn: Re
                 <th>Status</th>
                 <th>Ein / Aus / Cache</th>
                 <th>Kosten</th>
-                <th>Hinweis</th>
+                <th>Note</th>
               </tr>
             </thead>
             <tbody>
@@ -386,7 +386,7 @@ function Usage({ s, set, saveBtn }: { s: any; set: (p: any) => void; saveBtn: Re
           </table>
         </div>
       ) : (
-        <Empty>Noch keine KI-Aufrufe.</Empty>
+        <Empty>Noe KI-Aufrufe.</Empty>
       )}
     </>
   );
@@ -414,7 +414,7 @@ export function AiComposerAddon({ contactId, conversationId, channel, setDraft }
       <button type="button" className="btn small secondary" disabled={busy} onClick={go} title="Schreibt einen Entwurf mit dem KI-Assistenten">
         <Icon name="ai" size={14} /> {busy ? 'Schreibt…' : 'Antwort vorschlagen'}
       </button>
-      <input value={hint} onChange={(e) => setHint(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && go()} placeholder="Hinweis an die KI (optional)" aria-label="Hinweis an die KI" />
+      <input value={hint} onChange={(e) => setHint(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && !busy && go()} placeholder="Note an die KI (optional)" aria-label="Note an die KI" />
     </div>
   );
 }
@@ -535,7 +535,7 @@ export function AiTextStep({ step, set, customFields }: { step: any; set: (p: an
   return (
     <>
       <Field label="Instructions for the AI" hint="Kontaktdaten and the letzten Nachrichten bekommt the KI automatisch dazu.">
-        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={6} placeholder="z. B. Schreibe a persönliche Einleitung for {{contact.first_name}} passend to the Tags." />
+        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={6} placeholder="e.g. Schreibe a persönliche Einleitung for {{contact.first_name}} passend to the Tags." />
       </Field>
       <MergeHint />
       <Field label="Result">
@@ -550,7 +550,7 @@ export function AiTextStep({ step, set, customFields }: { step: any; set: (p: an
         />
       </Field>
       {target === 'field' && (
-        <Field label="Field" hint="Danach z. B. in E-Mails mit {{contact.custom.<feld>}} nutzen.">
+        <Field label="Field" hint="Danach e.g. in E-Mails mit {{contact.custom.<feld>}} nutzen.">
           <Select value={step.field} onChange={(v) => set({ field: v })} placeholder="choose…" options={[...customFields.map((f: any) => [`custom.${f.key}`, `Feld: ${f.label}`] as [string, string]), ...TEXT_FIELDS]} />
         </Field>
       )}
@@ -559,7 +559,7 @@ export function AiTextStep({ step, set, customFields }: { step: any; set: (p: an
           <Input value={step.subject} onChange={(v) => set({ subject: v })} />
         </Field>
       )}
-      <p className="muted small">Nutzt den KI-Assistenten (Einstellungen → KI-Assistent) und zählt aufs Monatslimit. Fehler (z. B. Limit erreicht) stehen im Protokoll des Workflows.</p>
+      <p className="muted small">Nutzt den KI-Assistenten (Settings → KI-Assistent) und zählt aufs Monatslimit. Error (e.g. Limit erreicht) stehen im Protokoll des Workflows.</p>
     </>
   );
 }

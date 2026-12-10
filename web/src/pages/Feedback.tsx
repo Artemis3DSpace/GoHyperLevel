@@ -8,7 +8,7 @@ import { collectDiagnostics, installDiagnostics, setAutoCapture, type Diagnostic
 import { useT } from '../i18n';
 
 /**
- * „Fehler & Wünsche“ for every login: the button in the top bar (menu with badge, Strg+Umschalt+F),
+ * „Error & Wünsche“ for every login: the button in the top bar (menu with badge, Strg+Umschalt+F),
  * the report modal (screenshot from clipboard, file or screen capture, viewable/removable
  * diagnostics) and „Meine Meldungen“. Wish list: Wishes.tsx, agency triage: FeedbackAdmin.tsx.
  */
@@ -95,7 +95,7 @@ export async function shrink(dataUrl: string, max = 3 * 1024 * 1024): Promise<st
     const out = drawScaled(img, w, q);
     if (sizeOf(out) <= max) return out;
   }
-  throw new Error('the Bild is to groß');
+  throw new Error('the image is too large');
 }
 function drawScaled(img: CanvasImageSource & { naturalWidth?: number; naturalHeight?: number; videoWidth?: number; videoHeight?: number }, maxW: number, q: number) {
   const w0 = img.naturalWidth || img.videoWidth || 1;
@@ -165,12 +165,12 @@ export function ScreenshotPicker({ value, onChange, compact }: { value: string; 
     <div className={`fb-drop${compact ? ' compact' : ''}`} data-tour="fb-screenshot">
       {!compact && (
         <span className="muted small">
-          <Icon name="image" size={14} /> Screenshot einfügen (<kbd>Strg</kbd>+<kbd>V</kbd>), Datei wählen{canCaptureScreen() ? ' or Bildschirm aufnehmen' : ''} – optional
+          <Icon name="image" size={14} /> Paste screenshot (<kbd>Strg</kbd>+<kbd>V</kbd>), Choose file{canCaptureScreen() ? ' or capture screen' : ''} – optional
         </span>
       )}
       <span className="actions">
         <button type="button" className="btn small secondary" disabled={busy} onClick={() => file.current?.click()}>
-          <Icon name="imageUp" size={13} /> Datei wählen
+          <Icon name="imageUp" size={13} /> Choose file
         </button>
         {canCaptureScreen() && (
           <button type="button" className="btn small secondary" disabled={busy} onClick={() => take(captureScreen())}>
@@ -198,11 +198,11 @@ export function ScreenshotPicker({ value, onChange, compact }: { value: string; 
 type DiagKey = 'page' | 'account' | 'version' | 'browser' | 'window' | 'errors' | 'api';
 const DIAG_LABEL: Record<DiagKey, string> = {
   page: 'Page',
-  account: 'Sub-Account & Rolle',
+  account: 'sub-account & Rolle',
   version: 'App-Version',
   browser: 'Browser & System',
   window: 'Fenster',
-  errors: 'Letzte Fehler',
+  errors: 'Letzte Error',
   api: 'Fehlgeschlagene Anfragen',
 };
 
@@ -267,7 +267,7 @@ function DiagnosticsView({ d, removed, setRemoved, accountName, role }: { d: Dia
       )}
       {open && keys.length > 0 && <pre className="fb-pre">{JSON.stringify(diagPayload(d, removed), null, 2)}</pre>}
       <p className="muted small" style={{ margin: '6px 0 0' }}>
-        Nur technische Angaben – keine Formularinhalte, Passwörter oder Schlüssel. Hilft uns, den Fehler schnell zu finden.
+        Nur technische Angaben – keine Formularinhalte, Passwörter oder Schlüssel. Hilft uns, den Error schnell zu finden.
       </p>
     </div>
   );
@@ -285,7 +285,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
   const [busy, setBusy] = useState(false);
   const [done, setDone] = useState<any>(null);
   const loc = session.locations.find((l) => l.id === currentLocation());
-  const role = session.user.role === 'admin' ? 'Agentur-Admin' : 'Kunden-Login';
+  const role = session.user.role === 'admin' ? 'Agency-Admin' : 'Clients-Login';
   const set = (k: keyof typeof f) => (v: string) => setF((x) => ({ ...x, [k]: v }));
 
   const send = async () => {
@@ -320,8 +320,8 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
           <Icon name="ok" size={36} />
           <h2>{done.kind === 'wish' ? 'Dein Wunsch steht in der Wunschliste' : `Deine ${done.kind === 'question' ? 'Question' : 'Notice'} ist angekommen`}</h2>
           <p>
-            {done.kind === 'wish' ? 'Andere können jetzt dafür stimmen.' : 'Ticketnummer'} <strong>#{done.number}</strong>
-            {done.kind !== 'wish' && <> – du bekommst Bescheid, sobald das Team antwortet oder sich der Status ändert.</>}
+            {done.kind === 'wish' ? 'Others can vote for it now.' : 'Ticket number'} <strong>#{done.number}</strong>
+            {done.kind !== 'wish' && <> – you will be notified when the team replies or the status changes.</>}
           </p>
           <div className="actions" style={{ justifyContent: 'center' }}>
             <button
@@ -335,7 +335,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
             </button>
             {done.kind === 'wish' && <BuildHint wishId={done.id} onBefore={onClose} />}
             <button className="btn secondary" onClick={onClose}>
-              Schließen
+              Close
             </button>
           </div>
         </div>
@@ -349,7 +349,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" data-tour="fb-send" disabled={busy} onClick={send}>
             <Icon name="send" size={14} /> {busy ? 'Wird gesendet…' : 'Send'}
@@ -373,7 +373,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
       {category === 'wish' ? (
         <>
           <Field label="Title" tour="fb-title">
-            <Input value={f.title} onChange={set('title')} placeholder="z. B. Termine direkt aus der Rechnung buchen" maxLength={200} autoFocus />
+            <Input value={f.title} onChange={set('title')} placeholder="e.g. Termine direkt aus der Rechnung buchen" maxLength={200} autoFocus />
           </Field>
           <Field label="Description" hint="what möchtest du erreichen? Wie oft brauchst du the?">
             <Textarea value={f.what} onChange={set('what')} rows={4} />
@@ -382,7 +382,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
             <Select value={f.area} onChange={set('area')} options={me?.areas ?? ['Other']} />
           </Field>
           <p className="muted small fb-hint">
-            <Icon name="community" size={13} /> Wünsche sind für alle Nutzer sichtbar – ohne deinen Namen und ohne Sub-Account. Andere können dafür stimmen.
+            <Icon name="community" size={13} /> Wishes are visible to all users – without your name and without sub-account. Others can vote for them.
           </p>
         </>
       ) : (
@@ -393,13 +393,13 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
               onChange={set('what')}
               rows={3}
               autoFocus
-              placeholder={category === 'question' ? 'Wie kann ich …' : 'z. B. Beim Speichern eines Kontakts dreht sich der Kreis endlos.'}
+              placeholder={category === 'question' ? 'Wie kann ich …' : 'e.g. Beim Save eines Kontakts dreht sich der Kreis endlos.'}
             />
           </Field>
           {category === 'bug' && (
             <>
               <div className="grid2">
-                <Field label="Was hast du erwartet?">
+                <Field label="Was hast du erpending?">
                   <Textarea value={f.expected} onChange={set('expected')} rows={2} />
                 </Field>
                 <Field label="Schritte zum Nachstellen">
@@ -449,7 +449,7 @@ export function FeedbackButton() {
   useEffect(() => {
     installDiagnostics();
     const onOpen = (e: Event) => setModal(((e as CustomEvent).detail?.category as any) ?? 'bug');
-    // Strg/⌘ + Umschalt + F: „Fehler melden“ from anywhere.
+    // Strg/⌘ + Umschalt + F: „Error melden“ from anywhere.
     const onKey = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.shiftKey && !e.altKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
@@ -555,19 +555,19 @@ function Prefs() {
   };
   return (
     <div className="card" data-tour="fb-prefs">
-      <h2>Einstellungen</h2>
+      <h2>Settings</h2>
       <Check
         checked={me.prefs.auto_capture}
         onChange={(v) => save({ auto_capture: v })}
         label={
           <span>
-            Fehler automatisch melden <span className="muted small">– technische Fehler im Browser gehen ohne Inhalte ans Team{me.auto_capture_default ? ' (for Admins Standard)' : ''}</span>
+            Error automatisch melden <span className="muted small">– technische Error im Browser gehen ohne Inhalte ans Team{me.auto_capture_default ? ' (for Admins Standard)' : ''}</span>
           </span>
         }
       />
-      <Check checked={me.prefs.email} onChange={(v) => save({ email: v })} label="E-Mail, wenn the Team antwortet or sich the Status ändert" />
+      <Check checked={me.prefs.email} onChange={(v) => save({ email: v })} label="Email when the team replies or the status changes" />
       <p className="muted small" style={{ margin: '6px 0 0' }}>
-        Push-Benachrichtigungen stellst du unter Einstellungen → Mein Konto ein.
+        Push-Benachrichtigungen stellst du unter Settings → Mein Konto ein.
       </p>
     </div>
   );
@@ -579,12 +579,12 @@ export function MyReports() {
   const list = (data ?? []).filter((r) => (filter === 'all' ? true : filter === 'open' ? !r.status.done : r.status.done));
   return (
     <>
-      <PageHead title="My reports" sub="Deine Fehlermeldungen, Fragen and Wünsche – with Status and Antworten des Teams.">
+      <PageHead title="My reports" sub="Your error reports, questions and wishes – with status and team replies.">
         <button className="btn secondary" onClick={() => navigate('wishes')}>
           <Icon name="vote" size={14} /> Wunschliste
         </button>
         <button className="btn" data-tour="fb-new" onClick={() => openReport('bug')}>
-          <Icon name="bug" size={14} /> Fehler melden
+          <Icon name="bug" size={14} /> Error melden
         </button>
       </PageHead>
       <div className="chips" style={{ marginBottom: 12 }} data-tour="fb-filter">
@@ -617,7 +617,7 @@ export function MyReports() {
                 <small className="muted">
                   {KIND[r.kind]?.[0]} · aktualisiert {ago(r.updated_at)}
                   {r.version ? ` · Version ${r.version}` : ''}
-                  {r.duplicate_of ? ` · zusammengeführt mit #${r.duplicate_of.number}` : ''}
+                  {r.duplicate_of ? ` · merged with #${r.duplicate_of.number}` : ''}
                 </small>
               </span>
               {r.unread && <span className="fb-dot" aria-label="New" />}
@@ -630,7 +630,7 @@ export function MyReports() {
           tour="fb-list"
           action={
             <button className="btn" onClick={() => openReport('bug')}>
-              Fehler melden
+              Error melden
             </button>
           }
         >
@@ -644,7 +644,7 @@ export function MyReports() {
 
 /** Thread of team replies, own messages and status changes (never internal notes). */
 export function Thread({ items }: { items: any[] }) {
-  if (!items.length) return <p className="muted small">Noch keine Antworten – du bekommst Bescheid.</p>;
+  if (!items.length) return <p className="muted small">Noe Antworten – du bekommst Bescheid.</p>;
   return (
     <div className="fb-thread">
       {items.map((e) =>
@@ -768,7 +768,7 @@ export function ReportDetail({ id }: { id: string }) {
             {data.body ? <p className="fb-text">{data.body}</p> : <p className="muted">Automatisch erfasst – Details sieht das Team.</p>}
             {data.expected && (
               <>
-                <h3>Erwartet</h3>
+                <h3>Erpending</h3>
                 <p className="fb-text">{data.expected}</p>
               </>
             )}
@@ -806,7 +806,7 @@ export function ReportDetail({ id }: { id: string }) {
             </button>
           }
         >
-          <Field label="Was klappt noch nicht?">
+          <Field label="Was klappt not yet?">
             <Textarea value={reason} onChange={setReason} rows={3} autoFocus />
           </Field>
         </Modal>

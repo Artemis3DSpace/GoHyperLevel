@@ -19,7 +19,7 @@ const TOOLS: [string, string][] = [
   ['other', 'Anderes KI-Werkzeug'],
 ];
 const TOOL_LABEL: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude Code', cursor: 'Cursor', other: 'Other' };
-const KEY_PLACEHOLDER = '<DEIN-SCHLÜSSEL>';
+const KEY_PLACEHOLDER = '<YOUR-KEY>';
 
 /** A copyable multi-line snippet. */
 function Snippet({ text, label }: { text: string; label?: string }) {
@@ -42,11 +42,11 @@ export function codexToml(mcpUrl: string) {
 
 function agentsMd(o: { brand: string; mcpUrl: string; agency: boolean; locName?: string; locId?: string }) {
   const scope = o.agency
-    ? `Die Verbindung gilt für die ganze Agentur: jedes Projekt ist ein Sub-Account – die location_id kommt aus \`ghl_list_projects\`.`
-    : `Die Verbindung gilt nur für den Sub-Account „${o.locName ?? ''}“ (location_id \`${o.locId ?? ''}\`); andere Sub-Accounts sind nicht erreichbar.`;
-  return `## ${o.brand} (CRM) über MCP
+    ? `Die Connection gilt für die ganze Agency: jedes Projekt ist ein sub-account – die location_id kommt aus \`ghl_list_projects\`.`
+    : `The connection applies only to the sub-account „${o.locName ?? ''}“ (location_id \`${o.locId ?? ''}\`); other sub-accounts are not reachable.`;
+  return `## ${o.brand} (CRM) via MCP
 
-Das CRM zu diesem Projekt läuft in ${o.brand}. Der MCP-Server \`gohigh\` (${o.mcpUrl}) ist verbunden.
+The CRM for this project runs in ${o.brand}. The MCP server \`gohigh\` (${o.mcpUrl}) is connected.
 ${scope}
 
 - Projekt-Steckbrief zuerst lesen: \`ghl_list_projects\`, \`ghl_get_project\` (Ziele, Links, Repos, Kennzahlen).
@@ -56,7 +56,7 @@ ${scope}
 - Inhalte: \`ghl_create_social_post\` und \`ghl_create_blog_post\` legen Entwürfe an.
 - Arbeit verknüpfen: diese Codex-Aufgabe bzw. Claude-Sitzung mit \`ghl_update_project\` (\`codex_sessions\` / \`claude_sessions\`) am Projekt eintragen.
 
-Regeln: Schreibende Werkzeuge wirken sofort und stehen im Protokoll. Den Schlüssel nie ins Repository schreiben – er liegt in der Umgebungsvariable \`GOHIGH_API_KEY\` (oder die Verbindung läuft per OAuth).`;
+Rules: write tools take effect immediately and are logged. Never commit the key – it lives in the environment variable \`GOHIGH_API_KEY\` (or the connection uses OAuth).`;
 }
 
 /** Copy-paste setup for every tool; with a fresh key it is filled in. */
@@ -83,46 +83,46 @@ function SetupGuide({ mcpUrl, apiKey, agency, tour }: { mcpUrl: string; apiKey?:
       {tab === 'codex' && (
         <>
           <p className="small">
-            Gilt für die <strong>Codex CLI</strong> und die <strong>Codex-Erweiterung</strong> in VS Code, Cursor & Co. – beide lesen <code>~/.codex/config.toml</code>.
+            Applies to the <strong>Codex CLI</strong> and the <strong>Codex extension</strong> in VS Code, Cursor & Co. – both read <code>~/.codex/config.toml</code>.
           </p>
           <Snippet label="1. In ~/.codex/config.toml eintragen" text={codexToml(mcpUrl)} />
-          <Snippet label="2. Schlüssel as Umgebungsvariable setzen (z. B. in ~/.zshrc or ~/.bashrc)" text={`export GOHIGH_API_KEY="${key}"`} />
-          <Snippet label="Oder alles per Befehl" text={`codex mcp add gohigh --url ${mcpUrl} --bearer-token-env-var GOHIGH_API_KEY`} />
-          <Snippet label="without Schlüssel (Anmeldung in Browser per OAuth)" text={`codex mcp add gohigh --url ${mcpUrl}\ncodex mcp login gohigh`} />
-          <p className="muted small">Prüfen: <code>codex mcp list</code> – in Codex fragt z. B. „Welche Aufgaben sind in {brand} offen?“.</p>
+          <Snippet label="2. Set the key as an environment variable (e.g. in ~/.zshrc or ~/.bashrc)" text={`export GOHIGH_API_KEY="${key}"`} />
+          <Snippet label="Or everything via command" text={`codex mcp add gohigh --url ${mcpUrl} --bearer-token-env-var GOHIGH_API_KEY`} />
+          <Snippet label="Without key (browser sign-in via OAuth)" text={`codex mcp add gohigh --url ${mcpUrl}\ncodex mcp login gohigh`} />
+          <p className="muted small">Check: <code>codex mcp list</code> – in Codex ask e.g. “Which tasks are open in {brand}?”.</p>
         </>
       )}
       {tab === 'claude-code' && (
         <>
           <Snippet label="Im Terminal" text={`claude mcp add --transport http gohigh ${mcpUrl} --header "Authorization: Bearer ${key}"`} />
           <p className="muted small">
-            Mit <code>--scope project</code> landet die Verbindung in <code>.mcp.json</code> des Repos – dann den Schlüssel nicht einchecken. Ohne <code>--header</code> meldet sich Claude Code per OAuth an (<code>/mcp</code> → „Authenticate“).
+            Mit <code>--scope project</code> puts the connection in the repo’s <code>.mcp.json</code> – do not commit the key. Without <code>--header</code> Claude Code signs in via OAuth (<code>/mcp</code> → „Authenticate“).
           </p>
         </>
       )}
       {tab === 'cursor' && (
         <>
           <Snippet label="~/.cursor/mcp.json (or .cursor/mcp.json in Projekt)" text={JSON.stringify({ mcpServers: { gohigh: { url: mcpUrl, headers: { Authorization: `Bearer ${key}` } } } }, null, 2)} />
-          <p className="muted small">Danach in Cursor unter Einstellungen → MCP den Server „gohigh“ einschalten. Projekt-Dateien mit Schlüssel nicht einchecken.</p>
+          <p className="muted small">Then enable the “gohigh” server in Cursor under Settings → MCP. Do not commit project files that contain the key.</p>
         </>
       )}
       {tab === 'chatgpt' && (
         <ol className="steps small">
-          <li>ChatGPT → Einstellungen → <strong>Apps & Konnektoren</strong> → Erweitert → <strong>Entwicklermodus</strong> einschalten.</li>
+          <li>ChatGPT → Settings → <strong>Apps & Konnektoren</strong> → Erweitert → <strong>Entwicklermodus</strong> einschalten.</li>
           <li>
             „Erstellen“ (Konnektor/App): Name <strong>{brand}</strong>, MCP-Server-URL <code>{mcpUrl}</code>, Authentifizierung <strong>OAuth</strong>.
           </li>
-          <li>ChatGPT öffnet die {brand}-Anmeldung: einloggen, {agency ? 'Agency or sub-account' : 'Sub-account'} wählen, „Zulassen“.</li>
-          <li>Im Chat über „+“ → Entwicklermodus den Konnektor auswählen. Getrennt wird hier unter „Verbundene Apps“.</li>
+          <li>ChatGPT opens the {brand} sign-in: log in, choose {agency ? 'Agency or sub-account' : 'Sub-account'}, “Allow”.</li>
+          <li>In chat use “+” → developer mode to pick the connector. Disconnect under “Connected apps”.</li>
         </ol>
       )}
       {tab === 'claude-ai' && (
         <ol className="steps small">
-          <li>Claude.ai (oder Claude Desktop) → Einstellungen → <strong>Konnektoren</strong> → „Benutzerdefinierten Konnektor hinzufügen“.</li>
+          <li>Claude.ai (or Claude Desktop) → Settings → <strong>Connectors</strong> → “Add custom connector”.</li>
           <li>
             Name <strong>{brand}</strong>, URL <code>{mcpUrl}</code> – ohne Client-ID/Secret (die App registriert sich selbst).
           </li>
-          <li>„Verbinden“ → {brand}-Anmeldung → {agency ? 'Agency or sub-account' : 'Sub-account'} wählen → „Zulassen“.</li>
+          <li>„Connect“ → {brand}-Anmeldung → {agency ? 'Agency or sub-account' : 'Sub-account'} wählen → „Zulassen“.</li>
           <li>Im Chat unter „Suchen und Werkzeuge“ den Konnektor einschalten.</li>
         </ol>
       )}
@@ -140,11 +140,11 @@ function TestResult({ r }: { r: any }) {
   if (!r) return null;
   return r.ok ? (
     <p className="ai-test ok">
-      <Icon name="ok" /> Verbunden mit {r.server} · Protokoll {r.protocol} · {r.tools} Werkzeuge ({r.sample.slice(0, 4).join(', ')} …) · {r.ms} ms
+      <Icon name="ok" /> Connected mit {r.server} · Protokoll {r.protocol} · {r.tools} Werkzeuge ({r.sample.slice(0, 4).join(', ')} …) · {r.ms} ms
     </p>
   ) : (
     <p className="ai-test err">
-      Fehler bei {r.step}: {r.error}
+      Error bei {r.step}: {r.error}
     </p>
   );
 }
@@ -155,8 +155,8 @@ function TestConnection({ agency }: { agency: boolean }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="card" data-tour="ai-tools-test">
-      <h2>Verbindung testen</h2>
-      <p className="muted small">Schickt mit dem Schlüssel ein echtes MCP-„initialize“ und „tools/list“ an diese Instanz – genau wie Codex oder Claude Code.</p>
+      <h2>Connection testen</h2>
+      <p className="muted small">Sends a real MCP “initialize” and “tools/list” to this instance with the key – just like Codex or Claude Code.</p>
       <div className="row">
         <div className="grow">
           <Input type="password" autoComplete="off" value={key} onChange={setKey} placeholder={agency ? 'pghla_… or pghl_…' : 'pghl_…'} />
@@ -184,12 +184,12 @@ function NewKeyModal({ created, mcpUrl, agency, onClose }: { created: any; mcpUr
     <Modal title={`${created.name} – jetzt einrichten`} onClose={onClose} wide>
       <p>
         Der Schlüssel wird <strong>nur dieses eine Mal</strong> angezeigt – gleich einrichten oder im Passwort-Manager speichern.{' '}
-        {agency ? (created.scope === 'read' ? <Badge>Agentur · nur lesen</Badge> : <Badge tone="purple">Agentur · lesen & schreiben</Badge>) : <Badge tone="blue">nur dieser Sub-Account</Badge>}
+        {agency ? (created.scope === 'read' ? <Badge>Agency · nur lesen</Badge> : <Badge tone="purple">Agency · lesen & schreiben</Badge>) : <Badge tone="blue">nur dieser sub-account</Badge>}
       </p>
       <Snippet text={created.key} />
       <p>
         <button className="btn secondary" onClick={async () => setRes(await act(() => api.post(agency ? '/api/agency/ai-tools/test' : '/api/ai-tools/test', { key: created.key })))}>
-          Verbindung testen
+          Connection testen
         </button>
       </p>
       <TestResult r={res} />
@@ -218,8 +218,8 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
           <h2>KI-Werkzeuge verbinden</h2>
           <p className="muted small">
             {agency
-              ? `Codex, Claude Code, Cursor, ChatGPT oder Claude.ai arbeiten direkt mit ${brand}: alle Projekte, Kontakte, Deals, Aufgaben, Posteingang, Berichte. Agentur-Schlüssel gelten für alle Sub-Accounts.`
-              : `Codex, Claude Code, Cursor, ChatGPT oder Claude.ai arbeiten direkt mit „${loc?.name ?? 'diesem Sub-Account'}“: Kontakte, Deals, Aufgaben, Posteingang, Inhalte – nur dieser Sub-Account. Jede Änderung steht im Protokoll.`}
+              ? `Codex, Claude Code, Cursor, ChatGPT oder Claude.ai arbeiten direkt mit ${brand}: alle Projekte, Kontakte, Deals, Aufgaben, Posteingang, Berichte. Agency-Schlüssel gelten für alle sub-accounts.`
+              : `Codex, Claude Code, Cursor, ChatGPT oder Claude.ai arbeiten direkt mit „${loc?.name ?? 'diesem sub-account'}“: Kontakte, Deals, Aufgaben, Posteingang, Inhalte – nur dieser sub-account. Jede Änderung steht im Protokoll.`}
           </p>
           <div className="ai-tools-url">
             <span className="muted small">MCP-Adresse</span>
@@ -240,11 +240,11 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
               <Select value={tool} onChange={setTool} options={TOOLS} />
             </Field>
             <Field label="Gerät / Zweck">
-              <Input value={label} onChange={setLabel} placeholder="z. B. Laptop" maxLength={60} />
+              <Input value={label} onChange={setLabel} placeholder="e.g. Laptop" maxLength={60} />
             </Field>
           </div>
           {agency && (
-            <Field label="Rechte" hint="Agentur-Schlüssel gelten for alle Sub-Accounts.">
+            <Field label="Rechte" hint="Agency-Schlüssel gelten for alle sub-accounts.">
               <Select value={scope} onChange={setScope} options={[['write', 'Lesen & schreiben'], ['read', 'Read only']]} />
             </Field>
           )}
@@ -260,9 +260,9 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
               }
             }}
           >
-            {agency ? 'Agentur-Schlüssel erzeugen' : 'Create Key'}
+            {agency ? 'Agency-Create key' : 'Create Key'}
           </button>
-          {!agency && <p className="muted small">Der Schlüssel gilt nur für diesen Sub-Account.{session.user.role === 'admin' ? ' Agentur-Schlüssel for alle Sub-Accounts gibt es under Agentur → KI-Werkzeuge.' : ''}</p>}
+          {!agency && <p className="muted small">Der Schlüssel gilt nur für diesen sub-account.{session.user.role === 'admin' ? ' Agency-Schlüssel for alle sub-accounts gibt es under Agency → KI-Werkzeuge.' : ''}</p>}
         </div>
         <div className="card" style={{ flex: '1 1 340px' }} data-tour="ai-tools-oauth">
           <h2>
@@ -270,14 +270,14 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
           </h2>
           <p className="muted small">
             ChatGPT (Konnektoren im Entwicklermodus), Claude.ai-Konnektoren und <code>codex mcp login</code> melden sich per <strong>OAuth</strong> an: einfach die MCP-Adresse eintragen, dann öffnet sich die {brand}-Anmeldung. Dort wählst du{' '}
-            {agency ? 'the Sub-Account or the ganze Agentur' : 'den Sub-Account'} und ob die App nur lesen darf.
+            {agency ? 'the sub-account or the ganze Agency' : 'den sub-account'} und ob die App nur lesen darf.
           </p>
-          <p className="muted small">Zugänge laufen nach einer Stunde ab und werden von der App erneuert; trennen kannst du jederzeit unten unter „Verbundene Apps“.</p>
+          <p className="muted small">Zugänge laufen nach einer Stunde ab und werden von der App erneuert; trennen kannst du jederzeit unten unter „Connectede Apps“.</p>
         </div>
       </div>
 
       <div className="card">
-        <h2>Einrichtung</h2>
+        <h2>Setup</h2>
         <SetupGuide mcpUrl={d.mcp_url} agency={agency} tour />
       </div>
 
@@ -307,11 +307,11 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
               </table>
             </div>
           ) : (
-            <Empty>Noch keine Schlüssel.</Empty>
+            <Empty>No keys yet.</Empty>
           )}
         </div>
         <div className="card" style={{ flex: '1 1 380px' }} data-tour="ai-tools-apps">
-          <h2>Verbundene Apps (OAuth)</h2>
+          <h2>Connectede Apps (OAuth)</h2>
           {d.apps.length ? (
             <div className="table-wrap">
               <table className="t">
@@ -326,7 +326,7 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
                       </td>
                       <td className="actions">
                         <button className="btn small ghost" onClick={async () => confirmAsk(`„${a.client_name}“ trennen? Die App verliert sofort den Zugang.`) && (await act(() => api.del(`${base}/apps/${a.id}`), 'Disconnected')) && data.reload()}>
-                          Trennen
+                          Disconnect
                         </button>
                       </td>
                     </tr>
@@ -335,7 +335,7 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
               </table>
             </div>
           ) : (
-            <Empty>Noch keine App per OAuth verbunden.</Empty>
+            <Empty>Noe App per OAuth connected.</Empty>
           )}
         </div>
       </div>
@@ -370,7 +370,7 @@ export function GithubCodex() {
       <p className="muted small">
         Für die Workflow-Aktion „GitHub-Issue für Codex anlegen“: Sie legt ein Issue mit dem Kontext des Kontakts und einer Zeile <code>@codex …</code> an – Codex übernimmt es als Aufgabe. Im Repository muss die Codex-GitHub-Integration eingeschaltet sein.
       </p>
-      <Field label="GitHub-Token" hint="Fein granularer Token with „Issues: lesen & schreiben“ for the gewünschten Repositories. is verschlüsselt gespeichert and never wieder angezeigt.">
+      <Field label="GitHub-Token" hint="Fein granularer Token with „Issues: lesen & schreiben“ for the gewünschten Repositories. is stored encrypted and never wieder angezeigt.">
         {s.data.token_set && !token ? (
           <div className="row" style={{ alignItems: 'center' }}>
             <Badge tone="green">hinterlegt {s.data.token_hint}</Badge>
@@ -390,7 +390,7 @@ export function GithubCodex() {
       </Field>
       <div className="row">
         <button className="btn" onClick={() => save({ ...(token.trim() ? { token: token.trim() } : {}), ...(repo !== null ? { default_repo: repo } : {}) })}>
-          Speichern
+          Save
         </button>
         <button
           className="btn secondary"
@@ -412,12 +412,12 @@ export function GithubIssueStep({ step, set }: { step: any; set: (p: any) => voi
   const s = useLoad(() => api.get<any>('/api/github-codex/settings'), []);
   return (
     <>
-      {s.data && !s.data.token_set && <p className="muted small">Erst unter Einstellungen → KI-Werkzeuge → „GitHub für Codex“ einen Token hinterlegen.</p>}
+      {s.data && !s.data.token_set && <p className="muted small">Erst unter Settings → KI-Werkzeuge → „GitHub für Codex“ einen Token hinterlegen.</p>}
       <Field label="Repository" hint={`besitzer/name – leer = Standard${s.data?.default_repo ? ` (${s.data.default_repo})` : ''}. Codex muss dort per GitHub-Integration aktiv sein.`}>
         <Input value={step.repo} onChange={(v) => set({ repo: v })} placeholder={s.data?.default_repo || 'acme/website'} />
       </Field>
       <Field label="Title">
-        <Input value={step.title} onChange={(v) => set({ title: v })} placeholder="Fehler gemeldet von {{contact.first_name}}" />
+        <Input value={step.title} onChange={(v) => set({ title: v })} placeholder="Error gemeldet von {{contact.first_name}}" />
       </Field>
       <Field label="Description (optional)" hint="Kontakt, E-Mail, Firma and a Link to Kontakt are automatisch angehängt.">
         <Textarea value={step.body} onChange={(v) => set({ body: v })} rows={4} />

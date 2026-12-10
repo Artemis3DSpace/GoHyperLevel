@@ -4,7 +4,7 @@ import { Icon } from '../icons';
 import { Check, Field, Input, Select, Spinner, Textarea, act, toast, useLoad } from '../ui';
 
 /**
- * Agentur → Cloud → Einstellungen: everything the operator decides about the hosted service – prices and trial, fair use,
+ * Agency → Cloud → Settings: everything the operator decides about the hosted service – prices and trial, fair use,
  * what happens after a failed payment, Stripe, signup protection, domain and mail, the provider's own details. One form,
  * one save button; the server checks every value and answers with German messages.
  */
@@ -16,10 +16,10 @@ const PLANS: [string, string][] = [
   ['agency', 'Agency'],
 ];
 const FAIR: [string, string, string][] = [
-  ['emails', 'E-Mails pro Monat', 'je Sub-Account'],
+  ['emails', 'E-Mails pro Monat', 'je sub-account'],
   ['sms', 'SMS pro Monat inklusive', '0 = nur zum Selbstkostenpreis'],
   ['ai', 'KI-Aufrufe pro Monat inklusive', 'with your Schlüssel – eigene Schlüssel are unbegrenzt'],
-  ['storage_mb', 'Medien-Speicher in MB', 'je Sub-Account'],
+  ['storage_mb', 'Medien-Speicher in MB', 'je sub-account'],
 ];
 const METRICS: [Metric, string][] = [
   ['emails', 'Email'],
@@ -152,14 +152,14 @@ export function CloudSettingsForm() {
               options={[
                 ['net', 'zzgl. MwSt.'],
                 ['gross', 'inkl. MwSt.'],
-                ['none', 'ohne Hinweis'],
+                ['none', 'ohne Note'],
               ]}
             />
           </Field>
         </div>
         <Check checked={f.card_required} onChange={flag('card_required')} label="Zahlungsdaten already beim Start verlangen (otherwise beginnt the Testphase without Karte and the Konto is danach schreibgeschützt)" />
         <Check checked={f.signup_open} onChange={flag('signup_open')} label="Neue Anmeldungen zulassen" />
-        <Field label="Kunden-Accounts im Tarif Agentur (0 = unbegrenzt)" hint="Fair Use: Kunden-Accounts a Agentur are for deren eigene Kunden gedacht, not to Weiterverkauf the Software.">
+        <Field label="Clients-Accounts im Tarif Agency (0 = unbegrenzt)" hint="Fair Use: Clients-Accounts a Agency are for deren eigene Clients gedacht, not to Weiterverkauf the Software.">
           <Input value={f.agency_max_clients} onChange={text('agency_max_clients')} inputMode="numeric" />
         </Field>
       </div>
@@ -167,7 +167,7 @@ export function CloudSettingsForm() {
       <div className="card" data-tour="cloud-fairuse">
         <h3 style={{ marginTop: 0 }}>Fair Use</h3>
         <p className="muted small">
-          Grenzen gegen Missbrauch, keine Funktionssperren – Kunden sehen ihren Verbrauch offen unter Cloud-Konto. Leer lassen heißt unbegrenzt. Kontakte, Nutzer (außer Solo) und Funktionen werden nicht begrenzt.
+          Grenzen gegen Missbrauch, keine Funktionssperren – Clients sehen ihren Verbrauch offen unter Cloud-Konto. Leer lassen heißt unbegrenzt. Kontakte, Nutzer (außer Solo) und Funktionen werden nicht begrenzt.
         </p>
         <div className="table-wrap">
           <table className="t cloud-fair">
@@ -205,7 +205,7 @@ export function CloudSettingsForm() {
                   value={f.overage[m]}
                   onChange={(v) => set({ overage: { ...f.overage, [m]: v } })}
                   options={[
-                    ['block', 'Sperren and Hinweis zeigen'],
+                    ['block', 'Sperren and Note zeigen'],
                     ['bill', 'Zum Selbstkostenpreis weiterberechnen'],
                   ]}
                 />
@@ -223,7 +223,7 @@ export function CloudSettingsForm() {
 
       <div className="card" data-tour="cloud-dunning">
         <h3 style={{ marginTop: 0 }}>Zahlungsausfall und Löschung</h3>
-        <p className="muted small">Zahlung fehlgeschlagen → Hinweis und E-Mails → Kulanzzeit → Konto schreibgeschützt → Export angeboten und Löschung angekündigt → endgültig gelöscht. Exportieren geht bis zuletzt.</p>
+        <p className="muted small">Zahlung fehlgeschlagen → Note und E-Mails → Kulanzzeit → Konto schreibgeschützt → Export angeboten und Löschung ancancelled → endgültig gelöscht. Exportieren geht bis zuletzt.</p>
         <div className="grid2">
           <Field label="Kulanzzeit until „schreibgeschützt“ (days)">
             <Input value={f.grace_days} onChange={text('grace_days')} inputMode="numeric" />
@@ -234,7 +234,7 @@ export function CloudSettingsForm() {
           <Field label="Von the Ankündigung until zur Löschung (days)">
             <Input value={f.deletion_notice_days} onChange={text('deletion_notice_days')} inputMode="numeric" />
           </Field>
-          <Field label="Löschung on Wunsch des Kunden after (days)">
+          <Field label="Löschung on Wunsch des Clients after (days)">
             <Input value={f.self_delete_days} onChange={text('self_delete_days')} inputMode="numeric" />
           </Field>
         </div>
@@ -245,10 +245,10 @@ export function CloudSettingsForm() {
 
       <div className="card" data-tour="cloud-stripe">
         <h3 style={{ marginTop: 0 }}>
-          Stripe {der.stripe_connected ? <span className="cloud-ok">verbunden</span> : <span className="cloud-todo">nicht verbunden</span>}
+          Stripe {der.stripe_connected ? <span className="cloud-ok">connected</span> : <span className="cloud-todo">nicht connected</span>}
         </h3>
         <p className="muted small">
-          Den geheimen Schlüssel und das Webhook-Secret trägst du unter Agentur → SaaS → Einstellungen ein oder setzt sie als Umgebungsvariablen (<code>PGHL_CLOUD_STRIPE_SECRET_KEY</code>, <code>PGHL_CLOUD_STRIPE_WEBHOOK_SECRET</code>). Preise legt HyperLevel bei Stripe selbst an – du musst keine Produkte vorbereiten.
+          Den geheimen Schlüssel und das Webhook-Secret trägst du unter Agency → SaaS → Settings ein oder setzt sie als Umgebungsvariablen (<code>PGHL_CLOUD_STRIPE_SECRET_KEY</code>, <code>PGHL_CLOUD_STRIPE_WEBHOOK_SECRET</code>). Preise legt HyperLevel bei Stripe selbst an – du musst keine Produkte vorbereiten.
         </p>
         <Field label="Webhook-Adresse in Stripe">
           <div className="row" style={{ flexWrap: 'nowrap' }}>
@@ -280,7 +280,7 @@ export function CloudSettingsForm() {
           </Field>
         </div>
         <Check checked={f.block_disposable} onChange={flag('block_disposable')} label="Wegwerf-E-Mail-Adressen ablehnen" />
-        <Field label="Weitere gesperrte Domains" hint="Eine pro Zeile, z. B. wegwerf-mail.de">
+        <Field label="Weitere gesperrte Domains" hint="Eine pro Zeile, e.g. wegwerf-mail.de">
           <Textarea value={f.extra_blocked_domains} onChange={text('extra_blocked_domains')} rows={3} />
         </Field>
         <Field label="Anmeldung mit Google" hint={der.google_ready ? 'Aktiv. Die Weiterleitungs-URI in der Google-Konsole:' : 'still not set up – dafür Google-Anmeldung under Settings → Anmeldung (SSO) einrichten. Weiterleitungs-URI:'}>
@@ -296,10 +296,10 @@ export function CloudSettingsForm() {
       <div className="card" data-tour="cloud-domain">
         <h3 style={{ marginTop: 0 }}>Domain, Absender und Startinhalte</h3>
         <div className="grid2">
-          <Field label="Cloud-Domain" hint="Optional: Kunden bekommen <name>.<domain>. Dafür the DNS-Eintrag *.<domain> on diesen Server setzen – with the Caddy-Profil kommt jedes Zertifikat beim ersten Aufruf von selbst. Leer = alle melden sich under the Haupt-Adresse to.">
+          <Field label="Cloud-Domain" hint="Optional: Clients bekommen <name>.<domain>. Dafür the DNS-Eintrag *.<domain> on diesen Server setzen – with the Caddy-Profil kommt jedes Zertifikat beim ersten Aufruf von selbst. Leer = alle melden sich under the Haupt-Adresse to.">
             <Input value={f.cloud_domain} onChange={text('cloud_domain')} placeholder="cloud.example.com" />
           </Field>
-          <Field label="Absender der System-Mails" hint="from diesem Sub-Account gehen Bestätigungs-, Willkommens- and Zahlungs-Mails raus.">
+          <Field label="Absender der System-Mails" hint="from diesem sub-account gehen Bestätigungs-, Willkommens- and Zahlungs-Mails raus.">
             <Select value={f.mail_location_id} onChange={text('mail_location_id')} options={[['', 'Automatic'], ...(der.locations as { id: string; name: string }[]).map((l) => [l.id, l.name] as [string, string])]} />
           </Field>
           <Field label="Startinhalte neuer Konten" hint="a Snapshot with deinen Vorlagen. Leer = Standard-Pipeline and -Vorlagen.">
@@ -332,7 +332,7 @@ export function CloudSettingsForm() {
       <div className="cloud-savebar">
         <span className="muted small">{dirty ? 'Unsaved changes' : 'Alles gespeichert'}</span>
         <button className="btn" disabled={!dirty || busy} onClick={save}>
-          Speichern
+          Save
         </button>
       </div>
     </div>

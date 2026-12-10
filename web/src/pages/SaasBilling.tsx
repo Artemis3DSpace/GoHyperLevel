@@ -64,7 +64,7 @@ export function SaasBanner({ account, onChange }: { account?: SaasAccount | null
       )}
       {b.action === 'undo_cancel' && (
         <button className="btn small secondary" onClick={() => act(() => api.post('/api/saas/account/cancel', { undo: true }), 'Subscription continues').then((r) => r && onChange?.())}>
-          Kündigung zurücknehmen
+          Undo cancellation
         </button>
       )}
       {b.action !== 'portal' && b.tone !== 'info' && <Link to="settings/subscription">Abo & Rechnung</Link>}
@@ -133,7 +133,7 @@ export function SubscriptionSettings() {
   const [label, tone] = SAAS_STATUS[a.status ?? 'active'];
   const every = a.plan.interval === 'year' ? 'Year' : 'Month';
   const cancel = async () => {
-    if (!confirmAsk(`Abo „${a.plan!.name}“ zum Ende des Zeitraums${a.current_period_end ? ` (${d(a.current_period_end)})` : ''} kündigen? Bis dahin läuft alles weiter.`)) return;
+    if (!confirmAsk(`Cancel subscription “${a.plan!.name}” at period end${a.current_period_end ? ` (${d(a.current_period_end)})` : ''}? Everything continues until then.`)) return;
     if (await act(() => api.post('/api/saas/account/cancel'), 'Cancelled')) await refresh();
   };
   return (
@@ -143,7 +143,7 @@ export function SubscriptionSettings() {
           <div>
             <div className="muted small">Your plan</div>
             <h2>
-              {a.plan.name} <Badge tone={tone}>{label}</Badge> {a.cancel_at_period_end && <Badge tone="yellow">gekündigt</Badge>}
+              {a.plan.name} <Badge tone={tone}>{label}</Badge> {a.cancel_at_period_end && <Badge tone="yellow">cancelled</Badge>}
             </h2>
             {a.plan.description && <p className="muted">{a.plan.description}</p>}
           </div>
@@ -160,7 +160,7 @@ export function SubscriptionSettings() {
         </div>
         <ul className="saas-facts">
           {a.status === 'trialing' && a.trial_end && <li>Trial until {d(a.trial_end)}</li>}
-          {a.current_period_end && <li>{a.cancel_at_period_end ? `Endet am ${d(a.current_period_end)}` : `Nächste Verlängerung: ${d(a.current_period_end)}`}</li>}
+          {a.current_period_end && <li>{a.cancel_at_period_end ? `Ends on ${d(a.current_period_end)}` : `Next renewal: ${d(a.current_period_end)}`}</li>}
           {a.status === 'past_due' && a.grace_until && <li>Please pay by {d(a.grace_until)} — after that the account will be paused.</li>}
           {a.read_only && <li>Das Konto ist nur lesbar, bis die Zahlung da ist.</li>}
           <li>{a.billing === 'stripe' ? 'Abrechnung over Stripe (Karte, SEPA …)' : 'Abrechnung direkt over deine Agentur'}</li>
@@ -173,12 +173,12 @@ export function SubscriptionSettings() {
               </button>
               {a.cancel_at_period_end ? (
                 <button className="btn secondary" onClick={() => act(() => api.post('/api/saas/account/cancel', { undo: true }), 'Subscription continues').then((r) => r && refresh())}>
-                  Kündigung zurücknehmen
+                  Undo cancellation
                 </button>
               ) : (
                 a.status !== 'canceled' && (
                   <button className="btn ghost" onClick={cancel}>
-                    Abo kündigen
+                    Cancel subscription
                   </button>
                 )
               )}
@@ -189,7 +189,7 @@ export function SubscriptionSettings() {
             </p>
           )}
         </div>
-        {a.portal && <p className="muted small">Im Stripe-Kundenportal änderst du Zahlungsmethode und Rechnungsadresse und lädst alle Rechnungen herunter.</p>}
+        {a.portal && <p className="muted small">In the Stripe customer portal you change payment method and billing address and download all invoices.</p>}
       </div>
 
       <div className="card">

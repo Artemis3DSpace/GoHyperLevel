@@ -238,7 +238,7 @@ function Clients() {
         />
       )}
       {done && (
-        <Modal title={`${done.location.name} ist angelegt`} onClose={() => setDone(null)} footer={<button className="btn" onClick={() => (setDone(null), open(done.location.id))}>Zum Kunden wechseln</button>}>
+        <Modal title={`${done.location.name} has been created`} onClose={() => setDone(null)} footer={<button className="btn" onClick={() => (setDone(null), open(done.location.id))}>Switch to client</button>}>
           {done.created && (
             <p>
               Aus dem Snapshot: {done.created.funnels.length} Websites/Funnels, {done.created.forms.length} Formulare, {done.created.calendars.length} Kalender, {done.created.workflows.length} Workflows.
@@ -246,11 +246,11 @@ function Clients() {
           )}
           {done.user && (
             <>
-              <p>Zugang für den Kunden (jetzt notieren, das Passwort wird nicht noch mal angezeigt):</p>
+              <p>Client login (note it now – the password will not be shown again):</p>
               <CodeBox text={`${location.origin}/app  ·  ${done.user.email}  ·  ${done.password}`} />
             </>
           )}
-          <p className="muted">Nächster Schritt: beim Kunden unter Funnels & Websites die Domain eintragen.</p>
+          <p className="muted">Next step: enter the domain under Funnels & websites for the client.</p>
         </Modal>
       )}
     </>

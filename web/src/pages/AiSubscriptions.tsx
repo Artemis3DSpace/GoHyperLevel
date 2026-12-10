@@ -6,7 +6,7 @@ import './AiGallery.css';
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Einstellungen → KI-Anbieter, top: "With your subscription". Two big cards:
+ * Settings → KI-Anbieter, top: "With your subscription". Two big cards:
  *  - Mit ChatGPT anmelden – OpenAI's official "Sign in with ChatGPT" for open-source apps (modules/ai-subscriptions.ts): sign in at
  *    OpenAI, paste the address the browser lands on, done. Personal: only you can use it, for your own chats, assistant actions and
  *    Werkstatt builds; refreshes itself; disconnect revokes it.
@@ -103,9 +103,9 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
         <>
           <div className="aisub-callout ok">
             <strong>Du nutzt jetzt dein ChatGPT-Abo.</strong>
-            Eligible Anfragen in HyperLevel laufen über deinen ChatGPT-Plan. Nutzung und Limits verwaltest du in ChatGPT unter{' '}
+            Eligible HyperLevel requests run on your ChatGPT plan. Manage usage and limits in ChatGPT under{' '}
             <a href={USAGE_URL} target="_blank" rel="noopener noreferrer">
-              Einstellungen → Nutzung ↗
+              Settings → Nutzung ↗
             </a>
             .
           </div>
@@ -117,15 +117,15 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
         <>
           <div className="aisub-callout">
             <strong>So funktioniert es</strong>
-            Du meldest dich direkt bei ChatGPT an und erlaubst HyperLevel, Modellanfragen über deinen Plan (Plus, Pro, Team) laufen zu lassen. HyperLevel bekommt dabei weder deine Unterhaltungen noch einen API-Schlüssel – und nie dein Passwort. Die Verbindung gehört dir allein: Andere Personen, Agentur-Admins, API-Schlüssel, Workflows und automatische Läufe können sie nicht nutzen.
+            You sign in directly at ChatGPT and allow HyperLevel to run model requests on your plan (Plus, Pro, Team). HyperLevel receives neither deine Unterhaltungen noch einen API key – und nie dein Passwort. Die Connection gehört dir allein: Andere Personen, Agency-Admins, API key, Workflows und automatische Läufe können sie nicht nutzen.
           </div>
           <ol className="aisub-steps">
             <li className={step === 'paste' ? 'done' : ''}>
               <div>
-                <h4>Anmeldung bei ChatGPT öffnen</h4>
+                <h4>Open ChatGPT sign-in</h4>
                 {step === 'intro' ? (
                   <>
-                    <p className="aisub-note">Ein neuer Tab öffnet die Anmeldeseite von OpenAI. Dort wählst du dein Konto und den Workspace und erlaubst die Nutzung deines Plans.</p>
+                    <p className="aisub-note">A new tab opens OpenAI’s sign-in page. There you choose your account and workspace and allow use of your plan.</p>
                     <button className="btn aisub-btn" onClick={start} disabled={busy}>
                       {busy ? 'Starte …' : 'Anmeldung starten'}
                     </button>
@@ -133,10 +133,10 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
                 ) : (
                   <div className="aisub-row">
                     <a className="btn aisub-btn" href={url} target="_blank" rel="noopener noreferrer">
-                      ChatGPT öffnen ↗
+                      Open ChatGPT ↗
                     </a>
                     <CopyBtn text={url} label="Copy link" />
-                    <span className="aisub-note">Gültig bis {new Date(expires).toLocaleTimeString('de-DE', { timeStyle: 'short' })} Uhr.</span>
+                    <span className="aisub-note">Valid until {new Date(expires).toLocaleTimeString('en-GB', { timeStyle: 'short' })} Uhr.</span>
                   </div>
                 )}
               </div>
@@ -145,13 +145,13 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
               <div>
                 <h4>Adresse kopieren</h4>
                 <p className="aisub-note">
-                  Nach dem Erlauben zeigt der Browser eine Fehlerseite („Seite nicht erreichbar“) – das ist richtig: OpenAI erlaubt als Rücksprung nur <code>127.0.0.1</code>, also deinen eigenen Rechner. Kopiere die <strong>komplette Adresse aus der Adresszeile</strong>, sie beginnt mit <code>http://127.0.0.1:1455/auth/callback?code=…</code>
+                  After allowing, the browser shows an error page (“page unreachable”) – that is expected: OpenAI only allows <code>127.0.0.1</code> as return, so deinen eigenen Rechner. Kopiere die <strong>komplette Adresse aus der Adresszeile</strong>, sie beginnt mit <code>http://127.0.0.1:1455/auth/callback?code=…</code>
                 </p>
               </div>
             </li>
             <li>
               <div>
-                <h4>Hier einfügen</h4>
+                <h4>Paste here</h4>
                 <textarea className="aisub-paste" value={paste} onChange={(e) => setPaste(e.target.value)} placeholder="http://127.0.0.1:1455/auth/callback?code=…&state=…&client_id=…" disabled={step !== 'paste'} aria-label="Adresse nach der Anmeldung" spellCheck={false} />
                 {error && <p className="aisub-err" role="alert">{error}</p>}
                 <div className="aisub-row" style={{ marginTop: 8 }}>
@@ -159,7 +159,7 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
                     {busy ? 'Verbinde …' : 'Connect'}
                   </button>
                   <button className="btn secondary aisub-btn" onClick={onClose}>
-                    Abbrechen
+                    Cancel
                   </button>
                 </div>
               </div>
@@ -167,7 +167,7 @@ function ChatGptConnect({ onClose, onDone, again }: { onClose: () => void; onDon
           </ol>
           {step === 'intro' && error && <p className="aisub-err" role="alert">{error}</p>}
           <p className="aisub-note" style={{ marginTop: 14 }}>
-            Der Code in der Adresse gilt nur einmal und nur zusammen mit einem geheimen Schlüssel, der auf dem HyperLevel-Server bleibt (PKCE). Grundlage: OpenAIs „Sign in with ChatGPT“ für Open-Source-Apps (
+            The code in the address is single-use and only works with a secret that stays on the HyperLevel server (PKCE). Based on OpenAI’s “Sign in with ChatGPT“ für Open-Source-Apps (
             <a href={OPENAI_POLICY_URL} target="_blank" rel="noopener noreferrer">
               Dokumentation ↗
             </a>
@@ -221,11 +221,11 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
     <div className={`aisub-card${f.available || connected ? '' : ' off'}`} data-tour="aisub-chatgpt">
       <div className="aisub-title">
         <span>ChatGPT-Abo</span>
-        {connected ? <Badge tone="green">Verbunden</Badge> : c?.status === 'expired' ? <Badge tone="red">Abgelaufen</Badge> : c?.status === 'plan_disabled' ? <Badge tone="yellow">Plan nicht erlaubt</Badge> : !f.available ? <Badge>nicht verfügbar</Badge> : null}
+        {connected ? <Badge tone="green">Connected</Badge> : c?.status === 'expired' ? <Badge tone="red">Expired</Badge> : c?.status === 'plan_disabled' ? <Badge tone="yellow">Plan nicht erlaubt</Badge> : !f.available ? <Badge>nicht verfügbar</Badge> : null}
       </div>
       {!connected && (
         <>
-          <p className="aisub-sub">Plus, Pro oder Team: Der KI-Agent, der Assistent und die Werkstatt laufen auf deinem eigenen ChatGPT-Plan – ohne API-Schlüssel, nur für dich persönlich.</p>
+          <p className="aisub-sub">Plus, Pro or Team: the AI agent, assistant and workshop run on your own ChatGPT plan – no API key, only for you persönlich.</p>
           {f.available ? (
             <button className="aisub-big" onClick={() => setOpen(true)} data-tour="aisub-chatgpt-btn">
               {c?.status === 'expired' || c?.status === 'plan_disabled' ? 'Sign up with ChatGPT for the first time' : 'Sign in with ChatGPT'}
@@ -236,12 +236,12 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
                 Mit ChatGPT anmelden
               </button>
               <div className="aisub-callout warn" style={{ margin: 0 }}>
-                <strong>Gerade nicht verfügbar</strong>
+                <strong>Currently unavailable</strong>
                 {f.reason}
                 {admin && f.state === 'off_admin' && (
                   <div style={{ marginTop: 8 }}>
                     <button className="btn aisub-btn" onClick={async () => (await act(() => api.put('/api/ai-subscriptions/admin', { chatgpt: true }), 'On')) && reload()}>
-                      Wieder einschalten (Agentur)
+                      Wieder einschalten (Agency)
                     </button>
                   </div>
                 )}
@@ -303,7 +303,7 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
                 reload();
               }}
             >
-              Trennen
+              Disconnect
             </button>
           </div>
           <a className="aisub-link" href={USAGE_URL} target="_blank" rel="noopener noreferrer">
@@ -390,15 +390,15 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
       </div>
       {!enabled && st.data && (
         <div className="aisub-callout warn">
-          <strong>Die Bridge ist für diese Agentur ausgeschaltet.</strong>
+          <strong>Die Bridge ist für diese Agency ausgeschaltet.</strong>
           {admin ? (
             <div style={{ marginTop: 8 }}>
               <button className="btn aisub-btn" onClick={async () => (await act(() => api.put('/api/agent/agency-settings', { bridge_enabled: true }), 'Bridge erlaubt')) && reload()}>
-                Bridge für diese Agentur erlauben
+                Bridge für diese Agency erlauben
               </button>
             </div>
           ) : (
-            ' Bitte einen Agentur-Admin, sie unter KI-Agenten → In ChatGPT & Claude zu erlauben.'
+            ' Bitte einen Agency-Admin, sie unter KI-Agenten → In ChatGPT & Claude zu erlauben.'
           )}
         </div>
       )}
@@ -419,7 +419,7 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
               <>
                 <p className="aisub-note">{code ? 'Der Code ist abgelaufen.' : 'creates einen Code, the 10 Minuten and nur einmal gilt.'}</p>
                 <button className="btn aisub-btn" onClick={generate} disabled={!enabled}>
-                  {code ? 'Neuen Code erzeugen' : 'Verbindungs-Code erzeugen'}
+                  {code ? 'Neuen Code erzeugen' : 'Connections-Code erzeugen'}
                 </button>
               </>
             ) : (
@@ -458,7 +458,7 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
               <Spinner />
             ) : !devices.length ? (
               <div className="aisub-row">
-                <span className="dot wait" aria-hidden="true" /> <span className="aisub-note">Noch kein Rechner verbunden – ich warte auf den Befehl …</span>
+                <span className="dot wait" aria-hidden="true" /> <span className="aisub-note">No Rechner connected – ich warte auf den Befehl …</span>
               </div>
             ) : (
               devices.map((d) => (
@@ -483,7 +483,7 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
                     </label>
                     <label>
                       Modell (leer = Standard der CLI)
-                      <input key={`${d.id}:${d.model}`} defaultValue={d.model} placeholder={d.cli === 'claude' ? 'z. B. claude-sonnet-5-5' : 'z. B. gpt-6.1-sol'} onBlur={async (e) => e.target.value.trim() !== d.model && (await act(() => api.patch(`/api/agent/bridge/devices/${d.id}`, { model: e.target.value.trim() }), 'Modell gespeichert')) && reload()} />
+                      <input key={`${d.id}:${d.model}`} defaultValue={d.model} placeholder={d.cli === 'claude' ? 'e.g. claude-sonnet-5-5' : 'e.g. gpt-6.1-sol'} onBlur={async (e) => e.target.value.trim() !== d.model && (await act(() => api.patch(`/api/agent/bridge/devices/${d.id}`, { model: e.target.value.trim() }), 'Modell gespeichert')) && reload()} />
                     </label>
                     <label>
                       Bridge-Version
@@ -516,7 +516,7 @@ function ClaudeCard({ bridge, onOpen, onAdd }: { bridge: any; onOpen: () => void
     <div className="aisub-card" data-tour="aisub-claude">
       <div className="aisub-title">
         <span>Claude-Abo</span>
-        {live ? <Badge tone="green">Verbunden</Badge> : devices.length ? <Badge>Offline</Badge> : null}
+        {live ? <Badge tone="green">Connected</Badge> : devices.length ? <Badge>Offline</Badge> : null}
       </div>
       <p className="aisub-sub">Pro oder Max: Claude Code läuft mit deinem Abo auf deinem Rechner und beantwortet die Aufträge deines KI-Agenten. Dein Abo-Login bleibt dort.</p>
       <button className="aisub-big claude" onClick={onOpen} data-tour="aisub-claude-btn">
@@ -536,7 +536,7 @@ function ClaudeCard({ bridge, onOpen, onAdd }: { bridge: any; onOpen: () => void
       </p>
       <div className="aisub-row">
         <button type="button" className="btn secondary aisub-btn" onClick={() => onAdd('anthropic')}>
-          Oder: Claude über API-Schlüssel (Console)
+          Or: Claude via API key (Console)
         </button>
       </div>
     </div>
@@ -573,7 +573,7 @@ export function AiSubscriptions({ onAddProvider }: { onAddProvider: (presetId: s
     <section className="aisub" data-tour="aisub">
       <h2>Mit deinem Abo</h2>
       <p className="muted">
-        Nutze dein ChatGPT- oder Claude-Abo statt eines API-Schlüssels. Die Anmeldung gehört dir persönlich – andere Personen, Workflows und automatische Läufe können sie nicht nutzen.
+        Nutze dein ChatGPT- oder Claude-Abo statt eines API keys. Die Anmeldung gehört dir persönlich – andere Personen, Workflows und automatische Läufe können sie nicht nutzen.
       </p>
       <SortableGrid id="ai-subscriptions" className="aisub-grid">
         <ChatGptCard data={d} reload={reload} onBridge={() => setModal('codex')} open={chatgpt && d.features.chatgpt.available} setOpen={setChatgpt} />
@@ -584,7 +584,7 @@ export function AiSubscriptions({ onAddProvider }: { onAddProvider: (presetId: s
           <Check
             checked={d.features.chatgpt.state !== 'off_admin'}
             onChange={async (v) => (await act(() => api.put('/api/ai-subscriptions/admin', { chatgpt: v }), v ? '„Mit ChatGPT anmelden“ eingeschaltet' : '„Mit ChatGPT anmelden“ ausgeschaltet')) && reload()}
-            label="„with ChatGPT anmelden“ for diese Agentur erlauben (Agentur-Admin)"
+            label="„with ChatGPT anmelden“ for diese Agency erlauben (Agency-Admin)"
           />
         </div>
       )}

@@ -10,7 +10,7 @@ import { MoreFields } from '../areas/fields';
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Settings of the Team-Posteingang (Einstellungen → Team-Posteingang, and from the conversation page as a dialog):
+ * Settings of the Team-Posteingang (Settings → Team-Posteingang, and from the conversation page as a dialog):
  * who gets new conversations (rules, round robin), answer deadlines, business hours, automatic closing, everybody's
  * availability and out-of-office entries, and the numbers (response times, volume per person, SLA rate).
  */
@@ -52,14 +52,14 @@ export function TeamInboxSettings({ tab: initial, embedded }: { tab?: string; em
   const session = useSession();
   const admin = can(session, 'settings');
   const tabs: [string, string][] = [
-    ...(admin ? ([['assign', 'Zuweisung'], ['sla', 'Antwortfristen'], ['hours', 'Zeiten & Aufräumen']] as [string, string][]) : []),
+    ...(admin ? ([['assign', 'Assignment'], ['sla', 'Response times'], ['hours', 'Hours & clean-up']] as [string, string][]) : []),
     ['people', 'Availability'],
     ...(can(session, 'reports') ? ([['stats', 'Analytics']] as [string, string][]) : []),
   ];
   const [tab, setTab] = useState(tabs.some(([k]) => k === initial) ? initial! : tabs[0][0]);
   return (
     <div className="tx-set" data-tour="inbox-settings-panel">
-      {!embedded && <p className="muted">Wer neue Konversationen bekommt, bis wann geantwortet sein soll und wer gerade erreichbar ist – für alle Kanäle im Posteingang.</p>}
+      {!embedded && <p className="muted">Who gets new conversations, by when to reply, and who is reachable – for all inbox channels.</p>}
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {admin && ['assign', 'sla', 'hours'].includes(tab) && <Rules tab={tab} />}
       {tab === 'people' && <People />}
@@ -107,7 +107,7 @@ function Rules({ tab }: { tab: string }) {
           </div>
           {a.pool === 'team' && (
             <Field label="Team">
-              <Select value={a.team_id} onChange={(v) => edit((d) => (d.assignment.team_id = v))} placeholder="– Team wählen –" options={teams.map((t) => [t.id, t.name])} />
+              <Select value={a.team_id} onChange={(v) => edit((d) => (d.assignment.team_id = v))} placeholder="– Choose team –" options={teams.map((t) => [t.id, t.name])} />
             </Field>
           )}
           {a.pool === 'users' && (
@@ -119,15 +119,15 @@ function Rules({ tab }: { tab: string }) {
           )}
           <MoreFields id="inbox-assign-options" values={[!a.respect_availability, !a.prefer_contact_owner, !a.reassign_when_away, !a.assign_on_reply]}>
           <div className="tx-checks">
-            <Check checked={a.respect_availability} onChange={(v) => edit((d) => (d.assignment.respect_availability = v))} label="Abwesende and pausierte Personen überspringen" />
-            <Check checked={a.prefer_contact_owner} onChange={(v) => edit((d) => (d.assignment.prefer_contact_owner = v))} label="Zuständige Person des Kontakts zuerst" />
+            <Check checked={a.respect_availability} onChange={(v) => edit((d) => (d.assignment.respect_availability = v))} label="Skip absent and paused peoplegen" />
+            <Check checked={a.prefer_contact_owner} onChange={(v) => edit((d) => (d.assignment.prefer_contact_owner = v))} label="Prefer the contact’s owner first" />
             <Check checked={a.reassign_when_away} onChange={(v) => edit((d) => (d.assignment.reassign_when_away = v))} label="If the assigned person is away, the next message goes to someone else" />
             <Check checked={a.assign_on_reply} onChange={(v) => edit((d) => (d.assignment.assign_on_reply = v))} label="Wer eine nicht zugewiesene Konversation beantwortet, bekommt sie" />
           </div>
           </MoreFields>
           <h3 className="tx-h">Regeln</h3>
           <p className="muted small">Von oben nach unten: die erste passende Regel gewinnt. Ohne passende Regel gilt der Topf oben.</p>
-          {a.rules.length === 0 && <Empty>Noch keine Regeln – zum Beispiel „WhatsApp → Anna“ oder „Tag VIP → Team Vertrieb“.</Empty>}
+          {a.rules.length === 0 && <Empty>Noe Regeln – zum Beispiel „WhatsApp → Anna“ oder „Tag VIP → Team Vertrieb“.</Empty>}
           {a.rules.map((r: any, i: number) => (
             <div key={r.id || i} className={`tx-rule${r.enabled ? '' : ' off'}`} data-tour="inbox-rule">
               <div className="tx-rule-head">
@@ -139,13 +139,13 @@ function Rules({ tab }: { tab: string }) {
                 <button type="button" className="tx-btn" aria-label="Regel nach unten" disabled={i === a.rules.length - 1} onClick={() => edit((d) => d.assignment.rules.splice(i + 1, 0, ...d.assignment.rules.splice(i, 1)))}>
                   <Icon name="down" size={16} />
                 </button>
-                <button type="button" className="tx-btn danger" aria-label="Regel delete" onClick={() => confirmAsk(`Regel „${r.name}“ löschen?`) && edit((d) => d.assignment.rules.splice(i, 1))}>
+                <button type="button" className="tx-btn danger" aria-label="Regel delete" onClick={() => confirmAsk(`Delete rule “${r.name}”?`) && edit((d) => d.assignment.rules.splice(i, 1))}>
                   <Icon name="trash" size={16} />
                 </button>
               </div>
               <div className="tx-rule-body">
                 <div>
-                  <div className="tx-label">Kanäle (leer = alle)</div>
+                  <div className="tx-label">Channels (empty = all)</div>
                   <div className="tx-chips" role="group" aria-label="Channels">
                     {CHANNELS.map(([k, l]) => (
                       <button key={k} type="button" className={`tx-toggle${r.channels.includes(k) ? ' on' : ''}`} aria-pressed={r.channels.includes(k)} onClick={() => edit((d) => (d.assignment.rules[i].channels = r.channels.includes(k) ? r.channels.filter((x: string) => x !== k) : [...r.channels, k]))}>
@@ -174,7 +174,7 @@ function Rules({ tab }: { tab: string }) {
             </div>
           ))}
           <button type="button" className="tx-btn" onClick={() => edit((d) => d.assignment.rules.push({ id: '', name: `Regel ${a.rules.length + 1}`, enabled: true, channels: [], tags: [], target: { type: 'pool', id: '' }, priority: '' }))}>
-            + Regel hinzufügen
+            + Add rule
           </button>
           <MoreFields id="inbox-notifications" label="Notifications" values={[draft.notifications.assign_email, draft.notifications.mention_email]}>
           <div className="tx-checks">
@@ -187,7 +187,7 @@ function Rules({ tab }: { tab: string }) {
       )}
       {tab === 'sla' && (
         <>
-          <Check checked={draft.sla.enabled} onChange={(v) => edit((d) => (d.sla.enabled = v))} label="Antwortfristen überwachen" tour="inbox-sla-on" />
+          <Check checked={draft.sla.enabled} onChange={(v) => edit((d) => (d.sla.enabled = v))} label="Monitor response times" tour="inbox-sla-on" />
           <p className="muted small">Die Frist startet, wenn ein Kontakt schreibt, und endet mit der ersten menschlichen Antwort.</p>
           <div className={`grid2${draft.sla.enabled ? '' : ' tx-dim'}`}>
             <Field label="First response (minutes)" hint={fmtMin(draft.sla.first_response_min)}>
@@ -199,13 +199,13 @@ function Rules({ tab }: { tab: string }) {
           </div>
           <MoreFields id="inbox-sla-options" values={[draft.sla.warn_percent !== 80, !draft.sla.business_hours, !draft.sla.notify_assignee, draft.sla.notify_email]}>
           <div className="grid3">
-            <Field label="Warnung bei … % der Frist">
+            <Field label="Warning bei … % der Frist">
               <Input type="number" min={1} max={99} value={draft.sla.warn_percent} onChange={(v) => edit((d) => (d.sla.warn_percent = Number(v)))} />
             </Field>
           </div>
           <div className="tx-checks">
-            <Check checked={draft.sla.business_hours} onChange={(v) => edit((d) => (d.sla.business_hours = v))} label="Nur Geschäftszeiten zählen (Tab „Zeiten & Aufräumen“)" />
-            <Check checked={draft.sla.notify_assignee} onChange={(v) => edit((d) => (d.sla.notify_assignee = v))} label="Zuständige Person for Warnung and Überfälligkeit benachrichtigen" />
+            <Check checked={draft.sla.business_hours} onChange={(v) => edit((d) => (d.sla.business_hours = v))} label="Only count business hours (Hours & clean-up tab)" />
+            <Check checked={draft.sla.notify_assignee} onChange={(v) => edit((d) => (d.sla.notify_assignee = v))} label="Notify assignee on warning and overduenachrichtigen" />
             <Check checked={draft.sla.notify_email} onChange={(v) => edit((d) => (d.sla.notify_email = v))} label="Zusätzlich per E-Mail" />
           </div>
           <p className="muted small">Verpasste Fristen starten außerdem den Workflow-Auslöser „Antwortfrist im Posteingang überschritten“.</p>
@@ -240,7 +240,7 @@ function Rules({ tab }: { tab: string }) {
       )}
       <div className="tx-savebar">
         <button type="button" className="tx-btn primary" disabled={!dirty} onClick={save} data-tour="inbox-save">
-          Speichern
+          Save
         </button>
         {dirty && <span className="muted small">Ungespeicherte Änderungen</span>}
       </div>
@@ -267,7 +267,7 @@ function Holidays({ list, onChange }: { list: string[]; onChange: (v: string[]) 
       <div className="tx-inline">
         <input type="date" aria-label="Freier Tag" value={day} onChange={(e) => setDay(e.target.value)} />
         <button type="button" className="tx-btn" disabled={!day || list.includes(day)} onClick={() => (onChange([...list, day].sort()), setDay(''))}>
-          Hinzufügen
+          Add
         </button>
       </div>
     </>
@@ -308,7 +308,7 @@ function People() {
                 <Badge tone={tone}>{text}</Badge>
                 {!p.me && mayEditOthers && (
                   <button type="button" className="tx-btn" onClick={() => setEdit(p.id)}>
-                    Bearbeiten
+                    Edit
                   </button>
                 )}
               </div>
@@ -496,7 +496,7 @@ function Stats() {
           </SortableGrid>
           <h3 className="tx-h">Antworten je Person</h3>
           {d.people.rows.length === 0 ? (
-            <Empty>Im Zeitraum wurde noch nichts beantwortet.</Empty>
+            <Empty>Im Zeitraum wurde not yets beantwortet.</Empty>
           ) : (
             <div className="tx-table-wrap">
               <table className="t">

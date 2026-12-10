@@ -15,14 +15,14 @@ const { CheckoutLaw } = lazyPages(() => import('./ConsentCheckout'), 'CheckoutLa
  */
 
 const SOURCES: [string, string, string][] = [
-  ['form', 'Forms', 'Nur Formulare, the a Einwilligung einholen (Formular → Settings → Einwilligung).'],
-  ['funnel', 'Funnels & websites', 'Formulare, the on a Funnel-Seite ausgefüllt are.'],
-  ['webinar', 'Webinar sign-up', 'Die Anmeldeseite des Webinars (Einwilligung zu Erinnerungen).'],
-  ['community', 'Community-Anmeldung', 'Beitrittsseite mit Einwilligungstext.'],
+  ['form', 'Forms', 'Only forms that collect consent (Form → Settings → Consent).'],
+  ['funnel', 'Funnels & websites', 'Forms filled in on a funnel page.'],
+  ['webinar', 'Webinar sign-up', 'The webinar sign-up page (consent for reminders).'],
+  ['community', 'Community sign-up', 'Join page with consent text.'],
   ['import', 'Importe', 'Gilt for Importe, for denen „Double-Opt-in“ gewählt is.'],
-  ['api', 'API', 'Kontakte, die per API mit Einwilligung angelegt werden.'],
+  ['api', 'API', 'Contacts created via API with consent.'],
 ];
-const ACTION: Record<string, string> = { granted: 'Einwilligung erteilt', confirmed: 'Confirmed', revoked: 'Revoke', declined: 'Rejected', expired: 'Expired', reset: 'Reset', legacy: 'Altbestand' };
+const ACTION: Record<string, string> = { granted: 'Consent granted', confirmed: 'Confirmed', revoked: 'Revoke', declined: 'Rejected', expired: 'Expired', reset: 'Reset', legacy: 'Legacy' };
 const CHANNEL: Record<string, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp', phone: 'Phone', tracking: 'Tracking' };
 const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Marketing', webinar: 'Webinar', community: 'Community', transactional: 'Service', statistics: 'Statistics', external_media: 'Externe Medien', '*': 'all' };
 
@@ -33,7 +33,7 @@ function Overview({ policy }: { policy: string }) {
     <div className="stat card" style={{ padding: 12 }}>
       <div className="muted">{label}</div>
       <div className="row small" style={{ gap: 14 }}>
-        <span><Badge tone="green">{n.confirmed}</Badge> bestätigt</span>
+        <span><Badge tone="green">{n.confirmed}</Badge> confirmed</span>
         <span><Badge tone="yellow">{n.pending}</Badge> offen</span>
         <span><Badge tone="red">{n.revoked}</Badge> widerrufen</span>
         <span><Badge>{n.unknown_legacy}</Badge> Altbestand ohne Nachweis</span>
@@ -47,7 +47,7 @@ function Overview({ policy }: { policy: string }) {
         {row(`E-Mail (${data.email.total} Kontakte mit Adresse)`, data.email)}
         {row(`SMS (${data.sms.total} Kontakte mit Nummer)`, data.sms)}
       </div>
-      {data.doi_pending > 0 && <p className="muted small">{data.doi_pending} Bestätigungs-Mails warten auf einen Klick.</p>}
+      {data.doi_pending > 0 && <p className="muted small">{data.doi_pending} confirmation emails are waiting for a click.</p>}
     </>
   );
 }
@@ -76,27 +76,27 @@ function Basics() {
       <LegalNotice />
       <Overview policy={s.policy} />
       <div className="card" style={{ marginTop: 14 }} data-tour="consent-policy">
-        <h2>Versandregel für Werbung</h2>
+        <h2>Sending rule for marketing</h2>
         <p className="muted">
-          Kampagnen und Automationen prüfen vor jedem Werbe-Versand die Einwilligung; Service-Nachrichten (Rechnung, Termin) sind ausgenommen.
+          Campaigns and automations check consent before every marketing send; service messages (invoice, appointment) are exempt.
         </p>
         <Field label="Wer bekommt Werbung?">
           <Select
             value={s.policy}
             onChange={(v) => set({ policy: v })}
             options={[
-              ['legacy', 'Bestätigte Kontakte and Altbestand without Nachweis (Standard – nichts ändert sich for bestehende Listen)'],
-              ['confirmed', 'Nur Kontakte with bestätigter Einwilligung (empfohlen)'],
+              ['legacy', 'Confirmed contacts and legacy list without proof (default – nothing changes for existing lists)'],
+              ['confirmed', 'Only contacts with confirmed consent (recommended)'],
             ]}
           />
         </Field>
-        {s.policy === 'legacy' && <p className="muted small">Hinweis: Für Altbestand ohne Nachweis trägst du das Risiko. Wer neu über ein Formular kommt, sollte per Double-Opt-in bestätigen; stelle auf „nur bestätigt“ um, sobald deine Listen sauber sind.</p>}
-        {s.policy_changed_at && <p className="muted small">Zuletzt geändert: {dt(s.policy_changed_at)}</p>}
+        {s.policy === 'legacy' && <p className="muted small">Note: Für Altbestand ohne Nachweis trägst du das Risiko. Wer neu über ein Formular kommt, sollte per Double-Opt-in bestätigen; stelle auf „nur confirmed“ um, sobald deine Listen sauber sind.</p>}
+        {s.policy_changed_at && <p className="muted small">Last changed: {dt(s.policy_changed_at)}</p>}
       </div>
 
       <div className="card" data-tour="consent-doi">
         <h2>Double-Opt-in</h2>
-        <p className="muted">Die Person bekommt eine E-Mail mit einem Bestätigungslink; erst ihr Klick macht die Einwilligung gültig. Der Link zeigt eine Seite mit Button – Mail-Scanner, die Links öffnen, bestätigen nichts.</p>
+        <p className="muted">The person gets an email with a confirmation link; only their click makes consent valid. The link shows a page with a button – mail scanners that open links confirm nothing.</p>
         <Field label="Double-Opt-in verlangen bei">
           <div>
             {SOURCES.map(([k, l, h]) => (
@@ -104,7 +104,7 @@ function Basics() {
             ))}
           </div>
         </Field>
-        <p className="muted small">Pro Formular kannst du das überschreiben (Formulare → Einstellungen → Einwilligung).</p>
+        <p className="muted small">You can override this per form (Forms → Settings → Consent).</p>
         <MoreFields id="consent-doi-texts" label="Bestätigungs-Mail, -Seite and Fristen" values={[doi.page.redirect_url]}>
         <div className="grid2">
           <Field label="Erinnerung nach … Stunden (0 = keine)">
@@ -139,7 +139,7 @@ function Basics() {
         <Check checked={s.footer_link} onChange={(v) => set({ footer_link: v })} label="Werbe-Mails verlinken the Einstellungsseite (Kanäle and Zwecke einzeln wählen) neben „Abmelden“" />
         <p>
           <button className="btn" onClick={save} data-tour="consent-save">
-            Speichern
+            Save
           </button>
         </p>
       </div>
@@ -150,7 +150,7 @@ function Basics() {
           <Select value={action} onChange={setAction} placeholder="Alle Ereignisse" options={Object.entries(ACTION)} />
         </div>
         {!rows.length ? (
-          <Empty>Noch keine Einwilligungsereignisse.</Empty>
+          <Empty>No consent events.</Empty>
         ) : (
           <div className="table-wrap">
             <table className="t">
@@ -172,10 +172,10 @@ function Basics() {
       </div>
 
       <div className="card">
-        <h2>Einwilligungstexte (Versionen)</h2>
+        <h2>Consent texts (versions)</h2>
         <p className="muted small">Jeder Wortlaut, den ein Besucher gesehen hat, wird unveränderlich mit Versionsnummer gespeichert und am Ereignis vermerkt. Ändert sich der Text, entsteht eine neue Version.</p>
         {!texts.data?.length ? (
-          <Empty>Noch keine Texte gespeichert.</Empty>
+          <Empty>Noe Texte gespeichert.</Empty>
         ) : (
           <div className="table-wrap">
             <table className="t">

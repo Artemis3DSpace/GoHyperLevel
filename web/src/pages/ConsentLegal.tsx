@@ -9,7 +9,7 @@ const DOCS: { kind: string; label: string; hint: string; hosted: boolean; funnel
   { kind: 'impressum', label: 'Imprint', hint: 'Anbieterkennzeichnung nach § 5 DDG.', hosted: true, funnel: true },
   { kind: 'datenschutz', label: 'Datenschutzerklärung', hint: 'Passt sich an die genutzten Module an (Formulare, Webinare, E-Mail-Tracking, Zahlungen, Einbettungen …).', hosted: true, funnel: true },
   { kind: 'widerruf', label: 'Widerrufsbelehrung', hint: 'with Muster-Widerrufsformular, for digitale Inhalte, Dienstleistungen or Waren.', hosted: true, funnel: false },
-  { kind: 'avv', label: 'Auftragsverarbeitungsvertrag (AVV)', hint: 'Entwurf after Art. 28 DSGVO for Kunden, deren Daten du verarbeitest.', hosted: false, funnel: false },
+  { kind: 'avv', label: 'Auftragsverarbeitungsvertrag (AVV)', hint: 'Entwurf after Art. 28 DSGVO for Clients, deren Daten du verarbeitest.', hosted: false, funnel: false },
   { kind: 'vvt', label: 'Verzeichnis von Verarbeitungstätigkeiten (VVT)', hint: 'Entwurf nach Art. 30 DSGVO – interne Dokumentation.', hosted: false, funnel: false },
 ];
 
@@ -47,7 +47,7 @@ function DocDialog({ doc, onClose }: { doc: (typeof DOCS)[number]; onClose: () =
             <Field label="Auftraggeber (dein Kunde) – Name"><Input value={opts.controller_name ?? ''} onChange={(v) => set('controller_name', v)} /></Field>
             <Field label="Auftraggeber – Anschrift"><Input value={opts.controller_address ?? ''} onChange={(v) => set('controller_address', v)} /></Field>
             <Field label="Auftraggeber – vertreten durch"><Input value={opts.controller_representative ?? ''} onChange={(v) => set('controller_representative', v)} /></Field>
-            <Field label="Leistung (Kurzbeschreibung)"><Input value={opts.service ?? ''} onChange={(v) => set('service', v)} placeholder="z. B. Bereitstellung and Betrieb the CRM-Software" /></Field>
+            <Field label="Leistung (Kurzbeschreibung)"><Input value={opts.service ?? ''} onChange={(v) => set('service', v)} placeholder="e.g. Bereitstellung and Betrieb the CRM-Software" /></Field>
           </div>
         )}
         {(doc.kind === 'widerruf' || doc.kind === 'avv') && (
@@ -135,7 +135,7 @@ export function LegalWizard() {
         <h2>Firmendaten</h2>
         <p className="muted">
           Daraus entstehen Impressum, Datenschutzerklärung, Widerrufsbelehrung und AVV. Felder, die du leer lässt, erscheinen im Text als „[bitte ergänzen: …]“ – es wird nichts erfunden.
-          {data?.prefilled && ' Die Felder wurden aus den Firmendaten des Sub-Accounts vorbelegt.'}
+          {data?.prefilled && ' Die Felder wurden aus den Firmendaten des sub-accounts vorbelegt.'}
         </p>
         <div className="grid2">
           <Field label="Rechtsform"><Select value={p.form} onChange={(v) => set({ form: v })} options={(data.forms as { key: string; label: string }[]).map((f) => [f.key, f.label] as [string, string])} /></Field>
@@ -148,7 +148,7 @@ export function LegalWizard() {
           <Field label="Email"><Input value={p.email} onChange={(v) => set({ email: v })} /></Field>
           <Field label="Phone"><Input value={p.phone} onChange={(v) => set({ phone: v })} /></Field>
           <Field label="Website"><Input value={p.website} onChange={(v) => set({ website: v })} placeholder="https://…" /></Field>
-          {registered && <Field label="Registergericht"><Input value={p.register_court} onChange={(v) => set({ register_court: v })} placeholder="z. B. Amtsgericht München" /></Field>}
+          {registered && <Field label="Registergericht"><Input value={p.register_court} onChange={(v) => set({ register_court: v })} placeholder="e.g. Amtsgericht München" /></Field>}
           {registered && <Field label="Registernummer"><Input value={p.register_no} onChange={(v) => set({ register_no: v })} placeholder="HRB 123456" /></Field>}
           <Field label="Umsatzsteuer-ID" hint="Nur eintragen, wenn vorhanden (Kleinunternehmer: leer lassen)."><Input value={p.vat_id} onChange={(v) => set({ vat_id: v })} placeholder="DE123456789" /></Field>
           <Field label="Inhaltlich verantwortlich (§ 18 MStV)" hint="Nur bei redaktionellen Inhalten (Blog, Newsletter mit Inhalten)."><Input value={p.responsible} onChange={(v) => set({ responsible: v })} /></Field>
@@ -159,8 +159,8 @@ export function LegalWizard() {
         <div className="grid2">
           <Field label="Datenschutzbeauftragte/r (Name)" hint="Nur wenn benannt."><Input value={p.dpo_name} onChange={(v) => set({ dpo_name: v })} /></Field>
           <Field label="Kontakt Datenschutz (E-Mail)"><Input value={p.dpo_email} onChange={(v) => set({ dpo_email: v })} /></Field>
-          <Field label="Hosting / Serverstandort"><Input value={p.hosting} onChange={(v) => set({ hosting: v })} placeholder="z. B. Hosting-Anbieter, Rechenzentrum in Deutschland" /></Field>
-          <Field label="Zuständige Aufsichtsbehörde"><Input value={p.supervisory} onChange={(v) => set({ supervisory: v })} placeholder="z. B. Landesbeauftragte/r for Datenschutz …" /></Field>
+          <Field label="Hosting / Serverstandort"><Input value={p.hosting} onChange={(v) => set({ hosting: v })} placeholder="e.g. Hosting-Anbieter, Rechenzentrum in Deutschland" /></Field>
+          <Field label="Zuständige Aufsichtsbehörde"><Input value={p.supervisory} onChange={(v) => set({ supervisory: v })} placeholder="e.g. Landesbeauftragte/r for Datenschutz …" /></Field>
         </div>
         <h3>Verbraucherstreitbeilegung</h3>
         <div className="grid2">
@@ -170,14 +170,14 @@ export function LegalWizard() {
           {p.dispute === 'willing' && <Field label="Schlichtungsstelle (Name, Anschrift, Website)"><Input value={p.dispute_body} onChange={(v) => set({ dispute_body: v })} /></Field>}
         </div>
         <p>
-          <button className="btn" onClick={save} data-tour="legal-save">Speichern</button>
+          <button className="btn" onClick={save} data-tour="legal-save">Save</button>
         </p>
       </div>
 
       <div className="card" data-tour="legal-services">
         <h2>Genutzte Dienste</h2>
         <p className="muted">
-          Die Datenschutzerklärung nennt nur, was du wirklich nutzt. Erkannt wird aus deinen Einstellungen und Daten; Dienste außerhalb von HyperLevel (z. B. ein Tool in deinem Website-Code, das nicht erkannt wurde) kannst du hier von Hand einschalten – oder Erkanntes abschalten.
+          Die Datenschutzerklärung nennt nur, was du wirklich nutzt. Erkannt wird aus deinen Settings und Daten; Dienste außerhalb von HyperLevel (e.g. ein Tool in deinem Website-Code, das nicht erkannt wurde) kannst du hier von Hand einschalten – oder Erkanntes abschalten.
         </p>
         {!services.data ? (
           <Spinner />
@@ -229,7 +229,7 @@ export function LegalWizard() {
             <Field label="API key" hint="Stored encrypted and never shown again."><Input type="password" value={p.external.apiKey} onChange={(v) => set({ external: { ...p.external, apiKey: v } })} /></Field>
           </div>
         )}
-        <p><button className="btn secondary" onClick={save}>Speichern</button></p>
+        <p><button className="btn secondary" onClick={save}>Save</button></p>
       </div>
       {open && <DocDialog doc={open} onClose={() => setOpen(null)} />}
     </>

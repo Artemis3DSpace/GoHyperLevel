@@ -6,9 +6,9 @@ import { MoreFields } from '../areas/fields';
 
 /**
  * Native mailboxes (Gmail and Outlook / Microsoft 365 over their official APIs):
- * - Einstellungen → E-Mail & SMS: "Postfach verbinden", the list with status, folder/label picker, sync window,
- *   routing rules of personal mailboxes, push status; the provider "Verbundenes Postfach" for workflow e-mails;
- * - Agentur → Integrationen: push setup (Pub/Sub topic, service account, Graph notification URLs);
+ * - Settings → E-Mail & SMS: "Postfach verbinden", the list with status, folder/label picker, sync window,
+ *   routing rules of personal mailboxes, push status; the provider "Connectedes Postfach" for workflow e-mails;
+ * - Agency → Integrationen: push setup (Pub/Sub topic, service account, Graph notification URLs);
  * - Konversationen: mailbox filter + folders, badges, archive, labels, replying through the mailbox, attachments,
  *   drafts that live in Gmail/Outlook.
  */
@@ -36,9 +36,9 @@ function useMailReturn(onOk: () => void) {
     const state = q.get('oauth');
     if (!state || (state === 'ok' && !q.get('mailbox'))) return;
     if (state === 'ok') {
-      toast('Postfach connected – the Abgleich läuft');
+      toast('Postfach connected – the Sync running');
       onOk();
-    } else toastError(q.get('msg') || 'Verbinden fehlgeschlagen');
+    } else toastError(q.get('msg') || 'Connect fehlgeschlagen');
     history.replaceState(null, '', location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -57,12 +57,12 @@ const size = (n: number) => (n > 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `$
 function StatusBadge({ mb }: { mb: any }) {
   if (!mb.enabled) return <Badge>aus</Badge>;
   if (mb.status === 'reconnect') return <Badge tone="red">neu verbinden</Badge>;
-  if (mb.status === 'error') return <Badge tone="red">Fehler</Badge>;
+  if (mb.status === 'error') return <Badge tone="red">Error</Badge>;
   if (mb.status === 'importing' || mb.status === 'new') return <Badge tone="yellow">wird importiert</Badge>;
-  return <Badge tone="green">verbunden</Badge>;
+  return <Badge tone="green">connected</Badge>;
 }
 
-// --- Einstellungen → E-Mail & SMS -----------------------------------------------------------------------------------
+// --- Settings → E-Mail & SMS -----------------------------------------------------------------------------------
 
 export function MailboxSettings() {
   const s = useLoad(() => api.get<any>('/api/mailboxes'), []);
@@ -94,7 +94,7 @@ export function MailboxSettings() {
     setBusy('');
     if (r) {
       const x = r.result;
-      toast(x.busy ? 'the Abgleich läuft already' : `Abgeglichen: ${x.created} neu, ${x.updated} geändert${x.deleted ? `, ${x.deleted} gelöscht` : ''}${x.more ? ' – weitere folgen im Hintergrund' : ''}`);
+      toast(x.busy ? 'the Sync running already' : `Synced: ${x.created} neu, ${x.updated} geändert${x.deleted ? `, ${x.deleted} gelöscht` : ''}${x.more ? ' – weitere folgen im Hintergrund' : ''}`);
     }
     void s.reload();
   };
@@ -107,10 +107,10 @@ export function MailboxSettings() {
       <h2>
         <Icon name="email" size={18} /> Postfach verbinden (Gmail / Outlook)
       </h2>
-      <p className="muted small">Über die offiziellen Schnittstellen von Google und Microsoft – ohne IMAP/SMTP-Passwörter. Antworten, Archivieren und Labels gelten in beide Richtungen.</p>
+      <p className="muted small">Via the official Google and Microsoft APIs – no IMAP/SMTP passwords. Replies, archive and labels apply in beide Richtungen.</p>
       {!s.data.providers.google && !s.data.providers.microsoft && (
         <p className="small" style={{ color: 'var(--red)' }}>
-          Die Agentur hat noch keine Google- oder Microsoft-App hinterlegt (<em>Agentur → Integrationen → Google & Microsoft</em>). Anleitung: <code>docs/mailbox-sync.md</code>.
+          Die Agency hat noch keine Google- oder Microsoft-App hinterlegt (<em>Agency → Integrationen → Google & Microsoft</em>). Anleitung: <code>docs/mailbox-sync.md</code>.
         </p>
       )}
       <div className="grid2" data-tour="mailbox-connect">
@@ -119,8 +119,8 @@ export function MailboxSettings() {
             <Select value={f.provider} onChange={(v) => setF({ ...f, provider: v, shared: '' })} options={[['google', 'Gmail / Google Workspace'], ['microsoft', 'Outlook / Microsoft 365']]} />
           </div>
         </Field>
-        <Field label="To who?" hint="Sub-Account: fürs ganze Team. Persönlich: nur for dich – Regeln bestimmen, what ins CRM kommt.">
-          <Select value={f.scope} onChange={(v) => setF({ ...f, scope: v })} options={[['location', s.data.can_manage_location ? 'This sub-account' : 'Dieser Sub-Account (Einstellungs-Recht fehlt)'], ['user', 'Nur for mich (persönlich)']]} />
+        <Field label="For whom?" hint="sub-account: fürs ganze Team. Persönlich: nur for dich – Regeln bestimmen, what ins CRM kommt.">
+          <Select value={f.scope} onChange={(v) => setF({ ...f, scope: v })} options={[['location', s.data.can_manage_location ? 'This sub-account' : 'Dieser sub-account (Einstellungs-Recht fehlt)'], ['user', 'Nur for mich (persönlich)']]} />
         </Field>
       </div>
       <MoreFields id="mailbox-connect" values={[f.name, f.shared]}>
@@ -129,7 +129,7 @@ export function MailboxSettings() {
             <Select value={f.access} onChange={(v) => setF({ ...f, access: v })} options={ACCESS} />
           </Field>
           <Field label="Name (optional)">
-            <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder="z. B. Info-Postfach" />
+            <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder="e.g. Info-Postfach" />
           </Field>
           {f.provider === 'microsoft' && (
             <Field label="Gemeinsames Postfach (optional)" hint="Adresse eines Shared Mailbox; du meldest dich mit deinem Konto an, das Zugriff darauf hat.">
@@ -143,12 +143,12 @@ export function MailboxSettings() {
       </button>
       {f.provider === 'google' && f.access !== 'send' && (
         <p className="muted small" style={{ marginTop: 8 }}>
-          Hinweis: Gmail-Lese-/Änderungsrechte sind bei Google „eingeschränkt“. Eine eigene Agentur-App im Modus „Testen“ (Testnutzer eintragen) oder als interne Workspace-App braucht keine Prüfung – im Testmodus muss alle 7 Tage neu verbunden werden. Details: <code>docs/mailbox-sync.md</code>.
+          Note: Gmail-Lese-/Änderungsrechte sind bei Google „eingeschränkt“. Eine eigene Agency-App im Modus „Testen“ (Testnutzer eintragen) oder als interne Workspace-App braucht keine Prüfung – im Testmodus muss alle 7 Tage neu connected werden. Details: <code>docs/mailbox-sync.md</code>.
         </p>
       )}
 
       <hr />
-      {list.length > 0 && <h3>Verbundene Postfächer</h3>}
+      {list.length > 0 && <h3>Connectede Postfächer</h3>}
       <div className="mbx-list" data-tour="mailbox-list">
         {list.map((m) => (
           <div key={m.id} className="card oauth-conn mbx-item">
@@ -174,10 +174,10 @@ export function MailboxSettings() {
                     <Icon name="refresh" size={14} /> Jetzt abgleichen
                   </button>
                   <button className="btn small secondary" data-tour="mailbox-edit" onClick={() => setEditing(m)}>
-                    Einstellungen
+                    Settings
                   </button>
                   <button className="btn small danger" onClick={() => disconnect(m)}>
-                    Trennen
+                    Disconnect
                   </button>
                 </div>
               )}
@@ -196,7 +196,7 @@ export function MailboxSettings() {
                 {dt(x.send_at)} · {(x.to ?? []).map((a: any) => a.email ?? a).join(', ')} · <strong>{x.subject || '(kein Betreff)'}</strong> {x.status === 'failed' && <Badge tone="red">fehlgeschlagen: {x.error}</Badge>}
               </span>
               <button className="btn small secondary" onClick={async () => (await act(() => api.del(`/api/mail/scheduled/${x.id}`), 'Cancelled')) && scheduled.reload()}>
-                Abbrechen
+                Cancel
               </button>
             </div>
           ))}
@@ -250,7 +250,7 @@ function MailboxEditor({ mb, locations, push, onClose, onChanged }: { mb: any; l
       footer={
         <>
           <button className="btn" disabled={saving} onClick={save}>
-            Speichern
+            Save
           </button>
           {mb.can_read && (
             <button className="btn secondary" onClick={resync}>
@@ -264,7 +264,7 @@ function MailboxEditor({ mb, locations, push, onClose, onChanged }: { mb: any; l
         <Field label="Name">
           <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} />
         </Field>
-        <Field label="Abgleich-Zeitraum" hint="So weit zurück is beim ersten Mal gelesen (and after a Änderung neu).">
+        <Field label="Sync window" hint="So weit zurück is beim ersten Mal gelesen (and after a Änderung neu).">
           <div data-tour="mailbox-window">
             <Select value={f.window_days} onChange={(v) => setF({ ...f, window_days: v })} options={[['30', '30 days'], ['90', '90 days'], ['180', '180 Tage'], ['365', '1 year']]} />
           </div>
@@ -296,13 +296,13 @@ function MailboxEditor({ mb, locations, push, onClose, onChanged }: { mb: any; l
               </div>
             )}
           </div>
-          <p className="muted small">Spam und Papierkorb werden nie importiert. Ohne Auswahl: Posteingang, Gesendet und Entwürfe{mb.provider === 'microsoft' ? ' (and Archiv)' : ''}.</p>
+          <p className="muted small">Spam and trash are never imported. Ohne Auswahl: Posteingang, Gesendet und Entwürfe{mb.provider === 'microsoft' ? ' (and Archiv)' : ''}.</p>
           <div className="grid2">
             <Field label="Absender">
               <Select value={f.contact_policy} onChange={(v) => setF({ ...f, contact_policy: v })} options={[['all', 'Alle Absender (neue Kontakte werden angelegt)'], ['known', 'Nur Kontakte, die es schon gibt']]} />
             </Field>
             <div>
-              {mb.provider === 'google' && <Check checked={!!f.skip_promotions} onChange={(v) => setF({ ...f, skip_promotions: v })} label="Werbung and soziale Benachrichtigungen (Gmail-Kategorien) überspringen" />}
+              {mb.provider === 'google' && <Check checked={!!f.skip_promotions} onChange={(v) => setF({ ...f, skip_promotions: v })} label="Skip promotions and social notificationgen (Gmail-Kategorien) überspringen" />}
               <Check checked={!!f.trigger_workflows} onChange={(v) => setF({ ...f, trigger_workflows: v })} label="Neue eingehende Mails starten Automationen („Nachricht empfangen“)" />
             </div>
           </div>
@@ -312,12 +312,12 @@ function MailboxEditor({ mb, locations, push, onClose, onChanged }: { mb: any; l
 
       {mb.scope === 'user' && (
         <>
-          <h3>Welche Mail in welchen Sub-Account kommt</h3>
-          <p className="muted small">Persönliche Postfächer importieren nur, was eine Regel trifft (die erste passende gewinnt) – oder alles Übrige in den Standard-Sub-Account. So landet nichts Privates im CRM.</p>
+          <h3>Welche Mail in welchen sub-account kommt</h3>
+          <p className="muted small">Persönliche Postfächer importieren nur, was eine Regel trifft (die erste passende gewinnt) – oder alles Übrige in den Standard-sub-account. So landet nichts Privates im CRM.</p>
           {rules.map((r, i) => (
             <div key={i} className="mbx-rule">
               <Select value={r.field} onChange={(v) => setRules(rules.map((x, j) => (j === i ? { ...x, field: v } : x)))} options={[['address', 'The address is '], ['domain', 'Domain is'], ['subject', 'Subject contains'], ['any', 'Text Contains']]} />
-              <Input value={r.value} onChange={(v) => setRules(rules.map((x, j) => (j === i ? { ...x, value: v } : x)))} placeholder="z. B. kunde.de" />
+              <Input value={r.value} onChange={(v) => setRules(rules.map((x, j) => (j === i ? { ...x, value: v } : x)))} placeholder="e.g. kunde.de" />
               <Select value={r.location_id} onChange={(v) => setRules(rules.map((x, j) => (j === i ? { ...x, location_id: v } : x)))} options={locations.map((l) => [l.id, l.name] as [string, string])} />
               <button className="icon-btn" aria-label="Remove rule" onClick={() => setRules(rules.filter((_, j) => j !== i))}>
                 ✕
@@ -338,7 +338,7 @@ function MailboxEditor({ mb, locations, push, onClose, onChanged }: { mb: any; l
           <h3>Push</h3>
           <p className="muted small">
             {mb.push.active ? `Push ist aktiv (${mb.push.kind === 'gmail_watch' ? 'Gmail → Pub/Sub' : 'Microsoft-Benachrichtigungen'}) – neue Mails erscheinen in Sekunden.` : `Kein Push: HyperLevel fragt alle 3 Minuten nach. ${mb.push.error ?? ''}`}
-            {mb.provider === 'google' && !push?.gmail && ' for Gmail-Push trägt the Agentur a Pub/Sub-Thema a (Agentur → Integrationen).'}
+            {mb.provider === 'google' && !push?.gmail && ' for Gmail-Push trägt the Agency a Pub/Sub-Thema a (Agency → Integrationen).'}
             {mb.provider === 'microsoft' && !push?.graph && ' Microsoft-Push braucht a öffentliche https-Adresse.'}
           </p>
           <div className="actions">
@@ -357,22 +357,22 @@ function MailboxEditor({ mb, locations, push, onClose, onChanged }: { mb: any; l
   );
 }
 
-/** Provider "Verbundenes Postfach" in E-Mail & SMS: which mailbox sends the sub-account's e-mails (workflows, campaigns, the composer). */
+/** Provider "Connectedes Postfach" in E-Mail & SMS: which mailbox sends the sub-account's e-mails (workflows, campaigns, the composer). */
 export function MailboxTransportPanel({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const l = useLoad(() => api.get<any[]>('/api/mail/mailboxes'), []);
   const boxes = (l.data ?? []).filter((m) => m.scope === 'location' && m.can_send && m.enabled);
   return (
     <div data-tour="mailbox-transport">
-      <p className="muted small">Alle E-Mails dieses Sub-Accounts (Automationen, Kampagnen, Nachrichten im Posteingang) gehen über das gewählte Postfach – sie erscheinen in dessen „Gesendet“.</p>
+      <p className="muted small">Alle E-Mails dieses sub-accounts (Automationen, Kampagnen, Nachrichten im Posteingang) gehen über das gewählte Postfach – sie erscheinen in dessen „Gesendet“.</p>
       <Field label="Postfach">
         <Select value={value} onChange={onChange} options={boxes.map((m) => [m.id, `${m.name} (${m.address})`] as [string, string])} placeholder="Postfach wählen …" />
       </Field>
-      {l.data && !boxes.length && <p className="small" style={{ color: 'var(--red)' }}>Kein Sub-Account-Postfach mit Senderecht verbunden – unten „Postfach verbinden“.</p>}
+      {l.data && !boxes.length && <p className="small" style={{ color: 'var(--red)' }}>Kein sub-account-Postfach mit Senderecht connected – unten „Postfach verbinden“.</p>}
     </div>
   );
 }
 
-// --- Agentur → Integrationen ---------------------------------------------------------------------------------------------
+// --- Agency → Integrationen ---------------------------------------------------------------------------------------------
 
 export function MailboxAgencyCard() {
   const s = useLoad(() => api.get<any>('/api/agency/mailbox-push'), []);
@@ -524,7 +524,7 @@ export function MailMessageExtras({ m, contact, onChanged }: { m: any; contact: 
             Senden
           </button>
           <button className="btn small secondary" onClick={() => setEdit(true)}>
-            Bearbeiten
+            Edit
           </button>
           <button
             className="btn small secondary"
@@ -553,7 +553,7 @@ function DraftEditor({ m, contact, onClose, onSaved }: { m: any; contact: any; o
           className="btn"
           onClick={async () => (await act(() => api.put(`/api/mail/drafts/${m.id}`, { ...f, signature: false }), 'Draft saved')) && onSaved()}
         >
-          Speichern
+          Save
         </button>
       }
     >

@@ -8,8 +8,8 @@ import { MeterBar, PHASE_TONE, REASONS, type CloudMe, type Tenant } from './Clou
 import { CloudData } from './CloudData';
 
 /**
- * Einstellungen → Cloud-Konto: the customer's side of the hosted service. Overview with the fair-use meters and the
- * start checklist, plan and invoices, team, client accounts and white-label (Agentur), data export, support access and
+ * Settings → Cloud-Konto: the customer's side of the hosted service. Overview with the fair-use meters and the
+ * start checklist, plan and invoices, team, client accounts and white-label (Agency), data export, support access and
  * deleting the account. Everything is for the signed-in customer's own tenant (the server never takes a tenant id).
  */
 
@@ -59,9 +59,9 @@ function Overview({ me, owner, onTab }: { me: CloudMe; owner: boolean; onTab: (t
           <div>
             <div className="muted small">Dein Tarif</div>
             <h2>
-              {t.plan.name} <Badge tone={PHASE_TONE[t.phase] ?? 'gray'}>{t.phase_label}</Badge> {t.cancel_at_period_end && <Badge tone="yellow">gekündigt</Badge>}
+              {t.plan.name} <Badge tone={PHASE_TONE[t.phase] ?? 'gray'}>{t.phase_label}</Badge> {t.cancel_at_period_end && <Badge tone="yellow">cancelled</Badge>}
             </h2>
-            <p className="muted">{t.plan.key === 'solo' ? 'Eine Person, alle Funktionen.' : t.plan.key === 'team' ? 'Unbegrenzt Nutzer, alle Funktionen.' : 'Unbegrenzt Nutzer and Kunden-Accounts, White-Label inklusive.'}</p>
+            <p className="muted">{t.plan.key === 'solo' ? 'Eine Person, alle Funktionen.' : t.plan.key === 'team' ? 'Unbegrenzt Nutzer, alle Funktionen.' : 'Unbegrenzt Nutzer and Clients-Accounts, White-Label inklusive.'}</p>
           </div>
           <div className="saas-price">
             {t.comped ? 'geschenkt' : money(t.plan.price_cents, t.plan.currency)}
@@ -69,13 +69,13 @@ function Overview({ me, owner, onTab }: { me: CloudMe; owner: boolean; onTab: (t
           </div>
         </div>
         <ul className="saas-facts">
-          {t.phase === 'trial' && t.trial_end && <li>Testphase bis {d(t.trial_end)}{t.billing === 'manual' ? ' – danach schreibgeschützt, solange kein Tarif gewählt is' : ''}</li>}
-          {t.current_period_end && t.billing === 'stripe' && <li>{t.cancel_at_period_end ? `Endet am ${d(t.current_period_end)}` : `Nächste Verlängerung: ${d(t.current_period_end)}`}</li>}
+          {t.phase === 'trial' && t.trial_end && <li>Trial until {d(t.trial_end)}{t.billing === 'manual' ? ' – then read-only until a plan is chosen' : ''}</li>}
+          {t.current_period_end && t.billing === 'stripe' && <li>{t.cancel_at_period_end ? `Ends on ${d(t.current_period_end)}` : `Next renewal: ${d(t.current_period_end)}`}</li>}
           {t.comped && t.comp_until && <li>Geschenkt bis {d(t.comp_until)}</li>}
-          {t.phase === 'past_due' && t.grace_until && <li>Bitte Zahlung bis {d(t.grace_until)} erledigen – danach wird das Konto schreibgeschützt.</li>}
-          {t.read_only && <li>Das Konto ist schreibgeschützt: alles bleibt les- und exportierbar.</li>}
-          {t.deletion && <li>Löschung geplant am {d(t.deletion.at)}.</li>}
-          <li>{t.entitlements.users === null ? 'Unbegrenzt Nutzer' : `${t.counts.users} von ${t.entitlements.users} Nutzer`}{t.entitlements.client_accounts ? ` · ${t.counts.clients} Kunden-Accounts` : ''}</li>
+          {t.phase === 'past_due' && t.grace_until && <li>Please complete payment by {d(t.grace_until)} erledigen – – the account becomes read-only afterwards.</li>}
+          {t.read_only && <li>The account is read-only: everything stays readable and exportable.</li>}
+          {t.deletion && <li>Deletion scheduled for {d(t.deletion.at)}.</li>}
+          <li>{t.entitlements.users === null ? 'Unbegrenzt Nutzer' : `${t.counts.users} von ${t.entitlements.users} Nutzer`}{t.entitlements.client_accounts ? ` · ${t.counts.clients} Clients-Accounts` : ''}</li>
           {t.subdomain && <li>Deine Adresse: <span className="mono">{t.subdomain}</span></li>}
         </ul>
         {owner && (
@@ -89,13 +89,13 @@ function Overview({ me, owner, onTab }: { me: CloudMe; owner: boolean; onTab: (t
       <Checklist />
       <div className="card" data-tour="cloud-meters">
         <h3 style={{ marginTop: 0 }}>Fair Use – dein Verbrauch</h3>
-        <p className="muted small" style={{ marginTop: 0 }}>Alle Funktionen sind in jedem Tarif frei. Nur teure Ressourcen haben Grenzen, pro Sub-Account und Monat.</p>
+        <p className="muted small" style={{ marginTop: 0 }}>Alle Funktionen sind in jedem Tarif frei. Nur teure Ressourcen haben Grenzen, pro sub-account und Monat.</p>
         <div className="saas-meters">
           {METERS.map(([k, l, u]) => (
             <MeterBar key={k} label={l} m={t.meters[k]} unit={u} />
           ))}
         </div>
-        <p className="muted small" style={{ marginBottom: 0 }}>Mit eigenem KI-Schlüssel (Einstellungen → KI-Anbieter) rechnest du KI direkt mit deinem Anbieter ab.</p>
+        <p className="muted small" style={{ marginBottom: 0 }}>With your own AI key (Settings → AI providers) you bill AI directly with your provider.</p>
       </div>
       {me.support_email && (
         <p className="muted small">
@@ -134,21 +134,21 @@ function CancelModal({ t, onClose, onDone }: { t: Tenant; onClose: () => void; o
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn danger" onClick={async () => (await act(() => api.post('/api/cloud/cancel', { reason, comment }), 'Cancelled')) && (onDone(), onClose())}>
-            Zum Ende des Zeitraums kündigen
+            Cancel at period end
           </button>
         </>
       }
     >
       <p>
-        Dein Abo „{t.plan.name}“ läuft bis {d(t.current_period_end ?? t.trial_end) || 'zum Ende des Zeitraums'} weiter, danach ist das Konto schreibgeschützt. Du kannst die Kündigung bis dahin zurücknehmen und jederzeit alle Daten exportieren.
+        Your subscription “{t.plan.name}” continues until {d(t.current_period_end ?? t.trial_end) || 'period end'}, then the account is read-only. You can die Kündigung bis dahin zurücknehmen und jederzeit alle Daten exportieren.
       </p>
-      <Field label="Warum kündigst du? (hilft uns, besser to are)">
+      <Field label="Why are you cancelling? (helps us improve)">
         <Select value={reason} onChange={setReason} options={REASONS} />
       </Field>
-      <Field label="Möchtest du etwas ergänzen? (optional)">
+      <Field label="Anything to add? (optional)">
         <Textarea value={comment} onChange={setComment} maxLength={1000} />
       </Field>
     </Modal>
@@ -286,7 +286,7 @@ function PlanTab({ me, reload }: { me: CloudMe; reload: () => void }) {
           </table>
 </div>
         ) : (
-          <Empty>{t.stripe ? 'Noch keine Rechnung – die erste kommt nach der Testphase.' : 'Sobald du a Abo abschließt, erscheinen deine invoices here.'}</Empty>
+          <Empty>{t.stripe ? 'Noe Rechnung – die erste kommt nach der Testphase.' : 'Sobald du a Abo abschließt, erscheinen deine invoices here.'}</Empty>
         )}
       </div>
       {cancel && <CancelModal t={t} onClose={() => setCancel(false)} onDone={reload} />}
@@ -316,14 +316,14 @@ export function CloudAccount({ fallback }: { fallback?: ReactNode }) {
   }, [!!m]);
   if (!m) return me.loading ? <Spinner /> : (fallback ?? <Empty>Dieses Konto gehört zu keinem Cloud-Tarif.</Empty>);
   if (!m.customer) return <>{fallback ?? <Empty>Dieses Konto gehört zu keinem Cloud-Tarif.</Empty>}</>;
-  if (m.limited) return <Empty>{m.read_only ? 'Dieser Kunden-Account is schreibgeschützt.' : 'Die Verwaltung deines Kunden-Accounts liegt bei deiner Agentur.'}</Empty>;
+  if (m.limited) return <Empty>{m.read_only ? 'Dieser Clients-Account is schreibgeschützt.' : 'Die Verwaltung deines Clients-Accounts liegt bei deiner Agency.'}</Empty>;
   const t = m.tenant;
   const owner = m.role === 'owner';
   const tabs: [string, string][] = [
     ['overview', 'Overview'],
     ...(owner ? ([['plan', 'Tarif & Rechnungen']] as [string, string][]) : []),
     ['team', 'Team'],
-    ...(t.entitlements.client_accounts ? ([['clients', 'Kunden & White-Label']] as [string, string][]) : []),
+    ...(t.entitlements.client_accounts ? ([['clients', 'Clients & White-Label']] as [string, string][]) : []),
     ...(owner ? ([['data', 'Daten & Konto']] as [string, string][]) : []),
   ];
   const reload = () => {

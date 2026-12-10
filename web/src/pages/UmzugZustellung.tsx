@@ -5,8 +5,8 @@ import { DOMAIN_STATUS } from './umzug-format';
 import './umzug.css';
 
 /**
- * E-Mail-Zustellung prüfen: Domain eintragen → SPF, DKIM, DMARC und MX werden per DNS geprüft → die fehlenden Einträge zum Kopieren
- * (mit Anleitung auf Deutsch) → erneut prüfen. Dasselbe Ergebnis liest die Warnung im Versand-Dialog der Kampagnen.
+ * Check email delivery: Domain eintragen → SPF, DKIM, DMARC und MX werden per DNS geprüft → die fehlenden Einträge zum Kopieren
+ * (mit Anleitung auf Deutsch) → erneut prüfen. Dasselbe Ergebnis liest die Warning im Versand-Dialog der Kampagnen.
  */
 
 interface DnsRec {
@@ -62,7 +62,7 @@ function Records({ records }: { records: DnsRec[] }) {
         <div key={i} className="um-rec">
           <div className="um-rec-type">
             <Badge tone="blue">{r.type}</Badge>
-            {r.priority !== undefined && <span className="muted small">Priorität {r.priority}</span>}
+            {r.priority !== undefined && <span className="muted small">Priority {r.priority}</span>}
           </div>
           <div className="um-rec-f">
             <span className="muted small">Name / Host</span>
@@ -73,7 +73,7 @@ function Records({ records }: { records: DnsRec[] }) {
             <CodeBox text={r.value} />
           </div>
           <div className="muted small um-rec-note">
-            Vollständiger Name: {r.fqdn}
+            Full name: {r.fqdn}
             {r.note ? ` · ${r.note}` : ''}
           </div>
         </div>
@@ -108,7 +108,7 @@ function CheckView({ c }: { c: CheckFull }) {
           </ol>
         </>
       )}
-      {c.records.length > 0 && (todo ? <Records records={c.records} /> : <details><summary>Einträge anzeigen</summary><Records records={c.records} /></details>)}
+      {c.records.length > 0 && (todo ? <Records records={c.records} /> : <details><summary>Show records</summary><Records records={c.records} /></details>)}
       {c.found.length > 0 && (
         <details className="um-found">
           <summary>Das habe ich im DNS gefunden</summary>
@@ -131,12 +131,12 @@ function SetupModal({ d, providers, onClose, onSaved }: { d: DomainBrief; provid
   const [busy, setBusy] = useState(false);
   return (
     <Modal
-      title={`Anbieter für ${d.domain}`}
+      title={`Provider for ${d.domain}`}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button
             className="btn"
@@ -148,17 +148,17 @@ function SetupModal({ d, providers, onClose, onSaved }: { d: DomainBrief; provid
               if (r) onSaved();
             }}
           >
-            Speichern und neu prüfen
+            Save and re-check
           </button>
         </>
       }
     >
-      <p className="muted small">Der Anbieter bestimmt, welchen DKIM-Eintrag und welchen SPF-Teil ich suche. „Automatisch“ nimmt den Anbieter aus Einstellungen → E-Mail & SMS.</p>
+      <p className="muted small">Der Anbieter bestimmt, welchen DKIM-Eintrag und welchen SPF-Teil ich suche. „Automatisch“ nimmt den Anbieter aus Settings → E-Mail & SMS.</p>
       <Field label="Versand-Anbieter">
         <Select value={provider} onChange={setProvider} placeholder="Automatic" options={providers.map((p) => [p.key, p.configured ? `${p.label} (eingerichtet)` : p.label] as [string, string])} />
       </Field>
-      <Field label="DKIM-Selektor (optional)" hint="Nur nötig, wenn dein Anbieter einen eigenen Selektor vergeben has, z. B. „s1“ or „mail“. Er steht in the DKIM-Anleitung deines Anbieters vor „._domainkey“.">
-        <Input value={selector} onChange={setSelector} maxLength={80} placeholder="z. B. s1" />
+      <Field label="DKIM-Selektor (optional)" hint="Nur nötig, wenn dein Anbieter einen eigenen Selektor vergeben has, e.g. „s1“ or „mail“. Er steht in the DKIM-Anleitung deines Anbieters vor „._domainkey“.">
+        <Input value={selector} onChange={setSelector} maxLength={80} placeholder="e.g. s1" />
       </Field>
     </Modal>
   );
@@ -187,7 +187,7 @@ function DomainCard({ d, providers, onChanged }: { d: DomainBrief; providers: Ov
     }
   };
   const remove = async () => {
-    if (!confirmAsk(`${d.domain} aus der Liste entfernen? Am DNS ändert sich nichts.`)) return;
+    if (!confirmAsk(`${d.domain} remove from the list? DNS is unchanged.`)) return;
     if (await act(() => api.del(`/api/mail-domains/${d.id}`))) onChanged();
   };
   const result = shown?.result;
@@ -278,7 +278,7 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
     const r = await act(async () => {
       const row = await api.post<DomainBrief>('/api/mail-domains', { domain: name, provider: prov, selector: sel });
       return api.post(`/api/mail-domains/${row.id}/check`);
-    }, 'Domain geprüft');
+    }, 'Domain checked');
     setBusy(false);
     if (r) {
       setDomain('');
@@ -290,7 +290,7 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
 
   return (
     <div className="um-page" data-tour="dl-page">
-      {!embedded && <h1>E-Mail-Zustellung prüfen</h1>}
+      {!embedded && <h1>Check email delivery</h1>}
       <p className="muted um-intro">
         Gmail, Yahoo und Co. sortieren Mails aus, deren Absender-Domain nicht sauber eingerichtet ist. Hier prüfe ich SPF, DKIM, DMARC und MX deiner Domain und zeige dir die fehlenden Einträge zum Kopieren.
       </p>
@@ -300,7 +300,7 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
         {s.domain ? (
           <p>
             Mails gehen von <strong>{s.from_email}</strong> über <strong>{s.provider_label}</strong>.
-            {!s.active && <span className="muted"> Der Versand steht auf „Testmodus“ – es wird noch nichts verschickt.</span>}
+            {!s.active && <span className="muted"> Der Versand steht auf „Testmodus“ – es wird not yets verschickt.</span>}
           </p>
         ) : (
           <p>
@@ -312,7 +312,7 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
                 navigate('settings/messaging');
               }}
             >
-              Einstellungen → E-Mail & SMS
+              Settings → E-Mail & SMS
             </a>
           </p>
         )}
@@ -323,7 +323,7 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
         )}
       </div>
 
-      {o.domains.length === 0 && !s.domain && <Empty>Noch keine Domain in der Liste. Trag unten die Domain ein, von der du Mails verschickst.</Empty>}
+      {o.domains.length === 0 && !s.domain && <Empty>Noe Domain in der Liste. Trag unten die Domain ein, von der du Mails verschickst.</Empty>}
       {o.domains.map((d) => (
         <DomainCard key={d.id} d={d} providers={o.providers} onChanged={() => void ov.reload()} />
       ))}
@@ -337,7 +337,7 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
           }}
         >
           <div className="grid2">
-            <Field label="Domain" hint="Nur der Teil hinter dem @, z. B. meinefirma.de">
+            <Field label="Domain" hint="Nur der Teil hinter dem @, e.g. meinefirma.de">
               <Input value={domain} onChange={setDomain} placeholder="meinefirma.de" autoComplete="off" spellCheck={false} />
             </Field>
             <Field label="Versand-Anbieter">
@@ -345,10 +345,10 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
             </Field>
           </div>
           <Field label="DKIM-Selektor (optional)" hint="Nur wenn dein Anbieter einen eigenen vergeben hat.">
-            <Input value={selector} onChange={setSelector} maxLength={80} placeholder="z. B. s1" />
+            <Input value={selector} onChange={setSelector} maxLength={80} placeholder="e.g. s1" />
           </Field>
           <button className="btn" type="submit" disabled={!domain.trim() || busy}>
-            {busy ? 'Checking …' : 'Hinzufügen and check'}
+            {busy ? 'Checking …' : 'Add and check'}
           </button>
         </form>
       </div>

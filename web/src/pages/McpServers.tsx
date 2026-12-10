@@ -6,9 +6,9 @@ import { Badge, Check, CodeBox, Empty, Field, Input, Modal, Select, Spinner, act
 import { SchemaForm } from './Composio';
 
 /**
- * External MCP servers (docs/mcp-client.md): Agentur → MCP-Server (for every or selected sub-accounts)
+ * External MCP servers (docs/mcp-client.md): Agency → MCP-Server (for every or selected sub-accounts)
  * and Apps → MCP-Server (own servers + the agency's shared ones). Presets with docs links, add/edit,
- * „Verbinden“ (OAuth – a redirect, no popup), test (initialize + tools/list), tool checklist, switches
+ * „Connect“ (OAuth – a redirect, no popup), test (initialize + tools/list), tool checklist, switches
  * for the AI agent and the /mcp re-exposure, a try-out box, the call log, and the workflow step.
  */
 
@@ -30,8 +30,8 @@ function useMcpReturn(open: (id: string) => void) {
     const q = new URLSearchParams(location.search);
     const st = q.get('mcp');
     if (!st) return;
-    if (st === 'ok') toast('MCP-Server verbunden');
-    else toastError(q.get('msg') || 'Verbinden fehlgeschlagen');
+    if (st === 'ok') toast('MCP-Server connected');
+    else toastError(q.get('msg') || 'Connect fehlgeschlagen');
     history.replaceState(null, '', location.pathname);
     const sid = q.get('server');
     if (sid) open(sid);
@@ -61,8 +61,8 @@ export function McpServers({ agency = false }: { agency?: boolean }) {
         </div>
         <p className="muted small">
           {agency
-            ? 'Externe MCP-Server for alle or ausgewählte Sub-Accounts: HyperLevel liest ihre Werkzeuge, du gibst einzelne frei – nutzbar in Workflows („MCP-Werkzeug ausführen“), in KI-Agenten and optional over HyperLevels eigenes /mcp for Claude & Codex.'
-            : 'Werkzeuge from anderen MCP-Servern for diesen Sub-Account – eigene and the von the Agentur freigegebenen. Nur freigegebene Werkzeuge laufen; HyperLevel ruft sie serverseitig on and behandelt Antworten as Daten.'}
+            ? 'External MCP servers for all or selected sub-accounts: HyperLevel reads their tools, you approve individuals – usable in workflows (“Run MCP tool”), in AI agents and optionally via HyperLevel’s own /mcp for Claude & Codex.'
+            : 'Werkzeuge from anderen MCP-Servern for diesen sub-account – eigene and the von the Agency freigegebenen. Nur freigegebene Werkzeuge laufen; HyperLevel ruft sie serverseitig on and behandelt Antworten as Daten.'}
         </p>
         {servers.length ? (
           <div className="cx-conns">
@@ -73,14 +73,14 @@ export function McpServers({ agency = false }: { agency?: boolean }) {
                 </span>
                 <div className="cx-conn-main">
                   <strong>
-                    {s.name} {s.scope === 'agency' && !agency && <Badge tone="purple">Agentur</Badge>}
+                    {s.name} {s.scope === 'agency' && !agency && <Badge tone="purple">Agency</Badge>}
                   </strong>
                   <span className="muted small">
                     {s.url_hint} · {s.enabled_count}/{s.tools_count} Werkzeuge frei{s.expose_mcp ? ' · over /mcp' : ''}
                   </span>
                 </div>
                 <Badge tone={AUTH[s.auth]?.[1] ?? 'gray'}>{AUTH[s.auth]?.[0] ?? s.auth}</Badge>
-                {s.connection.needed && !s.connection.connected ? <Badge tone="yellow">nicht verbunden</Badge> : s.status === 'error' ? <Badge tone="red">Fehler</Badge> : s.changed.length ? <Badge tone="yellow">geändert</Badge> : s.status === 'ok' ? <Badge tone="green">OK</Badge> : <Badge>neu</Badge>}
+                {s.connection.needed && !s.connection.connected ? <Badge tone="yellow">not connected</Badge> : s.status === 'error' ? <Badge tone="red">Error</Badge> : s.changed.length ? <Badge tone="yellow">changed</Badge> : s.status === 'ok' ? <Badge tone="green">OK</Badge> : <Badge>new</Badge>}
                 <button className="btn small secondary" onClick={() => setOpenId(s.id)}>
                   Öffnen
                 </button>
@@ -88,13 +88,13 @@ export function McpServers({ agency = false }: { agency?: boolean }) {
             ))}
           </div>
         ) : (
-          <p className="muted">Noch kein MCP-Server – unten eine Vorlage wählen oder einen eigenen hinzufügen.</p>
+          <p className="muted">No MCP server yet – pick a template below or add your own.</p>
         )}
       </div>
       <div className="card" data-tour="mcp-presets">
         <h2>Vorlagen</h2>
         <p className="muted small">
-          Bekannte MCP-Server mit Link zur Anleitung. <Badge tone="purple">OAuth</Badge> = „Verbinden“ mit Anmeldung beim Anbieter (meist mit automatischer Registrierung), <Badge tone="blue">Token</Badge> = Schlüssel des Anbieters eintragen.
+          Known MCP servers with a setup link. <Badge tone="purple">OAuth</Badge> = “Connect” with provider sign-in (usually with dynamic registration), <Badge tone="blue">Token</Badge> = enter the provider’s key.
         </p>
         <div className="cx-grid">
           {presets.data.presets.map((p) => (
@@ -114,7 +114,7 @@ export function McpServers({ agency = false }: { agency?: boolean }) {
                   {p.signup && <SignupLink id={p.signup} />}
                 </span>
                 <button className="btn small" onClick={() => setForm({ name: p.name.replace(/ \(.*\)$/, ''), url: p.url, auth: p.auth, transport: p.transport, header_name: p.header_name ?? 'Authorization', preset: p.id, token_hint: p.token_hint, expose_agent: true, expose_mcp: false, token_scope: 'server', share: ['*'], allow_private: false, self_hosted: p.self_hosted })}>
-                  Hinzufügen
+                  Add
                 </button>
               </div>
             </div>
@@ -174,36 +174,36 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
   };
   const scopes: [string, string][] = agency
     ? [
-        ['server', 'a Zugang for alle (the Agentur verbindet)'],
-        ['location', 'Je Sub-Account (jeder Sub-Account verbindet selbst)'],
+        ['server', 'a Zugang for alle (the Agency verbindet)'],
+        ['location', 'Je sub-account (jeder sub-account verbindet selbst)'],
         ['user', 'Per user (not in workflows)'],
       ]
     : [
-        ['server', 'a Zugang for diesen Sub-Account'],
+        ['server', 'a Zugang for diesen sub-account'],
         ['user', 'Per user (not in workflows)'],
       ];
   return (
     <Modal
-      title={editing ? `${f.name} bearbeiten` : 'MCP-Server hinzufügen'}
+      title={editing ? `Edit ${f.name}` : 'Add MCP server'}
       onClose={onClose}
       wide
       footer={
         <button className="btn" disabled={!f.name || !(f.url_new ?? f.url)} onClick={save}>
-          Speichern
+          Save
         </button>
       }
     >
       <div data-tour="mcp-form">
         <Field label="Name">
-          <Input value={f.name} onChange={(v) => set({ name: v })} placeholder="z. B. Notion" />
+          <Input value={f.name} onChange={(v) => set({ name: v })} placeholder="e.g. Notion" />
         </Field>
-        <Field label="Server-Adresse" hint={editing ? `Gespeichert: ${f.url_hint} – nur ausfüllen, um sie zu ändern (Verbindungen und Freigaben starten dann neu).` : 'Streamable HTTP (…/mcp) or älteres SSE (…/sse). Platzhalter wie <zone> ersetzen. the Adresse is verschlüsselt gespeichert.'}>
+        <Field label="Server URL" hint={editing ? `Saved: ${f.url_hint} – nur ausfüllen, um sie zu ändern (Connectionen und Freigaben starten dann new).` : 'Streamable HTTP (…/mcp) or älteres SSE (…/sse). Platzhalter wie <zone> ersetzen. the Adresse is stored encrypted.'}>
           <Input value={editing ? (f.url_new ?? '') : f.url} onChange={(v) => set(editing ? { url_new: v } : { url: v })} placeholder="https://mcp.example.com/mcp" />
         </Field>
         <div className="row">
           <div className="grow">
             <Field label="Sign-in">
-              <Select value={f.auth} onChange={(v) => set({ auth: v })} options={[['none', 'Ohne Anmeldung'], ['bearer', 'Token / API-Schlüssel'], ['oauth', 'OAuth 2.1 („Verbinden“)']]} />
+              <Select value={f.auth} onChange={(v) => set({ auth: v })} options={[['none', 'No sign-in'], ['bearer', 'Token / API key'], ['oauth', 'OAuth 2.1 (“Connect”)']]} />
             </Field>
           </div>
           <div className="grow">
@@ -228,11 +228,11 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
         )}
         {f.auth === 'oauth' && (
           <>
-            <Field label="Zugang gilt for">
+            <Field label="Access applies to">
               <Select value={f.token_scope ?? 'server'} onChange={(v) => set({ token_scope: v })} options={scopes} />
             </Field>
             <Field label="Scopes (optional)" hint="Leer = what the Server vorschlägt.">
-              <Input value={f.oauth_scope ?? ''} onChange={(v) => set({ oauth_scope: v })} placeholder="z. B. read write" />
+              <Input value={f.oauth_scope ?? ''} onChange={(v) => set({ oauth_scope: v })} placeholder="e.g. read write" />
             </Field>
             <p className="muted small">Die meisten Server registrieren HyperLevel automatisch (Dynamic Client Registration). Sonst eine eigene OAuth-App beim Anbieter anlegen – Rückleitungs-Adresse:</p>
             <CodeBox text={callbackUrl} />
@@ -251,7 +251,7 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
           </>
         )}
         {agency && (
-          <Field label="for welche Sub-Accounts">
+          <Field label="For which sub-accounts">
             <Check checked={!!f.share?.includes('*')} onChange={(v) => set({ share: v ? ['*'] : [] })} label="All sub-accounts" />
             {!f.share?.includes('*') && (
               <div className="grid2">
@@ -264,7 +264,7 @@ function ServerForm({ agency, base, initial, canInternal, locations, callbackUrl
         )}
         <Check checked={!!f.expose_agent} onChange={(v) => set({ expose_agent: v })} label="Freigegebene Werkzeuge im KI-Agenten anbieten" />
         <Check checked={!!f.expose_mcp} onChange={(v) => set({ expose_mcp: v })} label="over HyperLevels /mcp to Claude, Codex & Co. weitergeben (as ext_…)" />
-        {canInternal && <Check checked={!!f.allow_private} onChange={(v) => set({ allow_private: v })} label={`Internes Netz erlauben (Server im LAN/Docker-Netz${f.self_hosted ? ' – for selbst gehosteten Servern üblich' : ''}) – nur die Agentur`} />}
+        {canInternal && <Check checked={!!f.allow_private} onChange={(v) => set({ allow_private: v })} label={`Internes Netz erlauben (Server im LAN/Docker-Netz${f.self_hosted ? ' – for selbst gehosteten Servern üblich' : ''}) – nur die Agency`} />}
       </div>
     </Modal>
   );
@@ -299,15 +299,15 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
     <Modal title={v.name} onClose={onClose} wide>
       <div data-tour="mcp-detail">
         <p className="small">
-          <code>{v.url_hint}</code> · <Badge tone={AUTH[v.auth]?.[1] ?? 'gray'}>{AUTH[v.auth]?.[0]}</Badge> {v.scope === 'agency' && <Badge tone="purple">Agentur-Server</Badge>} {v.allow_private && <Badge tone="yellow">internes Netz</Badge>}
+          <code>{v.url_hint}</code> · <Badge tone={AUTH[v.auth]?.[1] ?? 'gray'}>{AUTH[v.auth]?.[0]}</Badge> {v.scope === 'agency' && <Badge tone="purple">Agency-Server</Badge>} {v.allow_private && <Badge tone="yellow">internes Netz</Badge>}
           {v.server_info?.name ? ` · ${v.server_info.name} ${v.server_info.version ?? ''} (${v.server_info.transport ?? ''}${v.server_info.protocol ? `, ${v.server_info.protocol}` : ''})` : ''}
         </p>
         {v.last_error && <p className="small" style={{ color: 'var(--red)' }}>{v.last_error}</p>}
         {v.auth === 'oauth' && (
           <p className="small">
-            {conn.connected ? <Badge tone="green">verbunden</Badge> : <Badge tone="yellow">nicht verbunden</Badge>}{' '}
-            {conn.per === 'location' ? 'Jeder Sub-Account verbindet selbst.' : conn.per === 'user' ? 'Jeder Nutzer verbindet sein eigenes Konto (nicht in Workflows).' : 'a Zugang for alle.'}
-            {conn.expires_at ? ` Token bis ${dt(conn.expires_at)} (wird automatisch erneuert).` : ''}
+            {conn.connected ? <Badge tone="green">connected</Badge> : <Badge tone="yellow">not connected</Badge>}{' '}
+            {conn.per === 'location' ? 'Jeder sub-account verbindet selbst.' : conn.per === 'user' ? 'Jeder Nutzer verbindet sein eigenes Konto (nicht in Workflows).' : 'a Zugang for alle.'}
+            {conn.expires_at ? ` Token bis ${dt(conn.expires_at)} (wird automatisch ernewert).` : ''}
           </p>
         )}
         <div className="row" style={{ gap: 6, flexWrap: 'wrap' }}>
@@ -326,7 +326,7 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
           )}
           {ownOAuth && conn.connected && (
             <button className="btn small ghost" onClick={async () => (await run('disc', () => api.del(`${base}/${id}/oauth`), 'Disconnected')) && s.reload()}>
-              Trennen
+              Disconnect
             </button>
           )}
           <button
@@ -343,17 +343,17 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
           {v.editable && (
             <>
               <button className="btn small ghost" onClick={() => onEdit(v)}>
-                Bearbeiten
+                Edit
               </button>
               <button className="btn small ghost" onClick={async () => confirmAsk(`${v.name} löschen? Workflows mit seinen Werkzeugen schlagen dann fehl.`) && (await act(() => api.del(`${base}/${id}`), 'Deleted')) && onClose()}>
-                Löschen
+                Delete
               </button>
             </>
           )}
         </div>
         {test && (
           <p className="small">
-            <Badge tone="green">OK</Badge> {test.server_info?.name} · {test.tools} Werkzeuge{test.changed?.length ? ` · ${test.changed.length} geändert – bitte prüfen` : ''}
+            <Badge tone="green">OK</Badge> {test.server_info?.name} · {test.tools} Werkzeuge{test.changed?.length ? ` · ${test.changed.length} changed – bitte prüfen` : ''}
           </p>
         )}
         <h4 className="integ-h">
@@ -363,7 +363,7 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
           <div className="small" style={{ marginBottom: 8 }}>
             {v.changed.map((c: Json) => (
               <div key={c.name}>
-                <Badge tone="yellow">geändert</Badge> <code>{c.name}</code>: {c.why}
+                <Badge tone="yellow">changed</Badge> <code>{c.name}</code>: {c.why}
               </div>
             ))}
           </div>
@@ -380,14 +380,14 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
             ))}
           </div>
         ) : (
-          <p className="muted small">Noch keine Werkzeuge geladen – „Testen“ liest sie vom Server.</p>
+          <p className="muted small">Noe Werkzeuge geladen – „Testen“ liest sie vom Server.</p>
         )}
         {v.editable && (
           <div className="row" style={{ gap: 6 }}>
             <button className="btn small" disabled={!v.tools.length} onClick={async () => (await act(() => api.put(`${base}/${id}/tools`, { enabled }), 'Freigaben gespeichert')) && s.reload()}>
               Freigaben speichern
             </button>
-            <button className="btn small ghost" onClick={async () => (await run('reload', () => api.get(`${base}/${id}/tools?refresh=1`), 'Werkzeuge neu geladen')) && s.reload()}>
+            <button className="btn small ghost" onClick={async () => (await run('reload', () => api.get(`${base}/${id}/tools?refresh=1`), 'Werkzeuge new geladen')) && s.reload()}>
               <Icon name="refresh" size={13} /> Neu laden
             </button>
             <button className="btn small ghost" onClick={() => setEnabled(v.tools.filter((t: Json) => t.annotations?.readOnlyHint).map((t: Json) => t.name))}>
@@ -412,7 +412,7 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
                   <td>
                     <code className="small">{c.tool}</code>
                   </td>
-                  <td>{c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">Fehler</Badge>}</td>
+                  <td>{c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">Error</Badge>}</td>
                   <td className="muted small">
                     {c.source}
                     {c.location_name && agency ? ` · ${c.location_name}` : ''} · {c.ms} ms{c.error ? ` · ${clip(c.error, 80)}` : ''}
@@ -423,7 +423,7 @@ function ServerDetail({ agency, base, id, onClose, onEdit }: { agency: boolean; 
           </table>
         ) : (
           <p className="muted small" data-tour="mcp-calls">
-            Noch keine Aufrufe.
+            Noe Aufrufe.
           </p>
         )}
       </div>
@@ -450,7 +450,7 @@ function TryTool({ server }: { server: Json }) {
       {out && (
         <>
           <p className="small">
-            {out.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">Fehler vom Server</Badge>} {out.ms} ms{out.truncated ? ' · gekürzt' : ''} · Antworten sind Daten des fremden Servers.
+            {out.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">Error vom Server</Badge>} {out.ms} ms{out.truncated ? ' · gekürzt' : ''} · Antworten sind Daten des fremden Servers.
           </p>
           <pre className="mcp-out">{clip(typeof out.result === 'string' ? out.result : JSON.stringify(out.result, null, 2), 4000)}</pre>
         </>
@@ -484,7 +484,7 @@ export function McpToolStep({ step, set, customFields }: { step: Json; set: (p: 
   if (!servers.length && !step.server_id)
     return (
       <p className="muted">
-        Noch kein MCP-Server mit freigegebenen Werkzeugen.{' '}
+        No MCP-Server mit freigegebenen Werkzeugen.{' '}
         <a href="/app/apps/mcp" onClick={(e) => (e.preventDefault(), navigate('apps/mcp'))}>
           Apps → MCP-Server
         </a>
@@ -497,7 +497,7 @@ export function McpToolStep({ step, set, customFields }: { step: Json; set: (p: 
       <div className="row">
         <div className="grow">
           <Field label="MCP-Server">
-            <Select value={step.server_id} onChange={(v) => set({ server_id: v, tool: '', arguments: {} })} placeholder="choose…" options={servers.map((s) => [s.id, `${s.name}${s.scope === 'agency' ? ' (Agentur)' : ''}`] as [string, string])} />
+            <Select value={step.server_id} onChange={(v) => set({ server_id: v, tool: '', arguments: {} })} placeholder="choose…" options={servers.map((s) => [s.id, `${s.name}${s.scope === 'agency' ? ' (Agency)' : ''}`] as [string, string])} />
           </Field>
         </div>
         <div className="grow">
@@ -518,7 +518,7 @@ export function McpToolStep({ step, set, customFields }: { step: Json; set: (p: 
           {map.map((m, i) => (
             <div key={i} className="row" style={{ marginBottom: 6 }}>
               <div className="grow">
-                <Input value={m.from} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, from: v } : x)) })} placeholder="z. B. id" />
+                <Input value={m.from} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, from: v } : x)) })} placeholder="e.g. id" />
               </div>
               <div className="grow">
                 <Select value={m.to} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, to: v } : x)) })} placeholder="Contact field" options={targets} />

@@ -16,13 +16,13 @@ export function ApiAndMcp() {
   return (
     <div className="row" style={{ alignItems: 'flex-start' }}>
       <div className="card" style={{ flex: '1 1 380px' }} data-tour="agency-keys">
-        <h2>Agentur-Schlüssel</h2>
-        <p className="muted small">Gelten für alle Projekte (Sub-Account per <code>x-location-id</code>). Für REST-API und den MCP-Server. Nutzer und Schlüssel lassen sich damit nicht verwalten.</p>
+        <h2>Agency keys</h2>
+        <p className="muted small">Apply to all projects (sub-account via <code>x-location-id</code>). For the REST API and MCP server. Users and keys cannot be managed with them.</p>
         <div className="grid2">
           <Field label="Name">
             <Input value={name} onChange={setName} />
           </Field>
-          <Field label="Rechte">
+          <Field label="Permissions">
             <Select value={scope} onChange={setScope} options={[['write', 'Lesen & schreiben'], ['read', 'Read only']]} />
           </Field>
         </div>
@@ -33,7 +33,7 @@ export function ApiAndMcp() {
             if (r) (setCreated(r), keys.reload());
           }}
         >
-          Schlüssel erzeugen
+          Create key
         </button>
         {!keys.data ? (
           <Spinner />
@@ -49,7 +49,7 @@ export function ApiAndMcp() {
                     </div>
                   </td>
                   <td className="actions">
-                    <button className="btn small ghost" onClick={async () => confirmAsk(`Schlüssel „${k.name}“ widerrufen?`) && (await act(() => api.del(`/api/agency/api-keys/${k.id}`))) && keys.reload()}>
+                    <button className="btn small ghost" onClick={async () => confirmAsk(`Revoke key “${k.name}”?`) && (await act(() => api.del(`/api/agency/api-keys/${k.id}`))) && keys.reload()}>
                       Widerrufen
                     </button>
                   </td>
@@ -58,12 +58,12 @@ export function ApiAndMcp() {
             </tbody>
           </table>
         ) : (
-          <Empty>Noch keine Schlüssel.</Empty>
+          <Empty>No keys yet.</Empty>
         )}
       </div>
       <div className="card" style={{ flex: '2 1 480px' }} data-tour="agency-mcp">
-        <h2>MCP-Server (für Claude & andere KI-Assistenten)</h2>
-        <p className="muted small">27 Werkzeuge: Projekte, Steckbriefe, Kontakte, Pipelines, Deals, Aufgaben, Posteingang, E-Mail-Import, Social-Posts, Protokoll. Jede Änderung landet im Protokoll („MCP / KI“).</p>
+        <h2>MCP server (for Claude & other AI assistants)</h2>
+        <p className="muted small">27 tools: projects, briefs, contacts, pipelines, deals, tasks, inbox, email import, social posts, audit log. Every change is logged (“MCP / AI”).</p>
         <Field label="Address">
           <CodeBox text={`${base}/mcp`} />
         </Field>
@@ -80,8 +80,8 @@ export function ApiAndMcp() {
         </MoreFields>
       </div>
       {created && (
-        <Modal title="Neuer Schlüssel – jetzt kopieren" onClose={() => setCreated(null)}>
-          <p>Der Schlüssel wird nur dieses eine Mal angezeigt.</p>
+        <Modal title="New key – copy now" onClose={() => setCreated(null)}>
+          <p>The key is shown only this once.</p>
           <CodeBox text={created.key} />
           <Field label="Claude Code">
             <CodeBox text={`claude mcp add --transport http ghl ${created.mcp_url} --header "Authorization: Bearer ${created.key}"`} />
@@ -105,7 +105,7 @@ export function AuditLog() {
       {!log.data ? (
         <Spinner />
       ) : !log.data.length ? (
-        <Empty>Keine Einträge.</Empty>
+        <Empty>No entries.</Empty>
       ) : (
         <div className="table-wrap" data-tour="audit-list">
           <table className="t audit">
