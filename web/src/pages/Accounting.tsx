@@ -187,7 +187,7 @@ function Overview({ st }: { st: any }) {
 // --- receipts -------------------------------------------------------------------------------------------------------------
 
 const R_STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = { inbox: ['New', 'blue'], review: ['To be checked', 'yellow'], booked: ['Booked', 'green'], discarded: ['Discarded', 'gray'] };
-const METHOD: Record<string, string> = { xrechnung: 'E-invoice (read exactly)', zugferd: 'ZUGFeRD (read exactly)', ai: 'AI read – please check', manual: 'by hand' };
+const METHOD: Record<string, string> = { xrechnung: 'XRechnung e-invoice (read exactly)', zugferd: 'ZUGFeRD e-invoice (read exactly)', ai: 'AI read – please check', manual: 'by hand' };
 
 function Receipts({ accounts, onChange }: { accounts: any[]; onChange: () => void }) {
   const [filter, setFilter] = useState('open');
@@ -209,7 +209,7 @@ function Receipts({ accounts, onChange }: { accounts: any[]; onChange: () => voi
         </div>
       </div>
       <p className="muted small">
-        PDF, photo (including from phone), XRechnung or ZUGFeRD. Every file is archived with a checksum immediately and never altered. E-invoices are parsed exactly; photos and PDFs by AI (when an image-recognition connection is set up) – otherwise enter the values by hand.
+        PDF, photo (including from phone), or a German e-invoice (XRechnung / ZUGFeRD). Every file is archived with a checksum immediately and never altered. E-invoices are parsed exactly; photos and PDFs by AI (when an image-recognition connection is set up) – otherwise enter the values by hand.
       </p>
       {list.loading && !list.data ? (
         <Spinner />
@@ -219,12 +219,12 @@ function Receipts({ accounts, onChange }: { accounts: any[]; onChange: () => voi
             <thead>
               <tr>
                 <th>Status</th>
-                <th>Lieferant</th>
-                <th>Rechnung</th>
-                <th>Datum</th>
-                <th className="num">Brutto</th>
-                <th>Konto</th>
-                <th>Eingang</th>
+                <th>Supplier</th>
+                <th>Invoice</th>
+                <th>Date</th>
+                <th className="num">Gross</th>
+                <th>Account</th>
+                <th>Received</th>
               </tr>
             </thead>
             <tbody>
@@ -309,7 +309,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
         <>
           {!locked && (
             <button className="btn ghost danger-text" onClick={async () => confirmAsk('Discard receipt? The file stays archived.') && (await act(() => api.post(`/api/accounting/receipts/${id}/discard`, {}), 'Discarded')) && onClose()}>
-              Verwerfen
+              Discard
             </button>
           )}
           <span style={{ flex: 1 }} />
@@ -326,7 +326,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
                   if (await act(() => api.post(`/api/accounting/receipts/${id}/book`, { account: f.account, payment: f.payment }), 'Booked')) onClose();
                 }}
               >
-                Buchen
+                Book
               </button>
             </>
           )}
@@ -339,13 +339,13 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
         {ex.method && <Badge tone={ex.method === 'ai' ? 'yellow' : 'green'}>{METHOD[ex.method] ?? ex.method}</Badge>}
         {x.document && (
           <a className="btn small secondary" href={dlHref(x.document.url)} target="_blank" rel="noreferrer">
-            <Icon name="external" /> Original ansehen
+            <Icon name="external" /> View original
           </a>
         )}
-        {x.document?.sha256 && <span className="mono muted" title="SHA-256 der archivierten Datei">SHA-256 {x.document.sha256.slice(0, 16)}…</span>}
+        {x.document?.sha256 && <span className="mono muted" title="SHA-256 of the archived file">SHA-256 {x.document.sha256.slice(0, 16)}…</span>}
         {!locked && (
           <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/accounting/receipts/${id}/extract`, { overwrite: true }))) && (setF(undefined), void r.reload())}>
-            <Icon name="ai" /> Neu auslesen
+            <Icon name="ai" /> Re-read
           </button>
         )}
       </div>
@@ -374,22 +374,22 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
           </Field>
         </div>
         <div className="grid3">
-          <Field label="Netto (€)">
+          <Field label="Net (€)">
             <EuroInput value={f.net} onChange={set('net')} />
           </Field>
-          <Field label="Steuer (€)">
+          <Field label="VAT (€)">
             <EuroInput value={f.vat} onChange={set('vat')} />
           </Field>
-          <Field label="Brutto (€)">
+          <Field label="Gross (€)">
             <EuroInput value={f.gross} onChange={set('gross')} />
           </Field>
         </div>
         <div className="grid3">
-          <Field label="Steuersatz">
-            <Select value={f.vat_rate} onChange={set('vat_rate')} options={[['19', '19 %'], ['7', '7 %'], ['0', '0 % / ohne']]} />
+          <Field label="VAT rate">
+            <Select value={f.vat_rate} onChange={set('vat_rate')} options={[['19', '19 %'], ['7', '7 %'], ['0', '0 % / none']]} />
           </Field>
-          <Field label="Konto (Aufwand / Anlage)" hint={accountName}>
-            <Input list="acc-accounts" value={f.account} onChange={set('account')} placeholder="z. B. 4980" />
+          <Field label="Account (expense / asset)" hint={accountName}>
+            <Input list="acc-accounts" value={f.account} onChange={set('account')} placeholder="e.g. 4980" />
           </Field>
           <Field label="Paid">
             <Select value={f.payment} onChange={set('payment')} options={[['open', 'Still open (liability)'], ['bank', 'By bank'], ['cash', 'Cash (till)'], ['private', 'Paid privately']]} />
@@ -397,7 +397,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
         </div>
         <div className="row">
           <Check checked={f.reverse_charge} onChange={set('reverse_charge')} label="Reverse charge (§ 13b UStG) – amount is net; the recipient accounts for the tax" />
-          <Check checked={f.credit_note} onChange={set('credit_note')} label="Gutschrift des Lieferanten" />
+          <Check checked={f.credit_note} onChange={set('credit_note')} label="Supplier credit note" />
         </div>
         <Field label="Note">
           <Textarea value={f.note} onChange={set('note')} rows={2} />

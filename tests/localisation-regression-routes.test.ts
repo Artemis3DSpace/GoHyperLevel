@@ -184,3 +184,31 @@ describe('localisation regression routes (owner-approved Academy)', () => {
     expect(supp['Start']).toBeUndefined();
   });
 });
+
+describe('localisation regression routes (owner-approved Accounting)', () => {
+  /** OWNER APPROVED /app/accounting (receipts tab reviewed) — disclaimer + receipts chrome must stay UK English. */
+  it('Accounting receipts chrome and compact disclaimer stay UK English', () => {
+    const bo = read('web/src/pages/boCommon.tsx');
+    expect(bo).toContain('Light accounting – preparation for the tax adviser. Not certified software, no GoBD certification, no ELSTER.');
+    expect(bo).not.toContain('Buchhaltung light – preparation for the tax adviser. No zertifizierte Software');
+
+    const acc = read('web/src/pages/Accounting.tsx');
+    expect(acc).toContain('or a German e-invoice (XRechnung / ZUGFeRD)');
+    expect(acc).toContain('<th>Supplier</th>');
+    expect(acc).toContain('<th>Invoice</th>');
+    expect(acc).toContain('<th>Date</th>');
+    expect(acc).toContain('<th className="num">Gross</th>');
+    expect(acc).toContain('<th>Account</th>');
+    expect(acc).toContain('<th>Received</th>');
+    expect(acc).toContain('Discard');
+    expect(acc).toMatch(/data-tour="acc-book"[\s\S]*?>\s*Book\s*</);
+    expect(acc).toContain('View original');
+    expect(acc).toContain('Re-read');
+    expect(acc).toContain('label="Net (€)"');
+    expect(acc).toContain('label="VAT (€)"');
+    expect(acc).toContain('label="Gross (€)"');
+    expect(acc).toContain('Supplier credit note');
+    expect(acc).not.toMatch(/<th>Lieferant<\/th>|<th>Rechnung<\/th>|Gutschrift des Lieferanten/);
+    expect(acc).not.toContain('>Verwerfen<');
+  });
+});

@@ -923,7 +923,7 @@
   "Neu auslesen": "Re-read",
   "Noch offen (Verbindlichkeit)": "Still open (liability)",
   "Reverse Charge (§ 13b UStG) – amount is netto, tax schuldet the Empfänger": "Reverse charge (§ 13b UStG) – amount is net; the recipient owes the tax",
-  "0 % / ohne": "0% / none",
+  "0 % / ohne": "0 % / none",
   "Alle Wege": "All paths",
   "→ Projekt": "→ Project",
   "· Agentur": "· Agency",
@@ -7410,5 +7410,18 @@
   "Arktische Bluetöne, kühl ond pointing togeräumt.": "Arctic blues, cool and uncluttered.",
   "Dark with Violett ond Pink – hell as zartes Dämmerlmet.": "Dark with violet and pink – light as soft dusk.",
   "Blue-violette Cityaftert; tagsregarding a kühles Dayblau.": "Blue-violet city night; by day a cool daylight blue.",
-  "Maximale Readability (WCAG AAA): reines Schwarz ond White, kräftige Linen.": "Maximum readability (WCAG AAA): pure black and white, strong lines."
+  "Maximale Readability (WCAG AAA): reines Schwarz ond White, kräftige Linen.": "Maximum readability (WCAG AAA): pure black and white, strong lines.",
+  "Buchhaltung light – preparation for the tax adviser. No zertifizierte Software, no GoBD-Zertifizierung, kein ELSTER.": "Light accounting – preparation for the tax adviser. Not certified software, no GoBD certification, no ELSTER.",
+  "Rechnung": "Invoice",
+  "Brutto": "Gross",
+  "Eingang": "Received",
+  "Buchen": "Book",
+  "Original ansehen": "View original",
+  "Netto (€)": "Net (€)",
+  "Steuer (€)": "VAT (€)",
+  "Brutto (€)": "Gross (€)",
+  "Steuersatz": "VAT rate",
+  "Konto (Aufwand / Anlage)": "Account (expense / asset)",
+  "Gutschrift des Lieferanten": "Supplier credit note",
+  "z. B. 4980": "e.g. 4980"
 }

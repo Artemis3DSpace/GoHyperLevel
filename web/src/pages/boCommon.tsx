@@ -12,7 +12,7 @@ export function Disclaimer({ text, compact }: { text?: string; compact?: boolean
   return (
     <div className={`bo-note${compact ? ' compact' : ''}`} role="note" data-tour="acc-disclaimer">
       <Icon name="shield" size={16} />
-      <span>{compact ? 'Buchhaltung light – preparation for the tax adviser. No zertifizierte Software, no GoBD-Zertifizierung, kein ELSTER.' : text || DISCLAIMER}</span>
+      <span>{compact ? 'Light accounting – preparation for the tax adviser. Not certified software, no GoBD certification, no ELSTER.' : text || DISCLAIMER}</span>
     </div>
   );
 }
