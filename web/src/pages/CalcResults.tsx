@@ -38,7 +38,7 @@ export function Headline({ input, res }: { input: CalcInput; res: RunResult }) {
         </p>
       ))}
       <SortableGrid id="calc-results.stats" className="stats calc-stats">
-        <Stat label="Umsatz netto pro Monat" value={eur(c.m.revenue_net)} sub={`brutto ${eur(c.m.revenue_gross)}`} />
+        <Stat label="Net revenue per month" value={eur(c.m.revenue_net)} sub={`brutto ${eur(c.m.revenue_gross)}`} />
         <Stat label="Nach variablen Kosten" value={<span className={neg(c.m.contribution)}>{eur(c.m.contribution)}</span>} sub={`${pctS(c.contribution_margin)} vom Umsatz`} />
         <Stat label="EBIT pro Monat" value={<span className={neg(c.m.ebit)}>{eur(c.m.ebit)}</span>} sub={`nach Fixkosten ${eur(c.m.fixed)}`} />
         <Stat label="Nettogewinn pro Monat" value={<span className={neg(c.m.net_profit)}>{eur(c.m.net_profit)}</span>} sub={`${eur(c.y.net_profit)} im Jahr · Marge ${pctS(c.margin)}`} tour="calc-net" />
@@ -228,7 +228,7 @@ export function Detail({ input, res, period, focusLabel, onReset, isCell }: { in
         <>
           <ProjectionCharts p={f.projection} />
           <Table
-            head={['To', 'Customers', 'MRR', 'ARR', 'Umsatz netto', 'EBIT', 'Steuern', 'Nettogewinn']}
+            head={['To', 'Customers', 'MRR', 'ARR', 'Net revenue', 'EBIT', 'Tax', 'Net profit']}
             rows={f.projection.horizons.map((h) => [`${h.months} Monaten`, de(h.customers), eur(h.mrr), eur(h.arr), eur(h.revenue_net), eur(h.ebit), eur(h.tax), eur(h.net_profit)])}
           />
           <p className="muted small calc-foot">
@@ -257,7 +257,7 @@ export function Detail({ input, res, period, focusLabel, onReset, isCell }: { in
       )}
       {tab === 'tax' && (
         <>
-          <p className="calc-disclaimer-s">Schätzung, keine Steuerberatung.</p>
+          <p className="calc-disclaimer-s">Estimate only — not tax advice.</p>
           <p className="small">{TAX_TEXT[input.tax.legal_form]}</p>
           <Table
             head={['Jahr (hochgerechnet aus einem Monat)', 'Amount']}

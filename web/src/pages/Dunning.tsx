@@ -49,7 +49,7 @@ function CaseDialog({ id, onClose, onChanged }: { id: string; onClose: () => voi
               </button>
             )}
             {c.contact?.id && c.product_id && (
-              <button className="btn secondary" onClick={() => run('access', c.access_paused ? 'Zugang fortgesetzt' : 'Zugang pausiert', { on: !!c.access_paused })}>
+              <button className="btn secondary" onClick={() => run('access', c.access_paused ? 'Zugang fortgesetzt' : 'Access paused', { on: !!c.access_paused })}>
                 {c.access_paused ? 'Zugang fortsetzen' : 'Zugang pausieren'}
               </button>
             )}
@@ -94,7 +94,7 @@ function CaseDialog({ id, onClose, onChanged }: { id: string; onClose: () => voi
     </Modal>
   );
 }
-const EVENT_LABEL: Record<string, string> = { opened: 'Fall eröffnet', failed: 'Payment failed', reminder: 'Reminder sent', retry: 'Erneut versucht', final: 'Endgültig fehlgeschlagen', recovered: 'Wieder bezahlt', closed: 'Closed', access_off: 'Zugang pausiert', access_on: 'Zugang fortgesetzt', card_updated: 'Karte aktualisiert' };
+const EVENT_LABEL: Record<string, string> = { opened: 'Fall eröffnet', failed: 'Payment failed', reminder: 'Reminder sent', retry: 'Erneut versucht', final: 'Endgültig fehlgeschlagen', recovered: 'Wieder bezahlt', closed: 'Closed', access_off: 'Access paused', access_on: 'Zugang fortgesetzt', card_updated: 'Karte aktualisiert' };
 
 function BillingLinkDialog({ onClose }: { onClose: () => void }) {
   const [q, setQ] = useState('');
@@ -168,27 +168,27 @@ function CasesTab({ overview, reloadOverview }: { overview: any; reloadOverview:
   return (
     <>
       <SortableGrid id="dunning-stats" className="stats" data-tour="dunning-stats">
-        <Stat label="Open files" value={o?.open ?? '–'} sub="Stripe versucht es noch" />
-        <Stat label="Endgültig gescheitert" value={o?.failed ?? '–'} sub={o?.failed ? 'Zugang laut Einstellung pausiert' : undefined} />
-        <Stat label="Gefährdeter Umsatz" value={o ? money(o.at_risk_cents) : '–'} />
-        <Stat label="In 30 Tagen zurückgeholt" value={o ? `${o.recovered_30d} · ${money(o.recovered_cents)}` : '–'} />
+        <Stat label="Open cases" value={o?.open ?? '–'} sub="Stripe is still retrying" />
+        <Stat label="Permanently failed" value={o?.failed ?? '–'} sub={o?.failed ? 'Access paused per settings' : undefined} />
+        <Stat label="Revenue at risk" value={o ? money(o.at_risk_cents) : '–'} />
+        <Stat label="Recovered in 30 days" value={o ? `${o.recovered_30d} · ${money(o.recovered_cents)}` : '–'} />
       </SortableGrid>
       {overview && !overview.stripe.connected && (
         <Callout tone="warn">
-          <strong>Stripe ist nicht verbunden.</strong> Ohne Stripe-Webhook sieht das Mahnwesen keine Zahlungsausfälle. Verbinde Stripe unter <Link to="settings/stripe">Einstellungen → Stripe</Link>; die nötigen Ereignisse stehen in der Anleitung.
+          <strong>Stripe is not connected.</strong> Without the Stripe webhook, dunning cannot see failed payments. Connect Stripe under <Link to="settings/stripe">Settings → Stripe</Link>; the required events are listed in the guide.
         </Callout>
       )}
-      {overview && overview.stripe.connected && !overview.settings.sub_enabled && <Callout tone="warn">Das Mahnwesen für Abo-Zahlungen ist ausgeschaltet (Reiter Einstellungen).</Callout>}
+      {overview && overview.stripe.connected && !overview.settings.sub_enabled && <Callout tone="warn">Subscription-payment dunning is turned off (Settings tab).</Callout>}
       <Panel
-        title="Zahlungsausfälle for Abos and Raten"
-        sub="who zahlt not? Every Fall bekommt Erinnerungen with einem Link, over the the Person ihre Karte selbst aktualisiert."
+        title="Failed payments for subscriptions and instalments"
+        sub="Who has not paid? Each case gets reminders with a link so the person can update their card themselves."
         wide
         tour="dunning-cases"
         actions={
           <>
-            <Select value={status} onChange={setStatus} options={[['live', 'Offen and gescheitert'], ['recovered', 'Wieder bezahlt'], ['closed', 'Closed'], ['all', 'All']]} />
+            <Select value={status} onChange={setStatus} options={[['live', 'Open and failed'], ['recovered', 'Paid again'], ['closed', 'Closed'], ['all', 'All']]} />
             <button className="btn secondary" data-tour="dunning-link" onClick={() => setLinking(true)}>
-              <Icon name="link" /> Abo-Link erzeugen
+              <Icon name="link" /> Create billing link
             </button>
           </>
         }
@@ -205,21 +205,21 @@ function CasesTab({ overview, reloadOverview }: { overview: any; reloadOverview:
                 side={
                   <>
                     <StatusBadge status={c.status} />
-                    {c.access_paused && <Badge tone="yellow">Zugang pausiert</Badge>}
+                    {c.access_paused && <Badge tone="yellow">Access paused</Badge>}
                   </>
                 }
               >
-                <strong>{c.contact?.name || 'Kontakt unbekannt'}</strong> · {c.product_name || 'Subscription'} · {money(c.amount_cents, c.currency)}
+                <strong>{c.contact?.name || 'Unknown contact'}</strong> · {c.product_name || 'Subscription'} · {money(c.amount_cents, c.currency)}
                 <div className="cr-sub">
-                  Seit {d(c.first_failed_at)} · {c.attempts} Versuch{c.attempts === 1 ? '' : 'e'}
-                  {c.next_attempt_at ? ` · nächster ${dt(c.next_attempt_at)}` : ''}
+                  Since {d(c.first_failed_at)} · {c.attempts} attempt{c.attempts === 1 ? '' : 's'}
+                  {c.next_attempt_at ? ` · next ${dt(c.next_attempt_at)}` : ''}
                   {c.reason ? ` · ${c.reason}` : ''}
                 </div>
               </Item>
             ))}
           </div>
         ) : (
-          <Empty>{status === 'live' ? 'No offenen Zahlungsausfälle – gut so.' : 'No Fälle in dieser Ansicht.'}</Empty>
+          <Empty>{status === 'live' ? 'No open failed payments — good.' : 'No cases in this view.'}</Empty>
         )}
       </Panel>
       {open && <CaseDialog id={open} onClose={() => setOpen('')} onChanged={() => (cases.reload(), reloadOverview())} />}
@@ -329,7 +329,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
       <Callout tone={mode === 'off' ? 'warn' : 'info'} tour="dunning-mode">
         {mode === 'off' && (
           <>
-            <strong>Das Rechnungs-Mahnwesen ist aus.</strong> Es verschickt nichts, bis du es einschaltest – zuerst mit Freigabe, später gern automatisch.{' '}
+            <strong>Invoice dunning is off.</strong> It sends nothing until you turn it on — first with approval, later automatically if you prefer.{' '}
           </>
         )}
         {mode === 'approval' && (
@@ -434,7 +434,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
       {open && <NoticeDialog notice={open} onClose={() => setOpen(null)} onChanged={refresh} />}
       {preview && (
         <Modal title="Trockenlauf" onClose={() => setPreview(null)}>
-          <p className="cr-hint">So würde das Mahnwesen jetzt arbeiten – es wurde nichts verschickt oder angelegt.</p>
+          <p className="cr-hint">This is how dunning would work now — nothing was sent or created.</p>
           {preview.due.length ? (
             <div className="cr-list">
               {preview.due.map((n: any) => (
@@ -542,16 +542,16 @@ function SettingsTab() {
     <>
       <div className="cr-panels two">
         <Panel title="Subscription and installment payments" sub="Was passiert, wenn eine Zahlung nicht durchgeht." tour="dunning-settings-sub" actions={<button className="btn small secondary" onClick={() => reset('sub')}>Standard</button>}>
-          <Check checked={sub.enabled} onChange={(v) => setSub({ enabled: v })} label="Mahnwesen for Abo-Zahlungen aktiv" />
+          <Check checked={sub.enabled} onChange={(v) => setSub({ enabled: v })} label="Dunning for subscription payments enabled" />
           <Field label="Wiederholte Einzugsversuche" hint={sub.retry_mode === 'stripe' ? 'Stripe wiederholt selbst (Smart Retries). Stelle Anzahl and Zeitraum in Stripe-Dashboard under Settings → Abos and E-Mails → Fehlgeschlagene Zahlungen a.' : 'HyperLevel zieht die offene Rechnung an den angegebenen Tagen selbst erneut ein. Schalte dann die Stripe-Wiederholungen aus.'}>
             <Select value={sub.retry_mode} onChange={(v) => setSub({ retry_mode: v })} options={[['stripe', 'Stripe (Smart Retries)'], ['own', 'HyperLevel (eigene Tage)']]} />
           </Field>
           {sub.retry_mode === 'own' && (
-            <Field label="Versuche an Tag … nach dem Fehlschlag" hint="Zahlen mit Komma, z. B. 1, 3, 5, 7">
+            <Field label="Retries on day … after the failure" hint="Numbers separated by commas, e.g. 1, 3, 5, 7">
               <Input value={listText(sub.retry_days)} onChange={(v) => setSub({ retry_days: numList(v) })} />
             </Field>
           )}
-          <Field label="Erinnerungen an Tag … (0 = sofort)" hint="E-Mail mit dem Link zur Abo-Verwaltung. Zahlen mit Komma, z. B. 0, 3, 7">
+          <Field label="Reminders on day … (0 = immediately)" hint="Email with the link to billing management. Numbers separated by commas, e.g. 0, 3, 7">
             <Input value={listText(sub.reminder_days)} onChange={(v) => setSub({ reminder_days: numList(v) })} />
           </Field>
           <Check checked={sub.send_sms} onChange={(v) => setSub({ send_sms: v })} label="Zusätzlich per SMS erinnern" />
@@ -559,7 +559,7 @@ function SettingsTab() {
             <Field label="Zugang pausieren nach … Tagen" hint="0 = erst wenn Stripe aufgibt">
               <Input type="number" min={0} max={90} value={sub.final_after_days} onChange={(v) => setSub({ final_after_days: Math.max(0, Number(v) || 0) })} />
             </Field>
-            <Field label="Wenn endgültig gescheitert">
+            <Field label="When permanently failed">
               <Select value={sub.access_on_final} onChange={(v) => setSub({ access_on_final: v })} options={[['pause', 'Zugang pausieren'], ['keep', 'Zugang behalten']]} />
             </Field>
           </div>
@@ -578,7 +578,7 @@ function SettingsTab() {
               [
                 ['email', 'Erste Nachricht'],
                 ['reminder', 'Reminder'],
-                ['final', 'Zugang pausiert'],
+                ['final', 'Access paused'],
               ] as const
             ).map(([k, label]) => (
               <div key={k}>
@@ -686,16 +686,16 @@ export function Dunning({ tab: tabParam }: { tab?: string }) {
   const pending = overview.data?.notices.pending ?? 0;
   return (
     <div className="cr cr-dunning">
-      <PageHead title="Dunning" sub="Zahlungsausfälle for Abos and Raten auffangen, overduee invoices freundlich and rechtssicher nachfassen – and Kunden ihr Abo selbst verwalten lassen.">
+      <PageHead title="Dunning" sub="Catch failed subscription and instalment payments, follow up on overdue invoices politely and in a compliant way — and let customers manage their own subscription.">
         <Link to="payment-plans" className="btn secondary">
           Ratenzahlung
         </Link>
       </PageHead>
       <Tabs
         tabs={[
-          ['cases', 'Zahlungsausfälle'],
+          ['cases', 'Failed payments'],
           ['invoices', `Rechnungen${pending ? ` (${pending})` : ''}`],
-          ['billing', 'Abo-Verwaltung'],
+          ['billing', 'Billing portal'],
           ['settings', 'Settings'],
         ]}
         value={tab}

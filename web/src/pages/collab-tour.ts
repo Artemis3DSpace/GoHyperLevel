@@ -33,14 +33,14 @@ export const COLLAB_TOURS: Tour[] = [
   {
     id: 'team-chat',
     title: 'Team-Chat: schnell abstimmen',
-    summary: 'Kanäle, Direktnachrichten and Threads – with Karten from the CRM, Befehlen wie /aufgabe and the KI-Agenten.',
+    summary: 'Channels, direct messages and threads — with CRM cards, commands such as /task, and the AI agent.',
     icon: 'teamchat',
     group: 'crm',
     perm: 'teamchat',
     minutes: 6,
     routes: ['team-chat'],
     keywords: 'chat team nachricht kanal channel direktnachricht dm thread slack teams erwähnung mention aufgabe befehl agent reaktion datei pin suche benachrichtigung',
-    learned: ['Kanäle and Direktnachrichten nutzen and Threads for Antworten öffnen', 'Personen erwähnen, Dateien teilen and Nachrichten anpinnen', 'with /aufgabe, /kontakt and /agent direkt in Chat arbeiten', 'Benachrichtigungen and Aufbewahrung einstellen'],
+    learned: ['Use channels and direct messages and open threads for replies', 'Mention people, share files and pin messages', 'Work in chat with /task, /contact and /agent', 'Configure notifications and retention'],
     docs: { label: 'Team chat', file: 'team-chat' },
     steps: [
       { title: 'Der Team-Chat', route: 'team-chat', target: 'chat-channels', text: 'Kanäle are Themenräume for the ganze Team („#vertrieb“). Öffentliche can jeder betreten, private nur Eingeladene. Fette Namen and Zähler zeigen Ungelesenes.' },

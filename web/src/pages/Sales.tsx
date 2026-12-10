@@ -12,18 +12,18 @@ import './sales.css';
  */
 
 const TABS: [string, string][] = [
-  ['sequenzen', 'Sequenzen'],
+  ['sequenzen', 'Sequences'],
   ['angebote', 'Quotes'],
-  ['quoten', 'Quoten & Rangliste'],
-  ['dubletten', 'Dubletten'],
-  ['zugriff', 'Zugriff & Teams'],
+  ['quoten', 'Quotas & leaderboard'],
+  ['dubletten', 'Duplicates'],
+  ['zugriff', 'Access & teams'],
 ];
 
 export function Sales({ tab }: { tab?: string }) {
   const cur = TABS.some(([k]) => k === tab) ? tab! : 'sequenzen';
   return (
     <div className="sales" data-tour="sales-page">
-      <PageHead title="Sales" sub="Sequenzen, Angebote, Quoten, duplicates and who welche Datensätze sieht" />
+      <PageHead title="Sales" sub="Sequences, quotes, quotas, duplicates, and who can see which records" />
       <Tabs tabs={TABS} value={cur} onChange={(v) => navigate(`sales/${v}`)} />
       <div style={{ marginTop: 14 }}>
         {cur === 'sequenzen' && <SalesSequences />}

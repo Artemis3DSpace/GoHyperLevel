@@ -214,11 +214,11 @@ export function Calc({ id }: { id?: string }) {
         </PageHead>
 
         <p className="calc-disclaimer" role="note" data-tour="calc-disclaimer">
-          <strong>{DISCLAIMER}.</strong> Die Zahlen sind eine Rechenhilfe mit vereinfachten Annahmen; die Steuern ersetzen keine Beratung.
+          <strong>{DISCLAIMER}.</strong> The figures are a calculation aid with simplified assumptions; the taxes do not replace advice.
         </p>
 
         <div className="calc-presets" data-tour="calc-presets" role="group" aria-label="Templates">
-          <span className="muted small">Vorlage:</span>
+          <span className="muted small">Template:</span>
           {PRESETS.map((p) => (
             <button key={p.key} type="button" className={`chip${presetKey === p.key ? ' on' : ''}`} onClick={() => loadPreset(p.key)} title={p.description} aria-pressed={presetKey === p.key}>
               {SHORT[p.key] ?? p.name}

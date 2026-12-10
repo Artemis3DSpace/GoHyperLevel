@@ -69,7 +69,7 @@ export function Trash() {
 
   return (
     <>
-      <PageHead title="Trash" sub={`Gelöschtes bleibt ${keep} Tage hier und lässt sich mit allem, was dazugehört, wiederherstellen.`}>
+      <PageHead title="Trash" sub={`Deleted items stay here for ${keep} days and can be restored with everything that belongs to them.`}>
         <button className="btn secondary undo-big" onClick={() => window.dispatchEvent(new Event('pghl:verlauf'))} data-tour="trash-history">
           <Icon name="history" size={16} /> Verlauf
         </button>

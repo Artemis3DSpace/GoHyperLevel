@@ -125,7 +125,7 @@ function MarktList() {
       {l.loading && !d ? (
         <Spinner />
       ) : !d?.plugins.length ? (
-        <Empty tour="mk-empty">{query || cat ? 'Nothing found.' : `Im ${NAMES.marktplatz} ist noch nichts veröffentlicht. Admins veröffentlichen Plugins aus der ${NAMES.werkstatt}, sobald sie geprüft sind.`}</Empty>
+        <Empty tour="mk-empty">{query || cat ? 'Nothing found.' : `Nothing is published in the ${NAMES.marktplatz} yet. Admins publish plugins from the ${NAMES.werkstatt} once they are reviewed.`}</Empty>
       ) : (
         <div className="mk-grid" data-tour="mk-grid">
           {d.plugins.map((p) => (

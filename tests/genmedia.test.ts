@@ -101,11 +101,11 @@ describe('BYOK registry', () => {
   it('says what to do when no provider is connected', async () => {
     delete t.app.services.aiConnections;
     const meta = (await t.api.get('/api/genmedia/meta')).data;
-    expect(meta).toMatchObject({ available: false, message: 'Bitte zuerst unter Einstellungen → KI-Anbieter (BYOK) einen Anbieter verbinden' });
+    expect(meta).toMatchObject({ available: false, message: 'Please connect a provider under Settings → AI providers (BYOK) first' });
     expect(meta.providers.map((p: any) => p.id)).toEqual(expect.arrayContaining(['fal', 'kie', 'replicate', 'openai', 'gemini', 'stability', 'elevenlabs', 'runway', 'luma', 'custom_http']));
     const r = await create({ capability: 'image', prompt: 'Ein Hund' });
     expect(r.status).toBe(409);
-    expect(r.data.error).toBe('Bitte zuerst unter Einstellungen → KI-Anbieter (BYOK) einen Anbieter verbinden');
+    expect(r.data.error).toBe('Please connect a provider under Settings → AI providers (BYOK) first');
     // registry present, but nothing connected for this sub-account
     t.app.services.aiConnections = registry;
     allowed = new Set();

@@ -82,7 +82,7 @@ function Overview({ goSettings }: { goSettings: () => void }) {
       </SortableGrid>
       <SortableGrid id="saas.cards" className="grid2 saas-grid">
         <div className="card">
-          <h3 style={{ marginTop: 0 }}>Abos je Tarif</h3>
+          <h3 style={{ marginTop: 0 }}>Subscriptions by plan</h3>
           {x.plans.length ? (
             <table className="t saas-plan-table">
               <thead>
@@ -757,7 +757,7 @@ export function SaasAdmin() {
           tabs={[
             ['overview', 'Overview'],
             ['plans', 'Tarife'],
-            ['accounts', 'Kunden-Abos'],
+            ['accounts', 'Customer subscriptions'],
             ['settings', 'Settings'],
           ]}
           value={tab}

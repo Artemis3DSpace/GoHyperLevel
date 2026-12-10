@@ -4,8 +4,8 @@
  * messages and the web app follow. Pure data – the web app imports this file too.
  */
 export const NAMES = {
-  werkstatt: 'Werkstatt',
-  marktplatz: 'Marktplatz',
+  werkstatt: 'Workshop',
+  marktplatz: 'Marketplace',
   plugin: 'Plugin',
   plugins: 'Plugins',
   build: 'Bauen lassen',

@@ -205,7 +205,7 @@ export function AgencyIntegrationsHub({ children }: { children: ReactNode }) {
 export function AppsPage() {
   return (
     <>
-      <PageHead title="Apps & Integrationen" sub="what in diesem Sub-Account connected is – and wie du Zapier, Make, n8n, Webhooks or the HubSpot-Umzug einrichtest." />
+      <PageHead title="Apps & integrations" sub="What is connected in this sub-account — and how you set up Zapier, Make, n8n, webhooks, or the HubSpot migration." />
       <IntegrationsCatalog agency={false} />
     </>
   );

@@ -48,9 +48,9 @@ export function UmzugAssistent({ embedded }: { embedded?: boolean }) {
   return (
     <div className="um-page" data-tour="um-page">
       {embedded ? (
-        <p className="muted um-intro">Hol deine Kontakte, Listen, Deals und Kurse aus dem bisherigen Tool nach {brand} – mit Vorschau, Probelauf und einem Knopf zum Rückgängigmachen.</p>
+        <p className="muted um-intro">Bring your contacts, lists, deals and courses from your previous tool into {brand} — with preview, dry run and one-click undo.</p>
       ) : (
-        <PageHead title={`Umzug zu ${brand}`} sub={`Hol deine Kontakte, Listen, Deals und Kurse aus dem bisherigen Tool nach ${brand} – mit Vorschau, Probelauf und einem Knopf zum Rückgängigmachen.`} />
+        <PageHead title={`Move to ${brand}`} sub={`Bring your contacts, lists, deals and courses from your previous tool into ${brand} — with preview, dry run and one-click undo.`} />
       )}
       {session.locations.length > 1 && (
         <div className="card um-target" data-tour="um-target">

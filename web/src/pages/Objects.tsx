@@ -251,7 +251,7 @@ export function ObjectsHome() {
   const [modal, setModal] = useState<any>(null);
   return (
     <>
-      <PageHead title="Objects" sub="Eigene Datensatz-Typen neben Kontakten, Firmen and Deals – z. B. Fahrzeuge, Verträge, Immobilien">
+      <PageHead title="Objects" sub="Custom record types alongside contacts, companies and deals — e.g. vehicles, contracts, properties">
         <Link to="properties" className="btn secondary">
           <Icon name="properties" /> Eigenschaften
         </Link>

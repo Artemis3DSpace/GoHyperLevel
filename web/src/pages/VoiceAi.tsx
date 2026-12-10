@@ -70,7 +70,7 @@ export function VoiceAiSettings() {
           <Icon name="ai" size={14} /> {d.ai_problem} Solange nimmt der Agent keine Anrufe an – <Link to="settings/ai">KI-Assistent einrichten</Link>.
         </p>
       )}
-      {!d.telephony_ready && <p className="voice-warn small">Erst oben Twilio-Zugang und Nummer eintragen.</p>}
+      {!d.telephony_ready && <p className="voice-warn small">Enter Twilio access and number above first.</p>}
 
       <div className="grid2">
         <Field label="Wann nimmt der Agent ab?" tour="voice-mode">

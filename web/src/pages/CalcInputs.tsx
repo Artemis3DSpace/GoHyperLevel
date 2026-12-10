@@ -300,7 +300,7 @@ function CostsSection() {
       <h5>Sonstiges</h5>
       <div className="calc-grid-f">
         <N p="costs.variable.other.per_customer" label="je Kunde" />
-        <N p="costs.variable.other.pct_of_revenue" label="vom Netto-Umsatz" />
+        <N p="costs.variable.other.pct_of_revenue" label="of net revenue" />
       </div>
       <h5>Partner-Provision</h5>
       <div className="calc-grid-f">
@@ -356,8 +356,8 @@ function TaxSection() {
   const year = input.tax.est.year;
   const builtIn = EST_YEARS[year] && JSON.stringify(EST_YEARS[year]) === JSON.stringify(input.tax.est);
   return (
-    <Sec title="Steuern" tour="calc-tax" hint="ESt, GewSt, KSt – Schätzung">
-      <p className="calc-disclaimer-s">Schätzung, keine Steuerberatung. Vereinfacht gerechnet: ohne Verlustvortrag, Kinderfreibeträge und Sonderfälle.</p>
+    <Sec title="Taxes" tour="calc-tax" hint="Income, trade, corporate tax — estimate">
+      <p className="calc-disclaimer-s">Estimate only — not tax advice. Simplified: no loss carry-forward, child allowances, or special cases.</p>
       <Sel
         p="tax.legal_form"
         label="Rechtsform"

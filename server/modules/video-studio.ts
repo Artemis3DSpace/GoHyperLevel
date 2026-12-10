@@ -1079,7 +1079,7 @@ export const videoStudioModule: Module = {
       },
       agency: () => {
         const c = config();
-        if (!c) return { status: 'missing', detail: 'Keine OpenShorts-Adresse' };
+        if (!c) return { status: 'missing', detail: 'No OpenShorts address' };
         const s = stored();
         if (s.error) return { status: 'partial', detail: `Fehler: ${s.error.slice(0, 80)}` };
         if (!s.info) return { status: 'partial', detail: 'Gespeichert – Verbindung noch nicht getestet' };

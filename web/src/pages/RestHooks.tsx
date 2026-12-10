@@ -153,7 +153,7 @@ export function RestHooksPanel() {
               API-Referenz <Icon name="external" size={13} />
             </a>
             <button className="btn small" onClick={() => setAdding(true)} disabled={!triggers.data}>
-              + Abo
+              + Subscription
             </button>
           </div>
         </div>

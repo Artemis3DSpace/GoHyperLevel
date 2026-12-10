@@ -148,7 +148,7 @@ function SequenceEditor({ seq, tokens, onClose, onSaved }: { seq?: any; tokens: 
   };
   return (
     <Modal
-      title={seq ? `Sequenz bearbeiten: ${seq.name}` : 'Neue Sequenz'}
+      title={seq ? `Edit sequence: ${seq.name}` : 'New sequence'}
       wide
       className="sales-modal"
       onClose={onClose}
@@ -262,7 +262,7 @@ function SequenceEditor({ seq, tokens, onClose, onSaved }: { seq?: any; tokens: 
                 ) : (
                   <Check checked={s.settings.footer} onChange={(v) => setS({ ...s, settings: { ...s.settings, footer: v } })} label="Abmeldelink unter jede Mail setzen" />
                 )}
-                <Check checked={s.settings.shared_mailbox} onChange={(v) => setS({ ...s, settings: { ...s.settings, shared_mailbox: v } })} label="Ohne eigenes Postfach aus dem gemeinsamen Postfach des Sub-Accounts senden" />
+                <Check checked={s.settings.shared_mailbox} onChange={(v) => setS({ ...s, settings: { ...s.settings, shared_mailbox: v } })} label="Without a personal mailbox, send from the sub-account shared mailbox" />
               </>
             )}
           </Section>
@@ -287,7 +287,7 @@ function EnrollDialog({ seq, onClose, onDone }: { seq: any; onClose: () => void;
     <Modal title={`Kontakte aufnehmen: ${seq.name}`} className="sales-modal" onClose={onClose} footer={res ? <button className="btn" onClick={onDone}>Fertig</button> : <button className="btn" disabled={by === 'tag' ? !tag : !list} onClick={go}>Aufnehmen</button>}>
       {!res ? (
         <>
-          <p className="muted">Die Mails gehen aus deinem Postfach, in deinen Sendezeiten. Kontakte ohne E-Mail-Adresse, mit „Nicht stören“ oder (bei Werbung) ohne Einwilligung werden übersprungen und genannt.</p>
+          <p className="muted">Mails go from your mailbox within your send windows. Contacts without an email address, with Do Not Disturb, or (for marketing) without consent are skipped and listed.</p>
           <Select value={by} onChange={(v) => setBy(v as 'tag' | 'list')} options={[['tag', 'Kontakte mit einem Tag'], ['list', 'Gespeicherte Liste']]} />
           {by === 'tag' ? <Select value={tag} onChange={setTag} placeholder="Select tag" options={(tags.data ?? []).map((t: any) => t.name)} /> : <Select value={list} onChange={setList} placeholder="Liste wählen…" options={(lists.data ?? []).map((l: any) => [l.id, l.name] as [string, string])} />}
         </>
@@ -411,7 +411,7 @@ function SequenceDetail({ id, tokens, onClose, onChanged }: { id: string; tokens
         <div><b>{rate(st.reply_rate)}</b><span>Antworten · {st.replied}</span></div>
         <div><b>{rate(st.meeting_rate)}</b><span>Termine · {st.meetings}</span></div>
       </SortableGrid>
-      {st.sent > 0 && st.open_tracking.on < st.open_tracking.senders && <p className="note-box warn">Öffnungen werden nur gezählt, wenn im Postfach der Absender „Öffnungen und Klicks verfolgen“ eingeschaltet ist (Einstellungen → E-Mail &amp; SMS).</p>}
+      {st.sent > 0 && st.open_tracking.on < st.open_tracking.senders && <p className="note-box warn">Opens are only counted when the sender mailbox has “Track opens and clicks” enabled (Settings → Email & SMS).</p>}
       {Object.keys(st.stopped_by).length > 0 && (
         <p className="muted small">
           Beendet wegen: {Object.entries(st.stopped_by).map(([k, n]) => `${s.stop_labels[k] ?? k} (${n})`).join(' · ')}
@@ -490,27 +490,27 @@ export function SalesSequences() {
           <span className="muted">
             {mb.connected ? (
               <>
-                Dein Postfach: <b>{mb.address}</b> {mb.tracking ? '· Öffnungen are gezählt' : '· Öffnungs-Verfolgung from'}
+                Your mailbox: <b>{mb.address}</b> {mb.tracking ? '· Opens are counted' : '· Open tracking off'}
               </>
             ) : (
               <>
-                Du hast noch kein Postfach verbunden – <a href="/app/settings">Einstellungen → E-Mail &amp; SMS</a>. Sequenzen mit E-Mails senden aus deinem eigenen Postfach.
+                You have not connected a mailbox yet – <a href="/app/settings">Settings → Email &amp; SMS</a>. Sequences with emails send from your own mailbox.
               </>
             )}
           </span>
         )}
         <span className="grow" />
         <button className="btn" onClick={() => setCreate(true)} data-tour="seq-new">
-          + Neue Sequenz
+          + New sequence
         </button>
       </div>
       {cfg.data?.can_configure && (
         <div className="sales-bar">
           <label className="row" style={{ alignItems: 'center', gap: 8, margin: 0 }}>
-            <span className="muted">Tageslimit je Person (E-Mails aus Sequenzen):</span>
-            <input type="number" min={0} max={cfg.data.max_daily_limit} value={limit === '' ? cfg.data.daily_limit : limit} onChange={(e) => setLimit(e.target.value)} style={{ width: 96 }} aria-label="Tageslimit" />
+            <span className="muted">Daily limit per person (emails from sequences):</span>
+            <input type="number" min={0} max={cfg.data.max_daily_limit} value={limit === '' ? cfg.data.daily_limit : limit} onChange={(e) => setLimit(e.target.value)} style={{ width: 96 }} aria-label="Daily limit" />
           </label>
-          <button className="btn secondary" disabled={limit === ''} onClick={async () => (await act(() => api.put('/api/sequence-settings', { daily_limit: Number(limit) }), 'Tageslimit gespeichert')) && (setLimit(''), cfg.reload())}>
+          <button className="btn secondary" disabled={limit === ''} onClick={async () => (await act(() => api.put('/api/sequence-settings', { daily_limit: Number(limit) }), 'Daily limit saved')) && (setLimit(''), cfg.reload())}>
             Speichern
           </button>
         </div>
@@ -576,7 +576,7 @@ export function EnrollContact({ contactId, onClose, onDone }: { contactId: strin
   };
   return (
     <Modal title="Enrol in sequence" className="sales-modal" onClose={onClose} footer={<button className="btn" disabled={!sid} onClick={go}>Aufnehmen</button>}>
-      {!list.data ? <Spinner /> : active.length === 0 ? <p className="muted">Es gibt noch keine aktive Sequenz. Lege unter Vertrieb → Sequenzen eine an und aktiviere sie.</p> : <Select value={sid} onChange={setSid} placeholder="Sequenz wählen…" options={active.map((s) => [s.id, s.name] as [string, string])} />}
+      {!list.data ? <Spinner /> : active.length === 0 ? <p className="muted">There is no active sequence yet. Create one under Sales → Sequences and activate it.</p> : <Select value={sid} onChange={setSid} placeholder="Choose sequence…" options={active.map((s) => [s.id, s.name] as [string, string])} />}
     </Modal>
   );
 }

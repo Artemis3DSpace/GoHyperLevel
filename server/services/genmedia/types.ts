@@ -46,7 +46,7 @@ export interface AiConnectionsService {
   list(locationId: string, capability?: Capability): unknown[] | Promise<unknown[]>;
 }
 
-export const BYOK_MISSING = 'Bitte zuerst unter Einstellungen → KI-Anbieter (BYOK) einen Anbieter verbinden';
+export const BYOK_MISSING = 'Please connect a provider under Settings → AI providers (BYOK) first';
 
 /** A reference file handed to a provider: a public URL plus, when we hold the bytes, where they are. */
 export interface Ref {

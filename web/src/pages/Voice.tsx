@@ -382,8 +382,8 @@ export function VoiceSettingsPage() {
               {p}
             </div>
           ))}
-          {own && !d.phone.twilio_ready && <div className="voice-warn small">Twilio-Zugang und Nummer fehlen noch (Einstellungen → Telefonie).</div>}
-          {own && !d.phone.agent_ready && <div className="voice-warn small">Der KI-Telefonagent braucht den eingeschalteten KI-Assistenten (Einstellungen → Telefonie).</div>}
+          {own && !d.phone.twilio_ready && <div className="voice-warn small">Twilio access and number are still missing (Settings → Telephony).</div>}
+          {own && !d.phone.agent_ready && <div className="voice-warn small">The AI phone agent needs the AI assistant enabled (Settings → Telephony).</div>}
           <div className="muted small">Fällt der eigene Anbieter mitten im Gespräch aus, spricht Twilio weiter – der Anruf bleibt nie stumm.</div>
         </div>
         <h3 style={{ marginTop: 16 }}>Antwortzeiten der letzten Anrufe</h3>
@@ -409,7 +409,7 @@ export function VoiceSettingsPage() {
           <Check checked={s.voicemail_transcribe} onChange={(v) => setS({ ...s, voicemail_transcribe: v })} label="Voicemails mit der eigenen Spracherkennung transkribieren" />
           <Check checked={s.call_summary} onChange={(v) => setS({ ...s, call_summary: v })} label="Kurze Zusammenfassung with nächstem Schritt dazuschreiben (nutzt the KI-Assistenten)" />
         </div>
-        <p className="muted small">Der Text erscheint am Anruf und im Posteingang. Die Transkription von Twilio (Einstellungen → Telefonie) dann bitte ausschalten.</p>
+        <p className="muted small">The text appears on the call and in the inbox. Please turn off Twilio transcription then (Settings → Telephony).</p>
       </div>
 
       <div className="card">

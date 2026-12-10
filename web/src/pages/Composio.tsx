@@ -163,7 +163,7 @@ export function AppsHub({ tab = 'catalog' }: { tab?: string }) {
   const value = ['catalog', 'composio', 'events', 'ai', 'direct', 'books', 'nango', 'mcp'].includes(tab) ? tab : 'catalog';
   return (
     <>
-      <PageHead title="Apps & Integrationen" sub="Eingebaute Integrationen, 250+ Apps over Composio and direkte Verbindungen – alles, what dieser Sub-Account connected has." />
+      <PageHead title="Apps & integrations" sub="Built-in integrations, 250+ apps via Composio, and direct connections — everything this sub-account has connected." />
       <Tabs
         tabs={[
           ['catalog', 'Katalog'],

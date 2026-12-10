@@ -396,7 +396,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
           </Field>
         </div>
         <div className="row">
-          <Check checked={f.reverse_charge} onChange={set('reverse_charge')} label="Reverse Charge (§ 13b UStG) – amount is netto, tax schuldet the Empfänger" />
+          <Check checked={f.reverse_charge} onChange={set('reverse_charge')} label="Reverse charge (§ 13b UStG) – amount is net; the recipient accounts for the tax" />
           <Check checked={f.credit_note} onChange={set('credit_note')} label="Gutschrift des Lieferanten" />
         </div>
         <Field label="Note">

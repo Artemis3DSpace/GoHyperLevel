@@ -104,7 +104,7 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
                     <th className="num">Deal-Wert</th>
                     <th className="num">Kunden</th>
                     <th className="num">Umsatz</th>
-                    <th style={{ width: '24%' }}>{metric === 'revenue_cents' ? 'Anteil am Umsatz' : 'Anteil an Leads'}</th>
+                    <th style={{ width: '24%' }}>{metric === 'revenue_cents' ? 'Share of revenue' : 'Share of leads'}</th>
                   </tr>
                 </thead>
                 <tbody>

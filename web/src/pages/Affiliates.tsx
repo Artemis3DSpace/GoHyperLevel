@@ -68,7 +68,7 @@ function AffiliateList({ programs }: { programs: any[] }) {
         <SortableGrid id="affiliates.stats" className="stats">
           <Stat label="Aktive Affiliates" value={o.affiliates} sub={o.pending_affiliates ? `${o.pending_affiliates} warten auf Freigabe` : 'alle freigeschaltet'} />
           <Stat label="Clicks" value={o.clicks.toLocaleString('de-DE')} sub={`${o.leads} Leads`} />
-          <Stat label="Net Sales" value={o.sales} sub={`Umsatz ${money(o.revenue_cents)} netto`} />
+          <Stat label="Net Sales" value={o.sales} sub={`Revenue ${money(o.revenue_cents)} net`} />
           <Stat label="Provision offen" value={money(o.pending_cents)} sub={`freigegeben ${money(o.approved_cents)}`} />
           <Stat label="Paid out" value={money(o.paid_cents)} />
         </SortableGrid>
@@ -91,7 +91,7 @@ function AffiliateList({ programs }: { programs: any[] }) {
                 <th className="num">Klicks</th>
                 <th className="num">Leads</th>
                 <th className="num">Verkäufe</th>
-                <th className="num">Umsatz</th>
+                <th className="num">Revenue</th>
                 <th className="num">Offen</th>
                 <th className="num">Freigegeben</th>
                 <th className="num">Ausgezahlt</th>
@@ -447,7 +447,7 @@ function Commissions() {
                 <th>Affiliate</th>
                 <th>Kunde / Beleg</th>
                 <th>Art</th>
-                <th className="num">Umsatz netto</th>
+                <th className="num">Net revenue</th>
                 <th className="num">Provision</th>
                 <th>Status</th>
                 <th />

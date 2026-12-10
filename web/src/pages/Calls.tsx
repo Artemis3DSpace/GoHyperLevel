@@ -324,7 +324,7 @@ export function TelephonySettings() {
       <div className="card" style={{ flex: '1 1 380px' }} data-tour="tel-twilio">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <h2>
-            <Icon name="phone" size={18} /> Twilio-Zugang <SignupLink id="twilio" />
+            <Icon name="phone" size={18} /> Twilio access <SignupLink id="twilio" />
           </h2>
           {d.ready ? <Badge tone="green">Bereit</Badge> : <Badge tone="yellow">Es fehlt: {d.missing.join(', ')}</Badge>}
         </div>
@@ -473,10 +473,10 @@ export function TelephonySettings() {
         )}
         <MoreFields id="tel-retention" label="Automatisch delete" values={[s.retention_recordings_days, s.retention_voicemail_days]}>
         <div className="grid2">
-          <Field label="Aufnahmen delete after (Tagen)" hint="0 = not automatisch. the Aufnahme is also for Twilio deleted.">
+          <Field label="Delete recordings after (days)" hint="0 = do not delete automatically. The recording is also deleted at Twilio.">
             <Input type="number" min={0} max={3650} value={s.retention_recordings_days} onChange={(v) => set({ retention_recordings_days: Number(v) })} />
           </Field>
-          <Field label="Voicemails delete after (Tagen)" hint="0 = nicht automatisch.">
+          <Field label="Delete voicemails after (days)" hint="0 = nicht automatisch.">
             <Input type="number" min={0} max={3650} value={s.retention_voicemail_days} onChange={(v) => set({ retention_voicemail_days: Number(v) })} />
           </Field>
         </div>
