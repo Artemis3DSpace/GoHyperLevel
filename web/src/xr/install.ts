@@ -15,7 +15,7 @@ export const INSTALL_HINTS: InstallHint[] = [
   {
     id: 'visionos',
     title: 'Apple Vision Pro (Safari)',
-    steps: ['HyperLevel in Safari öffnen and anmelden.', 'Teilen-Symbol → „Zum Home-Bildschirm“ (Home-Ansicht).', 'the App öffnet danach as eigenes Fenster; Blick and Pinch bedienen alles, the Raum-Modus schaltet sich von selbst a.'],
+    steps: ['Open HyperLevel in Safari and sign in.', 'Share icon → “Add to Home Screen”.', 'The app then opens as its own window; gaze and pinch control everything; space mode turns on by itself.'],
   },
   {
     id: 'quest',
@@ -25,12 +25,12 @@ export const INSTALL_HINTS: InstallHint[] = [
   {
     id: 'android-xr',
     title: 'Android XR (Chrome)',
-    steps: ['HyperLevel in Chrome öffnen and anmelden.', 'Menü (⋮) → „App installieren“ or. „to Startbildschirm hinzufügen“.', 'the App öffnet as Fenster in Raum; „In XR öffnen“ nutzt WebXR.'],
+    steps: ['Open HyperLevel in Chrome and sign in.', 'Menu (⋮) → “Install app” or “Add to Home screen”.', 'The app opens as a window in space; “Open in XR” uses WebXR.'],
   },
   {
     id: 'glasses',
     title: 'Display-Brillen (Xreal, Viture …)',
-    steps: ['the Brille verhält sich wie a großer externer Bildschirm: HyperLevel läuft wie gewohnt on phone, Mac or PC.', 'for 21:9 and 32:9 the Arbeitsfläche öffnen: Posteingang, Kontakt, Board and Agent nebeneinander.', 'Raum-Modus under Settings → Darstellung einschalten, wenn du with Handy-Touchpad or Maus from the Entfernung arbeitest.'],
+    steps: ['The headset behaves like a large external display: HyperLevel runs as usual on phone, Mac or PC.', 'For 21:9 and 32:9 open the workspace: inbox, contact, board and agent side by side.', 'Turn on space mode under Settings → Appearance when working from a distance with a phone touchpad or mouse.'],
   },
 ];
 

@@ -81,7 +81,7 @@ export function StripeSettings() {
           Konto: <strong>{s.account.name}</strong>{' '}
           <span className="muted small">
             {s.account.id} · {s.key_hint}
-            {s.checked_at ? ` · geprüft ${d(s.checked_at)}` : ''}
+            {s.checked_at ? ` · checked ${d(s.checked_at)}` : ''}
           </span>
         </p>
       )}
@@ -97,7 +97,7 @@ export function StripeSettings() {
           Endpunkt-URL: <CodeBox text={s.webhook_url} />
         </li>
         <li>
-          Ereignisse: <CodeList list={EVENTS} />. Für Abo-Produkte zusätzlich <CodeList list={SUB_EVENTS} last=" and " />. Optional <code>charge.refunded</code>: Erstattungen stornieren Affiliate-Provisionen.
+          Events: <CodeList list={EVENTS} />. For subscription products also <CodeList list={SUB_EVENTS} last=" and " />. Optional <code>charge.refunded</code>: refundngen stornieren Affiliate-Provisionen.
         </li>
         <li>Das „Signing Secret“ (whsec_…) des Endpunkts unten eintragen.</li>
       </ol>
@@ -185,7 +185,7 @@ export function StripeInvoiceBox({ inv }: { inv: any }) {
           </a>
         </p>
       ) : pending ? (
-        <p>SEPA-Lastschrift eingeleitet – wird bezahlt, sobald Stripe das Geld bestätigt.</p>
+        <p>SEPA direct debit started — marked paid once Stripe confirms the funds.</p>
       ) : s.connected ? (
         <p className="muted">{inv.status === 'draft' ? 'Nach dem Senden sieht der Kunde auf dem Kunden-Link „Jetzt bezahlen“ (Karte, SEPA, Apple Pay …).' : inv.status === 'paid' || inv.status === 'void' ? 'Keine Stripe-Zahlung.' : 'Der Kunde kann auf dem Kunden-Link mit „Jetzt bezahlen“ sofort zahlen.'}</p>
       ) : (
@@ -234,7 +234,7 @@ export function ProductBuyLink({ product, links }: { product: any; links: Return
       {edit && (
         <Modal title={`Kauf-Link: ${product.name}`} wide onClose={() => setEdit(null)} footer={<button className="btn" onClick={save}>Speichern</button>}>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Öffentliche Seite mit „Jetzt kaufen“ → Stripe Checkout. Nach der Zahlung: Kontakt (per E-Mail erkannt), bezahlte Rechnung, Tag und der Workflow-Auslöser „Produkt gekauft“.
+            Public page with “Buy now” → Stripe Checkout. After payment: contact (matched by email), paid invoice, tag and the workflow trigger “Produkt gekauft“.
           </p>
           <Field label="Link">
             <ShareLink url={l.url} title={`Kauf-Link ${product.name}`} />
@@ -242,14 +242,14 @@ export function ProductBuyLink({ product, links }: { product: any; links: Return
           <Field label="Kurzname im Link (optional)" hint="z. B. „online-kurs“ → /buy/online-kurs">
             <Input value={edit.slug} onChange={(v) => setEdit({ ...edit, slug: v })} placeholder={product.id} />
           </Field>
-          <Field label="Tag for Käufer" hint={`leer = ${l.tag.startsWith('kauf:') && !l.custom_tag ? l.tag : 'kauf:<kurzname>'} – damit schaltest du z. B. Kurse frei`}>
+          <Field label="Tag for buyer" hint={`empty = ${l.tag.startsWith('kauf:') && !l.custom_tag ? l.tag : 'kauf:<shortname>'} — e.g. unlock courses`}>
             <Input value={edit.tag} onChange={(v) => setEdit({ ...edit, tag: v })} placeholder={l.custom_tag ? '' : l.tag} />
           </Field>
-          <Field label="Weiterleitung nach dem Kauf (optional)" hint="z. B. Kurs- or Danke-Seite; otherwise zeigen wir a Danke-Seite">
+          <Field label="Redirect after purchase (optional)" hint="e.g. course or thank-you page; otherwise we show a thank-you page">
             <Input value={edit.redirect_url} onChange={(v) => setEdit({ ...edit, redirect_url: v })} placeholder="https://…" />
           </Field>
-          <Check checked={edit.enabled !== false} onChange={(v) => setEdit({ ...edit, enabled: v })} label="Kauf-Link aktiv" />
-          {product.recurring && <p className="small muted">Abo-Produkt: Stripe bucht {product.recurring === 'month' ? 'monthly' : 'yearly'} ab; jede Verlängerung erzeugt eine bezahlte Rechnung, bei Kündigung wird der Tag wieder entfernt.</p>}
+          <Check checked={edit.enabled !== false} onChange={(v) => setEdit({ ...edit, enabled: v })} label="Purchase link active" />
+          {product.recurring && <p className="small muted">Subscription product: Stripe bills {product.recurring === 'month' ? 'monthly' : 'yearly'}; each renewal creates a paid invoice; on cancellation the tag is removed again.</p>}
           {offers.ui}
         </Modal>
       )}

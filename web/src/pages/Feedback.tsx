@@ -8,7 +8,7 @@ import { collectDiagnostics, installDiagnostics, setAutoCapture, type Diagnostic
 import { useT } from '../i18n';
 
 /**
- * „Error & Wünsche“ for every login: the button in the top bar (menu with badge, Strg+Umschalt+F),
+ * “Bugs & wishes” for every login: the button in the top bar (menu with badge, Strg+Umschalt+F),
  * the report modal (screenshot from clipboard, file or screen capture, viewable/removable
  * diagnostics) and „Meine Meldungen“. Wish list: Wishes.tsx, agency triage: FeedbackAdmin.tsx.
  */
@@ -267,7 +267,7 @@ function DiagnosticsView({ d, removed, setRemoved, accountName, role }: { d: Dia
       )}
       {open && keys.length > 0 && <pre className="fb-pre">{JSON.stringify(diagPayload(d, removed), null, 2)}</pre>}
       <p className="muted small" style={{ margin: '6px 0 0' }}>
-        Nur technische Angaben – keine Formularinhalte, Passwörter oder Schlüssel. Hilft uns, den Error schnell zu finden.
+        Technical details only — no form contents, passwords or keys. Helps us find the error quickly.
       </p>
     </div>
   );
@@ -375,7 +375,7 @@ export function ReportModal({ initial = 'bug', onClose }: { initial?: 'bug' | 'w
           <Field label="Title" tour="fb-title">
             <Input value={f.title} onChange={set('title')} placeholder="e.g. Termine direkt aus der Rechnung buchen" maxLength={200} autoFocus />
           </Field>
-          <Field label="Description" hint="what möchtest du erreichen? Wie oft brauchst du the?">
+          <Field label="Description" hint="What do you want to achieve? How often do you need it?">
             <Textarea value={f.what} onChange={set('what')} rows={4} />
           </Field>
           <Field label="Scope">
@@ -634,7 +634,7 @@ export function MyReports() {
             </button>
           }
         >
-          {filter === 'all' ? 'still no Meldungen. Fällt dir etwas on, the not klappt? Melde es with einem click – with Screenshot.' : 'Hier ist gerade nichts.'}
+          {filter === 'all' ? 'No reports yet. Notice something that does not work? Report it in one click — with a screenshot.' : 'Nothing here right now.'}
         </Empty>
       )}
       <Prefs />
@@ -670,7 +670,7 @@ export function Shots({ files }: { files: { id: string; url: string }[] }) {
   return (
     <div className="fb-shots">
       {files.map((f) => (
-        <a key={f.id} href={f.url} target="_blank" rel="noreferrer" title="Screenshot öffnen">
+        <a key={f.id} href={f.url} target="_blank" rel="noreferrer" title="Open screenshot">
           <img src={f.url} alt="Screenshot" loading="lazy" />
         </a>
       ))}
@@ -741,7 +741,7 @@ export function ReportDetail({ id }: { id: string }) {
       >
         {data.can_reopen && (
           <button className="btn secondary" data-tour="fb-reopen" onClick={() => setReopen(true)}>
-            <Icon name="refresh" size={14} /> Wieder öffnen
+            <Icon name="refresh" size={14} /> Reopen
           </button>
         )}
       </PageHead>
@@ -751,7 +751,7 @@ export function ReportDetail({ id }: { id: string }) {
           <Link to={r.duplicate_of.url.replace('/app/', '')}>
             #{r.duplicate_of.number} {r.duplicate_of.title}
           </Link>{' '}
-          zusammengeführt – du wirst dort informiert.
+          merged — you will be notified there.
         </div>
       )}
       {r.version && (
@@ -760,7 +760,7 @@ export function ReportDetail({ id }: { id: string }) {
           {r.note ? ` – ${r.note}` : ''}
         </div>
       )}
-      {r.reason && <div className="card notice-card">Begründung des Teams: {r.reason}</div>}
+      {r.reason && <div className="card notice-card">Team rationale: {r.reason}</div>}
       <div className="fb-detail">
         <div>
           <div className="card">
@@ -792,7 +792,7 @@ export function ReportDetail({ id }: { id: string }) {
       </div>
       {reopen && (
         <Modal
-          title="Meldung wieder öffnen"
+          title="Reopen report"
           onClose={() => setReopen(false)}
           footer={
             <button
@@ -802,7 +802,7 @@ export function ReportDetail({ id }: { id: string }) {
                 if (d) (setData(d), setReopen(false));
               }}
             >
-              Wieder öffnen
+              Reopen
             </button>
           }
         >

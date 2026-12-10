@@ -7,7 +7,7 @@ import { AccountsTab, BankTab, ExportTab, ReportsTab, SettingsTab } from './Acco
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Buchhaltung light – Vorbereitung für den Steuerberater (docs/backoffice.md). Not certified software, no GoBD certification,
+ * Lightweight bookkeeping — preparation for your accountant (docs/backoffice.md). Not certified software, no GoBD certification,
  * no ELSTER. Tabs: overview, receipts, journal, bank, reports, export & period lock, chart of accounts, settings.
  */
 
@@ -249,7 +249,7 @@ function Receipts({ accounts, onChange }: { accounts: any[]; onChange: () => voi
           </table>
         </div>
       ) : (
-        <Empty>{filter === 'open' ? 'No offenen receipts – lade einen hoch or leite invoices per E-Mail weiter (Settings).' : 'Nothing found.'}</Empty>
+        <Empty>{filter === 'open' ? 'No open receipts — upload one or forward invoices by email (Settings).' : 'Nothing found.'}</Empty>
       )}
       {open && <ReceiptEditor id={open} accounts={accounts} onClose={() => (setOpen(undefined), void list.reload(), onChange())} />}
     </>
@@ -316,7 +316,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
           {!locked && (
             <>
               <button className="btn secondary" onClick={async () => (await save()) && toast('Saved')}>
-                Speichern
+                Save
               </button>
               <button
                 className="btn"
@@ -392,7 +392,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
             <Input list="acc-accounts" value={f.account} onChange={set('account')} placeholder="z. B. 4980" />
           </Field>
           <Field label="Paid">
-            <Select value={f.payment} onChange={set('payment')} options={[['open', 'Noch offen (Verbindlichkeit)'], ['bank', 'Per Bank'], ['cash', 'Bar (Kasse)'], ['private', 'Privat ausgelegt']]} />
+            <Select value={f.payment} onChange={set('payment')} options={[['open', 'Still open (liability)'], ['bank', 'By bank'], ['cash', 'Cash (till)'], ['private', 'Paid privately']]} />
           </Field>
         </div>
         <div className="row">
@@ -451,7 +451,7 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
             <Icon name="download" /> Journal (CSV)
           </a>
           <button className="btn" data-tour="acc-new-entry" onClick={() => setModal({ kind: 'new' })}>
-            Neue Buchung
+            New entry
           </button>
         </div>
       </div>
@@ -479,7 +479,7 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
                     <strong>{e.text}</strong>
                     <div className="muted small">
                       {SOURCES[e.source] ?? e.source}
-                      {e.party_name ? ` · ${e.party_name}` : ''} {e.reverses_id && <Badge tone="purple">Storno</Badge>} {e.reversed_by && <Badge tone="red">storniert</Badge>}
+                      {e.party_name ? ` · ${e.party_name}` : ''} {e.reverses_id && <Badge tone="purple">Reversal</Badge>} {e.reversed_by && <Badge tone="red">reversed</Badge>}
                     </div>
                   </td>
                   <td>{e.doc_ref || '–'}</td>
@@ -493,7 +493,7 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
                   <td onClick={(ev) => ev.stopPropagation()}>
                     {!e.reversed_by && !e.reverses_id && (
                       <button className="btn small secondary" onClick={() => setModal({ kind: 'storno', entry: e })}>
-                        Storno
+                        Reversal
                       </button>
                     )}
                   </td>
@@ -503,9 +503,9 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
           </table>
         </div>
       ) : (
-        <Empty>Keine Buchungen im Zeitraum.</Empty>
+        <Empty>No entries in this period.</Empty>
       )}
-      {list.data && list.data.total > rows.length && <p className="muted small">{rows.length} von {list.data.total} Buchungen – Zeitraum oder Suche eingrenzen.</p>}
+      {list.data && list.data.total > rows.length && <p className="muted small">{rows.length} of {list.data.total} entries — narrow the period or search.</p>}
       {modal?.kind === 'new' && <NewEntry accounts={accounts} lockedThrough={lockedThrough} onClose={() => setModal(undefined)} onDone={done} />}
       {modal?.kind === 'view' && <EntryView entry={modal.entry} accounts={accounts} onClose={() => setModal(undefined)} />}
       {modal?.kind === 'storno' && <StornoModal entry={modal.entry} onClose={() => setModal(undefined)} onDone={done} />}
@@ -522,11 +522,11 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
   return (
     <Modal
       wide
-      title="Neue Buchung"
+      title="New entry"
       onClose={onClose}
       footer={
         <>
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
           <button
             className="btn"
             onClick={async () => {
@@ -543,10 +543,10 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
         A booking is immutable afterwards – fix mistakes with a reversal booking.{lockedThrough ? ` Locked through ${lockedThrough.slice(5, 7)}/${lockedThrough.slice(0, 4)}.` : ''}
       </p>
       <div className="grid3">
-        <Field label="Buchungsdatum">
+        <Field label="Booking date">
           <Input type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} />
         </Field>
-        <Field label="Buchungstext">
+        <Field label="Description">
           <Input value={f.text} onChange={(v) => setF({ ...f, text: v })} placeholder="z. B. office supplies" />
         </Field>
         <Field label="Belegnummer">
@@ -606,7 +606,7 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
 function EntryView({ entry, accounts, onClose }: { entry: any; accounts: any[]; onClose: () => void }) {
   const name = (n: string) => accounts.find((a) => a.number === n)?.name ?? '';
   return (
-    <Modal wide title={`Buchung ${entry.number}`} onClose={onClose}>
+    <Modal wide title={`Entry ${entry.number}`} onClose={onClose}>
       <div className="grid2">
         <p>
           <strong>{entry.text}</strong>
@@ -615,7 +615,7 @@ function EntryView({ entry, accounts, onClose }: { entry: any; accounts: any[]; 
         </p>
         <p className="small muted">
           {entry.reverses_id && <>Reversal of an earlier booking.<br /></>}
-          {entry.reversed_by && <>Diese Buchung wurde storniert.<br /></>}
+          {entry.reversed_by && <>This entry was reversed.<br /></>}
           Erfasst {dt(entry.created_at)}
         </p>
       </div>
@@ -648,7 +648,7 @@ function EntryView({ entry, accounts, onClose }: { entry: any; accounts: any[]; 
           </a>
         </p>
       )}
-      <p className="mono muted small" title="Every booking trägt the Hash the vorherigen – so fällt jede Änderung on.">
+      <p className="mono muted small" title="Every entry carries the previous hash — so any change stands out.">
         Hash {entry.hash?.slice(0, 24)}… · vorher {entry.prev_hash ? `${entry.prev_hash.slice(0, 12)}…` : '–'}
       </p>
     </Modal>
@@ -660,11 +660,11 @@ function StornoModal({ entry, onClose, onDone }: { entry: any; onClose: () => vo
   const [date, setDate] = useState(ymdLocal());
   return (
     <Modal
-      title={`Buchung ${entry.number} stornieren`}
+      title={`Reverse entry ${entry.number}`}
       onClose={onClose}
       footer={
         <>
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
           <button className="btn danger" onClick={async () => (await act(() => api.post(`/api/accounting/entries/${entry.id}/storno`, { reason, date }), 'Cancelled')) && onDone()}>
             Stornieren
           </button>
@@ -674,7 +674,7 @@ function StornoModal({ entry, onClose, onDone }: { entry: any; onClose: () => vo
       <p>
         <strong>{entry.text}</strong> is not deleted: an offsetting entry is created (debit and credit swapped); both stay visible in the journal.
       </p>
-      <Field label="Datum der Storno-Buchung" hint="In einem lockeden month is the not possible – then please in current month.">
+      <Field label="Reversal entry date" hint="Not possible in a locked month — use the current month instead.">
         <Input type="date" value={date} onChange={setDate} />
       </Field>
       <Field label="Reason">

@@ -166,14 +166,14 @@ export function AppsHub({ tab = 'catalog' }: { tab?: string }) {
       <PageHead title="Apps & integrations" sub="Built-in integrations, 250+ apps via Composio, and direct connections — everything this sub-account has connected." />
       <Tabs
         tabs={[
-          ['catalog', 'Katalog'],
-          ['composio', 'Composio-Apps'],
-          ['events', 'App-Ereignisse'],
+          ['catalog', 'Catalogue'],
+          ['composio', 'Composio apps'],
+          ['events', 'App events'],
           ['ai', 'KI & MCP'],
-          ['direct', 'Direkt-Verbindungen'],
+          ['direct', 'Direct connections'],
           ['books', 'Accounting'],
           ['nango', 'Nango'],
-          ['mcp', 'MCP-Server'],
+          ['mcp', 'MCP servers'],
         ]}
         value={value}
         onChange={(t) => navigate(t === 'catalog' ? 'apps' : `apps/${t}`)}
@@ -243,7 +243,7 @@ function ComposioSuggestions({ q }: { q: string }) {
           </div>
           <p className="small">
             <a href="/app/apps/composio" onClick={(e) => (e.preventDefault(), navigate('apps/composio'))}>
-              Alle Composio-Apps durchsuchen →
+              Browse all Composio apps →
             </a>
           </p>
         </>
@@ -444,9 +444,9 @@ function Catalogue() {
   }, [q, cat]);
   return (
     <div className="card" data-tour="apps-composio-catalog">
-      <h2>App-Katalog</h2>
+      <h2>App catalogue</h2>
       <div className="integ-toolbar">
-        <input type="search" placeholder="Suchen: Shopify, HubSpot, Typeform, Calendly …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Composio-Apps durchsuchen" />
+        <input type="search" placeholder="Search: Shopify, HubSpot, Typeform, Calendly …" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Composio apps" />
         {(cats.data ?? []).length > 0 && (
           <div className="chips">
             <button className={`chip${cat === '' ? ' on' : ''}`} onClick={() => setCat('')}>
@@ -495,13 +495,13 @@ function ComposioEvents() {
   const [log, setLog] = useState<Json | null>(null);
   const [mapping, setMapping] = useState<Json | null>(null);
   if (!st.data || !list.data) return <Spinner />;
-  if (!st.data.configured) return <Empty>Erst Composio einrichten (Reiter „Composio-Apps“).</Empty>;
+  if (!st.data.configured) return <Empty>Set up Composio first (Composio apps tab).</Empty>;
   const active = (st.data.connections as Conn[]).filter((c) => c.status === 'active');
   return (
     <div className="cx">
       <div className="card" data-tour="apps-events">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ margin: 0 }}>App-Ereignisse</h2>
+          <h2 style={{ margin: 0 }}>App events</h2>
           <button className="btn" disabled={!active.length} onClick={() => setAdding(true)} data-tour="apps-events-new">
             + App-Ereignis
           </button>
@@ -510,7 +510,7 @@ function ComposioEvents() {
           Eine neue Shopify-Bestellung, eine Typeform-Antwort, eine Calendly-Buchung oder ein GitHub-Issue legt den Kontakt an (per E-Mail/Telefon) und startet Workflows mit dem Auslöser <strong>„App-Ereignis (Composio)“</strong>. Alle Felder stehen dort als{' '}
           <code>{'{{event.<feld>}}'}</code> bereit.
         </p>
-        {!active.length && <p className="small">Erst eine App verbinden (Reiter „Composio-Apps“).</p>}
+        {!active.length && <p className="small">Connect an app first (Composio apps tab).</p>}
         {list.data.items.length ? (
           <div className="cx-table">
             <table className="t">
@@ -750,7 +750,7 @@ function ComposioAi() {
     if (st.data && allow === null) setAllow(st.data.allow ?? []);
   }, [st.data]);
   if (!st.data || allow === null) return <Spinner />;
-  if (!st.data.configured) return <Empty>Erst Composio einrichten (Reiter „Composio-Apps“).</Empty>;
+  if (!st.data.configured) return <Empty>Set up Composio first (Composio apps tab).</Empty>;
   const active = (st.data.connections as Conn[]).filter((c) => c.status === 'active');
   const dirty = JSON.stringify(allow) !== JSON.stringify(st.data.allow ?? []);
   const orphan = allow.filter((a) => !a.endsWith(':*') && !active.some((c) => a.toLowerCase().startsWith(`${c.toolkit.replace(/-/g, '_')}_`)));
@@ -994,7 +994,7 @@ export function ComposioActionStep({ step, set, customFields }: { step: Json; se
       <p className="muted">
         Noch keine App verbunden.{' '}
         <a href="/app/apps/composio" onClick={(e) => (e.preventDefault(), navigate('apps/composio'))}>
-          Apps → Composio-Apps
+          Apps → Composio apps
         </a>
       </p>
     );
@@ -1077,7 +1077,7 @@ export function ComposioTriggerFilter({ config, set }: { config: Json; set: (p: 
       <p className="muted small">
         {items.length ? '' : 'Noch kein App-Ereignis abonniert. '}
         <a href="/app/apps/events" onClick={(e) => (e.preventDefault(), navigate('apps/events'))}>
-          Apps → App-Ereignisse
+          Apps → App events
         </a>{' '}
         – Felder des Ereignisses stehen als <code>{'{{event.<feld>}}'}</code> bereit, dazu <code>{'{{event.app}}'}</code> und <code>{'{{event.trigger}}'}</code>.
       </p>

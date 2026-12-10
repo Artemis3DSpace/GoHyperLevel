@@ -155,7 +155,7 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
                 if (confirmAsk('Affiliate delete? Klicks and Provisionen are with deleted.') && (await act(() => api.del(`/api/affiliates/${affiliate.id}`), 'Deleted'))) onSaved();
               }}
             >
-              Löschen
+              Delete
             </button>
           )}
           <button className="btn secondary" onClick={onClose}>
@@ -337,7 +337,7 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
         <>
           {p.id && (
             <button className="btn ghost" onClick={async () => confirmAsk('Delete this programme with all affiliates and commissions?') && (await act(() => api.del(`/api/affiliates/programs/${p.id}`), 'Deleted')) && onSaved()}>
-              Löschen
+              Delete
             </button>
           )}
           <button className="btn secondary" onClick={onClose}>
@@ -602,7 +602,7 @@ function Payouts() {
                           Ausgezahlt
                         </button>
                         <button className="btn small ghost" onClick={async () => confirmAsk('Delete this payout? The commissions stay approved.') && (await act(() => api.del(`/api/affiliates/payouts/${o.id}`), 'Deleted')) && list.reload()}>
-                          Löschen
+                          Delete
                         </button>
                       </div>
                     )}

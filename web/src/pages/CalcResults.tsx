@@ -125,7 +125,7 @@ export function Matrix({ res, metric, setMetric, period, setPeriod, focus, setFo
                   const on = sel?.row === ri && sel?.col === ci;
                   return (
                     <td key={ci} style={{ background: heat(v, max, diverging) }} className={on ? 'sel' : ''}>
-                      <button type="button" className="calc-cell" aria-pressed={on} aria-label={`${de(n)} Kunden zu ${res.columns[ci].label}: ${meta.label}${unit} ${show(v)}`} onClick={() => setFocus({ cell: on ? null : { row: ri, col: ci } })}>
+                      <button type="button" className="calc-cell" aria-pressed={on} aria-label={`${de(n)} customers at ${res.columns[ci].label}: ${meta.label}${unit} ${show(v)}`} onClick={() => setFocus({ cell: on ? null : { row: ri, col: ci } })}>
                         {show(v)}
                       </button>
                     </td>
@@ -189,8 +189,8 @@ function Table({ head, rows }: { head: string[]; rows: ReactNode[][] }) {
   );
 }
 const TAX_TEXT: Record<string, string> = {
-  einzelunternehmen: 'Einzelunternehmen: Einkommensteuer after § 32a EStG (Grundtarif or Splitting) on Gewinn plus weitere Einkünfte, abzüglich Vorsorge and Abzügen; dazu Soli and optional Kirchensteuer. the Gewerbesteuer is after § 35 EStG to Teil on the Einkommensteuer angerechnet.',
-  kapitalgesellschaft: 'GmbH/UG: Körperschaftsteuer plus Soli on the Gewinn and Gewerbesteuer without Freibetrag. for a Ausschüttung kommt the Abgeltungsteuer beim Inhaber dazu.',
+  einzelunternehmen: 'Sole trader: income tax under § 32a EStG (basic or splitting tariff) on profit plus other income, less provisions and deductions; plus solidarity surcharge and optional church tax. Trade tax is partly credited against income tax under § 35 EStG.',
+  kapitalgesellschaft: 'GmbH/UG: corporation tax plus solidarity surcharge on profit, and trade tax without allowance. Distributions attract capital gains tax for the owner.',
   keine: 'Ohne Steuern gerechnet: der Nettogewinn ist hier das Ergebnis vor Steuern.',
 };
 
@@ -222,7 +222,7 @@ export function Detail({ input, res, period, focusLabel, onReset, isCell }: { in
         value={tab}
         onChange={setTab}
       />
-      {tab === 'waterfall' && <Waterfall steps={steps} title={`Von der Zahlung zum Nettogewinn ${per}`} caption={`${de(f.customers)} Kunden · ${f.column.label}`} />}
+      {tab === 'waterfall' && <Waterfall steps={steps} title={`From payment to net profit ${per}`} caption={`${de(f.customers)} customers · ${f.column.label}`} />}
       {tab === 'levers' && f.sensitivity && <TornadoChart t={f.sensitivity} title={`What moves annual net profit most (± ${de(f.sensitivity.pct)} %)`} caption="Each bar: this value smaller and larger by the percentage; everything else stays." />}
       {tab === 'projection' && (
         <>

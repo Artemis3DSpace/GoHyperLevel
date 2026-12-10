@@ -62,7 +62,7 @@ function Plans() {
           </summary>
           <div className="calc-plan-body">
             <div className="calc-plan-head">
-              <T p={`pricing.plans.${i}.name`} label="Name des Tarifs" />
+              <T p={`pricing.plans.${i}.name`} label="Plan name" />
               <span className="calc-plan-tools">
                 <button type="button" className="icon-btn" onClick={() => move(i, -1)} disabled={i === 0} aria-label="Move up" title="Move up">
                   ↑
@@ -112,7 +112,7 @@ function Plans() {
             setOpen((o) => [...o, plans.length]);
           }}
         >
-          + Tarif hinzufügen
+          + Add plan
         </button>
         <span className={`small ${Math.abs(total - 100) > 0.5 ? 'calc-warn' : 'muted'}`}>Summe der Anteile: {pct(total)} %{Math.abs(total - 100) > 0.5 ? ' – wird auf 100 % hochgerechnet' : ''}</span>
       </div>
@@ -152,11 +152,11 @@ function PricingSection() {
           ['gross', 'Brutto (inkl. USt)'],
         ]}
       />
-      <p className="muted small calc-note">Pro Tarif: Grundpreis plus Stufenpreis je Einheit über den inklusiven hinaus, begrenzt durch den Deckel. Einheiten sind Standorte, Plätze oder Kunden-Accounts.</p>
+      <p className="muted small calc-note">Per plan: base price plus tier price per unit beyond the included amount, capped by the ceiling. Units are locations, seats or customer accounts.</p>
       <Plans />
       <h4>Jahreszahlung</h4>
       <div className="calc-grid-f">
-        <N p="pricing.annual.share" label="Zahlen jährlich" />
+        <N p="pricing.annual.share" label="Pay yearly" />
         <N p="pricing.annual.discount" label="Discount" />
       </div>
       <h4>Add-ons</h4>
@@ -192,7 +192,7 @@ function UnitMix() {
 
 function CustomersSection() {
   return (
-    <Sec title="Customers" tour="calc-customers" open hint="Anzahl, Kündigungen, Wachstum">
+    <Sec title="Customers" tour="calc-customers" open hint="Count, churn, growth">
       <div className="calc-grid-f">
         <N p="customers.count" label="Zahlende Kunden" unit="Customers" />
         <N p="customers.avg_units" label="Ø Einheiten je Kunde" unit="pcs" />
@@ -204,12 +204,12 @@ function CustomersSection() {
       <h4>Verteilung der Einheiten</h4>
       <p className="muted small calc-note">Genauer als ein Durchschnitt: Deckel und inklusive Einheiten wirken nicht linear. Leer lassen = alle Kunden haben den Durchschnitt.</p>
       <UnitMix />
-      <h4>Wachstum (für die Prognose)</h4>
+      <h4>Growth (for the forecast)</h4>
       <div className="calc-grid-f">
         <N p="customers.growth.start" label="Kunden zu Beginn" unit="Customers" />
         <N p="customers.growth.monthly_new" label="Neukunden pro Monat" unit="Customers" />
         <N p="customers.growth.monthly_new_growth" label="Wachstum der Neukunden" />
-        <N p="customers.growth.months" label="Länge the Prognose" />
+        <N p="customers.growth.months" label="Forecast length" />
       </div>
     </Sec>
   );
@@ -233,9 +233,9 @@ function VatSection() {
           ]}
         />
         <N p="vat.eu_b2c_rate" label="USt EU-Privatkunden" />
-        {input.vat.kleinunternehmer && <N p="vat.input_rate" label="Vorsteuer the Einkäufe" />}
+        {input.vat.kleinunternehmer && <N p="vat.input_rate" label="Input VAT on purchases" />}
       </div>
-      <p className="muted small calc-note">EU-Firmenkunden zahlen ohne deutsche USt (Reverse Charge), EU-Privatkunden die USt ihres Landes. Zahlungsgebühren fallen auf den Brutto-Betrag an.</p>
+      <p className="muted small calc-note">EU business customers pay without German VAT (reverse charge); EU private customers pay their country’s VAT. Payment fees falf den Brutto-Betrag an.</p>
     </Sec>
   );
 }
@@ -256,7 +256,7 @@ function Methods() {
             <N p={`costs.variable.payment.methods.${i}.share`} label="Share" />
             <N p={`costs.variable.payment.methods.${i}.pct`} label="Fee in €" />
             <N p={`costs.variable.payment.methods.${i}.fixed`} label="Fest je Abbuchung" />
-            <N p={`costs.variable.payment.methods.${i}.cap`} label="Höchstgebühr (0 = no)" />
+            <N p={`costs.variable.payment.methods.${i}.cap`} label="Fee cap (0 = none)" />
           </div>
         </div>
       ))}
@@ -363,7 +363,7 @@ function TaxSection() {
         label="Rechtsform"
         options={[
           ['einzelunternehmen', 'Einzelunternehmen / Freiberufler (Einkommensteuer)'],
-          ['kapitalgesellschaft', 'GmbH / UG (Körperschaftsteuer)'],
+          ['kapitalgesellschaft', 'GmbH / UG (corporation tax)'],
           ['keine', 'Keine Steuern (Ergebnis vor Steuern)'],
         ]}
       />
@@ -412,7 +412,7 @@ function TaxSection() {
               ))}
             </div>
             <button type="button" className="btn ghost small" onClick={() => set('tax.est', { ...EST_YEARS[2026] })}>
-              Auf 2026 zurücksetzen
+              Reset to 2026
             </button>
           </details>
         </>
@@ -421,7 +421,7 @@ function TaxSection() {
         <div className="calc-grid-f">
           <N p="tax.kst.rate" label="Corporate income tax" />
           <N p="tax.kst.soli_rate" label="Soli auf die KSt" />
-          <N p="tax.kst.distribution_pct" label="Ausschüttung to the Inhaber" />
+          <N p="tax.kst.distribution_pct" label="Distribution to owner" />
           <N p="tax.kst.dividend_rate" label="Tax on distributions" />
         </div>
       )}
@@ -464,7 +464,7 @@ function MatrixSection() {
       {cols === 'price' && <NumList p="matrix.prices" label="Grundpreise je Monat" max={12} />}
       {cols === 'factor' && <NumList p="matrix.factors" label="Faktoren (1 = aktuelle Preise)" max={12} />}
       {cols !== 'plan' && input.pricing.plans.length > 1 && (
-        <Sel p="matrix.plan_index" label="Tarif, dessen Preis sich ändert" options={input.pricing.plans.map((p, i): [string, string] => [String(i), p.name || `Tarif ${i + 1}`])} />
+        <Sel p="matrix.plan_index" label="Plan whose price changes" options={input.pricing.plans.map((p, i): [string, string] => [String(i), p.name || `Tarif ${i + 1}`])} />
       )}
       <N p="matrix.sensitivity_pct" label="Schwankung for the Hebel-Analyse" />
     </Sec>

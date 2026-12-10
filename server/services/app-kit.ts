@@ -47,7 +47,7 @@ export const NANGO_FIELD: ConnectorField = {
   placeholder: 'z. B. trello',
   pattern: /^[A-Za-z0-9_.-]{1,100}$/,
   patternHint: 'Nur Buchstaben, Ziffern, Punkt, Minus und Unterstrich',
-  help: 'Optional: Name der Integration in Nango (Apps → Nango). Dann laufen die Aufrufe über Nango mit OAuth und das Token-Feld bleibt leer.',
+  help: 'Optional: name of the integration in Nango (Apps → Nango). Calls then run through Nango with OAuth and the token field stays empty.',
 };
 
 /** Which sign-in a saved connector uses. */

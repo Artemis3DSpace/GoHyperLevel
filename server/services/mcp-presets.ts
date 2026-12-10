@@ -35,7 +35,7 @@ export const MCP_PRESETS: McpPreset[] = [
     alt_auth: 'oauth',
     token_hint: 'API-Schlüssel aus dem AnythingMCP-Dashboard',
     docs: 'https://github.com/HelpCode-ai/anythingmcp',
-    note: 'MCP-Gateway zum Selbsthosten: macht REST-, SOAP-, GraphQL- und SQL-Systeme (ERP, Shop …) zu MCP-Werkzeugen. Läuft im eigenen Netz – dann „internes Netz“ erlauben.',
+    note: 'Self-hosted MCP gateway: turns REST, SOAP, GraphQL and SQL systems (ERP, shop …) into MCP tools.',
     license: 'AGPL-3.0',
     self_hosted: true,
   },
@@ -49,7 +49,7 @@ export const MCP_PRESETS: McpPreset[] = [
     token_hint: 'Fine-grained Personal Access Token (github.com → Settings → Developer settings)',
     docs: 'https://github.com/github/github-mcp-server',
     signup: 'github',
-    note: 'Issues, Pull Requests, Code und Actions. Mit einem Personal Access Token am einfachsten; OAuth braucht eine eigene GitHub-OAuth-App (keine automatische Registrierung).',
+    note: 'Issues, pull requests, code and Actions. Easiest with a personal access token; OAuth needs extra setup.',
   },
   {
     id: 'notion',
@@ -60,7 +60,7 @@ export const MCP_PRESETS: McpPreset[] = [
     dcr: true,
     docs: 'https://developers.notion.com/docs/mcp',
     signup: 'notion',
-    note: 'Seiten und Datenbanken suchen, lesen und anlegen. Nur mit OAuth – „Verbinden“ meldet den Workspace an.',
+    note: 'Search, read and create pages and databases. OAuth only — “Connect” signs the workspace in.',
   },
   {
     id: 'linear',
@@ -73,7 +73,7 @@ export const MCP_PRESETS: McpPreset[] = [
     token_hint: 'Alternativ ein Linear-API-Schlüssel',
     docs: 'https://linear.app/docs/mcp',
     signup: 'linear',
-    note: 'Issues, Projekte und Kommentare in Linear.',
+    note: 'Issues, projects and comments in Linear.',
   },
   {
     id: 'atlassian',
@@ -84,7 +84,7 @@ export const MCP_PRESETS: McpPreset[] = [
     dcr: true,
     docs: 'https://support.atlassian.com/atlassian-rovo-mcp-server/docs/getting-started-with-the-atlassian-remote-mcp-server/',
     signup: 'atlassian',
-    note: 'Jira-Vorgänge und Confluence-Seiten (Atlassian Rovo MCP Server). OAuth mit automatischer Registrierung.',
+    note: 'Jira issues and Confluence pages (Atlassian Rovo MCP Server). OAuth with automatic registration.',
   },
   {
     id: 'zapier',
@@ -95,7 +95,7 @@ export const MCP_PRESETS: McpPreset[] = [
     token_hint: 'Connection-Token des MCP-Servers (mcp.zapier.com)',
     docs: 'https://docs.zapier.com/mcp/get-started/connect/other',
     signup: 'zapier',
-    note: 'Tausende Zapier-Aktionen, die du auf mcp.zapier.com freigibst.',
+    note: 'Thousands of Zapier actions that you enable on mcp.zapier.com.',
   },
   {
     id: 'make',
@@ -107,7 +107,7 @@ export const MCP_PRESETS: McpPreset[] = [
     token_hint: 'MCP-Token (Make → Profil → API/MCP); <zone> z. B. eu2',
     docs: 'https://developers.make.com/mcp-server',
     signup: 'make',
-    note: 'Make-Szenarien als Werkzeuge. Mit Token am eigenen Zone-Host oder per OAuth über https://mcp.make.com.',
+    note: 'Make scenarios as tools. With a token on your own zone host or via OAuth at https://mcp.make.com.',
   },
   {
     id: 'stripe',
@@ -119,7 +119,7 @@ export const MCP_PRESETS: McpPreset[] = [
     token_hint: 'Eingeschränkter Schlüssel (rk_…) mit nur den nötigen Rechten',
     docs: 'https://docs.stripe.com/mcp',
     signup: 'stripe',
-    note: 'Kunden, Zahlungen, Rechnungen und Doku-Suche bei Stripe. Am besten mit einem eingeschränkten Schlüssel.',
+    note: 'Customers, payments, invoices and docs search at Stripe. Best with a restricted key.',
   },
   {
     id: 'supabase',
@@ -132,7 +132,7 @@ export const MCP_PRESETS: McpPreset[] = [
     token_hint: 'Alternativ ein Personal Access Token (supabase.com → Account → Access Tokens)',
     docs: 'https://supabase.com/docs/guides/getting-started/mcp',
     signup: 'supabase',
-    note: 'Tabellen, SQL und Projekte. Die Vorlage ist nur lesend (read_only=true); project_ref=… beschränkt auf ein Projekt.',
+    note: 'Tables, SQL and projects. The template is read-only (read_only=true); project_ref=… limits to one project.',
   },
   {
     id: 'sentry',
@@ -143,7 +143,7 @@ export const MCP_PRESETS: McpPreset[] = [
     dcr: true,
     docs: 'https://docs.sentry.io/product/sentry-mcp/',
     signup: 'sentry',
-    note: 'Fehler, Issues und Releases aus Sentry.',
+    note: 'Errors, issues and releases from Sentry.',
   },
   {
     id: 'cloudflare',

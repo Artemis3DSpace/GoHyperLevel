@@ -6,7 +6,7 @@ import { useAcademy } from './progress';
 import { Badge, Link, Spinner } from '../ui';
 
 /**
- * „Übergabe-Status“: what is set up and what is still missing, who has access and what needs
+ * „Handover status“: what is set up and what is still missing, who has access and what needs
  * attention – read from the existing status endpoints (which never return secrets), so a successor
  * sees at a glance what is left to do. Agency only.
  */
@@ -104,7 +104,7 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/ai/status');
-      return s.enabled ? ok(s.assistant_name || 'on') : off('from or kein Anthropic-Schlüssel');
+      return s.enabled ? ok(s.assistant_name || 'on') : off('off or no Anthropic key');
     },
   },
   {
@@ -162,12 +162,12 @@ const CHECKS: Check[] = [
     optional: true,
     load: async () => {
       const s = await api.get('/api/social');
-      return s.configured ? (s.channels?.length ? ok(`${s.channels.length} Kanäle`) : missing('Postiz connected, aber no Kanäle')) : off('Postiz nicht verbunden');
+      return s.configured ? (s.channels?.length ? ok(`${s.channels.length} channels`) : missing('Postiz connected, but no channels')) : off('Postiz not connected');
     },
   },
   {
     key: 'helpdesk',
-    label: 'Service (Tickets, Zuweisung, Support-Postfach)',
+    label: 'Service (tickets, assignment, support mailbox)',
     scope: 'location',
     to: 'settings/helpdesk',
     optional: true,
@@ -175,12 +175,12 @@ const CHECKS: Check[] = [
       const [h, open] = await Promise.all([api.get('/api/helpdesk/settings'), api.get('/api/tickets?state=open&owner=none&limit=1').catch(() => ({ total: 0 }))]);
       const s = h.settings ?? {};
       const on = [
-        s.assignment?.mode && s.assignment.mode !== 'manual' && 'automatische Zuweisung',
+        s.assignment?.mode && s.assignment.mode !== 'manual' && 'automatic assignment',
         s.email_to_ticket?.mode && s.email_to_ticket.mode !== 'off' && 'Email → ticket',
-        s.help_center?.enabled && 'Hilfe-Center öffentlich',
+        s.help_center?.enabled && 'help centre public',
       ].filter(Boolean);
-      if (open.total) return missing(`${open.total} offene Tickets ohne Zuständige`);
-      return on.length ? ok(on.join(', ')) : off('Nicht eingerichtet (Zuweisung manuell, kein Support-Postfach)');
+      if (open.total) return missing(`${open.total} open tickets without an owner`);
+      return on.length ? ok(on.join(', ')) : off('Not set up (manual assignment, no support mailbox)');
     },
   },
   {
@@ -192,7 +192,7 @@ const CHECKS: Check[] = [
     load: async () => {
       const s = await api.get('/api/import/hubspot');
       const job = s.job;
-      if (job?.status === 'running') return ok('Import läuft gerade');
+      if (job?.status === 'running') return ok('Import running now');
       if (job && job.status !== 'done') return missing('Import unterbrochen – under Settings → Import fortsetzen');
       if (job) return ok(`Importiert am ${d(job.finished_at ?? job.updated_at)}${s.connection?.connected ? ' · Token noch verbunden (nach dem Umzug trennen)' : ''}`);
       return s.connection?.connected ? missing('Verbunden, aber noch nicht importiert') : off('Kein Umzug aus HubSpot');
@@ -206,7 +206,7 @@ const CHECKS: Check[] = [
     load: async () => {
       const b = await api.get('/api/agency/branding');
       const dom = b.app_domain ? `${b.app_domain}${b.app_domain_status?.status === 'active' ? '' : ' (noch nicht aktiv)'}` : 'keine eigene Domain';
-      return b.name && b.name !== 'HyperLevel' ? ok(`${b.name} · ${dom}`) : missing('Name and Logo the Agentur fehlen');
+      return b.name && b.name !== 'HyperLevel' ? ok(`${b.name} · ${dom}`) : missing('Agency name and logo missing');
     },
   },
   {
@@ -271,7 +271,7 @@ const CHECKS: Check[] = [
   },
   {
     key: 'saas',
-    label: 'SaaS-Modus (Agentur-Stripe)',
+    label: 'SaaS mode (agency Stripe)',
     scope: 'agency',
     to: 'agency/saas',
     optional: true,
@@ -282,7 +282,7 @@ const CHECKS: Check[] = [
   },
   {
     key: 'backups',
-    label: 'Tägliche Backups',
+    label: 'Daily backups',
     scope: 'agency',
     to: 'settings/locations',
     load: async () => {
@@ -296,13 +296,13 @@ const CHECKS: Check[] = [
   },
   {
     key: 'mcp',
-    label: 'Agentur-API / MCP-Schlüssel',
+    label: 'Agency API / MCP keys',
     scope: 'agency',
     to: 'agency/api',
     optional: true,
     load: async () => {
       const list: any[] = await api.get('/api/agency/api-keys');
-      return list.length ? ok(`${list.length} Schlüssel (${list.map((k) => k.name).slice(0, 3).join(', ')})`) : off('Keiner angelegt');
+      return list.length ? ok(`${list.length} keys (${list.map((k) => k.name).slice(0, 3).join(', ')})`) : off('None created');
     },
   },
   {
@@ -334,7 +334,7 @@ export function Handover() {
     setRes({});
     for (const c of CHECKS)
       c.load()
-        .catch(() => ({ state: 'unknown' as const, detail: 'Konnte not geprüft are' }))
+        .catch(() => ({ state: 'unknown' as const, detail: 'Could not be checked' }))
         .then((r) => setRes((cur) => ({ ...cur, [c.key]: r })));
     api.get<any[]>('/api/users').then(setUsers).catch(() => setUsers([]));
     api.get<any[]>('/api/agency/projects').then(setProjects).catch(() => setProjects([]));
@@ -353,7 +353,7 @@ export function Handover() {
     ...required.filter((c) => res[c.key]?.state === 'missing').map((c) => ({ text: `${c.label}: ${res[c.key].detail}`, to: c.to })),
     ...CHECKS.filter((c) => c.optional && res[c.key]?.state === 'missing').map((c) => ({ text: `${c.label}: ${res[c.key].detail}`, to: c.to })),
     ...down.map((p) => ({ text: `Website von „${p.name}“ ist nicht erreichbar`, to: 'agency/projects' })),
-    ...(overdue ? [{ text: `${overdue} überfällige Aufgabe${overdue === 1 ? '' : 'n'} in allen Projekten`, to: 'agency/tasks' }] : []),
+    ...(overdue ? [{ text: `${overdue} overdue task${overdue === 1 ? '' : 's'} across all projects`, to: 'agency/tasks' }] : []),
     ...(unread > 20 ? [{ text: `${unread} ungelesene Nachrichten in allen Projekten`, to: 'agency/projects' }] : []),
   ];
   const loc = session.locations.find((l) => l.id === session.locationId)?.name ?? '';
@@ -368,7 +368,7 @@ export function Handover() {
         <span className="ho-ico" aria-label={st}>{r ? ICON[st] : '…'}</span>
         <span className="grow">
           {c.label}
-          <small>{r ? r.detail : 'is geprüft …'}</small>
+          <small>{r ? r.detail : 'checking …'}</small>
         </span>
         <Link to={c.to} className="small">
           {st === 'ok' ? 'View' : 'Set up'}
@@ -381,7 +381,7 @@ export function Handover() {
     <div className="card handover" data-tour="academy-handover">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'baseline' }}>
         <h2>
-          <Icon name="shield" size={18} /> Übergabe-Status
+          <Icon name="shield" size={18} /> Handover status
         </h2>
         <span className="muted small">
           {done} von {CHECKS.length} Punkten eingerichtet · Geheimnisse werden nie angezeigt
@@ -399,7 +399,7 @@ export function Handover() {
                   <span className="ho-ico">!</span>
                   <span className="grow">{c.text}</span>
                   <Link to={c.to} className="small">
-                    Öffnen
+                    Open
                   </Link>
                 </li>
               ))}
@@ -420,7 +420,7 @@ export function Handover() {
                   <span className="grow">
                     {u.name} <span className="muted small">{u.email}</span>
                     <small>
-                      {u.role === 'admin' ? 'Agentur-Admin – sieht alles' : `Mitglied · ${u.locations?.length ?? 0} Sub-Account(s) · ${u.permissions ? `${u.permissions.length} Bereiche` : 'alle Bereiche'}`}
+                      {u.role === 'admin' ? 'Agency admin — sees everything' : `Member · ${u.locations?.length ?? 0} Sub-Account(s) · ${u.permissions ? `${u.permissions.length} areas` : 'all areas'}`}
                     </small>
                   </span>
                   {u.totp_enabled ? <Badge tone="green">2FA</Badge> : <Badge tone={u.role === 'admin' ? 'red' : 'gray'}>ohne 2FA</Badge>}
@@ -429,7 +429,7 @@ export function Handover() {
             </ul>
           )}
           <p className="muted small">
-            Zugänge verwaltest du unter <Link to="settings/team">Einstellungen → Team</Link>, Kunden-Logins unter <Link to="agency/clients">Agentur → Kunden</Link>.
+            You manage access under <Link to="settings/team">Settings → Team</Link>, client logins under <Link to="agency/clients">Agency → Clients</Link>.
           </p>
         </div>
         <div>
@@ -441,7 +441,7 @@ export function Handover() {
           </ul>
         </div>
         <div>
-          <h3>Agentur & Server</h3>
+          <h3>Agency & server</h3>
           <ul className="ho-list">
             {CHECKS.filter((c) => c.scope === 'agency').map((c) => (
               <Row key={c.key} c={c} />

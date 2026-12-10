@@ -57,7 +57,7 @@ function Csat() {
                 <th>Bewertung</th>
                 <th>Ticket</th>
                 <th>Kontakt</th>
-                <th>Zuständig</th>
+                <th>Owner</th>
                 <th>Datum</th>
               </tr>
             </thead>
@@ -80,7 +80,7 @@ function Csat() {
           </table>
         </div>
       ) : (
-        <Empty>Noch keine Bewertungen. Nach dem Lösen eines Tickets bekommt der Kontakt automatisch einen Link (Einstellungen → Service → Zufriedenheit).</Empty>
+        <Empty>No ratings yet. After a ticket is resolved, the contact automatically receives a link (Settings → Service → Satisfaction).</Empty>
       )}
     </>
   );
@@ -97,7 +97,7 @@ function CampaignModal({ c, onClose, onSaved }: { c?: any; onClose: () => void; 
       channel: 'email',
       tags: [],
       question: NPS_QUESTION,
-      subject: 'Kurze Frage: Würdest du uns weiterempfehlen?',
+      subject: 'Quick question: would you recommend us?',
       body: 'Hallo {{contact.first_name|}},\n\nwie wahrscheinlich ist es, dass du uns weiterempfiehlst? Eine Antwort dauert 10 Sekunden:\n\n{{nps_link}}\n\nDanke!\n{{location.name}}',
     },
   );
@@ -106,7 +106,7 @@ function CampaignModal({ c, onClose, onSaved }: { c?: any; onClose: () => void; 
     if (await act(() => (c ? api.patch(`/api/surveys/nps/${c.id}`, body) : api.post('/api/surveys/nps', body)), 'Saved')) onSaved();
   };
   return (
-    <Modal title={c ? 'NPS-Umfrage bearbeiten' : 'Neue NPS-Umfrage'} onClose={onClose} wide footer={<button className="btn" onClick={save}>Speichern</button>}>
+    <Modal title={c ? 'Edit NPS survey' : 'New NPS survey'} onClose={onClose} wide footer={<button className="btn" onClick={save}>Save</button>}>
       <div className="grid2">
         <Field label="Name (internal)">
           <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder="NPS Herbst" autoFocus />
@@ -123,7 +123,7 @@ function CampaignModal({ c, onClose, onSaved }: { c?: any; onClose: () => void; 
           <Input value={f.subject} onChange={(v) => setF({ ...f, subject: v })} />
         </Field>
       )}
-      <Field label="Message" hint="{{nps_link}} is to persönlichen Umfrage-Link; außerdem {{contact.first_name}}, {{location.name}}. Kontakte with „not stören“ bekommen nichts.">
+      <Field label="Message" hint="{{nps_link}} is the personal survey link; also {{contact.first_name}}, {{location.name}}. Contacts marked do-not-disturb receive nothing.">
         <Textarea value={f.body} onChange={(v) => setF({ ...f, body: v })} rows={7} />
       </Field>
       <MoreFields id="nps-campaign" values={[f.question !== NPS_QUESTION && f.question, f.smart_list_id]}>
@@ -162,7 +162,7 @@ function Responses({ c, onClose }: { c: any; onClose: () => void }) {
           </tbody>
         </table>
       ) : (
-        <p className="muted">Noch keine Antworten.</p>
+        <p className="muted">No responses yet.</p>
       )}
     </Modal>
   );
@@ -225,10 +225,10 @@ function Nps() {
                   Antworten
                 </button>
                 <button className="btn small secondary" onClick={() => setModal({ kind: 'edit', c })}>
-                  Bearbeiten
+                  Edit
                 </button>
-                <button className="btn small ghost" onClick={async () => confirmAsk(`„${c.name}“ samt Antworten löschen?`) && (await act(() => api.del(`/api/surveys/nps/${c.id}`))) && list.reload()}>
-                  Löschen
+                <button className="btn small ghost" onClick={async () => confirmAsk(`Delete “${c.name}” including responses?`) && (await act(() => api.del(`/api/surveys/nps/${c.id}`))) && list.reload()}>
+                  Delete
                 </button>
               </div>
             </div>

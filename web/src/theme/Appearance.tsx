@@ -29,8 +29,8 @@ const DEPT_LEVEL_LABEL: Record<DeptLevel, string> = { off: 'Off', subtle: 'Subtl
 const DEPT_LEVEL_HINT: Record<DeptLevel, string> = {
   off: 'Keine Bereichsfarben – alles in der Akzentfarbe.',
   subtle: 'Farbige Symbole, a Streifen to the offenen Seite and am Seitenkopf.',
-  clear: 'Getönte Menüpunkte and a getönter Seitenkopf.',
-  vibrant: 'Verlauf in offenen Menüpunkt and in Seitenkopf.',
+  clear: 'Tinted menu items and a tinted page header.',
+  vibrant: 'Gradient on the open menu item and page header.',
 };
 const PALETTE_LABEL: Record<DeptPalette, [string, string]> = {
   harmonic: ['Harmonic', 'Colours around your accent – a calm overall look.'],
@@ -232,23 +232,23 @@ function Modules({ p, lock }: { p: Prefs; lock: boolean }) {
   };
   return (
     <Section
-      title="Sichtbare Bereiche"
+      title="Visible areas"
       tour="appearance-modules"
       lock={lock}
       hint={
         <>
-          Blende aus, was du nicht brauchst: ausgeblendete Bereiche verschwinden aus Menü, Suche, Strg K und Dashboard. Das ist nur eine Ansicht – <b>keine Berechtigung</b>: nichts wird gelöscht, die Rechte der Agentur bleiben gleich, und über „Alle Bereiche anzeigen“ unten im Menü (oder die Adresse) ist alles erreichbar.
+          Hide what you do not need: hidden areas disappear from the menu, search, Ctrl+K and dashboard. This is only a view — <b>not a permission</b>: nothing is deleted, agency rights stay the same, and via “Show all areas” at the bottom of the menu (or the URL) everything remains reachable.
         </>
       }
     >
-      <h3 style={{ margin: '4px 0 8px' }}>Starter-Profil</h3>
+      <h3 style={{ margin: '4px 0 8px' }}>Starter profile</h3>
       <ProfileGrid value={pick?.id ?? p.profile} onPick={setPick} disabled={lock} />
       {pick && (
         <div style={{ marginTop: 10 }}>
           <ProfilePreview profile={pick} />
           <div className="actions" style={{ marginTop: 8 }}>
             <button className="btn" disabled={lock} onClick={async () => (await update({ hidden: hiddenForProfile(pick.id), profile: pick.id, asked: true }), setPick(null))} data-tour="profile-apply">
-              „{pick.label}“ übernehmen
+              Apply “{pick.label}”
             </button>
             <button className="btn secondary" onClick={() => setPick(null)}>
               Abbrechen
@@ -272,7 +272,7 @@ function Modules({ p, lock }: { p: Prefs; lock: boolean }) {
           Alle einblenden
         </button>
         <button className="btn secondary small" onClick={() => setShowAll(!look.showAll)}>
-          {look.showAll ? 'Ausgeblendete in Menü verbergen' : 'in Menü vorübergehend alles zeigen'}
+          {look.showAll ? 'Hide hidden items in the menu' : 'Temporarily show everything in the menu'}
         </button>
       </div>
     </Section>
@@ -285,7 +285,7 @@ export function Appearance() {
   const L = look.locks;
   return (
     <div style={{ maxWidth: 1100 }}>
-      <p className="muted">Deine Darstellung gilt für dein Konto – auf jedem Gerät. Jede Änderung wirkt sofort{Object.values(L).some(Boolean) ? '; was deine Agentur festgelegt hat, ist gesperrt' : ''}.</p>
+      <p className="muted">Your appearance applies to your account — on every device. Each change takes effect immediately{Object.values(L).some(Boolean) ? '; what your agency festgelegt hat, ist gesperrt' : ''}.</p>
 
       <GoalCard goals={p.goals} locked={!!L.modules} />
 
@@ -306,7 +306,7 @@ export function Appearance() {
 
       <DeptSection p={p} lock={!!L.dept} />
 
-      <Section title="Sidebar" tour="appearance-sidebar" lock={L.sidebar} hint="„Nur Symbole“ macht the Leiste schmal – Namen erscheinen beim Darüberfahren. Umschalten with Strg B (⌘ B). Am phone bleibt the ausklappbare Menü.">
+      <Section title="Sidebar" tour="appearance-sidebar" lock={L.sidebar} hint="“Icons only” makes the rail narrow — names appear on hover. Toggle with Ctrl+B (⌘B). On phones the expandable menu remains.">
         <Seg
           label="Sidebar"
           value={p.sidebar}
@@ -351,7 +351,7 @@ export function Appearance() {
           </div>
           <div>
             <div className="small muted" style={{ marginBottom: 4 }}>
-              Schriftgröße
+              Font size
             </div>
             <Seg
               label="Font size"
@@ -378,9 +378,9 @@ export function Appearance() {
           className="btn secondary"
           onClick={() => void update(Object.fromEntries(PREF_KEYS.filter((k) => k !== 'asked' && k !== 'goal_asked' && k !== 'tile_order').map((k) => [k, null])) as { [K in keyof Prefs]?: null })}
         >
-          <Icon name="reset" size={15} /> Auf Standard zurücksetzen
+          <Icon name="reset" size={15} /> Reset to defaults
         </button>
-        <span className="muted small">Setzt alles zurück, was du selbst gewählt hast (nicht, was die Agentur festgelegt hat).</span>
+        <span className="muted small">Resets everything you chose yourself (not what the agency locked).</span>
       </div>
     </div>
   );

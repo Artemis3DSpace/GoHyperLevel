@@ -7,7 +7,7 @@ import { KIND, Shots, StatusPill, Thread } from './Feedback';
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Agency side of „Error & Wünsche“: the panel on such tickets (diagnostics, screenshots,
+ * Agency side of “Bugs & wishes”: the panel on such tickets (diagnostics, screenshots,
  * occurrences, affected users and sub-accounts, votes) with „Als Duplikat von …“, „Behoben in
  * Version …“, public answer and decline – and the agency tab with the support sub-account setting
  * and the triage lists (open reports, top wishes, most frequent errors).
@@ -127,7 +127,7 @@ const SEVERITY: Record<string, string> = { gering: 'Minor', mittel: 'Disturbs wo
 
 type Dialog = null | 'duplicate' | 'fixed' | 'reply' | 'decline';
 
-/** Panel on a ticket of the pipeline „Error & Wünsche“ (nothing for other tickets). */
+/** Panel on a ticket of the pipeline “Bugs & wishes” (nothing for other tickets). */
 export function BugTriagePanel({ ticketId, onChanged }: { ticketId: string; onChanged?: () => void }) {
   const session = useSession();
   const { data, reload } = useLoad(() => (session.user.role === 'admin' ? api.get(`/api/feedback/admin/by-ticket/${ticketId}`) : Promise.resolve({ item: null })), [ticketId]);
@@ -280,7 +280,7 @@ export function BugTriagePanel({ ticketId, onChanged }: { ticketId: string; onCh
           onClose={() => setDialog(null)}
           footer={
             <button className="btn" disabled={!form.of} onClick={async () => (await act(() => api.post(`/api/feedback/admin/items/${f.id}/duplicate`, { of: form.of }), 'Merged')) && done()}>
-              Zusammenführen
+              Merge
             </button>
           }
         >
@@ -370,7 +370,7 @@ export function BugTriagePanel({ ticketId, onChanged }: { ticketId: string; onCh
             </button>
           }
         >
-          <Field label="Begründung (öffentlich)" hint="Der Melder bzw. alle Abstimmenden sehen sie.">
+          <Field label="Rationale (public)" hint="The reporter and everyone who voted can see it.">
             <Textarea value={form.reason} onChange={set('reason')} rows={3} autoFocus />
           </Field>
         </Modal>
@@ -379,7 +379,7 @@ export function BugTriagePanel({ ticketId, onChanged }: { ticketId: string; onCh
   );
 }
 
-// --- Agency → Error & Wünsche -------------------------------------------------------------------------
+// --- Agency → Bugs & wishes -------------------------------------------------------------------------
 function TriageTable({ params, empty }: { params: string; empty: string }) {
   const session = useSession();
   const { data, loading } = useLoad(() => api.get<any[]>(`/api/feedback/admin/items?${params}`), [params]);
@@ -435,9 +435,9 @@ export function AgencyFeedback() {
   return (
     <>
       <div className="card" data-tour="agency-feedback-settings">
-        <h2>Support-Bereich für Errormeldungen</h2>
+        <h2>Support area for bug reports</h2>
         <p className="muted" style={{ marginTop: 0 }}>
-          Alle Errormeldungen, Fragen, Wünsche und automatisch erfassten Error deiner Nutzer landen als Tickets in diesem sub-account – Pipeline „Error &amp; Wünsche“ mit SLA aus dem Helpdesk.
+          All bug reports, questions, wishes and automatically captured errors from your users land as tickets in this sub-account — pipeline “Bugs &amp; wishes” with SLA aus dem Helpdesk.
           Melder werden dort Kontakte (per Login-E-Mail), bekommen aber keinen Zugang.
         </p>
         <div className="row" style={{ alignItems: 'flex-end' }}>
@@ -453,7 +453,7 @@ export function AgencyFeedback() {
           </div>
           {data.support_location_id ? (
             <button className="btn secondary" style={{ marginBottom: 12 }} onClick={() => session.switchLocation(data.support_location_id, 'tickets')}>
-              <Icon name="ticket" size={14} /> Tickets öffnen
+              <Icon name="ticket" size={14} /> Open tickets
             </button>
           ) : (
             <button className="btn" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.post('/api/feedback/settings/setup'), 'Eingerichtet')) && reload()}>
@@ -466,24 +466,24 @@ export function AgencyFeedback() {
           onChange={(v) => save({ capture_server: v })}
           label="Unerpendinge Server-Error (5xx) automatisch as Ticket erfassen – with Stack, Route and Request-ID, without Anfrage-Inhalte"
         />
-        <Check checked={data.capture_client} onChange={(v) => save({ capture_client: v })} label="Browser- and App-Error annehmen (jeder Nutzer entscheidet selbst; for Admins standardmäßig to)" />
+        <Check checked={data.capture_client} onChange={(v) => save({ capture_client: v })} label="Accept browser and app errors (each user decides; for admins, on by default)" />
       </div>
       <SortableGrid id="feedback-admin.stats" className="stats" style={{ marginTop: 14 }}>
         <Stat label="Offene Meldungen" value={data.open.bugs} />
         <Stat label="Offene automatische Error" value={data.open.auto} />
-        <Stat label="Offene Wünsche" value={data.open.wishes} />
+        <Stat label="Open wishes" value={data.open.wishes} />
       </SortableGrid>
       <Tabs
         tabs={[
           ['reports', 'Offene Meldungen'],
           ['wishes', 'Top wishes'],
-          ['auto', 'Häufigste error'],
+          ['auto', 'Most common errors'],
         ]}
         value={tab}
         onChange={setTab}
       />
       {tab === 'reports' && <TriageTable params="kind=bug,question&state=open&sort=priority" empty="Keine offenen Meldungen." />}
-      {tab === 'wishes' && <TriageTable params="kind=wish&state=open&sort=votes" empty="still no Wünsche." />}
+      {tab === 'wishes' && <TriageTable params="kind=wish&state=open&sort=votes" empty="No wishes yet." />}
       {tab === 'auto' && <TriageTable params="kind=auto&state=open&sort=occurrences" empty="Keine offenen automatisch erfassten Error." />}
       <p className="muted small">
         Claude/Codex triagieren per MCP: <code>ghl_list_bug_reports</code>, <code>ghl_get_bug_report</code>, <code>ghl_update_bug_report</code>, <code>ghl_list_wishes</code>,{' '}

@@ -6,9 +6,9 @@ import { update, useLook } from './store';
 
 /**
  * Starter profiles ("Agency", "Coach & Kurse", …): one click picks which areas of the menu stay visible.
- * A profile only fills the "hidden" list of Darstellung → Sichtbare Bereiche – permissions are not touched,
- * hidden pages stay reachable (Alle Bereiche anzeigen, direct address). Offered once to new accounts, in the
- * Akademie and on the Darstellung page.
+ * A profile only fills the "hidden" list of Appearance → Visible areas – permissions are not touched,
+ * hidden pages stay reachable (Show all areas, direct address). Offered once to new accounts, in the
+ * Academy and on the Appearance page.
  */
 
 /** Which modules a profile keeps (highlighted) and which it hides (struck through). */
@@ -18,7 +18,7 @@ export function ProfilePreview({ profile }: { profile: Profile }) {
   return (
     <div data-tour="profile-preview">
       <p className="muted small" style={{ margin: '4px 0' }}>
-        <b>{profile.label}</b>: {kept} Bereiche bleiben sichtbar, {hidden.size} werden ausgeblendet. Dashboard und Einstellungen bleiben immer.
+        <b>{profile.label}</b>: {kept} areas stay visible, {hidden.size} are hidden. Dashboard and Settings always remain.
       </p>
       {MODULE_SECTIONS.map((s) => (
         <div key={s.id} className="ap-mod-sec">
@@ -38,7 +38,7 @@ export function ProfilePreview({ profile }: { profile: Profile }) {
 
 export function ProfileGrid({ value, onPick, disabled }: { value: string; onPick: (p: Profile) => void; disabled?: boolean }) {
   return (
-    <div className="ap-profiles" role="radiogroup" aria-label="Starter-Profil">
+    <div className="ap-profiles" role="radiogroup" aria-label="Starter profile">
       {PROFILES.map((p) => (
         <button key={p.id} className={`ap-profile${value === p.id ? ' on' : ''}`} onClick={() => onPick(p)} disabled={disabled} role="radio" aria-checked={value === p.id} data-tour={`profile-${p.id}`}>
           <b>{p.label}</b>
@@ -57,13 +57,13 @@ export function ProfilePickerModal({ onClose, intro }: { onClose: () => void; in
   const locked = !!look.locks.modules;
   return (
     <Modal
-      title="Womit arbeitest du?"
+      title="What do you work with?"
       onClose={onClose}
       wide
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Später
+            Later
           </button>
           <button
             className="btn"
@@ -74,15 +74,15 @@ export function ProfilePickerModal({ onClose, intro }: { onClose: () => void; in
             }}
             data-tour="profile-apply"
           >
-            Übernehmen
+            Apply
           </button>
         </>
       }
     >
       <p className="muted" style={{ marginTop: 0 }}>
-        {intro ?? 'Wähle a Starter-Profil – the Rest des Menüs is ausgeblendet. the is nur a Ansicht: nichts is deleted, the Rechte bleiben gleich, and over „Alle Bereiche anzeigen“ is alles wieder da.'}
+        {intro ?? 'Choose a starter profile — the rest of the menu is hidden. This is only a view: nothing is deleted, rights stay the same, and via “Show all areas” everything is back.'}
       </p>
-      {locked && <p className="ap-lock">Von deiner Agentur festgelegt</p>}
+      {locked && <p className="ap-lock">Set by your agency</p>}
       <ProfileGrid value={pick.id} onPick={setPick} disabled={locked} />
       <ProfilePreview profile={pick} />
     </Modal>
@@ -95,7 +95,7 @@ export function ProfileOffer() {
   if (!open) return null;
   return (
     <ProfilePickerModal
-      intro="Willkommen! Wähle, womit du arbeitest – wir blenden alles andere in Menü from, damit du not lange suchst. Du kannst the jederzeit under Settings → Darstellung ändern."
+      intro="Welcome! Choose what you work with — we hide everything else in the menu so you do not hunt for long. You can change this anytime under Settings → Appearance."
       onClose={() => {
         setOpen(false);
         void update({ asked: true });
@@ -112,13 +112,13 @@ export function ProfilesCard() {
   return (
     <div className="card" data-tour="academy-profiles" style={{ marginBottom: 14 }}>
       <h2>
-        <Icon name="eyeOff" size={18} /> Menü zuschneiden
+        <Icon name="eyeOff" size={18} /> Trim the menu
       </h2>
       <p className="muted small" style={{ marginTop: 0 }}>
-        Du brauchst nicht alles? Wähle ein Starter-Profil (Agentur, Coach & Kurse, Handwerk, E-Commerce, Vertrieb) und blende ungenutzte Bereiche aus. {current ? `Aktuell: ${current.label}.` : ''}
+        Do you need everything? Choose a starter profile (Agency, Coach & courses, Trades, E-commerce, Sales) and hide unused areas. {current ? `Current: ${current.label}.` : ''}
       </p>
       <button className="btn small" onClick={() => setOpen(true)}>
-        Profil wählen
+        Choose profile
       </button>
       {open && <ProfilePickerModal onClose={() => setOpen(false)} />}
     </div>

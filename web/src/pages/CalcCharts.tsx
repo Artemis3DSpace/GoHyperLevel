@@ -297,7 +297,7 @@ export function ProjectionCharts({ p }: { p: Projection }) {
           { key: 'mrr', label: 'Wiederkehrender Umsatz (MRR)', color: 'var(--viz-1)', values: ms.map((x) => x.mrr) },
           { key: 'net', label: 'Nettogewinn im Monat', color: 'var(--viz-3)', values: ms.map((x) => x.net_profit) },
         ]}
-        readout={(i) => `Monat ${ms[i].t}: ${de(ms[i].customers)} Kunden · MRR ${eur(ms[i].mrr)} · Nettogewinn ${eur(ms[i].net_profit)}`}
+        readout={(i) => `Month ${ms[i].t}: ${de(ms[i].customers)} customers · MRR ${eur(ms[i].mrr)} · net profit ${eur(ms[i].net_profit)}`}
       />
       <LineChart
         title="Gewinn kumuliert"

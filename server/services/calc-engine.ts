@@ -541,7 +541,7 @@ export function waterfall(cell: Cell, period: 'month' | 'year' = 'month'): Step[
   total('revenue_gross', 'Kundenzahlungen (brutto)', l.revenue_gross);
   cost('vat', 'Umsatzsteuer', l.vat);
   sub('revenue_net', 'Netto-Umsatz', l.revenue_net);
-  cost('fees', 'Zahlungsgebühren', l.fees);
+  cost('fees', 'Payment fees', l.fees);
   cost('referral', 'Partner-Provision', l.referral);
   cost('app_store', 'App-Store-Gebühr', l.app_store);
   cost('hosting', 'Hosting', l.hosting);
@@ -612,7 +612,7 @@ const LEVERS: { key: string; label: string; apply: (i: CalcInput, f: number) => 
   { key: 'addons', label: 'Add-on-Buchungen', apply: (i, f) => i.pricing.addons.forEach((a) => (a.take_rate = Math.min(100, a.take_rate * f))) },
   {
     key: 'payment',
-    label: 'Zahlungsgebühren',
+    label: 'Payment fees',
     apply: (i, f) =>
       i.costs.variable.payment.methods.forEach((m) => {
         m.pct *= f;
@@ -707,7 +707,7 @@ function warningsOf(input: CalcInput, focus: Cell): string[] {
     else if (focus.y.revenue_net > 25_000) w.push('Kleinunternehmer: über 25.000 € Jahresumsatz entfällt die Kleinunternehmerregelung im Folgejahr (§ 19 UStG).');
   }
   if (input.tax.legal_form === 'kapitalgesellschaft' && input.costs.fixed.salaries === 0) w.push('GmbH/UG: ein Geschäftsführer-Gehalt fehlt in den Fixkosten (Gehälter) – es mindert den Gewinn und wird privat versteuert.');
-  if (input.tax.legal_form === 'einzelunternehmen' && input.tax.vorsorge_monat === 0 && focus.y.ebit > 20_000) w.push('Einzelunternehmen: ohne Kranken-/Rentenversicherung (Vorsorge) ist der Nettogewinn zu hoch eingeschätzt.');
+  if (input.tax.legal_form === 'einzelunternehmen' && input.tax.vorsorge_monat === 0 && focus.y.ebit > 20_000) w.push('Sole trader: without health/pension insurance (provisions), net profit is overstated.');
   return w;
 }
 
