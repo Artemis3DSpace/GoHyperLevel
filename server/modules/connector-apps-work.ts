@@ -255,7 +255,7 @@ export const connectorAppsWorkModule: Module = {
         { key: 'default_list_id', label: 'Standard-Liste (ID)', max: 40, pattern: /^[a-f0-9]{24}$/i, patternHint: 'Listen-IDs haben 24 Zeichen' },
         NANGO_FIELD,
       ],
-      steps: ['Trello: Karte anlegen'],
+      steps: ['Trello: create card'],
       test: async (a, cfg) => {
         if (!usesNango(cfg) && !(cfg.api_key && cfg.token)) throw new Error('Trello: API-Key und Token eintragen');
         const r = await appCall(a, '', cfg, trelloSpec, { path: '/members/me', query: { fields: 'username,fullName' } });
@@ -274,7 +274,7 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('Trello', { type: 'trello_create_card', label: 'Trello: Karte anlegen', summary: 'Legt eine Karte in einer Trello-Liste an.', doc: 'Liste (ID) leer = Standard-Liste der Verbindung. Titel und Beschreibung mit Platzhaltern, optional Fälligkeit und Label-IDs (komma-getrennt). Danach stehen {{var.trello_card_url}} und {{var.trello_card_id}} bereit.', icon: 'kanban', needs: 'Apps → Direct connections → Trello', keywords: 'trello karte card board kanban', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: '{{contact.name}} – Auftrag', required: true }, { key: 'desc', label: 'Beschreibung', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'labels', label: 'Label-IDs (komma-getrennt)', type: 'text' }, { key: 'pos', label: 'Position', type: 'select', options: [['top', 'Oben'], ['bottom', 'Unten']], default: 'top' }, MAP_FIELD], provides: ['var.trello_card_url', 'var.trello_card_id'], sample: { name: '{{contact.name}} – Auftrag', due_in_days: 7 } }));
+    meta(appMeta('Trello', { type: 'trello_create_card', label: 'Trello: create card', summary: 'Legt eine Karte in einer Trello-Liste an.', doc: 'Liste (ID) leer = Standard-Liste der Verbindung. Titel und Beschreibung mit Platzhaltern, optional Fälligkeit und Label-IDs (komma-getrennt). Danach stehen {{var.trello_card_url}} und {{var.trello_card_id}} bereit.', icon: 'kanban', needs: 'Apps → Direct connections → Trello', keywords: 'trello karte card board kanban', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: '{{contact.name}} – Auftrag', required: true }, { key: 'desc', label: 'Beschreibung', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'labels', label: 'Label-IDs (komma-getrennt)', type: 'text' }, { key: 'pos', label: 'Position', type: 'select', options: [['top', 'Oben'], ['bottom', 'Unten']], default: 'top' }, MAP_FIELD], provides: ['var.trello_card_url', 'var.trello_card_id'], sample: { name: '{{contact.name}} – Auftrag', due_in_days: 7 } }));
 
     // ---- Asana ----------------------------------------------------------------------------------
     registerConnector(app, {
@@ -291,7 +291,7 @@ export const connectorAppsWorkModule: Module = {
         { key: 'workspace_gid', label: 'Workspace (gid, nur ohne Projekt)', max: 30, pattern: /^\d{5,30}$/, patternHint: 'Nur Ziffern' },
         NANGO_FIELD,
       ],
-      steps: ['Asana: Aufgabe anlegen'],
+      steps: ['Asana: create task'],
       test: async (a, cfg) => {
         needToken(cfg, 'Asana');
         const r = await appCall(a, '', cfg, asanaSpec, { path: '/users/me' });
@@ -315,7 +315,7 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('Asana', { type: 'asana_create_task', label: 'Asana: Aufgabe anlegen', summary: 'Legt eine Aufgabe in einem Asana-Projekt an.', doc: 'Projekt (gid) leer = Standardprojekt. Titel/Notizen mit Platzhaltern, Fälligkeit als Datum, Verantwortlicher als „me“, E-Mail oder gid. Danach {{var.asana_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → Asana', keywords: 'asana aufgabe task projekt', fields: [{ key: 'project_gid', label: 'Projekt (gid)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Rückruf: {{contact.name}}', required: true }, { key: 'notes', label: 'Notizen', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'assignee', label: 'Verantwortlich', type: 'text', placeholder: 'me  ·  name@firma.de' }, MAP_FIELD], provides: ['var.asana_task_url', 'var.asana_task_gid'], sample: { name: 'Rückruf: {{contact.name}}', due_in_days: 2, assignee: 'me' } }));
+    meta(appMeta('Asana', { type: 'asana_create_task', label: 'Asana: create task', summary: 'Legt eine Aufgabe in einem Asana-Projekt an.', doc: 'Projekt (gid) leer = Standardprojekt. Titel/Notizen mit Platzhaltern, Fälligkeit als Datum, Verantwortlicher als „me“, E-Mail oder gid. Danach {{var.asana_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → Asana', keywords: 'asana aufgabe task projekt', fields: [{ key: 'project_gid', label: 'Projekt (gid)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Rückruf: {{contact.name}}', required: true }, { key: 'notes', label: 'Notizen', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'assignee', label: 'Verantwortlich', type: 'text', placeholder: 'me  ·  name@firma.de' }, MAP_FIELD], provides: ['var.asana_task_url', 'var.asana_task_gid'], sample: { name: 'Rückruf: {{contact.name}}', due_in_days: 2, assignee: 'me' } }));
 
     // ---- ClickUp --------------------------------------------------------------------------------
     registerConnector(app, {
@@ -331,7 +331,7 @@ export const connectorAppsWorkModule: Module = {
         { key: 'default_list_id', label: 'Standard-Liste (ID)', max: 30, pattern: /^\d{5,20}$/, patternHint: 'Nur Ziffern' },
         NANGO_FIELD,
       ],
-      steps: ['ClickUp: Aufgabe anlegen'],
+      steps: ['ClickUp: create task'],
       test: async (a, cfg) => {
         needToken(cfg, 'ClickUp');
         const r = await appCall(a, '', cfg, clickupSpec, { path: '/user' });
@@ -357,7 +357,7 @@ export const connectorAppsWorkModule: Module = {
         },
       },
     });
-    meta(appMeta('ClickUp', { type: 'clickup_create_task', label: 'ClickUp: Aufgabe anlegen', summary: 'Legt eine Aufgabe in einer ClickUp-Liste an.', doc: 'Liste (ID) leer = Standard-Liste. Priorität 1 (dringend) bis 4 (niedrig), Verantwortliche als Nutzer-IDs, Tags komma-getrennt. Danach {{var.clickup_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → ClickUp', keywords: 'clickup aufgabe task liste', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Neuer Auftrag: {{contact.name}}', required: true }, { key: 'description', label: 'Beschreibung', type: 'textarea' }, ...DUE_FIELDS, { key: 'priority', label: 'Priorität', type: 'select', options: [['', 'keine'], ['1', 'Dringend'], ['2', 'Hoch'], ['3', 'Normal'], ['4', 'Niedrig']] }, { key: 'assignees', label: 'Verantwortliche (Nutzer-IDs)', type: 'text' }, { key: 'tags', label: 'Tags', type: 'text' }, MAP_FIELD], provides: ['var.clickup_task_url', 'var.clickup_task_id'], sample: { name: 'Neuer Auftrag: {{contact.name}}', priority: '2' } }));
+    meta(appMeta('ClickUp', { type: 'clickup_create_task', label: 'ClickUp: create task', summary: 'Legt eine Aufgabe in einer ClickUp-Liste an.', doc: 'Liste (ID) leer = Standard-Liste. Priorität 1 (dringend) bis 4 (niedrig), Verantwortliche als Nutzer-IDs, Tags komma-getrennt. Danach {{var.clickup_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → ClickUp', keywords: 'clickup aufgabe task liste', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Neuer Auftrag: {{contact.name}}', required: true }, { key: 'description', label: 'Beschreibung', type: 'textarea' }, ...DUE_FIELDS, { key: 'priority', label: 'Priorität', type: 'select', options: [['', 'keine'], ['1', 'Dringend'], ['2', 'Hoch'], ['3', 'Normal'], ['4', 'Niedrig']] }, { key: 'assignees', label: 'Verantwortliche (Nutzer-IDs)', type: 'text' }, { key: 'tags', label: 'Tags', type: 'text' }, MAP_FIELD], provides: ['var.clickup_task_url', 'var.clickup_task_id'], sample: { name: 'Neuer Auftrag: {{contact.name}}', priority: '2' } }));
 
     // ---- Airtable -------------------------------------------------------------------------------
     registerConnector(app, {
@@ -373,7 +373,7 @@ export const connectorAppsWorkModule: Module = {
         { key: 'base_id', label: 'Standard-Base (ID)', max: 30, pattern: /^app[A-Za-z0-9]{10,20}$/, patternHint: 'Base-IDs beginnen mit app' },
         NANGO_FIELD,
       ],
-      steps: ['Airtable: Datensatz anlegen', 'Airtable: Datensatz ändern'],
+      steps: ['Airtable: create record', 'Airtable: update record'],
       test: async (a, cfg) => {
         needToken(cfg, 'Airtable');
         const r = await appCall(a, '', cfg, airtableSpec, { path: '/meta/whoami' });
@@ -413,8 +413,8 @@ export const connectorAppsWorkModule: Module = {
       },
     });
     const airtableRows: FieldDef = { key: 'rows', label: 'Felder', type: 'rows', addLabel: '+ Feld', rows: [{ key: 'field', label: 'Feldname in Airtable', type: 'text' }, { key: 'value', label: 'Wert', type: 'text', placeholder: '{{contact.email}}' }] };
-    meta(appMeta('Airtable', { type: 'airtable_create_record', label: 'Airtable: Datensatz anlegen', summary: 'Legt einen Datensatz in einer Airtable-Tabelle an.', doc: 'Base leer = Standard-Base. Tabelle als Name oder ID. Pro Zeile ein Feld (genau der Spaltenname) und ein Wert mit Platzhaltern; Airtable wandelt Texte passend um (typecast). Danach {{var.airtable_record_id}}.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable datenbank tabelle record datensatz', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true, placeholder: 'Leads' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id'], sample: { table: 'Leads', rows: [{ field: 'E-Mail', value: '{{contact.email}}' }, { field: 'Name', value: '{{contact.name}}' }] } }));
-    meta(appMeta('Airtable', { type: 'airtable_update_record', label: 'Airtable: Datensatz ändern', summary: 'Ändert einen Airtable-Datensatz – per ID oder gesucht über ein Feld; optional anlegen, wenn er fehlt.', doc: 'Entweder die Datensatz-ID (recXXXX, z. B. {{var.airtable_record_id}}) oder ein Suchfeld mit Suchwert (der erste Treffer wird geändert). „Anlegen, wenn nicht gefunden“ macht daraus ein Upsert. {{var.airtable_found}} sagt, ob einer gefunden wurde.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable update ändern upsert', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true }, { key: 'record_id', label: 'Datensatz-ID', type: 'text', placeholder: '{{var.airtable_record_id}}' }, { key: 'match_field', label: 'oder Suchfeld', type: 'text', default: 'E-Mail' }, { key: 'match_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}' }, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id', 'var.airtable_found'], sample: { table: 'Leads', match_field: 'E-Mail', match_value: '{{contact.email}}', rows: [{ field: 'Status', value: 'Kunde' }], create_if_missing: true } }));
+    meta(appMeta('Airtable', { type: 'airtable_create_record', label: 'Airtable: create record', summary: 'Legt einen Datensatz in einer Airtable-Tabelle an.', doc: 'Base leer = Standard-Base. Tabelle als Name oder ID. Pro Zeile ein Feld (genau der Spaltenname) und ein Wert mit Platzhaltern; Airtable wandelt Texte passend um (typecast). Danach {{var.airtable_record_id}}.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable datenbank tabelle record datensatz', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true, placeholder: 'Leads' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id'], sample: { table: 'Leads', rows: [{ field: 'E-Mail', value: '{{contact.email}}' }, { field: 'Name', value: '{{contact.name}}' }] } }));
+    meta(appMeta('Airtable', { type: 'airtable_update_record', label: 'Airtable: update record', summary: 'Ändert einen Airtable-Datensatz – per ID oder gesucht über ein Feld; optional anlegen, wenn er fehlt.', doc: 'Entweder die Datensatz-ID (recXXXX, z. B. {{var.airtable_record_id}}) oder ein Suchfeld mit Suchwert (der erste Treffer wird geändert). „Anlegen, wenn nicht gefunden“ macht daraus ein Upsert. {{var.airtable_found}} sagt, ob einer gefunden wurde.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable update ändern upsert', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true }, { key: 'record_id', label: 'Datensatz-ID', type: 'text', placeholder: '{{var.airtable_record_id}}' }, { key: 'match_field', label: 'oder Suchfeld', type: 'text', default: 'E-Mail' }, { key: 'match_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}' }, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id', 'var.airtable_found'], sample: { table: 'Leads', match_field: 'E-Mail', match_value: '{{contact.email}}', rows: [{ field: 'Status', value: 'Kunde' }], create_if_missing: true } }));
 
     // ---- Notion database item (uses the Notion token of the "Notion" connection) ------------------
     const notion = async (a: App, token: string, method: string, path: string, body?: unknown) =>

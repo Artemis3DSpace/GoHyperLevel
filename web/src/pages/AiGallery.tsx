@@ -13,11 +13,11 @@ import './AiGallery.css';
 
 const KINDS: [string, string][] = [
   ['', 'All'],
-  ['text', 'Text-Modelle'],
-  ['local', 'Lokal & Proxy'],
-  ['media', 'Bild, Video & Audio'],
+  ['text', 'Text models'],
+  ['local', 'Local & proxy'],
+  ['media', 'Image, video & audio'],
   ['voice', 'Language'],
-  ['custom', 'Eigene'],
+  ['custom', 'Custom'],
 ];
 const usd = (v?: number) => (v === undefined || v === null ? '–' : `$${v.toLocaleString('de-DE', { minimumFractionDigits: v < 1 ? 2 : 2, maximumFractionDigits: 4 })}`);
 const tokens = (n?: number) => (n ? (n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Mio.` : `${Math.round(n / 1000).toLocaleString('de-DE')} Tsd.`) : '–');
@@ -42,8 +42,8 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
           </button>
         ))}
       </div>
-      <div className="aig-chips" role="group" aria-label="Art des Anbieters">
-        <span className="lbl">Art</span>
+      <div className="aig-chips" role="group" aria-label="Provider type">
+        <span className="lbl">Type</span>
         {KINDS.map(([k, l]) => (
           <button key={k} type="button" className="aig-chip" aria-pressed={kind === k} onClick={() => setKind(k)}>
             {l}
@@ -51,7 +51,7 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
         ))}
       </div>
       <div className="aig-count" aria-live="polite">
-        {shown.length} von {presets.length} Anbietern
+        {shown.length} of {presets.length} providers
       </div>
       <div className="aig-grid" data-tour="aic-presets">
         {subCards && (
@@ -64,7 +64,7 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
                     <span className="aig-badge sub">Abo-Anmeldung</span>
                   </span>
                 </span>
-                <span className="aig-meta">Dein ChatGPT-Plan statt API-Schlüssel – persönlich, für deinen Agenten, Assistenten und die Werkstatt.</span>
+                <span className="aig-meta">Your ChatGPT plan instead of an API key — personal, for your agent, assistant and workshop.</span>
               </button>
             </div>
             <div className="aig-card pinned">
@@ -109,7 +109,7 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
               </span>
               <span className="aig-meta">
                 {p.group === 'text' || p.group === 'local' ? `Richtwert ≈ ${usd(p.price.input)} / ${usd(p.price.output)} je 1 Mio. Tokens · ` : ''}
-                {p.key_required ? p.key_hint : 'Schlüssel optional'}
+                {p.key_required ? p.key_hint : 'Key optional'}
               </span>
             </button>
             <div className="aig-foot">

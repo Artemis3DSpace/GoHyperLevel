@@ -178,7 +178,7 @@ export const opsAlertsModule: Module = {
       await condition('db_down', c.db.status === 'fail', { severity: 'critical', title: 'Datenbank antwortet nicht', body: c.db.detail });
       await condition('disk_low', c.disk.status === 'fail', { severity: 'critical', title: 'Speicherplatz fast voll', body: c.disk.detail });
       await condition('backup_stale', c.backup.status === 'fail', { severity: 'critical', title: 'Backup zu alt', body: c.backup.detail });
-      await condition('tick_stalled', c.tick.status === 'fail', { severity: 'critical', title: 'Hintergrund-Aufgaben hängen', body: c.tick.detail });
+      await condition('tick_stalled', c.tick.status === 'fail', { severity: 'critical', title: 'Background tasks are stuck', body: c.tick.detail });
       await condition('error_spike', isSpike(errs, reqs), { severity: 'warning', title: 'Viele Serverfehler', body: `${errs} unerwartete Fehler in den letzten 5 Minuten (${reqs} Anfragen). Details: Agentur → Fehler & Wünsche und das Server-Log.` });
       for (const fn of (app.services.opsEveryMinute ?? []) as ((r: HealthReport) => void | Promise<void>)[]) {
         try {

@@ -17,7 +17,7 @@ import { openSecret, sealSecret } from './mail-sync.js';
  */
 
 const CH = 'push';
-const DEFAULTS = { button: 'Benachrichtigungen', title: 'Keine Neuigkeit verpassen', text: 'Wir schicken dir eine kurze Mitteilung, wenn es etwas Neues gibt. Abbestellen geht jederzeit in den Browser-Einstellungen.' };
+const DEFAULTS = { button: 'Benachrichtigungen', title: 'Keine Neuigkeit verpassen', text: 'We will send you a short notification when there is something new. You can unsubscribe anytime in the browser settings.' };
 
 export interface ContactPushInput {
   contactId: string;

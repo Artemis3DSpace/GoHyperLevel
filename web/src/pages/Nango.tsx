@@ -188,7 +188,7 @@ export function NangoApps() {
           {v.configured ? <Badge tone="green">eingerichtet</Badge> : <Badge>nicht eingerichtet</Badge>}
         </div>
         <p className="muted small">
-          Apps mit Anmeldung über Nango – mit den eigenen OAuth-Apps der Agency. Dieser sub-account ist bei Nango der Nutzer <code>{v.end_user_id}</code>; seine Connectionen sind von anderen sub-accounts getrennt. „Connect“ führt direkt zur Anmeldung der App (kein Popup) – danach mit „Zurück“ oder durch Close des Tabs wieder hierher, die Connection erscheint automatisch.
+          Apps signed in via Nango — with the agency’s own OAuth apps. This sub-account is the Nango user <code>{v.end_user_id}</code>; its connections are separate from other sub-accounts. “Connect” goes straight to the app sign-in (no popup) — then use Back or close the tab to return here; the connection appears automatically.
         </p>
         {!v.configured && <p className="small">{v.is_admin ? 'Trag Nango einmal unter Agency → Integrationen → Setup ein.' : 'Die Agency hat Nango not yet eingerichtet.'}</p>}
         {v.pending?.length > 0 && (

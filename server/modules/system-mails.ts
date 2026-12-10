@@ -24,13 +24,13 @@ export const SYSTEM_MAILS: Record<string, { label: string; vars: string[]; subje
     body: 'Hallo {{user.name}},\n\nhier ist dein Anmelde-Link für {{brand.name}}. Er gilt 15 Minuten und nur einmal:\n{{link}}\n\nDu hast keinen Link angefordert? Dann ignoriere diese E-Mail einfach.\n\n{{brand.name}}',
   },
   saas_welcome: {
-    label: 'SaaS: Willkommen & Passwort festlegen',
+    label: 'SaaS: Welcome & set password',
     vars: ['brand.name', 'link', 'user.name', 'user.email', 'location.name', 'plan.name', 'days', 'app_url', 'brand.support_email'],
     subject: 'Willkommen bei {{brand.name}} – lege dein Passwort fest',
     body: 'Hallo {{user.name}},\n\ndein Konto „{{location.name}}“ bei {{brand.name}} ist bereit (Tarif „{{plan.name}}“).\n\nLege hier dein Passwort fest – der Link ist {{days}} Tage gültig:\n{{link}}\n\nDanach meldest du dich unter {{app_url}} mit {{user.email}} an.\n\nViele Grüße\n{{brand.name}}',
   },
   saas_new_account: {
-    label: 'SaaS: weiteres Konto für bestehende Person',
+    label: 'SaaS: additional account for existing person',
     vars: ['brand.name', 'link', 'user.name', 'location.name', 'plan.name'],
     subject: 'Dein neues Konto bei {{brand.name}}',
     body: 'Hallo {{user.name}},\n\ndein neues Konto „{{location.name}}“ bei {{brand.name}} ist bereit (Tarif „{{plan.name}}“). Du findest es nach dem Login unter {{link}}.\n\nViele Grüße\n{{brand.name}}',

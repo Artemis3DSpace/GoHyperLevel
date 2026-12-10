@@ -52,7 +52,7 @@ export function defaultSettings(): AiSettings {
     enabled: false,
     model: DEFAULT_MODEL,
     assistant_name: 'KI-Assistent',
-    persona: 'Freundlich, kompetent und auf den Punkt. Wir duzen unsere Kunden.',
+    persona: 'Friendly, competent and to the point. We use informal address with customers.',
     facts: '',
     knowledge: [],
     knowledge_text: '',

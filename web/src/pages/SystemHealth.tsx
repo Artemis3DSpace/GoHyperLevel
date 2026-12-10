@@ -33,11 +33,11 @@ const LABELS: Record<string, string> = {
   messages: 'Inbox',
   tasks: 'Tasks',
   invoices: 'Invoices',
-  workflow_runs: 'Automations-Läufe',
+  workflow_runs: 'Automation runs',
 };
 
-const uptime = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)} T ${Math.floor((s % 86400) / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.max(1, Math.floor(s / 60))} min`);
-const n = (v: number) => v.toLocaleString('de-DE');
+const uptime = (s: number) => (s >= 86400 ? `${Math.floor(s / 86400)} d ${Math.floor((s % 86400) / 3600)} h` : s >= 3600 ? `${Math.floor(s / 3600)} h ${Math.floor((s % 3600) / 60)} min` : `${Math.max(1, Math.floor(s / 60))} min`);
+const n = (v: number) => v.toLocaleString('en-GB');
 const tone = (ms: number, warn: number, bad: number) => (ms >= bad ? 'red' : ms >= warn ? 'yellow' : 'green');
 
 function Stat({ label, value, sub, badge }: { label: string; value: string; sub?: string; badge?: 'green' | 'yellow' | 'red' }) {
@@ -45,7 +45,7 @@ function Stat({ label, value, sub, badge }: { label: string; value: string; sub?
     <div className="card" style={{ padding: 14 }}>
       <div className="muted small">{label}</div>
       <div style={{ fontSize: 22, fontWeight: 600, marginTop: 2 }}>
-        {value} {badge && <Badge tone={badge}>{badge === 'green' ? 'gut' : badge === 'yellow' ? 'hoch' : 'critical'}</Badge>}
+        {value} {badge && <Badge tone={badge}>{badge === 'green' ? 'ok' : badge === 'yellow' ? 'high' : 'critical'}</Badge>}
       </div>
       {sub && <div className="muted small">{sub}</div>}
     </div>
@@ -67,16 +67,16 @@ export function SystemHealth() {
   return (
     <div data-tour="system-health">
       <p className="muted" style={{ marginTop: 0 }}>
-        Wie gut der Server gerade läuft. Langsame Anfragen (über {d.requests.slow_ms} ms) werden gezählt – nur mit der Route, nie mit Inhalten.
+        How well the server is running right now. Slow requests (over {d.requests.slow_ms} ms) are counted — only with the route, never with contents.
       </p>
       <SortableGrid id="system-stats" className="grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 12, marginBottom: 18 }} data-tour="system-stats">
-        <Stat label="Event-Loop-Verzögerung p99" value={`${loop.p99_ms} ms`} sub={`Maximal ${loop.max_ms} ms · Auslastung ${Math.round(loop.utilization * 100)} %`} badge={tone(loop.p99_ms, 50, 200)} />
-        <Stat label="Speicher (RSS)" value={`${d.memory_mb.rss} MB`} sub={`Heap ${d.memory_mb.heap_used} / ${d.memory_mb.heap_total} MB`} />
+        <Stat label="Event-loop delay p99" value={`${loop.p99_ms} ms`} sub={`Maximal ${loop.max_ms} ms · Auslastung ${Math.round(loop.utilization * 100)} %`} badge={tone(loop.p99_ms, 50, 200)} />
+        <Stat label="Memory (RSS)" value={`${d.memory_mb.rss} MB`} sub={`Heap ${d.memory_mb.heap_used} / ${d.memory_mb.heap_total} MB`} />
         <Stat label="Database" value={`${d.database.file_mb} MB`} sub={`WAL ${d.database.wal_mb} MB`} />
-        <Stat label="Anfragen seit Start" value={n(d.requests.total)} sub={`Laufzeit ${uptime(d.uptime_s)} · Node ${d.node}`} />
+        <Stat label="Requests since start" value={n(d.requests.total)} sub={`Laufzeit ${uptime(d.uptime_s)} · Node ${d.node}`} />
       </SortableGrid>
 
-      <h3>Datenmenge</h3>
+      <h3>Data volume</h3>
       <div className="row" style={{ flexWrap: 'wrap', gap: 8, marginBottom: 18 }} data-tour="system-rows">
         {Object.entries(d.database.rows).map(([k, v]) => (
           <Badge key={k}>
@@ -121,7 +121,7 @@ export function SystemHealth() {
 
       {!!d.requests.slow.length && (
         <>
-          <h3>Letzte langsame Anfragen</h3>
+          <h3>Recent slow requests</h3>
           <div className="table-wrap">
             <table className="t">
               <tbody>
@@ -145,7 +145,7 @@ export function SystemHealth() {
         </>
       )}
 
-      <h3>Hintergrund-Jobs</h3>
+      <h3>Background jobs</h3>
       {!d.jobs.length ? (
         <Empty>Der Scheduler hat noch nicht gelaufen.</Empty>
       ) : (

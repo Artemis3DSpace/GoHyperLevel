@@ -22,7 +22,7 @@ export const PART_LABELS: Record<HubSpotPart, string> = {
   deals: 'Deals mit Pipelines und Stufen',
   notes: 'Notizen',
   tasks: 'Aufgaben',
-  engagements: 'Anrufe, E-Mails, Meetings → Aktivitäten',
+  engagements: 'Calls, emails, meetings → activities',
   tickets: 'Tickets (wenn ein Helpdesk-Modul da ist)',
   lists: 'Listen → Tags',
 };

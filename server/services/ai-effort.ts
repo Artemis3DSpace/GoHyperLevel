@@ -26,8 +26,8 @@ export const EFFORT_LABELS: Record<Effort, string> = { low: 'niedrig', medium: '
 /** What the Denkstufe can be set for. `werkstatt` and `review` are always strict. */
 export const EFFORT_CAPS = [
   { id: 'agent', label: 'KI-Agent (Chat & Werkzeuge)' },
-  { id: 'werkstatt', label: 'Werkstatt: Bauen, Ändern, Kernfeature-Vorschläge' },
-  { id: 'review', label: 'Werkstatt: Sicherheitsprüfung und Zweitmeinung' },
+  { id: 'werkstatt', label: 'Workshop: build, change, core-feature suggestions' },
+  { id: 'review', label: 'Workshop: security review and second opinion' },
   { id: 'text', label: 'Schnelle KI-Texte (KI-Assistent, Workflows …)' },
   { id: 'summary', label: 'Zusammenfassungen' },
   { id: 'voice', label: 'KI-Telefonagent' },

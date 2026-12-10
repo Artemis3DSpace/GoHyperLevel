@@ -225,7 +225,7 @@ function ChatGptCard({ data, reload, onBridge, open, setOpen }: { data: any; rel
       </div>
       {!connected && (
         <>
-          <p className="aisub-sub">Plus, Pro or Team: the AI agent, assistant and workshop run on your own ChatGPT plan – no API key, only for you persönlich.</p>
+          <p className="aisub-sub">Plus, Pro or Team: the AI agent, assistant and workshop run on your own ChatGPT plan – no API key, only for you personally.</p>
           {f.available ? (
             <button className="aisub-big" onClick={() => setOpen(true)} data-tour="aisub-chatgpt-btn">
               {c?.status === 'expired' || c?.status === 'plan_disabled' ? 'Sign up with ChatGPT for the first time' : 'Sign in with ChatGPT'}
@@ -386,7 +386,7 @@ export function BridgeConnect({ cli, onClose }: { cli: 'claude' | 'codex'; onClo
       )}
       <div className="aisub-callout warn">
         <strong>Gut zu wissen</strong>
-        Läuft nur, solange dein Rechner an ist und die Bridge läuft · nur für dich persönlich (keine Automationen, Workflows oder andere Personen) · zählt auf das Limit deines {cli === 'claude' ? 'Claude' : 'ChatGPT'}-Plans.
+        Läuft nur, solange dein Rechner an ist und die Bridge läuft · only for you personally (no automations, workflows or other people) · zählt auf das Limit deines {cli === 'claude' ? 'Claude' : 'ChatGPT'}-Plans.
       </div>
       {!enabled && st.data && (
         <div className="aisub-callout warn">
@@ -573,7 +573,7 @@ export function AiSubscriptions({ onAddProvider }: { onAddProvider: (presetId: s
     <section className="aisub" data-tour="aisub">
       <h2>Mit deinem Abo</h2>
       <p className="muted">
-        Nutze dein ChatGPT- oder Claude-Abo statt eines API keys. Die Anmeldung gehört dir persönlich – andere Personen, Workflows und automatische Läufe können sie nicht nutzen.
+        Nutze dein ChatGPT- oder Claude-Abo statt eines API keys. Sign-in is yours personally — other people, workflows and automatic runs cannot use it.
       </p>
       <SortableGrid id="ai-subscriptions" className="aisub-grid">
         <ChatGptCard data={d} reload={reload} onBridge={() => setModal('codex')} open={chatgpt && d.features.chatgpt.available} setOpen={setChatgpt} />

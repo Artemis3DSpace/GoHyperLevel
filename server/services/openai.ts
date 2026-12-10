@@ -19,7 +19,7 @@ export const MODELS_URL = 'https://api.openai.com/v1/models';
 
 /** Models offered in the picker (first = default). Any other model id can be typed in. */
 export const MODELS: { id: string; label: string }[] = [
-  { id: 'gpt-5-mini', label: 'GPT-5 mini – schnell & günstig (empfohlen)' },
+  { id: 'gpt-5-mini', label: 'GPT-5 mini – fast & affordable (recommended)' },
   { id: 'gpt-5.1', label: 'GPT-5.1 – am stärksten, teurer' },
   { id: 'gpt-5-nano', label: 'GPT-5 nano – am günstigsten, einfacher' },
   { id: 'gpt-4.1-mini', label: 'GPT-4.1 mini – ohne Nachdenken, sehr schnell (Chat, Telefon)' },

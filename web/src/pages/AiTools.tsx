@@ -122,7 +122,7 @@ function SetupGuide({ mcpUrl, apiKey, agency, tour }: { mcpUrl: string; apiKey?:
           <li>
             Name <strong>{brand}</strong>, URL <code>{mcpUrl}</code> – ohne Client-ID/Secret (die App registriert sich selbst).
           </li>
-          <li>„Connect“ → {brand}-Anmeldung → {agency ? 'Agency or sub-account' : 'Sub-account'} wählen → „Zulassen“.</li>
+          <li>“Connect” → {brand} sign-in → {agency ? 'Agency or sub-account' : 'Sub-account'} → “Allow”.</li>
           <li>Im Chat unter „Suchen und Werkzeuge“ den Konnektor einschalten.</li>
         </ol>
       )}
@@ -183,7 +183,7 @@ function NewKeyModal({ created, mcpUrl, agency, onClose }: { created: any; mcpUr
   return (
     <Modal title={`${created.name} – jetzt einrichten`} onClose={onClose} wide>
       <p>
-        Der Schlüssel wird <strong>nur dieses eine Mal</strong> angezeigt – gleich einrichten oder im Passwort-Manager speichern.{' '}
+        The key is shown <strong>only this once</strong> — set it up now or save it in a password manager.{' '}
         {agency ? (created.scope === 'read' ? <Badge>Agency · nur lesen</Badge> : <Badge tone="purple">Agency · lesen & schreiben</Badge>) : <Badge tone="blue">nur dieser sub-account</Badge>}
       </p>
       <Snippet text={created.key} />
@@ -215,14 +215,14 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
       <div className="card ai-tools-intro" data-tour="ai-tools-intro">
         <Icon name="aiTools" size={22} />
         <div className="grow">
-          <h2>KI-Werkzeuge verbinden</h2>
+          <h2>Connect AI tools</h2>
           <p className="muted small">
             {agency
-              ? `Codex, Claude Code, Cursor, ChatGPT oder Claude.ai arbeiten direkt mit ${brand}: alle Projekte, Kontakte, Deals, Aufgaben, Posteingang, Berichte. Agency-Schlüssel gelten für alle sub-accounts.`
-              : `Codex, Claude Code, Cursor, ChatGPT oder Claude.ai arbeiten direkt mit „${loc?.name ?? 'diesem sub-account'}“: Kontakte, Deals, Aufgaben, Posteingang, Inhalte – nur dieser sub-account. Jede Änderung steht im Protokoll.`}
+              ? `Codex, Claude Code, Cursor, ChatGPT or Claude.ai work directly with ${brand}: all projects, contacts, deals, tasks, inbox, reports. Agency keys apply to all sub-accounts.`
+              : `Codex, Claude Code, Cursor, ChatGPT or Claude.ai work directly with “${loc?.name ?? 'this sub-account'}”: contacts, deals, tasks, inbox, content — this sub-account only. Every change is logged.`}
           </p>
           <div className="ai-tools-url">
-            <span className="muted small">MCP-Adresse</span>
+            <span className="muted small">MCP address</span>
             <code>{d.mcp_url}</code>
             <Copy text={d.mcp_url} />
           </div>
@@ -232,20 +232,20 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div className="card" style={{ flex: '1 1 340px' }} data-tour="ai-tools-new">
           <h2>
-            <Icon name="key" size={18} /> Mit Schlüssel: Codex, Claude Code, Cursor
+            <Icon name="key" size={18} /> With a key: Codex, Claude Code, Cursor
           </h2>
-          <p className="muted small">Ein Klick erzeugt einen eigenen Schlüssel je Werkzeug und Gerät – so siehst du, was wann benutzt wurde, und kannst einzeln widerrufen.</p>
+          <p className="muted small">One click creates a key per tool and device — so you can see what was used when, and revoke individually.</p>
           <div className="grid2">
-            <Field label="Werkzeug">
+            <Field label="Tool">
               <Select value={tool} onChange={setTool} options={TOOLS} />
             </Field>
-            <Field label="Gerät / Zweck">
+            <Field label="Device / purpose">
               <Input value={label} onChange={setLabel} placeholder="e.g. Laptop" maxLength={60} />
             </Field>
           </div>
           {agency && (
-            <Field label="Rechte" hint="Agency-Schlüssel gelten for alle sub-accounts.">
-              <Select value={scope} onChange={setScope} options={[['write', 'Lesen & schreiben'], ['read', 'Read only']]} />
+            <Field label="Permissions" hint="Agency keys apply to all sub-accounts.">
+              <Select value={scope} onChange={setScope} options={[['write', 'Read & write'], ['read', 'Read only']]} />
             </Field>
           )}
           <button
@@ -262,17 +262,17 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
           >
             {agency ? 'Agency-Create key' : 'Create Key'}
           </button>
-          {!agency && <p className="muted small">Der Schlüssel gilt nur für diesen sub-account.{session.user.role === 'admin' ? ' Agency-Schlüssel for alle sub-accounts gibt es under Agency → KI-Werkzeuge.' : ''}</p>}
+          {!agency && <p className="muted small">The key applies only to this sub-account.{session.user.role === 'admin' ? ' Agency keys for all sub-accounts are under Agency → AI tools.' : ''}</p>}
         </div>
         <div className="card" style={{ flex: '1 1 340px' }} data-tour="ai-tools-oauth">
           <h2>
-            <Icon name="consent" size={18} /> Ohne Schlüssel: ChatGPT & Claude.ai
+            <Icon name="consent" size={18} /> Without a key: ChatGPT & Claude.ai
           </h2>
           <p className="muted small">
-            ChatGPT (Konnektoren im Entwicklermodus), Claude.ai-Konnektoren und <code>codex mcp login</code> melden sich per <strong>OAuth</strong> an: einfach die MCP-Adresse eintragen, dann öffnet sich die {brand}-Anmeldung. Dort wählst du{' '}
-            {agency ? 'the sub-account or the ganze Agency' : 'den sub-account'} und ob die App nur lesen darf.
+            ChatGPT (connectors in developer mode), Claude.ai connectors and <code>codex mcp login</code> sign in via <strong>OAuth</strong>: just enter the MCP address, then the {brand} sign-in opens. There you choose{' '}
+            {agency ? 'the sub-account or the whole agency' : 'the sub-account'} and whether the app may only read.
           </p>
-          <p className="muted small">Zugänge laufen nach einer Stunde ab und werden von der App erneuert; trennen kannst du jederzeit unten unter „Connectede Apps“.</p>
+          <p className="muted small">Access expires after one hour and is renewed by the app; you can disconnect anytime under “Connected apps” below.</p>
         </div>
       </div>
 
@@ -283,7 +283,7 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
 
       <div className="row" style={{ alignItems: 'flex-start' }}>
         <div className="card" style={{ flex: '1 1 380px' }} data-tour="ai-tools-keys">
-          <h2>Schlüssel</h2>
+          <h2>Keys</h2>
           {d.keys.length ? (
             <div className="table-wrap">
               <table className="t">
@@ -291,14 +291,14 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
                   {d.keys.map((k: any) => (
                     <tr key={k.id}>
                       <td>
-                        <strong>{k.name}</strong> {k.tool && <Badge tone="blue">{TOOL_LABEL[k.tool] ?? k.tool}</Badge>} {agency && <Badge tone={k.scope === 'read' ? 'gray' : 'purple'}>{k.scope === 'read' ? 'read' : 'schreiben'}</Badge>}
+                        <strong>{k.name}</strong> {k.tool && <Badge tone="blue">{TOOL_LABEL[k.tool] ?? k.tool}</Badge>} {agency && <Badge tone={k.scope === 'read' ? 'gray' : 'purple'}>{k.scope === 'read' ? 'read' : 'write'}</Badge>}
                         <div className="muted small">
-                          <span className="mono">{k.prefix}…</span> · angelegt {dt(k.created_at)} · zuletzt benutzt {k.last_used_at ? ago(k.last_used_at) : 'nie'}
+                          <span className="mono">{k.prefix}…</span> · created {dt(k.created_at)} · last used {k.last_used_at ? ago(k.last_used_at) : 'never'}
                         </div>
                       </td>
                       <td className="actions">
-                        <button className="btn small ghost" onClick={async () => confirmAsk(`Schlüssel „${k.name}“ widerrufen? Werkzeuge mit diesem Schlüssel verlieren sofort den Zugang.`) && (await act(() => api.del(`${base}/keys/${k.id}`), 'Revoke')) && data.reload()}>
-                          Widerrufen
+                        <button className="btn small ghost" onClick={async () => confirmAsk(`Revoke key “${k.name}”? Tools using this key lose access immediately.`) && (await act(() => api.del(`${base}/keys/${k.id}`), 'Revoke')) && data.reload()}>
+                          Revoke
                         </button>
                       </td>
                     </tr>
@@ -311,7 +311,7 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
           )}
         </div>
         <div className="card" style={{ flex: '1 1 380px' }} data-tour="ai-tools-apps">
-          <h2>Connectede Apps (OAuth)</h2>
+          <h2>Connected apps (OAuth)</h2>
           {d.apps.length ? (
             <div className="table-wrap">
               <table className="t">
@@ -365,12 +365,12 @@ export function GithubCodex() {
   return (
     <div className="card" data-tour="ai-tools-github">
       <h2>
-        <Icon name="github" size={18} /> GitHub für Codex <SignupLink id="github" />
+        <Icon name="github" size={18} /> GitHub for Codex <SignupLink id="github" />
       </h2>
       <p className="muted small">
-        Für die Workflow-Aktion „GitHub-Issue für Codex anlegen“: Sie legt ein Issue mit dem Kontext des Kontakts und einer Zeile <code>@codex …</code> an – Codex übernimmt es als Aufgabe. Im Repository muss die Codex-GitHub-Integration eingeschaltet sein.
+        For the workflow action “Create GitHub issue for Codex”: It creates an issue with the contact context and a line <code>@codex …</code> — Codex takes it on as a task. The Codex GitHub integration must be enabled in the repository.
       </p>
-      <Field label="GitHub-Token" hint="Fein granularer Token with „Issues: lesen & schreiben“ for the gewünschten Repositories. is stored encrypted and never wieder angezeigt.">
+      <Field label="GitHub token" hint="Fine-grained token with “Issues: read & write” for the desired repositories. Stored encrypted and never shown again.">
         {s.data.token_set && !token ? (
           <div className="row" style={{ alignItems: 'center' }}>
             <Badge tone="green">hinterlegt {s.data.token_hint}</Badge>
@@ -400,7 +400,7 @@ export function GithubCodex() {
             if (r) toast(`Zugriff ok: ${r.repo}`);
           }}
         >
-          Zugriff prüfen
+          Check access
         </button>
       </div>
     </div>
@@ -412,21 +412,21 @@ export function GithubIssueStep({ step, set }: { step: any; set: (p: any) => voi
   const s = useLoad(() => api.get<any>('/api/github-codex/settings'), []);
   return (
     <>
-      {s.data && !s.data.token_set && <p className="muted small">Erst unter Settings → KI-Werkzeuge → „GitHub für Codex“ einen Token hinterlegen.</p>}
-      <Field label="Repository" hint={`besitzer/name – leer = Standard${s.data?.default_repo ? ` (${s.data.default_repo})` : ''}. Codex muss dort per GitHub-Integration aktiv sein.`}>
+      {s.data && !s.data.token_set && <p className="muted small">Erst unter Settings → KI-Werkzeuge → „GitHub for Codex“ einen Token hinterlegen.</p>}
+      <Field label="Repository" hint={`owner/name — empty = default${s.data?.default_repo ? ` (${s.data.default_repo})` : ''}. Codex must be active there via the GitHub integration.`}>
         <Input value={step.repo} onChange={(v) => set({ repo: v })} placeholder={s.data?.default_repo || 'acme/website'} />
       </Field>
       <Field label="Title">
         <Input value={step.title} onChange={(v) => set({ title: v })} placeholder="Error gemeldet von {{contact.first_name}}" />
       </Field>
-      <Field label="Description (optional)" hint="Kontakt, E-Mail, Firma and a Link to Kontakt are automatisch angehängt.">
+      <Field label="Description (optional)" hint="Contact, email, company and a link to the contact are attached automatically.">
         <Textarea value={step.body} onChange={(v) => set({ body: v })} rows={4} />
       </Field>
       <Field label="Coding-Agent">
         <Select value={step.agent ?? 'codex'} onChange={(v) => set({ agent: v })} options={[['codex', '@codex'], ['claude', '@claude']]} />
       </Field>
-      <Field label="Auftrag an den Agenten" hint="Steht in Issue as Zeile „@codex …“ or. „@claude …“ – the Agent übernimmt the Issue then as Aufgabe.">
-        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={3} placeholder="Please the error finden, beheben and einen Pull Request öffnen." />
+      <Field label="Brief for the agent" hint="Appears in the issue as a “@codex …” or “@claude …” line — the agent then takes the issue as a task.">
+        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={3} placeholder="Please find and fix the bug and open a pull request." />
       </Field>
       <Field label="Labels (optional, mit Komma)">
         <Input value={step.labels} onChange={(v) => set({ labels: v })} placeholder="bug, kunde" />

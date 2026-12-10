@@ -321,10 +321,10 @@ export const DEFAULT_CONSENT: ConsentSettings = {
     body: DEFAULT_DOI_BODY,
     page: {
       title: 'Anmeldung bestätigen',
-      text: 'Ein Klick noch: Bestätige, dass du {{purpose_text}} von {{location.name}} erhalten möchtest.',
+      text: 'One more click: confirm that you want to receive {{purpose_text}} from {{location.name}}.',
       button: 'Ja, Anmeldung bestätigen',
       success_title: 'Danke, das hat geklappt!',
-      success_text: 'Deine Anmeldung ist bestätigt. Du kannst sie jederzeit über den Link in jeder E-Mail widerrufen.',
+      success_text: 'Your signup is confirmed. You can withdraw anytime via the link in every email.',
       expired_title: 'Der Link ist abgelaufen',
       expired_text: 'Diese Bestätigung ist nicht mehr gültig. Bitte melde dich noch einmal an.',
       redirect_url: '',

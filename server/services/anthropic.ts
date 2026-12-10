@@ -19,9 +19,9 @@ const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
 /** Models the user can pick (first = default). */
 export const MODELS: { id: string; label: string }[] = [
-  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 – schnell & günstig (empfohlen)' },
-  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 – am stärksten, teurer' },
-  { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 – am günstigsten, einfacher' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5 – fast & affordable (recommended)' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5 – strongest, more expensive' },
+  { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5 – cheapest, simpler' },
 ];
 export const DEFAULT_MODEL = MODELS[0].id;
 

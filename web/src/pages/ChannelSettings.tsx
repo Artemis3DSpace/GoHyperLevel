@@ -300,7 +300,7 @@ function PushCard() {
   const d = s.data;
   return (
     <div className="card" data-tour="channels-push">
-      <Head icon="push" title="Push an Kontakte" on={d.enabled} label={`${d.subscribers} Anmeldungen`} />
+      <Head icon="push" title="Push to contacts" on={d.enabled} label={`${d.subscribers} subscriptions`} />
       <p className="muted small">
         Besucher deiner Funnels und Websites können Browser-Benachrichtigungen erlauben (Glocke unten links). Sobald sie ein Formular ausfüllen, gehört die Anmeldung zum Kontakt – dann sendet die Workflow-Aktion <b>„Push an Kontakt“</b>. Kostenlos, ohne Fremddienst.
       </p>
@@ -316,7 +316,7 @@ function PushCard() {
       <Field label="Erklärung in Fenster">
         <Textarea value={f.text} onChange={(v) => setF({ ...f, text: v })} rows={2} maxLength={400} />
       </Field>
-      <Field label="Anmelde-Link (also for E-Mails or fremde Websites)" hint={`${d.linked} von ${d.subscribers} Anmeldungen gehören schon zu einem Kontakt.`}>
+      <Field label="Sign-up link (also for emails or external websites)" hint={`${d.linked} of ${d.subscribers} subscriptions already belong to a contact.`}>
         <CodeBox text={d.subscribe_url} />
       </Field>
       <button className="btn" onClick={async () => { const r = await act(() => api.put('/api/settings/channels/push', f), 'Saved'); if (r) s.setData(r); }}>

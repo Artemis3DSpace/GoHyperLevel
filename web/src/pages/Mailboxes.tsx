@@ -119,7 +119,7 @@ export function MailboxSettings() {
             <Select value={f.provider} onChange={(v) => setF({ ...f, provider: v, shared: '' })} options={[['google', 'Gmail / Google Workspace'], ['microsoft', 'Outlook / Microsoft 365']]} />
           </div>
         </Field>
-        <Field label="For whom?" hint="sub-account: fürs ganze Team. Persönlich: nur for dich – Regeln bestimmen, what ins CRM kommt.">
+        <Field label="For whom?" hint="sub-account: for the whole team. Personal: only for you — rules decide what enters the CRM.">
           <Select value={f.scope} onChange={(v) => setF({ ...f, scope: v })} options={[['location', s.data.can_manage_location ? 'This sub-account' : 'Dieser sub-account (Einstellungs-Recht fehlt)'], ['user', 'Nur for mich (persönlich)']]} />
         </Field>
       </div>

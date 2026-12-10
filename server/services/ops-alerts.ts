@@ -46,13 +46,13 @@ export function diskCheck(free: { percent: number; free: number } | undefined): 
 
 /** The scheduler counts as stalled when its last round is longer ago than ten ticks and at least five minutes. */
 export function tickCheck(lastTickAt: number | undefined, startedAt: number, tickMs: number, at: number): Check {
-  if (tickMs <= 0) return { status: 'off', detail: 'Hintergrund-Aufgaben abgeschaltet (PGHL_TICK_MS=0)' };
+  if (tickMs <= 0) return { status: 'off', detail: 'Background tasks disabled (PGHL_TICK_MS=0)' };
   const limit = Math.max(5 * 60_000, tickMs * 10);
   const since = lastTickAt ?? startedAt;
   const lag = Math.max(0, at - since);
   const secs = Math.round(lag / 1000);
-  if (lag > limit) return { status: 'fail', detail: lastTickAt ? `Letzte Runde vor ${Math.round(secs / 60)} min – die Hintergrund-Aufgaben hängen` : 'Noch keine Runde der Hintergrund-Aufgaben seit dem Start', value: secs };
-  return { status: 'ok', detail: lastTickAt ? `Letzte Runde vor ${secs} s` : 'Startet gerade', value: secs };
+  if (lag > limit) return { status: 'fail', detail: lastTickAt ? `Last run ${Math.round(secs / 60)} min ago — background tasks are stuck` : 'No background-task run since start', value: secs };
+  return { status: 'ok', detail: lastTickAt ? `Last run ${secs} s ago` : 'Starting now', value: secs };
 }
 
 /** Backup age: off-site (if set up) may be 2 h old, the local daily snapshot 26 h; a fresh process gets that much grace. */

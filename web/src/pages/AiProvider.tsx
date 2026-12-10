@@ -35,7 +35,7 @@ function OpenAiKeyField({ info, keyValue, setKey, onClear }: { info: any; keyVal
   const source: Record<string, string> = { agency: 'Agency key', server: 'Schlüssel des Servers (PGHL_OPENAI_API_KEY)' };
   return (
     <Field
-      label="OpenAI-API-Schlüssel"
+      label="OpenAI API key"
       tour="ai-openai-key"
       hint={
         <>
@@ -45,7 +45,7 @@ function OpenAiKeyField({ info, keyValue, setKey, onClear }: { info: any; keyVal
     >
       {info.key_set && !edit ? (
         <div className="row" style={{ alignItems: 'center' }}>
-          <Badge tone="green">hinterlegt {info.key_hint}</Badge>
+          <Badge tone="green">stored {info.key_hint}</Badge>
           <button className="btn small secondary" onClick={() => setEdit(true)}>
             Ersetzen
           </button>
@@ -96,8 +96,8 @@ export function AiProviderCard({ onChange, onPick, onDraft, version = 0 }: { onC
           Schnelle KI-Texte laufen gerade über <strong>{d.routed.label}{d.routed.model ? ` · ${d.routed.model}` : ''}</strong> (Einstellungen → KI-Anbieter → „Wofür welches Modell?“). Die Wahl hier gilt wieder, sobald die Zuordnung dort entfernt wird.
         </p>
       )}
-      <Field label="KI-Anbieter" hint={`„Wie die Agentur“ folgt dem Standard der Agentur (gerade: ${label(d.agency_default)}). Vorschläge, Chat-Bot, Workflows, Telefonagent, Video-Recycling und App-Diktat nutzen alle diesen Anbieter.`}>
-        <Select value={provider} onChange={setProvider} options={[['', `Wie die Agentur (${label(d.agency_default)})`], ['anthropic', 'Anthropic (Claude)'], ['openai', 'OpenAI (GPT)']]} />
+      <Field label="AI provider" hint={`“Like the agency” follows the agency default (currently: ${label(d.agency_default)}). Suggestions, chat bot, workflows, phone agent, video recycling and app dictation all use this provider.`}>
+        <Select value={provider} onChange={setProvider} options={[['', `Like the agency (${label(d.agency_default)})`], ['anthropic', 'Anthropic (Claude)'], ['openai', 'OpenAI (GPT)']]} />
       </Field>
       {effective === 'openai' && (
         <div className="grid2">

@@ -93,7 +93,7 @@ export function AiSettings() {
           <div className="muted small">
             {d.settings.enabled
               ? `${savedOpenai ? `OpenAI · ${d.provider.model}` : (d.models.find((m: any) => m.id === d.settings.model)?.label ?? d.settings.model)} · Live-Chat-Bot: ${MODES.find(([k]) => k === d.settings.bot_mode)?.[1]}${d.settings.bot_mode !== 'off' ? (d.bot_active_now ? ' (antwortet gerade)' : ' (schweigt gerade)') : ''}`
-              : `Vorschläge, Zusammenfassungen und Chat-Bot mit ${savedOpenai ? 'OpenAI (GPT)' : 'Claude'} – mit deinem eigenen ${savedOpenai ? 'OpenAI' : 'Anthropic'}-Schlüssel.`}
+              : `Suggestions, summaries and chat bot with ${savedOpenai ? 'OpenAI (GPT)' : 'Claude'} — with your own ${savedOpenai ? 'OpenAI' : 'Anthropic'} key.`}
           </div>
         </div>
         <div className="ai-usage-mini">
@@ -122,21 +122,21 @@ export function AiSettings() {
           <>
           <Field
             tour="ai-key"
-            label="Anthropic-API key"
+            label="Anthropic API key"
             hint={
               <>
-                Bekommst du in der <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic Console</a> unter „API Keys“. Er wird stored encrypted und never shown again; die Kosten laufen über dein Anthropic-Konto. <SignupLink id="anthropic" />
+                Get it in the <a href="https://console.anthropic.com/settings/keys" target="_blank" rel="noreferrer">Anthropic Console</a> under “API Keys”. It is stored encrypted and never shown again; costs run on your Anthropic account. <SignupLink id="anthropic" />
               </>
             }
           >
             {d.key_set && !editKey ? (
               <div className="row" style={{ alignItems: 'center' }}>
-                <Badge tone="green">hinterlegt {d.key_hint}</Badge>
+                <Badge tone="green">stored {d.key_hint}</Badge>
                 <button className="btn small secondary" onClick={() => setEditKey(true)}>
-                  Ersetzen
+                  Replace
                 </button>
                 <button className="btn small secondary" onClick={() => confirmAsk('Remove key? The assistant will then be switched off.') && save({ api_key: null, enabled: false })}>
-                  Entfernen
+                  Remove
                 </button>
               </div>
             ) : (

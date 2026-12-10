@@ -175,7 +175,7 @@ function ConnectionForm({ preset, conn, meta, agency, onClose, onSaved }: { pres
           tour="aic-key"
           hint={
             <>
-              {conn?.key_set ? `Hinterlegt (${conn.key_hint}) – leer lassen, um ihn zu behalten. ` : ''}Wird stored encrypted und never shown again.{' '}
+              {conn?.key_set ? `Stored (${conn.key_hint}) — leave blank to keep it. ` : ''}Wird stored encrypted und never shown again.{' '}
               {preset.key_url && (
                 <a href={preset.key_url} target="_blank" rel="noreferrer">
                   Get key
@@ -378,7 +378,7 @@ export function AiConnections({ agency = false }: { agency?: boolean }) {
               </div>
               {c.status_message && <div className="muted small">{c.status_message}</div>}
               <div className="muted small">
-                {c.key_set ? `Schlüssel ${c.key_hint}` : 'without Schlüssel'}
+                {c.key_set ? `Key ${c.key_hint}` : 'without key'}
                 {u ? ` · diesen Monat ${u.calls} Aufrufe, ${usd(u.cost_usd)}` : ''}
               </div>
               <div className="row">

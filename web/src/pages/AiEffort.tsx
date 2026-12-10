@@ -28,7 +28,7 @@ export function AiEffort({ agency = false }: { agency?: boolean }) {
         <h2 style={{ margin: 0 }}>Denkstufe</h2>
         {admin && !agency && (
           <div style={{ minWidth: 200 }}>
-            <Select value={scope} onChange={(v) => setScope(v as any)} options={[['location', 'This sub-account'], ['agency', 'Agentur-Standard']]} />
+            <Select value={scope} onChange={(v) => setScope(v as any)} options={[['location', 'This sub-account'], ['agency', 'Agency default']]} />
           </div>
         )}
       </div>
