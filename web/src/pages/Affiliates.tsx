@@ -18,11 +18,11 @@ const C_STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'b
   reversed: ['cancelled', 'gray'],
   open: ['open', 'yellow'],
 };
-const KIND: Record<string, string> = { sale: 'Sale', recurring: 'Abo-Verlängerung', clawback: 'Chargeback', manual: 'Credit note' };
+const KIND: Record<string, string> = { sale: 'Sale', recurring: 'Subscription renewal', clawback: 'Chargeback', manual: 'Credit note' };
 const euroIn = (cents: number) => String((cents || 0) / 100).replace('.', ',');
 const toCents = (v: string) => Math.round(Number(String(v).replace(/\./g, '').replace(',', '.')) * 100) || 0;
 const terms = (p: any) =>
-  `${p.commission_type === 'fixed' ? money(p.commission_value) : `${String(p.commission_value).replace('.', ',')} %`} · ${p.attribution === 'first' ? 'erster' : 'letzter'} Klick · ${p.cookie_days} Tage${p.recurring ? ' · also Abo-Verlängerungen' : ''} · Auszahlung ab ${money(p.payout_threshold_cents)}`;
+  `${p.commission_type === 'fixed' ? money(p.commission_value) : `${String(p.commission_value).replace('.', ',')} %`} · ${p.attribution === 'first' ? 'first' : 'last'} click · ${p.cookie_days} days${p.recurring ? ' · including renewals' : ''} · payout from ${money(p.payout_threshold_cents)}`;
 
 export function Affiliates({ tab }: { tab?: string }) {
   const t = ['affiliates', 'programs', 'commissions', 'payouts'].includes(tab ?? '') ? tab! : 'affiliates';
@@ -30,13 +30,13 @@ export function Affiliates({ tab }: { tab?: string }) {
   if (!programs.data) return <Spinner />;
   return (
     <>
-      <PageHead title="Affiliates" sub="Partner empfehlen dich with eigenem Link (?ref=…), du zahlst Provision on Verkäufe." />
+      <PageHead title="Affiliates" sub="Partners recommend you with their own link (?ref=…); you pay commission on sales." />
       <Tabs
         tabs={[
           ['affiliates', 'Affiliates'],
-          ['programs', `Programme (${programs.data.length})`],
+          ['programs', `Programmes (${programs.data.length})`],
           ['commissions', 'Commissions'],
-          ['payouts', 'Auszahlungen'],
+          ['payouts', 'Payouts'],
         ]}
         value={t}
         onChange={(v) => navigate(`affiliates/${v}`)}
@@ -58,8 +58,8 @@ function AffiliateList({ programs }: { programs: any[] }) {
   const reload = () => (list.reload(), ov.reload());
   if (!programs.length)
     return (
-      <Empty action={<button className="btn" onClick={() => navigate('affiliates/programs')}>Erstes Programm anlegen</button>}>
-        Lege zuerst ein Partnerprogramm an: Provision, Cookie-Laufzeit und Auszahlungsgrenze.
+      <Empty action={<button className="btn" onClick={() => navigate('affiliates/programs')}>Create first programme</button>}>
+        Create a partner programme first: commission, cookie lifetime and payout threshold.
       </Empty>
     );
   return (
@@ -86,11 +86,11 @@ function AffiliateList({ programs }: { programs: any[] }) {
             <thead>
               <tr>
                 <th>Affiliate</th>
-                <th>Programm / Code</th>
+                <th>Programme / code</th>
                 <th>Status</th>
                 <th className="num">Klicks</th>
                 <th className="num">Leads</th>
-                <th className="num">Verkäufe</th>
+                <th className="num">Sales</th>
                 <th className="num">Revenue</th>
                 <th className="num">Offen</th>
                 <th className="num">Freigegeben</th>
@@ -126,7 +126,7 @@ function AffiliateList({ programs }: { programs: any[] }) {
           </table>
         </div>
       ) : (
-        <Empty>Noch keine Affiliates. Teile den Anmelde-Link deines Programms oder lege Partner von Hand an.</Empty>
+        <Empty>No affiliates yet. Share your programme sign-up link or add partners manually.</Empty>
       )}
       {adding && <AffiliateModal programs={programs} onClose={() => setAdding(false)} onSaved={() => (setAdding(false), reload())} />}
       {edit && <AffiliateModal programs={programs} affiliate={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), reload())} />}
@@ -189,7 +189,7 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
               <Icon name="email" /> Login-Link senden
             </button>
             <a className="btn small secondary" href={affiliate.portal_url} target="_blank" rel="noreferrer">
-              <Icon name="external" /> Partnerbereich
+              <Icon name="external" /> Partner area
             </a>
           </div>
         </>
@@ -213,12 +213,12 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
         <Field label="Status">
           <Select value={f.status} onChange={(v) => set('status', v)} options={Object.entries(STATUS).map(([k, [l]]) => [k, l] as [string, string])} />
         </Field>
-        <Field label="Auszahlung per">
+        <Field label="Payout via">
           <Select
             value={f.payout_method}
             onChange={(v) => set('payout_method', v)}
             options={[
-              ['sepa', 'Überweisung (SEPA)'],
+              ['sepa', 'Bank transfer (SEPA)'],
               ['paypal', 'PayPal'],
             ]}
           />
@@ -251,7 +251,7 @@ function Programs({ list, reload }: { list: any[]; reload: () => void }) {
     <>
       <div className="actions" style={{ marginBottom: 12 }}>
         <button className="btn" data-tour="affiliates-new-program" onClick={() => setEdit({})}>
-          + Programm
+          + Programme
         </button>
       </div>
       {list.length ? (
@@ -271,21 +271,21 @@ function Programs({ list, reload }: { list: any[]; reload: () => void }) {
               </button>
             </div>
             <div className="grid2" style={{ marginTop: 12 }}>
-              <Field label="Partnerbereich (Login per E-Mail-Link)">
+              <Field label="Partner area (login via email link)">
                 <CodeBox text={p.portal_url} />
               </Field>
               {p.public_signup ? (
-                <Field label="Öffentliche Anmeldung">
+                <Field label="Public sign-up">
                   <CodeBox text={p.signup_url} />
                 </Field>
               ) : (
-                <p className="muted small">Anmeldung nur über dich (öffentliche Anmeldung aus).</p>
+                <p className="muted small">Sign-up only through you (public sign-up off).</p>
               )}
             </div>
           </div>
         ))
       ) : (
-        <Empty action={<button className="btn" onClick={() => setEdit({})}>Programm anlegen</button>}>Noch kein Partnerprogramm.</Empty>
+        <Empty action={<button className="btn" onClick={() => setEdit({})}>Create programme</button>}>No partner programme yet.</Empty>
       )}
       {edit && <ProgramModal p={edit} onClose={() => setEdit(null)} onSaved={() => (setEdit(null), reload())} />}
     </>
@@ -331,12 +331,12 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
   return (
     <Modal
       wide
-      title={p.id ? 'Programm bearbeiten' : 'Neues Partnerprogramm'}
+      title={p.id ? 'Edit programme' : 'New partner programme'}
       onClose={onClose}
       footer={
         <>
           {p.id && (
-            <button className="btn ghost" onClick={async () => confirmAsk('Programm with allen Affiliates and Provisionen delete?') && (await act(() => api.del(`/api/affiliates/programs/${p.id}`), 'Deleted')) && onSaved()}>
+            <button className="btn ghost" onClick={async () => confirmAsk('Delete this programme with all affiliates and commissions?') && (await act(() => api.del(`/api/affiliates/programs/${p.id}`), 'Deleted')) && onSaved()}>
               Löschen
             </button>
           )}
@@ -350,7 +350,7 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
       }
     >
       <Field label="Name">
-        <Input value={f.name} onChange={(v) => set('name', v)} placeholder="z. B. Partnerprogramm 2026" />
+        <Input value={f.name} onChange={(v) => set('name', v)} placeholder="e.g. Partner programme 2026" />
       </Field>
       <div className="grid3">
         <Field label="Commission">
@@ -379,20 +379,20 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
         <Field label="Cookie-Laufzeit (Tage)" hint="So alt darf der Klick beim Lead sein">
           <Input type="number" min={1} max={365} value={f.cookie_days} onChange={(v) => set('cookie_days', v)} />
         </Field>
-        <Field label="Auszahlung ab (€)">
+        <Field label="Payout from (€)">
           <Input value={f.threshold} onChange={(v) => set('threshold', v)} inputMode="decimal" />
         </Field>
         <Field label="Haltefrist (Tage)" hint="0 = Provisionen von Hand freigeben">
           <Input type="number" min={0} max={365} value={f.hold_days} onChange={(v) => set('hold_days', v)} />
         </Field>
       </div>
-      <Field label="Ziel-Link der Partner-Links" hint="leer = dein erster Funnel; ?ref=<code> is angehängt">
+      <Field label="Destination for partner links" hint="empty = your first funnel; ?ref=<code> is appended">
         <Input value={f.landing_url} onChange={(v) => set('landing_url', v)} placeholder="https://…" />
       </Field>
-      <Check checked={f.recurring} onChange={(v) => set('recurring', v)} label="Provision also on Abo-Verlängerungen (wiederkehrend)" />
-      <Check checked={f.public_signup} onChange={(v) => set('public_signup', v)} label="Öffentliche Anmeldung erlauben" />
+      <Check checked={f.recurring} onChange={(v) => set('recurring', v)} label="Also pay commission on subscription renewals" />
+      <Check checked={f.public_signup} onChange={(v) => set('public_signup', v)} label="Allow public sign-up" />
       <Check checked={f.auto_approve} onChange={(v) => set('auto_approve', v)} label="Neue Anmeldungen sofort freischalten" />
-      <Check checked={f.active} onChange={(v) => set('active', v)} label="Programm aktiv" />
+      <Check checked={f.active} onChange={(v) => set('active', v)} label="Programme active" />
       <Field label="Bedingungen (auf der Anmeldeseite)">
         <Textarea value={f.terms} onChange={(v) => set('terms', v)} />
       </Field>
@@ -472,7 +472,7 @@ function Commissions() {
                   </td>
                   <td>
                     <Badge tone={C_STATUS[c.status]?.[1]}>{C_STATUS[c.status]?.[0] ?? c.status}</Badge>
-                    {c.payout_id && c.status === 'approved' ? <span className="muted small"> in Auszahlung</span> : null}
+                    {c.payout_id && c.status === 'approved' ? <span className="muted small"> in payout</span> : null}
                   </td>
                   <td>
                     {['pending', 'approved'].includes(c.status) && !c.payout_id && (
@@ -489,7 +489,7 @@ function Commissions() {
       ) : (
         <Empty>Keine Provisionen in dieser Ansicht.</Empty>
       )}
-      <p className="muted small">Provisionen entstehen automatisch, wenn ein geworbener Kunde eine Rechnung bezahlt (auch über Stripe). Erstattungen und stornierte Rechnungen buchen sie zurück.</p>
+      <p className="muted small">Commissions are created automatically when a referred customer pays an invoice (including via Stripe). Refunds and cancelled invoices reverse them.</p>
       {adding && <ManualCommission affiliates={affiliates.data ?? []} onClose={() => setAdding(false)} onSaved={() => (setAdding(false), reload())} />}
     </>
   );
@@ -542,11 +542,11 @@ function Payouts() {
             const r = await act(() => api.post('/api/affiliates/payouts', {}));
             setBusy(false);
             if (!r) return;
-            toast(r.created.length ? `${r.created.length} Auszahlung(en) erstellt` : r.skipped.length ? `Noch niemand über der Auszahlungsgrenze (${r.skipped.length} darunter)` : 'Keine freigegebenen Provisionen');
+            toast(r.created.length ? `${r.created.length} payout(s) created` : r.skipped.length ? `Nobody has reached the payout threshold yet (${r.skipped.length} below)` : 'No approved commissions');
             list.reload();
           }}
         >
-          <Icon name="price" /> Auszahlungen erstellen
+          <Icon name="price" /> Create payouts
         </button>
         {open.length > 0 && (
           <>
@@ -601,7 +601,7 @@ function Payouts() {
                         <button className="btn small" onClick={async () => (await act(() => api.post(`/api/affiliates/payouts/${o.id}/paid`, {}), 'Als ausgezahlt markiert')) && list.reload()}>
                           Ausgezahlt
                         </button>
-                        <button className="btn small ghost" onClick={async () => confirmAsk('Auszahlung delete? the Provisionen bleiben freigegeben.') && (await act(() => api.del(`/api/affiliates/payouts/${o.id}`), 'Deleted')) && list.reload()}>
+                        <button className="btn small ghost" onClick={async () => confirmAsk('Delete this payout? The commissions stay approved.') && (await act(() => api.del(`/api/affiliates/payouts/${o.id}`), 'Deleted')) && list.reload()}>
                           Löschen
                         </button>
                       </div>
@@ -613,9 +613,9 @@ function Payouts() {
           </table>
         </div>
       ) : (
-        <Empty>Noch keine Auszahlungen. „Auszahlungen erstellen“ bündelt freigegebene Provisionen je Affiliate ab der Auszahlungsgrenze.</Empty>
+        <Empty>No payouts yet. “Create payouts” bundles approved commissions per affiliate once they reach the payout threshold.</Empty>
       )}
-      <p className="muted small">Die SEPA-Datei (pain.001) lädst du im Online-Banking hoch; sie nutzt deine IBAN aus Einstellungen → Rechnungen. Danach die Auszahlungen als „Ausgezahlt“ markieren.</p>
+      <p className="muted small">Upload the SEPA file (pain.001) in online banking; it uses your IBAN from Settings → Invoices. Then mark the payouts as “Paid”.</p>
     </>
   );
 }

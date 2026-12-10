@@ -30,14 +30,14 @@ function ContactPicker({ value, onChange }: { value: { id: string; name: string 
       <div className="sepa-picked">
         <strong>{value.name}</strong>
         <button type="button" className="btn secondary small" onClick={() => onChange(null)}>
-          Ändern
+          Change
         </button>
       </div>
     );
   return (
     <>
       <Field label="Find contact">
-        <Input value={q} onChange={setQ} placeholder="Name, Firma or E-Mail" autoFocus />
+        <Input value={q} onChange={setQ} placeholder="Name, company or email" autoFocus />
       </Field>
       <div className="cr-list">
         {found.map((c) => (
@@ -57,31 +57,31 @@ function PaperDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
   const [f, setF] = useState<Record<string, string>>({ scheme: 'CORE', kind: 'RCUR', signed_at: new Date().toISOString().slice(0, 10), country: '' });
   const set = (k: string) => (v: string) => setF((x) => ({ ...x, [k]: v }));
   const save = async () => {
-    const r = await act(() => api.post('/api/sepa/mandates', { ...f, contact_id: c?.id }), 'Mandat gespeichert');
+    const r = await act(() => api.post('/api/sepa/mandates', { ...f, contact_id: c?.id }), 'Mandate saved');
     if (r) onSaved(r.id);
   };
   return (
     <Modal
-      title="Papier-Mandat erfassen"
+      title="Record paper mandate"
       onClose={onClose}
       footer={
         <button className="btn" onClick={save} disabled={!c} data-tour="sepa-paper-save">
-          Mandat speichern
+          Save mandate
         </button>
       }
     >
-      <p className="cr-hint">Für Mandate, die unterschrieben auf Papier (oder als PDF) vorliegen. Bewahre das Original auf – bis 14 Monate nach dem letzten Einzug.</p>
+      <p className="cr-hint">For mandates signed on paper (or as a PDF). Keep the original – for 14 months after the last collection.</p>
       <ContactPicker value={c} onChange={(v) => (setC(v), v && !f.holder && set('holder')(v.name))} />
       {c && (
         <>
-          <Field label="Kontoinhaber">
+          <Field label="Account holder">
             <Input value={f.holder} onChange={set('holder')} maxLength={70} />
           </Field>
           <div className="row">
             <Field label="IBAN">
               <Input value={f.iban} onChange={set('iban')} placeholder="DE89 3704 0044 0532 0130 00" spellCheck={false} />
             </Field>
-            <Field label="BIC (optional)" hint="Pflicht außerhalb des EWR (z. B. CH, GB)">
+            <Field label="BIC (optional)" hint="Required outside the EEA (e.g. CH, GB)">
               <Input value={f.bic} onChange={set('bic')} maxLength={11} spellCheck={false} />
             </Field>
           </div>
@@ -101,10 +101,10 @@ function PaperDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
               <Select value={f.kind} onChange={set('kind')} options={[['RCUR', 'Wiederkehrende Zahlungen'], ['OOFF', 'One time payment fee']]} />
             </Field>
           </div>
-          <Field label="Mandatsreferenz (optional)" hint="Leer lassen: HyperLevel vergibt the nächste Nummer. the Referenz on the Papier-Mandat muss genau so lauten.">
+          <Field label="Mandate reference (optional)" hint="Leave empty: HyperLevel assigns the next number. The reference on the paper mandate must match exactly.">
             <Input value={f.reference} onChange={set('reference')} maxLength={35} spellCheck={false} />
           </Field>
-          <Fold title="Anschrift des Kontoinhabers (außerhalb des EWR Pflicht)">
+          <Fold title="Account holder address (required outside the EEA)">
             <Field label="Street and house number">
               <Input value={f.street} onChange={set('street')} />
             </Field>
@@ -115,7 +115,7 @@ function PaperDialog({ onClose, onSaved }: { onClose: () => void; onSaved: (id: 
               <Field label="City">
                 <Input value={f.city} onChange={set('city')} />
               </Field>
-              <Field label="Land (Kürzel)">
+              <Field label="Country (code)">
                 <Input value={f.country} onChange={set('country')} maxLength={2} placeholder="DE" />
               </Field>
             </div>
@@ -161,11 +161,11 @@ function RequestDialog({ onClose, onSaved }: { onClose: () => void; onSaved: () 
               <Copy text={done.capture_url} />
             </div>
           </Field>
-          <p className="muted small">Gültig bis {dt(done.capture_expires_at)}. Die Person liest den Mandatstext, trägt ihr Konto ein und bestätigt – gespeichert werden Zeitpunkt, IP-Netz, Browser-Fingerabdruck und die Prüfsumme des Textes.</p>
+          <p className="muted small">Valid until {dt(done.capture_expires_at)}. The person reads the mandate text, enters their account and confirms – we store time, IP network, browser fingerprint and the text checksum.</p>
         </>
       ) : (
         <>
-          <p className="cr-hint">Die Person bekommt einen persönlichen Link zu einer Seite mit dem Mandatstext. Dort trägt sie ihr Konto selbst ein – du siehst die IBAN danach maskiert in der Liste.</p>
+          <p className="cr-hint">The person gets a personal link to a page with the mandate text. They enter their account themselves – you then see the IBAN masked in the list.</p>
           <ContactPicker value={c} onChange={setC} />
           {c && (
             <>
@@ -232,7 +232,7 @@ function MandateDialog({ id, onClose, onChanged }: { id: string; onClose: () => 
         rows={[
           ['Contact', m.contact ? <Link to={`contacts/${m.contact_id}`}>{m.contact.name}</Link> : 'nicht (mehr) zugeordnet'],
           ['Status', <MandateBadge key="s" m={m} />],
-          ['Nächste Lastschrift', m.next_seq ? <SeqBadge key="q" seq={m.next_seq} label={m.next_seq_label} /> : ''],
+          ['Next direct debit', m.next_seq ? <SeqBadge key="q" seq={m.next_seq} label={m.next_seq_label} /> : ''],
           ['Lastschriftart', m.scheme_label],
           ['Mandate for', m.kind === 'OOFF' ? 'eine einmalige Zahlung' : 'wiederkehrende Zahlungen'],
           ['Kontoinhaber', m.holder],
@@ -247,7 +247,7 @@ function MandateDialog({ id, onClose, onChanged }: { id: string; onClose: () => 
         ]}
       />
       {m.status === 'pending' && (
-        <Panel title="Link zum Mandat" sub={m.capture_url ? `Gültig bis ${dt(m.capture_expires_at)}` : 'Der Link ist abgelaufen.'}>
+        <Panel title="Mandate link" sub={m.capture_url ? `Valid until ${dt(m.capture_expires_at)}` : 'The link has expired.'}>
           {m.capture_url && (
             <div className="sepa-link">
               <code>{m.capture_url}</code>
@@ -284,8 +284,8 @@ function MandateDialog({ id, onClose, onChanged }: { id: string; onClose: () => 
       <h4 className="sepa-h4">Lastschriften</h4>
       <div className="cr-list">
         {m.collections.map((x: any) => (
-          <Item key={x.id} side={<Badge tone={x.status === 'paid' ? 'green' : x.status === 'returned' ? 'red' : x.status === 'dropped' ? 'gray' : 'yellow'}>{x.status === 'paid' ? 'paid' : x.status === 'returned' ? `zurück ${x.return_code}` : x.status === 'dropped' ? 'removed' : x.status === 'draft' ? 'announced' : 'eingereicht'}</Badge>}>
-            <strong>{x.invoice_number || 'Invoice'}</strong> · {money(x.amount_cents)} · {x.seq} <span className="muted small">fällig {ymdDe(x.exec_date)}</span>
+          <Item key={x.id} side={<Badge tone={x.status === 'paid' ? 'green' : x.status === 'returned' ? 'red' : x.status === 'dropped' ? 'gray' : 'yellow'}>{x.status === 'paid' ? 'paid' : x.status === 'returned' ? `returned ${x.return_code}` : x.status === 'dropped' ? 'removed' : x.status === 'draft' ? 'announced' : 'submitted'}</Badge>}>
+            <strong>{x.invoice_number || 'Invoice'}</strong> · {money(x.amount_cents)} · {x.seq} <span className="muted small">due {ymdDe(x.exec_date)}</span>
           </Item>
         ))}
         {!m.collections.length && <p className="muted">Noch keine Lastschrift mit diesem Mandat.</p>}
@@ -307,7 +307,7 @@ function MandatesTab({ reloadOverview }: { reloadOverview: () => void }) {
     <Panel
       wide
       title="Mandate"
-      sub="without gültiges Mandat no Lastschrift. a Mandat läuft ab, wenn 36 Monate lang nichts eingezogen wurde."
+      sub="Without a valid mandate there is no direct debit. A mandate expires if nothing is collected for 36 months."
       tour="sepa-mandates"
       actions={
         <>
@@ -331,7 +331,7 @@ function MandatesTab({ reloadOverview }: { reloadOverview: () => void }) {
       {!list.data ? (
         <Spinner />
       ) : !list.data.length ? (
-        <Empty>Noch keine Mandate. Fordere ein Online-Mandat an oder erfasse ein unterschriebenes Papier-Mandat.</Empty>
+        <Empty>No mandates yet. Request an online mandate or record a signed paper mandate.</Empty>
       ) : (
         <div className="cr-list">
           {list.data.map((m: any) => (
@@ -371,15 +371,15 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
   const cr = data.creditor;
   return (
     <div className="cr-panels">
-      <Panel title="Zahlungsempfänger" sub="the Gläubiger-ID bekommst du kostenlos for the Deutschen Bundesbank (online beantragen)." tour="sepa-creditor">
-        <Field label="Gläubiger-Identifikationsnummer" hint="z. B. DE98ZZZ09999999999 – is with Prüfziffern geprüft">
+      <Panel title="Payee" sub="You can get the creditor ID free from the Deutsche Bundesbank (apply online)." tour="sepa-creditor">
+        <Field label="Creditor identifier" hint="e.g. DE98ZZZ09999999999 – checked with check digits">
           <Input value={f.creditor_id} onChange={set('creditor_id')} spellCheck={false} maxLength={40} />
         </Field>
-        <Field label="Name des Zahlungsempfängers" hint={`Leer: ${cr.name || 'Name from the Rechnungs-Einstellungen'}`}>
+        <Field label="Payee name" hint={`Empty: ${cr.name || 'Name from invoice settings'}`}>
           <Input value={f.creditor_name} onChange={set('creditor_name')} maxLength={70} />
         </Field>
         <div className="row">
-          <Field label="Eigene IBAN" hint={cr.iban && !f.iban ? `Leer: ${cr.iban} (Rechnungs-Einstellungen)` : 'the Konto, on the the Lastschriften eingehen and von the Überweisungen abgehen'}>
+          <Field label="Your IBAN" hint={cr.iban && !f.iban ? `Empty: ${cr.iban} (invoice settings)` : 'The account that receives direct debits and pays transfers'}>
             <Input value={f.iban} onChange={set('iban')} spellCheck={false} />
           </Field>
           <Field label="Eigene BIC (optional)">
@@ -390,11 +390,11 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
           <Select value={f.default_scheme} onChange={set('default_scheme')} options={[['CORE', 'Basislastschrift (CORE) – Verbraucher and Firmen'], ['B2B', 'Firmenlastschrift (B2B) – nur Firmen, kein Widerspruch']]} />
         </Field>
       </Panel>
-      <Panel title="Advance notice" sub="Vor jedem Einzug erfährt the Kunde amount and date. Standard are 14 days; kürzer (mindestens 1 Tag) nur, wenn es in Mandat steht – HyperLevel schreibt the Frist in the Mandatstext." tour="sepa-lead">
+      <Panel title="Advance notice" sub="Before each collection the customer learns the amount and date. Default is 14 days; shorter (at least 1 day) only if stated in the mandate – HyperLevel writes the notice period into the mandate text." tour="sepa-lead">
         <Field label="Vorlauf in Tagen">
           <Input type="number" min={1} max={60} value={f.prenotify_days} onChange={set('prenotify_days')} />
         </Field>
-        <Check checked={f.prenotify_email} onChange={set('prenotify_email')} label="Vorabankündigung beim Anlegen a Laufs per E-Mail senden" />
+        <Check checked={f.prenotify_email} onChange={set('prenotify_email')} label="Email the advance notice when creating a run" />
         <Field label="Subject">
           <Input value={f.prenotify_subject} onChange={set('prenotify_subject')} />
         </Field>
@@ -404,21 +404,21 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
       </Panel>
       <Panel title="Mandate and Dateien">
         <div className="row">
-          <Field label="Präfix the Mandatsreferenz" hint="z. B. M- → M-2026-000001">
+          <Field label="Mandate reference prefix" hint="e.g. M- → M-2026-000001">
             <Input value={f.mandate_prefix} onChange={set('mandate_prefix')} maxLength={12} />
           </Field>
-          <Field label="Mandats-Link gültig (days)">
+          <Field label="Mandate link valid (days)">
             <Input type="number" min={1} max={365} value={f.capture_days} onChange={set('capture_days')} />
           </Field>
         </div>
         <Check checked={f.batch_booking} onChange={set('batch_booking')} label="Sammelbuchung: einen Betrag je Lauf auf dem Kontoauszug (sonst jede Lastschrift einzeln – leichter abzugleichen)" />
-        <Field label="Vorschlag Rücklastschrift-Gebühr (€)" hint="Steht in Rückgabe-Dialog vor; nur the echten Bankkosten weitergeben.">
+        <Field label="Suggested return fee (€)" hint="Pre-filled in the return dialog; only pass on real bank charges.">
           <Input value={fee} onChange={setFee} placeholder="0,00" inputMode="decimal" />
         </Field>
       </Panel>
       <div className="sepa-savebar">
         <button className="btn" onClick={save} data-tour="sepa-save">
-          Einstellungen speichern
+          Save settings
         </button>
       </div>
     </div>
@@ -428,7 +428,7 @@ function SettingsTab({ onSaved }: { onSaved: () => void }) {
 export function Sepa({ tab: tabParam }: { tab?: string }) {
   const TABS: [string, string][] = [
     ['mandates', 'Mandate'],
-    ['collect', 'Einzug'],
+    ['collect', 'Collection'],
     ['runs', 'Runs'],
     ['transfers', 'Bank transfers'],
     ['settings', 'Settings'],
@@ -439,20 +439,20 @@ export function Sepa({ tab: tabParam }: { tab?: string }) {
   const o = overview.data;
   return (
     <div className="cr sepa">
-      <PageHead title="SEPA" sub="Lastschriften with eigenem Mandat einziehen and Überweisungsdateien erzeugen – without Zahlungsanbieter. the Dateien lädst du in Online-Banking hoch." />
+      <PageHead title="SEPA" sub="Collect direct debits with your own mandate and create transfer files – without a payment provider. Upload the files in online banking." />
       {o && (
         <SortableGrid id="sepa-stats" className="sepa-stats" data-tour="sepa-stats">
           <Stat label="Aktive Mandate" value={o.mandates.active} sub={o.mandates.pending ? `${o.mandates.pending} warten auf Unterschrift` : undefined} />
-          <Stat label="Einziehbar" value={money(o.candidates.total_cents)} sub={`${o.candidates.count} Rechnungen`} />
+          <Stat label="Collectable" value={money(o.candidates.total_cents)} sub={`${o.candidates.count} invoices`} />
           <Stat label="Eingereicht, offen" value={money(o.submitted_open.total_cents)} sub={`${o.submitted_open.count} Lastschriften`} />
-          <Stat label="Rücklastschriften (30 days)" value={o.returns_30d.count} sub={o.returns_30d.count ? money(o.returns_30d.total_cents) : undefined} />
+          <Stat label="Returns (30 days)" value={o.returns_30d.count} sub={o.returns_30d.count ? money(o.returns_30d.total_cents) : undefined} />
         </SortableGrid>
       )}
       {o && !o.ready && (
         <Callout tone="warn">
-          <strong>Noch nicht bereit für Lastschriften:</strong> {o.problems.join(' · ')}{' '}
+          <strong>Not ready for direct debits yet:</strong> {o.problems.join(' · ')}{' '}
           <button className="btn secondary small" onClick={() => setTab('settings')}>
-            Zu den Einstellungen
+            Go to settings
           </button>
         </Callout>
       )}

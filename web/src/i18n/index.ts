@@ -37,6 +37,10 @@ export const localeNames = () => {
 };
 
 let current: Locale = UI_LOCALE_LOCK ?? SOURCE_LOCALE;
+// Pin <html lang> as soon as the i18n module loads so browsers never briefly inherit a German default.
+if (typeof document !== 'undefined' && UI_LOCALE_LOCK) {
+  document.documentElement.lang = UI_LOCALE_LOCK;
+}
 const catalogs = new Map<string, Catalog>();
 const pending = new Map<string, Promise<void>>();
 /** A load React's use() reads synchronously once it is done (React looks at `status`). */

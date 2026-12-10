@@ -22,17 +22,17 @@ export function Reviews() {
   const max = Math.max(1, ...stats.distribution);
   return (
     <>
-      <PageHead title="Reviews" sub="Zufriedene Kunden landen auf deinem Google-Profil, Kritik bleibt intern">
+      <PageHead title="Reviews" sub="Happy customers go to your Google profile; criticism stays internal">
         <Link to="settings/reviews" className="btn secondary">
-          Einstellungen
+          Settings
         </Link>
         <button className="btn" data-tour="reviews-request" onClick={() => setModal(true)}>
-          + Anfrage senden
+          + Send request
         </button>
       </PageHead>
       <SortableGrid id="reviews-stats" className="stats" data-tour="reviews-stats">
-        <Stat label="Durchschnitt" value={stats.average ? `${stats.average} ★` : '–'} />
-        <Stat label="Reply" value={stats.responses} sub={`von ${stats.sent} Anfragen`} />
+        <Stat label="Average" value={stats.average ? `${stats.average} ★` : '–'} />
+        <Stat label="Reply" value={stats.responses} sub={`of ${stats.sent} requests`} />
         <div className="card">
           {[5, 4, 3, 2, 1].map((n) => (
             <div key={n} className="row" style={{ alignItems: 'center', gap: 6 }}>
@@ -49,8 +49,8 @@ export function Reviews() {
       <Slot name="reviews.panel" />
       <MoreFields id="reviews-widget" label="Review widget for your website">
         <div className="card" data-tour="reviews-widget">
-          <h2>Bewertungs-Widget für deine Webseite</h2>
-          <p className="muted">Zeigt Bewertungen ab 4★, deren Verfasser zugestimmt haben – und, wenn verbunden, Google und die weiteren Plattformen.</p>
+          <h2>Review widget for your website</h2>
+          <p className="muted">Shows reviews from 4★ whose authors consented – and, when connected, Google and other platforms.</p>
           <CodeBox text={widget} />
         </div>
       </MoreFields>
@@ -59,9 +59,9 @@ export function Reviews() {
           <thead>
             <tr>
               <th>Kontakt</th>
-              <th>Bewertung</th>
+              <th>Rating</th>
               <th>Kommentar</th>
-              <th>Öffentlich</th>
+              <th>Public</th>
               <th>Datum</th>
             </tr>
           </thead>
@@ -71,13 +71,13 @@ export function Reviews() {
                 <td>{r.contact_id ? <Link to={`contacts/${r.contact_id}`}>{name(r)}</Link> : '–'}</td>
                 <td>{r.rating ? <span className="g-stars" aria-label={`${r.rating} von 5 Sternen`}>{'★'.repeat(r.rating) + '☆'.repeat(5 - r.rating)}</span> : <span className="muted">ausstehend</span>}</td>
                 <td>{r.comment}</td>
-                <td>{r.rating ? <Check checked={!!r.public} onChange={(v) => act(() => api.patch(`/api/reviews/${r.id}`, { public: v })).then(data.reload)} label="" aria="Öffentlich zeigen" /> : null}</td>
+                <td>{r.rating ? <Check checked={!!r.public} onChange={(v) => act(() => api.patch(`/api/reviews/${r.id}`, { public: v })).then(data.reload)} label="" aria="Show publicly" /> : null}</td>
                 <td className="muted">{dt(r.responded_at || r.created_at)}</td>
               </tr>
             ))}
           </tbody>
         </table>
-        {!requests.length && <Empty>Noch keine Anfragen. Tipp: Workflow-Vorlage „Nach dem Termin: Bewertung anfragen“.</Empty>}
+        {!requests.length && <Empty>No requests yet. Tip: workflow template “After the appointment: ask for a review”.</Empty>}
       </div>
       {modal && (
         <Modal title="Request a review" onClose={() => setModal(false)}>
@@ -92,7 +92,7 @@ export function Reviews() {
               <span>
                 {name(c)} <span className="muted">{c.email}</span>
               </span>
-              <button className="btn small" onClick={() => act(() => api.post('/api/reviews/request', { contact_id: c.id, channel }), 'Anfrage gesendet').then(() => (setModal(false), data.reload()))}>
+              <button className="btn small" onClick={() => act(() => api.post('/api/reviews/request', { contact_id: c.id, channel }), 'Request sent').then(() => (setModal(false), data.reload()))}>
                 Senden
               </button>
             </div>

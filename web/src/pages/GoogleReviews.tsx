@@ -15,7 +15,7 @@ const de = (n: number, digits = 1) => n.toLocaleString('de-DE', { minimumFractio
 
 /** Small trend line: history in the muted ink, the latest value in the accent; every point has a hover title. */
 function Sparkline({ points, label, format }: { points: { day: string; v: number }[]; label: string; format: (v: number) => string }) {
-  if (points.length < 2) return <div className="muted small">Verlauf ab dem nächsten Abruf</div>;
+  if (points.length < 2) return <div className="muted small">History from the next fetch</div>;
   const w = 160;
   const h = 34;
   const pad = 4;
@@ -59,8 +59,8 @@ export function GoogleReviewsPanel() {
   if (!g.configured) {
     return (
       <div className="card google-connect" data-tour="google-panel">
-        <Icon name="place" /> <strong>Google-Bewertungen hier anzeigen:</strong> Sterne, Anzahl und neue Rezensionen deines Google-Unternehmensprofils, täglich aktualisiert – mit verbundenem Profil auch antworten und Beiträge veröffentlichen.{' '}
-        <Link to="settings/reviews">Jetzt verbinden</Link>
+        <Icon name="place" /> <strong>Show Google reviews here:</strong> stars, count and new reviews from your Google Business profile, updated daily – with a connected profile you can also reply and publish posts.{' '}
+        <Link to="settings/reviews">Connect now</Link>
       </div>
     );
   }
@@ -73,7 +73,7 @@ export function GoogleReviewsPanel() {
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <div>
           <h2 style={{ marginBottom: 2 }}>
-            Google <Badge tone="blue">{g.place?.name || 'Unternehmensprofil'}</Badge>
+            Google <Badge tone="blue">{g.place?.name || 'Business profile'}</Badge>
           </h2>
           <div className="muted small">
             {g.place?.address}
@@ -89,19 +89,19 @@ export function GoogleReviewsPanel() {
               setBusy(true);
               const r = await act(() => api.post('/api/google-reviews/sync'));
               setBusy(false);
-              if (r) toast(r.new ? `${r.new} neue Bewertung${r.new === 1 ? '' : 'en'}` : 'Aktuell – nichts Neues');
+              if (r) toast(r.new ? `${r.new} new review${r.new === 1 ? '' : 's'}` : 'Up to date – nothing new');
               void data.reload();
             }}
           >
-            <Icon name="refresh" size={14} /> Jetzt abrufen
+            <Icon name="refresh" size={14} /> Fetch now
           </button>
           {g.place && (
             <>
               <a className="btn small secondary" href={g.place.reviews_url} target="_blank" rel="noopener noreferrer">
-                <Icon name="external" size={14} /> Auf Google ansehen
+                <Icon name="external" size={14} /> View on Google
               </a>
               <a className="btn small secondary" href={g.place.manage_url} target="_blank" rel="noopener noreferrer">
-                Unternehmensprofil
+                Business profile
               </a>
             </>
           )}
@@ -109,7 +109,7 @@ export function GoogleReviewsPanel() {
       </div>
       <SortableGrid id="google-reviews.stats" className="stats" style={{ marginTop: 12 }}>
         <Stat
-          label="Google-Bewertung"
+          label="Google review"
           value={g.rating != null ? `${de(g.rating)} ★` : '–'}
           sub={
             <>
@@ -119,7 +119,7 @@ export function GoogleReviewsPanel() {
           }
         />
         <Stat
-          label="Bewertungen auf Google"
+          label="Reviews on Google"
           value={g.total ?? '–'}
           sub={
             <>
@@ -152,7 +152,7 @@ export function GoogleReviewsPanel() {
                   <Badge>Google</Badge>
                   {r.contact_id && <Link to={`contacts/${r.contact_id}`}>Kontakt</Link>}
                   {!(business && String(r.review_key).startsWith('accounts/')) && (
-                    <a className="btn small secondary" href={r.link} target="_blank" rel="noopener noreferrer" title="Öffnet the Bewertung on Google – as Inhaber des Profils kannst du dort antworten">
+                    <a className="btn small secondary" href={r.link} target="_blank" rel="noopener noreferrer" title="Opens the review on Google – as the profile owner you can reply there">
                       Auf Google antworten
                     </a>
                   )}
@@ -177,8 +177,8 @@ export function GoogleReviewsPanel() {
       )}
       <p className="muted small" style={{ marginBottom: 0 }}>
         {business
-          ? `Über das verbundene Unternehmensprofil (${g.business.account_email}): alle Rezensionen, täglich aktualisiert. Antworten erscheinen sofort öffentlich auf Google.`
-          : 'Google gibt pro Abruf höchstens 5 Rezensionen heraus (the relevantesten); new sammeln sich here täglich to. Antworten geht in Google-Unternehmensprofil – or here, wenn es under Settings → Bewertungen connected is.'}
+          ? `Via the connected Business profile (${g.business.account_email}): all reviews, updated daily. Replies appear publicly on Google immediately.`
+          : 'Google returns at most 5 reviews per fetch (the most relevant); new ones collect here daily. Reply in the Google Business profile – or here when connected under Settings → Reviews.'}
       </p>
     </div>
     {business && <GooglePostsPanel />}
@@ -208,19 +208,19 @@ export function GoogleReviewSettings() {
     if (!r) return;
     data.setData(r);
     if (r.sync?.error) toast(`Gespeichert, aber der Abruf klappte nicht: ${r.sync.error}`);
-    else if (r.sync) toast(`Verbunden: ${String(r.sync.rating ?? '–').replace('.', ',')} ★ aus ${r.sync.total ?? 0} Bewertungen`);
+    else if (r.sync) toast(`Connected: ${String(r.sync.rating ?? '–')} ★ from ${r.sync.total ?? 0} reviews`);
     else toast('Saved');
   };
   return (
     <div className="card" style={{ maxWidth: 720 }} data-tour="google-places">
       <h2>
-        <Icon name="place" size={18} /> Google-Bewertungen
+        <Icon name="place" size={18} /> Google reviews
       </h2>
       <p className="muted small">
-        Holt einmal am Tag Sterne, Anzahl und die neuesten Rezensionen deines Google-Unternehmensprofils (Places API). Neue Bewertungen bis 3★ gehen als E-Mail ans Team und können Workflows starten
-        (Auslöser „Neue Google-Bewertung“).
+        Fetches stars, count and the latest reviews from your Google Business profile once a day (Places API). New reviews up to 3★ email the team and can start workflows
+        (trigger “New Google review”).
       </p>
-      <Field label="Google Places API-Schlüssel" hint={<>Google Cloud Console → APIs & Dienste → „Places API (New)“ aktivieren → Anmeldedaten → API-Schlüssel erstellen und auf die Places API beschränken. Wird verschlüsselt gespeichert. <SignupLink id="google_cloud" /></>}>
+      <Field label="Google Places API key" hint={<>Google Cloud Console → APIs & Services → enable “Places API (New)” → Credentials → create an API key and restrict it to the Places API. Stored encrypted. <SignupLink id="google_cloud" /></>}>
         <Input type="password" value={key} onChange={setKey} placeholder="AIza…" autoComplete="new-password" />
       </Field>
       <Field label="Place ID" hint={s.place_name ? `${s.place_name}${s.place_address ? ` · ${s.place_address}` : ''}` : 'with „Place ID finden“ suchen or direkt eintragen (beginnt meist with ChIJ).'}>
@@ -269,7 +269,7 @@ export function GoogleReviewSettings() {
               </button>
             </div>
           ))}
-          {!found.length && <p className="muted small">Nichts gefunden – anders schreiben oder den Ort ergänzen.</p>}
+          {!found.length && <p className="muted small">Nothing found – try different wording or add the place.</p>}
         </div>
       )}
       <div className="actions" style={{ marginTop: 12 }}>
@@ -279,7 +279,7 @@ export function GoogleReviewSettings() {
         {s.api_key_set && s.place_id && (
           <button
             className="btn danger"
-            onClick={async () => confirmAsk('Google-Bewertungen trennen? Gespeicherte Google-Rezensionen and the Verlauf are deleted.') && (await act(() => api.del('/api/google-reviews/settings'), 'Disconnected')) && data.reload()}
+            onClick={async () => confirmAsk('Disconnect Google reviews? Saved Google reviews and the history will be deleted.') && (await act(() => api.del('/api/google-reviews/settings'), 'Disconnected')) && data.reload()}
           >
             Trennen
           </button>
@@ -294,13 +294,13 @@ export function GoogleReviewSettings() {
       {s.write_review_url && (
         <>
           <hr />
-          <Field label="Direktlink „Bewertung schreiben“" hint="for „Öffentliches Bewertungsprofil“ oben: zufriedene Kunden landen damit direkt in Google-Bewertungsformular.">
-            <ShareLink url={s.write_review_url} title="Google-Bewertung schreiben" />
+          <Field label="Direct “Write a review” link" hint="For the public review profile above: happy customers land directly on the Google review form.">
+            <ShareLink url={s.write_review_url} title="Write a Google review" />
           </Field>
         </>
       )}
       <p className="muted small" style={{ marginBottom: 0 }}>
-        Direkt antworten und Beiträge veröffentlichen geht mit verbundenem Google-Unternehmensprofil (oben); sonst öffnet „Auf Google antworten“ die Bewertung bei Google.
+        Replying and publishing posts needs a connected Google Business profile (above); otherwise “Reply on Google” opens the review on Google.
       </p>
     </div>
   );

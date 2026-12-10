@@ -8,41 +8,41 @@ import { SortableGrid } from '../sortable/Sortable';
 
 /**
  * Personal (HR basics): employees, absences with approval, team calendar, vacation accounts, checklists, working-time overview.
- * Everybody gets "Mein Bereich" (their own record only); HR staff (area "People", granted explicitly) get the rest.
+ * Everybody gets "My area" (their own record only); HR staff (area "People", granted explicitly) get the rest.
  * Salary and other sensitive fields sit behind a second gate – see docs/backoffice.md.
  */
 
-export const ABS_TYPES: [string, string][] = [['vacation', 'Holiday'], ['sick', 'Krankmeldung'], ['other', 'Other']];
+export const ABS_TYPES: [string, string][] = [['vacation', 'Holiday'], ['sick', 'Sick leave'], ['other', 'Other']];
 export const absLabel = (a: { type: string; label?: string }) => (a.type === 'other' && a.label ? a.label : ABS_TYPES.find(([k]) => k === a.type)?.[1] ?? a.type);
-export const ABS_STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = { requested: ['Beantragt', 'yellow'], approved: ['Approved', 'green'], rejected: ['Rejected', 'red'], cancelled: ['Withdrawn', 'gray'] };
+export const ABS_STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = { requested: ['Requested', 'yellow'], approved: ['Approved', 'green'], rejected: ['Rejected', 'red'], cancelled: ['Withdrawn', 'gray'] };
 export const period = (a: { start_date: string; end_date: string }) => (a.start_date === a.end_date ? germanDate(a.start_date) : `${germanDate(a.start_date)} – ${germanDate(a.end_date)}`);
 export const days = (n: number) => `${qty(n)} ${n === 1 ? 'Day' : 'Days'}`;
 
 const HR_TABS: [string, string][] = [
   ['overview', 'Overview'],
-  ['employees', 'Member'],
+  ['employees', 'Members'],
   ['absences', 'Absences'],
-  ['calendar', 'Teamkalender'],
-  ['time', 'Arbeitszeit'],
+  ['calendar', 'Team calendar'],
+  ['time', 'Working time'],
   ['checklists', 'Checklists'],
-  ['holidays', 'Feiertage'],
+  ['holidays', 'Public holidays'],
   ['settings', 'Settings'],
-  ['me', 'Mein Bereich'],
+  ['me', 'My area'],
 ];
 
 export function Hr({ tab }: { tab?: string }) {
   const me = useLoad(() => api.get('/api/me/hr'), []);
   const m = me.data;
   if (!m) return me.error ? <p style={{ color: 'var(--red)' }}>{me.error}</p> : <Spinner />;
-  const tabs = m.is_hr ? HR_TABS : [['me', 'Mein Bereich']];
+  const tabs = m.is_hr ? HR_TABS : [['me', 'My area']];
   const t = tabs.some(([k]) => k === tab) ? tab! : m.is_hr ? 'overview' : 'me';
   return (
     <>
-      <PageHead title="People" sub={m.is_hr ? 'Mitarbeiter, Abwesenheiten, Urlaub and Checklisten.' : 'Deine Abwesenheiten, dein Urlaub and deine Unterlagen.'} />
+      <PageHead title="People" sub={m.is_hr ? 'Employees, absences, leave and checklists.' : 'Your absences, leave and documents.'} />
       {m.is_hr && !m.can_sensitive && (
         <div className="bo-note compact" role="note">
           <Icon name="lock" size={16} />
-          <span>Gehalt, Bankdaten, Steuer-ID und andere sensible Felder sind für dich gesperrt – sie sehen nur Administratoren und die in den Einstellungen freigegebenen Personen.</span>
+          <span>Salary, bank details, tax ID and other sensitive fields are locked for you – only administrators and people granted access in Settings can see them.</span>
         </div>
       )}
       {tabs.length > 1 && <Tabs tabs={tabs as [string, string][]} value={t} onChange={(v) => navigate(`personal/${v}`)} />}
@@ -70,14 +70,14 @@ function Overview() {
   return (
     <>
       <SortableGrid id="hr-stats" className="stats" data-tour="hr-stats">
-        <Stat label="Aktive Mitarbeiter" value={s?.employees ?? '–'} />
+        <Stat label="Active employees" value={s?.employees ?? '–'} />
         <Stat label="Open requests" value={<span className={s?.pending_requests ? 'bo-neg' : undefined}>{s?.pending_requests ?? '–'}</span>} />
-        <Stat label="Heute im Urlaub" value={away.vacation ?? 0} />
-        <Stat label="Heute abwesend (krank, sonstiges)" value={(away.sick ?? 0) + (away.other ?? 0)} />
-        <Stat label="Offene Checklisten" value={s?.open_checklists ?? '–'} />
+        <Stat label="On leave today" value={away.vacation ?? 0} />
+        <Stat label="Away today (sick, other)" value={(away.sick ?? 0) + (away.other ?? 0)} />
+        <Stat label="Open checklists" value={s?.open_checklists ?? '–'} />
       </SortableGrid>
       <div className="card" data-tour="hr-requests">
-        <h2>Anträge zur Entscheidung</h2>
+        <h2>Requests to decide</h2>
         {req.loading && !req.data ? (
           <Spinner />
         ) : (req.data ?? []).length ? (
@@ -124,7 +124,7 @@ export function DecideModal({ a, decision, url, onClose, onDone }: { a: any; dec
       onClose={onClose}
       footer={
         <>
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
           <button className={`btn${decision === 'rejected' ? ' danger' : ''}`} onClick={async () => (await act(() => api.post(url, { note, ...(force ? { force: true } : {}), ...(url.includes('/api/me/') ? { decision } : {}) }), decision === 'approved' ? 'Approved' : 'Rejected')) && onDone()}>
             {decision === 'approved' ? 'Genehmigen' : 'Reject'}
           </button>
@@ -359,7 +359,7 @@ export function AbsenceModal({ mode, employees, employeeId, onClose, onDone }: {
       onClose={onClose}
       footer={
         <>
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
           <button
             className="btn"
             onClick={async () => {
@@ -556,18 +556,18 @@ function HrSettings({ onChange }: { onChange: () => void }) {
   return (
     <>
       <div className="card" data-tour="hr-settings">
-        <h2>Urlaub und Feiertage</h2>
+        <h2>Leave and public holidays</h2>
         <div className="grid3">
-          <Field label="Bundesland for Feiertage" hint="Pro Mitarbeiter abweichend einstellbar">
+          <Field label="Federal state for public holidays" hint="Pro Mitarbeiter abweichend einstellbar">
             <Select value={f.default_state} onChange={set('default_state')} options={Object.entries(s.data.states)} />
           </Field>
           <Field label="Urlaubstage pro Jahr (Vorgabe)">
             <Input value={f.default_vacation_days} onChange={set('default_vacation_days')} inputMode="decimal" />
           </Field>
-          <Field label="Resturlaub verfällt am (MM-TT)" hint="Leer = verfällt never. Üblich: 03-31">
+          <Field label="Carry-over leave expires on (MM-DD)" hint="Empty = never expires. Common: 03-31">
             <Input value={f.carryover_expiry} onChange={set('carryover_expiry')} placeholder="03-31" />
           </Field>
-          <Field label="Höchstens übertragbare days" hint="Empty = unlimited">
+          <Field label="Max carry-over days" hint="Empty = unlimited">
             <Input value={f.carryover_max_days} onChange={set('carryover_max_days')} inputMode="decimal" />
           </Field>
         </div>
@@ -576,7 +576,7 @@ function HrSettings({ onChange }: { onChange: () => void }) {
       <div className="card" data-tour="hr-sensitive-access">
         <h2>Zugriff auf sensible Daten</h2>
         <p className="muted small">
-          Gehalt, IBAN, Steuer-ID, Sozialversicherungsnummer, Steuerklasse, Krankenkasse, Geburtsdatum und „vertrauliche“ Dokumente sehen nur Administratoren und die hier angehakten Personen – und nur in der Oberfläche (nie über API-Schlüssel, MCP oder die App). Jeder Zugriff wird im Protokoll festgehalten. Die Personen brauchen außerdem den Bereich „Personal“.
+          Salary, IBAN, tax ID, social-security number, tax class, health insurer, date of birth and “confidential” documents are visible only to administrators and the people ticked here – and only in the UI (never via API keys, MCP or the app). Every access is logged. Those people also need the People area.
         </p>
         {canEdit ? (
           (users.data ?? []).filter((u: any) => u.role !== 'admin').length ? (
@@ -587,10 +587,10 @@ function HrSettings({ onChange }: { onChange: () => void }) {
             <p className="muted">Es gibt keine weiteren Logins in diesem Sub-Account.</p>
           )
         ) : (
-          <p className="muted">Nur Administratoren und bereits freigegebene Personen können diese Liste ändern.</p>
+          <p className="muted">Only administrators and already granted people can change this list.</p>
         )}
       </div>
-      <button className="btn" onClick={save}>Speichern</button>
+      <button className="btn" onClick={save}>Save</button>
     </>
   );
 }

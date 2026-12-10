@@ -24,6 +24,7 @@ import { openSettings, sealSettings } from './secrets.js';
 import { serveStatic } from './static.js';
 import { sha256 } from './util.js';
 import { errorText } from '../i18n/errors-en.js';
+import { FUSION_UI_EN } from '../i18n/fusion-en.js';
 import { ensureLocalGuestSession } from '../services/local-guest.js';
 
 export interface Config {
@@ -416,7 +417,15 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   if (!found) {
     // The web app's files: GET and HEAD alike (a HEAD request used to get a 404 JSON with no-store).
     if ((method === 'GET' || method === 'HEAD') && !path.startsWith('/api/')) {
-      return serveStatic(req, res, { root: app.config.webDir, path, htmlHeaders: () => ({ 'content-security-policy': contentSecurityPolicy(app) }) });
+      return serveStatic(req, res, {
+        root: app.config.webDir,
+        path,
+        htmlHeaders: () => ({
+          'content-security-policy': contentSecurityPolicy(app),
+          // Artemis Fusion: declare English on the SPA shell so browsers do not inherit German from PWA/public defaults.
+          ...(FUSION_UI_EN ? { 'content-language': 'en' } : {}),
+        }),
+      });
     }
     return send(res, 404, { error: 'Nicht gefunden' });
   }

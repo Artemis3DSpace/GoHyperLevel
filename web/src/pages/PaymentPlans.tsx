@@ -11,9 +11,9 @@ import { SortableGrid } from '../sortable/Sortable';
  */
 
 const ON_DEFAULT: [string, string][] = [
-  ['pause', 'Zugang pausieren (kommt zurück, sobald bezahlt is)'],
-  ['revoke', 'Zugang entziehen'],
-  ['keep', 'Zugang behalten (nur benachrichtigen)'],
+  ['pause', 'Pause access (restored once paid)'],
+  ['revoke', 'Revoke access'],
+  ['keep', 'Keep access (notify only)'],
 ];
 const FILTERS: [string, string][] = [
   ['', 'View All Purchases'],
@@ -44,7 +44,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
   const count = Math.round(Number(f.interval_count));
   const prod = products.find((p) => p.id === f.product_id);
   const problem = !prod
-    ? 'Please a Produkt wählen.'
+    ? 'Please choose a product.'
     : !(n >= 2 && n <= 60)
       ? 'Raten: 2 bis 60.'
       : !(count >= 1 && count <= (f.interval === 'week' ? 52 : 12))
@@ -66,7 +66,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
   };
   return (
     <Modal
-      title={plan ? 'Ratenplan bearbeiten' : 'Neuer Ratenplan'}
+      title={plan ? 'Payment plan bearbeiten' : 'New payment plan'}
       onClose={onClose}
       footer={
         <>
@@ -79,7 +79,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
         </>
       }
     >
-      {plan && <Callout tone="info">Bestehende Käufe behalten die Bedingungen, zu denen sie gekauft wurden. Die Änderung gilt für neue Käufe.</Callout>}
+      {plan && <Callout tone="info">Existing purchases keep the terms they were bought under. The change applies to new purchases.</Callout>}
       <Field label="Produkt *" hint="Ratenzahlung gibt es for Einmal-Produkte, not for Abos.">
         <Select value={f.product_id} onChange={(v) => set({ product_id: v })} options={products.map((p) => [p.id, `${p.name} · ${money(p.price_cents, p.currency)}`] as [string, string])} />
       </Field>
@@ -102,7 +102,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
           <Select value={f.interval} onChange={(v) => set({ interval: v })} options={[['month', 'Monat(e)'], ['week', 'Woche(n)']]} />
         </Field>
       </div>
-      <Field label="Erste Rate abweichend (optional)" hint="to Beispiel a höhere Anzahlung. Leer = alle Raten gleich.">
+      <Field label="Different first instalment (optional)" hint="e.g. a higher deposit. Empty = equal instalments.">
         <Input inputMode="decimal" value={f.first} onChange={(v) => set({ first: v })} placeholder="150,00" />
       </Field>
       <Field label="Wenn eine Rate nicht eingezogen werden kann">
@@ -118,7 +118,7 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
           </strong>{' '}
           · insgesamt {money(total!)}
           {price !== null && total !== null && total < price && <p className="small">Achtung: Die Summe liegt unter dem Preis des Produkts ({money(price)}).</p>}
-          {price !== null && total !== null && total > price && <p className="small">Die Summe liegt über dem Einmalpreis ({money(price)}) – ein Ratenaufschlag. Das ist erlaubt, muss aber auf der Kaufseite klar erkennbar sein.</p>}
+          {price !== null && total !== null && total > price && <p className="small">The total is above the one-off price ({money(price)}) – an instalment surcharge. That is allowed, but must be clear on the purchase page.</p>}
         </Callout>
       )}
     </Modal>
@@ -135,14 +135,14 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
     );
   const s = data;
   const toggle = async (on: boolean) => {
-    if (await act(() => api.post(`/api/payment-plans/subscriptions/${id}/access`, { on }), on ? 'Zugang fortgesetzt' : 'Zugang pausiert')) {
+    if (await act(() => api.post(`/api/payment-plans/subscriptions/${id}/access`, { on }), on ? 'Access resumed' : 'Access paused')) {
       reload();
       onChanged();
     }
   };
   const cancel = async () => {
-    if (!confirmAsk(`Den Ratenplan beenden? Stripe bucht dann keine weiteren Raten ab (bisher bezahlt: ${s.paid_count} von ${s.installments}).`)) return;
-    if (await act(() => api.post(`/api/payment-plans/subscriptions/${id}/cancel`), 'Ratenplan beendet')) {
+    if (!confirmAsk(`Den Payment plan beenden? Stripe bucht dann keine weiteren Raten ab (bisher bezahlt: ${s.paid_count} von ${s.installments}).`)) return;
+    if (await act(() => api.post(`/api/payment-plans/subscriptions/${id}/cancel`), 'Payment plan beendet')) {
       reload();
       onChanged();
     }
@@ -157,12 +157,12 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
         <>
           {s.contact_id && s.access === 'active' && s.status !== 'completed' && (
             <button className="btn secondary" onClick={() => toggle(false)}>
-              Zugang pausieren
+              Pause access
             </button>
           )}
           {s.contact_id && s.access !== 'active' && (
             <button className="btn secondary" onClick={() => toggle(true)}>
-              Zugang fortsetzen
+              Resume access
             </button>
           )}
           {!ended && (
@@ -198,7 +198,7 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
                 <th>Rate</th>
                 <th>Betrag</th>
                 <th>Bezahlt am</th>
-                <th>Rechnung</th>
+                <th>Invoice</th>
               </tr>
             </thead>
             <tbody>
@@ -207,7 +207,7 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
                   <td>{p.number}</td>
                   <td>{money(p.amount_cents, s.currency)}</td>
                   <td>{dt(p.paid_at)}</td>
-                  <td>{p.invoice_id ? <Link to={`invoices/${p.invoice_id}`}>Beleg öffnen</Link> : '–'}</td>
+                  <td>{p.invoice_id ? <Link to={`invoices/${p.invoice_id}`}>Open invoice</Link> : '–'}</td>
                 </tr>
               ))}
             </tbody>
@@ -224,7 +224,7 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
               .filter((j: any) => j.status !== 'done')
               .map((j: any, i: number) => (
                 <li key={i}>
-                  {j.kind === 'cancel_at' ? 'Ende nach der letzten Rate bei Stripe setzen' : j.kind} – Versuch {j.attempts}, nächster {dt(j.next_at)}
+                  {j.kind === 'cancel_at' ? 'Set end after the last instalment in Stripe' : j.kind} – attempt {j.attempts}, next {dt(j.next_at)}
                   {j.error ? ` (${j.error})` : ''}
                 </li>
               ))}
@@ -254,39 +254,39 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
     all.reload();
   };
   const remove = async (p: any) => {
-    if (!confirmAsk(`Den Plan „${p.name || p.label}“ löschen? Bestehende Käufe laufen mit ihren Bedingungen weiter.`)) return;
+    if (!confirmAsk(`Delete plan “${p.name || p.label}”? Existing purchases continue under their original terms.`)) return;
     if (await act(() => api.del(`/api/payment-plans/${p.id}`), 'Plan deleted')) refresh();
   };
   const byProduct = oneTime.map((p) => ({ product: p, plans: (plans.data ?? []).filter((x) => x.product_id === p.id) }));
 
   return (
     <div className="cr cr-plans">
-      <PageHead title="Payment plans" sub="Kunden zahlen in Raten – Stripe zieht a and hört after the letzten Rate von selbst on. the Zugang folgt the payment.">
+      <PageHead title="Payment plans" sub="Customers pay in instalments – Stripe collects each instalment and stops after the last one. Access follows payment.">
         <button className="btn" data-tour="plans-new" disabled={!oneTime.length} onClick={() => setEditing({})}>
-          <Icon name="repeat" /> Neuer Ratenplan
+          <Icon name="repeat" /> New payment plan
         </button>
       </PageHead>
       {stripe.data && !stripe.data.connected && (
         <Callout tone="warn" tour="plans-stripe">
-          <strong>Stripe ist noch nicht verbunden.</strong> Ratenzahlung läuft über Stripe-Abos – trage unter <Link to="settings/stripe">Einstellungen → Stripe</Link> deinen Schlüssel ein und richte den Webhook ein (siehe Anleitung).
+          <strong>Stripe is not connected yet.</strong> Instalments run through Stripe subscriptions – add your key under <Link to="settings/stripe">Settings → Stripe</Link> and set up the webhook (see guide).
         </Callout>
       )}
       <SortableGrid id="plans-stats" className="stats" data-tour="plans-stats">
-        <Stat label="Laufende Käufe" value={count('active')} />
-        <Stat label="Ausgefallen" value={count('defaulted')} sub={count('defaulted') ? 'payment klären' : undefined} />
+        <Stat label="Active purchases" value={count('active')} />
+        <Stat label="Defaulted" value={count('defaulted')} sub={count('defaulted') ? 'resolve payment' : undefined} />
         <Stat label="Completed" value={count('completed')} />
         <Stat label="Noch offen (laufend + ausgefallen)" value={money(openCents)} />
       </SortableGrid>
       <Tabs
         tabs={[
-          ['purchases', `Käufe${all.data ? ` (${all.data.length})` : ''}`],
+          ['purchases', `Purchases${all.data ? ` (${all.data.length})` : ''}`],
           ['plans', 'Blueprints'],
         ]}
         value={tab}
         onChange={setTab}
       />
       {tab === 'purchases' && (
-        <Panel title="Installment purchases" sub="Wer zahlt wie weit? Ein Klick zeigt die bezahlten Raten." wide tour="plans-purchases" actions={<Select value={status} onChange={setStatus} aria="Status" options={FILTERS} />}>
+        <Panel title="Installment purchases" sub="Who has paid how far? One click shows the paid instalments." wide tour="plans-purchases" actions={<Select value={status} onChange={setStatus} aria="Status" options={FILTERS} />}>
           {subs.loading && !subs.data ? (
             <Spinner />
           ) : subs.data?.length ? (
@@ -312,7 +312,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
               ))}
             </div>
           ) : (
-            <Empty>{status ? 'No Käufe with diesem Status.' : 'Noch kein Kauf mit Ratenzahlung. Lege einen Plan an – er erscheint dann auf der Kaufseite des Produkts.'}</Empty>
+            <Empty>{status ? 'No purchases with this status.' : 'No instalment purchases yet. Create a plan – it then appears on the product purchase page.'}</Empty>
           )}
         </Panel>
       )}
@@ -320,7 +320,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
         <div className="cr-panels" data-tour="plans-list">
           {!oneTime.length && !products.loading && (
             <Panel title="Noch kein Einmal-Produkt" wide>
-              <Empty action={<Link to="products" className="btn">Zu den Produkten</Link>}>Ratenzahlung gibt es für Produkte mit Einmalpreis. Lege zuerst eines an.</Empty>
+              <Empty action={<Link to="products" className="btn">Go to products</Link>}>Instalments are available for products with a one-off price. Create one first.</Empty>
             </Panel>
           )}
           {byProduct.map(({ product, plans: list }) => (

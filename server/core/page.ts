@@ -1,13 +1,16 @@
+import { fe } from '../i18n/fusion-en.js';
 import { escapeHtml } from './template.js';
 
 /** Shell for the public, server-rendered pages (booking, forms, funnels, invoices, reviews). */
 export function publicPage(opts: { title: string; body: string; head?: string; color?: string; embed?: boolean; description?: string }): string {
   const color = /^#[0-9a-f]{3,8}$/i.test(opts.color ?? '') ? opts.color : '#2563eb';
+  const lang = fe('de', 'en');
   return `<!doctype html>
-<html lang="de">
+<html lang="${lang}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="content-language" content="${lang}">
 <title>${escapeHtml(opts.title)}</title>
 ${opts.description ? `<meta name="description" content="${escapeHtml(opts.description)}">` : ''}
 <style>
@@ -47,7 +50,10 @@ export function messagePage(title: string, message: string): string {
 
 /** For public pages that only work with JavaScript (booking, webinar, review): a short hint for visitors without it, like the forms have. */
 export function noscriptNotice(what: string): string {
-  return `<noscript><p class="error">Bitte JavaScript einschalten, um ${escapeHtml(what)}.</p></noscript>`;
+  return fe(
+    `<noscript><p class="error">Bitte JavaScript einschalten, um ${escapeHtml(what)}.</p></noscript>`,
+    `<noscript><p class="error">Please enable JavaScript to use ${escapeHtml(what)}.</p></noscript>`,
+  );
 }
 
 /** Serializes data for a <script> block without letting it close the tag. */

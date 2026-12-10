@@ -94,7 +94,7 @@ describe('service worker – number on the app icon', () => {
     const w = worker();
     await w.fire('push', { data: { json: () => { throw new Error('bad'); }, text: () => '' } });
     expect(w.shown).toHaveLength(1);
-    expect(w.shown[0].title).toBe('Neue Benachrichtigung');
+    expect(w.shown[0].title).toBe('New notification');
   });
 });
 
@@ -178,8 +178,9 @@ describe('service worker – offline page and answer cache', () => {
     const res = await w.fire('fetch', { request: { url: `${ORIGIN}/app/contacts`, method: 'GET', mode: 'navigate', headers: new Headers() } });
     expect(res!.status).toBe(503);
     const html = await res!.text();
-    expect(html).toContain('Du bist offline');
-    expect(html).toContain('Erneut versuchen');
+    expect(html).toContain('You are offline');
+    expect(html).toContain('lang="en"');
+    expect(html).toContain('Try again');
     expect(html).toContain('viewport-fit=cover');
     expect(html).toContain('env(safe-area-inset-bottom)');
     expect(html).toContain('prefers-color-scheme:dark');
@@ -189,7 +190,7 @@ describe('service worker – offline page and answer cache', () => {
   it('keeps at most 80 answers per device and drops the oldest first', async () => {
     const w = worker({ fetch: (url) => new Response(JSON.stringify({ n: url.searchParams.get('n') }), { headers: { 'content-type': 'application/json' } }) });
     for (let i = 0; i < 100; i++) await w.fire('fetch', { request: { url: `${ORIGIN}/api/contacts?n=${i}`, method: 'GET', mode: 'cors', headers: new Headers({ 'x-location-id': 'l1' }) } });
-    const keys = [...w.store.get('pghl-api-v2')!.keys()];
+    const keys = [...w.store.get('pghl-api-v3-en')!.keys()];
     expect(keys).toHaveLength(80);
     expect(keys.some((k) => k.includes('n=0&') || k.includes('n=0 '))).toBe(false);
     expect(keys.some((k) => k.includes('n=99&'))).toBe(true);

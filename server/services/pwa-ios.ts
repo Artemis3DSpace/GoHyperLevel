@@ -3,6 +3,7 @@ import { crc32, deflateSync } from 'node:zlib';
 import type { Cmd } from './canvas-path.js';
 import { rasterize, type Bitmap } from './canvas-png.js';
 import type { Prim } from './canvas-render.js';
+import { fe } from '../i18n/fusion-en.js';
 import { DEFAULT_NAME, SPLASH_BG, type Scheme } from './pwa-devices.js';
 
 /**
@@ -90,12 +91,14 @@ export function manifestIcons(brand: PwaBrand, key = '') {
 export function appManifest(brand: PwaBrand, key = '') {
   const icon = (src: string) => [{ src, sizes: '192x192', type: 'image/png' }];
   const shortcutIcon = brand.custom ? `/pwa/icon/icon-192.png${key ? `?v=${key}` : ''}` : '/icon-192.png';
+  // Artemis Fusion locks the installable app language to English. A German `lang` here is a
+  // primary Chrome Translate / OS language signal even when index.html already says lang=en.
   return {
     id: '/app',
     name: brand.name,
     short_name: shortName(brand.name),
-    description: 'CRM, Konversationen, Kalender, Aufgaben und Rechnungen',
-    lang: 'de',
+    description: fe('CRM, Konversationen, Kalender, Aufgaben und Rechnungen', 'CRM, conversations, calendar, tasks and invoices'),
+    lang: fe('de', 'en'),
     dir: 'ltr',
     start_url: '/app',
     scope: '/app',
@@ -112,10 +115,10 @@ export function appManifest(brand: PwaBrand, key = '') {
     theme_color: brand.color,
     icons: manifestIcons(brand, key),
     shortcuts: [
-      { name: 'Konversationen', url: '/app/conversations', icons: icon(shortcutIcon) },
-      { name: 'Kontakte', url: '/app/contacts', icons: icon(shortcutIcon) },
-      { name: 'Aufgaben', url: '/app/tasks', icons: icon(shortcutIcon) },
-      { name: 'Arbeitsfläche', url: '/app/workspace', icons: icon(shortcutIcon) },
+      { name: fe('Konversationen', 'Conversations'), url: '/app/conversations', icons: icon(shortcutIcon) },
+      { name: fe('Kontakte', 'Contacts'), url: '/app/contacts', icons: icon(shortcutIcon) },
+      { name: fe('Aufgaben', 'Tasks'), url: '/app/tasks', icons: icon(shortcutIcon) },
+      { name: fe('Arbeitsfläche', 'Workspace'), url: '/app/workspace', icons: icon(shortcutIcon) },
     ],
   };
 }
