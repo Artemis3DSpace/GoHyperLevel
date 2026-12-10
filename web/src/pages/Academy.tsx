@@ -13,7 +13,7 @@ import { createSandbox, deleteSandbox, resetTour, useAcademy } from '../tour/pro
 import type { Tour, TourProgress } from '../tour/types';
 
 /**
- * Akademie: guided tours through the whole app – the big journey „Firma übernehmen“ for a
+ * Academy: guided tours through the whole app – the big journey „Firma übernehmen“ for a
  * successor, one tour per area, progress and badges, the hand-over status, the practice company
  * and the printable handbook.
  */

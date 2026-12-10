@@ -51,7 +51,7 @@ const STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'blu
   inactive: ['inactive', 'gray'],
   revoked: ['revoked', 'gray'],
 };
-const SOURCE: Record<string, string> = { agency: 'Agency key', location: 'eigener Schlüssel dieses Sub-Accounts', env: 'Schlüssel from the Server-Umgebung' };
+const SOURCE: Record<string, string> = { agency: 'Agency key', location: 'own key for this sub-account', env: 'key from the server-Umgebung' };
 const CONTACT_TARGETS: [string, string][] = [
   ['email', 'Email'],
   ['phone', 'Phone'],
@@ -91,7 +91,7 @@ function useComposioReturn(onDone?: () => void) {
     const st = q.get('composio');
     if (!st) return;
     if (st === 'ok') toast(`${q.get('app') ?? 'App'} verbunden`);
-    else if (st === 'pending') toast(`${q.get('app') ?? 'App'}: Verbindung wird noch geprüft – gleich „Aktualisieren“`);
+    else if (st === 'pending') toast(`${q.get('app') ?? 'App'}: connection still being checked – try “Refresh” shortly`);
     else toastError(q.get('msg') || 'Verbinden fehlgeschlagen');
     history.replaceState(null, '', location.pathname);
     onDone?.();
@@ -224,7 +224,7 @@ function ComposioSuggestions({ q }: { q: string }) {
   return (
     <div className="cx-suggest" data-tour="apps-composio-suggest">
       <h3 className="integ-h">
-        <Icon name="apps" size={14} /> {term.length >= 2 ? `„${term}“ über Composio` : 'over 250 weitere Apps over Composio'}
+        <Icon name="apps" size={14} /> {term.length >= 2 ? `„${term}“ über Composio` : '250+ more apps via Composio'}
       </h3>
       {!st.data.configured ? (
         <p className="muted small">
@@ -327,11 +327,11 @@ function ComposioKeyCard({ v, onChange }: { v: Json; onChange: () => void }) {
           </button>
         )}
         <button className="btn small ghost" onClick={() => setOpen(!open)}>
-          {v.override ? 'Eigenen Schlüssel ändern' : 'Eigenen Schlüssel for diesen Sub-Account'}
+          {v.override ? 'Change own key' : 'Own key for this sub-account'}
         </button>
         {v.override && (
-          <button className="btn small ghost" onClick={async () => confirmAsk('Eigenen Composio-Schlüssel entfernen? Apps, the damit connected wurden, funktionieren then not mehr.') && (await act(() => api.put('/api/composio/settings', { api_key: null }), 'Removed')) && onChange()}>
-            Eigenen Schlüssel entfernen
+          <button className="btn small ghost" onClick={async () => confirmAsk('Remove own Composio key? Apps, the damit connected wurden, funktionieren then not mehr.') && (await act(() => api.put('/api/composio/settings', { api_key: null }), 'Removed')) && onChange()}>
+            Remove own key
           </button>
         )}
       </div>
@@ -344,7 +344,7 @@ function ComposioKeyCard({ v, onChange }: { v: Json; onChange: () => void }) {
       {open && (
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="grow">
-            <Field label="Composio-API-Schlüssel" hint={<>Composio → Settings → API Keys. Wird verschlüsselt gespeichert und nie wieder angezeigt. <SignupLink id="composio" /></>}>
+            <Field label="Composio API key" hint={<>Composio → Settings → API Keys. Stored encrypted and never shown again. <SignupLink id="composio" /></>}>
               <Input type="password" value={key} onChange={setKey} autoComplete="off" placeholder={v.override ? `gespeichert ${v.override_hint}` : 'ak_…'} />
             </Field>
           </div>
@@ -356,7 +356,7 @@ function ComposioKeyCard({ v, onChange }: { v: Json; onChange: () => void }) {
               if (await act(() => api.put('/api/composio/settings', { api_key: key }), 'Saved')) (setKey(''), setOpen(false), onChange());
             }}
           >
-            Speichern
+            Save
           </button>
         </div>
       )}
@@ -402,7 +402,7 @@ function Connections({ conns, onChange }: { conns: Conn[]; onChange: () => void 
                     Neu verbinden
                   </button>
                 )}
-                <button className="btn small ghost" onClick={async () => confirmAsk(`${c.toolkit_name} trennen? Auch bei Composio wird die Verbindung gelöscht; Workflows mit dieser App schlagen dann fehl.`) && (await act(() => api.del(`/api/composio/connections/${c.id}`), 'Disconnected')) && onChange()}>
+                <button className="btn small ghost" onClick={async () => confirmAsk(`${c.toolkit_name} disconnect? The connection is also removed at Composiht; Workflows mit dieser App schlagen dann fehl.`) && (await act(() => api.del(`/api/composio/connections/${c.id}`), 'Disconnected')) && onChange()}>
                   Trennen
                 </button>
               </div>
@@ -547,8 +547,8 @@ function ComposioEvents() {
                       <button className="btn small ghost" onClick={async () => (await act(() => api.patch(`/api/composio/triggers/${r.id}`, { status: r.status === 'active' ? 'paused' : 'active' }), r.status === 'active' ? 'Paused' : 'Active')) && list.reload()}>
                         {r.status === 'active' ? 'Pause' : 'Turn on'}
                       </button>
-                      <button className="btn small ghost" onClick={async () => confirmAsk(`„${r.name}“ löschen? Auch bei Composio wird der Auslöser entfernt.`) && (await act(() => api.del(`/api/composio/triggers/${r.id}`), 'Deleted')) && list.reload()}>
-                        Löschen
+                      <button className="btn small ghost" onClick={async () => confirmAsk(`Delete “${r.name}”? The trigger is also removed at Composio.`) && (await act(() => api.del(`/api/composio/triggers/${r.id}`), 'Deleted')) && list.reload()}>
+                        Delete
                       </button>
                     </td>
                   </tr>
@@ -590,7 +590,7 @@ function NewTrigger({ conns, onClose, onDone }: { conns: Conn[]; onClose: () => 
           disabled={!slug || busy}
           onClick={async () => {
             setBusy(true);
-            const r = await act(() => api.post('/api/composio/triggers', { toolkit, trigger_slug: slug, config, tags }), 'Abonniert – jetzt in Workflow the Auslöser „App-Ereignis (Composio)“ wählen');
+            const r = await act(() => api.post('/api/composio/triggers', { toolkit, trigger_slug: slug, config, tags }), 'Subscribed – now in workflow the Auslöser „App-Ereignis (Composio)“ wählen');
             setBusy(false);
             if (r) onDone();
           }}
@@ -680,7 +680,7 @@ function TriggerMapping({ row, onClose, onDone }: { row: Json; onClose: () => vo
       try {
         payload = JSON.parse(sample);
       } catch {
-        return toastError('Beispiel is kein gültiges JSON');
+        return toastError('Sample is not valid JSON');
       }
     }
     const r = await act(() => api.post(`/api/composio/triggers/${row.id}/preview`, { mapping: map, ...(payload ? { payload } : {}) }));
@@ -693,7 +693,7 @@ function TriggerMapping({ row, onClose, onDone }: { row: Json; onClose: () => vo
       wide
       footer={
         <button className="btn" onClick={async () => (await act(() => api.patch(`/api/composio/triggers/${row.id}`, { mapping: map, tags }), 'Saved')) && onDone()}>
-          Speichern
+          Save
         </button>
       }
     >
@@ -757,9 +757,9 @@ function ComposioAi() {
   return (
     <div className="cx">
       <div className="card" data-tour="apps-ai-allow">
-        <h2>Freigaben für KI & MCP</h2>
+        <h2>Permissions for AI & MCP</h2>
         <p className="muted small">
-          Nur diese App-Aktionen darf der KI-Assistent (Schritt „KI-Agent mit Apps“) und ein MCP-Client wie Claude oder Codex über <code>ghl_app_action</code> ausführen. Workflows mit „App-Aktion ausführen“ brauchen keine Freigabe.
+          Only these app actions may the AI assistant (Schritt „KI-Agent mit Apps“) und ein MCP-Client wie Claude oder Codex über <code>ghl_app_action</code> ausführen. Workflows mit „App-Aktion ausführen“ brauchen keine Freigabe.
         </p>
         {active.length ? (
           active.map((c) => <AllowApp key={c.id} conn={c} allow={allow} setAllow={setAllow} />)
@@ -781,7 +781,7 @@ function ComposioAi() {
         )}
         <p>
           <button className="btn" disabled={!dirty} onClick={async () => (await act(() => api.put('/api/composio/allow', { allow }), 'Freigaben gespeichert')) && st.reload()}>
-            Speichern
+            Save
           </button>
         </p>
       </div>
@@ -789,7 +789,7 @@ function ComposioAi() {
       <div className="card" data-tour="apps-ai-mcp">
         <h2>MCP: Claude & Codex in allen Apps</h2>
         <p className="muted small">
-          Der MCP-Server von HyperLevel (<code>{location.origin}/mcp</code>, Schlüssel unter Einstellungen → API & Webhooks oder Agentur → API & MCP) hat das Werkzeug <code>ghl_app_action</code>: <code>mode: "search"</code> findet freigegebene Aktionen samt Eingaben, <code>mode: "execute"</code> führt eine aus – immer im Sub-Account
+          Der MCP-Server von HyperLevel (<code>{location.origin}/mcp</code>, key under Settings → API & webhooks or Agency → API & MCP) hat das Werkzeug <code>ghl_app_action</code>: <code>mode: "search"</code> findet freigegebene Aktionen samt Eingaben, <code>mode: "execute"</code> führt eine aus – immer im Sub-Account
           des Schlüssels bzw. der übergebenen <code>location_id</code>.
         </p>
         <CodeBox text={`{"location_id": "${session.locationId}", "mode": "execute", "tool": "SLACK_SEND_MESSAGE", "arguments": {"channel": "#vertrieb", "text": "Neuer Lead!"}}`} />
@@ -815,7 +815,7 @@ function ComposioAi() {
             </table>
           </div>
         ) : (
-          <p className="muted">Noch keine App-Aktion ausgeführt.</p>
+          <p className="muted">No app action run yet.</p>
         )}
       </div>
     </div>
@@ -1019,10 +1019,10 @@ export function ComposioActionStep({ step, set, customFields }: { step: Json; se
       {step.tool && (
         <>
           <p className="small">
-            Gewählt: <code>{step.tool}</code> {tool.data && !tool.data.connected && <Badge tone="yellow">App nicht verbunden</Badge>}
+            Gewählt: <code>{step.tool}</code> {tool.data && !tool.data.connected && <Badge tone="yellow">App not connected</Badge>}
           </p>
           {tool.error ? <p className="muted small">{tool.error}</p> : !tool.data ? <Spinner /> : <SchemaForm schema={tool.data.input_parameters} values={step.arguments ?? {}} onChange={(v) => set({ arguments: v })} />}
-          <h4 className="integ-h">Ergebnis übernehmen (optional)</h4>
+          <h4 className="integ-h">Map result (optional)</h4>
           <p className="muted small">
             Pfad im Ergebnis → Kontaktfeld, z. B. <code>id</code> → eigenes Feld. Spätere Schritte lesen das Ergebnis als <code>{'{{event.app_result.<pfad>}}'}</code>.
           </p>
@@ -1042,7 +1042,7 @@ export function ComposioActionStep({ step, set, customFields }: { step: Json; se
           <button type="button" className="btn small secondary" onClick={() => set({ map: [...map, { from: '', to: '' }] })}>
             + Zuordnung
           </button>
-          <p className="muted small">Fehler (z. B. App abgelehnt) stehen im Verlauf des Kontakts; kurze Ausfälle bei Composio werden automatisch wiederholt. „Bei Fehler stoppen“ in den Workflow-Einstellungen beendet den Workflow dann.</p>
+          <p className="muted small">Errors (e.g. app declined) appear in the contact timeline; short Composio outages aren automatisch wiederholt. „Bei Fehler stoppen“ in den Workflow-Einstellungen beendet den Workflow dann.</p>
         </>
       )}
     </>

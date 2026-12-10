@@ -779,7 +779,7 @@ export function TwoFactor({ onChange }: { onChange?: () => void } = {}) {
       )}
       {st.data.enabled && (
         <>
-          <p className="muted small">{t.plural(st.data.backup_left, { one: '{n} Backup-Code übrig.', other: '{n} backup codes left.' })}</p>
+          <p className="muted small">{t.plural(st.data.backup_left, { one: '{n} backup code left.', other: '{n} backup codes left.' })}</p>
           <Field label={t('Current code (to change)')}>
             <Input value={code} onChange={setCode} inputMode="numeric" />
           </Field>

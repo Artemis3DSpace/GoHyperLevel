@@ -25,7 +25,7 @@ export function WerkstattPage() {
   const admin = !!me.data?.admin;
   const tab = !a ? 'builds' : TABS.includes(a) ? a : 'build';
   const tabs: [string, string][] = [
-    ['builds', 'Aufträge'],
+    ['builds', 'Jobs'],
     ['plugins', 'Meine Plugins'],
     ...(admin ? ([['approvals', me.data?.pending_approvals ? `Freigaben (${me.data.pending_approvals})` : 'Approvals'], ['agency', 'Alle Plugins'], ['policy', 'Richtlinien'], ['flags', 'Funktionen'], ['core', 'Kernfeatures']] as [string, string][]) : []),
   ];
@@ -110,7 +110,7 @@ function NoticesStrip() {
   return (
     <div className="card wk-notes-strip" data-tour="wk-notices">
       <div className="row" style={{ alignItems: 'center' }}>
-        <strong className="grow">Neu für dich</strong>
+        <strong className="grow">New for you</strong>
         <button className="btn ghost small" onClick={async () => (await api.post('/api/werkstatt/notices/read', {}).catch(() => {}), reload())}>
           Alle gelesen
         </button>
@@ -202,12 +202,12 @@ function BuildPage({ id, me }: { id: string; me?: WerkstattMe }) {
     if (new URLSearchParams(location.search).has('action')) history.replaceState(history.state, '', location.pathname);
   }, []);
   if (r.loading && !b) return <Spinner />;
-  if (!b) return <Empty>Auftrag nicht gefunden.</Empty>;
+  if (!b) return <Empty>Job not found.</Empty>;
   const canDecide = !!me?.admin && b.status === 'awaiting_approval';
   return (
     <div className="wk-build">
       <p>
-        <Link to="werkstatt">← Alle Aufträge</Link>
+        <Link to="werkstatt">← All jobs</Link>
       </p>
       <h2 style={{ marginTop: 0 }}>{b.title}</h2>
       <p className="muted small">
@@ -283,9 +283,9 @@ function DecideModal({ b, what, onClose, onDone }: { b: Build; what: 'approve' |
     >
       <p>
         {b.user}
-        {b.location ? ` (${b.location})` : ''} möchte „{b.title}“ bauen lassen{est ? ` – geschätzte KI-Kosten ${usd(est)}` : ''}.
+        {b.location ? ` (${b.location})` : ''} wants “{b.title}” built{est ? ` – estimated AI cost ${usd(est)}` : ''}.
       </p>
-      {what === 'approve' ? <p className="muted small">Gebaut wird mit den Rechten der Auftraggeberin bzw. des Auftraggebers, nur in deren Sub-Account. Die Berechtigungen hat sie bzw. er im Plan bestätigt.</p> : <p className="muted small">Die Person wird benachrichtigt – schreib ihr gern kurz, warum.</p>}
+      {what === 'approve' ? <p className="muted small">Builds run with the requester’s permissions, only in their sub-account. They confirmed the scopes in the plan.</p> : <p className="muted small">The person will be notified – feel free to say why briefly.</p>}
       <Field label={what === 'approve' ? 'Note (optional)' : 'Reason'}>
         <Textarea value={note} onChange={setNote} rows={3} />
       </Field>
@@ -311,7 +311,7 @@ function ApprovalsTab() {
     <>
       <h3>Warten auf Freigabe</h3>
       {waiting.length ? waiting.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">Nichts offen.</p>}
-      <h3>Letzte Aufträge der Agentur</h3>
+      <h3>Recent agency jobs</h3>
       {rest.length ? rest.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">No builds yet.</p>}
       <h3>KI-Budget je Sub-Account</h3>
       <div className="table-wrap">
