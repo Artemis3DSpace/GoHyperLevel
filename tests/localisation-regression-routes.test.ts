@@ -210,5 +210,26 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(acc).toContain('Supplier credit note');
     expect(acc).not.toMatch(/<th>Lieferant<\/th>|<th>Rechnung<\/th>|Gutschrift des Lieferanten/);
     expect(acc).not.toContain('>Verwerfen<');
+
+    // Bookings / entries tab
+    expect(acc).toContain('placeholder="Text, document, number"');
+    expect(acc).toContain('<th>Debit / Credit</th>');
+    expect(acc).toContain("<th>No.</th>");
+    expect(acc).toContain('<th>Document</th>');
+    expect(acc).toContain("l.side === 'S' ? 'Dr' : 'Cr'");
+    expect(acc).toContain('label="Document number"');
+    expect(acc).toContain('<th>Debit</th>');
+    expect(acc).toContain('<th>Credit</th>');
+    expect(acc).toContain('+ Row');
+    expect(acc).not.toMatch(/Text, Beleg, Nummer|Soll \/ Haben|<th>Beleg<\/th>|<th>Soll<\/th>|<th>Haben<\/th>|\+ Zeile|Belegnummer|Stornieren|ohne Steuer/);
+  });
+
+  it('demo bookkeeping cost labels in seed are UK English', () => {
+    const seed = read('server/services/demo-seed-more.ts');
+    expect(seed).toContain("'Workshop and warehouse rent'");
+    expect(seed).toContain("'Wholesale materials'");
+    expect(seed).toContain("'Trade software'");
+    expect(seed).toContain("'Business and vehicle insurance'");
+    expect(seed).not.toMatch(/Miete Werkstatt und Lager|Material Grosshandel|Handwerkersoftware|Betriebs- und Kfz-Versicherung/);
   });
 });

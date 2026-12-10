@@ -409,7 +409,7 @@ function ReceiptEditor({ id, accounts, onClose }: { id: string; accounts: any[];
 
 // --- journal --------------------------------------------------------------------------------------------------------------
 
-const SOURCES: Record<string, string> = { manual: 'By hand.', invoice: 'Invoice', payment: 'Payment', receipt: 'Receipt', bank: 'Bank', stripe: 'Stripe', opening: 'Opening', storno: 'Storno' };
+const SOURCES: Record<string, string> = { manual: 'By hand.', invoice: 'Invoice', payment: 'Payment', receipt: 'Receipt', bank: 'Bank', stripe: 'Stripe', opening: 'Opening', storno: 'Reversal' };
 
 function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: string | null }) {
   const year = new Date().getFullYear();
@@ -428,7 +428,7 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
       <div className="row" style={{ alignItems: 'flex-end', marginBottom: 8 }}>
         <div style={{ width: 200 }}>
           <Field label="Search">
-            <Input value={q} onChange={setQ} placeholder="Text, Beleg, Nummer" />
+            <Input value={q} onChange={setQ} placeholder="Text, document, number" />
           </Field>
         </div>
         <div style={{ width: 150 }}>
@@ -462,11 +462,11 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
           <table className="t">
             <thead>
               <tr>
-                <th>Nr.</th>
-                <th>Datum</th>
-                <th>Text</th>
-                <th>Beleg</th>
-                <th>Soll / Haben</th>
+                <th>No.</th>
+                <th>Date</th>
+                <th>Description</th>
+                <th>Document</th>
+                <th>Debit / Credit</th>
                 <th />
               </tr>
             </thead>
@@ -486,7 +486,7 @@ function Entries({ accounts, lockedThrough }: { accounts: any[]; lockedThrough: 
                   <td className="small">
                     {e.lines.filter((l: any) => !l.is_tax).map((l: any, i: number) => (
                       <div key={i} className="mono" title={acc(l.account)}>
-                        {l.side === 'S' ? 'S' : 'H'} {l.account} {money(l.cents)}
+                        {l.side === 'S' ? 'Dr' : 'Cr'} {l.account} {money(l.cents)}
                       </div>
                     ))}
                   </td>
@@ -534,7 +534,7 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
               if (await act(() => api.post('/api/accounting/entries', { ...f, postings }), 'Booked')) onDone();
             }}
           >
-            Buchen
+            Book
           </button>
         </>
       }
@@ -547,9 +547,9 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
           <Input type="date" value={f.date} onChange={(v) => setF({ ...f, date: v })} />
         </Field>
         <Field label="Description">
-          <Input value={f.text} onChange={(v) => setF({ ...f, text: v })} placeholder="z. B. office supplies" />
+          <Input value={f.text} onChange={(v) => setF({ ...f, text: v })} placeholder="e.g. office supplies" />
         </Field>
-        <Field label="Belegnummer">
+        <Field label="Document number">
           <Input value={f.doc_ref} onChange={(v) => setF({ ...f, doc_ref: v })} />
         </Field>
       </div>
@@ -557,10 +557,10 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
         <table className="t">
           <thead>
             <tr>
-              <th>Soll</th>
-              <th>Haben</th>
-              <th>Betrag (€, brutto)</th>
-              <th>Steuer</th>
+              <th>Debit</th>
+              <th>Credit</th>
+              <th>Amount (€, gross)</th>
+              <th>Tax</th>
               <th />
             </tr>
           </thead>
@@ -579,7 +579,7 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
                   <EuroInput value={r.amount} onChange={(v) => upd(i, 'amount', v)} />
                 </td>
                 <td>
-                  <Select value={r.tax_code} onChange={(v) => upd(i, 'tax_code', v)} options={(codes.data ?? [{ code: 'none', label: 'ohne Steuer' }]).map((c: any) => [c.code, c.label] as [string, string])} />
+                  <Select value={r.tax_code} onChange={(v) => upd(i, 'tax_code', v)} options={(codes.data ?? [{ code: 'none', label: 'no tax' }]).map((c: any) => [c.code, c.label] as [string, string])} />
                 </td>
                 <td>
                   {rows.length > 1 && (
@@ -594,7 +594,7 @@ function NewEntry({ accounts, lockedThrough, onClose, onDone }: { accounts: any[
         </table>
       </div>
       <button className="btn small secondary" style={{ marginTop: 8 }} onClick={() => setRows((r) => [...r, { debit: '', credit: '', amount: '', tax_code: 'none', text: '' }])}>
-        + Zeile
+        + Row
       </button>
       <p className="muted small">
         Tax keys: for sales and input-VAT keys the amount is gross; tax is backed out onto the tax accounts (reverse charge: amount is net). The booking must balance – the system checks that.
@@ -611,28 +611,28 @@ function EntryView({ entry, accounts, onClose }: { entry: any; accounts: any[]; 
         <p>
           <strong>{entry.text}</strong>
           <br />
-          <span className="muted">{germanDate(entry.date)} · Beleg {entry.doc_ref || '–'} · {SOURCES[entry.source] ?? entry.source}</span>
+          <span className="muted">{germanDate(entry.date)} · Document {entry.doc_ref || '–'} · {SOURCES[entry.source] ?? entry.source}</span>
         </p>
         <p className="small muted">
           {entry.reverses_id && <>Reversal of an earlier booking.<br /></>}
           {entry.reversed_by && <>This entry was reversed.<br /></>}
-          Erfasst {dt(entry.created_at)}
+          Recorded {dt(entry.created_at)}
         </p>
       </div>
       <table className="t">
         <thead>
           <tr>
-            <th>Konto</th>
-            <th className="num">Soll</th>
-            <th className="num">Haben</th>
-            <th>Steuer</th>
+            <th>Account</th>
+            <th className="num">Debit</th>
+            <th className="num">Credit</th>
+            <th>Tax</th>
           </tr>
         </thead>
         <tbody>
           {entry.lines.map((l: any, i: number) => (
             <tr key={i}>
               <td>
-                <span className="mono">{l.account}</span> {name(l.account)} {l.is_tax ? <Badge>Steuer</Badge> : null}
+                <span className="mono">{l.account}</span> {name(l.account)} {l.is_tax ? <Badge>Tax</Badge> : null}
               </td>
               <td className="num">{l.side === 'S' ? money(l.cents) : ''}</td>
               <td className="num">{l.side === 'H' ? money(l.cents) : ''}</td>
@@ -644,12 +644,12 @@ function EntryView({ entry, accounts, onClose }: { entry: any; accounts: any[]; 
       {entry.document_id && (
         <p>
           <a href={dlHref(`/api/accounting/documents/${entry.document_id}`)} target="_blank" rel="noreferrer">
-            <Icon name="external" /> Archivierter Beleg
+            <Icon name="external" /> Archived document
           </a>
         </p>
       )}
       <p className="mono muted small" title="Every entry carries the previous hash — so any change stands out.">
-        Hash {entry.hash?.slice(0, 24)}… · vorher {entry.prev_hash ? `${entry.prev_hash.slice(0, 12)}…` : '–'}
+        Hash {entry.hash?.slice(0, 24)}… · previous {entry.prev_hash ? `${entry.prev_hash.slice(0, 12)}…` : '–'}
       </p>
     </Modal>
   );
@@ -666,7 +666,7 @@ function StornoModal({ entry, onClose, onDone }: { entry: any; onClose: () => vo
         <>
           <button className="btn secondary" onClick={onClose}>Cancel</button>
           <button className="btn danger" onClick={async () => (await act(() => api.post(`/api/accounting/entries/${entry.id}/storno`, { reason, date }), 'Cancelled')) && onDone()}>
-            Stornieren
+            Reverse
           </button>
         </>
       }
@@ -678,7 +678,7 @@ function StornoModal({ entry, onClose, onDone }: { entry: any; onClose: () => vo
         <Input type="date" value={date} onChange={setDate} />
       </Field>
       <Field label="Reason">
-        <Input value={reason} onChange={setReason} placeholder="z. B. falsches Konto" />
+        <Input value={reason} onChange={setReason} placeholder="e.g. wrong account" />
       </Field>
     </Modal>
   );
