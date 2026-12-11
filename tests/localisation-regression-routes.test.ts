@@ -373,4 +373,16 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(aud).toContain('Create on Meta');
     expect(aud).not.toMatch(/Leads aus Meta-Lead-Anzeigen|Import aus|Sofortformulare|Noch keine Formulare von HyperLevel|Neues Sofortformular|Bei Meta anlegen|Zuletzt importierte Leads/);
   });
+
+  it('Ads rules tab chrome stays UK English', () => {
+    const rules = read('web/src/pages/AdsRules.tsx');
+    expect(rules).toContain('Rules for running campaigns');
+    expect(rules).toContain('Dry run');
+    expect(rules).toContain('+ Rule');
+    expect(rules).toContain('No rules yet.');
+    expect(rules).toContain('Cost per lead');
+    expect(rules).toContain('Pause campaign');
+    expect(rules).toContain('Rule is enabled');
+    expect(rules).not.toMatch(/Regeln für laufende Kampagnen|Probelauf|\+ Regel|Noch keine Regeln\.|Kosten pro Lead|Kampagne pausieren|Regel ist eingeschaltet|Ausgaben|Verlauf/);
+  });
 });

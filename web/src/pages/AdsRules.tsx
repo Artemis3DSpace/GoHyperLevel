@@ -4,14 +4,14 @@ import { Badge, Check, Empty, Field, Input, Select, Spinner, act, confirmAsk, us
 import { AdsModal, PlatformBadge, fromCents, toCents } from './AdsKit';
 import { MoreFields } from '../areas/fields';
 
-/** Regeln: "pause when the cost per lead is above X" – checked every 30 minutes; a rule can only pause or notify. */
+/** Rules: "pause when the cost per lead is above X" – checked every 30 minutes; a rule can only pause or notify. */
 
 const METRICS: [string, string, string][] = [
-  ['cpl', 'Kosten pro Lead', '€'],
-  ['cpc', 'Kosten pro Klick', '€'],
-  ['ctr', 'Klickrate (CTR)', '%'],
-  ['spend', 'Ausgaben', '€'],
-  ['leads', 'Leads', 'pcs'],
+  ['cpl', 'Cost per lead', '€'],
+  ['cpc', 'Cost per click', '€'],
+  ['ctr', 'Click-through rate (CTR)', '%'],
+  ['spend', 'Spend', '€'],
+  ['leads', 'Leads', ''],
 ];
 
 export function AdsRules() {
@@ -32,42 +32,44 @@ export function AdsRules() {
       <div className="card">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
           <div>
-            <h2 style={{ margin: 0 }}>Regeln für laufende Kampagnen</h2>
-            <p className="muted small" style={{ margin: '4px 0 0' }}>Beispiel: „Pausieren, wenn die Kosten pro Lead über 25 € liegen“. Geprüft alle 30 Minuten mit frischen Zahlen. Regeln können nur pausieren oder benachrichtigen – nie aktivieren oder Budget erhöhen.</p>
+            <h2 style={{ margin: 0 }}>Rules for running campaigns</h2>
+            <p className="muted small" style={{ margin: '4px 0 0' }}>
+              Example: “Pause if cost per lead is above €25”. Checked every 30 minutes with fresh figures. Rules can only pause or notify — never activate or increase budget.
+            </p>
           </div>
           <div className="actions">
             <button className="btn secondary" disabled={busy || !rules.length} onClick={probe}>
-              Probelauf
+              Dry run
             </button>
             <button className="btn" data-tour="ads-rule-new" onClick={() => setEdit({})}>
-              + Regel
+              + Rule
             </button>
           </div>
         </div>
       </div>
       {test && (
         <div className="card">
-          <strong>Probelauf:</strong> {test.checked} Kampagnen geprüft, {test.hits.length ? `${test.hits.length} würden auslösen:` : 'no würde auslösen.'}
+          <strong>Dry run:</strong> {test.checked} campaigns checked, {test.hits.length ? `${test.hits.length} would trigger:` : 'none would trigger.'}
           <ul>
             {test.hits.map((h: any, i: number) => (
               <li key={i}>
-                „{h.rule}“ bei <PlatformBadge platform={h.platform} /> {h.campaign} (Wert {h.value === null ? '–' : (h.value / 100).toLocaleString('de-DE', { maximumFractionDigits: 2 })}) → {h.action === 'pause' ? 'pausieren' : 'melden'}
+                “{h.rule}” on <PlatformBadge platform={h.platform} /> {h.campaign} (value {h.value === null ? '–' : (h.value / 100).toLocaleString('en-GB', { maximumFractionDigits: 2 })}) → {h.action === 'pause' ? 'pause' : 'notify'}
               </li>
             ))}
           </ul>
-          <small className="muted">Nichts wurde geändert.</small>
+          <small className="muted">Nothing was changed.</small>
         </div>
       )}
       {rules.length === 0 ? (
-        <Empty>Noch keine Regeln.</Empty>
+        <Empty>No rules yet.</Empty>
       ) : (
         <div className="table-wrap">
           <table className="t">
             <thead>
               <tr>
-                <th>Regel</th>
-                <th>Gilt für</th>
-                <th>Ausgelöst</th>
+                <th>Rule</th>
+                <th>Applies to</th>
+                <th>Triggered</th>
                 <th />
               </tr>
             </thead>
@@ -75,20 +77,20 @@ export function AdsRules() {
               {rules.map((r) => (
                 <tr key={r.id}>
                   <td>
-                    <strong>{r.name}</strong> {!r.enabled && <Badge>aus</Badge>}
+                    <strong>{r.name}</strong> {!r.enabled && <Badge>off</Badge>}
                     <div className="muted small">{r.text}</div>
                   </td>
-                  <td className="muted">{r.campaign_ref ? 'eine Kampagne' : 'alle aktiven'} · {r.platform === 'all' ? 'Meta & Google' : r.platform === 'meta' ? 'Meta' : 'Google'}</td>
-                  <td className="muted">{r.times_triggered ? `${r.times_triggered}× · zuletzt ${dt(r.last_triggered_at)}` : '–'}</td>
+                  <td className="muted">{r.campaign_ref ? 'one campaign' : 'all active'} · {r.platform === 'all' ? 'Meta & Google' : r.platform === 'meta' ? 'Meta' : 'Google'}</td>
+                  <td className="muted">{r.times_triggered ? `${r.times_triggered}× · last ${dt(r.last_triggered_at)}` : '–'}</td>
                   <td className="ads-actions">
                     <button className="btn small secondary" onClick={async () => (await act(() => api.patch(`/api/ads/rules/${r.id}`, { enabled: !r.enabled })), reload())}>
-                      {r.enabled ? 'Turn off' : 'Einschalten'}
+                      {r.enabled ? 'Turn off' : 'Turn on'}
                     </button>
                     <button className="btn small secondary" onClick={() => setEdit(r)}>
-                      Ändern
+                      Edit
                     </button>
-                    <button className="btn small ghost" onClick={async () => confirmAsk(`Regel „${r.name}“ löschen?`) && (await act(() => api.del(`/api/ads/rules/${r.id}`), 'Deleted'), reload())}>
-                      Löschen
+                    <button className="btn small ghost" onClick={async () => confirmAsk(`Delete rule “${r.name}”?`) && (await act(() => api.del(`/api/ads/rules/${r.id}`), 'Deleted'), reload())}>
+                      Delete
                     </button>
                   </td>
                 </tr>
@@ -99,15 +101,15 @@ export function AdsRules() {
       )}
       {(data?.log ?? []).length > 0 && (
         <div className="card">
-          <h2>Verlauf</h2>
+          <h2>History</h2>
           <div className="table-wrap">
             <table className="t">
               <thead>
                 <tr>
-                  <th>Zeit</th>
-                  <th>Regel</th>
-                  <th>Kampagne</th>
-                  <th>Ergebnis</th>
+                  <th>Time</th>
+                  <th>Rule</th>
+                  <th>Campaign</th>
+                  <th>Result</th>
                 </tr>
               </thead>
               <tbody>
@@ -156,15 +158,15 @@ function RuleModal({ rule, onClose, onDone }: { rule: any; onClose: () => void; 
   };
   return (
     <AdsModal
-      title={rule.id ? 'Change rule' : 'New rule'}
+      title={rule.id ? 'Edit rule' : 'New rule'}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" disabled={busy || f.value === ''} onClick={save}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -176,34 +178,38 @@ function RuleModal({ rule, onClose, onDone }: { rule: any; onClose: () => void; 
         <Field label="is">
           <Select value={f.op} onChange={(v) => set('op', v)} options={[['>', 'greater than'], ['<', 'less than']]} />
         </Field>
-        <Field label={`Wert (${unit})`}>
+        <Field label={unit ? `Value (${unit})` : 'Value'}>
           <Input inputMode="decimal" value={f.value} onChange={(v) => set('value', v)} />
         </Field>
       </div>
       <div className="grid2">
-        <Field label="In such">
-          <Select value={f.action} onChange={(v) => set('action', v)} options={[['pause', 'Kampagne pausieren'], ['notify', 'Nur melden (Protokoll, Ereignis)']]} />
+        <Field label="Then">
+          <Select value={f.action} onChange={(v) => set('action', v)} options={[['pause', 'Pause campaign'], ['notify', 'Notify only (log, event)']]} />
         </Field>
         <Field label="For">
-          <Select value={f.platform} onChange={(v) => set('platform', v)} options={[['all', 'alle aktiven Kampagnen (Meta & Google)'], ['meta', 'alle aktiven Meta-Kampagnen'], ['google', 'alle aktiven Google-Kampagnen']]} />
+          <Select value={f.platform} onChange={(v) => set('platform', v)} options={[['all', 'all active campaigns (Meta & Google)'], ['meta', 'all active Meta campaigns'], ['google', 'all active Google campaigns']]} />
         </Field>
       </div>
-      <Check checked={f.enabled} onChange={(v) => set('enabled', v)} label="Regel ist eingeschaltet" />
-      {/* Einfach-Modus: name, time window and minimum spend keep their defaults behind one toggle */}
+      <Check checked={f.enabled} onChange={(v) => set('enabled', v)} label="Rule is enabled" />
+      {/* Simple mode: name, time window and minimum spend keep their defaults behind one toggle */}
       <MoreFields id="ads-rule" values={[f.name, f.window_days !== '3' && f.window_days, f.min_spend && Number(String(f.min_spend).replace(',', '.')) > 0]}>
         <Field label="Name (optional)">
-          <Input value={f.name} onChange={(v) => set('name', v)} placeholder="z. B. CPL over 25 € pausieren" />
+          <Input value={f.name} onChange={(v) => set('name', v)} placeholder="e.g. Pause if CPL over €25" />
         </Field>
         <div className="grid2">
-          <Field label="Zeitraum (Tage)" hint="Die letzten 1–30 Tage">
+          <Field label="Window (days)" hint="Last 1–30 days">
             <Input inputMode="numeric" value={f.window_days} onChange={(v) => set('window_days', v)} />
           </Field>
-          <Field label="Erst ab Ausgaben (€)" hint="Verhindert Entscheidungen auf zu wenig Daten">
+          <Field label="Only after spend (€)" hint="Avoids decisions on too little data">
             <Input inputMode="decimal" value={f.min_spend} onChange={(v) => set('min_spend', v)} placeholder="0" />
           </Field>
         </div>
       </MoreFields>
-      {f.metric === 'cpl' && <p className="muted small">Leads zählen aus dem CRM (Attribution), sonst laut Plattform. Ohne Lead gelten die bisherigen Ausgaben als Kosten – „über 25 €“ greift also auch bei 25 € ohne Lead.</p>}
+      {f.metric === 'cpl' && (
+        <p className="muted small">
+          Leads are counted from the CRM (attribution), otherwise from the platform. With no lead, spend so far counts as cost — so “above €25” also applies at €25 with no lead.
+        </p>
+      )}
     </AdsModal>
   );
 }
