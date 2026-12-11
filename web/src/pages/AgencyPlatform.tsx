@@ -99,8 +99,8 @@ export function AuditLog() {
   return (
     <>
       <div className="row" style={{ marginBottom: 12, maxWidth: 640 }} data-tour="audit-filter">
-        <Input value={q} onChange={setQ} placeholder="Suchen (Aktion, Person, Text)…" />
-        <Select value={via} onChange={setVia} placeholder="Alle Wege" options={Object.entries(VIA).map(([k, [l]]) => [k, l])} />
+        <Input value={q} onChange={setQ} placeholder="Search (action, person, text)…" />
+        <Select value={via} onChange={setVia} placeholder="All channels" options={Object.entries(VIA).map(([k, [l]]) => [k, l])} />
       </div>
       {!log.data ? (
         <Spinner />
@@ -111,11 +111,11 @@ export function AuditLog() {
           <table className="t audit">
             <thead>
               <tr>
-                <th>Wann</th>
-                <th>Wer</th>
-                <th>Was</th>
-                <th>Projekt</th>
-                <th>Wie</th>
+                <th>When</th>
+                <th>Who</th>
+                <th>What</th>
+                <th>Project</th>
+                <th>How</th>
               </tr>
             </thead>
             <tbody>

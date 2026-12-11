@@ -627,4 +627,19 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(cloud).not.toMatch(/Rechtliches|Anmeldungen|Missbrauch|Warteliste|Preisseite|Keine Clients gefunden|Tarif geschenkt/);
   });
 
+
+  it('Agency Log (audit) chrome stays UK English', () => {
+    const src = read('web/src/pages/AgencyPlatform.tsx');
+    expect(src).toContain('Search (action, person, text)…');
+    expect(src).toContain('All channels');
+    expect(src).toContain('<th>When</th>');
+    expect(src).toContain('<th>Who</th>');
+    expect(src).toContain('<th>What</th>');
+    expect(src).toContain('<th>Project</th>');
+    expect(src).toContain('<th>How</th>');
+    expect(src).toContain("session: ['Sign-in', 'gray']");
+    expect(src).toContain("mcp: ['MCP / AI', 'purple']");
+    expect(src).not.toMatch(/Suchen \(Aktion|Alle Wege|<th>Wann<\/th>|<th>Wer<\/th>|<th>Was<\/th>|<th>Projekt<\/th>|<th>Wie<\/th>/);
+  });
+
 });
