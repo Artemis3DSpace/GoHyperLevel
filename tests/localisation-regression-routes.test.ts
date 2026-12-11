@@ -476,4 +476,17 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(refs).not.toMatch(/'KI-Modelle'|'KI-Medien'|'Produktivität'|'SMS & Telefonie'/);
   });
 
+
+  it('Agency API & MCP chrome stays UK English', () => {
+    const src = read('web/src/pages/AgencyPlatform.tsx');
+    expect(src).toContain("['write', 'Read & write']");
+    expect(src).toContain("['read', 'Read only']");
+    expect(src).toContain("'write'");
+    expect(src).toMatch(/>\s*Revoke\s*</);
+    expect(src).toContain('Claude Desktop / others (claude_desktop_config.json)');
+    expect(src).toContain('last {k.last_used_at');
+    expect(src).toContain("'never'");
+    expect(src).not.toMatch(/Lesen & schreiben|>schreiben<|>Widerrufen<|>zuletzt |'nie'|Claude Desktop \/ andere/);
+  });
+
 });

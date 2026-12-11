@@ -5,7 +5,7 @@ import { Badge, CodeBox, Empty, Field, Input, Modal, Select, Spinner, act, confi
 import { MoreFields } from '../areas/fields';
 import { SignupLink } from '../referrals';
 
-const VIA: Record<string, [string, any]> = { session: ['Sign-in', 'gray'], api_key: ['API key', 'blue'], agency_key: ['Agency key', 'purple'], mcp: ['MCP / KI', 'purple'], app: ['App', 'green'], public: ['publicly', 'gray'], system: ['System', 'gray'] };
+const VIA: Record<string, [string, any]> = { session: ['Sign-in', 'gray'], api_key: ['API key', 'blue'], agency_key: ['Agency key', 'purple'], mcp: ['MCP / AI', 'purple'], app: ['App', 'green'], public: ['publicly', 'gray'], system: ['System', 'gray'] };
 
 export function ApiAndMcp() {
   const keys = useLoad(() => api.get<any[]>('/api/agency/api-keys'), []);
@@ -23,7 +23,7 @@ export function ApiAndMcp() {
             <Input value={name} onChange={setName} />
           </Field>
           <Field label="Permissions">
-            <Select value={scope} onChange={setScope} options={[['write', 'Lesen & schreiben'], ['read', 'Read only']]} />
+            <Select value={scope} onChange={setScope} options={[['write', 'Read & write'], ['read', 'Read only']]} />
           </Field>
         </div>
         <button
@@ -43,14 +43,14 @@ export function ApiAndMcp() {
               {keys.data.map((k) => (
                 <tr key={k.id}>
                   <td>
-                    <strong>{k.name}</strong> <Badge tone={k.scope === 'read' ? 'gray' : 'purple'}>{k.scope === 'read' ? 'read' : 'schreiben'}</Badge>
+                    <strong>{k.name}</strong> <Badge tone={k.scope === 'read' ? 'gray' : 'purple'}>{k.scope === 'read' ? 'read' : 'write'}</Badge>
                     <div className="muted small">
-                      {k.prefix}… · zuletzt {k.last_used_at ? dt(k.last_used_at) : 'nie'}
+                      {k.prefix}… · last {k.last_used_at ? dt(k.last_used_at) : 'never'}
                     </div>
                   </td>
                   <td className="actions">
                     <button className="btn small ghost" onClick={async () => confirmAsk(`Revoke key “${k.name}”?`) && (await act(() => api.del(`/api/agency/api-keys/${k.id}`))) && keys.reload()}>
-                      Widerrufen
+                      Revoke
                     </button>
                   </td>
                 </tr>
@@ -70,12 +70,12 @@ export function ApiAndMcp() {
         <Field label="Claude Code (Terminal)">
           <CodeBox text={`claude mcp add --transport http ghl ${base}/mcp --header "Authorization: Bearer pghla_…"`} />
         </Field>
-        <MoreFields id="agency-mcp-clients" label="Claude Desktop (JSON) and REST-API">
-          <Field label="Claude Desktop / andere (claude_desktop_config.json)">
+        <MoreFields id="agency-mcp-clients" label="Claude Desktop (JSON) and REST API">
+          <Field label="Claude Desktop / others (claude_desktop_config.json)">
             <CodeBox text={JSON.stringify({ mcpServers: { ghl: { command: 'npx', args: ['-y', 'mcp-remote', `${base}/mcp`, '--header', 'Authorization: Bearer pghla_…'] } } }, null, 2)} />
           </Field>
-          <Field label="REST-API">
-            <CodeBox text={`curl -H "Authorization: Bearer pghla_…" -H "x-location-id: <projekt-id>" ${base}/api/contacts`} />
+          <Field label="REST API">
+            <CodeBox text={`curl -H "Authorization: Bearer pghla_…" -H "x-location-id: <project-id>" ${base}/api/contacts`} />
           </Field>
         </MoreFields>
       </div>
