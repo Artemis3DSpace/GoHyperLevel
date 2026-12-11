@@ -44,14 +44,14 @@ interface Conn {
 
 const STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'blue']> = {
   active: ['connected', 'green'],
-  pending: ['wird verbunden', 'blue'],
-  expired: ['abgelaufen – neu verbinden', 'yellow'],
+  pending: ['connecting', 'blue'],
+  expired: ['expired – reconnect', 'yellow'],
   failed: ['failed', 'red'],
   error: ['Error', 'red'],
   inactive: ['inactive', 'gray'],
   revoked: ['revoked', 'gray'],
 };
-const SOURCE: Record<string, string> = { agency: 'Agency key', location: 'own key for this sub-account', env: 'key from the server-Umgebung' };
+const SOURCE: Record<string, string> = { agency: 'Agency key', location: 'own key for this sub-account', env: 'key from the server environment' };
 const CONTACT_TARGETS: [string, string][] = [
   ['email', 'Email'],
   ['phone', 'Phone'],
@@ -90,9 +90,9 @@ function useComposioReturn(onDone?: () => void) {
     const q = new URLSearchParams(location.search);
     const st = q.get('composio');
     if (!st) return;
-    if (st === 'ok') toast(`${q.get('app') ?? 'App'} verbunden`);
+    if (st === 'ok') toast(`${q.get('app') ?? 'App'} connected`);
     else if (st === 'pending') toast(`${q.get('app') ?? 'App'}: connection still being checked – try “Refresh” shortly`);
-    else toastError(q.get('msg') || 'Verbinden fehlgeschlagen');
+    else toastError(q.get('msg') || 'Connection failed');
     history.replaceState(null, '', location.pathname);
     onDone?.();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -124,7 +124,7 @@ export function SchemaForm({ schema, values, onChange, merge = true }: { schema:
   const req = new Set<string>(schema?.required ?? []);
   const required = props.filter(([k]) => req.has(k));
   const optional = props.filter(([k]) => !req.has(k));
-  if (!props.length) return <p className="muted small">Diese Aktion braucht keine Eingaben.</p>;
+  if (!props.length) return <p className="muted small">This action needs no inputs.</p>;
   const set = (k: string, v: string) => onChange({ ...values, [k]: v });
   const field = ([k, s]: [string, Json]) => {
     const t = schemaType(s);
@@ -134,7 +134,7 @@ export function SchemaForm({ schema, values, onChange, merge = true }: { schema:
     if (Array.isArray(s.enum) && s.enum.length) return <Field key={k} label={label} hint={desc || undefined}><Select value={v} onChange={(x) => set(k, x)} placeholder="–" options={s.enum.map(String)} /></Field>;
     if (t === 'boolean') return <Field key={k} label={label} hint={desc || undefined}><Select value={v} onChange={(x) => set(k, x)} placeholder="–" options={[['true', 'Yes'], ['false', 'No']]} /></Field>;
     if (t === 'object' || t === 'array') {
-      const hint = `${desc ? `${desc} – ` : ''}${t === 'array' ? 'a Angabe pro Zeile or JSON-Liste' : 'als JSON'}`;
+      const hint = `${desc ? `${desc} – ` : ''}${t === 'array' ? 'one value per line or a JSON list' : 'as JSON'}`;
       return <Field key={k} label={label} hint={hint}><Textarea value={v} onChange={(x) => set(k, x)} rows={3} /></Field>;
     }
     const long = t === 'string' && /body|text|content|message|description|html|markdown|comment|note|summary/i.test(k);
@@ -147,7 +147,7 @@ export function SchemaForm({ schema, values, onChange, merge = true }: { schema:
       {optional.length > 0 && (
         <>
           <button type="button" className="btn small ghost" onClick={() => setMore(!more)}>
-            {more ? '▾' : '▸'} Weitere Felder ({optional.length})
+            {more ? '▾' : '▸'} More fields ({optional.length})
           </button>
           {(more || optional.some(([k]) => values?.[k] !== undefined && values[k] !== '')) && optional.map(field)}
         </>
@@ -169,7 +169,7 @@ export function AppsHub({ tab = 'catalog' }: { tab?: string }) {
           ['catalog', 'Catalogue'],
           ['composio', 'Composio apps'],
           ['events', 'App events'],
-          ['ai', 'KI & MCP'],
+          ['ai', 'AI & MCP'],
           ['direct', 'Direct connections'],
           ['books', 'Accounting'],
           ['nango', 'Nango'],
@@ -224,11 +224,11 @@ function ComposioSuggestions({ q }: { q: string }) {
   return (
     <div className="cx-suggest" data-tour="apps-composio-suggest">
       <h3 className="integ-h">
-        <Icon name="apps" size={14} /> {term.length >= 2 ? `„${term}“ über Composio` : '250+ more apps via Composio'}
+        <Icon name="apps" size={14} /> {term.length >= 2 ? `“${term}” via Composio` : '250+ more apps via Composio'}
       </h3>
       {!st.data.configured ? (
         <p className="muted small">
-          Slack, Notion, HubSpot, Shopify, Google Sheets, Calendly & Co. mit verwalteter Anmeldung: {st.data.is_admin ? 'trag under Agentur → Integrationen → Einrichtung einen Composio-Schlüssel a.' : 'die Agentur muss Composio einmal einrichten.'}
+          Slack, Notion, HubSpot, Shopify, Google Sheets, Calendly & co. with managed sign-in: {st.data.is_admin ? 'enter a Composio key under Agency → Integrations → Set-up.' : 'the agency needs to set up Composio once.'}
         </p>
       ) : err ? (
         <p className="muted small">{err}</p>
@@ -248,7 +248,7 @@ function ComposioSuggestions({ q }: { q: string }) {
           </p>
         </>
       ) : (
-        <p className="muted small">Keine Composio-App gefunden.</p>
+        <p className="muted small">No Composio app found.</p>
       )}
     </div>
   );
@@ -268,10 +268,10 @@ function ToolkitCard({ t }: { t: Toolkit }) {
       <p className="cx-tk-desc small">{clip(t.description, 120)}</p>
       <div className="cx-tk-foot">
         <span className="muted small">
-          {t.tools_count} Aktionen{t.triggers_count ? ` · ${t.triggers_count} Ereignisse` : ''}
+          {t.tools_count} actions{t.triggers_count ? ` · ${t.triggers_count} events` : ''}
         </span>
         {t.no_auth ? (
-          <Badge tone="blue">ohne Anmeldung</Badge>
+          <Badge tone="blue">no sign-in</Badge>
         ) : st && t.connection === 'active' ? (
           <Badge tone={st[1]}>{st[0]}</Badge>
         ) : (
@@ -308,44 +308,44 @@ function ComposioKeyCard({ v, onChange }: { v: Json; onChange: () => void }) {
     <div className="card" data-tour="apps-composio-status">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>Composio</h2>
-        {v.configured ? <Badge tone="green">eingerichtet</Badge> : <Badge>nicht eingerichtet</Badge>}
+        {v.configured ? <Badge tone="green">set up</Badge> : <Badge>not set up</Badge>}
       </div>
       <p className="muted small">
-        Composio verbindet 250+ Apps mit verwalteter Anmeldung (OAuth, API-Schlüssel). Dieser Sub-Account ist bei Composio der Nutzer <code>{v.user_id}</code> – seine Verbindungen sind von anderen Sub-Accounts getrennt.
+        Composio connects 250+ apps with managed sign-in (OAuth, API keys). This sub-account is Composio user <code>{v.user_id}</code> – its connections are separate from other sub-accounts.
       </p>
       {v.configured ? (
         <p className="small">
-          Verwendet: <strong>{SOURCE[v.source] ?? v.source}</strong> {v.key_hint && <code>{v.key_hint}</code>}
+          Using: <strong>{SOURCE[v.source] ?? v.source}</strong> {v.key_hint && <code>{v.key_hint}</code>}
         </p>
       ) : (
-        <p className="small">{v.is_admin ? 'Trag the Schlüssel einmal for the Agentur a (Agentur → Integrationen → Einrichtung) or here nur for diesen Sub-Account.' : 'the Agentur has Composio still not set up. Optional kannst du here einen eigenen Schlüssel eintragen.'}</p>
+        <p className="small">{v.is_admin ? 'Enter the key once for the agency (Agency → Integrations → Set-up) or here for this sub-account only.' : 'The agency has not set up Composio yet. Optionally you can enter your own key here.'}</p>
       )}
       <div className="row" style={{ gap: 6 }}>
         {v.configured && (
           <button className="btn small secondary" onClick={async () => setTest((await act(() => api.post('/api/composio/test'))) ?? null)}>
-            Verbindung testen
+            Test connection
           </button>
         )}
         <button className="btn small ghost" onClick={() => setOpen(!open)}>
           {v.override ? 'Change own key' : 'Own key for this sub-account'}
         </button>
         {v.override && (
-          <button className="btn small ghost" onClick={async () => confirmAsk('Remove own Composio key? Apps, the damit connected wurden, funktionieren then not mehr.') && (await act(() => api.put('/api/composio/settings', { api_key: null }), 'Removed')) && onChange()}>
+          <button className="btn small ghost" onClick={async () => confirmAsk('Remove own Composio key? Apps connected with it will then stop working.') && (await act(() => api.put('/api/composio/settings', { api_key: null }), 'Removed')) && onChange()}>
             Remove own key
           </button>
         )}
       </div>
       {test && (
         <p className="small">
-          <Badge tone="green">OK</Badge> {test.auth_configs} Auth-Konfiguration{test.auth_configs === 1 ? '' : 'en'} im Composio-Projekt
-          {test.webhook ? (test.webhook.exists ? (test.webhook.ours ? ' · Webhook zeigt auf HyperLevel' : ' · Webhook zeigt woandershin (App-Ereignisse kommen trotzdem an)') : ' · Webhook wird beim ersten App-Ereignis angelegt') : ''}
+          <Badge tone="green">OK</Badge> {test.auth_configs} auth configuration{test.auth_configs === 1 ? '' : 's'} in the Composio project
+          {test.webhook ? (test.webhook.exists ? (test.webhook.ours ? ' · webhook points at HyperLevel' : ' · webhook points elsewhere (app events still arrive)') : ' · webhook is created on the first app event') : ''}
         </p>
       )}
       {open && (
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="grow">
             <Field label="Composio API key" hint={<>Composio → Settings → API Keys. Stored encrypted and never shown again. <SignupLink id="composio" /></>}>
-              <Input type="password" value={key} onChange={setKey} autoComplete="off" placeholder={v.override ? `gespeichert ${v.override_hint}` : 'ak_…'} />
+              <Input type="password" value={key} onChange={setKey} autoComplete="off" placeholder={v.override ? `saved ${v.override_hint}` : 'ak_…'} />
             </Field>
           </div>
           <button
@@ -369,17 +369,17 @@ function Connections({ conns, onChange }: { conns: Conn[]; onChange: () => void 
   return (
     <div className="card" data-tour="apps-composio-connected">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>Verbundene Apps</h2>
+        <h2 style={{ margin: 0 }}>Connected apps</h2>
         <button
           className="btn small secondary"
           disabled={busy}
           onClick={async () => {
             setBusy(true);
-            if (await act(() => api.get('/api/composio/connections?refresh=1'), 'Status aktualisiert')) onChange();
+            if (await act(() => api.get('/api/composio/connections?refresh=1'), 'Status updated')) onChange();
             setBusy(false);
           }}
         >
-          <Icon name="refresh" size={13} /> Aktualisieren
+          <Icon name="refresh" size={13} /> Refresh
         </button>
       </div>
       {conns.length ? (
@@ -392,25 +392,25 @@ function Connections({ conns, onChange }: { conns: Conn[]; onChange: () => void 
                 <div className="cx-conn-main">
                   <strong>{c.toolkit_name}</strong>
                   <span className="muted small">
-                    seit {dt(c.created_at)}
+                    since {dt(c.created_at)}
                     {c.status_reason ? ` · ${clip(c.status_reason, 80)}` : ''}
                   </span>
                 </div>
                 <Badge tone={s[1]}>{s[0]}</Badge>
                 {c.status !== 'active' && c.status !== 'pending' && (
                   <button className="btn small" onClick={() => void connectApp(c.toolkit)}>
-                    Neu verbinden
+                    Reconnect
                   </button>
                 )}
-                <button className="btn small ghost" onClick={async () => confirmAsk(`${c.toolkit_name} disconnect? The connection is also removed at Composiht; Workflows mit dieser App schlagen dann fehl.`) && (await act(() => api.del(`/api/composio/connections/${c.id}`), 'Disconnected')) && onChange()}>
-                  Trennen
+                <button className="btn small ghost" onClick={async () => confirmAsk(`${c.toolkit_name} disconnect? The connection is also removed at Composio; workflows using this app will then fail.`) && (await act(() => api.del(`/api/composio/connections/${c.id}`), 'Disconnected')) && onChange()}>
+                  Disconnect
                 </button>
               </div>
             );
           })}
         </div>
       ) : (
-        <p className="muted">Noch keine App verbunden – unten suchen und „Verbinden“.</p>
+        <p className="muted">No app connected yet – search below and “Connect”.</p>
       )}
     </div>
   );
@@ -450,7 +450,7 @@ function Catalogue() {
         {(cats.data ?? []).length > 0 && (
           <div className="chips">
             <button className={`chip${cat === '' ? ' on' : ''}`} onClick={() => setCat('')}>
-              Alle
+              All
             </button>
             {(cats.data ?? []).slice(0, 14).map((c) => (
               <button key={c.id} className={`chip${cat === c.id ? ' on' : ''}`} onClick={() => setCat(cat === c.id ? '' : c.id)}>
@@ -474,13 +474,13 @@ function Catalogue() {
           {cursor && (
             <p style={{ textAlign: 'center' }}>
               <button className="btn secondary" onClick={() => void load(true)}>
-                Mehr laden
+                Load more
               </button>
             </p>
           )}
         </>
       ) : (
-        <Empty>Keine App passt zur Suche.</Empty>
+        <Empty>No app matches the search.</Empty>
       )}
     </div>
   );
@@ -503,12 +503,12 @@ function ComposioEvents() {
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
           <h2 style={{ margin: 0 }}>App events</h2>
           <button className="btn" disabled={!active.length} onClick={() => setAdding(true)} data-tour="apps-events-new">
-            + App-Ereignis
+            + App event
           </button>
         </div>
         <p className="muted small">
-          Eine neue Shopify-Bestellung, eine Typeform-Antwort, eine Calendly-Buchung oder ein GitHub-Issue legt den Kontakt an (per E-Mail/Telefon) und startet Workflows mit dem Auslöser <strong>„App-Ereignis (Composio)“</strong>. Alle Felder stehen dort als{' '}
-          <code>{'{{event.<feld>}}'}</code> bereit.
+          A new Shopify order, Typeform response, Calendly booking or GitHub issue creates the contact (by email/phone) and starts workflows with the <strong>“App event (Composio)”</strong> trigger. All fields are available there as{' '}
+          <code>{'{{event.<field>}}'}</code>.
         </p>
         {!active.length && <p className="small">Connect an app first (Composio apps tab).</p>}
         {list.data.items.length ? (
@@ -516,9 +516,9 @@ function ComposioEvents() {
             <table className="t">
               <thead>
                 <tr>
-                  <th>Ereignis</th>
+                  <th>Event</th>
                   <th>Status</th>
-                  <th>Empfangen</th>
+                  <th>Received</th>
                   <th />
                 </tr>
               </thead>
@@ -533,16 +533,16 @@ function ComposioEvents() {
                       </div>
                       {r.last_error && <div className="small" style={{ color: 'var(--red)' }}>{r.last_error}</div>}
                     </td>
-                    <td>{r.status === 'active' ? <Badge tone="green">aktiv</Badge> : r.status === 'paused' ? <Badge>pausiert</Badge> : <Badge tone="red">Fehler</Badge>}</td>
+                    <td>{r.status === 'active' ? <Badge tone="green">active</Badge> : r.status === 'paused' ? <Badge>paused</Badge> : <Badge tone="red">Error</Badge>}</td>
                     <td className="small">
-                      {r.events}× {r.last_event_at ? <span className="muted">· zuletzt {dt(r.last_event_at)}</span> : null}
+                      {r.events}× {r.last_event_at ? <span className="muted">· last {dt(r.last_event_at)}</span> : null}
                     </td>
                     <td style={{ whiteSpace: 'nowrap', textAlign: 'right' }}>
                       <button className="btn small ghost" onClick={() => setLog(r)}>
-                        Protokoll
+                        Log
                       </button>
                       <button className="btn small ghost" onClick={() => setMapping(r)}>
-                        Felder
+                        Fields
                       </button>
                       <button className="btn small ghost" onClick={async () => (await act(() => api.patch(`/api/composio/triggers/${r.id}`, { status: r.status === 'active' ? 'paused' : 'active' }), r.status === 'active' ? 'Paused' : 'Active')) && list.reload()}>
                         {r.status === 'active' ? 'Pause' : 'Turn on'}
@@ -557,11 +557,11 @@ function ComposioEvents() {
             </table>
           </div>
         ) : (
-          <p className="muted">Noch kein App-Ereignis abonniert.</p>
+          <p className="muted">No app event subscribed yet.</p>
         )}
         {list.data.webhook_url && (
           <p className="muted small">
-            Composio liefert an <code>{list.data.webhook_url}</code> (signiert, Wiederholungen werden erkannt).
+            Composio delivers to <code>{list.data.webhook_url}</code> (signed; retries are detected).
           </p>
         )}
       </div>
@@ -582,7 +582,7 @@ function NewTrigger({ conns, onClose, onDone }: { conns: Conn[]; onClose: () => 
   const type = (types.data ?? []).find((x) => x.slug === slug);
   return (
     <Modal
-      title="App-Ereignis abonnieren"
+      title="Subscribe to app event"
       onClose={onClose}
       footer={
         <button
@@ -590,12 +590,12 @@ function NewTrigger({ conns, onClose, onDone }: { conns: Conn[]; onClose: () => 
           disabled={!slug || busy}
           onClick={async () => {
             setBusy(true);
-            const r = await act(() => api.post('/api/composio/triggers', { toolkit, trigger_slug: slug, config, tags }), 'Subscribed – now in workflow the Auslöser „App-Ereignis (Composio)“ wählen');
+            const r = await act(() => api.post('/api/composio/triggers', { toolkit, trigger_slug: slug, config, tags }), 'Subscribed – now pick the “App event (Composio)” trigger in the workflow');
             setBusy(false);
             if (r) onDone();
           }}
         >
-          Abonnieren
+          Subscribe
         </button>
       }
     >
@@ -611,7 +611,7 @@ function NewTrigger({ conns, onClose, onDone }: { conns: Conn[]; onClose: () => 
           <Select value={slug} onChange={(v) => (setSlug(v), setConfig({}))} placeholder="choose…" options={types.data.map((x) => [x.slug, x.name] as [string, string])} />
         </Field>
       ) : (
-        <p className="muted">Diese App hat bei Composio keine Ereignisse.</p>
+        <p className="muted">This app has no events at Composio.</p>
       )}
       {type && (
         <>
@@ -620,10 +620,10 @@ function NewTrigger({ conns, onClose, onDone }: { conns: Conn[]; onClose: () => 
           {type.instructions && <p className="muted small">{clip(type.instructions, 400)}</p>}
         </>
       )}
-      <Field label="Tags for the Kontakt (optional)">
+      <Field label="Tags for the contact (optional)">
         <TagInput value={tags} onChange={setTags} />
       </Field>
-      <p className="muted small">Ohne Feldzuordnung sucht HyperLevel E-Mail, Telefon und Name selbst im Ereignis. Die Zuordnung lässt sich danach unter „Felder“ einstellen.</p>
+      <p className="muted small">Without a field mapping, HyperLevel finds email, phone and name in the event itself. You can set the mapping afterwards under “Fields”.</p>
     </Modal>
   );
 }
@@ -631,9 +631,9 @@ function NewTrigger({ conns, onClose, onDone }: { conns: Conn[]; onClose: () => 
 function TriggerLog({ row, onClose }: { row: Json; onClose: () => void }) {
   const ev = useLoad(() => api.get<Json[]>(`/api/composio/triggers/${row.id}/events`), [row.id]);
   const [open, setOpen] = useState<string | null>(null);
-  const LABEL: Record<string, [string, 'green' | 'yellow' | 'gray' | 'red']> = { ok: ['Kontakt + Workflows', 'green'], no_contact: ['no contact', 'yellow'], ignored: ['ignoriert', 'gray'] };
+  const LABEL: Record<string, [string, 'green' | 'yellow' | 'gray' | 'red']> = { ok: ['Contact + workflows', 'green'], no_contact: ['no contact', 'yellow'], ignored: ['ignored', 'gray'] };
   return (
-    <Modal title={`Protokoll: ${row.name}`} onClose={onClose} wide>
+    <Modal title={`Log: ${row.name}`} onClose={onClose} wide>
       {!ev.data ? (
         <Spinner />
       ) : ev.data.length ? (
@@ -649,11 +649,11 @@ function TriggerLog({ row, onClose }: { row: Json; onClose: () => void }) {
                 <td style={{ textAlign: 'right' }}>
                   {e.contact_id && (
                     <button className="btn small ghost" onClick={() => (onClose(), navigate(`contacts/${e.contact_id}`))}>
-                      Kontakt
+                      Contact
                     </button>
                   )}
                   <button className="btn small ghost" onClick={() => setOpen(open === e.id ? null : e.id)}>
-                    Daten
+                    Data
                   </button>
                 </td>
               </tr>
@@ -661,7 +661,7 @@ function TriggerLog({ row, onClose }: { row: Json; onClose: () => void }) {
           </tbody>
         </table>
       ) : (
-        <Empty>Noch kein Ereignis empfangen.</Empty>
+        <Empty>No event received yet.</Empty>
       )}
     </Modal>
   );
@@ -673,7 +673,7 @@ function TriggerMapping({ row, onClose, onDone }: { row: Json; onClose: () => vo
   const [tags, setTags] = useState<string[]>(row.tags ?? []);
   const [sample, setSample] = useState('');
   const [preview, setPreview] = useState<Json | null>(null);
-  const targets: [string, string][] = [...CONTACT_TARGETS, ...(fields.data ?? []).map((f) => [`custom.${f.key}`, `Feld: ${f.label}`] as [string, string])];
+  const targets: [string, string][] = [...CONTACT_TARGETS, ...(fields.data ?? []).map((f) => [`custom.${f.key}`, `Field: ${f.label}`] as [string, string])];
   const run = async () => {
     let payload: unknown;
     if (sample.trim()) {
@@ -688,7 +688,7 @@ function TriggerMapping({ row, onClose, onDone }: { row: Json; onClose: () => vo
   };
   return (
     <Modal
-      title={`Felder: ${row.name}`}
+      title={`Fields: ${row.name}`}
       onClose={onClose}
       wide
       footer={
@@ -697,11 +697,11 @@ function TriggerMapping({ row, onClose, onDone }: { row: Json; onClose: () => vo
         </button>
       }
     >
-      <p className="muted small">Leer = automatisch (erste E-Mail-Adresse, Telefonnummer und Name im Ereignis). Pfade mit Punkten, z. B. <code>customer.email</code> oder <code>answers.0.email</code>.</p>
+      <p className="muted small">Empty = automatic (first email address, phone number and name in the event). Paths with dots, e.g. <code>customer.email</code> or <code>answers.0.email</code>.</p>
       {map.map((m, i) => (
         <div key={i} className="row" style={{ marginBottom: 6 }}>
           <div className="grow">
-            <Input value={m.from} onChange={(v) => setMap(map.map((x, j) => (j === i ? { ...x, from: v } : x)))} placeholder="Pfad im Ereignis" list="cx-paths" />
+            <Input value={m.from} onChange={(v) => setMap(map.map((x, j) => (j === i ? { ...x, from: v } : x)))} placeholder="Path in the event" list="cx-paths" />
           </div>
           <div className="grow">
             <Select value={m.to} onChange={(v) => setMap(map.map((x, j) => (j === i ? { ...x, to: v } : x)))} placeholder="Contact field" options={targets} />
@@ -719,20 +719,20 @@ function TriggerMapping({ row, onClose, onDone }: { row: Json; onClose: () => vo
         ))}
       </datalist>
       <button className="btn small secondary" onClick={() => setMap([...map, { from: '', to: 'email' }])}>
-        + Zuordnung
+        + Mapping
       </button>
       <Field label="Tags for the contact">
         <TagInput value={tags} onChange={setTags} />
       </Field>
-      <Field label="Beispiel-Ereignis (optional, JSON)" hint="Leer = das zuletzt empfangene Ereignis.">
+      <Field label="Sample event (optional, JSON)" hint="Empty = the last event received.">
         <Textarea value={sample} onChange={setSample} rows={4} />
       </Field>
       <button className="btn small secondary" onClick={() => void run()}>
-        Vorschau
+        Preview
       </button>
       {preview && (
         <p className="small">
-          {preview.ok ? <Badge tone="green">Kontakt</Badge> : <Badge tone="yellow">kein Kontakt</Badge>} <code>{JSON.stringify(preview.contact)}</code>
+          {preview.ok ? <Badge tone="green">Contact</Badge> : <Badge tone="yellow">no contact</Badge>} <code>{JSON.stringify(preview.contact)}</code>
         </p>
       )}
     </Modal>
@@ -759,20 +759,20 @@ function ComposioAi() {
       <div className="card" data-tour="apps-ai-allow">
         <h2>Permissions for AI & MCP</h2>
         <p className="muted small">
-          Only these app actions may the AI assistant (Schritt „KI-Agent mit Apps“) und ein MCP-Client wie Claude oder Codex über <code>ghl_app_action</code> ausführen. Workflows mit „App-Aktion ausführen“ brauchen keine Freigabe.
+          Only these app actions may be run by the AI assistant (step “AI agent with apps”) and an MCP client such as Claude or Codex via <code>ghl_app_action</code>. Workflows with “Run app action” need no allow-list grant.
         </p>
         {active.length ? (
           active.map((c) => <AllowApp key={c.id} conn={c} allow={allow} setAllow={setAllow} />)
         ) : (
-          <p className="muted">Erst eine App verbinden.</p>
+          <p className="muted">Connect an app first.</p>
         )}
         {orphan.length > 0 && (
           <div className="chips" style={{ marginTop: 8 }}>
-            <span className="muted small">Weitere Freigaben:</span>
+            <span className="muted small">Other grants:</span>
             {orphan.map((a) => (
               <span key={a} className="chip on">
                 {a}
-                <button className="icon-btn" aria-label={`${a} entfernen`} onClick={() => setAllow(allow.filter((x) => x !== a))}>
+                <button className="icon-btn" aria-label={`Remove ${a}`} onClick={() => setAllow(allow.filter((x) => x !== a))}>
                   ✕
                 </button>
               </span>
@@ -780,22 +780,22 @@ function ComposioAi() {
           </div>
         )}
         <p>
-          <button className="btn" disabled={!dirty} onClick={async () => (await act(() => api.put('/api/composio/allow', { allow }), 'Freigaben gespeichert')) && st.reload()}>
+          <button className="btn" disabled={!dirty} onClick={async () => (await act(() => api.put('/api/composio/allow', { allow }), 'Grants saved')) && st.reload()}>
             Save
           </button>
         </p>
       </div>
       <AiTest />
       <div className="card" data-tour="apps-ai-mcp">
-        <h2>MCP: Claude & Codex in allen Apps</h2>
+        <h2>MCP: Claude & Codex across all apps</h2>
         <p className="muted small">
-          Der MCP-Server von HyperLevel (<code>{location.origin}/mcp</code>, key under Settings → API & webhooks or Agency → API & MCP) hat das Werkzeug <code>ghl_app_action</code>: <code>mode: "search"</code> findet freigegebene Aktionen samt Eingaben, <code>mode: "execute"</code> führt eine aus – immer im Sub-Account
-          des Schlüssels bzw. der übergebenen <code>location_id</code>.
+          HyperLevel’s MCP server (<code>{location.origin}/mcp</code>, key under Settings → API & webhooks or Agency → API & MCP) has the tool <code>ghl_app_action</code>: <code>mode: "search"</code> finds granted actions and their inputs, <code>mode: "execute"</code> runs one – always in the sub-account
+          of the key or the passed <code>location_id</code>.
         </p>
-        <CodeBox text={`{"location_id": "${session.locationId}", "mode": "execute", "tool": "SLACK_SEND_MESSAGE", "arguments": {"channel": "#vertrieb", "text": "Neuer Lead!"}}`} />
+        <CodeBox text={`{"location_id": "${session.locationId}", "mode": "execute", "tool": "SLACK_SEND_MESSAGE", "arguments": {"channel": "#sales", "text": "New lead!"}}`} />
       </div>
       <div className="card">
-        <h2>Letzte Aufrufe</h2>
+        <h2>Recent calls</h2>
         {calls.data?.length ? (
           <div className="cx-table">
             <table className="t">
@@ -804,10 +804,10 @@ function ComposioAi() {
                   <tr key={c.id}>
                     <td className="small" style={{ whiteSpace: 'nowrap' }}>{dt(c.created_at)}</td>
                     <td>
-                      <code>{c.tool}</code> <span className="muted small">über {({ workflow: 'workflow', ui: 'Surface', api: 'API', mcp: 'MCP', ai: 'AI' } as Json)[c.source] ?? c.source}</span>
+                      <code>{c.tool}</code> <span className="muted small">via {({ workflow: 'workflow', ui: 'Surface', api: 'API', mcp: 'MCP', ai: 'AI' } as Json)[c.source] ?? c.source}</span>
                       {c.error && <div className="small" style={{ color: 'var(--red)' }}>{clip(c.error, 160)}</div>}
                     </td>
-                    <td>{c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">Fehler</Badge>}</td>
+                    <td>{c.ok ? <Badge tone="green">OK</Badge> : <Badge tone="red">Error</Badge>}</td>
                     <td className="muted small">{c.ms} ms</td>
                   </tr>
                 ))}
@@ -836,7 +836,7 @@ function AllowApp({ conn, allow, setAllow }: { conn: Conn; allow: string[]; setA
       <div className="cx-allow-head">
         <AppLogo src={conn.logo} name={conn.toolkit_name} size={24} />
         <strong>{conn.toolkit_name}</strong>
-        <Check checked={allow.includes(all)} onChange={(on) => setAllow(on ? [...allow, all] : allow.filter((a) => a !== all))} label="alle Aktionen" />
+        <Check checked={allow.includes(all)} onChange={(on) => setAllow(on ? [...allow, all] : allow.filter((a) => a !== all))} label="all actions" />
       </div>
       {!allow.includes(all) && (
         <>
@@ -846,7 +846,7 @@ function AllowApp({ conn, allow, setAllow }: { conn: Conn; allow: string[]; setA
               .map((a) => (
                 <span key={a} className="chip on">
                   {a}
-                  <button className="icon-btn" aria-label={`${a} entfernen`} onClick={() => setAllow(allow.filter((x) => x !== a))}>
+                  <button className="icon-btn" aria-label={`Remove ${a}`} onClick={() => setAllow(allow.filter((x) => x !== a))}>
                     ✕
                   </button>
                 </span>
@@ -854,10 +854,10 @@ function AllowApp({ conn, allow, setAllow }: { conn: Conn; allow: string[]; setA
           </div>
           <div className="row" style={{ alignItems: 'center', marginTop: 6 }}>
             <div className="grow">
-              <Input value={q} onChange={setQ} placeholder="Aktion suchen, z. B. „nachricht senden“" onKeyDown={(e) => e.key === 'Enter' && void search()} />
+              <Input value={q} onChange={setQ} placeholder="Search action, e.g. “send message”" onKeyDown={(e) => e.key === 'Enter' && void search()} />
             </div>
             <button className="btn small secondary" onClick={() => void search()}>
-              Suchen
+              Search
             </button>
           </div>
           {found && (
@@ -869,16 +869,16 @@ function AllowApp({ conn, allow, setAllow }: { conn: Conn; allow: string[]; setA
                       <code>{t.slug}</code> <span className="muted small">{clip(t.description, 100)}</span>
                     </span>
                     {allow.includes(t.slug) ? (
-                      <Badge tone="green">freigegeben</Badge>
+                      <Badge tone="green">granted</Badge>
                     ) : (
                       <button className="btn small" onClick={() => setAllow([...allow, t.slug])}>
-                        + Freigeben
+                        + Grant
                       </button>
                     )}
                   </div>
                 ))
               ) : (
-                <p className="muted small">Nichts gefunden.</p>
+                <p className="muted small">Nothing found.</p>
               )}
             </div>
           )}
@@ -894,10 +894,10 @@ function AiTest() {
   const [res, setRes] = useState<Json | null>(null);
   return (
     <div className="card" data-tour="apps-ai-test">
-      <h2>KI mit Apps ausprobieren</h2>
-      <p className="muted small">Der KI-Assistent plant Schritt für Schritt, sucht freigegebene Aktionen und führt sie aus. Jeder Schritt zählt aufs KI-Monatslimit; Aktionen wirken echt in der App.</p>
+      <h2>Try AI with apps</h2>
+      <p className="muted small">The AI assistant plans step by step, finds granted actions and runs them. Each step counts toward the AI monthly limit; actions take effect for real in the app.</p>
       <Field label="Task">
-        <Textarea value={prompt} onChange={setPrompt} rows={3} placeholder="z. B. Schick in Slack #vertrieb eine kurze Zusammenfassung der neuen Leads von heute." />
+        <Textarea value={prompt} onChange={setPrompt} rows={3} placeholder="e.g. Send a short summary of today’s new leads to Slack #sales." />
       </Field>
       <button
         className="btn"
@@ -915,7 +915,7 @@ function AiTest() {
           <ol className="small">
             {res.steps.map((s: Json, i: number) => (
               <li key={i}>
-                <strong>{s.action === 'search' ? 'Search' : s.action === 'execute' ? `Aktion ${s.tool}` : 'Answer'}</strong> {s.ok === false && <Badge tone="red">Fehler</Badge>} <span className="muted">{clip(s.detail, 240)}</span>
+                <strong>{s.action === 'search' ? 'Search' : s.action === 'execute' ? `Action ${s.tool}` : 'Answer'}</strong> {s.ok === false && <Badge tone="red">Error</Badge>} <span className="muted">{clip(s.detail, 240)}</span>
               </li>
             ))}
           </ol>
@@ -987,12 +987,12 @@ export function ComposioActionStep({ step, set, customFields }: { step: Json; se
   const tool = useLoad(() => (step.tool ? api.get<Json>(`/api/composio/tools/${encodeURIComponent(step.tool)}`) : Promise.resolve(null)), [step.tool]);
   const active = (conns.data ?? []).filter((c) => c.status === 'active');
   const map: { from: string; to: string }[] = step.map ?? [];
-  const targets: [string, string][] = [...CONTACT_TARGETS.filter(([k]) => !['name', 'tags'].includes(k)), ...customFields.map((f) => [`custom.${f.key}`, `Feld: ${f.label}`] as [string, string])];
+  const targets: [string, string][] = [...CONTACT_TARGETS.filter(([k]) => !['name', 'tags'].includes(k)), ...customFields.map((f) => [`custom.${f.key}`, `Field: ${f.label}`] as [string, string])];
   if (!conns.data) return <Spinner />;
   if (!active.length && !step.tool)
     return (
       <p className="muted">
-        Noch keine App verbunden.{' '}
+        No app connected yet.{' '}
         <a href="/app/apps/composio" onClick={(e) => (e.preventDefault(), navigate('apps/composio'))}>
           Apps → Composio apps
         </a>
@@ -1004,32 +1004,32 @@ export function ComposioActionStep({ step, set, customFields }: { step: Json; se
         <Select value={toolkit} onChange={(v) => set({ toolkit: v, tool: '', arguments: {} })} placeholder="choose…" options={active.map((c) => [c.toolkit, c.toolkit_name] as [string, string])} />
       </Field>
       {toolkit && (
-        <Field label="Action" hint={step.tool ? undefined : 'Suchen, z. B. „send“, „create“, „row“'}>
-          <Input value={q} onChange={setQ} placeholder="Aktion suchen …" />
+        <Field label="Action" hint={step.tool ? undefined : 'Search, e.g. “send”, “create”, “row”'}>
+          <Input value={q} onChange={setQ} placeholder="Search action …" />
           <div className="cx-pick">
             {(tools.data?.items ?? []).slice(0, 30).map((t) => (
               <button key={t.slug} type="button" className={`cx-pick-row${t.slug === step.tool ? ' on' : ''}`} onClick={() => set({ tool: t.slug, arguments: {} })}>
                 <strong>{t.name}</strong> <span className="muted small">{clip(t.description, 90)}</span>
               </button>
             ))}
-            {tools.data && !tools.data.items.length && <span className="muted small">Nichts gefunden.</span>}
+            {tools.data && !tools.data.items.length && <span className="muted small">Nothing found.</span>}
           </div>
         </Field>
       )}
       {step.tool && (
         <>
           <p className="small">
-            Gewählt: <code>{step.tool}</code> {tool.data && !tool.data.connected && <Badge tone="yellow">App not connected</Badge>}
+            Selected: <code>{step.tool}</code> {tool.data && !tool.data.connected && <Badge tone="yellow">App not connected</Badge>}
           </p>
           {tool.error ? <p className="muted small">{tool.error}</p> : !tool.data ? <Spinner /> : <SchemaForm schema={tool.data.input_parameters} values={step.arguments ?? {}} onChange={(v) => set({ arguments: v })} />}
           <h4 className="integ-h">Map result (optional)</h4>
           <p className="muted small">
-            Pfad im Ergebnis → Kontaktfeld, z. B. <code>id</code> → eigenes Feld. Spätere Schritte lesen das Ergebnis als <code>{'{{event.app_result.<pfad>}}'}</code>.
+            Path in the result → contact field, e.g. <code>id</code> → custom field. Later steps read the result as <code>{'{{event.app_result.<path>}}'}</code>.
           </p>
           {map.map((m, i) => (
             <div key={i} className="row" style={{ marginBottom: 6 }}>
               <div className="grow">
-                <Input value={m.from} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, from: v } : x)) })} placeholder="z. B. data.id" />
+                <Input value={m.from} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, from: v } : x)) })} placeholder="e.g. data.id" />
               </div>
               <div className="grow">
                 <Select value={m.to} onChange={(v) => set({ map: map.map((x, j) => (j === i ? { ...x, to: v } : x)) })} placeholder="Contact field" options={targets} />
@@ -1040,9 +1040,9 @@ export function ComposioActionStep({ step, set, customFields }: { step: Json; se
             </div>
           ))}
           <button type="button" className="btn small secondary" onClick={() => set({ map: [...map, { from: '', to: '' }] })}>
-            + Zuordnung
+            + Mapping
           </button>
-          <p className="muted small">Errors (e.g. app declined) appear in the contact timeline; short Composio outages aren automatisch wiederholt. „Bei Fehler stoppen“ in den Workflow-Einstellungen beendet den Workflow dann.</p>
+          <p className="muted small">Errors (e.g. app declined) appear in the contact timeline; short Composio outages are retried automatically. “Stop on error” in the workflow settings then ends the workflow.</p>
         </>
       )}
     </>
@@ -1053,12 +1053,12 @@ export function ComposioActionStep({ step, set, customFields }: { step: Json; se
 export function ComposioAiStep({ step, set, customFields }: { step: Json; set: (p: Json) => void; customFields: Json[] }) {
   return (
     <>
-      <Field label="Aufgabe for the KI" hint="Die KI darf nur Aktionen nutzen, die unter Apps → KI & MCP freigegeben sind.">
-        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={5} placeholder="z. B. Lege for {{contact.name}} ({{contact.email}}) einen Deal in HubSpot to and poste ihn in Slack #vertrieb." />
+      <Field label="Task for the AI" hint="The AI may only use actions granted under Apps → AI & MCP.">
+        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={5} placeholder="e.g. Create a HubSpot deal for {{contact.name}} ({{contact.email}}) and post it in Slack #sales." />
       </Field>
       <MergeHint />
-      <Field label="Antwort speichern in (optional)">
-        <Select value={step.save_field} onChange={(v) => set({ save_field: v })} placeholder="nicht speichern" options={customFields.map((f) => [`custom.${f.key}`, `Feld: ${f.label}`] as [string, string])} />
+      <Field label="Save answer in (optional)">
+        <Select value={step.save_field} onChange={(v) => set({ save_field: v })} placeholder="do not save" options={customFields.map((f) => [`custom.${f.key}`, `Feld: ${f.label}`] as [string, string])} />
       </Field>
     </>
   );
@@ -1071,15 +1071,15 @@ export function ComposioTriggerFilter({ config, set }: { config: Json; set: (p: 
   const opts = useMemo(() => items.map((r) => [r.id, `${r.toolkit_name}: ${r.name}`] as [string, string]), [items]);
   return (
     <>
-      <Field label="App-Ereignis">
-        <Select value={config.subscription_id} onChange={(v) => set({ subscription_id: v })} placeholder="jedes App-Ereignis" options={opts} />
+      <Field label="App event">
+        <Select value={config.subscription_id} onChange={(v) => set({ subscription_id: v })} placeholder="any app event" options={opts} />
       </Field>
       <p className="muted small">
-        {items.length ? '' : 'Noch kein App-Ereignis abonniert. '}
+        {items.length ? '' : 'No app event subscribed yet. '}
         <a href="/app/apps/events" onClick={(e) => (e.preventDefault(), navigate('apps/events'))}>
           Apps → App events
         </a>{' '}
-        – Felder des Ereignisses stehen als <code>{'{{event.<feld>}}'}</code> bereit, dazu <code>{'{{event.app}}'}</code> und <code>{'{{event.trigger}}'}</code>.
+        – event fields are available as <code>{'{{event.<field>}}'}</code>, plus <code>{'{{event.app}}'}</code> and <code>{'{{event.trigger}}'}</code>.
       </p>
     </>
   );

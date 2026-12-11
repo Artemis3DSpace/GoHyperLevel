@@ -20,7 +20,7 @@ const KEY_RE = /^[A-Za-z0-9_\-.]{10,200}$/;
 const TOOLKIT_RE = /^[a-z0-9_-]{1,80}$/i;
 const TOOL_RE = /^[A-Za-z0-9_]{2,150}$/;
 const LINK_TTL_MS = 30 * 60_000;
-const NOT_SET = 'Composio ist noch nicht eingerichtet – Agentur → Integrationen → Einrichtung (oder Apps → Composio → Einstellungen).';
+const NOT_SET = 'Composio is not set up yet – Agency → Integrations → Set-up (or Apps → Composio → settings).';
 
 export type KeyScope = 'agency' | 'location';
 export interface KeyInfo {
@@ -189,8 +189,8 @@ export const composioModule: Module = {
     };
     const hintOf = (k: string) => `…${k.slice(-4)}`;
     const cleanKey = (v: unknown) => {
-      const k = str(v, 'API-Schlüssel', { required: true, max: 200 });
-      if (!KEY_RE.test(k)) throw bad('Der Composio-API-Schlüssel sieht nicht richtig aus (Composio → Settings → API Keys).');
+      const k = str(v, 'API key', { required: true, max: 200 });
+      if (!KEY_RE.test(k)) throw bad('The Composio API key does not look right (Composio → Settings → API Keys).');
       return k;
     };
 
@@ -268,12 +268,12 @@ export const composioModule: Module = {
         if (e instanceof HttpError && e.status === 404) throw bad(`Unbekannte Aktion: ${slug}`);
         throw e;
       }
-      if (opts.enforceAllow && !isAllowed(allowOf(loc), tool.slug, tool.toolkit.slug)) throw new HttpError(403, `Die Aktion ${tool.slug} ist für KI & MCP nicht freigegeben (Apps → Composio → KI & MCP).`);
+      if (opts.enforceAllow && !isAllowed(allowOf(loc), tool.slug, tool.toolkit.slug)) throw new HttpError(403, `Action ${tool.slug} is not granted for AI & MCP (Apps → Composio → AI & MCP).`);
       const conn = tool.no_auth ? undefined : activeConnection(loc, tool.toolkit.slug, info.scope);
-      if (!tool.no_auth && !conn) throw new HttpError(409, `${tool.toolkit.name || tool.toolkit.slug} ist in diesem Sub-Account nicht verbunden (Apps → Composio → Verbinden).`);
+      if (!tool.no_auth && !conn) throw new HttpError(409, `${tool.toolkit.name || tool.toolkit.slug} is not connected in this sub-account (Apps → Composio → Connect).`);
       const rendered = opts.vars ? renderArgs(rawArgs ?? {}, opts.vars) : (rawArgs ?? {});
       const { args, errors } = coerceArgs(tool.input_parameters, rendered);
-      if (errors.length) throw bad(`Eingaben für ${tool.name} passen nicht: ${errors.slice(0, 6).join('; ')}`);
+      if (errors.length) throw bad(`Inputs for ${tool.name} do not match: ${errors.slice(0, 6).join('; ')}`);
       const started = Date.now();
       try {
         const r = await client(info).executeTool(tool.slug, { userId: userIdFor(loc), connectedAccountId: conn?.connected_account_id, arguments: args });
@@ -310,7 +310,7 @@ export const composioModule: Module = {
       let sub = subs[0];
       if (!sub) sub = await call(() => c.createWebhookSubscription(url));
       else if (!sub.enabled_events.includes('composio.trigger.message')) sub = await call(() => c.updateWebhookSubscription(sub!.id, { enabled_events: [...new Set([...sub!.enabled_events, ...WEBHOOK_EVENTS])] }));
-      if (!sub.secret) throw new HttpError(502, 'Composio hat kein Webhook-Secret geliefert.');
+      if (!sub.secret) throw new HttpError(502, 'Composio did not provide a webhook secret.');
       const ours = sub.webhook_url === url;
       saveWebhook(sk, { id: sub.id, url: sub.webhook_url, secret: sealSecret(app, sub.secret), ours, checked_at: now(), refreshed_at: now() });
       return { url, ...(ours ? {} : { egress: url }) };
@@ -424,16 +424,16 @@ export const composioModule: Module = {
     });
     router.post('/api/agency/composio/test', 'admin', async () => {
       const info = agencyKey();
-      if (!info) throw new HttpError(409, 'Noch kein Composio-API-Schlüssel eingetragen.');
+      if (!info) throw new HttpError(409, 'No Composio API key entered yet.');
       return test(info, 'agency');
     });
 
     // --- catalogue ------------------------------------------------------------------------------
     router.get('/api/composio/toolkits', 'location', async (ctx) => {
       const info = requireKey(ctx.locationId);
-      const search = str(ctx.query.get('search'), 'Suche', { max: 100 });
-      const category = str(ctx.query.get('category'), 'Kategorie', { max: 100 });
-      const cursor = str(ctx.query.get('cursor'), 'Seite', { max: 500 });
+      const search = str(ctx.query.get('search'), 'Search', { max: 100 });
+      const category = str(ctx.query.get('category'), 'Category', { max: 100 });
+      const cursor = str(ctx.query.get('cursor'), 'Page', { max: 500 });
       const r = await cached(info, `tk:${search.toLowerCase()}:${category}:${cursor}`, 10 * 60_000, () => client(info).listToolkits({ search: search || undefined, category: category || undefined, cursor: cursor || undefined }));
       const state = new Map<string, string>();
       for (const c of connections(ctx.locationId)) if (c.scope === info.scope && (!state.has(c.toolkit) || c.status === 'active')) state.set(c.toolkit, c.status);
@@ -462,7 +462,7 @@ export const composioModule: Module = {
         try {
           authConfigId = await c.createManagedAuthConfig(toolkit);
         } catch (e) {
-          if (e instanceof ComposioError && e.status === 400) throw bad(`Für ${tk.name} gibt es bei Composio keine fertige Anmeldung. Leg im Composio-Dashboard unter „Auth Configs“ eine an (z. B. mit eigener OAuth-App) und versuch es erneut.`);
+          if (e instanceof ComposioError && e.status === 400) throw bad(`Composio has no ready-made sign-in for ${tk.name}. Create one in the Composio dashboard under “Auth Configs” (e.g. with your own OAuth app) and try again.`);
           throw e instanceof ComposioError ? new HttpError(e.status, e.message) : e;
         }
       }
@@ -487,7 +487,7 @@ export const composioModule: Module = {
         updated_at: now(),
       };
       db.insert('composio_connections', row);
-      app.services.audit?.({ ctx, action: 'composio.connect', summary: `App verbinden: ${tk.name}`, locationId: loc, entityId: row.id });
+      app.services.audit?.({ ctx, action: 'composio.connect', summary: `Connect app: ${tk.name}`, locationId: loc, entityId: row.id });
       return { url: link.redirect_url, id: row.id };
     });
 
@@ -495,41 +495,41 @@ export const composioModule: Module = {
     router.get('/composio/callback', 'public', async (ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
       const user = sid ? db.get(`SELECT u.id FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now()) : undefined;
-      if (!user) return html(messagePage('Nicht angemeldet', 'Bitte zuerst anmelden und die App dann noch einmal verbinden.'), 401);
+      if (!user) return html(messagePage('Not signed in', 'Please sign in first and then connect the app again.'), 401);
       let st;
       try {
         st = verifyLinkState(app.config.secret, String(ctx.query.get('state') ?? ''), sha256(sid!));
-        if (st.u !== user.id) throw new Error('Das Verbinden gehört zu einer anderen Anmeldung');
+        if (st.u !== user.id) throw new Error('This connection belongs to another sign-in');
       } catch (e) {
-        return html(messagePage('Verbinden fehlgeschlagen', (e as Error).message), 400);
+        return html(messagePage('Connection failed', (e as Error).message), 400);
       }
       const row = db.get('SELECT * FROM composio_connections WHERE nonce = ?', st.n);
-      if (!row || row.location_id !== st.l || row.user_id !== user.id || row.status !== 'pending') return back({ composio: 'error', msg: 'Dieser Anmelde-Link ist abgelaufen oder wurde schon benutzt – bitte noch einmal verbinden.' });
+      if (!row || row.location_id !== st.l || row.user_id !== user.id || row.status !== 'pending') return back({ composio: 'error', msg: 'This sign-in link has expired or was already used – please connect again.' });
       db.run('UPDATE composio_connections SET nonce = NULL, updated_at = ? WHERE id = ?', now(), row.id);
       const fail = (msg: string) => {
         db.run(`UPDATE composio_connections SET status = 'failed', status_reason = ?, updated_at = ? WHERE id = ?`, msg.slice(0, 300), now(), row.id);
         return back({ composio: 'error', app: row.toolkit, msg });
       };
-      if (ctx.query.get('status') === 'failed') return fail('Die Anmeldung bei der App wurde abgebrochen oder abgelehnt.');
+      if (ctx.query.get('status') === 'failed') return fail('Sign-in with the app was cancelled or declined.');
       // Callback parameters alone prove nothing: the account must be the one this attempt created.
       const returned = String(ctx.query.get('connected_account_id') ?? ctx.query.get('connectedAccountId') ?? '');
       const placeholder = String(row.connected_account_id).startsWith('pending:');
       const expected = placeholder ? returned : row.connected_account_id;
-      if (!expected || (returned && returned !== expected)) return fail('Die Rückmeldung von Composio passt nicht zu diesem Verbindungsversuch.');
+      if (!expected || (returned && returned !== expected)) return fail('Composio’s reply does not match this connection attempt.');
       const info = keyInfo(row.location_id);
-      if (!info || info.scope !== row.scope) return fail('Der Composio-Schlüssel wurde inzwischen geändert – bitte noch einmal verbinden.');
+      if (!info || info.scope !== row.scope) return fail('The Composio key has since been changed – please connect again.');
       try {
         // Without an id from the link call, the account must at least belong to this sub-account's Composio user.
         if (placeholder && !(await client(info).listConnectedAccounts({ userId: userIdFor(row.location_id), toolkit: row.toolkit })).some((a) => a.id === expected)) {
-          return fail('Composio kennt dieses Konto für diesen Sub-Account nicht.');
+          return fail('Composio does not know this account for this sub-account.');
         }
         const acc = await client(info).getConnectedAccount(expected);
-        if (acc.toolkit && acc.toolkit !== row.toolkit) return fail('Composio meldet eine andere App als erwartet.');
-        if (acc.user_id && acc.user_id !== userIdFor(row.location_id)) return fail('Composio meldet einen anderen Sub-Account als erwartet.');
+        if (acc.toolkit && acc.toolkit !== row.toolkit) return fail('Composio reports a different app than expected.');
+        if (acc.user_id && acc.user_id !== userIdFor(row.location_id)) return fail('Composio reports a different sub-account than expected.');
         const status = mapStatus(acc.status);
         db.run('UPDATE composio_connections SET connected_account_id = ?, status = ?, status_reason = ?, updated_at = ? WHERE id = ?', acc.id || expected, status, acc.status_reason.slice(0, 300), now(), row.id);
-        if (status === 'failed' || status === 'expired' || status === 'revoked') return back({ composio: 'error', app: row.toolkit, msg: acc.status_reason || 'Die Verbindung ist nicht aktiv.' });
-        app.services.audit?.({ ctx, action: 'composio.connected', summary: `App verbunden: ${row.toolkit_name || row.toolkit}`, userId: user.id, locationId: row.location_id, entityId: row.id });
+        if (status === 'failed' || status === 'expired' || status === 'revoked') return back({ composio: 'error', app: row.toolkit, msg: acc.status_reason || 'The connection is not active.' });
+        app.services.audit?.({ ctx, action: 'composio.connected', summary: `App connected: ${row.toolkit_name || row.toolkit}`, userId: user.id, locationId: row.location_id, entityId: row.id });
         return back({ composio: status === 'active' ? 'ok' : 'pending', app: row.toolkit });
       } catch (e) {
         return fail((e as Error).message);
@@ -584,12 +584,12 @@ export const composioModule: Module = {
       const info = requireKey(ctx.locationId);
       const t = await getTool(info, ctx.params.slug);
       const allowed = isAllowed(allowOf(ctx.locationId), t.slug, t.toolkit.slug);
-      if (machine(ctx) && !allowed) throw new HttpError(403, `Die Aktion ${t.slug} ist für KI & MCP nicht freigegeben.`);
+      if (machine(ctx) && !allowed) throw new HttpError(403, `Action ${t.slug} is not granted for AI & MCP.`);
       return { ...t, allowed, connected: t.no_auth || !!activeConnection(ctx.locationId, t.toolkit.slug, info.scope) };
     });
     router.post('/api/composio/execute', 'location', async (ctx) => {
-      const tool = str(ctx.body.tool, 'Aktion', { required: true, max: 150 });
-      const contactId = str(ctx.body.contact_id, 'Kontakt', { max: 64 });
+      const tool = str(ctx.body.tool, 'Action', { required: true, max: 150 });
+      const contactId = str(ctx.body.contact_id, 'Contact', { max: 64 });
       let vars: Record<string, unknown> | undefined;
       if (contactId) {
         const c = getContact(app, ctx.locationId, contactId);

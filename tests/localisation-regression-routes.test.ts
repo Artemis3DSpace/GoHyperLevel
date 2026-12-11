@@ -741,3 +741,30 @@ describe('localisation regression routes (owner-approved AI Studio)', () => {
   });
 });
 
+
+describe('localisation regression routes (owner-approved Composio apps)', () => {
+  /** OWNER APPROVED /app/apps/composio */
+  it('Composio apps chrome stays UK English', () => {
+    const src = read('web/src/pages/Composio.tsx');
+    const mod = read('server/modules/composio.ts');
+
+    expect(src).toContain("['composio', 'Composio apps']");
+    expect(src).toContain("['ai', 'AI & MCP']");
+    expect(src).toContain("pending: ['connecting', 'blue']");
+    expect(src).toContain("expired: ['expired – reconnect', 'yellow']");
+    expect(src).toContain('not set up');
+    expect(src).toContain('Connected apps');
+    expect(src).toContain('Test connection');
+    expect(src).toContain('<Icon name="refresh" size={13} /> Refresh');
+    expect(src).toContain('No app connected yet – search below and “Connect”.');
+    expect(src).toContain('Composio connects 250+ apps with managed sign-in');
+    expect(src).not.toMatch(/wird verbunden|abgelaufen – neu verbinden|nicht eingerichtet|Verbundene Apps|Verbindung testen|Aktualisieren|Noch keine App verbunden|\\['ai', 'KI & MCP'\\]/);
+
+    expect(mod).toContain('Composio is not set up yet');
+    expect(mod).toContain('The Composio API key does not look right');
+    expect(mod).toContain('Connection failed');
+    expect(mod).toContain('Not signed in');
+    expect(mod).not.toMatch(/Composio ist noch nicht eingerichtet|Der Composio-API-Schlüssel sieht nicht richtig|Verbinden fehlgeschlagen|Nicht angemeldet/);
+  });
+});
+
