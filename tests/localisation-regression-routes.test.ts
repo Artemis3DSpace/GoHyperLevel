@@ -385,4 +385,16 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(rules).toContain('Rule is enabled');
     expect(rules).not.toMatch(/Regeln für laufende Kampagnen|Probelauf|\+ Regel|Noch keine Regeln\.|Kosten pro Lead|Kampagne pausieren|Regel ist eingeschaltet|Ausgaben|Verlauf/);
   });
+
+  it('Ads connections tab chrome stays UK English', () => {
+    const conn = read('web/src/pages/AdsConnect.tsx');
+    expect(conn).toContain('Connect with Meta');
+    expect(conn).toContain('also Lead forms (Lead Ads)');
+    expect(conn).toContain('<h2>Daily limit</h2>');
+    expect(conn).toContain('Maximum daily budget (€)');
+    expect(conn).toContain('Agency: access for all sub-accounts');
+    expect(conn).toContain('Manager account ID (MCC, optional)');
+    expect(conn).toContain('Renew verification token');
+    expect(conn).not.toMatch(/Mit Meta verbinden|Tageslimit|Höchstes Tagesbudget|Agentur: Zugänge|Verwaltungskonto-ID|Verifizierungs-Token erneuern|Sofortformulare anlegen|Melde dich mit deinem Facebook-Login/);
+  });
 });

@@ -4,7 +4,7 @@ import { Badge, Check, CodeBox, Field, Input, Link, Select, Spinner, act, confir
 import { useSession } from '../session';
 import { fromCents, toCents } from './AdsKit';
 
-/** Verbindungen: Meta and Google Ads per login, choice of the ad account, the daily budget limit, and the agency's apps. */
+/** Connections: Meta and Google Ads via login, ad account choice, daily budget limit, and agency apps. */
 
 export function AdsConnections() {
   const { data, loading, reload } = useLoad(() => api.get<any>('/api/ads/connections'), []);
@@ -15,14 +15,14 @@ export function AdsConnections() {
     const p = new URLSearchParams(location.search);
     const r = p.get('oauth');
     if (!r) return;
-    if (r === 'ok') toast(`${p.get('platform') === 'google' ? 'Google Ads' : 'Meta'} verbunden – jetzt Konto wählen`);
-    else toastError(new Error(p.get('msg') || 'Verbinden fehlgeschlagen'));
+    if (r === 'ok') toast(`${p.get('platform') === 'google' ? 'Google Ads' : 'Meta'} connected – choose an account now`);
+    else toastError(new Error(p.get('msg') || 'Connection failed'));
     history.replaceState(null, '', location.pathname);
     void reload();
   }, []);
 
   if (loading && !data) return <Spinner />;
-  if (!data) return <p>Kein Zugriff auf die Verbindungen.</p>;
+  if (!data) return <p>No access to connections.</p>;
   return (
     <>
       <MetaCard c={data.meta} reload={reload} />
@@ -30,7 +30,7 @@ export function AdsConnections() {
       <LimitCard cents={data.settings.max_daily_budget_cents} reload={reload} />
       {session.user.role === 'admin' && <AgencyCard />}
       <p className="muted small">
-        Statt der Anmeldung geht auch ein Token von Hand (Systemnutzer bei Meta, Refresh-Token bei Google): <Link to="attribution/settings">Attribution → Tracking & Werbekonten</Link>. Die Verbindung dient auch den Werbeberichten.
+        Instead of sign-in you can also enter a token by hand (system user on Meta, refresh token on Google): <Link to="attribution/settings">Attribution → Tracking & ad accounts</Link>. The connection also feeds the ad reports.
       </p>
     </>
   );
@@ -39,11 +39,11 @@ export function AdsConnections() {
 const expires = (iso: string | null) => {
   if (!iso) return null;
   const days = Math.round((Date.parse(iso) - Date.now()) / 864e5);
-  return days < 0 ? 'expired' : days <= 14 ? `läuft in ${days} Tagen ab (wird automatisch verlängert)` : `gültig bis ${new Date(iso).toLocaleDateString('de-DE')}`;
+  return days < 0 ? 'expired' : days <= 14 ? `expires in ${days} days (renewed automatically)` : `valid until ${new Date(iso).toLocaleDateString('en-GB')}`;
 };
 
 function StatusLine({ c }: { c: any }) {
-  return c.connected ? <Badge tone={c.last_error ? 'red' : 'green'}>{c.last_error ? 'Error' : 'connected'}</Badge> : c.needs_selection ? <Badge tone="yellow">Konto wählen</Badge> : <Badge>nicht verbunden</Badge>;
+  return c.connected ? <Badge tone={c.last_error ? 'red' : 'green'}>{c.last_error ? 'Error' : 'connected'}</Badge> : c.needs_selection ? <Badge tone="yellow">Choose account</Badge> : <Badge>not connected</Badge>;
 }
 
 function MetaCard({ c, reload }: { c: any; reload: () => void }) {
@@ -67,42 +67,42 @@ function MetaCard({ c, reload }: { c: any; reload: () => void }) {
           <p className="small">
             {c.account ? (
               <>
-                Werbekonto: <strong>{c.account.name || c.account.id}</strong> ({c.account.currency}) · Seite: <strong>{c.page?.name ?? 'no gewählt'}</strong>
+                Ad account: <strong>{c.account.name || c.account.id}</strong> ({c.account.currency}) · Page: <strong>{c.page?.name ?? 'none chosen'}</strong>
                 {c.pixel_id ? ` · Pixel ${c.pixel_id}` : ''}
               </>
             ) : (
-              'still kein Werbekonto gewählt.'
+              'No ad account chosen yet.'
             )}
             <span className="muted">
               {' '}
-              · {c.via === 'oauth' ? `angemeldet als ${c.account_email || 'Meta-Login'}` : 'Token von Hand'}
+              · {c.via === 'oauth' ? `signed in as ${c.account_email || 'Meta login'}` : 'token entered by hand'}
               {expires(c.token_expires_at) ? ` · ${expires(c.token_expires_at)}` : ''}
             </span>
           </p>
           {c.last_error && <p style={{ color: 'var(--red)' }}>{c.last_error}</p>}
-          {c.connected && !c.can_manage && <p style={{ color: 'var(--yellow)' }}>Der Zugang darf nur lesen. Neu verbinden und „Anzeigen verwalten“ (ads_management) erlauben, damit Kampagnen angelegt werden können.</p>}
-          {c.connected && c.via === 'oauth' && !c.lead_ads && <p className="muted small">Für Lead-Anzeigen neu verbinden und „Lead-Formulare“ anhaken.</p>}
+          {c.connected && !c.can_manage && <p style={{ color: 'var(--yellow)' }}>This access is read-only. Reconnect and allow “Manage ads” (ads_management) so campaigns can be created.</p>}
+          {c.connected && c.via === 'oauth' && !c.lead_ads && <p className="muted small">To use Lead Ads, reconnect and tick “Lead forms”.</p>}
           {choose && <MetaSelect c={c} onDone={() => (setChoose(false), reload())} />}
         </>
       ) : (
         <p className="muted">
-          Melde dich mit deinem Facebook-Login an – HyperLevel legt Kampagnen in deinem Werbekonto an (pausiert) und liest die Zahlen. Das Passwort sieht HyperLevel nie.
-          {!c.agency.ready && <strong> Die Agentur muss zuerst die Meta-App hinterlegen (unten, „Agentur“).</strong>}
+          Sign in with your Facebook login – HyperLevel creates campaigns in your ad account (paused) and reads the figures. HyperLevel never sees your password.
+          {!c.agency.ready && <strong> The agency must register the Meta app first (below, “Agency”).</strong>}
         </p>
       )}
-      <Check checked={leadAds} onChange={setLeadAds} label="also Lead-Formulare (Lead Ads): Sofortformulare anlegen and Leads as Kontakte holen" />
+      <Check checked={leadAds} onChange={setLeadAds} label="also Lead forms (Lead Ads): create instant forms and pull leads in as contacts" />
       <div className="actions" style={{ marginTop: 10 }}>
         <button className="btn" disabled={busy || !c.agency.ready} onClick={start}>
-          {c.has_token ? 'Reconnect' : 'Mit Meta verbinden'}
+          {c.has_token ? 'Reconnect' : 'Connect with Meta'}
         </button>
         {c.has_token && !choose && (
           <button className="btn secondary" onClick={() => setChoose(true)}>
-            Konto, Seite & Pixel wählen
+            Choose account, page & pixel
           </button>
         )}
         {c.has_token && (
-          <button className="btn ghost" onClick={async () => confirmAsk('Meta trennen? Gespeicherte Werbezahlen von Meta are deleted.') && (await act(() => api.del('/api/ads/connections/meta'), 'Disconnected'), reload())}>
-            Trennen
+          <button className="btn ghost" onClick={async () => confirmAsk('Disconnect Meta? Saved Meta ad figures will be deleted.') && (await act(() => api.del('/api/ads/connections/meta'), 'Disconnected'), reload())}>
+            Disconnect
           </button>
         )}
       </div>
@@ -132,18 +132,18 @@ function MetaSelect({ c, onDone }: { c: any; onDone: () => void }) {
   return (
     <div className="ads-select">
       <div className="grid3">
-        <Field label="Werbekonto">
+        <Field label="Ad account">
           <Select value={acc} onChange={(v) => (setAcc(v), setPixel(''))} placeholder="– choose –" options={(d?.ad_accounts ?? []).map((a: any) => [a.id, `${a.name || a.id} (${a.currency}${a.status !== 'active' ? `, ${a.status}` : ''})`] as [string, string])} />
         </Field>
-        <Field label="Facebook page" hint="Anzeigen erscheinen in Namen dieser Seite; for Lead-Anzeigen nötig">
+        <Field label="Facebook page" hint="Ads appear in this page’s name; required for Lead Ads">
           <Select value={page} onChange={setPage} placeholder="– none –" options={(d?.pages ?? []).map((p: any) => [p.id, p.name] as [string, string])} />
         </Field>
-        <Field label="Pixel (optional)" hint="for Website-Leads and Conversions">
+        <Field label="Pixel (optional)" hint="for website leads and conversions">
           <Select value={pixel} onChange={setPixel} placeholder="– none –" options={(d?.pixels ?? []).map((p: any) => [p.id, `${p.name} (${p.id})`] as [string, string])} />
         </Field>
       </div>
       <button className="btn" disabled={busy || !acc} onClick={save}>
-        Auswahl speichern
+        Save selection
       </button>
     </div>
   );
@@ -169,26 +169,26 @@ function GoogleCard({ c, reload }: { c: any; reload: () => void }) {
           <p className="small">
             {c.account ? (
               <>
-                Konto: <strong>{c.account.name || c.account.id}</strong> ({c.account.id}, {c.account.currency}){c.test_account ? ' · Testkonto' : ''}
-                {c.login_customer_id ? ` · über Verwaltungskonto ${c.login_customer_id}` : ''}
+                Account: <strong>{c.account.name || c.account.id}</strong> ({c.account.id}, {c.account.currency}){c.test_account ? ' · test account' : ''}
+                {c.login_customer_id ? ` · via manager account ${c.login_customer_id}` : ''}
               </>
             ) : (
-              'still kein Konto gewählt.'
+              'No account chosen yet.'
             )}
-            <span className="muted"> · {c.via === 'oauth' ? `angemeldet als ${c.account_email}` : 'Zugangsdaten von Hand'}</span>
+            <span className="muted"> · {c.via === 'oauth' ? `signed in as ${c.account_email}` : 'credentials entered by hand'}</span>
           </p>
           {c.last_error && <p style={{ color: 'var(--red)' }}>{c.last_error}</p>}
           {choose && <GoogleSelect c={c} onDone={() => (setChoose(false), reload())} />}
         </>
       ) : (
         <p className="muted">
-          Melde dich mit dem Google-Konto an, das auf das Google-Ads-Konto zugreifen darf. HyperLevel nutzt dafür die Google-App und den Developer-Token der Agentur.
+          Sign in with the Google account that can access the Google Ads account. HyperLevel uses the agency’s Google app and developer token for this.
           {!c.agency.ready && (
             <strong>
               {' '}
-              Dafür fehlt noch: {!c.agency.oauth_app && 'die Google-App (Agentur → Integrationen)'}
+              Still missing: {!c.agency.oauth_app && 'the Google app (Agency → Integrations)'}
               {!c.agency.oauth_app && !c.agency.developer_token && ' and '}
-              {!c.agency.developer_token && 'der Developer-Token (unten, „Agentur“)'}.
+              {!c.agency.developer_token && 'the developer token (below, “Agency”)'}.
             </strong>
           )}
         </p>
@@ -199,12 +199,12 @@ function GoogleCard({ c, reload }: { c: any; reload: () => void }) {
         </button>
         {c.has_token && !choose && (
           <button className="btn secondary" onClick={() => setChoose(true)}>
-            Konto wählen
+            Choose account
           </button>
         )}
         {c.has_token && (
-          <button className="btn ghost" onClick={async () => confirmAsk('Google Ads trennen? the Zugriff is entzogen, gespeicherte Werbezahlen von Google are deleted.') && (await act(() => api.del('/api/ads/connections/google'), 'Disconnected'), reload())}>
-            Trennen
+          <button className="btn ghost" onClick={async () => confirmAsk('Disconnect Google Ads? Access will be revoked and saved Google ad figures will be deleted.') && (await act(() => api.del('/api/ads/connections/google'), 'Disconnected'), reload())}>
+            Disconnect
           </button>
         )}
       </div>
@@ -227,11 +227,11 @@ function GoogleSelect({ c, onDone }: { c: any; onDone: () => void }) {
   const list = opts.data?.customers ?? [];
   return (
     <div className="ads-select">
-      <Field label="Google-Ads-Konto" hint={list.length ? undefined : 'Dieses Login has keinen Zugriff on a Werbekonto (or the Developer-Token darf nur Testkonten lesen).'}>
-        <Select value={cid} onChange={setCid} placeholder="– choose –" options={list.map((x: any) => [x.id, `${x.name} (${x.id}, ${x.currency})${x.test ? ' – Testkonto' : ''}${x.via_mcc ? ' – Verwaltungskonto' : ''}`] as [string, string])} />
+      <Field label="Google Ads account" hint={list.length ? undefined : 'This login has no access to an ad account (or the developer token can only read test accounts).'}>
+        <Select value={cid} onChange={setCid} placeholder="– choose –" options={list.map((x: any) => [x.id, `${x.name} (${x.id}, ${x.currency})${x.test ? ' – test account' : ''}${x.via_mcc ? ' – manager account' : ''}`] as [string, string])} />
       </Field>
       <button className="btn" disabled={busy || !cid} onClick={save}>
-        Auswahl speichern
+        Save selection
       </button>
     </div>
   );
@@ -241,16 +241,16 @@ function LimitCard({ cents, reload }: { cents: number; reload: () => void }) {
   const [v, setV] = useState(fromCents(cents));
   return (
     <div className="card" data-tour="ads-limit">
-      <h2>Tageslimit</h2>
-      <p className="muted small">Kein Budget darf höher sein – gilt für neue Kampagnen und Budgetänderungen, auch durch den KI-Agenten. Schützt vor Tippfehlern.</p>
+      <h2>Daily limit</h2>
+      <p className="muted small">No budget may be higher – applies to new campaigns and budget changes, including those from the AI agent. Protects against typos.</p>
       <div className="row" style={{ alignItems: 'flex-end', gap: 10 }}>
         <div style={{ width: 180 }}>
-          <Field label="Höchstes Tagesbudget (€)" hint={`Aktuell ${money(cents)}`}>
+          <Field label="Maximum daily budget (€)" hint={`Current ${money(cents)}`}>
             <Input inputMode="decimal" value={v} onChange={setV} />
           </Field>
         </div>
         <button className="btn secondary" style={{ marginBottom: 20 }} disabled={!toCents(v) || toCents(v) === cents} onClick={async () => (await act(() => api.put('/api/ads/settings', { max_daily_budget_cents: toCents(v) }), 'Saved'), reload())}>
-          Speichern
+          Save
         </button>
       </div>
     </div>
@@ -272,47 +272,47 @@ function AgencyCard() {
   };
   return (
     <div className="card" data-tour="ads-agency">
-      <h2>Agentur: Zugänge für alle Sub-Accounts</h2>
-      <p className="muted small">Einmal einrichten, dann verbindet jeder Sub-Account nur noch per Login. Geheimnisse werden verschlüsselt gespeichert und nie angezeigt.</p>
-      <h3>Meta-App</h3>
+      <h2>Agency: access for all sub-accounts</h2>
+      <p className="muted small">Set up once; then each sub-account only connects via login. Secrets are stored encrypted and never shown.</p>
+      <h3>Meta app</h3>
       <div className="grid2">
-        <Field label="App-ID" hint="developers.facebook.com → Deine App → Settings → Allgemein">
+        <Field label="App ID" hint="developers.facebook.com → Your app → Settings → General">
           <Input value={f['meta.app_id'] ?? data.meta.app_id} onChange={(v) => set('meta.app_id', v)} />
         </Field>
-        <Field label="App-Secret">
-          <Input type="password" autoComplete="off" value={f['meta.app_secret'] ?? ''} onChange={(v) => set('meta.app_secret', v)} placeholder={data.meta.secret_set ? '•••••• gespeichert' : ''} />
+        <Field label="App secret">
+          <Input type="password" autoComplete="off" value={f['meta.app_secret'] ?? ''} onChange={(v) => set('meta.app_secret', v)} placeholder={data.meta.secret_set ? '•••••• saved' : ''} />
         </Field>
       </div>
-      <p className="small muted">Gültige OAuth-Weiterleitungs-URI (Facebook-Login → Einstellungen):</p>
+      <p className="small muted">Valid OAuth redirect URI (Facebook Login → Settings):</p>
       {data.meta.redirect_uris.map((u: string) => (
         <CodeBox key={u} text={u} />
       ))}
       <p className="small muted" style={{ marginTop: 8 }}>
-        Webhook für Lead-Anzeigen (App → Webhooks → Page → <code>leadgen</code>): Callback-URL und Verifizierungs-Token
+        Webhook for Lead Ads (App → Webhooks → Page → <code>leadgen</code>): callback URL and verification token
       </p>
       <CodeBox text={data.meta.webhook_url} />
       <CodeBox text={data.meta.verify_token} />
       <h3>Google Ads</h3>
       <div className="grid2">
-        <Field label="Developer-Token" hint="Google Ads (Verwaltungskonto) → Tools → API-Center">
-          <Input type="password" autoComplete="off" value={f['google.developer_token'] ?? ''} onChange={(v) => set('google.developer_token', v)} placeholder={data.google.developer_token_set ? '•••••• gespeichert' : ''} />
+        <Field label="Developer token" hint="Google Ads (manager account) → Tools → API Centre">
+          <Input type="password" autoComplete="off" value={f['google.developer_token'] ?? ''} onChange={(v) => set('google.developer_token', v)} placeholder={data.google.developer_token_set ? '•••••• saved' : ''} />
         </Field>
-        <Field label="Verwaltungskonto-ID (MCC, optional)" hint="Nur wenn die Kundenkonten unter einem Verwaltungskonto liegen">
+        <Field label="Manager account ID (MCC, optional)" hint="Only if customer accounts sit under a manager account">
           <Input value={f['google.login_customer_id'] ?? data.google.login_customer_id} onChange={(v) => set('google.login_customer_id', v)} placeholder="123-456-7890" />
         </Field>
       </div>
       <p className="small muted">
-        {data.google.oauth_app ? <Badge tone="green">Google-App vorhanden</Badge> : <Badge tone="yellow">Google-App fehlt</Badge>} Die Google-App (OAuth-Client) trägst du unter <Link to="agency/integrations">Agentur → Integrationen</Link> ein; dort muss zusätzlich diese Weiterleitungs-URI stehen und der Bereich „Google Ads API“ aktiviert sein:
+        {data.google.oauth_app ? <Badge tone="green">Google app present</Badge> : <Badge tone="yellow">Google app missing</Badge>} Enter the Google app (OAuth client) under <Link to="agency/integrations">Agency → Integrations</Link>; that entry must also include this redirect URI and have the “Google Ads API” scope enabled:
       </p>
       {data.google.redirect_uris.map((u: string) => (
         <CodeBox key={u} text={u} />
       ))}
       <div className="actions" style={{ marginTop: 12 }}>
         <button className="btn" onClick={save} disabled={!Object.keys(f).length}>
-          Speichern
+          Save
         </button>
-        <button className="btn ghost" onClick={async () => confirmAsk('Neues Verifizierungs-Token erzeugen? Es muss dann auch bei Meta eingetragen werden.') && (await act(() => api.put('/api/ads/agency', { meta: { regenerate_verify_token: true } }), 'Neues Token'), reload())}>
-          Verifizierungs-Token erneuern
+        <button className="btn ghost" onClick={async () => confirmAsk('Generate a new verification token? You must then enter it at Meta as well.') && (await act(() => api.put('/api/ads/agency', { meta: { regenerate_verify_token: true } }), 'New token'), reload())}>
+          Renew verification token
         </button>
       </div>
     </div>
