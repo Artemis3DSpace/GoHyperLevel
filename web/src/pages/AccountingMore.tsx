@@ -209,10 +209,10 @@ function BookModal({ txn, accounts, onClose, onDone }: { txn: any; accounts: any
 
 const REPORTS: [string, string][] = [
   ['euer', 'Cash method of accounting'],
-  ['ustva', 'USt-Voranmeldung'],
-  ['susa', 'SuSa'],
-  ['bwa', 'BWA'],
-  ['open', 'Offene Posten'],
+  ['ustva', 'VAT advance return'],
+  ['susa', 'Trial balance'],
+  ['bwa', 'Management report'],
+  ['open', 'Open items'],
 ];
 
 export function ReportsTab() {
@@ -250,7 +250,7 @@ function Euer({ from, to }: { from: string; to: string }) {
   const r = useLoad(() => api.get(`/api/accounting/reports/euer?from=${from}&to=${to}`), [from, to]);
   const x = r.data;
   if (!x) return r.error ? <p style={{ color: 'var(--red)' }}>{r.error}</p> : <Spinner />;
-  const block = (title: string, b: any, extra: [string, number][]) => (
+  const block = (title: string, totalLabel: string, b: any, extra: [string, number][]) => (
     <div className="card" style={{ marginBottom: 14 }}>
       <h2>{title}</h2>
       <table className="t">
@@ -266,7 +266,7 @@ function Euer({ from, to }: { from: string; to: string }) {
           ))}
           <tr className="total">
             <td colSpan={2}>
-              <strong>Summe {title.toLowerCase()}</strong>
+              <strong>{totalLabel}</strong>
             </td>
             <td className="num">
               <strong>{money(b.total_cents)}</strong>
@@ -278,24 +278,24 @@ function Euer({ from, to }: { from: string; to: string }) {
   );
   return (
     <div data-tour="acc-euer">
-      <p className="muted small">{x.method} · {x.vat_mode === 'small' ? 'Kleinunternehmer (ohne Umsatzsteuer)' : 'Regelbesteuerung: Umsatzsteuer and Vorsteuer are Einnahmen or. Ausgaben'}</p>
-      {block('Betriebseinnahmen', x.income, [['Vereinnahmte Umsatzsteuer', x.income.vat_collected_cents], ['Erstattete Umsatzsteuer', x.income.vat_refunded_cents]])}
-      {block('Betriebsausgaben', x.expenses, [['Gezahlte Vorsteuer', x.expenses.vat_paid_cents], ['An das Finanzamt gezahlte Umsatzsteuer', x.expenses.vat_to_tax_office_cents]])}
+      <p className="muted small">{x.method} · {x.vat_mode === 'small' ? 'Small-business scheme (no VAT)' : 'Standard taxation: output VAT and input VAT are income or expenses'}</p>
+      {block('Operating income', 'Total operating income', x.income, [['Collected output VAT', x.income.vat_collected_cents], ['VAT refunded', x.income.vat_refunded_cents]])}
+      {block('Operating expenses', 'Total operating expenses', x.expenses, [['Input VAT paid', x.expenses.vat_paid_cents], ['Output VAT paid to tax office', x.expenses.vat_to_tax_office_cents]])}
       <SortableGrid id="accounting-more.stats" className="stats">
         <div className="card stat">
-          <div className="muted">Gewinn / Verlust</div>
+          <div className="muted">Profit / Loss</div>
           <div className="stat-value">{signedMoney(x.profit_cents)}</div>
-          <div className="muted small">ohne Steuerposten {money(x.profit_net_cents)}</div>
+          <div className="muted small">excluding tax items {money(x.profit_net_cents)}</div>
         </div>
         <div className="card stat">
           <div className="muted">Asset purchases (net)</div>
           <div className="stat-value">{money(x.investments_cents)}</div>
-          <div className="muted small">keine Abschreibungsplanung</div>
+          <div className="muted small">no depreciation schedule</div>
         </div>
         <div className="card stat">
-          <div className="muted">Privatentnahmen / -einlagen</div>
+          <div className="muted">Private drawings / deposits</div>
           <div className="stat-value">{money(x.private_withdrawals_cents)}</div>
-          <div className="muted small">Einlagen {money(x.private_deposits_cents)}</div>
+          <div className="muted small">Deposits {money(x.private_deposits_cents)}</div>
         </div>
       </SortableGrid>
     </div>
@@ -350,14 +350,14 @@ function Ustva() {
         {kind === 'month' && (
           <div style={{ width: 150 }}>
             <Field label="Month">
-              <Select value={month} onChange={setMonth} options={Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), new Date(2000, i, 1).toLocaleDateString('de-DE', { month: 'long' })] as [string, string])} />
+              <Select value={month} onChange={setMonth} options={Array.from({ length: 12 }, (_, i) => [String(i + 1).padStart(2, '0'), new Date(2000, i, 1).toLocaleDateString('en-GB', { month: 'long' })] as [string, string])} />
             </Field>
           </div>
         )}
         {kind === 'quarter' && (
           <div style={{ width: 120 }}>
             <Field label="Quarter">
-              <Select value={quarter} onChange={setQuarter} options={['1', '2', '3', '4'].map((q) => [q, `${q}. Quartal`] as [string, string])} />
+              <Select value={quarter} onChange={setQuarter} options={['1', '2', '3', '4'].map((q) => [q, `Q${q}`] as [string, string])} />
             </Field>
           </div>
         )}
@@ -371,10 +371,10 @@ function Ustva() {
             <table className="t">
               <thead>
                 <tr>
-                  <th>Kz.</th>
-                  <th>Bezeichnung</th>
-                  <th className="num">Bemessungsgrundlage</th>
-                  <th className="num">Steuer</th>
+                  <th>Box</th>
+                  <th>Description</th>
+                  <th className="num">Tax base</th>
+                  <th className="num">Tax</th>
                 </tr>
               </thead>
               <tbody>
@@ -389,12 +389,12 @@ function Ustva() {
                 <tr className="total">
                   <td />
                   <td>
-                    <strong>Umsatzsteuer {money(x.output_tax_cents)} − Vorsteuer {money(x.input_tax_cents)}</strong>
+                    <strong>Output VAT {money(x.output_tax_cents)} − Input VAT {money(x.input_tax_cents)}</strong>
                   </td>
                   <td />
                   <td className="num">
                     <strong>{money(x.balance_cents)}</strong>
-                    <div className="muted small">{x.balance_cents >= 0 ? 'Zahllast (Kz. 83)' : 'Erstattung (Kz. 83)'}</div>
+                    <div className="muted small">{x.balance_cents >= 0 ? 'Amount due (box 83)' : 'Refund (box 83)'}</div>
                   </td>
                 </tr>
               </tbody>
@@ -411,17 +411,17 @@ function Susa({ from, to }: { from: string; to: string }) {
   const r = useLoad(() => api.get(`/api/accounting/reports/susa?from=${from}&to=${to}`), [from, to]);
   const x = r.data;
   if (!x) return r.error ? <p style={{ color: 'var(--red)' }}>{r.error}</p> : <Spinner />;
-  if (!x.rows.length) return <Empty>Keine Buchungen im Zeitraum.</Empty>;
+  if (!x.rows.length) return <Empty>No bookings in this period.</Empty>;
   return (
     <div className="table-wrap" data-tour="acc-susa">
       <table className="t">
         <thead>
           <tr>
-            <th>Konto</th>
+            <th>Account</th>
             <th className="num">Opening</th>
-            <th className="num">Soll</th>
-            <th className="num">Haben</th>
-            <th className="num">Saldo</th>
+            <th className="num">Debit</th>
+            <th className="num">Credit</th>
+            <th className="num">Balance</th>
           </tr>
         </thead>
         <tbody>
@@ -438,7 +438,7 @@ function Susa({ from, to }: { from: string; to: string }) {
           ))}
           <tr className="total">
             <td>
-              <strong>Summe</strong>
+              <strong>Total</strong>
             </td>
             <td className="num">{money(x.totals.opening_cents)}</td>
             <td className="num">
@@ -451,7 +451,7 @@ function Susa({ from, to }: { from: string; to: string }) {
           </tr>
         </tbody>
       </table>
-      <p className="muted small" style={{ padding: '0 12px' }}>Saldo: Soll positiv, Haben negativ. Bestandskonten werden vorgetragen, Erfolgskonten beginnen mit dem Wirtschaftsjahr bei null.</p>
+      <p className="muted small" style={{ padding: '0 12px' }}>Balance: debit positive, credit negative. Balance-sheet accounts carry forward; profit-and-loss accounts start at zero each financial year.</p>
     </div>
   );
 }
@@ -470,13 +470,13 @@ function Bwa({ from, to }: { from: string; to: string }) {
           ))}
           <tr className="total">
             <td colSpan={2}>
-              <strong>Rohertrag</strong>
+              <strong>Gross profit</strong>
             </td>
             <td className="num">{money(t.gross_profit_cents)}</td>
           </tr>
           <tr className="total">
             <td colSpan={2}>
-              <strong>Betriebsergebnis</strong>
+              <strong>Operating result</strong>
             </td>
             <td className="num">
               <strong>{signedMoney(t.result_cents)}</strong>
@@ -484,7 +484,7 @@ function Bwa({ from, to }: { from: string; to: string }) {
           </tr>
         </tbody>
       </table>
-      <p className="muted small">Aufwand wird negativ gezeigt. Einfache BWA nach Kontengruppen – keine Branchen-BWA.</p>
+      <p className="muted small">Expenses are shown as negative. Simple management report by account group – not an industry BWA.</p>
     </div>
   );
 }
@@ -499,11 +499,11 @@ function OpenItems() {
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 200 }}>
           <Field label="Type">
-            <Select value={type} onChange={setType} options={[['receivable', 'Forderungen (Kunden)'], ['payable', 'Verbindlichkeiten (Lieferanten)']]} />
+            <Select value={type} onChange={setType} options={[['receivable', 'Receivables (customers)'], ['payable', 'Payables (suppliers)']]} />
           </Field>
         </div>
         <div style={{ width: 150 }}>
-          <Field label="Status">
+          <Field label="As of">
             <Input type="date" value={asof} onChange={setAsof} />
           </Field>
         </div>
@@ -513,7 +513,7 @@ function OpenItems() {
       ) : x.items.length ? (
         <>
           <SortableGrid id="accounting-more.stats-2" className="stats">
-            <div className="card stat"><div className="muted">Offen gesamt</div><div className="stat-value">{money(x.total_cents)}</div></div>
+            <div className="card stat"><div className="muted">Total open</div><div className="stat-value">{money(x.total_cents)}</div></div>
             <div className="card stat"><div className="muted">Not due</div><div className="stat-value">{money(x.aging.current_cents)}</div></div>
             <div className="card stat"><div className="muted">1–30 days overdue</div><div className="stat-value">{money(x.aging.d1_30_cents)}</div></div>
             <div className="card stat"><div className="muted">Over 30 days</div><div className="stat-value">{money(x.aging.d31_60_cents + x.aging.d61_plus_cents)}</div></div>
@@ -522,11 +522,11 @@ function OpenItems() {
             <table className="t">
               <thead>
                 <tr>
-                  <th>Beleg</th>
+                  <th>Document</th>
                   <th>{type === 'receivable' ? 'Customer' : 'Supplier'}</th>
-                  <th>Datum</th>
+                  <th>Date</th>
                   <th>Due</th>
-                  <th className="num">Offen</th>
+                  <th className="num">Open</th>
                   <th className="num">Overdue</th>
                 </tr>
               </thead>
@@ -538,7 +538,7 @@ function OpenItems() {
                     <td>{germanDate(i.date)}</td>
                     <td>{germanDate(i.due_date)}</td>
                     <td className="num">{money(i.open_cents)}</td>
-                    <td className="num">{i.overdue_days ? <Badge tone="red">{i.overdue_days} Tage</Badge> : '–'}</td>
+                    <td className="num">{i.overdue_days ? <Badge tone="red">{i.overdue_days} days</Badge> : '–'}</td>
                   </tr>
                 ))}
               </tbody>
@@ -546,7 +546,7 @@ function OpenItems() {
           </div>
         </>
       ) : (
-        <Empty>Keine offenen Posten.</Empty>
+        <Empty>No open items.</Empty>
       )}
     </div>
   );

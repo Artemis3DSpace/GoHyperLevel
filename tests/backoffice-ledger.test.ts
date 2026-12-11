@@ -420,7 +420,7 @@ describe('EÜR, USt-Voranmeldung, SuSa and BWA on a fixture year', () => {
     expect(ustva(t2.app, l2, '2025-03').from).toBe('2025-03-01');
     expect(ustva(t2.app, l2, '2025-02').to).toBe('2025-02-28');
     expect(ustva(t2.app, l2, '2025').lines.find((l) => l.kz === '81')!.base_cents).toBe(300000); // A and C are both issued in 2025
-    expect(() => ustva(t2.app, l2, '2025-13')).toThrow(/Zeitraum/);
+    expect(() => ustva(t2.app, l2, '2025-13')).toThrow(/period/i);
     // Ist-Versteuerung: the output tax of B (issued March, paid April) moves from Q1 to Q2.
     expect((await t2.api.put('/api/accounting/settings', { vat_method: 'ist' })).status).toBe(200);
     const ist1 = ustva(t2.app, l2, '2025-Q1');

@@ -249,4 +249,24 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(more).toContain('<th>Match</th>');
     expect(more).not.toMatch(/Kontoauszug importieren|Neu zuordnen|Ignoriert|Zu erledigen|Gegenpartei und Zweck/);
   });
+
+  it('Accounting reports tab chrome stays UK English', () => {
+    const more = read('web/src/pages/AccountingMore.tsx');
+    expect(more).toContain("['ustva', 'VAT advance return']");
+    expect(more).toContain("['susa', 'Trial balance']");
+    expect(more).toContain("['bwa', 'Management report']");
+    expect(more).toContain("['open', 'Open items']");
+    expect(more).toContain("'Operating income'");
+    expect(more).toContain("'Total operating income'");
+    expect(more).toContain("'Collected output VAT'");
+    expect(more).toContain("'Operating expenses'");
+    expect(more).toContain('Profit / Loss');
+    expect(more).toContain('excluding tax items');
+    expect(more).not.toMatch(/USt-Voranmeldung|Offene Posten|Betriebseinnahmen|Betriebsausgaben|Vereinnahmte Umsatzsteuer|Gewinn \/ Verlust|ohne Steuerposten|Gezahlte Vorsteuer/);
+
+    const reports = read('server/services/acc-reports.ts');
+    expect(reports).toContain("method: 'Cash basis (§ 11 EStG)'");
+    expect(reports).toContain('Supplies and other services at 19 %');
+    expect(reports).not.toMatch(/Zufluss-\/Abflussprinzip|Lieferungen und sonstige Leistungen zu 19 %|Ist-Versteuerung \(nach vereinnahmten/);
+  });
 });

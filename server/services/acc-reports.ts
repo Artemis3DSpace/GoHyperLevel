@@ -294,7 +294,7 @@ export function euer(app: App, locationId: string, from: string, to: string) {
   const vatExpense = regular ? expenses.vat_cents + Math.max(0, vatPaid) : 0;
   return {
     basis: 'cash' as const,
-    method: 'Zufluss-/Abflussprinzip (§ 11 EStG)',
+    method: 'Cash basis (§ 11 EStG)',
     from,
     to,
     vat_mode: settings.vat_mode,
@@ -329,11 +329,11 @@ export function vatPeriod(period: string): { from: string; to: string; label: st
     const first = (Number(m[2]) - 1) * 3 + 1;
     const lastMonth = first + 2;
     const last = new Date(Date.UTC(Number(m[1]), lastMonth, 0)).getUTCDate();
-    return { from: `${m[1]}-${String(first).padStart(2, '0')}-01`, to: `${m[1]}-${String(lastMonth).padStart(2, '0')}-${last}`, label: `${m[2]}. Quartal ${m[1]}` };
+    return { from: `${m[1]}-${String(first).padStart(2, '0')}-01`, to: `${m[1]}-${String(lastMonth).padStart(2, '0')}-${last}`, label: `Q${m[2]} ${m[1]}` };
   }
   m = /^(\d{4})$/.exec(period);
   if (m) return { from: `${m[1]}-01-01`, to: `${m[1]}-12-31`, label: m[1] };
-  throw bad('Zeitraum als JJJJ-MM, JJJJ-Q1 … JJJJ-Q4 oder JJJJ angeben');
+  throw bad('Use period as YYYY-MM, YYYY-Q1 … YYYY-Q4, or YYYY');
 }
 
 /**
@@ -362,31 +362,31 @@ export function ustva(app: App, locationId: string, period: string) {
   const outputTax = tax19 + tax7 + rcTax;
   const inputTax = input + rcTax;
   const lines: VatLine[] = [
-    { kz: '81', label: 'Lieferungen und sonstige Leistungen zu 19 %', base_cents: base19, tax_cents: tax19 },
-    { kz: '86', label: 'Lieferungen und sonstige Leistungen zu 7 %', base_cents: base7, tax_cents: tax7 },
-    { kz: '41', label: 'Innergemeinschaftliche Lieferungen (steuerfrei)', base_cents: ig },
-    { kz: '43', label: 'Ausfuhrlieferungen und weitere steuerfreie Umsätze mit Vorsteuerabzug', base_cents: exp },
-    { kz: '21', label: 'Nicht steuerbare sonstige Leistungen an Unternehmer in der EU (Reverse Charge)', base_cents: rcOut },
-    { kz: '46/47', label: 'Leistungen im Ausland ansässiger Unternehmer (§ 13b UStG, 19 %)', base_cents: rcBase, tax_cents: rcTax },
-    { kz: '66', label: 'Vorsteuerbeträge aus Rechnungen anderer Unternehmer', tax_cents: input },
-    { kz: '67', label: 'Vorsteuer aus Leistungen nach § 13b UStG', tax_cents: rcTax },
+    { kz: '81', label: 'Supplies and other services at 19 %', base_cents: base19, tax_cents: tax19 },
+    { kz: '86', label: 'Supplies and other services at 7 %', base_cents: base7, tax_cents: tax7 },
+    { kz: '41', label: 'Intra-EU supplies (tax-exempt)', base_cents: ig },
+    { kz: '43', label: 'Exports and other tax-exempt supplies with input VAT recovery', base_cents: exp },
+    { kz: '21', label: 'Non-taxable other services to EU businesses (reverse charge)', base_cents: rcOut },
+    { kz: '46/47', label: 'Services from foreign businesses (§ 13b UStG, 19 %)', base_cents: rcBase, tax_cents: rcTax },
+    { kz: '66', label: 'Input VAT from invoices of other businesses', tax_cents: input },
+    { kz: '67', label: 'Input VAT on services under § 13b UStG', tax_cents: rcTax },
   ];
   return {
     period,
     label,
     from,
     to,
-    method: settings.vat_method === 'ist' ? 'Ist-Versteuerung (nach vereinnahmten Entgelten)' : 'Soll-Versteuerung (nach vereinbarten Entgelten)',
+    method: settings.vat_method === 'ist' ? 'Ist cash VAT (on collected consideration)' : 'Soll accrual VAT (on agreed consideration)',
     small_business: settings.vat_mode === 'small',
     lines,
     tax_free_cents: free,
     small_business_revenue_cents: small,
     output_tax_cents: outputTax,
     input_tax_cents: inputTax,
-    // Kennzahl 83: Umsatzsteuer minus Vorsteuer; positive = Zahllast, negative = Erstattung.
+    // Box 83: output VAT minus input VAT; positive = amount due, negative = refund.
     balance_cents: outputTax - inputTax,
     kz83_cents: outputTax - inputTax,
-    note: 'Übersicht zur Vorbereitung für den Steuerberater – keine Übermittlung an ELSTER, keine Steuerberatung.',
+    note: 'Overview to prepare for your tax adviser – no submission to ELSTER, not tax advice.',
   };
 }
 
