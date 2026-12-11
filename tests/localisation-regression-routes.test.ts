@@ -446,4 +446,15 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(aff).toContain('Marked as paid out');
     expect(aff).not.toMatch(/CSV \(offen\)|SEPA-Datei \(offen\)|<th>Erstellt<\/th>|<th>Verwendungszweck<\/th>|<th className="num">Betrag<\/th>|Daten fehlen|Als ausgezahlt markiert|>Ausgezahlt<\/button>/);
   });
+
+  it('Agency deals chrome stays UK English', () => {
+    const src = read('web/src/pages/AgencyLists.tsx');
+    expect(src).toContain('placeholder="Deal, email, company…"');
+    expect(src).toContain('<Empty>No deals.</Empty>');
+    expect(src).toContain('more in the pipeline');
+    expect(src).toContain("['open', 'Open']");
+    expect(src).toContain("['won', 'Won']");
+    expect(src).toContain("['lost', 'Lost']");
+    expect(src).not.toMatch(/Deal, E-Mail, Firma|Keine Deals\.|weitere in der Pipeline/);
+  });
 });

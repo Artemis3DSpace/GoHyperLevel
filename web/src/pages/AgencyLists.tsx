@@ -103,13 +103,13 @@ export function AllDeals() {
           onChange={setStatus}
         />
         <div className="grow" style={{ maxWidth: 360 }}>
-          <Input value={q} onChange={setQ} placeholder="Deal, E-Mail, Firma…" />
+          <Input value={q} onChange={setQ} placeholder="Deal, email, company…" />
         </div>
       </div>
       {!data.data ? (
         <Spinner />
       ) : !data.data.length ? (
-        <Empty>Keine Deals.</Empty>
+        <Empty>No deals.</Empty>
       ) : (
         [...groups.entries()].map(([locId, list]) => {
           const stages = new Map<string, number>();
@@ -136,7 +136,7 @@ export function AllDeals() {
                 ))}
                 {list.length > 12 && (
                   <a href="#" className="small" onClick={(e) => (e.preventDefault(), open(locId, 'opportunities'))}>
-                    + {list.length - 12} weitere in der Pipeline
+                    + {list.length - 12} more in the pipeline
                   </a>
                 )}
               </div>
