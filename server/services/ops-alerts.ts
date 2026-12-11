@@ -8,7 +8,7 @@ import { statfsSync } from 'node:fs';
 export type CheckStatus = 'ok' | 'warn' | 'fail' | 'off';
 export interface Check {
   status: CheckStatus;
-  /** Short German text for the admin panel and the alert. */
+  /** Short text for the admin panel and the alert. */
   detail: string;
   value?: number;
 }
@@ -36,12 +36,12 @@ export const DISK_FAIL_PERCENT = 10;
 export const DISK_WARN_PERCENT = 20;
 
 export function diskCheck(free: { percent: number; free: number } | undefined): Check {
-  if (!free) return { status: 'off', detail: 'Freier Speicher nicht messbar' };
-  const gb = (free.free / 1024 ** 3).toFixed(1).replace('.', ',');
-  const pct = String(free.percent).replace('.', ',');
-  if (free.percent < DISK_FAIL_PERCENT) return { status: 'fail', detail: `Nur noch ${pct} % frei (${gb} GB)`, value: free.percent };
-  if (free.percent < DISK_WARN_PERCENT) return { status: 'warn', detail: `${pct} % frei (${gb} GB)`, value: free.percent };
-  return { status: 'ok', detail: `${pct} % frei (${gb} GB)`, value: free.percent };
+  if (!free) return { status: 'off', detail: 'Free space not measurable' };
+  const gb = (free.free / 1024 ** 3).toFixed(1);
+  const pct = String(free.percent);
+  if (free.percent < DISK_FAIL_PERCENT) return { status: 'fail', detail: `Only ${pct}% free (${gb} GB)`, value: free.percent };
+  if (free.percent < DISK_WARN_PERCENT) return { status: 'warn', detail: `${pct}% free (${gb} GB)`, value: free.percent };
+  return { status: 'ok', detail: `${pct}% free (${gb} GB)`, value: free.percent };
 }
 
 /** The scheduler counts as stalled when its last round is longer ago than ten ticks and at least five minutes. */
@@ -57,16 +57,16 @@ export function tickCheck(lastTickAt: number | undefined, startedAt: number, tic
 
 /** Backup age: off-site (if set up) may be 2 h old, the local daily snapshot 26 h; a fresh process gets that much grace. */
 export function backupCheck(b: { source: 'offsite' | 'local' | 'none'; at?: string; maxMinutes: number }, startedAt: number, at: number): Check {
-  if (b.source === 'none') return { status: 'off', detail: 'Keine Backups eingerichtet' };
-  const label = b.source === 'offsite' ? 'Off-site-Backup' : 'Lokales Backup';
+  if (b.source === 'none') return { status: 'off', detail: 'No backups configured' };
+  const label = b.source === 'offsite' ? 'Off-site backup' : 'Local backup';
   if (!b.at) {
-    if (at - startedAt < b.maxMinutes * 60_000) return { status: 'ok', detail: `${label}: das erste läuft bald` };
-    return { status: 'fail', detail: `${label}: noch keins erfolgreich` };
+    if (at - startedAt < b.maxMinutes * 60_000) return { status: 'ok', detail: `${label}: first run due soon` };
+    return { status: 'fail', detail: `${label}: none succeeded yet` };
   }
   const min = Math.round((at - Date.parse(b.at)) / 60_000);
   const age = min >= 120 ? `${Math.round(min / 60)} h` : `${min} min`;
-  if (min > b.maxMinutes) return { status: 'fail', detail: `${label} ist ${age} alt (erlaubt ${Math.round(b.maxMinutes / 60)} h)`, value: min };
-  return { status: 'ok', detail: `${label} vor ${age}`, value: min };
+  if (min > b.maxMinutes) return { status: 'fail', detail: `${label} is ${age} old (allowed ${Math.round(b.maxMinutes / 60)} h)`, value: min };
+  return { status: 'ok', detail: `${label} ${age} ago`, value: min };
 }
 
 /** Overall: any failing check → fail when it is the database, else degraded. */

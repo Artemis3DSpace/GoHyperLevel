@@ -70,10 +70,10 @@ export function SystemHealth() {
         How well the server is running right now. Slow requests (over {d.requests.slow_ms} ms) are counted — only with the route, never with contents.
       </p>
       <SortableGrid id="system-stats" className="grid" style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(190px, 1fr))', gap: 12, marginBottom: 18 }} data-tour="system-stats">
-        <Stat label="Event-loop delay p99" value={`${loop.p99_ms} ms`} sub={`Maximal ${loop.max_ms} ms · Auslastung ${Math.round(loop.utilization * 100)} %`} badge={tone(loop.p99_ms, 50, 200)} />
+        <Stat label="Event-loop delay p99" value={`${loop.p99_ms} ms`} sub={`Peak ${loop.max_ms} ms · utilisation ${Math.round(loop.utilization * 100)} %`} badge={tone(loop.p99_ms, 50, 200)} />
         <Stat label="Memory (RSS)" value={`${d.memory_mb.rss} MB`} sub={`Heap ${d.memory_mb.heap_used} / ${d.memory_mb.heap_total} MB`} />
         <Stat label="Database" value={`${d.database.file_mb} MB`} sub={`WAL ${d.database.wal_mb} MB`} />
-        <Stat label="Requests since start" value={n(d.requests.total)} sub={`Laufzeit ${uptime(d.uptime_s)} · Node ${d.node}`} />
+        <Stat label="Requests since start" value={n(d.requests.total)} sub={`Uptime ${uptime(d.uptime_s)} · Node ${d.node}`} />
       </SortableGrid>
 
       <h3>Data volume</h3>
@@ -85,19 +85,19 @@ export function SystemHealth() {
         ))}
       </div>
 
-      <h3>Langsamste Routen</h3>
+      <h3>Slowest routes</h3>
       {!d.requests.top_routes.length ? (
-        <Empty>Noch keine Anfragen.</Empty>
+        <Empty>No requests yet.</Empty>
       ) : (
         <div className="table-wrap" data-tour="system-routes">
           <table className="t">
             <thead>
               <tr>
                 <th>Route</th>
-                <th>Anfragen</th>
-                <th>Ø ms</th>
+                <th>Requests</th>
+                <th>Avg ms</th>
                 <th>Max ms</th>
-                <th>Langsam</th>
+                <th>Slow</th>
               </tr>
             </thead>
             <tbody>
@@ -147,17 +147,17 @@ export function SystemHealth() {
 
       <h3>Background jobs</h3>
       {!d.jobs.length ? (
-        <Empty>Der Scheduler hat noch nicht gelaufen.</Empty>
+        <Empty>The scheduler has not run yet.</Empty>
       ) : (
         <div className="table-wrap" data-tour="system-jobs">
           <table className="t">
             <thead>
               <tr>
-                <th>Modul</th>
-                <th>Läufe</th>
-                <th>Ø ms</th>
+                <th>Module</th>
+                <th>Runs</th>
+                <th>Avg ms</th>
                 <th>Max ms</th>
-                <th>Zuletzt ms</th>
+                <th>Last ms</th>
               </tr>
             </thead>
             <tbody>
@@ -179,21 +179,21 @@ export function SystemHealth() {
         </div>
       )}
 
-      <h3>Datenbank-Abfragen</h3>
+      <h3>Database queries</h3>
       {!d.queries.enabled ? (
         <p className="muted small">
-          Die Abfrage-Messung ist aus. Mit <code>PGHL_SLOW_QUERY_MS=50</code> in der Umgebung werden Abfragen über 50 ms protokolliert (als Muster, ohne Werte).
+          Query timing is off. Set <code>PGHL_SLOW_QUERY_MS=50</code> in the environment to log queries over 50 ms (as patterns, without values).
         </p>
       ) : !d.queries.top.length ? (
-        <Empty>Keine langsamen Abfragen (über {d.queries.slow_ms} ms).</Empty>
+        <Empty>No slow queries (over {d.queries.slow_ms} ms).</Empty>
       ) : (
         <div className="table-wrap" data-tour="system-queries">
           <table className="t">
             <thead>
               <tr>
-                <th>Abfrage</th>
-                <th>Anzahl</th>
-                <th>Ø ms</th>
+                <th>Query</th>
+                <th>Count</th>
+                <th>Avg ms</th>
                 <th>Max ms</th>
               </tr>
             </thead>

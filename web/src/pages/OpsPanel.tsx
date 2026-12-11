@@ -38,8 +38,8 @@ interface Incident {
 }
 
 const TONE: Record<string, 'green' | 'yellow' | 'red' | 'gray' | 'blue'> = { ok: 'green', warn: 'yellow', fail: 'red', off: 'gray', running: 'blue', failed: 'red', firing: 'red', resolved: 'green', event: 'blue' };
-const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1).replace('.', ',')} MB`;
-const pct = (v: number | null) => (v === null ? '–' : `${(Math.floor(v * 10000) / 100).toFixed(2).replace('.', ',')} %`);
+const mb = (b: number) => `${(b / 1024 / 1024).toFixed(1)} MB`;
+const pct = (v: number | null) => (v === null ? '–' : `${(Math.floor(v * 10000) / 100).toFixed(2)}%`);
 
 function useStatusLabels() {
   const t = useT('ops');
@@ -172,7 +172,7 @@ function Backups() {
           <table className="t">
             <thead>
               <tr>
-                <th>{t('Home')}</th>
+                <th>{t('When')}</th>
                 <th>{t('Type')}</th>
                 <th>{t('Result')}</th>
                 <th>{t('Details')}</th>

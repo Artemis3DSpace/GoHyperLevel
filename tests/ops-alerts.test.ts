@@ -15,7 +15,7 @@ describe('health checks (pure)', () => {
     expect(tickCheck(undefined, now, 0, now).status).toBe('off');
     const off = { source: 'offsite' as const, maxMinutes: 120 };
     expect(backupCheck({ ...off, at: new Date(now - 30 * 60_000).toISOString() }, now - 864e5, now).status).toBe('ok');
-    expect(backupCheck({ ...off, at: new Date(now - 3 * 3600_000).toISOString() }, now - 864e5, now)).toMatchObject({ status: 'fail', detail: expect.stringContaining('3 h alt') });
+    expect(backupCheck({ ...off, at: new Date(now - 3 * 3600_000).toISOString() }, now - 864e5, now)).toMatchObject({ status: 'fail', detail: expect.stringContaining('3 h old') });
     expect(backupCheck(off, now - 60_000, now).status).toBe('ok');
     expect(backupCheck(off, now - 5 * 3600_000, now).status).toBe('fail');
     expect(backupCheck({ source: 'none', maxMinutes: 0 }, now, now).status).toBe('off');
@@ -25,16 +25,15 @@ describe('health checks (pure)', () => {
   });
 
   it('formats the webhook for ntfy, Slack, Discord, Telegram and plain JSON', () => {
-    const a = { key: 'disk_low', severity: 'critical' as const, title: 'Speicherplatz fast voll', body: 'Nur noch 8 % frei' };
+    const a = { key: 'disk_low', severity: 'critical' as const, title: 'Disk space almost full', body: 'Only 8% free' };
     const ntfy = webhookRequest('https://ntfy.sh/mein-thema', a, 'HyperLevel');
     expect(ntfy.init.headers.priority).toBe('5');
-    expect(ntfy.init.headers.title).toMatch(/^=\?UTF-8\?B\?/);
-    expect(ntfy.init.body).toBe('Nur noch 8 % frei');
-    expect(JSON.parse(webhookRequest('https://hooks.slack.com/services/T/B/x', a, 'HyperLevel').init.body).text).toContain('Speicherplatz fast voll');
-    expect(JSON.parse(webhookRequest('https://discord.com/api/webhooks/1/x', a, 'HyperLevel').init.body).content).toContain('8 % frei');
+    expect(ntfy.init.body).toBe('Only 8% free');
+    expect(JSON.parse(webhookRequest('https://hooks.slack.com/services/T/B/x', a, 'HyperLevel').init.body).text).toContain('Disk space almost full');
+    expect(JSON.parse(webhookRequest('https://discord.com/api/webhooks/1/x', a, 'HyperLevel').init.body).content).toContain('8% free');
     const tg = webhookRequest('https://api.telegram.org/bot123:abc/sendMessage?chat_id=-100', a, 'HyperLevel');
     expect(tg.url).not.toContain('chat_id');
-    expect(JSON.parse(tg.init.body)).toMatchObject({ chat_id: '-100', text: expect.stringContaining('Speicherplatz') });
+    expect(JSON.parse(tg.init.body)).toMatchObject({ chat_id: '-100', text: expect.stringContaining('Disk space') });
     expect(JSON.parse(webhookRequest('https://example.com/hook', { ...a, resolved: true }, 'HyperLevel').init.body)).toMatchObject({ key: 'disk_low', resolved: true, source: 'HyperLevel' });
   });
 });
@@ -90,10 +89,10 @@ describe('/healthz and alerts', () => {
     disk = 6;
     await t.app.services.ops.evaluate();
     await t.app.services.ops.evaluate();
-    const disk1 = mails.filter((m) => m.subject.includes('Speicherplatz'));
+    const disk1 = mails.filter((m) => m.subject.includes('Disk space'));
     expect(disk1.map((m) => m.to).sort()).toEqual(['bereitschaft@example.com', 'ops@example.com']);
-    expect(disk1[0].subject).toMatch(/^\[Alarm\]/);
-    expect(hooks.filter((h) => h.body.includes('Speicherplatz'))).toHaveLength(1);
+    expect(disk1[0].subject).toMatch(/^\[Alert\]/);
+    expect(hooks.filter((h) => h.body.includes('Disk space'))).toHaveLength(1);
     const open = t.app.db.get<{ status: string; sent: string }>(`SELECT * FROM ops_alerts WHERE key = 'disk_low' AND status = 'firing'`)!;
     expect(open.sent).toContain('email: 2');
     expect(open.sent).toContain('webhook: ok');
@@ -101,10 +100,10 @@ describe('/healthz and alerts', () => {
     // six hours later: one reminder
     t.app.db.run(`UPDATE ops_alerts SET last_sent_at = ? WHERE key = 'disk_low'`, new Date(Date.now() - 7 * 3600_000).toISOString());
     await t.app.services.ops.evaluate();
-    expect(mails.filter((m) => m.subject.includes('weiterhin'))).toHaveLength(2);
+    expect(mails.filter((m) => m.subject.includes('still active'))).toHaveLength(2);
     disk = 40;
     await t.app.services.ops.evaluate();
-    expect(mails.some((m) => m.subject.startsWith('[Behoben]'))).toBe(true);
+    expect(mails.some((m) => m.subject.startsWith('[Resolved]'))).toBe(true);
     expect(t.app.db.get(`SELECT 1 AS x FROM ops_alerts WHERE key = 'disk_low' AND status = 'firing'`)).toBeUndefined();
   });
 

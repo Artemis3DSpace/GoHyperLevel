@@ -544,4 +544,27 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(status).not.toMatch(/neu: 'Neu'|bestaetigt: 'Bestätigt'|\['idea', 'Idee'\]|\['planned', 'Geplant'\]/);
   });
 
+
+  it('Agency System chrome stays UK English', () => {
+    const src = read('web/src/pages/SystemHealth.tsx');
+    const ops = read('web/src/pages/OpsPanel.tsx');
+    const checks = read('server/services/ops-alerts.ts');
+    const mod = read('server/modules/ops-alerts.ts');
+    expect(src).toContain('<h3>Slowest routes</h3>');
+    expect(src).toContain('<th>Requests</th>');
+    expect(src).toContain('<h3>Database queries</h3>');
+    expect(src).toContain('Query timing is off.');
+    expect(src).toContain('utilisation');
+    expect(src).toContain('Uptime');
+    expect(ops).toContain("t('When')");
+    expect(checks).toContain('Only ${pct}% free');
+    expect(checks).toContain("'Local backup'");
+    expect(mod).toContain("'Responding'");
+    expect(mod).toContain("'Disk space almost full'");
+    expect(mod).toContain('[Resolved]');
+    expect(src).not.toMatch(/Langsamste Routen|<th>Anfragen<\/th>|Datenbank-Abfragen|Auslastung|Laufzeit|Zuletzt ms|Abfrage-Messung/);
+    expect(checks).not.toMatch(/Nur noch|Lokales Backup|Freier Speicher nicht messbar/);
+    expect(mod).not.toMatch(/Antwortet|Speicherplatz fast voll|\[Behoben\]|Test-Alarm/);
+  });
+
 });
