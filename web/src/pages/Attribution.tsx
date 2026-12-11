@@ -15,7 +15,7 @@ export const srcLabel = (v: string | null | undefined) => (v === 'direct' ? '(di
 const KIND: Record<string, string> = { visit: 'Visit', form: 'Form', booking: 'Appointment', chat: 'Chat', purchase: 'Purchase', buy: 'Purchase' };
 const GROUPS: [string, string][] = [
   ['source', 'Source'],
-  ['source_medium', 'Quelle / Medium'],
+  ['source_medium', 'Source / medium'],
   ['campaign', 'Campaign'],
   ['funnel', 'Funnel'],
 ];
@@ -29,7 +29,7 @@ export function Attribution({ tab }: { tab?: string }) {
   const [range, setRange] = useState({ from: ymd(new Date(Date.now() - 29 * 864e5)), to: ymd(new Date()) });
   return (
     <>
-      <PageHead title="Attribution" sub="Woher Leads, Kunden and Umsatz kommen – erster and letzter Kontaktpunkt, ganz without Fremd-Tracking." />
+      <PageHead title="Attribution" sub="Where leads, customers and revenue come from – first and last touchpoint, with no third-party tracking." />
       <Tabs
         tabs={[
           ['report', 'Report'],
@@ -64,7 +64,7 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
   // One series: revenue when there is any, else leads.
   const metric: 'revenue_cents' | 'leads' = tot?.revenue_cents ? 'revenue_cents' : 'leads';
   const max = Math.max(1, ...rows.map((r) => r[metric]));
-  const fmt = (r: any) => (metric === 'revenue_cents' ? money(r.revenue_cents) : `${r.leads} Leads`);
+  const fmt = (r: any) => (metric === 'revenue_cents' ? money(r.revenue_cents) : `${r.leads} leads`);
   return (
     <>
       <RangePicker from={range.from} to={range.to} onChange={setRange}>
@@ -74,11 +74,11 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
           </Field>
         </div>
         <div style={{ width: 150 }}>
-          <Field label="Zuordnung" tour="attribution-model">
+          <Field label="Attribution model" tour="attribution-model">
             <Select value={model} onChange={setModel} options={MODELS} />
           </Field>
         </div>
-        <a className="btn secondary attr-export" data-tour="attribution-csv" title="Tabelle als CSV herunterladen" href={`/api/attribution/report.csv?${qs}&locationId=${encodeURIComponent(currentLocation())}`}>
+        <a className="btn secondary attr-export" data-tour="attribution-csv" title="Download table as CSV" href={`/api/attribution/report.csv?${qs}&locationId=${encodeURIComponent(currentLocation())}`}>
           <Icon name="download" /> CSV
         </a>
       </RangePicker>
@@ -88,10 +88,10 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
       ) : (
         <>
           <SortableGrid id="attribution.stats" className="stats">
-            <Stat label="New leads" value={tot?.leads ?? 0} sub="Kontakte, die im Zeitraum dazukamen" />
-            <Stat label="Won deals" value={tot?.deals_won ?? 0} sub={`Deal-Wert ${euro(tot?.deal_value ?? 0)}`} />
-            <Stat label="Zahlende Kunden" value={tot?.customers ?? 0} sub="mit bezahlter Rechnung" />
-            <Stat label="Revenue" value={money(tot?.revenue_cents ?? 0)} sub="bezahlte Rechnungen inkl. Stripe" />
+            <Stat label="New leads" value={tot?.leads ?? 0} sub="Contacts added in the period" />
+            <Stat label="Won deals" value={tot?.deals_won ?? 0} sub={`Deal value ${euro(tot?.deal_value ?? 0)}`} />
+            <Stat label="Paying customers" value={tot?.customers ?? 0} sub="with a paid invoice" />
+            <Stat label="Revenue" value={money(tot?.revenue_cents ?? 0)} sub="Paid invoices including Stripe" />
           </SortableGrid>
           {rows.length ? (
             <div className="table-wrap">
@@ -101,9 +101,9 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
                     <th>{GROUPS.find((g) => g[0] === group)?.[1]}</th>
                     <th className="num">Leads</th>
                     <th className="num">Deals</th>
-                    <th className="num">Deal-Wert</th>
-                    <th className="num">Kunden</th>
-                    <th className="num">Umsatz</th>
+                    <th className="num">Deal value</th>
+                    <th className="num">Customers</th>
+                    <th className="num">Revenue</th>
                     <th style={{ width: '24%' }}>{metric === 'revenue_cents' ? 'Share of revenue' : 'Share of leads'}</th>
                   </tr>
                 </thead>
@@ -133,10 +133,10 @@ function Report({ range, setRange }: { range: { from: string; to: string }; setR
               </table>
             </div>
           ) : (
-            <Empty>Im Zeitraum gibt es noch keine Leads oder Umsätze.</Empty>
+            <Empty>No leads or revenue in this period yet.</Empty>
           )}
           <p className="muted small">
-            „Erster Kontakt“ rechnet jeden Lead der Quelle zu, über die er zum ersten Mal kam; „Letzter Kontakt“ der letzten Quelle vor dem Abschluss (direkte Aufrufe zählen dabei nicht). Deals zählen nach dem Datum, an dem sie gewonnen wurden, Umsatz nach dem Zahlungsdatum.
+            “First touch” credits every lead to the source they first came from; “Last touch” to the last source before the win (direct visits do not count). Deals are dated when they were won; revenue by payment date.
           </p>
         </>
       )}
@@ -159,42 +159,42 @@ function TrackingSettings() {
     <div className="card" data-tour="attribution-tracking">
       <h2>Tracking</h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        Funnels, Websites und Kauflinks erfassen UTM-Parameter, gclid/fbclid, Verweis-Seite und Einstiegsseite selbst – auf deinem Server, ohne Google Analytics oder Meta-Pixel. Formulare, Termine, Chat und Käufe übernehmen die Herkunft in den Kontakt.
+        Funnels, websites and purchase links capture UTM parameters, gclid/fbclid, referrer and landing page themselves – on your server, without Google Analytics or Meta Pixel. Forms, appointments, chat and purchases copy the origin onto the contact.
       </p>
-      <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Herkunft erfassen" />
+      <Check checked={f.enabled} onChange={(v) => setF({ ...f, enabled: v })} label="Capture origin" />
       <div className="grid2">
-        <Field label="Besucher-Cookie" hint="without Cookie zählt nur the Seitenaufruf, on the the Formular abgeschickt is.">
+        <Field label="Visitor cookie" hint="Without a cookie, only the page view where the form was submitted counts.">
           <Select
             value={f.cookie}
             onChange={(v) => setF({ ...f, cookie: v })}
             options={[
-              ['consent', 'Nur mit Einwilligung (empfohlen)'],
-              ['always', 'Immer – nur mit eigener Rechtsgrundlage'],
+              ['consent', 'Only with consent (recommended)'],
+              ['always', 'Always – only with your own legal basis'],
               ['never', 'Never'],
             ]}
           />
         </Field>
-        <Field label="Cookie-Laufzeit (Tage)">
+        <Field label="Cookie lifetime (days)">
           <Input type="number" min={1} max={730} value={f.cookie_days} onChange={(v) => setF({ ...f, cookie_days: v })} />
         </Field>
       </div>
-      <Check checked={f.banner} onChange={(v) => setF({ ...f, banner: v })} label="Eigenen kleinen Hinweis mit „Einverstanden / Nein“ auf Funnel-Seiten zeigen (nur bei „Nur mit Einwilligung“)" />
+      <Check checked={f.banner} onChange={(v) => setF({ ...f, banner: v })} label="Show a small “Agree / No” notice on funnel pages (only with “Only with consent”)" />
       {f.banner && (
-        <Field label="Text des Hinweises">
+        <Field label="Notice text">
           <Textarea value={f.banner_text} onChange={(v) => setF({ ...f, banner_text: v })} />
         </Field>
       )}
       <p>
         <button className="btn" onClick={save}>
-          Speichern
+          Save
         </button>
       </p>
       <hr />
-      <h3>Andere Websites (WordPress & Co.)</h3>
-      <p className="muted small">Dieses Skript erfasst die Herkunft auch dort und gibt sie an eingebettete Formulare, Termin-Buchungen, Kauflinks und den Live-Chat weiter:</p>
+      <h3>Other websites (WordPress & Co.)</h3>
+      <p className="muted small">This script captures origin there too and passes it to embedded forms, appointment bookings, purchase links and live chat:</p>
       <CodeBox text={s.data.snippet} />
       <p className="muted small">
-        Einwilligung: Dein Cookie-Banner setzt <code>window.pghlConsent = true</code> (oder ruft <code>pghl.consent(true)</code> auf) bzw. das Cookie <code>pghl_consent=1</code>; <code>false</code>/<code>0</code> heißt Nein. Global Privacy Control des Browsers gilt als Nein. Auf Funnel-Seiten setzt der Link <code>/pghl-consent?v=1</code> (bzw. <code>?v=0</code>) die Wahl.
+        Consent: your cookie banner sets <code>window.pghlConsent = true</code> (or calls <code>pghl.consent(true)</code>) or the cookie <code>pghl_consent=1</code>; <code>false</code>/<code>0</code> means no. The browser’s Global Privacy Control counts as no. On funnel pages the link <code>/pghl-consent?v=1</code> (or <code>?v=0</code>) sets the choice.
       </p>
     </div>
   );

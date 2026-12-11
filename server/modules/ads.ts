@@ -91,7 +91,7 @@ export const adsModule: Module = {
       if (platform === 'meta') {
         if (b.ad_account_id !== undefined) {
           c.ad_account_id = digits(b.ad_account_id);
-          if (c.ad_account_id && !/^\d{5,25}$/.test(c.ad_account_id)) throw bad('Werbekonto-ID: nur Ziffern (act_123… geht auch)');
+          if (c.ad_account_id && !/^\d{5,25}$/.test(c.ad_account_id)) throw bad('Ad account ID: digits only (without act_)');
         }
         if (b.pixel_id !== undefined) {
           c.pixel_id = digits(b.pixel_id);
@@ -114,7 +114,7 @@ export const adsModule: Module = {
     router.get('/api/ads/accounts', 'location', (ctx) => PLATFORMS.map((p) => out(ctx.locationId, p)));
     router.put('/api/ads/accounts/:platform', 'location', (ctx) => {
       const platform = ctx.params.platform as Platform;
-      if (!PLATFORMS.includes(platform)) throw bad('Unbekannte Plattform');
+      if (!PLATFORMS.includes(platform)) throw bad('Unknown platform');
       const cur = account(ctx.locationId, platform);
       const b = ctx.body ?? {};
       const config = cleanConfig(platform, b, cur?.config ?? {});
@@ -123,7 +123,7 @@ export const adsModule: Module = {
         const v = str(b[k], k, { max: 2000 });
         if (v && v !== MASK) secrets[k] = v;
       }
-      if (config.capi_enabled && !config.pixel_id) throw bad('Für die Conversions API fehlt die Pixel-/Dataset-ID');
+      if (config.capi_enabled && !config.pixel_id) throw bad('Conversions API needs the Pixel/Dataset ID');
       db.run(
         `INSERT INTO ads_accounts (location_id, platform, config, secrets, enabled, updated_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(location_id, platform) DO UPDATE SET config = excluded.config, secrets = excluded.secrets, enabled = excluded.enabled, updated_at = excluded.updated_at`,
@@ -142,7 +142,7 @@ export const adsModule: Module = {
 
     async function pull(locationId: string, platform: Platform, since: string, until: string): Promise<AdsDay[]> {
       const a = account(locationId, platform);
-      if (!connected(platform, a)) throw new AdsError('Noch nicht vollständig verbunden');
+      if (!connected(platform, a)) throw new AdsError('Not fully connected yet');
       if (platform === 'meta') return fetchMetaInsights(fetcher(), { token: a!.secrets.token, adAccountId: a!.config.ad_account_id, since, until, version: a!.config.api_version });
       const g = gcreds(locationId);
       const accessToken = await googleAccessToken(fetcher(), { client_id: g.clientId, client_secret: g.clientSecret, refresh_token: g.refreshToken });
@@ -167,7 +167,7 @@ export const adsModule: Module = {
         });
         return { rows: rows.length, campaigns: new Set(rows.map((r) => r.campaign_id)).size };
       } catch (e) {
-        const msg = e instanceof AdsError ? e.message : `Abruf fehlgeschlagen: ${(e as Error).message}`;
+        const msg = e instanceof AdsError ? e.message : `Fetch failed: ${(e as Error).message}`;
         db.run('UPDATE ads_accounts SET last_sync_at = ?, last_error = ? WHERE location_id = ? AND platform = ?', now(), msg.slice(0, 500), locationId, platform);
         throw new HttpError(502, msg);
       }
@@ -176,7 +176,7 @@ export const adsModule: Module = {
 
     router.post('/api/ads/accounts/:platform/test', 'location', async (ctx) => {
       const platform = ctx.params.platform as Platform;
-      if (!PLATFORMS.includes(platform)) throw bad('Unbekannte Plattform');
+      if (!PLATFORMS.includes(platform)) throw bad('Unknown platform');
       try {
         const rows = await pull(ctx.locationId, platform, ymd(ctx.locationId, 6), ymd(ctx.locationId, 0));
         return { ok: true, campaigns: new Set(rows.map((r) => r.campaign_id)).size, rows: rows.length };
@@ -186,7 +186,7 @@ export const adsModule: Module = {
     });
     router.post('/api/ads/sync', 'location', async (ctx) => {
       const list = ctx.body?.platform ? [ctx.body.platform as Platform] : PLATFORMS.filter((p) => connected(p, account(ctx.locationId, p)));
-      if (!list.length) throw bad('Noch kein Werbekonto verbunden');
+      if (!list.length) throw bad('No ad account connected yet');
       const result: Record<string, unknown> = {};
       for (const p of list) result[p] = await sync(ctx.locationId, p, ctx.body?.days ? num(ctx.body.days, 7) : undefined);
       return result;

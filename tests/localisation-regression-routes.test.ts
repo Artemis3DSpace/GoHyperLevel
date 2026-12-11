@@ -901,3 +901,72 @@ describe('localisation regression routes (owner-approved Apps hub)', () => {
     expect(src).not.toMatch(/\+ Eigener Server|<h2>Vorlagen<\/h2>|Anleitung ↗|Freigaben speichern|Letzte Aufrufe/);
   });
 });
+
+describe('localisation regression routes (owner-approved Attribution)', () => {
+  /** OWNER APPROVED /app/attribution (+ report, ads, settings tabs) */
+  it('Attribution report / ads / settings chrome stays UK English', () => {
+    const attr = read('web/src/pages/Attribution.tsx');
+    const ads = read('web/src/pages/Ads.tsx');
+    const gconv = read('web/src/pages/AdsConversions.tsx');
+    const mod = read('server/modules/attribution.ts');
+    const adsMod = read('server/modules/ads.ts');
+    const adsConv = read('server/modules/ads-conversions.ts');
+    const gconvSvc = read('server/services/ads-gconv.ts');
+    const tour = read('web/src/tour/content/marketing.ts');
+
+    expect(attr).toContain('PageHead title="Attribution"');
+    expect(attr).toContain("['report', 'Report']");
+    expect(attr).toContain("['ads', 'Ads: CPL & ROAS']");
+    expect(attr).toContain("['settings', 'Tracking & ad accounts']");
+    expect(attr).toContain('<h2>Tracking</h2>');
+    expect(attr).toContain('Capture origin');
+    expect(attr).toContain('Cookie lifetime (days)');
+    expect(attr).toContain('Other websites (WordPress & Co.)');
+    expect(attr).toContain('New leads');
+    expect(attr).toContain('Won deals');
+    expect(attr).toContain('Paying customers');
+    expect(attr).toMatch(/>\s*Save\s*</);
+    expect(attr).not.toMatch(/Zuordnung|Werbekonten|Herkunft erfassen|Cookie-Laufzeit|Andere Websites|Neue Leads|Gewonnene Deals|Zahlende Kunden|>Speichern</);
+
+    expect(ads).toContain('>7 days<');
+    expect(ads).toContain('>30 days<');
+    expect(ads).toContain('>Year<');
+    expect(ads).toContain('Spend per day');
+    expect(ads).toContain('Connect ad account');
+    expect(ads).toContain('Test connection');
+    expect(ads).toContain('Fetch 30 days');
+    expect(ads).toContain('Sent conversions');
+    expect(ads).toContain('Leads (platform)');
+    expect(ads).not.toMatch(/>7 Tage<|>30 Tage<|>Jahr<|>Verbindung testen|>30 Tage abrufen|>Trennen<|>Gesendete Conversions|Leads \(Plattform\)/);
+
+    expect(gconv).toContain('Google Ads: Offline conversions');
+    expect(gconv).toContain('Dry run (validate_only)');
+    expect(gconv).toContain('Upload now');
+    expect(gconv).toContain('Upload conversions automatically');
+    expect(gconv).not.toMatch(/Offline-Conversions|Prüflauf|Jetzt hochladen|Conversions automatisch hochladen/);
+
+    expect(mod).toContain("title: 'Attribution: leads & revenue by source'");
+    expect(mod).toContain("'Won deals', 'Deal value (EUR)', 'Customers', 'Revenue (EUR)'");
+    expect(mod).toContain("banner_text: 'We remember with our own cookie");
+    expect(mod).not.toMatch(/Gewonnene Deals|Deal-Wert \(EUR\)|Umsatz \(EUR\)|Banner-Text|Zuordnung: Leads/);
+
+    expect(adsMod).toContain('Conversions API needs the Pixel/Dataset ID');
+    expect(adsMod).toContain('No ad account connected yet');
+    expect(adsMod).not.toMatch(/Für die Conversions API fehlt|Noch kein Werbekonto verbunden/);
+
+    expect(adsConv).toContain('Google Ads is not connected (Ads → Connections)');
+    expect(adsConv).toContain('No consent (marketing) – not uploaded');
+    expect(adsConv).not.toMatch(/Google Ads ist nicht verbunden|Keine Einwilligung \(Marketing\)/);
+
+    expect(gconvSvc).toContain("deal_won: 'Deal won'");
+    expect(gconvSvc).toContain("form_submitted: 'Form submitted'");
+    expect(gconvSvc).toContain("booking: 'Appointment booked'");
+    expect(gconvSvc).toContain("invoice_paid: 'Invoice paid'");
+    expect(gconvSvc).not.toMatch(/Deal gewonnen|Formular abgeschickt|Termin gebucht|Rechnung bezahlt/);
+
+    expect(tour).toContain("title: 'Attribution & advertising'");
+    expect(tour).toContain("Click **Ads: CPL & ROAS**.");
+    expect(tour).toContain("Click **Tracking & ad accounts**.");
+    expect(tour).not.toMatch(/Attribution & Werbung|Klicke auf \*\*Werbung|Tracking & Werbekonten/);
+  });
+});

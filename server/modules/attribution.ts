@@ -52,7 +52,7 @@ const DEFAULTS: AttributionSettings = {
   cookie: 'consent',
   cookie_days: 90,
   banner: false,
-  banner_text: 'Wir merken uns mit einem eigenen Cookie (kein Fremd-Tracking), über welche Werbung oder Seite du zu uns gefunden hast.',
+  banner_text: 'We remember with our own cookie (no third-party tracking) which ad or page brought you to us.',
 };
 const REPEAT_MS = 30 * 60_000;
 const GROUPS = ['source', 'source_medium', 'campaign', 'funnel'] as const;
@@ -61,13 +61,13 @@ type Group = (typeof GROUPS)[number];
 const TOOLS: Tool[] = [
   {
     name: 'ghl_attribution_report',
-    title: 'Attribution: Leads & Umsatz je Quelle',
+    title: 'Attribution: leads & revenue by source',
     description:
-      'Woher Leads, gewonnene Deals und Umsatz (bezahlte Rechnungen inkl. Stripe) kommen – je Quelle, Quelle/Medium, Kampagne (utm_campaign) oder Funnel. from/to als YYYY-MM-DD (Standard: letzte 30 Tage), model first|last (erster oder letzter Kontaktpunkt).',
+      'Where leads, won deals and revenue (paid invoices including Stripe) come from – by source, source/medium, campaign (utm_campaign) or funnel. from/to as YYYY-MM-DD (default: last 30 days), model first|last (first or last touchpoint).',
     inputSchema: {
       type: 'object',
       properties: {
-        location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' },
+        location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' },
         from: { type: 'string' },
         to: { type: 'string' },
         group: { type: 'string', enum: [...GROUPS] },
@@ -381,7 +381,7 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
       const b = ctx.body ?? {};
       if (String(ctx.req.headers['sec-gpc'] ?? '') === '1' && b.consent !== 'granted') return { token: '' };
       const t = parseTouch({ url: str(b.url, 'URL', { max: 2000 }), referrer: str(b.referrer, 'Referrer', { max: 2000 }) });
-      if (!t.landing_page) throw bad('URL fehlt');
+      if (!t.landing_page) throw bad('URL missing');
       const vid = track(loc.id, verifyVisitor(app.config.secret, b.token), t, { ip: ctx.ip, userAgent: String(ctx.req.headers['user-agent'] ?? ''), persistent: !!b.persistent || t.channel !== 'direct' });
       return { token: signVisitor(app.config.secret, vid) };
     });
@@ -401,7 +401,7 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
         cookie: b.cookie !== undefined ? (['consent', 'always', 'never'].includes(b.cookie) ? b.cookie : cur.cookie) : cur.cookie,
         cookie_days: b.cookie_days !== undefined ? Math.min(Math.max(Math.round(num(b.cookie_days, 90)), 1), 730) : cur.cookie_days,
         banner: b.banner !== undefined ? !!b.banner : cur.banner,
-        banner_text: b.banner_text !== undefined ? str(b.banner_text, 'Banner-Text', { max: 500 }) || DEFAULTS.banner_text : cur.banner_text,
+        banner_text: b.banner_text !== undefined ? str(b.banner_text, 'Banner text', { max: 500 }) || DEFAULTS.banner_text : cur.banner_text,
       };
       db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, attribution: next }).value), loc.id);
       return next;
@@ -433,7 +433,7 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
       const ok = (s: string | null) => (s && /^\d{4}-\d\d-\d\d$/.test(s) ? s : '');
       const to = ok(ctx.query.get('to')) || today;
       const from = ok(ctx.query.get('from')) || ymdInTz(new Date(Date.parse(`${to}T12:00:00Z`) - 29 * 864e5), tz);
-      if (from > to) throw bad('„Von“ liegt nach „Bis“');
+      if (from > to) throw bad('“From” is after “To”');
       const end = new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5);
       return { from, to, fromIso: zonedToUtc(from, '00:00', tz).toISOString(), toIso: end.toISOString() };
     };
@@ -484,7 +484,7 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
       }
       const funnels = new Map(db.all('SELECT id, name FROM funnels WHERE location_id = ?', locationId).map((f) => [f.id, f.name]));
       const list = [...rows.values()]
-        .map((x) => ({ ...x, funnel_name: x.funnel_id ? (funnels.get(x.funnel_id) ?? '(gelöscht)') : '', label: opts.group === 'funnel' ? (x.funnel_id ? (funnels.get(x.funnel_id) ?? '(gelöscht)') : '(kein Funnel)') : [x.source, opts.group !== 'source' ? x.medium : '', opts.group === 'campaign' ? x.campaign || '–' : ''].filter((v, i) => i === 0 || v).map(sourceLabel).join(' / ') }))
+        .map((x) => ({ ...x, funnel_name: x.funnel_id ? (funnels.get(x.funnel_id) ?? '(deleted)') : '', label: opts.group === 'funnel' ? (x.funnel_id ? (funnels.get(x.funnel_id) ?? '(deleted)') : '(kein Funnel)') : [x.source, opts.group !== 'source' ? x.medium : '', opts.group === 'campaign' ? x.campaign || '–' : ''].filter((v, i) => i === 0 || v).map(sourceLabel).join(' / ') }))
         .sort((a, b) => b.revenue_cents - a.revenue_cents || b.leads - a.leads || a.label.localeCompare(b.label));
       const totals = list.reduce((t, x) => ({ leads: t.leads + x.leads, deals_won: t.deals_won + x.deals_won, deal_value: t.deal_value + x.deal_value, revenue_cents: t.revenue_cents + x.revenue_cents, customers: t.customers + x.customers }), { leads: 0, deals_won: 0, deal_value: 0, revenue_cents: 0, customers: 0 });
       return { rows: list, totals };
@@ -506,7 +506,7 @@ fetch(base+'/api/public/attribution/'+encodeURIComponent(loc)+'/touch',{method:'
       const { rows } = report(ctx.locationId, a);
       const head = a.group === 'funnel' ? ['Funnel'] : ['Quelle', 'Medium', 'Kampagne'];
       const csv = toCsv([
-        [...head, 'Leads', 'Gewonnene Deals', 'Deal-Wert (EUR)', 'Kunden', 'Umsatz (EUR)'],
+        [...head, 'Leads', 'Won deals', 'Deal value (EUR)', 'Customers', 'Revenue (EUR)'],
         ...rows.map((r) => [
           ...(a.group === 'funnel' ? [r.label] : [sourceLabel(r.source), a.group === 'source' ? '' : sourceLabel(r.medium), a.group === 'campaign' ? r.campaign : '']),
           r.leads,

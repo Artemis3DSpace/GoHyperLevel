@@ -26,7 +26,7 @@ import { getContact } from '../services/contacts.js';
  * UploadClickConversions – with the contact's gclid/gbraid/wbraid and, for enhanced conversions for leads, SHA-256 hashes of
  * e-mail and phone. Nothing leaves without the contact's marketing consent (consent ledger, channel "Tracking", purpose
  * "Marketing"), checked when the event happens and again right before the upload. Partial failures are handled per row,
- * whole-request failures retry with backoff, "Prüflauf" sends with validate_only. Uses the Google Ads connection of the ads
+ * whole-request failures retry with backoff, "dry run" sends with validate_only. Uses the Google Ads connection of the ads
  * manager (developer token, OAuth, customer id, login customer id – sealed in ads_accounts). Docs: docs/ads-manager.md.
  */
 
@@ -94,7 +94,7 @@ export const adsConversionsModule: Module = {
         `INSERT INTO ads_gconv_queue (id, location_id, event, order_id, contact_id, conversion_action, value, currency, occurred_at, status, next_at, error, created_at)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(location_id, order_id, conversion_action) DO NOTHING`,
         id(), loc, ev, o.orderId.slice(0, 64), o.contactId, cfg.action, o.value ?? null, (o.currency || s.config.currency || 'EUR').toUpperCase(), o.at ?? t,
-        allowed ? 'pending' : 'blocked', t, allowed ? '' : 'Keine Einwilligung (Marketing) – nicht hochgeladen', t,
+        allowed ? 'pending' : 'blocked', t, allowed ? '' : 'No consent (marketing) – not uploaded', t,
       );
       if (allowed) await run(loc).catch((e) => console.warn('[ads-conversions]', loc, (e as Error).message));
     }
@@ -113,7 +113,7 @@ export const adsConversionsModule: Module = {
           continue;
         }
         if (!consentOk(loc, c.id)) {
-          mark(r, 'blocked', 'Keine Einwilligung (Marketing) – nicht hochgeladen');
+          mark(r, 'blocked', 'No consent (marketing) – not uploaded');
           continue;
         }
         const touches: TouchRow[] = app.services.attribution?.touchesOf?.(loc, c.id) ?? [];
@@ -125,7 +125,7 @@ export const adsConversionsModule: Module = {
         }
         const at = new Date(r.occurred_at);
         if (click && at.getTime() < Date.parse(click.at)) {
-          mark(r, 'skipped', 'Die Conversion liegt vor dem Klick');
+          mark(r, 'skipped', 'The conversion is before the click');
           continue;
         }
         out.push({ row: r, click: click?.kind ?? '', conv: clickConversion({ action: r.conversion_action, orderId: r.order_id, at, timeZone: tzOf(loc), value: r.value ?? undefined, currency: r.currency, click, identifiers }) });
@@ -159,7 +159,7 @@ export const adsConversionsModule: Module = {
       if (!rows.length) return undefined;
       const c = conn(loc);
       if (!googleReady(app, c)) {
-        db.run('UPDATE ads_gconv_settings SET last_error = ?, last_run_at = ? WHERE location_id = ?', 'Google Ads ist nicht verbunden (Anzeigen → Verbindungen)', now(), loc);
+        db.run('UPDATE ads_gconv_settings SET last_error = ?, last_run_at = ? WHERE location_id = ?', 'Google Ads is not connected (Ads → Connections)', now(), loc);
         return undefined;
       }
       const prepared = prepare(loc, rows, cfg, true);
@@ -267,7 +267,7 @@ export const adsConversionsModule: Module = {
         throw bad((e as Error).message);
       }
       const enabled = b.enabled === undefined ? (cur?.enabled ?? false) : !!b.enabled;
-      if (enabled && !G_EVENTS.some((k) => config.events[k].enabled)) throw bad('Mindestens ein Ereignis mit Conversion-Aktion einschalten');
+      if (enabled && !G_EVENTS.some((k) => config.events[k].enabled)) throw bad('Enable at least one event with a conversion action');
       db.run(
         `INSERT INTO ads_gconv_settings (location_id, enabled, config, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(location_id) DO UPDATE SET enabled = excluded.enabled, config = excluded.config, updated_at = excluded.updated_at`,
@@ -287,14 +287,14 @@ export const adsConversionsModule: Module = {
     );
 
     router.post('/api/ads/conversions/run', 'location', async (ctx) => {
-      if (!settingsOf(ctx.locationId)?.enabled) throw new HttpError(409, 'Offline-Conversions sind aus');
+      if (!settingsOf(ctx.locationId)?.enabled) throw new HttpError(409, 'Offline conversions are off');
       return run(ctx.locationId);
     });
 
     router.post('/api/ads/conversions/:id/retry', 'location', (ctx) => {
       const r = db.get('SELECT * FROM ads_gconv_queue WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       if (!r) throw notFound('Eintrag nicht gefunden');
-      if (['sent', 'duplicate'].includes(r.status)) throw new HttpError(409, 'Schon hochgeladen');
+      if (['sent', 'duplicate'].includes(r.status)) throw new HttpError(409, 'Already uploaded');
       db.run(`UPDATE ads_gconv_queue SET status = 'pending', attempts = 0, next_at = ?, error = '' WHERE id = ?`, now(), r.id);
       void run(ctx.locationId).catch(() => undefined);
       return { ok: true };
@@ -304,14 +304,14 @@ export const adsConversionsModule: Module = {
     router.post('/api/ads/conversions/validate', 'location', async (ctx: Ctx) => {
       const s = settingsOf(ctx.locationId);
       const c = conn(ctx.locationId);
-      if (!googleReady(app, c)) throw new HttpError(409, 'Google Ads ist nicht verbunden (Anzeigen → Verbindungen)');
+      if (!googleReady(app, c)) throw new HttpError(409, 'Google Ads is not connected (Ads → Connections)');
       const cfg = s?.config ?? DEFAULT_GCONV;
       const rows = db.all<Row>(`SELECT * FROM ads_gconv_queue WHERE location_id = ? AND status IN ('pending', 'retry', 'failed') ORDER BY created_at DESC LIMIT 20`, ctx.locationId);
       let prepared = prepare(ctx.locationId, rows, cfg, false).map((p) => ({ order_id: p.row.order_id, event: p.row.event, conv: p.conv }));
       let sample = false;
       if (!prepared.length) {
         const ev = G_EVENTS.find((k) => cfg.events[k].action);
-        if (!ev) throw bad('Erst eine Conversion-Aktion eintragen');
+        if (!ev) throw bad('Enter a conversion action first');
         sample = true;
         prepared = [{ order_id: 'gohigh_test', event: ev, conv: clickConversion({ action: cfg.events[ev].action, orderId: `gohigh_test_${Date.now()}`, at: new Date(), timeZone: tzOf(ctx.locationId), value: cfg.events[ev].value || 1, currency: cfg.currency, click: null, identifiers: userIdentifiers({ email: 'test@example.com' }) }) }];
       }
