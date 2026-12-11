@@ -12,7 +12,7 @@ const thisYear = () => new Date().getFullYear();
 
 // --- bank -------------------------------------------------------------------------------------------------------------------
 
-const T_STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = { open: ['Open', 'blue'], matched: ['Proposal', 'yellow'], booked: ['Booked', 'green'], ignored: ['Ignoriert', 'gray'] };
+const T_STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = { open: ['Open', 'blue'], matched: ['Proposal', 'yellow'], booked: ['Booked', 'green'], ignored: ['Ignored', 'gray'] };
 
 export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () => void }) {
   const [filter, setFilter] = useState('todo');
@@ -28,7 +28,7 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
       <BankSyncPanel onSynced={refresh} />
       <div className="row" style={{ alignItems: 'center', marginBottom: 10 }}>
         <FileButton
-          label="Kontoauszug importieren"
+          label="Import bank statement"
           accept=".csv,.txt,.xml,text/csv,text/xml,application/xml"
           secondary={false}
           tour="acc-bank-import"
@@ -38,11 +38,11 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
             refresh();
           }}
         />
-        <button className="btn secondary" onClick={() => run(() => api.post('/api/accounting/bank/rematch'), 'Neu zugeordnet')}>
-          <Icon name="refresh" /> Neu zuordnen
+        <button className="btn secondary" onClick={() => run(() => api.post('/api/accounting/bank/rematch'), 'Rematched')}>
+          <Icon name="refresh" /> Rematch
         </button>
         <div className="tabs" style={{ margin: 0, border: 0 }} data-tour="acc-bank-filter">
-          {[['todo', `Zu erledigen${list.data ? ` (${list.data.todo})` : ''}`], ['booked', 'Booked'], ['ignored', 'Ignoriert'], ['all', 'All']].map(([k, l]) => (
+          {[['todo', `To do${list.data ? ` (${list.data.todo})` : ''}`], ['booked', 'Booked'], ['ignored', 'Ignored'], ['all', 'All']].map(([k, l]) => (
             <button key={k} className={k === filter ? 'on' : ''} onClick={() => setFilter(k)}>
               {l}
             </button>
@@ -62,10 +62,10 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
           <table className="t">
             <thead>
               <tr>
-                <th>Datum</th>
-                <th>Gegenpartei und Zweck</th>
-                <th className="num">Betrag</th>
-                <th>Zuordnung</th>
+                <th>Date</th>
+                <th>Counterparty and purpose</th>
+                <th className="num">Amount</th>
+                <th>Match</th>
                 <th />
               </tr>
             </thead>
@@ -85,7 +85,7 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
                     {t.match && (
                       <div className="small">
                         {t.match.kind === 'invoice' ? 'Invoice' : 'Receipt'} <strong>{t.match.ref}</strong> {t.match.party ? `· ${t.match.party}` : ''}
-                        <div className="muted">{t.match.partial ? 'Teilzahlung · ' : ''}{t.match.score} Punkte</div>
+                        <div className="muted">{t.match.partial ? 'Partial payment · ' : ''}{t.match.score} points</div>
                       </div>
                     )}
                   </td>
@@ -98,13 +98,13 @@ export function BankTab({ accounts, onChange }: { accounts: any[]; onChange: () 
                           </button>
                         )}{' '}
                         <button className="btn small secondary" onClick={() => setPick(t)}>
-                          {t.match ? 'Anderer Beleg' : 'Zuordnen'}
+                          {t.match ? 'Other document' : 'Match'}
                         </button>{' '}
                         <button className="btn small secondary" onClick={() => setBook(t)}>
-                          Buchen
+                          Book
                         </button>{' '}
                         <button className="btn small ghost" onClick={() => run(() => api.post(`/api/accounting/bank/txns/${t.id}/ignore`, {}))}>
-                          Ignorieren
+                          Ignore
                         </button>
                       </>
                     )}
@@ -133,11 +133,11 @@ function PickModal({ txn, onClose, onDone }: { txn: any; onClose: () => void; on
   const [q, setQ] = useState('');
   const list = ((cands.data ?? []) as any[]).filter((c) => !q || `${c.ref} ${c.party}`.toLowerCase().includes(q.toLowerCase()));
   return (
-    <Modal title={txn.amount_cents > 0 ? 'Rechnung zuordnen' : 'Beleg zuordnen'} onClose={onClose}>
+    <Modal title={txn.amount_cents > 0 ? 'Match invoice' : 'Match receipt'} onClose={onClose}>
       <p className="muted">
         {germanDate(txn.booking_date)} · {txn.counterparty} · <strong>{money(txn.amount_cents)}</strong>
       </p>
-      <Input value={q} onChange={setQ} placeholder="Nummer or Name suchen" />
+      <Input value={q} onChange={setQ} placeholder="Search number or name" />
       <div style={{ maxHeight: 340, overflowY: 'auto', marginTop: 10 }}>
         {cands.loading ? (
           <Spinner />
@@ -153,7 +153,7 @@ function PickModal({ txn, onClose, onDone }: { txn: any; onClose: () => void; on
                   <td className="num">{money(c.amount_cents)}</td>
                   <td style={{ textAlign: 'right' }}>
                     <button className="btn small" onClick={async () => (await act(() => api.post(`/api/accounting/bank/txns/${txn.id}/confirm`, { kind: c.kind, id: c.id }), 'Booked')) && onDone()}>
-                      Zuordnen
+                      Match
                     </button>
                   </td>
                 </tr>
@@ -161,7 +161,7 @@ function PickModal({ txn, onClose, onDone }: { txn: any; onClose: () => void; on
             </tbody>
           </table>
         ) : (
-          <Empty>Keine offenen {txn.amount_cents > 0 ? 'Invoices' : 'Receipts'}.</Empty>
+          <Empty>No open {txn.amount_cents > 0 ? 'invoices' : 'receipts'}.</Empty>
         )}
       </div>
     </Modal>
@@ -176,13 +176,13 @@ function BookModal({ txn, accounts, onClose, onDone }: { txn: any; accounts: any
   const name = accounts.find((a) => a.number === account)?.name;
   return (
     <Modal
-      title="Umsatz direkt buchen"
+      title="Book transaction directly"
       onClose={onClose}
       footer={
         <>
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
           <button className="btn" onClick={async () => (await act(() => api.post(`/api/accounting/bank/txns/${txn.id}/book`, { account, tax_code: tax, text }), 'Booked')) && onDone()}>
-            Buchen
+            Book
           </button>
         </>
       }
@@ -192,13 +192,13 @@ function BookModal({ txn, accounts, onClose, onDone }: { txn: any; accounts: any
         <br />
         {txn.purpose}
       </p>
-      <Field label={txn.amount_cents > 0 ? 'Ertragskonto / Gegenkonto' : 'Aufwandskonto / Gegenkonto'} hint={name}>
-        <Input list="acc-accounts" value={account} onChange={setAccount} placeholder="z. B. 4970 for bank fees" />
+      <Field label={txn.amount_cents > 0 ? 'Income account / contra account' : 'Expense account / contra account'} hint={name}>
+        <Input list="acc-accounts" value={account} onChange={setAccount} placeholder="e.g. 4970 for bank fees" />
       </Field>
       <Field label="Tax" hint="For sales/input VAT keys the bank amount is gross; tax is backed out.">
-        <Select value={tax} onChange={setTax} options={(codes.data ?? [{ code: 'none', label: 'ohne Steuer' }]).map((c: any) => [c.code, c.label] as [string, string])} />
+        <Select value={tax} onChange={setTax} options={(codes.data ?? [{ code: 'none', label: 'no tax' }]).map((c: any) => [c.code, c.label] as [string, string])} />
       </Field>
-      <Field label="Buchungstext (optional)">
+      <Field label="Booking text (optional)">
         <Input value={text} onChange={setText} />
       </Field>
     </Modal>

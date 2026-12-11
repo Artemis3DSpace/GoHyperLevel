@@ -232,4 +232,21 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(seed).toContain("'Business and vehicle insurance'");
     expect(seed).not.toMatch(/Miete Werkstatt und Lager|Material Grosshandel|Handwerkersoftware|Betriebs- und Kfz-Versicherung/);
   });
+
+  it('Accounting bank tab chrome stays UK English', () => {
+    const bank = read('web/src/pages/AccountingBankSync.tsx');
+    expect(bank).toContain('Connect bank account');
+    expect(bank).toContain('Agency access');
+    expect(bank).toContain('Fetch transactions automatically instead of uploading files');
+    expect(bank).not.toMatch(/Bankkonto verbinden|Agentur-Zugang|Umsätze automatisch abrufen statt Dateien/);
+
+    const more = read('web/src/pages/AccountingMore.tsx');
+    expect(more).toContain('Import bank statement');
+    expect(more).toContain('Rematch');
+    expect(more).toContain("ignored: ['Ignored', 'gray']");
+    expect(more).toContain('`To do${list.data');
+    expect(more).toContain('<th>Counterparty and purpose</th>');
+    expect(more).toContain('<th>Match</th>');
+    expect(more).not.toMatch(/Kontoauszug importieren|Neu zuordnen|Ignoriert|Zu erledigen|Gegenpartei und Zweck/);
+  });
 });
