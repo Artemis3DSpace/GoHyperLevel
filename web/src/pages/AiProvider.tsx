@@ -23,23 +23,23 @@ function ModelPicker({ value, onChange, models, fallback }: { value: string; onC
           setForced(v === CUSTOM);
           if (v !== CUSTOM) onChange(v);
         }}
-        options={[['', `Standard (${fallback})`], ...models.map((m) => [m.id, m.label] as [string, string]), [CUSTOM, 'Anderes Modell (Freitext) …']]}
+        options={[['', `Default (${fallback})`], ...models.map((m) => [m.id, m.label] as [string, string]), [CUSTOM, 'Other model (free text) …']]}
       />
-      {custom && <Input value={value} onChange={onChange} placeholder="Modell-ID, z. B. gpt-5" style={{ marginTop: 6 }} />}
+      {custom && <Input value={value} onChange={onChange} placeholder="Model ID, e.g. gpt-5" style={{ marginTop: 6 }} />}
     </>
   );
 }
 
 function OpenAiKeyField({ info, keyValue, setKey, onClear }: { info: any; keyValue: string; setKey: (v: string) => void; onClear: () => void }) {
   const [edit, setEdit] = useState(false);
-  const source: Record<string, string> = { agency: 'Agency key', server: 'Schlüssel des Servers (PGHL_OPENAI_API_KEY)' };
+  const source: Record<string, string> = { agency: 'Agency key', server: 'Server key (PGHL_OPENAI_API_KEY)' };
   return (
     <Field
       label="OpenAI API key"
       tour="ai-openai-key"
       hint={
         <>
-          Bekommst du unter <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">platform.openai.com → API keys</a>. Er wird verschlüsselt gespeichert und nie wieder angezeigt; die Kosten laufen über dein OpenAI-Konto. <SignupLink id="openai" />
+          Get one at <a href="https://platform.openai.com/api-keys" target="_blank" rel="noreferrer">platform.openai.com → API keys</a>. It is stored encrypted and never shown again; costs run on your OpenAI account. <SignupLink id="openai" />
         </>
       }
     >
@@ -47,16 +47,16 @@ function OpenAiKeyField({ info, keyValue, setKey, onClear }: { info: any; keyVal
         <div className="row" style={{ alignItems: 'center' }}>
           <Badge tone="green">stored {info.key_hint}</Badge>
           <button className="btn small secondary" onClick={() => setEdit(true)}>
-            Ersetzen
+            Replace
           </button>
-          <button className="btn small secondary" onClick={() => confirmAsk('OpenAI-Schlüssel entfernen?') && onClear()}>
-            Entfernen
+          <button className="btn small secondary" onClick={() => confirmAsk('Remove OpenAI key?') && onClear()}>
+            Remove
           </button>
         </div>
       ) : (
         <>
-          <Input type="password" autoComplete="off" value={keyValue} onChange={setKey} placeholder={info.key_source && info.key_source !== 'account' ? `leer = ${source[info.key_source]}` : 'sk-…'} />
-          {!info.key_set && info.key_source && info.key_source !== 'account' && <small className="muted">Ohne eigenen Schlüssel wird der {source[info.key_source]} genutzt.</small>}
+          <Input type="password" autoComplete="off" value={keyValue} onChange={setKey} placeholder={info.key_source && info.key_source !== 'account' ? `blank = ${source[info.key_source]}` : 'sk-…'} />
+          {!info.key_set && info.key_source && info.key_source !== 'account' && <small className="muted">Without your own key, the {source[info.key_source]} is used.</small>}
         </>
       )}
     </Field>
@@ -146,23 +146,23 @@ export function AgencyAiProvider() {
   return (
     <div className="card" data-tour="ai-provider-agency">
       <h2>
-        <Icon name="ai" size={18} /> KI-Anbieter (Standard für alle Sub-Accounts)
+        <Icon name="ai" size={18} /> AI provider (default for all sub-accounts)
       </h2>
-      <p className="muted small">Gilt für den KI-Assistenten jedes Sub-Accounts, der unter Einstellungen → KI-Assistent nichts Eigenes gewählt hat. Ein Agentur-Schlüssel für OpenAI wird dann von allen genutzt – Limits und Protokoll bleiben je Sub-Account.</p>
+      <p className="muted small">Applies to the AI assistant of every sub-account that has not chosen its own under Settings → AI assistant. An agency OpenAI key is then used by all – limits and the log stay per sub-account.</p>
       <Field label="Provider">
         <Select value={provider} onChange={setProvider} options={[['anthropic', 'Anthropic (Claude)'], ['openai', 'OpenAI (GPT)']]} />
       </Field>
       {provider === 'openai' && (
         <>
           <OpenAiKeyField info={p.data.openai} keyValue={key} setKey={setKey} onClear={() => save({ openai_key: null })} />
-          <Field label="OpenAI-Modell">
+          <Field label="OpenAI model">
             <ModelPicker value={model} onChange={setModel} models={p.data.openai.models} fallback="gpt-5-mini" />
           </Field>
         </>
       )}
       <div className="row">
         <button className="btn" onClick={() => save()}>
-          Speichern
+          Save
         </button>
         {provider === 'openai' && (
         <button
@@ -170,10 +170,10 @@ export function AgencyAiProvider() {
           disabled={!key.trim() && !p.data.openai.key_source}
           onClick={async () => {
             const r = await act(() => api.post('/api/agency/ai-provider/test', { openai_key: key.trim() || undefined, model: model || undefined }));
-            if (r) toast(`Verbindung ok – ${r.model} erreichbar`);
+            if (r) toast(`Connection OK – ${r.model} reachable`);
           }}
         >
-          OpenAI testen
+          Test OpenAI
         </button>
         )}
       </div>

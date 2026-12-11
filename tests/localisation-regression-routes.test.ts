@@ -458,6 +458,7 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(src).not.toMatch(/Deal, E-Mail, Firma|Keine Deals\.|weitere in der Pipeline/);
   });
 
+
   it('Agency partner links chrome stays UK English', () => {
     const src = read('web/src/pages/PartnerLinks.tsx');
     const refs = read('server/modules/referrals.ts');
@@ -505,6 +506,23 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(presets).toContain("name: 'GitHub (official MCP server)'");
     expect(src).not.toMatch(/\+ Eigener Server|<h2>Vorlagen<\/h2>|Anleitung ↗|ohne Anmeldung|Werkzeuge frei|Freigaben speichern|Letzte Aufrufe/);
     expect(presets).not.toMatch(/selbst gehostet|offizieller MCP-Server|Cloudflare-Dokumentation ohne Anmeldung/);
+  });
+
+
+  it('Agency AI tools chrome stays UK English', () => {
+    const src = read('web/src/pages/AiTools.tsx');
+    const prov = read('web/src/pages/AiProvider.tsx');
+    expect(src).toContain("['other', 'Other AI tool']");
+    expect(src).toContain('Codex (CLI, IDE extension)');
+    expect(src).toContain('Create agency key');
+    expect(src).toContain('<h2>Test connection</h2>');
+    expect(src).toContain('No app connected via OAuth yet.');
+    expect(src).toContain('read & write');
+    expect(prov).toContain('AI provider (default for all sub-accounts)');
+    expect(prov).toMatch(/>\s*Save\s*</);
+    expect(prov).toContain('Test OpenAI');
+    expect(src).not.toMatch(/Anderes KI-Werkzeug|IDE-Erweiterung|Connection testen|Agency-Create key|Noe App per OAuth|lesen & schreiben/);
+    expect(prov).not.toMatch(/KI-Anbieter \(Standard für alle|>Speichern<|>OpenAI testen</);
   });
 
 });

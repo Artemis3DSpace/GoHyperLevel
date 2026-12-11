@@ -13,10 +13,10 @@ import { SignupLink } from '../referrals';
  */
 
 const TOOLS: [string, string][] = [
-  ['codex', 'Codex (CLI, IDE-Erweiterung)'],
+  ['codex', 'Codex (CLI, IDE extension)'],
   ['claude-code', 'Claude Code'],
   ['cursor', 'Cursor'],
-  ['other', 'Anderes KI-Werkzeug'],
+  ['other', 'Other AI tool'],
 ];
 const TOOL_LABEL: Record<string, string> = { codex: 'Codex', 'claude-code': 'Claude Code', cursor: 'Cursor', other: 'Other' };
 const KEY_PLACEHOLDER = '<YOUR-KEY>';
@@ -42,19 +42,19 @@ export function codexToml(mcpUrl: string) {
 
 function agentsMd(o: { brand: string; mcpUrl: string; agency: boolean; locName?: string; locId?: string }) {
   const scope = o.agency
-    ? `Die Connection gilt für die ganze Agency: jedes Projekt ist ein sub-account – die location_id kommt aus \`ghl_list_projects\`.`
-    : `The connection applies only to the sub-account „${o.locName ?? ''}“ (location_id \`${o.locId ?? ''}\`); other sub-accounts are not reachable.`;
+    ? `The connection applies to the whole agency: each project is a sub-account – location_id comes from \`ghl_list_projects\`.`
+    : `The connection applies only to the sub-account “${o.locName ?? ''}” (location_id \`${o.locId ?? ''}\`); other sub-accounts are not reachable.`;
   return `## ${o.brand} (CRM) via MCP
 
 The CRM for this project runs in ${o.brand}. The MCP server \`gohigh\` (${o.mcpUrl}) is connected.
 ${scope}
 
-- Projekt-Steckbrief zuerst lesen: \`ghl_list_projects\`, \`ghl_get_project\` (Ziele, Links, Repos, Kennzahlen).
-- Kontakte & Deals: \`ghl_search_contacts\`, \`ghl_get_contact\`, \`ghl_upsert_contact\`, \`ghl_list_opportunities\`, \`ghl_create_opportunity\`, \`ghl_update_opportunity\`.
-- Aufgaben: \`ghl_list_tasks\`, \`ghl_create_task\`, \`ghl_complete_task\`.
-- Posteingang: \`ghl_list_conversations\`, \`ghl_get_conversation\`; \`ghl_send_message\` verschickt echt – vorher fragen.
-- Inhalte: \`ghl_create_social_post\` und \`ghl_create_blog_post\` legen Entwürfe an.
-- Arbeit verknüpfen: diese Codex-Aufgabe bzw. Claude-Sitzung mit \`ghl_update_project\` (\`codex_sessions\` / \`claude_sessions\`) am Projekt eintragen.
+- Read the project brief first: \`ghl_list_projects\`, \`ghl_get_project\` (goals, links, repos, metrics).
+- Contacts & deals: \`ghl_search_contacts\`, \`ghl_get_contact\`, \`ghl_upsert_contact\`, \`ghl_list_opportunities\`, \`ghl_create_opportunity\`, \`ghl_update_opportunity\`.
+- Tasks: \`ghl_list_tasks\`, \`ghl_create_task\`, \`ghl_complete_task\`.
+- Inbox: \`ghl_list_conversations\`, \`ghl_get_conversation\`; \`ghl_send_message\` sends for real – ask first.
+- Content: \`ghl_create_social_post\` and \`ghl_create_blog_post\` create drafts.
+- Link work: record this Codex task or Claude session on the project with \`ghl_update_project\` (\`codex_sessions\` / \`claude_sessions\`).
 
 Rules: write tools take effect immediately and are logged. Never commit the key – it lives in the environment variable \`GOHIGH_API_KEY\` (or the connection uses OAuth).`;
 }
@@ -85,7 +85,7 @@ function SetupGuide({ mcpUrl, apiKey, agency, tour }: { mcpUrl: string; apiKey?:
           <p className="small">
             Applies to the <strong>Codex CLI</strong> and the <strong>Codex extension</strong> in VS Code, Cursor & Co. – both read <code>~/.codex/config.toml</code>.
           </p>
-          <Snippet label="1. In ~/.codex/config.toml eintragen" text={codexToml(mcpUrl)} />
+          <Snippet label="1. Add to ~/.codex/config.toml" text={codexToml(mcpUrl)} />
           <Snippet label="2. Set the key as an environment variable (e.g. in ~/.zshrc or ~/.bashrc)" text={`export GOHIGH_API_KEY="${key}"`} />
           <Snippet label="Or everything via command" text={`codex mcp add gohigh --url ${mcpUrl} --bearer-token-env-var GOHIGH_API_KEY`} />
           <Snippet label="Without key (browser sign-in via OAuth)" text={`codex mcp add gohigh --url ${mcpUrl}\ncodex mcp login gohigh`} />
@@ -94,23 +94,23 @@ function SetupGuide({ mcpUrl, apiKey, agency, tour }: { mcpUrl: string; apiKey?:
       )}
       {tab === 'claude-code' && (
         <>
-          <Snippet label="Im Terminal" text={`claude mcp add --transport http gohigh ${mcpUrl} --header "Authorization: Bearer ${key}"`} />
+          <Snippet label="In the terminal" text={`claude mcp add --transport http gohigh ${mcpUrl} --header "Authorization: Bearer ${key}"`} />
           <p className="muted small">
-            Mit <code>--scope project</code> puts the connection in the repo’s <code>.mcp.json</code> – do not commit the key. Without <code>--header</code> Claude Code signs in via OAuth (<code>/mcp</code> → „Authenticate“).
+            With <code>--scope project</code>, the connection goes in the repo’s <code>.mcp.json</code> – do not commit the key. Without <code>--header</code>, Claude Code signs in via OAuth (<code>/mcp</code> → “Authenticate”).
           </p>
         </>
       )}
       {tab === 'cursor' && (
         <>
-          <Snippet label="~/.cursor/mcp.json (or .cursor/mcp.json in Projekt)" text={JSON.stringify({ mcpServers: { gohigh: { url: mcpUrl, headers: { Authorization: `Bearer ${key}` } } } }, null, 2)} />
+          <Snippet label="~/.cursor/mcp.json (or .cursor/mcp.json in the project)" text={JSON.stringify({ mcpServers: { gohigh: { url: mcpUrl, headers: { Authorization: `Bearer ${key}` } } } }, null, 2)} />
           <p className="muted small">Then enable the “gohigh” server in Cursor under Settings → MCP. Do not commit project files that contain the key.</p>
         </>
       )}
       {tab === 'chatgpt' && (
         <ol className="steps small">
-          <li>ChatGPT → Settings → <strong>Apps & Konnektoren</strong> → Erweitert → <strong>Entwicklermodus</strong> einschalten.</li>
+          <li>ChatGPT → Settings → <strong>Apps & connectors</strong> → Advanced → turn on <strong>Developer mode</strong>.</li>
           <li>
-            „Erstellen“ (Konnektor/App): Name <strong>{brand}</strong>, MCP-Server-URL <code>{mcpUrl}</code>, Authentifizierung <strong>OAuth</strong>.
+            “Create” (connector/app): name <strong>{brand}</strong>, MCP server URL <code>{mcpUrl}</code>, authentication <strong>OAuth</strong>.
           </li>
           <li>ChatGPT opens the {brand} sign-in: log in, choose {agency ? 'Agency or sub-account' : 'Sub-account'}, “Allow”.</li>
           <li>In chat use “+” → developer mode to pick the connector. Disconnect under “Connected apps”.</li>
@@ -120,15 +120,15 @@ function SetupGuide({ mcpUrl, apiKey, agency, tour }: { mcpUrl: string; apiKey?:
         <ol className="steps small">
           <li>Claude.ai (or Claude Desktop) → Settings → <strong>Connectors</strong> → “Add custom connector”.</li>
           <li>
-            Name <strong>{brand}</strong>, URL <code>{mcpUrl}</code> – ohne Client-ID/Secret (die App registriert sich selbst).
+            Name <strong>{brand}</strong>, URL <code>{mcpUrl}</code> – no client ID/secret (the app registers itself).
           </li>
           <li>“Connect” → {brand} sign-in → {agency ? 'Agency or sub-account' : 'Sub-account'} → “Allow”.</li>
-          <li>Im Chat unter „Suchen und Werkzeuge“ den Konnektor einschalten.</li>
+          <li>In chat, under “Search and tools”, switch the connector on.</li>
         </ol>
       )}
       {tab === 'agents-md' && (
         <>
-          <p className="small">In die <code>AGENTS.md</code> (Codex) oder <code>CLAUDE.md</code> (Claude Code) deiner Repos – damit der Agent weiß, was die {brand}-Werkzeuge können:</p>
+          <p className="small">Put this in your repos’ <code>AGENTS.md</code> (Codex) or <code>CLAUDE.md</code> (Claude Code) – so the agent knows what the {brand} tools can do:</p>
           <Snippet text={agentsMd({ brand, mcpUrl, agency, locName: loc?.name, locId: loc?.id })} />
         </>
       )}
@@ -140,11 +140,11 @@ function TestResult({ r }: { r: any }) {
   if (!r) return null;
   return r.ok ? (
     <p className="ai-test ok">
-      <Icon name="ok" /> Connected mit {r.server} · Protokoll {r.protocol} · {r.tools} Werkzeuge ({r.sample.slice(0, 4).join(', ')} …) · {r.ms} ms
+      <Icon name="ok" /> Connected to {r.server} · protocol {r.protocol} · {r.tools} tools ({r.sample.slice(0, 4).join(', ')} …) · {r.ms} ms
     </p>
   ) : (
     <p className="ai-test err">
-      Error bei {r.step}: {r.error}
+      Error at {r.step}: {r.error}
     </p>
   );
 }
@@ -155,7 +155,7 @@ function TestConnection({ agency }: { agency: boolean }) {
   const [busy, setBusy] = useState(false);
   return (
     <div className="card" data-tour="ai-tools-test">
-      <h2>Connection testen</h2>
+      <h2>Test connection</h2>
       <p className="muted small">Sends a real MCP “initialize” and “tools/list” to this instance with the key – just like Codex or Claude Code.</p>
       <div className="row">
         <div className="grow">
@@ -170,7 +170,7 @@ function TestConnection({ agency }: { agency: boolean }) {
             setBusy(false);
           }}
         >
-          Testen
+          Test
         </button>
       </div>
       <TestResult r={res} />
@@ -181,15 +181,15 @@ function TestConnection({ agency }: { agency: boolean }) {
 function NewKeyModal({ created, mcpUrl, agency, onClose }: { created: any; mcpUrl: string; agency: boolean; onClose: () => void }) {
   const [res, setRes] = useState<any>(null);
   return (
-    <Modal title={`${created.name} – jetzt einrichten`} onClose={onClose} wide>
+    <Modal title={`${created.name} – set up now`} onClose={onClose} wide>
       <p>
         The key is shown <strong>only this once</strong> — set it up now or save it in a password manager.{' '}
-        {agency ? (created.scope === 'read' ? <Badge>Agency · nur lesen</Badge> : <Badge tone="purple">Agency · lesen & schreiben</Badge>) : <Badge tone="blue">nur dieser sub-account</Badge>}
+        {agency ? (created.scope === 'read' ? <Badge>Agency · read only</Badge> : <Badge tone="purple">Agency · read & write</Badge>) : <Badge tone="blue">this sub-account only</Badge>}
       </p>
       <Snippet text={created.key} />
       <p>
         <button className="btn secondary" onClick={async () => setRes(await act(() => api.post(agency ? '/api/agency/ai-tools/test' : '/api/ai-tools/test', { key: created.key })))}>
-          Connection testen
+          Test connection
         </button>
       </p>
       <TestResult r={res} />
@@ -260,7 +260,7 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
               }
             }}
           >
-            {agency ? 'Agency-Create key' : 'Create Key'}
+            {agency ? 'Create agency key' : 'Create key'}
           </button>
           {!agency && <p className="muted small">The key applies only to this sub-account.{session.user.role === 'admin' ? ' Agency keys for all sub-accounts are under Agency → AI tools.' : ''}</p>}
         </div>
@@ -319,13 +319,13 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
                   {d.apps.map((a: any) => (
                     <tr key={a.id}>
                       <td>
-                        <strong>{a.client_name}</strong> <Badge tone={a.access === 'read' ? 'gray' : 'purple'}>{a.access === 'read' ? 'read only' : 'lesen & schreiben'}</Badge>
+                        <strong>{a.client_name}</strong> <Badge tone={a.access === 'read' ? 'gray' : 'purple'}>{a.access === 'read' ? 'read only' : 'read & write'}</Badge>
                         <div className="muted small">
-                          {a.known ?? a.redirect_host} · freigegeben von {a.user_name} {ago(a.created_at)} · zuletzt benutzt {a.last_used_at ? ago(a.last_used_at) : 'nie'}
+                          {a.known ?? a.redirect_host} · granted by {a.user_name} {ago(a.created_at)} · last used {a.last_used_at ? ago(a.last_used_at) : 'never'}
                         </div>
                       </td>
                       <td className="actions">
-                        <button className="btn small ghost" onClick={async () => confirmAsk(`„${a.client_name}“ trennen? Die App verliert sofort den Zugang.`) && (await act(() => api.del(`${base}/apps/${a.id}`), 'Disconnected')) && data.reload()}>
+                        <button className="btn small ghost" onClick={async () => confirmAsk(`Disconnect “${a.client_name}”? The app loses access immediately.`) && (await act(() => api.del(`${base}/apps/${a.id}`), 'Disconnected')) && data.reload()}>
                           Disconnect
                         </button>
                       </td>
@@ -335,7 +335,7 @@ export function AiTools({ agency = false }: { agency?: boolean }) {
               </table>
             </div>
           ) : (
-            <Empty>Noe App per OAuth connected.</Empty>
+            <Empty>No app connected via OAuth yet.</Empty>
           )}
         </div>
       </div>
@@ -373,20 +373,20 @@ export function GithubCodex() {
       <Field label="GitHub token" hint="Fine-grained token with “Issues: read & write” for the desired repositories. Stored encrypted and never shown again.">
         {s.data.token_set && !token ? (
           <div className="row" style={{ alignItems: 'center' }}>
-            <Badge tone="green">hinterlegt {s.data.token_hint}</Badge>
+            <Badge tone="green">stored {s.data.token_hint}</Badge>
             <button className="btn small secondary" onClick={() => setToken(' ')}>
-              Ersetzen
+              Replace
             </button>
-            <button className="btn small secondary" onClick={() => confirmAsk('Token entfernen?') && save({ token: null })}>
-              Entfernen
+            <button className="btn small secondary" onClick={() => confirmAsk('Remove token?') && save({ token: null })}>
+              Remove
             </button>
           </div>
         ) : (
           <Input type="password" autoComplete="off" value={token.trim()} onChange={setToken} placeholder="github_pat_…" />
         )}
       </Field>
-      <Field label="Standard-Repository">
-        <Input value={repo ?? s.data.default_repo} onChange={setRepo} placeholder="besitzer/repository" />
+      <Field label="Default repository">
+        <Input value={repo ?? s.data.default_repo} onChange={setRepo} placeholder="owner/repository" />
       </Field>
       <div className="row">
         <button className="btn" onClick={() => save({ ...(token.trim() ? { token: token.trim() } : {}), ...(repo !== null ? { default_repo: repo } : {}) })}>
@@ -397,7 +397,7 @@ export function GithubCodex() {
           disabled={!s.data.token_set}
           onClick={async () => {
             const r = await act(() => api.post('/api/github-codex/test', {}));
-            if (r) toast(`Zugriff ok: ${r.repo}`);
+            if (r) toast(`Access OK: ${r.repo}`);
           }}
         >
           Check access
@@ -412,24 +412,24 @@ export function GithubIssueStep({ step, set }: { step: any; set: (p: any) => voi
   const s = useLoad(() => api.get<any>('/api/github-codex/settings'), []);
   return (
     <>
-      {s.data && !s.data.token_set && <p className="muted small">Erst unter Settings → KI-Werkzeuge → „GitHub for Codex“ einen Token hinterlegen.</p>}
+      {s.data && !s.data.token_set && <p className="muted small">First store a token under Settings → AI tools → “GitHub for Codex”.</p>}
       <Field label="Repository" hint={`owner/name — empty = default${s.data?.default_repo ? ` (${s.data.default_repo})` : ''}. Codex must be active there via the GitHub integration.`}>
         <Input value={step.repo} onChange={(v) => set({ repo: v })} placeholder={s.data?.default_repo || 'acme/website'} />
       </Field>
       <Field label="Title">
-        <Input value={step.title} onChange={(v) => set({ title: v })} placeholder="Error gemeldet von {{contact.first_name}}" />
+        <Input value={step.title} onChange={(v) => set({ title: v })} placeholder="Bug reported by {{contact.first_name}}" />
       </Field>
       <Field label="Description (optional)" hint="Contact, email, company and a link to the contact are attached automatically.">
         <Textarea value={step.body} onChange={(v) => set({ body: v })} rows={4} />
       </Field>
-      <Field label="Coding-Agent">
+      <Field label="Coding agent">
         <Select value={step.agent ?? 'codex'} onChange={(v) => set({ agent: v })} options={[['codex', '@codex'], ['claude', '@claude']]} />
       </Field>
       <Field label="Brief for the agent" hint="Appears in the issue as a “@codex …” or “@claude …” line — the agent then takes the issue as a task.">
         <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={3} placeholder="Please find and fix the bug and open a pull request." />
       </Field>
-      <Field label="Labels (optional, mit Komma)">
-        <Input value={step.labels} onChange={(v) => set({ labels: v })} placeholder="bug, kunde" />
+      <Field label="Labels (optional, comma-separated)">
+        <Input value={step.labels} onChange={(v) => set({ labels: v })} placeholder="bug, customer" />
       </Field>
       <MergeHint />
     </>
