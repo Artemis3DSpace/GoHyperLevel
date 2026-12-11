@@ -350,7 +350,7 @@ export const isLinked = (app: App, feedbackId: string, userId: string) => !!app.
 
 /** Status of an item as the reporter sees it. */
 export function statusOf(app: App, f: FeedbackRow, t = ticketOf(app, f)) {
-  if (!t) return { key: 'abgelehnt' as StatusKey, board: f.kind === 'wish' ? 'declined' : '', label: 'Entfernt', tone: 'gray', done: true };
+  if (!t) return { key: 'abgelehnt' as StatusKey, board: f.kind === 'wish' ? 'declined' : '', label: 'Removed', tone: 'gray', done: true };
   return publicStatus(f.kind, t.stage_id, t.status_kind);
 }
 
@@ -481,11 +481,11 @@ export function statusNotice(app: App, f: FeedbackRow, key: StatusKey): Notice {
   const nr = numberOf(app, f);
   const version = f.version && (key === 'behoben' || key === 'ausgeliefert') ? f.version : '';
   if (f.kind === 'wish') {
-    const title = key === 'ausgeliefert' || key === 'behoben' ? `Wunsch umgesetzt: „${f.title}“${version ? ` (Version ${version})` : ''}` : `Wunsch „${f.title}“: ${st.label}`;
-    return { kind: 'status', title, body: key === 'abgelehnt' && f.public_note ? `Begründung: ${f.public_note}` : version && f.public_note ? f.public_note : '', url: urlOf(f), email: true };
+    const title = key === 'ausgeliefert' || key === 'behoben' ? `Wish shipped: “${f.title}”${version ? ` (version ${version})` : ''}` : `Wish “${f.title}”: ${st.label}`;
+    return { kind: 'status', title, body: key === 'abgelehnt' && f.public_note ? `Reason: ${f.public_note}` : version && f.public_note ? f.public_note : '', url: urlOf(f), email: true };
   }
-  const title = version ? `Meldung #${nr}: Behoben in Version ${version}` : `Meldung #${nr}: ${st.label}`;
-  const body = [f.kind === 'auto' ? 'Ein Fehler, der bei dir aufgetreten ist, wurde behoben.' : `„${f.title}“`, key === 'abgelehnt' && f.public_note ? `Begründung: ${f.public_note}` : version && f.public_note ? f.public_note : ''].filter(Boolean).join('\n');
+  const title = version ? `Report #${nr}: Fixed in version ${version}` : `Report #${nr}: ${st.label}`;
+  const body = [f.kind === 'auto' ? 'An error that occurred for you has been fixed.' : `“${f.title}”`, key === 'abgelehnt' && f.public_note ? `Reason: ${f.public_note}` : version && f.public_note ? f.public_note : ''].filter(Boolean).join('\n');
   return { kind: 'status', title, body, url: urlOf(f), email: true };
 }
 

@@ -53,16 +53,37 @@ export const STAGE_IDS = feedbackStages().map((s) => s.id);
 
 /** Public status keys. Bugs show the stage names; wishes their own board (Idee → Geplant → In Arbeit → Fertig). */
 export type StatusKey = 'neu' | 'bestaetigt' | 'in_arbeit' | 'behoben' | 'ausgeliefert' | 'abgelehnt' | 'duplikat';
-const BUG_LABEL: Record<StatusKey, string> = { neu: 'Neu', bestaetigt: 'Bestätigt', in_arbeit: 'In Arbeit', behoben: 'Behoben', ausgeliefert: 'Ausgeliefert', abgelehnt: 'Abgelehnt', duplikat: 'Duplikat' };
+const BUG_LABEL: Record<StatusKey, string> = { neu: 'New', bestaetigt: 'Confirmed', in_arbeit: 'In progress', behoben: 'Fixed', ausgeliefert: 'Shipped', abgelehnt: 'Rejected', duplikat: 'Duplicate' };
+/** Legacy German labels still accepted by stageFromInput / APIs. */
+const BUG_LABEL_LEGACY: Record<string, StatusKey> = {
+  neu: 'neu',
+  bestätigt: 'bestaetigt',
+  bestaetigt: 'bestaetigt',
+  'in arbeit': 'in_arbeit',
+  behoben: 'behoben',
+  ausgeliefert: 'ausgeliefert',
+  abgelehnt: 'abgelehnt',
+  duplikat: 'duplikat',
+  beantwortet: 'behoben',
+};
+const WISH_LABEL_LEGACY: Record<string, string> = {
+  idee: 'idea',
+  geplant: 'planned',
+  'in arbeit': 'in_progress',
+  fertig: 'done',
+  abgelehnt: 'declined',
+  zusammengeführt: 'duplicate',
+  zusammengefuehrt: 'duplicate',
+};
 export const WISH_BOARD: [key: string, label: string][] = [
-  ['idea', 'Idee'],
-  ['planned', 'Geplant'],
-  ['in_progress', 'In Arbeit'],
-  ['done', 'Fertig'],
-  ['declined', 'Abgelehnt'],
+  ['idea', 'Idea'],
+  ['planned', 'Planned'],
+  ['in_progress', 'In progress'],
+  ['done', 'Done'],
+  ['declined', 'Declined'],
 ];
 const WISH_OF: Record<StatusKey, string> = { neu: 'idea', bestaetigt: 'planned', in_arbeit: 'in_progress', behoben: 'done', ausgeliefert: 'done', abgelehnt: 'declined', duplikat: 'duplicate' };
-/** Wish board key → stage id (what „Geplant“ etc. set on the ticket). */
+/** Wish board key → stage id (what “Planned” etc. set on the ticket). */
 export const STAGE_OF_WISH: Record<string, StatusKey> = { idea: 'neu', planned: 'bestaetigt', in_progress: 'in_arbeit', done: 'ausgeliefert', declined: 'abgelehnt', duplicate: 'duplikat' };
 const TONE: Record<StatusKey, string> = { neu: 'blue', bestaetigt: 'purple', in_arbeit: 'yellow', behoben: 'green', ausgeliefert: 'green', abgelehnt: 'gray', duplikat: 'gray' };
 
@@ -80,10 +101,10 @@ export function publicStatus(kind: FeedbackKind, stageId: string | null | undefi
   const done = ['behoben', 'ausgeliefert', 'abgelehnt', 'duplikat'].includes(key);
   if (kind === 'wish') {
     const w = WISH_OF[key];
-    return { key, board: w, label: w === 'duplicate' ? 'Zusammengeführt' : (WISH_BOARD.find((b) => b[0] === w)?.[1] ?? 'Idee'), tone: TONE[key], done };
+    return { key, board: w, label: w === 'duplicate' ? 'Merged' : (WISH_BOARD.find((b) => b[0] === w)?.[1] ?? 'Idea'), tone: TONE[key], done };
   }
   // A question is answered rather than fixed.
-  const label = kind === 'question' && (key === 'behoben' || key === 'ausgeliefert') ? 'Beantwortet' : BUG_LABEL[key];
+  const label = kind === 'question' && (key === 'behoben' || key === 'ausgeliefert') ? 'Answered' : BUG_LABEL[key];
   return { key, board: '', label, tone: TONE[key], done };
 }
 
@@ -95,7 +116,8 @@ export function stageFromInput(v: unknown): StatusKey | undefined {
   if (STAGE_OF_WISH[s]) return STAGE_OF_WISH[s];
   const byName = (Object.entries(BUG_LABEL) as [StatusKey, string][]).find(([, l]) => l.toLowerCase() === s)?.[0];
   if (byName) return byName;
-  const wishName = WISH_BOARD.find((b) => b[1].toLowerCase() === s)?.[0];
+  if (BUG_LABEL_LEGACY[s]) return BUG_LABEL_LEGACY[s];
+  const wishName = WISH_BOARD.find((b) => b[1].toLowerCase() === s)?.[0] ?? WISH_LABEL_LEGACY[s];
   if (wishName) return STAGE_OF_WISH[wishName];
   const kinds: Record<string, StatusKey> = { new: 'neu', open: 'bestaetigt', confirmed: 'bestaetigt', in_progress: 'in_arbeit', resolved: 'behoben', fixed: 'behoben', closed: 'ausgeliefert', shipped: 'ausgeliefert', rejected: 'abgelehnt', declined: 'abgelehnt', duplicate: 'duplikat' };
   return kinds[s];

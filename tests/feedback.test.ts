@@ -113,9 +113,9 @@ describe('diagnostics, fingerprints and limits (pure)', () => {
   });
 
   it('maps stages to public status names and back', () => {
-    expect(publicStatus('bug', 'in_arbeit', 'open').label).toBe('In Arbeit');
-    expect(publicStatus('wish', 'bestaetigt', 'open')).toMatchObject({ board: 'planned', label: 'Geplant' });
-    expect(publicStatus('wish', 'ausgeliefert', 'closed')).toMatchObject({ board: 'done', label: 'Fertig', done: true });
+    expect(publicStatus('bug', 'in_arbeit', 'open').label).toBe('In progress');
+    expect(publicStatus('wish', 'bestaetigt', 'open')).toMatchObject({ board: 'planned', label: 'Planned' });
+    expect(publicStatus('wish', 'ausgeliefert', 'closed')).toMatchObject({ board: 'done', label: 'Done', done: true });
     expect(publicStatus('bug', 'whatever', 'resolved').key).toBe('behoben');
     expect(stageFromInput('Geplant')).toBe('bestaetigt');
     expect(stageFromInput('declined')).toBe('abgelehnt');
@@ -158,7 +158,7 @@ describe('reporting a bug', () => {
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     adminReport = r.data;
     expect(r.data.number).toBeGreaterThan(0);
-    expect(r.data.status).toMatchObject({ key: 'neu', label: 'Neu' });
+    expect(r.data.status).toMatchObject({ key: 'neu', label: 'New' });
     const s = (await t.api.get('/api/feedback/settings')).data;
     supportLoc = s.support_location_id;
     expect(s.support_location_name).toBe('HyperLevel Support');
@@ -251,14 +251,14 @@ describe('status changes and replies', () => {
     await t.api.post(`/api/tickets/${ticketId}/notes`, { body: 'Intern: liegt am Index' });
     t.api.setLocation(homeLoc);
     await settle();
-    expect(mails.some((m) => m.to === 'mia@kunde.de' && m.subject.includes('Bestätigt'))).toBe(true);
+    expect(mails.some((m) => m.to === 'mia@kunde.de' && m.subject.includes('Confirmed'))).toBe(true);
     const miaId = t.app.db.get('SELECT id FROM users WHERE email = ?', 'mia@kunde.de')!.id;
-    expect(t.app.db.get('SELECT title FROM push_log WHERE user_id = ? AND kind = ? ORDER BY created_at DESC', miaId, 'feedback')?.title).toContain('Bestätigt');
+    expect(t.app.db.get('SELECT title FROM push_log WHERE user_id = ? AND kind = ? ORDER BY created_at DESC', miaId, 'feedback')?.title).toContain('Confirmed');
     await asMia();
     const me = (await t.api.get('/api/feedback/me')).data;
     expect(me.unread).toBeGreaterThan(0);
     const list = (await t.api.get('/api/feedback/reports')).data;
-    expect(list.find((r: any) => r.id === miaReport.id)).toMatchObject({ unread: true, status: { label: 'Bestätigt' } });
+    expect(list.find((r: any) => r.id === miaReport.id)).toMatchObject({ unread: true, status: { label: 'Confirmed' } });
     const d = (await t.api.get(`/api/feedback/reports/${miaReport.id}`)).data;
     expect(d.thread.map((e: any) => e.type)).toContain('status');
     expect(JSON.stringify(d)).not.toContain('Intern: liegt am Index');
@@ -292,14 +292,14 @@ describe('status changes and replies', () => {
     expect(tl.some((e: any) => e.type === 'customer_reply' && e.body.includes('500 Kontakten') && e.data.user_name === 'Mia Kunde')).toBe(true);
   });
 
-  it('„Behoben in Version …“ notifies everyone linked and fills „Was ist neu“; reopening works', async () => {
+  it('“Fixed in version …” notifies everyone linked and fills “What’s new”; reopening works', async () => {
     await asAdmin();
     mails.length = 0;
     const r = await t.api.post(`/api/feedback/admin/items/${miaReport.id}/fixed`, { version: '2.4.1', note: 'Große Kontaktlisten laden wieder schnell.' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     expect(r.data.status.key).toBe('ausgeliefert');
     await settle();
-    expect(mails.some((m) => m.to === 'mia@kunde.de' && m.subject.includes('Behoben in Version 2.4.1'))).toBe(true);
+    expect(mails.some((m) => m.to === 'mia@kunde.de' && m.subject.includes('Fixed in version 2.4.1'))).toBe(true);
     await asMia();
     const log = (await t.api.get('/api/feedback/changelog')).data;
     expect(log.entries[0]).toMatchObject({ version: '2.4.1', title: 'Große Kontaktlisten laden wieder schnell.' });
@@ -314,7 +314,7 @@ describe('status changes and replies', () => {
     expect(re.data.report.status.key).toBe('neu');
     await settle();
     // His own reopening does not notify him.
-    expect((await t.api.get('/api/feedback/notifications')).data.notifications.filter((n: any) => n.read_at === null && n.title.includes(': Neu'))).toHaveLength(0);
+    expect((await t.api.get('/api/feedback/notifications')).data.notifications.filter((n: any) => n.read_at === null && n.title.includes(': New'))).toHaveLength(0);
   });
 
   it('„Als Duplikat von …“ moves the reporters to the original', async () => {
@@ -348,7 +348,7 @@ describe('wish list', () => {
     const r = await t.api.post('/api/feedback/wishes', { title: 'Dunkelmodus für Rechnungen', body: 'Rechnungs-PDF auch dunkel', area: 'Umsatz', location_id: kundeLoc });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     wish = r.data.wish;
-    expect(wish).toMatchObject({ votes: 1, my_vote: true, mine: true, author: 'Du', status: { board: 'idea', label: 'Idee' } });
+    expect(wish).toMatchObject({ votes: 1, my_vote: true, mine: true, author: 'Du', status: { board: 'idea', label: 'Idea' } });
     await asLisa();
     wish2 = (await t.api.post('/api/feedback/wishes', { title: 'WhatsApp-Vorlagen', body: 'Vorlagen direkt im Chat', area: 'Marketing' })).data.wish;
     const list = (await t.api.get('/api/feedback/wishes')).data;
@@ -394,7 +394,7 @@ describe('wish list', () => {
     await t.api.patch(`/api/feedback/admin/items/${wish.id}`, { status: 'planned' });
     await settle();
     expect(mails.map((m) => m.to).sort()).toEqual(['lisa@andere.de', 'mia@kunde.de']);
-    expect(mails[0].subject).toContain('Geplant');
+    expect(mails[0].subject).toContain('Planned');
     // Duplicate: Lisa's wish (her vote) moves into Mia's; Lisa already voted there – no double vote.
     const d = await t.api.post(`/api/feedback/admin/items/${wish2.id}/duplicate`, { of: wish.id });
     expect(d.data.votes).toBe(2);
@@ -404,7 +404,7 @@ describe('wish list', () => {
     await asAdmin();
     mails.length = 0;
     const shipped = await t.api.patch(`/api/feedback/admin/items/${wish.id}`, { shipped_in: '2.5.0', changelog: 'Rechnungen gibt es jetzt auch dunkel.' });
-    expect(shipped.data.status).toMatchObject({ board: 'done', label: 'Fertig' });
+    expect(shipped.data.status).toMatchObject({ board: 'done', label: 'Done' });
     await settle();
     expect(mails.map((m) => m.to).sort()).toEqual(['lisa@andere.de', 'mia@kunde.de']);
     await asLisa();
@@ -529,17 +529,17 @@ describe('MCP tools', () => {
     await asMia();
     const bug = (await t.api.post('/api/feedback/reports', { category: 'bug', what: 'Kalender zeigt falsche Zeitzone', severity: 'mittel' })).data;
     const list = await call('ghl_list_bug_reports', { kind: 'bug' });
-    expect(list.find((x: any) => x.id === bug.id)).toMatchObject({ kind: 'bug', status: 'Neu', number: bug.number });
+    expect(list.find((x: any) => x.id === bug.id)).toMatchObject({ kind: 'bug', status: 'New', number: bug.number });
     const got = await call('ghl_get_bug_report', { report: `#${bug.number}` });
     expect(got).toMatchObject({ id: bug.id, title: 'Kalender zeigt falsche Zeitzone' });
     expect(got.diagnostics.role).toBe('Kunden-Login (eingeschränkt)');
     mails.length = 0;
     const upd = await call('ghl_update_bug_report', { report: bug.id, status: 'in_arbeit', reply: 'Wir haben die Ursache gefunden.' });
-    expect(upd).toMatchObject({ status: 'In Arbeit' });
+    expect(upd).toMatchObject({ status: 'In progress' });
     await settle();
     expect(mails.some((m) => m.to === 'mia@kunde.de' && m.subject.includes('Antwort auf deine Meldung'))).toBe(true);
     const fixed = await call('ghl_update_bug_report', { report: bug.id, fixed_in: '2.7.0', changelog: 'Kalender rechnet mit der richtigen Zeitzone.' });
-    expect(fixed).toMatchObject({ status: 'Ausgeliefert', version: '2.7.0' });
+    expect(fixed).toMatchObject({ status: 'Shipped', version: '2.7.0' });
     expect((await call('ghl_update_bug_report', { report: bug.id, status: 'quatsch' })).error).toContain('Unbekannter Status');
     const wishes = await call('ghl_list_wishes', { state: 'all' });
     expect(wishes.length).toBeGreaterThan(0);

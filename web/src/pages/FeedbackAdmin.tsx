@@ -391,11 +391,11 @@ function TriageTable({ params, empty }: { params: string; empty: string }) {
         <thead>
           <tr>
             <th>#</th>
-            <th>Titel</th>
+            <th>Title</th>
             <th>Status</th>
-            <th>Stimmen / Vorkommen</th>
-            <th>Von</th>
-            <th>Zuletzt</th>
+            <th>Votes / occurrences</th>
+            <th>From</th>
+            <th>Last seen</th>
           </tr>
         </thead>
         <tbody>
@@ -409,7 +409,7 @@ function TriageTable({ params, empty }: { params: string; empty: string }) {
               <td>
                 <StatusPill s={r.status} />
               </td>
-              <td>{r.kind === 'wish' ? `${r.votes} Stimmen` : r.kind === 'auto' ? `${r.occurrences}×` : SEVERITY[r.severity] || '–'}</td>
+              <td>{r.kind === 'wish' ? `${r.votes} votes` : r.kind === 'auto' ? `${r.occurrences}×` : SEVERITY[r.severity] || '–'}</td>
               <td className="small">
                 {r.reporter || (r.kind === 'auto' ? 'automatic' : '–')}
                 {r.origin ? <span className="muted"> · {r.origin}</span> : null}
@@ -437,8 +437,8 @@ export function AgencyFeedback() {
       <div className="card" data-tour="agency-feedback-settings">
         <h2>Support area for bug reports</h2>
         <p className="muted" style={{ marginTop: 0 }}>
-          All bug reports, questions, wishes and automatically captured errors from your users land as tickets in this sub-account — pipeline “Bugs &amp; wishes” with SLA aus dem Helpdesk.
-          Melder werden dort Kontakte (per Login-E-Mail), bekommen aber keinen Zugang.
+          All bug reports, questions, wishes and automatically captured errors from your users land as tickets in this sub-account — pipeline “Bugs &amp; wishes” with SLA from Helpdesk.
+          Reporters become contacts there (by login email) but do not get access.
         </p>
         <div className="row" style={{ alignItems: 'flex-end' }}>
           <div className="grow">
@@ -446,7 +446,7 @@ export function AgencyFeedback() {
               <Select
                 value={data.support_location_id}
                 onChange={(v) => save({ support_location_id: v })}
-                placeholder={`Automatisch: „${session.branding.name} Support“ beim ersten Bericht anlegen`}
+                placeholder={`Automatic: create “${session.branding.name} Support” on the first report`}
                 options={data.locations.map((l: any) => [l.id, l.name])}
               />
             </Field>
@@ -456,37 +456,37 @@ export function AgencyFeedback() {
               <Icon name="ticket" size={14} /> Open tickets
             </button>
           ) : (
-            <button className="btn" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.post('/api/feedback/settings/setup'), 'Eingerichtet')) && reload()}>
-              Jetzt einrichten
+            <button className="btn" style={{ marginBottom: 12 }} onClick={async () => (await act(() => api.post('/api/feedback/settings/setup'), 'Set up')) && reload()}>
+              Set up now
             </button>
           )}
         </div>
         <Check
           checked={data.capture_server}
           onChange={(v) => save({ capture_server: v })}
-          label="Unerpendinge Server-Error (5xx) automatisch as Ticket erfassen – with Stack, Route and Request-ID, without Anfrage-Inhalte"
+          label="Automatically capture unexpected server errors (5xx) as tickets – with stack, route and request ID, without request bodies"
         />
         <Check checked={data.capture_client} onChange={(v) => save({ capture_client: v })} label="Accept browser and app errors (each user decides; for admins, on by default)" />
       </div>
       <SortableGrid id="feedback-admin.stats" className="stats" style={{ marginTop: 14 }}>
-        <Stat label="Offene Meldungen" value={data.open.bugs} />
-        <Stat label="Offene automatische Error" value={data.open.auto} />
+        <Stat label="Open reports" value={data.open.bugs} />
+        <Stat label="Open automatic errors" value={data.open.auto} />
         <Stat label="Open wishes" value={data.open.wishes} />
       </SortableGrid>
       <Tabs
         tabs={[
-          ['reports', 'Offene Meldungen'],
+          ['reports', 'Open reports'],
           ['wishes', 'Top wishes'],
           ['auto', 'Most common errors'],
         ]}
         value={tab}
         onChange={setTab}
       />
-      {tab === 'reports' && <TriageTable params="kind=bug,question&state=open&sort=priority" empty="Keine offenen Meldungen." />}
+      {tab === 'reports' && <TriageTable params="kind=bug,question&state=open&sort=priority" empty="No open reports." />}
       {tab === 'wishes' && <TriageTable params="kind=wish&state=open&sort=votes" empty="No wishes yet." />}
-      {tab === 'auto' && <TriageTable params="kind=auto&state=open&sort=occurrences" empty="Keine offenen automatisch erfassten Error." />}
+      {tab === 'auto' && <TriageTable params="kind=auto&state=open&sort=occurrences" empty="No open automatically captured errors." />}
       <p className="muted small">
-        Claude/Codex triagieren per MCP: <code>ghl_list_bug_reports</code>, <code>ghl_get_bug_report</code>, <code>ghl_update_bug_report</code>, <code>ghl_list_wishes</code>,{' '}
+        Claude/Codex triage via MCP: <code>ghl_list_bug_reports</code>, <code>ghl_get_bug_report</code>, <code>ghl_update_bug_report</code>, <code>ghl_list_wishes</code>,{' '}
         <code>ghl_update_wish</code>.
       </p>
     </>

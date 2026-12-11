@@ -525,4 +525,23 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(prov).not.toMatch(/KI-Anbieter \(Standard für alle|>Speichern<|>OpenAI testen</);
   });
 
+  it('Agency Bugs & wishes (feedback) chrome stays UK English', () => {
+    const src = read('web/src/pages/FeedbackAdmin.tsx');
+    const status = read('server/services/feedback.ts');
+    expect(src).toContain('<h2>Support area for bug reports</h2>');
+    expect(src).toContain('Set up now');
+    expect(src).toContain('Open reports');
+    expect(src).toContain('<th>Title</th>');
+    expect(src).toContain('<th>Votes / occurrences</th>');
+    expect(src).toContain('<th>Last seen</th>');
+    expect(src).toContain('No open reports.');
+    expect(src).toContain('Automatically capture unexpected server errors');
+    expect(src).toContain('Claude/Codex triage via MCP:');
+    expect(status).toContain("neu: 'New'");
+    expect(status).toContain("['idea', 'Idea']");
+    expect(status).toContain("['planned', 'Planned']");
+    expect(src).not.toMatch(/Offene Meldungen|Jetzt einrichten|Keine offenen Meldungen|Stimmen \/ Vorkommen|<th>Titel<\/th>|<th>Zuletzt<\/th>|triagieren per MCP|SLA aus dem Helpdesk|Melder werden dort/);
+    expect(status).not.toMatch(/neu: 'Neu'|bestaetigt: 'Bestätigt'|\['idea', 'Idee'\]|\['planned', 'Geplant'\]/);
+  });
+
 });
