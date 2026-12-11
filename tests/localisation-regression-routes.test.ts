@@ -457,6 +457,7 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(src).toContain("['lost', 'Lost']");
     expect(src).not.toMatch(/Deal, E-Mail, Firma|Keine Deals\.|weitere in der Pipeline/);
   });
+
   it('Agency partner links chrome stays UK English', () => {
     const src = read('web/src/pages/PartnerLinks.tsx');
     const refs = read('server/modules/referrals.ts');
@@ -487,6 +488,23 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(src).toContain('last {k.last_used_at');
     expect(src).toContain("'never'");
     expect(src).not.toMatch(/Lesen & schreiben|>schreiben<|>Widerrufen<|>zuletzt |'nie'|Claude Desktop \/ andere/);
+  });
+
+
+  it('Agency MCP servers chrome stays UK English', () => {
+    const src = read('web/src/pages/McpServers.tsx');
+    const presets = read('server/services/mcp-presets.ts');
+    expect(src).toContain('+ Custom server');
+    expect(src).toContain('<h2>Templates</h2>');
+    expect(src).toContain('Guide ↗');
+    expect(src).toContain("none: ['No sign-in', 'gray']");
+    expect(src).toContain('tools granted');
+    expect(src).toContain('Save grants');
+    expect(src).toContain('Recent calls');
+    expect(presets).toContain("name: 'AnythingMCP (self-hosted)'");
+    expect(presets).toContain("name: 'GitHub (official MCP server)'");
+    expect(src).not.toMatch(/\+ Eigener Server|<h2>Vorlagen<\/h2>|Anleitung ↗|ohne Anmeldung|Werkzeuge frei|Freigaben speichern|Letzte Aufrufe/);
+    expect(presets).not.toMatch(/selbst gehostet|offizieller MCP-Server|Cloudflare-Dokumentation ohne Anmeldung/);
   });
 
 });
