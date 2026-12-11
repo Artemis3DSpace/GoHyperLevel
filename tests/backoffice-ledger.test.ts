@@ -536,7 +536,7 @@ describe('DATEV export (EXTF 700, Buchungsstapel)', () => {
     await t3.api.put('/api/accounting/settings', { datev: { berater: '1001', mandant: '1' } });
     const empty = await raw('/api/accounting/datev/export?from=2025-01-01&to=2025-12-31');
     expect(empty.status).toBe(400);
-    expect(((await empty.json()) as any).error).toMatch(/keine Buchungen/);
+    expect(((await empty.json()) as any).error).toMatch(/no bookings/i);
     expect((await t3.api.put('/api/accounting/settings', { datev: { berater: 'abc' } })).status).toBe(400);
     await t3.close();
   });

@@ -582,7 +582,7 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
         {p ? (
           <>
             <p>
-              <strong>{p.entries}</strong> Buchungen, <strong>{p.rows}</strong> Zeilen · <span className="muted">{p.format}</span>
+              <strong>{p.entries}</strong> bookings, <strong>{p.rows}</strong> rows · <span className="muted">{p.format}</span>
             </p>
             {(p.warnings ?? []).map((w: string) => (
               <p key={w} className="bo-warn">{w}</p>
@@ -593,13 +593,13 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
         ) : (
           <Spinner />
         )}
-        {!st.datev_ready && <p className="bo-warn">Bitte zuerst Berater- und Mandantennummer unter „Einstellungen → DATEV“ eintragen.</p>}
+        {!st.datev_ready && <p className="bo-warn">Please enter the adviser and client numbers first under Settings → DATEV.</p>}
         <div className="row">
           <a className={`btn${!st.datev_ready || !p?.entries ? ' disabled' : ''}`} aria-disabled={!st.datev_ready || !p?.entries} href={st.datev_ready && p?.entries ? dlHref('/api/accounting/datev/export', { from, to }) : undefined} data-tour="acc-datev-export">
-            <Icon name="download" /> Buchungsstapel (EXTF, CSV)
+            <Icon name="download" /> Booking batch (EXTF, CSV)
           </a>
           <a className="btn secondary" href={dlHref('/api/accounting/datev/documents', { from, to })} data-tour="acc-datev-docs">
-            <Icon name="download" /> Belege (ZIP mit document.xml)
+            <Icon name="download" /> Receipts (ZIP with document.xml)
           </a>
         </div>
         <p className="muted small">
@@ -607,7 +607,7 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
         </p>
       </div>
       <div className="card" data-tour="acc-lock">
-        <h2>Festschreibung</h2>
+        <h2>Period lock</h2>
         <p className="muted">
           Locked months are closed: nothing else can be booked there, including reversals – corrections go into the current month. <strong>This cannot be undone.</strong>
         </p>
@@ -621,8 +621,8 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
         {periods.data ? (
           <div className="bo-months">
             {periods.data.periods.map((m: any) => (
-              <button key={m.period} type="button" className={`bo-month${m.locked ? ' locked' : ''}${through === m.period ? ' picked' : ''}`} disabled={m.locked} onClick={() => setThrough(through === m.period ? '' : m.period)} title={m.locked ? `Festgeschrieben von ${m.locked_by ?? ''} am ${d(m.locked_at)}` : `${m.entries} Buchungen`}>
-                {new Date(year, Number(m.period.slice(5)) - 1, 1).toLocaleDateString('de-DE', { month: 'short' })}
+              <button key={m.period} type="button" className={`bo-month${m.locked ? ' locked' : ''}${through === m.period ? ' picked' : ''}`} disabled={m.locked} onClick={() => setThrough(through === m.period ? '' : m.period)} title={m.locked ? `Locked by ${m.locked_by ?? ''} on ${d(m.locked_at)}` : `${m.entries} bookings`}>
+                {new Date(year, Number(m.period.slice(5)) - 1, 1).toLocaleDateString('en-GB', { month: 'short' })}
                 <small>{m.locked ? <Icon name="lock" size={12} /> : `${m.entries}`}</small>
               </button>
             ))}
@@ -636,12 +636,12 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
             disabled={!through}
             onClick={async () => {
               if (!confirmAsk(`Lock all months through ${through.slice(5)}/${through.slice(0, 4)}? This cannot be undone.`)) return;
-              if (await act(() => api.post('/api/accounting/periods/lock', { through }), 'Festgeschrieben')) (setThrough(''), void periods.reload(), onChange());
+              if (await act(() => api.post('/api/accounting/periods/lock', { through }), 'Locked')) (setThrough(''), void periods.reload(), onChange());
             }}
           >
-            <Icon name="lock" /> {through ? `Bis ${through.slice(5)}/${through.slice(0, 4)} festschreiben` : 'Choose month ...'}
+            <Icon name="lock" /> {through ? `Lock through ${through.slice(5)}/${through.slice(0, 4)}` : 'Choose month …'}
           </button>
-          <span className="muted small" style={{ marginLeft: 10 }}>{lockedCount} von 12 Monaten {year} sind festgeschrieben.</span>
+          <span className="muted small" style={{ marginLeft: 10 }}>{lockedCount} of 12 months in {year} are locked.</span>
         </div>
       </div>
     </>

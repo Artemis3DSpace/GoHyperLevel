@@ -87,16 +87,16 @@ export const reportsModule: Module = {
     const datevCheck = (loc: string, from: string, to: string) => {
       const s = getSettings(app, loc);
       const warnings: string[] = [];
-      if (!s.datev.berater || !s.datev.mandant) warnings.push('Beraternummer und Mandantennummer fehlen (Einstellungen → DATEV) – ohne sie lehnt DATEV den Import ab.');
+      if (!s.datev.berater || !s.datev.mandant) warnings.push('Adviser number and client number are missing (Settings → DATEV) – without them DATEV will reject the import.');
       const unlocked = db.get<{ n: number }>(
         `SELECT COUNT(DISTINCT e.period) AS n FROM acc_entries e WHERE e.location_id = ? AND e.date >= ? AND e.date <= ? AND NOT EXISTS (SELECT 1 FROM acc_periods p WHERE p.location_id = e.location_id AND p.period = e.period AND p.locked_at IS NOT NULL)`,
         loc, from, to,
       )?.n ?? 0;
-      if (unlocked) warnings.push(unlocked === 1 ? '1 Monat im Zeitraum ist noch nicht festgeschrieben.' : `${unlocked} Monate im Zeitraum sind noch nicht festgeschrieben.`);
+      if (unlocked) warnings.push(unlocked === 1 ? '1 month in the period is not locked yet.' : `${unlocked} months in the period are not locked yet.`);
       const inbox = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM acc_receipts WHERE location_id = ? AND status IN ('inbox', 'review')`, loc)?.n ?? 0;
-      if (inbox) warnings.push(inbox === 1 ? '1 Beleg im Eingang ist noch nicht gebucht.' : `${inbox} Belege im Eingang sind noch nicht gebucht.`);
+      if (inbox) warnings.push(inbox === 1 ? '1 receipt in the inbox is not booked yet.' : `${inbox} receipts in the inbox are not booked yet.`);
       const bank = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM acc_bank_txns WHERE location_id = ? AND status IN ('open', 'matched') AND booking_date >= ? AND booking_date <= ?`, loc, from, to)?.n ?? 0;
-      if (bank) warnings.push(bank === 1 ? '1 Bankumsatz im Zeitraum ist noch nicht gebucht.' : `${bank} Bankumsätze im Zeitraum sind noch nicht gebucht.`);
+      if (bank) warnings.push(bank === 1 ? '1 bank transaction in the period is not booked yet.' : `${bank} bank transactions in the period are not booked yet.`);
       return { settings: s, warnings };
     };
 
@@ -105,15 +105,15 @@ export const reportsModule: Module = {
       const r = cleanRange(ctx.query.get('from'), ctx.query.get('to'), localYear(ctx.locationId));
       const { warnings } = datevCheck(ctx.locationId, r.from, r.to);
       const entries = entriesIn(ctx.locationId, r.from, r.to);
-      return { ...r, entries: entries.length, rows: entries.reduce((n, e) => n + e.postings.length, 0), warnings, format: 'EXTF 700, Buchungsstapel (Kategorie 21, Version 13), Windows-1252' };
+      return { ...r, entries: entries.length, rows: entries.reduce((n, e) => n + e.postings.length, 0), warnings, format: 'EXTF 700, booking batch (category 21, version 13), Windows-1252' };
     });
 
     router.get('/api/accounting/datev/export', 'location', (ctx) => {
       const settings = requireEnabled(app, ctx.locationId);
       const r = cleanRange(ctx.query.get('from'), ctx.query.get('to'), localYear(ctx.locationId));
-      if (!settings.datev.berater || !settings.datev.mandant) throw bad('Bitte zuerst Beraternummer und Mandantennummer eintragen (Buchhaltung → Einstellungen → DATEV)');
+      if (!settings.datev.berater || !settings.datev.mandant) throw bad('Please enter the adviser and client numbers first (Accounting → Settings → DATEV)');
       const entries = entriesIn(ctx.locationId, r.from, r.to);
-      if (!entries.length) throw bad('Im Zeitraum gibt es keine Buchungen');
+      if (!entries.length) throw bad('There are no bookings in this period');
       const built = buildExtf({
         entries,
         chart: chartMap(app, ctx.locationId),

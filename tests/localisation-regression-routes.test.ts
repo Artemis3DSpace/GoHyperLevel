@@ -269,4 +269,21 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(reports).toContain('Supplies and other services at 19 %');
     expect(reports).not.toMatch(/Zufluss-\/Abflussprinzip|Lieferungen und sonstige Leistungen zu 19 %|Ist-Versteuerung \(nach vereinnahmten/);
   });
+
+  it('Accounting export and lock tab chrome stays UK English', () => {
+    const more = read('web/src/pages/AccountingMore.tsx');
+    expect(more).toContain('bookings,');
+    expect(more).toContain('Booking batch (EXTF, CSV)');
+    expect(more).toContain('Receipts (ZIP with document.xml)');
+    expect(more).toContain('<h2>Period lock</h2>');
+    expect(more).toContain('of 12 months in');
+    expect(more).toContain("toLocaleDateString('en-GB', { month: 'short' })");
+    expect(more).not.toMatch(/Buchungsstapel \(EXTF|Belege \(ZIP mit|Festschreibung|von 12 Monaten|Bitte zuerst Berater/);
+
+    const mod = read('server/modules/accounting-reports.ts');
+    expect(mod).toContain('Adviser number and client number are missing');
+    expect(mod).toContain('months in the period are not locked yet');
+    expect(mod).toContain("format: 'EXTF 700, booking batch (category 21, version 13), Windows-1252'");
+    expect(mod).not.toMatch(/Beraternummer und Mandantennummer fehlen|noch nicht festgeschrieben|Buchungsstapel \(Kategorie/);
+  });
 });
