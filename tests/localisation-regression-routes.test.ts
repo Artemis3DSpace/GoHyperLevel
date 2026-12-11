@@ -286,4 +286,24 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(mod).toContain("format: 'EXTF 700, booking batch (category 21, version 13), Windows-1252'");
     expect(mod).not.toMatch(/Beraternummer und Mandantennummer fehlen|noch nicht festgeschrieben|Buchungsstapel \(Kategorie/);
   });
+
+  it('Accounting accounts tab chrome stays UK English', () => {
+    const more = read('web/src/pages/AccountingMore.tsx');
+    expect(more).toContain("asset: 'Assets'");
+    expect(more).toContain("liability: 'Liabilities'");
+    expect(more).toContain("equity: 'Equity'");
+    expect(more).toContain("income: 'Income'");
+    expect(more).toContain('placeholder="Number or name"');
+    expect(more).toContain('<th>Account</th>');
+    expect(more).toContain('>Bookings</th>');
+    expect(more).toContain('Create account');
+    expect(more).toContain('Account number (4–8 digits)');
+    expect(more).not.toMatch(/Aktiva|Passiva|Eigenkapital|Ertrag|Nummer or Name|<th>Konto<\/th>|Buchungen<\/th>|Konto anlegen|Kontonummer/);
+
+    const chart = read('server/services/acc-chart.ts');
+    expect(chart).toContain("'Trade receivables'");
+    expect(chart).toContain("'Trade payables'");
+    expect(chart).toContain("'Other operating income'");
+    expect(chart).not.toMatch(/Receivableen|Liabilityen|Sonstige betriebliche|aus Lieferungen/);
+  });
 });

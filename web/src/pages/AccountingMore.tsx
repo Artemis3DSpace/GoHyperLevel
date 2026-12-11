@@ -650,7 +650,7 @@ export function ExportTab({ st, onChange }: { st: any; onChange: () => void }) {
 
 // --- chart of accounts -------------------------------------------------------------------------------------------------------
 
-const A_TYPE: Record<string, string> = { asset: 'Aktiva', liability: 'Passiva', equity: 'Eigenkapital', income: 'Ertrag', expense: 'Expenses' };
+const A_TYPE: Record<string, string> = { asset: 'Assets', liability: 'Liabilities', equity: 'Equity', income: 'Income', expense: 'Expenses' };
 
 export function AccountsTab({ onChange }: { onChange: () => void }) {
   const [q, setQ] = useState('');
@@ -663,7 +663,7 @@ export function AccountsTab({ onChange }: { onChange: () => void }) {
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 220 }}>
           <Field label="Search">
-            <Input value={q} onChange={setQ} placeholder="Nummer or Name" />
+            <Input value={q} onChange={setQ} placeholder="Number or name" />
           </Field>
         </div>
         <div style={{ width: 160 }}>
@@ -673,7 +673,7 @@ export function AccountsTab({ onChange }: { onChange: () => void }) {
         </div>
         <div style={{ marginLeft: 'auto', marginBottom: 12 }}>
           <button className="btn" onClick={() => setAdd(true)}>
-            Konto anlegen
+            Create account
           </button>
         </div>
       </div>
@@ -684,12 +684,12 @@ export function AccountsTab({ onChange }: { onChange: () => void }) {
           <table className="t">
             <thead>
               <tr>
-                <th>Konto</th>
+                <th>Account</th>
                 <th>Name</th>
-                <th>Art</th>
-                <th>Gruppe</th>
-                <th className="num">Buchungen</th>
-                <th>Aktiv</th>
+                <th>Type</th>
+                <th>Group</th>
+                <th className="num">Bookings</th>
+                <th>Active</th>
               </tr>
             </thead>
             <tbody>
@@ -697,13 +697,13 @@ export function AccountsTab({ onChange }: { onChange: () => void }) {
                 <tr key={a.id} style={a.active ? undefined : { opacity: 0.55 }}>
                   <td className="mono">{a.number}</td>
                   <td>
-                    {a.name} {a.custom ? <Badge tone="blue">eigenes</Badge> : null} {a.kind ? <Badge>{a.kind}</Badge> : null}
+                    {a.name} {a.custom ? <Badge tone="blue">custom</Badge> : null} {a.kind ? <Badge>{a.kind}</Badge> : null}
                   </td>
                   <td>{A_TYPE[a.type] ?? a.type}</td>
                   <td className="muted small">{a.grp}</td>
                   <td className="num">{a.lines}</td>
                   <td>
-                    <input type="checkbox" checked={!!a.active} aria-label={`${a.number} aktiv`} onChange={async (e) => (await act(() => api.patch(`/api/accounting/accounts/${a.id}`, { active: e.target.checked }))) && (void list.reload(), onChange())} />
+                    <input type="checkbox" checked={!!a.active} aria-label={`${a.number} active`} onChange={async (e) => (await act(() => api.patch(`/api/accounting/accounts/${a.id}`, { active: e.target.checked }))) && (void list.reload(), onChange())} />
                   </td>
                 </tr>
               ))}
@@ -724,13 +724,13 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
       onClose={onClose}
       footer={
         <>
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
-          <button className="btn" onClick={async () => (await act(() => api.post('/api/accounting/accounts', f), 'Konto angelegt')) && onDone()}>Anlegen</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
+          <button className="btn" onClick={async () => (await act(() => api.post('/api/accounting/accounts', f), 'Account created')) && onDone()}>Create</button>
         </>
       }
     >
       <div className="grid2">
-        <Field label="Kontonummer (4–8 Ziffern)">
+        <Field label="Account number (4–8 digits)">
           <Input value={f.number} onChange={(v) => setF({ ...f, number: v })} />
         </Field>
         <Field label="Type">
@@ -740,8 +740,8 @@ function AddAccount({ onClose, onDone }: { onClose: () => void; onDone: () => vo
       <Field label="Name">
         <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} />
       </Field>
-      <Field label="Gruppe in der BWA (optional)">
-        <Input value={f.grp} onChange={(v) => setF({ ...f, grp: v })} placeholder="z. B. other_costs" />
+      <Field label="Group in management report (optional)">
+        <Input value={f.grp} onChange={(v) => setF({ ...f, grp: v })} placeholder="e.g. other_costs" />
       </Field>
     </Modal>
   );
