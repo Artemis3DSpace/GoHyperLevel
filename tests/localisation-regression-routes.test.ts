@@ -421,4 +421,29 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(aff).toContain('Send login link');
     expect(aff).not.toMatch(/Aktive Affiliates|Provision offen|warten auf Freigabe|alle freigeschaltet|<th className="num">Klicks<\/th>|<th className="num">Offen<\/th>|<th className="num">Freigegeben<\/th>|<th className="num">Ausgezahlt<\/th>|Affiliate anlegen|Freischalten|Login-Link senden/);
   });
+
+  it('Affiliates programmes tab chrome stays UK English', () => {
+    const aff = read('web/src/pages/Affiliates.tsx');
+    expect(aff).toContain('<Badge>paused</Badge>');
+    expect(aff).toMatch(/btn small secondary[\s\S]*?>\s*Edit\s*</);
+    expect(aff).toContain('Percent of net revenue');
+    expect(aff).toContain('Fixed amount per sale');
+    expect(aff).toContain('Cookie lifetime (days)');
+    expect(aff).toContain('Hold period (days)');
+    expect(aff).toContain('Approve new sign-ups immediately');
+    expect(aff).toContain('Terms (on the sign-up page)');
+    expect(aff).not.toMatch(/pausiert|Bearbeiten|Prozent vom Nettoumsatz|Festbetrag je Verkauf|Cookie-Laufzeit|Haltefrist|Neue Anmeldungen sofort freischalten|Bedingungen \(auf der Anmeldeseite\)|letzte Klick|erste Klick/);
+  });
+
+  it('Affiliates payouts tab chrome stays UK English', () => {
+    const aff = read('web/src/pages/Affiliates.tsx');
+    expect(aff).toContain('CSV (open)');
+    expect(aff).toContain('SEPA file (open)');
+    expect(aff).toContain('<th>Created</th>');
+    expect(aff).toContain('<th>Payment reference</th>');
+    expect(aff).toContain('>Amount</th>');
+    expect(aff).toContain('Details missing');
+    expect(aff).toContain('Marked as paid out');
+    expect(aff).not.toMatch(/CSV \(offen\)|SEPA-Datei \(offen\)|<th>Erstellt<\/th>|<th>Verwendungszweck<\/th>|<th className="num">Betrag<\/th>|Daten fehlen|Als ausgezahlt markiert|>Ausgezahlt<\/button>/);
+  });
 });

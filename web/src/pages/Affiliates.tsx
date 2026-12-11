@@ -260,14 +260,14 @@ function Programs({ list, reload }: { list: any[]; reload: () => void }) {
             <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
               <div>
                 <h2 style={{ marginBottom: 2 }}>
-                  {p.name} {!p.active && <Badge>pausiert</Badge>}
+                  {p.name} {!p.active && <Badge>paused</Badge>}
                 </h2>
                 <div className="muted small">
-                  {terms(p)} · {p.affiliates} Affiliates
+                  {terms(p)} · {p.affiliates} affiliates
                 </div>
               </div>
               <button className="btn small secondary" onClick={() => setEdit(p)}>
-                Bearbeiten
+                Edit
               </button>
             </div>
             <div className="grid2" style={{ marginTop: 12 }}>
@@ -341,10 +341,10 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
             </button>
           )}
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={save}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -358,8 +358,8 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
             value={f.commission_type}
             onChange={(v) => set('commission_type', v)}
             options={[
-              ['percent', 'Prozent vom Nettoumsatz'],
-              ['fixed', 'Festbetrag je Verkauf'],
+              ['percent', 'Percent of net revenue'],
+              ['fixed', 'Fixed amount per sale'],
             ]}
           />
         </Field>
@@ -371,18 +371,18 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
             value={f.attribution}
             onChange={(v) => set('attribution', v)}
             options={[
-              ['last', 'letzte Klick'],
-              ['first', 'erste Klick'],
+              ['last', 'last click'],
+              ['first', 'first click'],
             ]}
           />
         </Field>
-        <Field label="Cookie-Laufzeit (Tage)" hint="So alt darf der Klick beim Lead sein">
+        <Field label="Cookie lifetime (days)" hint="How old the click may be when the lead arrives">
           <Input type="number" min={1} max={365} value={f.cookie_days} onChange={(v) => set('cookie_days', v)} />
         </Field>
         <Field label="Payout from (€)">
           <Input value={f.threshold} onChange={(v) => set('threshold', v)} inputMode="decimal" />
         </Field>
-        <Field label="Haltefrist (Tage)" hint="0 = Provisionen von Hand freigeben">
+        <Field label="Hold period (days)" hint="0 = approve commissions by hand">
           <Input type="number" min={0} max={365} value={f.hold_days} onChange={(v) => set('hold_days', v)} />
         </Field>
       </div>
@@ -391,9 +391,9 @@ function ProgramModal({ p, onClose, onSaved }: { p: any; onClose: () => void; on
       </Field>
       <Check checked={f.recurring} onChange={(v) => set('recurring', v)} label="Also pay commission on subscription renewals" />
       <Check checked={f.public_signup} onChange={(v) => set('public_signup', v)} label="Allow public sign-up" />
-      <Check checked={f.auto_approve} onChange={(v) => set('auto_approve', v)} label="Neue Anmeldungen sofort freischalten" />
+      <Check checked={f.auto_approve} onChange={(v) => set('auto_approve', v)} label="Approve new sign-ups immediately" />
       <Check checked={f.active} onChange={(v) => set('active', v)} label="Programme active" />
-      <Field label="Bedingungen (auf der Anmeldeseite)">
+      <Field label="Terms (on the sign-up page)">
         <Textarea value={f.terms} onChange={(v) => set('terms', v)} />
       </Field>
     </Modal>
@@ -551,10 +551,10 @@ function Payouts() {
         {open.length > 0 && (
           <>
             <a className="btn secondary" href={`/api/affiliates/payouts/export.csv?locationId=${loc}`}>
-              <Icon name="download" /> CSV (offen)
+              <Icon name="download" /> CSV (open)
             </a>
             <a className="btn secondary" href={`/api/affiliates/payouts/sepa.xml?locationId=${loc}`}>
-              <Icon name="download" /> SEPA-Datei (offen)
+              <Icon name="download" /> SEPA file (open)
             </a>
           </>
         )}
@@ -566,11 +566,11 @@ function Payouts() {
           <table className="t">
             <thead>
               <tr>
-                <th>Erstellt</th>
+                <th>Created</th>
                 <th>Affiliate</th>
-                <th>Verwendungszweck</th>
-                <th>Methode</th>
-                <th className="num">Betrag</th>
+                <th>Payment reference</th>
+                <th>Method</th>
+                <th className="num">Amount</th>
                 <th>Status</th>
                 <th />
               </tr>
@@ -581,25 +581,25 @@ function Payouts() {
                   <td className="muted">{day(o.created_at)}</td>
                   <td>
                     {o.affiliate_name || o.email}
-                    <div className="muted small">{o.commissions} Provisionen</div>
+                    <div className="muted small">{o.commissions} commissions</div>
                   </td>
                   <td className="small">
                     {o.reference} <Copy text={o.reference} label="Copy" />
                   </td>
                   <td>
-                    {o.method === 'paypal' ? 'PayPal' : 'SEPA'} {(o.method === 'paypal' ? !o.has_paypal : !o.has_iban) && <Badge tone="red">Daten fehlen</Badge>}
+                    {o.method === 'paypal' ? 'PayPal' : 'SEPA'} {(o.method === 'paypal' ? !o.has_paypal : !o.has_iban) && <Badge tone="red">Details missing</Badge>}
                   </td>
                   <td className="num">
                     <strong>{money(o.amount_cents, o.currency)}</strong>
                   </td>
                   <td>
-                    <Badge tone={C_STATUS[o.status]?.[1]}>{o.status === 'paid' ? `ausgezahlt ${day(o.paid_at)}` : 'open'}</Badge>
+                    <Badge tone={C_STATUS[o.status]?.[1]}>{o.status === 'paid' ? `paid out ${day(o.paid_at)}` : 'open'}</Badge>
                   </td>
                   <td>
                     {o.status === 'open' && (
                       <div className="actions">
-                        <button className="btn small" onClick={async () => (await act(() => api.post(`/api/affiliates/payouts/${o.id}/paid`, {}), 'Als ausgezahlt markiert')) && list.reload()}>
-                          Ausgezahlt
+                        <button className="btn small" onClick={async () => (await act(() => api.post(`/api/affiliates/payouts/${o.id}/paid`, {}), 'Marked as paid out')) && list.reload()}>
+                          Paid out
                         </button>
                         <button className="btn small ghost" onClick={async () => confirmAsk('Delete this payout? The commissions stay approved.') && (await act(() => api.del(`/api/affiliates/payouts/${o.id}`), 'Deleted')) && list.reload()}>
                           Delete
