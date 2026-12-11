@@ -814,3 +814,29 @@ describe('localisation regression routes (owner-approved Direct connections)', (
     expect(treg).not.toMatch(/Plattform-Einträge \(Katalog\)|Treg-Basis-URL fehlt/);
   });
 });
+
+describe('localisation regression routes (owner-approved Nango apps)', () => {
+  /** OWNER APPROVED /app/apps/nango */
+  it('Nango apps chrome stays UK English', () => {
+    const src = read('web/src/pages/Nango.tsx');
+    const mod = read('server/modules/nango.ts');
+
+    expect(src).toContain('data-tour="apps-nango-status"');
+    expect(src).toContain('<Badge tone="green">set up</Badge>');
+    expect(src).toContain('<Badge>not set up</Badge>');
+    expect(src).toContain('Enter Nango once under Agency → Integrations → Set-up.');
+    expect(src).toContain('Connected via Nango');
+    expect(src).toContain('Integrations in Nango');
+    expect(src).toContain('Permissions for AI & MCP');
+    expect(src).toContain('Save grants');
+    expect(src).toContain('Recent calls');
+    expect(src).toContain('Sign-in in progress:');
+    expect(src).toContain('Connect failed');
+    expect(src).not.toMatch(/eingerichtet|nicht eingerichtet|Connect fehlgeschlagen|Anmeldung läuft|Connected über Nango|Integrationen in Nango|Freigaben speichern|Letzte Aufrufe|Trag Nango einmal/);
+
+    expect(mod).toContain("Nango is not set up yet – Agency → Integrations → Set-up → Nango.");
+    expect(mod).toContain('Sign-in expired or invalid – please reconnect.');
+    expect(mod).toContain("title: 'API call via Nango'");
+    expect(mod).not.toMatch(/Nango ist noch nicht eingerichtet|Anmeldung abgelaufen oder ungültig|API-Aufruf über Nango/);
+  });
+});
