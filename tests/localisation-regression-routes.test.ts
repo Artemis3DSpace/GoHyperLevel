@@ -696,3 +696,48 @@ describe('localisation regression routes (owner-approved AI agents)', () => {
   });
 });
 
+
+describe('localisation regression routes (owner-approved AI Studio)', () => {
+  /** OWNER APPROVED /app/ai-studio */
+  it('AI Studio chrome stays UK English', () => {
+    const page = read('web/src/pages/AiStudio.tsx');
+    const pub = read('web/src/pages/AiStudioPublish.tsx');
+    const cat = read('web/src/i18n/en/aistudio.ts');
+    const mod = read('server/modules/ai-studio.ts');
+    const svc = read('server/services/ai-studio.ts');
+    const publish = read('server/modules/ai-studio-publish.ts');
+
+    expect(page).toContain("t('AI Studio')");
+    expect(page).toContain("t('New project')");
+    expect(page).toContain("t('Build apps and websites in a chat – with your own AI provider.')");
+    expect(page).toContain("t('No projects yet. Start with an example:')");
+    expect(page).toContain("t('Export ZIP')");
+    expect(page).toContain("t('Publish')");
+    expect(page).not.toMatch(/t\('Neues Projekt'\)|t\('ZIP exportieren'\)|t\('Veröffentlichen'\)|t\('Noch keine Projekte/);
+
+    expect(pub).toContain("t('Connect your Claude, OpenAI or OpenRouter key')");
+    expect(pub).toContain("t('Go to AI providers')");
+    expect(pub).toContain("title: 'Landing page'");
+    expect(pub).toContain("title: 'Booking widget'");
+    expect(pub).toContain("title: 'Calculator app'");
+    expect(pub).not.toMatch(/title: 'Landingpage'|title: 'Buchungs-Widget'|title: 'Rechner-App'|Zu den KI-Anbietern|Verbinde deinen Claude/);
+
+    expect(cat).toContain("'Neues Projekt': 'New project'");
+    expect(cat).toContain("Veröffentlichen: 'Publish'");
+    expect(cat).toContain("'Zu den KI-Anbietern': 'Go to AI providers'");
+
+    expect(mod).toContain("notFound('Project not found')");
+    expect(mod).toContain('At most 50 projects per sub-account.');
+    expect(mod).toContain('No text model connected');
+    expect(mod).not.toMatch(/Projekt nicht gefunden|Höchstens 50 Projekte|Kein Text-Modell verbunden/);
+
+    expect(svc).toContain('Invalid file path:');
+    expect(svc).toContain('File not found:');
+    expect(svc).not.toMatch(/Ungültiger Dateipfad|`Datei nicht gefunden|text: 'Datei nicht gefunden/);
+
+    expect(publish).toContain('This address is already taken.');
+    expect(publish).toContain('Project not found');
+    expect(publish).not.toMatch(/Diese Adresse ist schon vergeben|Projekt nicht gefunden|Build fehlgeschlagen/);
+  });
+});
+

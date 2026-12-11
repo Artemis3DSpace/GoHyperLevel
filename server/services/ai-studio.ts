@@ -25,15 +25,15 @@ const SEG = /^[A-Za-z0-9_@][A-Za-z0-9._@-]{0,79}$/;
 export function cleanPath(raw: unknown): string {
   const p = String(raw ?? '').trim().replace(/^\.?\/+/, '');
   const segs = p.split('/');
-  if (!p || p.length > 200 || segs.length > 8 || segs.some((s) => !SEG.test(s))) throw bad(`Ungültiger Dateipfad: ${String(raw ?? '').slice(0, 80)}`);
-  if (segs[0] === 'dist' || segs[0] === 'node_modules') throw bad('dist/ und node_modules/ sind reserviert.');
+  if (!p || p.length > 200 || segs.length > 8 || segs.some((s) => !SEG.test(s))) throw bad(`Invalid file path: ${String(raw ?? '').slice(0, 80)}`);
+  if (segs[0] === 'dist' || segs[0] === 'node_modules') throw bad('dist/ and node_modules/ are reserved.');
   return p;
 }
 
 export class Workspace {
   readonly root: string;
   constructor(dataDir: string, locationId: string, projectId: string) {
-    if (!SAFE_ID.test(locationId) || !SAFE_ID.test(projectId)) throw bad('Ungültige ID');
+    if (!SAFE_ID.test(locationId) || !SAFE_ID.test(projectId)) throw bad('Invalid ID');
     this.root = join(dataDir, 'ai-studio', locationId, projectId);
   }
   get src() {
@@ -62,18 +62,18 @@ export class Workspace {
   }
   read(path: string): string {
     const f = join(this.src, cleanPath(path));
-    if (!existsSync(f)) throw new HttpError(404, `Datei nicht gefunden: ${path}`);
+    if (!existsSync(f)) throw new HttpError(404, `File not found: ${path}`);
     return readFileSync(f, 'utf8');
   }
   write(path: string, content: string): number {
     const p = cleanPath(path);
     const bytes = Buffer.byteLength(String(content ?? ''));
-    if (bytes > MAX_FILE_BYTES) throw bad(`Datei zu groß (höchstens ${MAX_FILE_BYTES / 1024} KB).`);
+    if (bytes > MAX_FILE_BYTES) throw bad(`File too large (at most ${MAX_FILE_BYTES / 1024} KB).`);
     const list = this.files();
     const old = list.find((f) => f.path === p);
-    if (!old && list.length >= MAX_FILES) throw bad(`Zu viele Dateien (höchstens ${MAX_FILES}).`);
+    if (!old && list.length >= MAX_FILES) throw bad(`Too many files (at most ${MAX_FILES}).`);
     const total = list.reduce((n, f) => n + f.size, 0) - (old?.size ?? 0) + bytes;
-    if (total > QUOTA_BYTES) throw new HttpError(413, `Speicher des Projekts voll (${Math.round(QUOTA_BYTES / 1048576)} MB).`);
+    if (total > QUOTA_BYTES) throw new HttpError(413, `Project storage full (${Math.round(QUOTA_BYTES / 1048576)} MB).`);
     const f = join(this.src, p);
     mkdirSync(dirname(f), { recursive: true });
     writeFileSync(f, String(content ?? ''));
@@ -109,7 +109,7 @@ export class Workspace {
   }
   loadVersion(n: number): Record<string, string> {
     const f = join(this.root, 'versions', `${n}.json.gz`);
-    if (!existsSync(f)) throw new HttpError(404, 'Version nicht gefunden');
+    if (!existsSync(f)) throw new HttpError(404, 'Version not found');
     return JSON.parse(gunzipSync(readFileSync(f)).toString('utf8'));
   }
   dropVersion(n: number) {
@@ -168,7 +168,7 @@ process.once('message', async (m) => {
     const ext = ['', '.jsx', '.js', '.tsx', '.ts', '/index.jsx', '/index.js'];
     const norm = (p) => { const out = []; for (const s of p.split('/')) { if (!s || s === '.') continue; if (s === '..') out.pop(); else out.push(s); } return out.join('/'); };
     const loaders = { js: 'jsx', jsx: 'jsx', ts: 'ts', tsx: 'tsx', css: 'css', json: 'json', svg: 'dataurl', txt: 'text' };
-    const inPkgs = (f) => f.startsWith(m.nodeModules + path.sep) ? { path: f, namespace: 'pkg' } : { errors: [{ text: 'Paket-Datei außerhalb: ' + f }] };
+    const inPkgs = (f) => f.startsWith(m.nodeModules + path.sep) ? { path: f, namespace: 'pkg' } : { errors: [{ text: 'Package file outside: ' + f }] };
     const plugin = { name: 'studio', setup(b) {
       b.onResolve({ filter: /.*/ }, (a) => {
         if (a.namespace === 'pkg' && a.path.startsWith('.')) return inPkgs(require.resolve(path.join(a.resolveDir, a.path)));
@@ -176,10 +176,10 @@ process.once('message', async (m) => {
           const base = a.kind === 'entry-point' ? '' : a.resolveDir.replace(/^\\/ws\\/?/, '');
           const want = norm(a.path.startsWith('/') ? a.path : base + '/' + a.path);
           for (const e of ext) if (Object.prototype.hasOwnProperty.call(files, want + e)) return { path: '/ws/' + want + e, namespace: 'ws' };
-          return { errors: [{ text: 'Datei nicht gefunden: ' + a.path }] };
+          return { errors: [{ text: 'File not found: ' + a.path }] };
         }
         const pkg = a.path.split('/')[0];
-        if (!m.packages.includes(pkg)) return { errors: [{ text: 'Paket nicht verfügbar: ' + pkg + ' (eingebaut: ' + m.packages.join(', ') + ')' }] };
+        if (!m.packages.includes(pkg)) return { errors: [{ text: 'Package not available: ' + pkg + ' (built-in: ' + m.packages.join(', ') + ')' }] };
         return inPkgs(require.resolve(a.path, { paths: [m.nodeModules] }));
       });
       b.onLoad({ filter: /.*/, namespace: 'ws' }, (a) => {
@@ -237,7 +237,7 @@ function runChild(msg: Record<string, unknown>, nodeModules: string, timeoutMs: 
       child.kill('SIGKILL');
       resolve(r);
     };
-    const timer = setTimeout(() => finish({ ok: false, errors: [`Zeitlimit des Builds überschritten (${timeoutMs / 1000} s).`] }), timeoutMs);
+    const timer = setTimeout(() => finish({ ok: false, errors: [`Build time limit exceeded (${timeoutMs / 1000} s).`] }), timeoutMs);
     child.stderr?.on('data', (d: Buffer) => (stderr = (stderr + d.toString()).slice(-1500)));
     child.on('message', finish);
     child.on('error', (e) => finish({ ok: false, errors: [`Build konnte nicht starten: ${e.message}`] }));
@@ -258,7 +258,7 @@ export async function buildProject(ws: Workspace, stack: Stack, timeoutMs = 60_0
   } else {
     const engine = buildEngine(engineName);
     const react = tryResolve('react/package.json');
-    if (!engine || !react) return { ok: false, ms: Date.now() - t0, errors: ['Keine Build-Engine installiert (esbuild-wasm und react gehören zu den dependencies – npm ci ohne --omit=prod).'], log, bytes: 0 };
+    if (!engine || !react) return { ok: false, ms: Date.now() - t0, errors: ['No build engine installed (esbuild-wasm and react are dependencies – npm ci without --omit=prod).'], log, bytes: 0 };
     const html = files['index.html'] ?? '<!doctype html><html><head><meta charset="utf-8"></head><body><div id="root"></div><script type="module" src="/src/main.jsx"></script></body></html>';
     const entry = /<script[^>]*type="module"[^>]*src="\/?([^"]+)"/i.exec(html)?.[1] ?? 'src/main.jsx';
     const nodeModules = dirname(dirname(react));
@@ -287,7 +287,7 @@ export async function buildProject(ws: Workspace, stack: Stack, timeoutMs = 60_0
   }
   rmSync(ws.dist, { recursive: true, force: true });
   renameSync(tmp, ws.dist);
-  log.push(`Build ok: ${Object.keys(out).length} Dateien, ${Math.round(bytes / 1024)} KB`);
+  log.push(`Build ok: ${Object.keys(out).length} files, ${Math.round(bytes / 1024)} KB`);
   return { ok: true, ms: Date.now() - t0, errors: [], log, bytes };
 }
 
@@ -389,7 +389,7 @@ export async function runTurn(d: TurnDeps, prompt: string, history: { prompt: st
             break;
           }
           case 'delete_file':
-            content = d.ws.remove(a.path) ? 'gelöscht' : 'nicht vorhanden';
+            content = d.ws.remove(a.path) ? 'deleted' : 'not present';
             o.files.push({ action: 'delete', path: cleanPath(a.path), bytes: 0 });
             o.changed = true;
             builtAfterChange = false;
