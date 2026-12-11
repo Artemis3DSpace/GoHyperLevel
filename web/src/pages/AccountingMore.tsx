@@ -768,30 +768,30 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
   return (
     <>
       <div className="card">
-        <h2>Umsatzsteuer und Wirtschaftsjahr</h2>
+        <h2>VAT and financial year</h2>
         <p className="muted small">Chart of accounts: <strong>{s.data.standard.toUpperCase()}</strong> (cannot be changed after the first booking).</p>
         <div className="grid3">
           <Field label="VAT">
-            <Select value={f.vat_mode} onChange={(v) => set('vat_mode', v)} options={[['regular', 'Regelbesteuerung'], ['small', 'Kleinunternehmer (§ 19)']]} />
+            <Select value={f.vat_mode} onChange={(v) => set('vat_mode', v)} options={[['regular', 'Standard taxation'], ['small', 'Small-business scheme (§ 19 VAT Act / UStG)']]} />
           </Field>
-          <Field label="Versteuerung" hint="Soll: nach Rechnungsdatum. Ist: erst bei Zahlung.">
-            <Select value={f.vat_method} onChange={(v) => set('vat_method', v)} options={[['soll', 'Soll-Versteuerung'], ['is', 'Ist-Versteuerung']]} />
+          <Field label="VAT timing" hint="Accrual: by invoice date. Cash: only on payment.">
+            <Select value={f.vat_method} onChange={(v) => set('vat_method', v)} options={[['soll', 'Accrual (by invoice date)'], ['ist', 'Cash (on payment)']]} />
           </Field>
-          <Field label="Wirtschaftsjahr beginnt im">
-            <Select value={f.fy_start_month} onChange={(v) => set('fy_start_month', v)} options={Array.from({ length: 12 }, (_, i) => [String(i + 1), new Date(2000, i, 1).toLocaleDateString('de-DE', { month: 'long' })] as [string, string])} />
+          <Field label="Financial year starts in">
+            <Select value={f.fy_start_month} onChange={(v) => set('fy_start_month', v)} options={Array.from({ length: 12 }, (_, i) => [String(i + 1), new Date(2000, i, 1).toLocaleDateString('en-GB', { month: 'long' })] as [string, string])} />
           </Field>
         </div>
       </div>
       <div className="card" data-tour="acc-autopost">
-        <h2>Automatisch buchen</h2>
+        <h2>Automatic booking</h2>
         <p className="muted small">What HyperLevel books automatically – each booking has a unique key and is never created twice.</p>
         <Check checked={f.autopost.invoices} onChange={(v) => nest('autopost', 'invoices', v)} label="Invoices on send (receivable, revenue, VAT; reverse cancelled invoices)" />
-        <Check checked={f.autopost.payments} onChange={(v) => nest('autopost', 'payments', v)} label="Zahlungen on invoices (Bank or Stripe-Verrechnungskonto)" />
+        <Check checked={f.autopost.payments} onChange={(v) => nest('autopost', 'payments', v)} label="Payments on invoices (bank or Stripe clearing account)" />
         <Check checked={f.autopost.stripe} onChange={(v) => nest('autopost', 'stripe', v)} label="Stripe: payouts, fees and refunds" />
         <Check checked={f.autopost.skip_linked} onChange={(v) => nest('autopost', 'skip_linked', v)} label="Skip invoices linked to Norman (otherwise booked twice)" />
       </div>
       <div className="card" data-tour="acc-mapping">
-        <h2>Wichtige Konten</h2>
+        <h2>Important accounts</h2>
         <p className="muted small">Automatic bookings use these accounts. Defaults match the selected chart of accounts.</p>
         <div className="grid3">
           {Object.entries(labels).map(([k, label]) => (
@@ -804,23 +804,23 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
       <div className="card" data-tour="acc-datev-settings">
         <h2>DATEV</h2>
         <div className="grid2">
-          <Field label="Beraternummer">
+          <Field label="Adviser number">
             <Input value={f.datev.berater} onChange={(v) => nest('datev', 'berater', v)} />
           </Field>
-          <Field label="Mandantennummer">
+          <Field label="Client number">
             <Input value={f.datev.mandant} onChange={(v) => nest('datev', 'mandant', v)} />
           </Field>
           <Field label="GL account length" hint="Usually 4. Account numbers are zero-padded.">
             <Input type="number" value={f.datev.account_length} onChange={(v) => nest('datev', 'account_length', v)} />
           </Field>
-          <Field label="Bezeichnung des Stapels (max. 30 Zeichen)">
+          <Field label="Batch name (max. 30 characters)">
             <Input value={f.datev.name} onChange={(v) => nest('datev', 'name', v)} />
           </Field>
         </div>
       </div>
       <div className="card" data-tour="acc-inbound">
-        <h2>Belegeingang</h2>
-        <Check checked={f.receipts.auto_extract} onChange={(v) => nest('receipts', 'auto_extract', v)} label="Fotos and PDFs automatisch von the KI auslesen (braucht a KI-Verbindung with image recognition)" />
+        <h2>Receipt inbox</h2>
+        <Check checked={f.receipts.auto_extract} onChange={(v) => nest('receipts', 'auto_extract', v)} label="Automatically extract photos and PDFs with AI (needs an AI connection with image recognition)" />
         <Field label="Allowed senders (one address or @domain per line; empty = anyone with the key)">
           <Textarea value={f.receipts.allowed_senders} onChange={(v) => nest('receipts', 'allowed_senders', v)} rows={3} />
         </Field>
@@ -839,7 +839,7 @@ export function SettingsTab({ onChange }: { onChange: () => void }) {
         )}
       </div>
       <button className="btn" onClick={save} data-tour="acc-save">
-        Speichern
+        Save
       </button>
     </>
   );

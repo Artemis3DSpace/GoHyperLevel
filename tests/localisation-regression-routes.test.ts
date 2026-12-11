@@ -306,4 +306,36 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(chart).toContain("'Other operating income'");
     expect(chart).not.toMatch(/Receivableen|Liabilityen|Sonstige betriebliche|aus Lieferungen/);
   });
+
+  it('Accounting settings tab chrome stays UK English', () => {
+    const more = read('web/src/pages/AccountingMore.tsx');
+    expect(more).toContain('<h2>VAT and financial year</h2>');
+    expect(more).toContain("'Standard taxation'");
+    expect(more).toContain("'Accrual (by invoice date)'");
+    expect(more).toContain("'Cash (on payment)'");
+    expect(more).toContain('Accrual: by invoice date. Cash: only on payment.');
+    expect(more).toContain('<h2>Automatic booking</h2>');
+    expect(more).toContain('Payments on invoices (bank or Stripe clearing account)');
+    expect(more).toContain('<h2>Important accounts</h2>');
+    expect(more).toContain('label="Adviser number"');
+    expect(more).toContain('label="Client number"');
+    expect(more).toContain('<h2>Receipt inbox</h2>');
+    expect(more).toContain('data-tour="acc-save"');
+    expect(more).toMatch(/>\s*Save\s*</);
+    expect(more).not.toMatch(/Umsatzsteuer und Wirtschaftsjahr|Regelbesteuerung|Versteuerung|Automatisch buchen|Wichtige Konten|Beraternummer|Mandantennummer|Belegeingang|Speichern|Soll accrual|Ist cash|Soll: by invoice|Ist: only/);
+
+    const mod = read('server/modules/accounting.ts');
+    expect(mod).toContain('VAT timing: use soll or ist');
+    expect(mod).toContain('Adviser number: digits only');
+    expect(mod).not.toMatch(/Versteuerung: soll oder ist|Beraternummer: nur Ziffern|Wirtschaftsjahr: Beginn/);
+
+    const chart = read('server/services/acc-chart.ts');
+    expect(chart).toContain("vat_rc_in: 'Input VAT under § 13b VAT Act (UStG)'");
+    expect(chart).not.toMatch(/vat_rc_in: 'Input VAT § 13b UStG'/);
+
+    const vat = read('server/services/acc-vat.ts');
+    expect(vat).toContain("label: 'Output VAT 19 %'");
+    expect(vat).toContain("label: 'No tax'");
+    expect(vat).not.toMatch(/ohne Steuer|Umsatzsteuer 19 %|Vorsteuer 19 %|keine USt\)/);
+  });
 });

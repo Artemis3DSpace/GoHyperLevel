@@ -282,16 +282,16 @@ export const accountingModule: Module = {
       const b = ctx.body ?? {};
       const next = { ...cur, autopost: { ...cur.autopost }, datev: { ...cur.datev }, receipts: { ...cur.receipts }, mapping: { ...cur.mapping } };
       if (b.vat_mode !== undefined) {
-        if (!['regular', 'small'].includes(b.vat_mode)) throw bad('Umsatzsteuer: regular oder small (Kleinunternehmer)');
+        if (!['regular', 'small'].includes(b.vat_mode)) throw bad('VAT: use regular or small (small-business scheme)');
         next.vat_mode = b.vat_mode;
       }
       if (b.vat_method !== undefined) {
-        if (!['soll', 'ist'].includes(b.vat_method)) throw bad('Versteuerung: soll oder ist');
+        if (!['soll', 'ist'].includes(b.vat_method)) throw bad('VAT timing: use soll or ist');
         next.vat_method = b.vat_method;
       }
       if (b.fy_start_month !== undefined) {
         const m = Math.round(num(b.fy_start_month, 1));
-        if (m < 1 || m > 12) throw bad('Wirtschaftsjahr: Beginn im Monat 1–12');
+        if (m < 1 || m > 12) throw bad('Financial year: start month must be 1–12');
         next.fy_start_month = m;
       }
       for (const k of ['invoices', 'payments', 'stripe', 'skip_linked'] as const) if (b.autopost?.[k] !== undefined) next.autopost[k] = !!b.autopost[k];
@@ -299,20 +299,20 @@ export const accountingModule: Module = {
         for (const k of ['berater', 'mandant'] as const) {
           if (b.datev[k] === undefined) continue;
           const v = str(b.datev[k], k, { max: 8 });
-          if (v && !/^\d{1,8}$/.test(v)) throw bad(k === 'berater' ? 'Beraternummer: nur Ziffern (4–7 Stellen)' : 'Mandantennummer: nur Ziffern');
+          if (v && !/^\d{1,8}$/.test(v)) throw bad(k === 'berater' ? 'Adviser number: digits only (4–7 digits)' : 'Client number: digits only');
           next.datev[k] = v;
         }
         if (b.datev.account_length !== undefined) {
           const n = Math.round(num(b.datev.account_length, 4));
-          if (n < 4 || n > 8) throw bad('Sachkontenlänge: 4 bis 8');
+          if (n < 4 || n > 8) throw bad('GL account length: 4 to 8');
           next.datev.account_length = n;
         }
-        if (b.datev.name !== undefined) next.datev.name = str(b.datev.name, 'Bezeichnung', { max: 30 });
+        if (b.datev.name !== undefined) next.datev.name = str(b.datev.name, 'Batch name', { max: 30 });
       }
       if (b.receipts) {
         if (b.receipts.auto_extract !== undefined) next.receipts.auto_extract = !!b.receipts.auto_extract;
         if (b.receipts.allowed_senders !== undefined) {
-          if (!Array.isArray(b.receipts.allowed_senders)) throw bad('Absender als Liste');
+          if (!Array.isArray(b.receipts.allowed_senders)) throw bad('Senders must be a list');
           next.receipts.allowed_senders = b.receipts.allowed_senders.map((s: unknown) => String(s).trim().toLowerCase()).filter((s: string) => /^[^\s@]+@[^\s@]+$|^@[^\s@]+$/.test(s)).slice(0, 50);
         }
       }
@@ -321,7 +321,7 @@ export const accountingModule: Module = {
         for (const k of MAPPING_KEYS) {
           if (b.mapping[k] === undefined) continue;
           const n = String(b.mapping[k]).trim();
-          if (!chart.get(n)?.active) throw bad(`${MAPPING_LABELS[k]}: Konto ${n || '(leer)'} gibt es nicht oder es ist deaktiviert`);
+          if (!chart.get(n)?.active) throw bad(`${MAPPING_LABELS[k]}: account ${n || '(empty)'} does not exist or is inactive`);
           next.mapping[k] = n;
         }
       }
