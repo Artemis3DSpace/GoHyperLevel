@@ -14,7 +14,7 @@ const STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'blu
 const C_STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'blue']> = {
   pending: ['open', 'yellow'],
   approved: ['approved', 'blue'],
-  paid: ['ausgezahlt', 'green'],
+  paid: ['paid out', 'green'],
   reversed: ['cancelled', 'gray'],
   open: ['open', 'yellow'],
 };
@@ -425,12 +425,12 @@ function Commissions() {
           />
         </div>
         {sel.length > 0 && (
-          <button className="btn" onClick={async () => (await act(() => api.post('/api/affiliates/commissions/approve', { ids: sel }), `${sel.length} freigegeben`)) && reload()}>
-            {sel.length} freigeben
+          <button className="btn" onClick={async () => (await act(() => api.post('/api/affiliates/commissions/approve', { ids: sel }), `${sel.length} approved`)) && reload()}>
+            Approve {sel.length}
           </button>
         )}
         <button className="btn secondary" onClick={() => setAdding(true)}>
-          + Gutschrift / Korrektur
+          + Credit / correction
         </button>
       </div>
       {!list.data ? (
@@ -443,12 +443,12 @@ function Commissions() {
                 <th style={{ width: 30 }}>
                   {status === 'pending' && <input type="checkbox" aria-label="Select all" checked={sel.length === rows.length} onChange={(e) => setSel(e.target.checked ? rows.map((r) => r.id) : [])} />}
                 </th>
-                <th>Datum</th>
+                <th>Date</th>
                 <th>Affiliate</th>
-                <th>Kunde / Beleg</th>
-                <th>Art</th>
+                <th>Customer / document</th>
+                <th>Type</th>
                 <th className="num">Net revenue</th>
-                <th className="num">Provision</th>
+                <th className="num">Commission</th>
                 <th>Status</th>
                 <th />
               </tr>
@@ -476,8 +476,8 @@ function Commissions() {
                   </td>
                   <td>
                     {['pending', 'approved'].includes(c.status) && !c.payout_id && (
-                      <button className="btn small ghost" onClick={async () => confirmAsk('Provision stornieren?') && (await act(() => api.post(`/api/affiliates/commissions/${c.id}/reverse`, {}), 'Cancelled')) && reload()}>
-                        Stornieren
+                      <button className="btn small ghost" onClick={async () => confirmAsk('Cancel this commission?') && (await act(() => api.post(`/api/affiliates/commissions/${c.id}/reverse`, {}), 'Cancelled')) && reload()}>
+                        Cancel
                       </button>
                     )}
                   </td>
@@ -487,7 +487,7 @@ function Commissions() {
           </table>
         </div>
       ) : (
-        <Empty>Keine Provisionen in dieser Ansicht.</Empty>
+        <Empty>No commissions in this view.</Empty>
       )}
       <p className="muted small">Commissions are created automatically when a referred customer pays an invoice (including via Stripe). Refunds and cancelled invoices reverse them.</p>
       {adding && <ManualCommission affiliates={affiliates.data ?? []} onClose={() => setAdding(false)} onSaved={() => (setAdding(false), reload())} />}
@@ -499,15 +499,15 @@ function ManualCommission({ affiliates, onClose, onSaved }: { affiliates: any[];
   const [f, setF] = useState({ affiliate_id: affiliates[0]?.id ?? '', amount: '', note: '' });
   return (
     <Modal
-      title="Gutschrift or Korrektur"
+      title="Credit / correction"
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={async () => (await act(() => api.post('/api/affiliates/commissions', { affiliate_id: f.affiliate_id, amount_cents: toCents(f.amount), note: f.note }), 'Booked')) && onSaved()}>
-            Buchen
+            Post
           </button>
         </>
       }
@@ -515,7 +515,7 @@ function ManualCommission({ affiliates, onClose, onSaved }: { affiliates: any[];
       <Field label="Affiliate">
         <Select value={f.affiliate_id} onChange={(v) => setF({ ...f, affiliate_id: v })} options={affiliates.map((a) => [a.id, `${a.name || a.email} (${a.code})`] as [string, string])} />
       </Field>
-      <Field label="Amount (€)" hint="negativ for a Belastung, z. B. -25">
+      <Field label="Amount (€)" hint="negative for a charge, e.g. -25">
         <Input value={f.amount} onChange={(v) => setF({ ...f, amount: v })} inputMode="decimal" />
       </Field>
       <Field label="Reason">

@@ -397,4 +397,15 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(conn).toContain('Renew verification token');
     expect(conn).not.toMatch(/Mit Meta verbinden|Tageslimit|Höchstes Tagesbudget|Agentur: Zugänge|Verwaltungskonto-ID|Verifizierungs-Token erneuern|Sofortformulare anlegen|Melde dich mit deinem Facebook-Login/);
   });
+
+  it('Affiliates commissions tab chrome stays UK English', () => {
+    const aff = read('web/src/pages/Affiliates.tsx');
+    expect(aff).toContain('+ Credit / correction');
+    expect(aff).toContain('No commissions in this view.');
+    expect(aff).toContain('>Commission</th>');
+    expect(aff).toContain('<th>Customer / document</th>');
+    expect(aff).toContain('title="Credit / correction"');
+    expect(aff).toContain("paid: ['paid out', 'green']");
+    expect(aff).not.toMatch(/\+ Gutschrift \/ Korrektur|Keine Provisionen in dieser Ansicht\.|<th>Kunde \/ Beleg<\/th>|Gutschrift or Korrektur|Provision stornieren\?|paid: \['ausgezahlt'/);
+  });
 });
