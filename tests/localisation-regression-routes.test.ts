@@ -338,4 +338,39 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(vat).toContain("label: 'No tax'");
     expect(vat).not.toMatch(/ohne Steuer|Umsatzsteuer 19 %|Vorsteuer 19 %|keine USt\)/);
   });
+
+  it('Ads manager page chrome stays UK English', () => {
+    const ads = read('web/src/pages/AdsManager.tsx');
+    expect(ads).toContain('Create and manage Meta and Google campaigns');
+    expect(ads).toContain('Connect ad account');
+    expect(ads).toContain('Connect Meta Ads or Google Ads to create and manage campaigns here.');
+    expect(ads).toContain('<th>Campaign</th>');
+    expect(ads).toContain('>Spend</th>');
+    expect(ads).toContain('Enable campaign?');
+    expect(ads).not.toMatch(/Werbekonto verbinden|Verbinde Meta Ads oder|Kampagnen for Meta|Freigaben \(|Pausieren|Aktivieren|Löschen|Abbrechen|Budget geändert/);
+  });
+
+  it('Ads audiences tab chrome stays UK English', () => {
+    const aud = read('web/src/pages/AdsAudiences.tsx');
+    expect(aud).toContain('Your contacts as a customer list on Meta');
+    expect(aud).toContain('+ Audience');
+    expect(aud).toContain('<th>Audience</th>');
+    expect(aud).toContain('>Transferred</th>');
+    expect(aud).toContain('Meta needs at least 100 matching people');
+    expect(aud).toContain('Audience from smart list');
+    expect(aud).toContain('Create lookalike');
+    expect(aud).not.toMatch(/\+ Zielgruppe|Deine Kontakte als Kundenliste|<th>Zielgruppe<\/th>|Übertragen<\/th>|Lookalike erstellen|Jetzt übertragen|Ich bestätige:/);
+  });
+
+  it('Ads lead forms tab chrome stays UK English', () => {
+    const aud = read('web/src/pages/AdsAudiences.tsx');
+    expect(aud).toContain('Leads from Meta Lead Ads');
+    expect(aud).toContain('Import off');
+    expect(aud).toContain('Import on');
+    expect(aud).toContain('<h2 style={{ margin: 0 }}>Instant forms</h2>');
+    expect(aud).toContain('No forms from HyperLevel yet');
+    expect(aud).toContain('New instant form');
+    expect(aud).toContain('Create on Meta');
+    expect(aud).not.toMatch(/Leads aus Meta-Lead-Anzeigen|Import aus|Sofortformulare|Noch keine Formulare von HyperLevel|Neues Sofortformular|Bei Meta anlegen|Zuletzt importierte Leads/);
+  });
 });
