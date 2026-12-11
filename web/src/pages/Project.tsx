@@ -161,7 +161,7 @@ export function ProjectsOverview() {
   if (!list.data) return <Spinner />;
   // Archived projects only show up when asked for.
   const shown = list.data.filter((l) => (filter ? l.profile.status === filter : l.profile.status !== 'archived')).sort((a, b) => (b.profile.priority ?? 0) - (a.profile.priority ?? 0) || a.name.localeCompare(b.name));
-  if (!list.data.length) return <Empty>Noch keine Projekte.</Empty>;
+  if (!list.data.length) return <Empty>No projects yet.</Empty>;
   return (
     <>
       <div className="row" style={{ marginBottom: 12, maxWidth: 360 }}>

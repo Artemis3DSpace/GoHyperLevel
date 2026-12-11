@@ -42,7 +42,7 @@ function DocRow({ d, actions }: { d: any; actions?: React.ReactNode }) {
             <>
               {' · '}
               <a href={d.session_url} target="_blank" rel="noreferrer">
-                Sitzung öffnen
+                Open session
               </a>
             </>
           )}
@@ -159,7 +159,7 @@ export function AgencyDocs() {
                 key={d.id}
                 d={d}
                 actions={
-                  <button className="icon-btn" title="Zurück in the Eingang" onClick={() => assign(d, '')}>
+                  <button className="icon-btn" title="Back to inbox" onClick={() => assign(d, '')}>
                     <Icon name="inbox" size={14} />
                   </button>
                 }

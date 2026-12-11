@@ -459,6 +459,26 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
   });
 
 
+  it('Agency AI providers chrome stays UK English', () => {
+    const conn = read('web/src/pages/AiConnections.tsx');
+    const gal = read('web/src/pages/AiGallery.tsx');
+    const effort = read('web/src/pages/AiEffort.tsx');
+    const filters = read('web/src/pages/ai-gallery-filter.ts');
+    expect(conn).toContain('Bring your own key: connect each model with your own key');
+    expect(conn).toContain('Add a provider');
+    expect(conn).toContain('Which model for what?');
+    expect(conn).toContain('Edit connection');
+    expect(gal).toContain('Sign in with ChatGPT');
+    expect(gal).toContain('Connect with Claude');
+    expect(gal).toContain('Subscription sign-in');
+    expect(gal).toContain('Recommended');
+    expect(effort).toContain('Thinking level');
+    expect(filters).toContain("['fast', 'fast']");
+    expect(filters).toContain("['sub', 'Subscription sign-in']");
+    expect(conn).not.toMatch(/Verbinde jedes Modell|Anbieter hinzufügen|Connection bearbeiten|Erweitert \(Anmeldung/);
+    expect(gal).not.toMatch(/Mit ChatGPT anmelden|Mit Claude verbinden|Abo-Anmeldung|Empfohlen|>günstig<|>schnell<|>lokal</);
+    expect(effort).not.toMatch(/>Denkstufe</);
+  });
   it('Agency partner links chrome stays UK English', () => {
     const src = read('web/src/pages/PartnerLinks.tsx');
     const refs = read('server/modules/referrals.ts');
@@ -565,6 +585,46 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(src).not.toMatch(/Langsamste Routen|<th>Anfragen<\/th>|Datenbank-Abfragen|Auslastung|Laufzeit|Zuletzt ms|Abfrage-Messung/);
     expect(checks).not.toMatch(/Nur noch|Lokales Backup|Freier Speicher nicht messbar/);
     expect(mod).not.toMatch(/Antwortet|Speicherplatz fast voll|\[Behoben\]|Test-Alarm/);
+  });
+
+
+  it('Agency module tab chrome stays UK English', () => {
+    const agency = read('web/src/pages/Agency.tsx');
+    const docs = read('web/src/pages/Docs.tsx');
+    const project = read('web/src/pages/Project.tsx');
+    const cloud = read('web/src/pages/CloudConsole.tsx');
+    expect(agency).toContain("['projects', 'Projects']");
+    expect(agency).toContain("['contacts', 'Contacts']");
+    expect(agency).toContain("['deals', 'Deals']");
+    expect(agency).toContain("['tasks', 'Tasks']");
+    expect(agency).toContain("['docs', 'Documents']");
+    expect(agency).toContain("['clients', 'Customers']");
+    expect(agency).toContain("['saas', 'SaaS']");
+    expect(agency).toContain("['snapshots', 'Snapshots']");
+    expect(agency).toContain("['switch-over', 'Switch over']");
+    expect(agency).toContain("['domains', 'Domains']");
+    expect(agency).toContain("['branding', 'White label']");
+    expect(agency).toContain("['login', 'Sign-in']");
+    expect(agency).toContain("['integrations', 'Integrations']");
+    expect(agency).toContain("['partner-links', 'Partner links']");
+    expect(agency).toContain("['api', 'API & MCP']");
+    expect(agency).toContain("['mcp-servers', 'MCP servers']");
+    expect(agency).toContain("['ai-tools', 'AI tools']");
+    expect(agency).toContain("['ai-providers', 'AI providers (BYOK)']");
+    expect(agency).toContain("['feedback', 'Bugs & wishes']");
+    expect(agency).toContain("['audit', 'Log']");
+    expect(agency).toContain("['system', 'System']");
+    expect(docs).toContain('Open session');
+    expect(docs).toContain('Back to inbox');
+    expect(project).toContain('No projects yet.');
+    expect(cloud).toContain("['legal', 'Legal']");
+    expect(cloud).toContain("['signups', 'Sign-ups']");
+    expect(cloud).toContain('No clients found.');
+    expect(cloud).toContain('Plan gifted');
+    expect(agency).not.toMatch(/\['docs', 'Dokumente'\]|\['clients', 'Kunden'\]|\['branding', 'White-Label'\]|\['login', 'Anmeldung'\]|\['audit', 'Protokoll'\]/);
+    expect(docs).not.toMatch(/Sitzung öffnen|Zurück in the Eingang/);
+    expect(project).not.toMatch(/Noch keine Projekte/);
+    expect(cloud).not.toMatch(/Rechtliches|Anmeldungen|Missbrauch|Warteliste|Preisseite|Keine Clients gefunden|Tarif geschenkt/);
   });
 
 });

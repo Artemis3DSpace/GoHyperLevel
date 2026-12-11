@@ -6,7 +6,7 @@ import { FILTERS, PINNED, SUB_PRESETS, filterPresets } from './ai-gallery-filter
 import './AiGallery.css';
 
 /**
- * The provider gallery of Einstellungen → KI-Anbieter: search, filters (EU-Hosting, günstig, schnell, lokal, Abo-Anmeldung) and the
+ * The provider gallery of Einstellungen → KI-Anbieter: search, filters (EU-Hosting, günstig, schnell, lokal, Subscription sign-in) and the
  * kind of provider, a card per preset with "Konto anlegen ↗" (the partner-link mechanism of modules/referrals.ts), an "EU-Hosting"
  * badge where the provider's own documentation says where data is processed, and the live model list with prices per million tokens.
  */
@@ -16,11 +16,11 @@ const KINDS: [string, string][] = [
   ['text', 'Text models'],
   ['local', 'Local & proxy'],
   ['media', 'Image, video & audio'],
-  ['voice', 'Language'],
+  ['voice', 'Voice'],
   ['custom', 'Custom'],
 ];
-const usd = (v?: number) => (v === undefined || v === null ? '–' : `$${v.toLocaleString('de-DE', { minimumFractionDigits: v < 1 ? 2 : 2, maximumFractionDigits: 4 })}`);
-const tokens = (n?: number) => (n ? (n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString('de-DE', { maximumFractionDigits: 1 })} Mio.` : `${Math.round(n / 1000).toLocaleString('de-DE')} Tsd.`) : '–');
+const usd = (v?: number) => (v === undefined || v === null ? '–' : `$${v.toLocaleString('en-GB', { minimumFractionDigits: v < 1 ? 2 : 2, maximumFractionDigits: 4 })}`);
+const tokens = (n?: number) => (n ? (n >= 1_000_000 ? `${(n / 1_000_000).toLocaleString('en-GB', { maximumFractionDigits: 1 })} M` : `${Math.round(n / 1000).toLocaleString('en-GB')} k`) : '–');
 
 export function Gallery({ presets, capLabels, onPick, onSubscription }: { presets: any[]; capLabels: Record<string, string>; onPick: (p: any) => void; onSubscription: (kind: 'chatgpt' | 'claude') => void }) {
   const [q, setQ] = useState('');
@@ -59,9 +59,9 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
             <div className="aig-card pinned">
               <button type="button" className="aig-main" onClick={() => onSubscription('chatgpt')}>
                 <span className="aig-name">
-                  Mit ChatGPT anmelden
+                  Sign in with ChatGPT
                   <span className="aig-badges">
-                    <span className="aig-badge sub">Abo-Anmeldung</span>
+                    <span className="aig-badge sub">Subscription sign-in</span>
                   </span>
                 </span>
                 <span className="aig-meta">Your ChatGPT plan instead of an API key — personal, for your agent, assistant and workshop.</span>
@@ -70,12 +70,12 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
             <div className="aig-card pinned">
               <button type="button" className="aig-main" onClick={() => onSubscription('claude')}>
                 <span className="aig-name">
-                  Mit Claude verbinden
+                  Connect with Claude
                   <span className="aig-badges">
-                    <span className="aig-badge sub">Abo-Anmeldung</span>
+                    <span className="aig-badge sub">Subscription sign-in</span>
                   </span>
                 </span>
-                <span className="aig-meta">Claude Code auf deinem Rechner mit deinem Pro- oder Max-Abo (Bridge).</span>
+                <span className="aig-meta">Claude Code on your machine with your Pro or Max subscription (Bridge).</span>
               </button>
             </div>
           </>
@@ -86,16 +86,16 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
               <span className="aig-name">
                 {p.label}
                 <span className="aig-badges">
-                  {PINNED.includes(p.id) && <span className="aig-badge pin">Empfohlen</span>}
+                  {PINNED.includes(p.id) && <span className="aig-badge pin">Recommended</span>}
                   {p.eu && (
-                    <span className="aig-badge eu" title={`${p.eu.note} Quelle: ${p.eu.source}`} data-tour="aig-eu-badge">
+                    <span className="aig-badge eu" title={`${p.eu.note} Source: ${p.eu.source}`} data-tour="aig-eu-badge">
                       EU-Hosting · {p.eu.region}
                     </span>
                   )}
-                  {SUB_PRESETS.has(p.id) && <span className="aig-badge sub">Abo möglich</span>}
-                  {p.local && <span className="aig-badge">lokal</span>}
-                  {(p.tags ?? []).includes('cheap') && <span className="aig-badge">günstig</span>}
-                  {(p.tags ?? []).includes('fast') && <span className="aig-badge">schnell</span>}
+                  {SUB_PRESETS.has(p.id) && <span className="aig-badge sub">Subscription available</span>}
+                  {p.local && <span className="aig-badge">local</span>}
+                  {(p.tags ?? []).includes('cheap') && <span className="aig-badge">cheap</span>}
+                  {(p.tags ?? []).includes('fast') && <span className="aig-badge">fast</span>}
                   {(p.tags ?? []).includes('gateway') && <span className="aig-badge">Gateway</span>}
                   {(p.realtime?.audio_tts || p.realtime?.stt) && <span className="aig-badge">Live</span>}
                 </span>
@@ -108,7 +108,7 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
                 ))}
               </span>
               <span className="aig-meta">
-                {p.group === 'text' || p.group === 'local' ? `Richtwert ≈ ${usd(p.price.input)} / ${usd(p.price.output)} je 1 Mio. Tokens · ` : ''}
+                {p.group === 'text' || p.group === 'local' ? `Guide ≈ ${usd(p.price.input)} / ${usd(p.price.output)} per 1M tokens · ` : ''}
                 {p.key_required ? p.key_hint : 'Key optional'}
               </span>
             </button>
@@ -116,14 +116,14 @@ export function Gallery({ presets, capLabels, onPick, onSubscription }: { preset
               <SignupLink id={p.referral || p.id} />
               {p.docs && (
                 <a href={p.docs} target="_blank" rel="noopener noreferrer">
-                  Doku ↗
+                  Docs ↗
                 </a>
               )}
             </div>
           </div>
         ))}
       </div>
-      {!shown.length && !subCards && <div className="aig-empty">Kein Anbieter passt zu dieser Suche. Jede OpenAI-kompatible Adresse geht auch mit „Benutzerdefiniert“.</div>}
+      {!shown.length && !subCards && <div className="aig-empty">No provider matches this search. Any OpenAI-compatible address also works with “Custom”.</div>}
     </>
   );
 }
@@ -152,19 +152,19 @@ export function ModelsModal({ conn, preset, onClose, onChanged }: { conn: any; p
   const priced = rows.some((m) => m.in !== undefined);
   const current = conn.models?.text;
   const use = async (id: string) => {
-    if (await act(() => api.patch(`/api/ai-connections/${conn.id}`, { models: { ...conn.models, text: id } }), `„${id}“ ist jetzt das Standard-Modell`)) onChanged();
+    if (await act(() => api.patch(`/api/ai-connections/${conn.id}`, { models: { ...conn.models, text: id } }), `“${id}” is now the default model`)) onChanged();
   };
   return (
-    <Modal title={`Modelle von ${conn.label || preset?.label || conn.provider}`} onClose={onClose} wide>
+    <Modal title={`Models from ${conn.label || preset?.label || conn.provider}`} onClose={onClose} wide>
       <div className="aim-bar">
-        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Modell suchen …" aria-label="Modell suchen" />
+        <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search models …" aria-label="Search models" />
         <button className="btn secondary aisub-btn" onClick={() => void load(true)} disabled={loading}>
-          {loading ? 'Lade …' : 'Reload'}
+          {loading ? 'Loading …' : 'Reload'}
         </button>
       </div>
-      {r?.error && <p className="aisub-err">Liste nicht verfügbar: {r.error}</p>}
-      {r && !r.live && !r.error && <p className="aisub-note">Dieser Anbieter hat keine Modell-Liste per Schnittstelle – hier stehen Vorschläge. Jede Modell-ID kannst du im Verbindungsformular selbst eintippen.</p>}
-      {r?.live && !priced && <p className="aisub-note">Dieser Anbieter nennt in seiner Liste keine Preise. Eigene Preise (für die Kostenschätzung) trägst du im Formular unter „Erweitert“ ein.</p>}
+      {r?.error && <p className="aisub-err">List unavailable: {r.error}</p>}
+      {r && !r.live && !r.error && <p className="aisub-note">This provider has no model list via API – suggestions are shown here. You can type any model ID in the connection form.</p>}
+      {r?.live && !priced && <p className="aisub-note">This provider’s list has no prices. Enter your own prices (for cost estimates) under “Advanced” in the form.</p>}
       {!r ? (
         <Spinner />
       ) : (
@@ -173,11 +173,11 @@ export function ModelsModal({ conn, preset, onClose, onChanged }: { conn: any; p
             <table className="aim-table">
               <thead>
                 <tr>
-                  <th>Modell</th>
-                  <th className="num">Kontext</th>
-                  <th className="num">Eingabe je 1 Mio.</th>
-                  <th className="num">Ausgabe je 1 Mio.</th>
-                  <th>Merkmale</th>
+                  <th>Model</th>
+                  <th className="num">Context</th>
+                  <th className="num">Input per 1M</th>
+                  <th className="num">Output per 1M</th>
+                  <th>Features</th>
                   <th />
                 </tr>
               </thead>
@@ -192,17 +192,17 @@ export function ModelsModal({ conn, preset, onClose, onChanged }: { conn: any; p
                     <td className="num">{m.free ? 'free' : usd(m.in)}</td>
                     <td className="num">{m.free ? 'free' : usd(m.out)}</td>
                     <td>
-                      {m.vision && <Badge tone="blue">Bilder</Badge>} {m.tools && <Badge tone="green">Werkzeuge</Badge>}
+                      {m.vision && <Badge tone="blue">Images</Badge>} {m.tools && <Badge tone="green">Tools</Badge>}
                     </td>
                     <td className="num">
-                      {conn.editable && (m.id === current ? <Badge tone="green">Standard</Badge> : <button className="btn secondary aisub-btn" onClick={() => void use(m.id)}>Als Standard</button>)}
+                      {conn.editable && (m.id === current ? <Badge tone="green">Default</Badge> : <button className="btn secondary aisub-btn" onClick={() => void use(m.id)}>Set as default</button>)}
                     </td>
                   </tr>
                 ))}
                 {!rows.length && (
                   <tr>
                     <td colSpan={6} className="muted">
-                      Keine Treffer.
+                      No matches.
                     </td>
                   </tr>
                 )}
@@ -210,8 +210,8 @@ export function ModelsModal({ conn, preset, onClose, onChanged }: { conn: any; p
             </table>
           </div>
           <p className="aisub-note" style={{ marginTop: 8 }}>
-            {r.total > rows.length ? `${rows.length} von ${r.total} Modellen – oben suchen, um die Liste einzugrenzen. ` : `${rows.length} Modelle. `}
-            Preise in US-Dollar je eine Million Tokens, wie der Anbieter sie nennt; die Kostenschätzung in HyperLevel nutzt sie, solange du keine eigenen einträgst.
+            {r.total > rows.length ? `${rows.length} of ${r.total} models – search above to narrow the list. ` : `${rows.length} models. `}
+            Prices in US dollars per million tokens, as the provider states them; HyperLevel’s cost estimate uses them until you enter your own.
           </p>
         </>
       )}

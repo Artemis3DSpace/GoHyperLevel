@@ -5,15 +5,15 @@
 
 /** Providers that can also be used with a subscription (ChatGPT via sign-in or Codex, Claude via Claude Code). */
 export const SUB_PRESETS = new Set(['openai', 'anthropic']);
-/** Shown first, with a "Empfohlen" badge. */
+/** Shown first, with a “Recommended” badge. */
 export const PINNED = ['openrouter'];
 
 export const FILTERS: [string, string][] = [
   ['eu', 'EU-Hosting'],
   ['cheap', 'cheap'],
-  ['fast', 'schnell'],
-  ['local', 'lokal'],
-  ['sub', 'Abo-Anmeldung'],
+  ['fast', 'fast'],
+  ['local', 'local'],
+  ['sub', 'Subscription sign-in'],
 ];
 
 export const tagsOf = (p: any): Set<string> => new Set([...(p.tags ?? []), ...(p.eu ? ['eu'] : []), ...(p.local || p.group === 'local' ? ['local'] : []), ...(SUB_PRESETS.has(p.id) ? ['sub'] : [])]);

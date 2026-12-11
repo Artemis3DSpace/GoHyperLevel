@@ -25,28 +25,28 @@ export function AiEffort({ agency = false }: { agency?: boolean }) {
   return (
     <div className="card" data-tour="aic-effort">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-        <h2 style={{ margin: 0 }}>Denkstufe</h2>
+        <h2 style={{ margin: 0 }}>Thinking level</h2>
         {admin && !agency && (
           <div style={{ minWidth: 200 }}>
             <Select value={scope} onChange={(v) => setScope(v as any)} options={[['location', 'This sub-account'], ['agency', 'Agency default']]} />
           </div>
         )}
       </div>
-      <p className="muted small">Wie gründlich die Modelle nachdenken. {d.note} Kann ein Modell die Stufe nicht, nimmt es seine höchste unterstützte – das steht dann im Protokoll („xhigh → high, vom Modell nicht unterstützt“).</p>
+      <p className="muted small">How thoroughly the models think. {d.note} If a model cannot take the level, it uses its highest supported one – noted in the log (“xhigh → high, not supported by the model”).</p>
       <div className="row" style={{ alignItems: 'center', gap: 10, marginBottom: 8 }}>
         <label htmlFor="effort-default" style={{ minWidth: 190 }}>
-          <strong>Denkstufe (Standard)</strong>
+          <strong>Thinking level (default)</strong>
         </label>
         <span id="effort-default">
-          <Select value={own.default ?? ''} onChange={(v) => void save({ default: v })} options={[['', `Vorgabe: ${eff(scope === 'location' && d.agency.default ? d.agency.default : d.builtin_default)}`], ...levels]} />
+          <Select value={own.default ?? ''} onChange={(v) => void save({ default: v })} options={[['', `Built-in: ${eff(scope === 'location' && d.agency.default ? d.agency.default : d.builtin_default)}`], ...levels]} />
         </span>
       </div>
       <table className="aic-routing">
         <thead>
           <tr>
-            <th>Bereich</th>
-            <th>Denkstufe</th>
-            <th>Aktuell</th>
+            <th>Area</th>
+            <th>Thinking level</th>
+            <th>Current</th>
           </tr>
         </thead>
         <tbody>
@@ -55,13 +55,13 @@ export function AiEffort({ agency = false }: { agency?: boolean }) {
             return (
               <tr key={c.id}>
                 <td>
-                  {c.label} {c.strict && <Badge>mind. hoch</Badge>}
+                  {c.label} {c.strict && <Badge>min. high</Badge>}
                 </td>
                 <td>
-                  <Select value={value} onChange={(v) => void save({ caps: { [c.id]: v } })} options={[['', 'Wie Standard'], ...levels.filter(([k]) => !c.strict || k === 'high' || k === 'xhigh')]} />
+                  <Select value={value} onChange={(v) => void save({ caps: { [c.id]: v } })} options={[['', 'Same as default'], ...levels.filter(([k]) => !c.strict || k === 'high' || k === 'xhigh')]} />
                 </td>
                 <td className="small">
-                  {eff(c.effective)} <span className="muted">· {c.source === 'location' ? 'Sub-account' : c.source === 'agency' ? 'Agency' : 'Vorgabe'}</span>
+                  {eff(c.effective)} <span className="muted">· {c.source === 'location' ? 'Sub-account' : c.source === 'agency' ? 'Agency' : 'Built-in'}</span>
                 </td>
               </tr>
             );

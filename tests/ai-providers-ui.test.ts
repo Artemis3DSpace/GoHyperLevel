@@ -15,14 +15,14 @@ const ids = (o: Partial<Parameters<typeof filterPresets>[1]> = {}) => filterPres
 describe('provider gallery filters', () => {
   it('offers the filters the task asks for', () => {
     expect(FILTERS.map(([k]) => k)).toEqual(['eu', 'cheap', 'fast', 'local', 'sub']);
-    expect(FILTERS.map(([, l]) => l)).toEqual(['EU-Hosting', 'günstig', 'schnell', 'lokal', 'Abo-Anmeldung']);
+    expect(FILTERS.map(([, l]) => l)).toEqual(['EU-Hosting', 'cheap', 'fast', 'local', 'Subscription sign-in']);
   });
 
   it('EU-Hosting shows exactly the providers whose documentation names the place of processing', () => {
     expect(ids({ tags: ['eu'] }).sort()).toEqual(['ionos', 'mistral_eu', 'ovh', 'scaleway', 'stackit']);
   });
 
-  it('günstig, schnell, lokal and Abo-Anmeldung', () => {
+  it('cheap, fast, local and Subscription sign-in', () => {
     expect(ids({ tags: ['cheap'] })).toEqual(expect.arrayContaining(['novita', 'featherless', 'moonshot', 'scaleway']));
     expect(ids({ tags: ['fast'] })).toEqual(['sambanova']);
     expect(ids({ tags: ['local'] }).sort()).toEqual(['litellm', 'lmstudio', 'ollama', 'speech_local']);
@@ -61,8 +61,8 @@ describe('the new screens', () => {
     // Esc closes the topmost dialog (useFocusLayer, which the Modal uses)
     expect(ui).toMatch(/useFocusLayer\(box, onClose\)/);
     expect(ui).toMatch(/e\.key === 'Escape'\)[^;\n]*close\.current\(\)/);
-    // the ✕ is named "Schließen" (the German text is the message id of the language layer: aria-label={t('Schließen')})
-    expect(ui).toMatch(/className="icon-btn" onClick=\{onClose\} aria-label=(?:"Schließen"|\{t\('Schließen'\)\})/);
+    // the ✕ uses t('Close') (or legacy Schließen message id)
+    expect(ui).toMatch(/className="icon-btn" onClick=\{onClose\} aria-label=(?:"Schließen"|\{t\('Schließen'\)\}|\{t\('Close'\)\})/);
   });
 
   it('keep every control at least 44 px high (60 px in spatial mode)', () => {
