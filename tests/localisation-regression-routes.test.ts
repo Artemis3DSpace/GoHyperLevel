@@ -457,4 +457,23 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(src).toContain("['lost', 'Lost']");
     expect(src).not.toMatch(/Deal, E-Mail, Firma|Keine Deals\.|weitere in der Pipeline/);
   });
+  it('Agency partner links chrome stays UK English', () => {
+    const src = read('web/src/pages/PartnerLinks.tsx');
+    const refs = read('server/modules/referrals.ts');
+    expect(src).toContain('Partner links');
+    expect(src).toContain('<th>Provider</th>');
+    expect(src).toContain('<th>Own link</th>');
+    expect(src).toContain('<th>Target now</th>');
+    expect(src).toContain('Partner links saved');
+    expect(src).toMatch(/>\s*Save\s*</);
+    expect(src).toMatch(/>\s*Discard\s*</);
+    expect(src).toMatch(/>\s*All\s*</);
+    expect(src).toContain('clicks in total');
+    expect(refs).toContain("'AI models'");
+    expect(refs).toContain("'SMS & telephony'");
+    expect(refs).toContain("'Productivity'");
+    expect(src).not.toMatch(/Partner-Links<|>Anbieter<|>Eigener Link<|>Ziel jetzt|Klicks gesamt|>Speichern<|>Verwerfen|>Alle</);
+    expect(refs).not.toMatch(/'KI-Modelle'|'KI-Medien'|'Produktivität'|'SMS & Telefonie'/);
+  });
+
 });

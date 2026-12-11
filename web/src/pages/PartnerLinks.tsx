@@ -37,9 +37,9 @@ interface Overview {
   providers: Row[];
 }
 
-const SOURCE: Record<string, string> = { agency: 'Eigener Link', env: 'PGHL_REFERRALS', default: 'HyperLevel-Partner-Link', signup: 'Anmelde-Seite' };
+const SOURCE: Record<string, string> = { agency: 'Own link', env: 'PGHL_REFERRALS', default: 'HyperLevel partner link', signup: 'Sign-up page' };
 /** Whose partner link is active right now. */
-const BY: Record<string, string> = { agency: 'eigener', env: 'Server', default: 'HyperLevel' };
+const BY: Record<string, string> = { agency: 'own', env: 'Server', default: 'HyperLevel' };
 const host = (u: string) => {
   try {
     const x = new URL(u);
@@ -65,20 +65,20 @@ function Fallback({ r }: { r: Row }) {
         <Ext url={r.env_url} /> <span className="muted small">PGHL_REFERRALS</span>
       </>
     ) : (
-      <span className="muted small">Anmelde-Seite (PGHL_REFERRALS)</span>
+      <span className="muted small">Sign-up page (PGHL_REFERRALS)</span>
     );
   if (r.default_url)
     return (
       <>
-        <Ext url={r.default_url} /> <span className="muted small">HyperLevel-Partner-Link</span>
+        <Ext url={r.default_url} /> <span className="muted small">HyperLevel partner link</span>
       </>
     );
   return r.signup ? (
     <>
-      <Ext url={r.signup} /> <span className="muted small">kein Partner-Link</span>
+      <Ext url={r.signup} /> <span className="muted small">no partner link</span>
     </>
   ) : (
-    <span className="muted small">kein Link bekannt</span>
+    <span className="muted small">no link known</span>
   );
 }
 
@@ -119,7 +119,7 @@ export function PartnerLinks() {
     <div className="partner-links" data-tour="partner-links">
       <div className="card pl-intro">
         <h2>
-          <Icon name="link" size={18} /> Partner-Links
+          <Icon name="link" size={18} /> Partner links
         </h2>
         <p>
           Where {brand} asks for a key or account at a provider, there is a <b>“Create account ↗”</b> link. If a <b>partner link</b> is set for that provider, it goes through their partner programme and shows <span className="partner-chip">Partner link</span>. Nothing changes for you or your clients.
@@ -130,10 +130,10 @@ export function PartnerLinks() {
         <div className="pl-global" data-tour="partner-links-toggle">
           <Check checked={v.enabled} onChange={(enabled) => put({ enabled }, enabled ? 'Partner links on' : 'Normal sign-up links only')} label={<b>Use partner links</b>} />
           <span className="muted small">
-            {active ? `${partners} of ${v.providers.length} providers with a partner link` : 'off – normal sign-up page everywhere'} · {v.total_clicks} Klicks gesamt
+            {active ? `${partners} of ${v.providers.length} providers with a partner link` : 'off – normal sign-up page everywhere'} · {v.total_clicks} clicks in total
           </span>
         </div>
-        {v.disabled_by_env && <p className="pl-warn">Auf dem Server ist <code>PGHL_REFERRALS_DISABLED=1</code> gesetzt – es werden nur normale Anmelde-Links gezeigt, egal was hier steht.</p>}
+        {v.disabled_by_env && <p className="pl-warn">The server has <code>PGHL_REFERRALS_DISABLED=1</code> set – only normal sign-up links are shown, whatever is configured here.</p>}
         {v.env_invalid && <p className="pl-warn"><code>PGHL_REFERRALS</code> is not a valid JSON object and is ignored.</p>}
       </div>
 
@@ -141,7 +141,7 @@ export function PartnerLinks() {
         <input type="search" placeholder="Search Vendors" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Search Vendors" />
         <div className="chips">
           <button className={`chip${cat === '' ? ' on' : ''}`} onClick={() => setCat('')}>
-            Alle
+            All
           </button>
           {v.categories.map((c) => (
             <button key={c} className={`chip${cat === c ? ' on' : ''}`} onClick={() => setCat(cat === c ? '' : c)}>
@@ -156,12 +156,12 @@ export function PartnerLinks() {
           <table className="t pl-table">
             <thead>
               <tr>
-                <th>Anbieter</th>
-                <th>Standard</th>
-                <th>Eigener Link</th>
-                <th>Partner-Link</th>
-                <th>Ziel jetzt</th>
-                <th className="num">Klicks</th>
+                <th>Provider</th>
+                <th>Default</th>
+                <th>Own link</th>
+                <th>Partner link</th>
+                <th>Target now</th>
+                <th className="num">Clicks</th>
               </tr>
             </thead>
             <tbody>
@@ -185,7 +185,7 @@ export function PartnerLinks() {
                         inputMode="url"
                         value={own ?? ''}
                         onChange={(e) => setLink(r.id, e.target.value.trim() ? e.target.value : null)}
-                        placeholder="https://… (leer = Standard)"
+                        placeholder="https://… (blank = default)"
                         aria-label={`Own link for ${r.name}`}
                       />
                     </td>
@@ -195,17 +195,17 @@ export function PartnerLinks() {
                     <td data-label="Target now" className="pl-target">
                       {r.url ? (
                         <>
-                          {r.is_referral ? <span className="partner-chip">Partner-Link</span> : <Badge>{SOURCE[r.source ?? 'signup']}</Badge>}
+                          {r.is_referral ? <span className="partner-chip">Partner link</span> : <Badge>{SOURCE[r.source ?? 'signup']}</Badge>}
                           {r.is_referral && <span className="muted small"> {BY[r.source!]}</span>}
                         </>
                       ) : (
-                        <span className="muted small">kein Link</span>
+                        <span className="muted small">no link</span>
                       )}
                     </td>
                     <td data-label="Clicks" className="num">
                       <b>{r.clicks}</b>
-                      {r.partner_clicks > 0 && <div className="muted small">{r.partner_clicks} als Partner-Link</div>}
-                      {r.last_click_on && <div className="muted small">zuletzt {d(r.last_click_on)}</div>}
+                      {r.partner_clicks > 0 && <div className="muted small">{r.partner_clicks} as partner link</div>}
+                      {r.last_click_on && <div className="muted small">last {d(r.last_click_on)}</div>}
                     </td>
                   </tr>
                 );
@@ -218,12 +218,12 @@ export function PartnerLinks() {
       )}
 
       <div className="row pl-actions" data-tour="partner-links-save">
-        <button className="btn" disabled={!dirty || busy} onClick={() => put({ links }, 'Partner-Links gespeichert')}>
-          Speichern
+        <button className="btn" disabled={!dirty || busy} onClick={() => put({ links }, 'Partner links saved')}>
+          Save
         </button>
         {dirty && (
           <button className="btn secondary" onClick={() => setLinks(saved)}>
-            Verwerfen
+            Discard
           </button>
         )}
         <span className="grow" />
