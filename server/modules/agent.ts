@@ -22,7 +22,7 @@ import { PURPOSES } from './ai-assistant.js';
  * agent modules use (custom agents, automations, MCP, mobile, GPT actions, bridge).
  *
  * Every tool call runs in-process as the calling user (routes, guards, member areas, SaaS plan,
- * audit log as "KI-Agent (im Auftrag von …)", via "agent"); see services/agent-runtime.ts and
+ * audit log as "AI agent (on behalf of …)", via "agent"); see services/agent-runtime.ts and
  * services/agent-safety.ts for the loop and the rules. Test hook: `app.services.agentFetch`.
  */
 
@@ -93,7 +93,7 @@ export const DEFAULT_AGENT: Omit<AgentConfig, 'mode'> = {
   maxSteps: 12,
   memory: true,
 };
-export const DEFAULT_STARTERS = ['Was ist heute wichtig?', 'Fasse die ungelesenen Nachrichten zusammen', 'Welche Deals stehen kurz vor dem Abschluss?', 'Lege eine Aufgabe für morgen an'];
+export const DEFAULT_STARTERS = ['What matters today?', 'Summarise the unread messages', 'Which deals are close to closing?', 'Create a task for tomorrow'];
 
 /** A user as stored (for automations that act on behalf of the agent's owner). */
 export function userFromRow(row: any): User {
@@ -127,7 +127,7 @@ export function backgroundCtx(user: User, locationId: string): Ctx {
 /** The context tools run under: same user and rights, shown in the audit log as the agent. */
 function agentCtx(base: Ctx | undefined, user: User, locationId: string): Ctx {
   const b = base ?? backgroundCtx(user, locationId);
-  return { ...b, user: { ...user, name: `KI-Agent (im Auftrag von ${user.name})`.slice(0, 200) }, via: 'agent' as Ctx['via'], viaApiKey: false, scope: undefined, locationId, skipAfterWrite: false };
+  return { ...b, user: { ...user, name: `AI agent (on behalf of ${user.name})`.slice(0, 200) }, via: 'agent' as Ctx['via'], viaApiKey: false, scope: undefined, locationId, skipAfterWrite: false };
 }
 
 /** Server-sent events as a streamed response; the run goes on if the browser goes away. */
@@ -899,7 +899,7 @@ export const agentModule: Module = {
         total: { calls: all.calls, cost_usd: all.cost / 1e6, tokens: all.tokens },
         limit_usd: s.monthly_limit_usd,
         token_limit: s.monthly_token_limit,
-        by_agent: byAgent.map((a) => ({ agent_id: a.agent_id, name: a.agent_id ? (app.services.agentDefs?.name?.(a.agent_id) ?? 'Gelöschter Agent') : DEFAULT_AGENT.name, runs: a.runs, cost_usd: (a.cost ?? 0) / 1e6, tokens: a.tokens ?? 0 })),
+        by_agent: byAgent.map((a) => ({ agent_id: a.agent_id, name: a.agent_id ? (app.services.agentDefs?.name?.(a.agent_id) ?? 'Deleted agent') : DEFAULT_AGENT.name, runs: a.runs, cost_usd: (a.cost ?? 0) / 1e6, tokens: a.tokens ?? 0 })),
         by_user: byUser.map((a) => ({ user_id: a.user_id, name: a.name ?? '–', runs: a.runs, cost_usd: (a.cost ?? 0) / 1e6 })),
         recent: recent.map((r) => ({ ...r, cost_usd: r.cost_micros / 1e6, agent: r.agent_id ? (app.services.agentDefs?.name?.(r.agent_id) ?? '–') : DEFAULT_AGENT.name })),
       };

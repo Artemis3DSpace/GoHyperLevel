@@ -643,3 +643,56 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
   });
 
 });
+
+
+describe('localisation regression routes (owner-approved AI agents)', () => {
+  /** OWNER APPROVED /app/agents (+ templates, approvals, connect, bridge, models, tests, usage). */
+  it('AI agents module chrome stays UK English', () => {
+    const page = read('web/src/agent/AgentsPage.tsx');
+    const editor = read('web/src/agent/AgentEditor.tsx');
+    const templates = read('server/services/agent-templates.ts');
+    const agent = read('server/modules/agent.ts');
+
+    expect(page).toContain("['agents', 'Agents']");
+    expect(page).toContain("['templates', 'Templates']");
+    expect(page).toContain("['approvals', 'Approvals']");
+    expect(page).toContain("['connect', 'In ChatGPT & Claude']");
+    expect(page).toContain("['bridge', 'With your subscription']");
+    expect(page).toContain("['models', 'Models']");
+    expect(page).toContain("['usage', 'Usage']");
+    expect(page).toContain('<Plus size={15} /> New agent');
+    expect(page).toContain('Create with AI');
+    expect(page).toContain('From template');
+    expect(page).toContain('<Upload size={15} /> Import');
+    expect(page).toContain('title="AI agents"');
+    expect(page).toContain('HyperLevel as a tool in ChatGPT or Claude (recommended)');
+    expect(page).toContain('With your own subscription (local bridge)');
+    expect(page).toContain('AI agent this month');
+    expect(page).toContain('<th>When</th>');
+    expect(page).toContain('<th>Channel</th>');
+    expect(page).not.toMatch(/Neuer Agent|Mit KI erstellen|Aus Vorlage|<Upload size=\{15\} \/> Importieren|\['agents', 'Agenten'\]|\['usage', 'Nutzung'\]|\['models', 'Modelle'\]|KI-Agent diesen Monat|<th>Wann<\/th>|<th>Weg<\/th>/);
+
+    expect(editor).toContain("'New AI agent'");
+    expect(editor).toContain('Cancel');
+    expect(editor).toContain('Save');
+    expect(editor).toContain("['tools', 'Model & tools']");
+    expect(editor).toContain("['safety', 'Safety']");
+    expect(editor).toContain("['knowledge', 'Knowledge']");
+    expect(editor).toContain('label="Role (short)"');
+    expect(editor).toContain('label="Starter prompts"');
+    expect(editor).toContain('+ Schedule');
+    expect(editor).toContain('Auto-reply in the inbox');
+    expect(editor).not.toMatch(/Neuer KI-Agent|>Abbrechen<|>Speichern<|\['tools', 'Modell & Werkzeuge'\]|\['safety', 'Sicherheit'\]|Startfragen|\+ Zeitplan|Auto-Antwort im Posteingang/);
+
+    expect(templates).toContain("name: 'Sales assistant'");
+    expect(templates).toContain("name: 'Support agent'");
+    expect(templates).toContain("name: 'Data cleaner'");
+    expect(templates).not.toMatch(/name: 'Vertriebs-Assistent'|name: 'Support-Agent'|name: 'Daten-Aufräumer'/);
+
+    expect(agent).toContain("'What matters today?'");
+    expect(agent).toContain("'Deleted agent'");
+    expect(agent).toContain('AI agent (on behalf of');
+    expect(agent).not.toMatch(/'Was ist heute wichtig\?'|'Gelöschter Agent'|`KI-Agent \(im Auftrag von/);
+  });
+});
+

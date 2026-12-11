@@ -22,7 +22,7 @@ const { AgentAiCreate } = lazyPages(() => import('./AgentAiCreate'), 'AgentAiCre
  */
 
 const openAgent = (agentId: string | null, prompt?: string) => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { agentId, prompt, reload: true } }));
-const VIS: Record<string, string> = { private: 'Only me', team: 'Agentur-Team', location: 'Alle im Sub-Account' };
+const VIS: Record<string, string> = { private: 'Only me', team: 'Agency team', location: 'Everyone in the sub-account' };
 
 function AgentList() {
   const list = useLoad(() => api.get<any[]>('/api/agents'), []);
@@ -46,16 +46,16 @@ function AgentList() {
     <>
       <div className="row" style={{ marginBottom: 14 }}>
         <button className="btn" onClick={() => setEdit({})} data-tour="agents-new">
-          <Plus size={15} /> Neuer Agent
+          <Plus size={15} /> New agent
         </button>
         <button className="btn ai" onClick={() => setAiCreate(true)} data-tour="agents-ai">
-          <Icon name="ai" size={15} /> Mit KI erstellen
+          <Icon name="ai" size={15} /> Create with AI
         </button>
         <button className="btn secondary" onClick={() => navigate('agents/templates')}>
-          Aus Vorlage
+          From template
         </button>
         <button className="btn secondary" onClick={() => setImporting(true)}>
-          <Upload size={15} /> Importieren
+          <Upload size={15} /> Import
         </button>
       </div>
       {boot.data && !boot.data.connection && !(boot.data.models ?? []).length && (
@@ -70,7 +70,7 @@ function AgentList() {
               <span className="agent-card-avatar">{d.emoji}</span>
               <div>
                 <h3>{d.name}</h3>
-                <span className="muted small">Eingebaut · {MODE_LABEL[d.mode]}</span>
+                <span className="muted small">Built-in · {MODE_LABEL[d.mode]}</span>
               </div>
             </div>
             <div className="agent-card-desc">{d.description}</div>
@@ -91,15 +91,15 @@ function AgentList() {
                 <h3>{a.name}</h3>
                 <span className="muted small">
                   {MODE_LABEL[a.mode]} · {VIS[a.visibility]}
-                  {a.owner_id !== undefined && !a.can_edit ? ` · von ${a.owner}` : ''}
+                  {a.owner_id !== undefined && !a.can_edit ? ` · by ${a.owner}` : ''}
                 </span>
               </div>
             </div>
-            <div className="agent-card-desc">{a.description || <span className="muted">Keine Rolle beschrieben.</span>}</div>
+            <div className="agent-card-desc">{a.description || <span className="muted">No role described.</span>}</div>
             <div className="row small muted">
-              {a.schedules?.length ? <Badge tone="blue">{a.schedules.length} Zeitplan</Badge> : null}
-              {a.responder?.enabled ? <Badge tone="purple">Auto-Antwort: {a.responder.channels.join(', ')}</Badge> : null}
-              {a.tools ? <Badge>{a.tools.length} Werkzeuge</Badge> : <Badge>alle Werkzeuge</Badge>}
+              {a.schedules?.length ? <Badge tone="blue">{a.schedules.length} schedule{a.schedules.length === 1 ? '' : 's'}</Badge> : null}
+              {a.responder?.enabled ? <Badge tone="purple">Auto-reply: {a.responder.channels.join(', ')}</Badge> : null}
+              {a.tools ? <Badge>{a.tools.length} tools</Badge> : <Badge>all tools</Badge>}
             </div>
             <div className="agent-card-actions">
               <button className="btn small" onClick={() => openAgent(a.id)}>
@@ -107,7 +107,7 @@ function AgentList() {
               </button>
               {a.can_edit && (
                 <button className="btn small secondary" onClick={() => setEdit(a)}>
-                  Bearbeiten
+                  Edit
                 </button>
               )}
               <button
@@ -117,7 +117,7 @@ function AgentList() {
                   if (c) void list.reload();
                 }}
               >
-                Klonen
+                Clone
               </button>
               <button className="btn small ghost" title="Export as JSON" onClick={() => void download(a)}>
                 <Download size={13} />
@@ -178,11 +178,11 @@ function ImportAgent({ onClose, onDone }: { onClose: () => void; onDone: () => v
             if (await act(() => api.post('/api/agents/import', data), 'Imported')) onDone();
           }}
         >
-          Importieren
+          Import
         </button>
       }
     >
-      <Field label="Exportierte Datei (.agent.json)">
+      <Field label="Exported file (.agent.json)">
         <input type="file" accept=".json,application/json" onChange={async (e) => setText((await e.target.files?.[0]?.text()) ?? '')} />
       </Field>
       <Field label="… or paste JSON">
@@ -199,7 +199,7 @@ function Templates() {
   if (!list.data) return <Spinner />;
   return (
     <>
-      <p className="muted">Fertige KI-Mitarbeiter mit passenden Werkzeugen, Anweisungen und Startfragen. Danach kannst du alles anpassen.</p>
+      <p className="muted">Ready-made AI co-workers with matching tools, instructions and starter prompts. You can adjust everything afterwards.</p>
       <div className="agents-grid" data-tour="agents-templates">
         {list.data.map((t) => (
           <div key={t.key} className="card agent-template" style={{ ['--tpl' as any]: t.color }}>
@@ -211,17 +211,17 @@ function Templates() {
               </div>
             </div>
             <div className="agent-card-desc">{t.description}</div>
-            {t.suggestion && <div className="small muted">Idee: {t.suggestion}</div>}
+            {t.suggestion && <div className="small muted">Idea: {t.suggestion}</div>}
             <div className="agent-card-actions">
               <button
                 className="btn small"
                 data-tour="template-use"
                 onClick={async () => {
-                  const a = await act(() => api.post('/api/agents', { template: t.key }), `„${t.name}“ angelegt`);
+                  const a = await act(() => api.post('/api/agents', { template: t.key }), `“${t.name}” created`);
                   if (a) setEdit(a);
                 }}
               >
-                Verwenden
+                Use
               </button>
             </div>
           </div>
@@ -254,11 +254,11 @@ function Approvals() {
             ))}
           </dl>
           <div className="row">
-            <button className="btn" onClick={async () => (await act(() => api.post(`/api/agent/approvals/${p.id}`, { approve: true }), 'app.entity.publish.publishDataTransferProperty.executedOperation')) && list.reload()}>
+            <button className="btn" onClick={async () => (await act(() => api.post(`/api/agent/approvals/${p.id}`, { approve: true }), 'Executed')) && list.reload()}>
               Run
             </button>
             <button className="btn secondary" onClick={async () => (await act(() => api.post(`/api/agent/approvals/${p.id}`, { approve: false }), 'Rejected')) && list.reload()}>
-              Ablehnen
+              Reject
             </button>
           </div>
         </div>
@@ -268,7 +268,7 @@ function Approvals() {
 }
 
 const LEGAL =
-  'ChatGPT- and Claude-Abos (Plus, Pro, Max) are for the persönliche Nutzung in the Apps the Anbieter gedacht. HyperLevel nutzt sie nur on the offiziellen Wegen: as Werkzeug in ChatGPT/Claude (Konnektor, Custom GPT) or over the offiziellen CLIs on your eigenen Rechner. HyperLevel speichert no Abo-Zugangsdaten. for Automationen, Teams and Kunden please API-Schlüssel (KI-Anbieter) nutzen.';
+  'ChatGPT and Claude subscriptions (Plus, Pro, Max) are intended for personal use in the providers’ apps. HyperLevel only uses them through official channels: as a tool in ChatGPT/Claude (connector, Custom GPT) or via the official CLIs on your own machine. HyperLevel never stores subscription credentials. For automations, teams and customers, please use API keys (AI providers).';
 
 function ConnectInfo() {
   const session = useSession();
@@ -278,7 +278,7 @@ function ConnectInfo() {
   const [creating, setCreating] = useState(false);
   const [sel, setSel] = useState<string[] | null>(null);
   const [allowWrite, setAllowWrite] = useState(false);
-  const [name, setName] = useState('Mein HyperLevel-GPT');
+  const [name, setName] = useState('My HyperLevel GPT');
   const [fresh, setFresh] = useState<any>(null);
   if (!info.data) return <Spinner />;
   const i = info.data;
@@ -286,33 +286,33 @@ function ConnectInfo() {
   return (
     <>
       <div className="card" data-tour="agent-connector">
-        <h2>1. HyperLevel als Werkzeug in ChatGPT oder Claude (empfohlen)</h2>
+        <h2>1. HyperLevel as a tool in ChatGPT or Claude (recommended)</h2>
         <p>
-          Du chattest in <strong>ChatGPT</strong> oder <strong>Claude.ai</strong> mit deinem eigenen Abo – HyperLevel ist dort ein Konnektor (MCP, Anmeldung per OAuth). Die Einrichtung steht auf der Seite{' '}
+          You chat in <strong>ChatGPT</strong> or <strong>Claude.ai</strong> with your own subscription – HyperLevel is a connector there (MCP, OAuth sign-in). Set-up is on the{' '}
           <a href={`/app/${i.ai_tools_page}`} onClick={(e) => (e.preventDefault(), navigate(i.ai_tools_page))}>
-            KI-Werkzeuge
-          </a>
-          .
+            AI tools
+          </a>{' '}
+          page.
         </p>
-        <Field label="Konnektor-Adresse (MCP-Server)">
+        <Field label="Connector address (MCP server)">
           <CodeBox text={i.mcp_url} />
         </Field>
         <ol className="agent-steps small">
-          <li>ChatGPT: Einstellungen → Apps & Konnektoren → Entwicklermodus → „Erstellen“ → URL einfügen, Authentifizierung OAuth.</li>
-          <li>Claude.ai: Einstellungen → Konnektoren → „Benutzerdefinierten Konnektor hinzufügen“ → URL einfügen.</li>
-          <li>Bei HyperLevel anmelden, Sub-Account wählen, „Zulassen“ – fertig. Die KI kann dann Kontakte suchen, Deals pflegen, Aufgaben anlegen … mit deinen Rechten.</li>
+          <li>ChatGPT: Settings → Apps & connectors → Developer mode → “Create” → paste URL, authentication OAuth.</li>
+          <li>Claude.ai: Settings → Connectors → “Add custom connector” → paste URL.</li>
+          <li>Sign in to HyperLevel, choose a sub-account, “Allow” – done. The AI can then search contacts, update deals, create tasks … with your permissions.</li>
         </ol>
-        {!i.oauth && <p className="muted small">Hinweis: Auf diesem Server ist OAuth für MCP nicht aktiv – dann mit einem Schlüssel (KI-Werkzeuge) verbinden.</p>}
+        {!i.oauth && <p className="muted small">Note: OAuth for MCP is not active on this server – connect with a key instead (AI tools).</p>}
       </div>
       <div className="card" data-tour="agent-gpt-actions">
-        <h2>2. Eigener Custom GPT mit HyperLevel-Aktionen</h2>
-        <p className="small">In ChatGPT unter „GPTs erstellen“ → Konfigurieren → „Aktion erstellen“: das Schema per URL importieren, Authentifizierung „API-Schlüssel“ → Typ „Bearer“ und den Schlüssel von hier eintragen. ChatGPT fragt vor jeder Aktion, die etwas ändert.</p>
-        {!i.gpt_actions.enabled && <p className="muted">Custom-GPT-Aktionen sind für diese Agentur ausgeschaltet.</p>}
+        <h2>2. Your own Custom GPT with HyperLevel actions</h2>
+        <p className="small">In ChatGPT under “Create a GPT” → Configure → “Create action”: import the schema by URL, authentication “API key” → type “Bearer” and paste the key from here. ChatGPT asks before every action that changes something.</p>
+        {!i.gpt_actions.enabled && <p className="muted">Custom GPT actions are switched off for this agency.</p>}
         {fresh && (
           <div className="card" style={{ background: 'var(--brand-soft)' }}>
             <strong>Key – shown only now:</strong>
             <CodeBox text={fresh.key} />
-            <Field label="Schema-URL for „from URL import“">
+            <Field label="Schema URL for “Import from URL”">
               <CodeBox text={fresh.openapi_url} />
             </Field>
           </div>
@@ -327,9 +327,9 @@ function ConnectInfo() {
             <thead>
               <tr>
                 <th>Name</th>
-                <th>Werkzeuge</th>
-                <th>Rechte</th>
-                <th>Zuletzt</th>
+                <th>Tools</th>
+                <th>Permissions</th>
+                <th>Last used</th>
                 <th />
               </tr>
             </thead>
@@ -343,7 +343,7 @@ function ConnectInfo() {
                   <td>{k.allow_sensitive ? 'also send' : k.allow_write ? 'read & change' : 'read only'}</td>
                   <td>{k.last_used_at ? ago(k.last_used_at) : '–'}</td>
                   <td>
-                    <Copy text={k.openapi_url} label="Schema-URL" />{' '}
+                    <Copy text={k.openapi_url} label="Schema URL" />{' '}
                     <button className="btn small ghost" onClick={async () => confirmAsk('Delete this key? The GPT will lose access.') && (await act(() => api.del(`/api/agent/gpt-actions/keys/${k.id}`))) && keys.reload()}>
                       Delete
                     </button>
@@ -370,7 +370,7 @@ function ConnectInfo() {
                   }
                 }}
               >
-                Anlegen
+                Create
               </button>
             }
           >
@@ -378,7 +378,7 @@ function ConnectInfo() {
               <Input value={name} onChange={setName} />
             </Field>
             <Check checked={allowWrite} onChange={setAllowWrite} label="May change (contacts, tasks, deals …) – otherwise read only" />
-            <p className="muted small">Höchstens {i.gpt_actions.max_operations} Aktionen (Grenze von ChatGPT). Versenden/Delete gibt nur ein Agentur-Admin frei.</p>
+            <p className="muted small">At most {i.gpt_actions.max_operations} actions (ChatGPT limit). Sending/delete is only unlocked by an agency admin.</p>
             <div className="agent-tool-groups">
               {Object.entries(
                 (tools.data ?? []).reduce((m: Record<string, any[]>, t) => ((m[t.group] ??= []).push(t), m), {}),
@@ -395,9 +395,9 @@ function ConnectInfo() {
         )}
       </div>
       <div className="card">
-        <h2>3. Mit deinem Abo direkt hier im Chat</h2>
+        <h2>3. With your subscription, directly in this chat</h2>
         <p className="small">
-          Experimentell: Die <a href="/app/agents/bridge" onClick={(e) => (e.preventDefault(), navigate('agents/bridge'))}>lokale Bridge</a> startet Codex CLI (ChatGPT-Abo) oder Claude Code (Claude-Abo) auf deinem Rechner und streamt die Antwort in diesen Chat.
+          Experimental: the <a href="/app/agents/bridge" onClick={(e) => (e.preventDefault(), navigate('agents/bridge'))}>local bridge</a> starts Codex CLI (ChatGPT subscription) or Claude Code (Claude subscription) on your machine and streams the reply into this chat.
         </p>
       </div>
       <p className="agent-legal">{LEGAL}</p>
@@ -416,8 +416,8 @@ function AgencySwitches() {
   return (
     <div className="card">
       <h3>For the whole agency (admin)</h3>
-      <Check checked={!!s.data.bridge_enabled} onChange={(v) => void save({ bridge_enabled: v })} label="Lokale Bridge erlauben (experimentell)" tour="agent-bridge-toggle" />
-      <Check checked={s.data.gpt_actions_enabled !== false} onChange={(v) => void save({ gpt_actions_enabled: v })} label="Custom-GPT-Aktionen erlauben" />
+      <Check checked={!!s.data.bridge_enabled} onChange={(v) => void save({ bridge_enabled: v })} label="Allow local bridge (experimental)" tour="agent-bridge-toggle" />
+      <Check checked={s.data.gpt_actions_enabled !== false} onChange={(v) => void save({ gpt_actions_enabled: v })} label="Allow Custom GPT actions" />
       <Check checked={s.data.web_fetch_allowed !== false} onChange={(v) => void save({ web_fetch_allowed: v })} label="Agents may read web pages (when enabled on the agent)" />
     </div>
   );
@@ -432,27 +432,27 @@ function Bridge() {
     <>
       <div className="card" data-tour="agent-bridge">
         <h2>
-          <Laptop size={18} style={{ verticalAlign: -3 }} /> Mit deinem eigenen Abo (lokale Bridge)
+          <Laptop size={18} style={{ verticalAlign: -3 }} /> With your own subscription (local bridge)
         </h2>
         <p>
-          <Badge tone="yellow">Experimentell</Badge> <strong>Läuft auf deinem Rechner mit deinem eigenen Abo – nur für dich selbst.</strong>
+          <Badge tone="yellow">Experimental</Badge> <strong>Runs on your machine with your own subscription – for you only.</strong>
         </p>
         <p className="small">
-          Die Bridge ist ein kleines Node-Skript ohne Abhängigkeiten. Sie hält eine ausgehende Verbindung zu HyperLevel (keine offenen Ports), nimmt deine Chat-Aufträge an und startet die offizielle CLI, bei der du schon angemeldet bist: <strong>Codex CLI</strong> („Sign in with ChatGPT“, Plus/Pro) oder <strong>Claude Code</strong> (Claude Pro/Max). Die CLI arbeitet nur mit den HyperLevel-Werkzeugen – mit deinen Rechten und Bestätigungen hier im Chat. Deine Abo-Anmeldung verlässt deinen Rechner nie.
+          The bridge is a small Node script with no dependencies. It keeps an outbound connection to HyperLevel (no open ports), takes your chat requests and starts the official CLI you are already signed into: <strong>Codex CLI</strong> (“Sign in with ChatGPT”, Plus/Pro) or <strong>Claude Code</strong> (Claude Pro/Max). The CLI only uses HyperLevel tools – with your permissions and confirmations in this chat. Your subscription sign-in never leaves your machine.
         </p>
         {!st.data.enabled ? (
-          <p className="muted">{session.user.role === 'admin' ? 'Erst unter „In ChatGPT & Claude“ → „Lokale Bridge erlauben“ einschalten.' : 'the Bridge is for diese Agentur not freigeschaltet – frag deinen Agentur-Admin.'}</p>
+          <p className="muted">{session.user.role === 'admin' ? 'First enable it under “In ChatGPT & Claude” → “Allow local bridge”.' : 'The bridge is not enabled for this agency – ask your agency admin.'}</p>
         ) : (
           <>
             <ol className="agent-steps small">
               <li>
-                Node.js 18+ und <strong>Codex CLI</strong> (<code>npm i -g @openai/codex</code>, dann <code>codex login</code>) oder <strong>Claude Code</strong> (<code>npm i -g @anthropic-ai/claude-code</code>, dann <code>claude</code> und anmelden) installieren.
+                Install Node.js 18+ and <strong>Codex CLI</strong> (<code>npm i -g @openai/codex</code>, then <code>codex login</code>) or <strong>Claude Code</strong> (<code>npm i -g @anthropic-ai/claude-code</code>, then <code>claude</code> and sign in).
               </li>
               <li>
-                Skript laden: <a href={st.data.script_url}>gohigh-bridge.mjs herunterladen</a>
+                Download the script: <a href={st.data.script_url}>download gohigh-bridge.mjs</a>
               </li>
               <li>
-                Koppeln:{' '}
+                Pair:{' '}
                 <button
                   className="btn small"
                   onClick={async () => {
@@ -461,7 +461,7 @@ function Bridge() {
                   }}
                   data-tour="agent-bridge-code"
                 >
-                  Einmal-Code erzeugen
+                  Generate one-time code
                 </button>
                 {code && (
                   <div style={{ marginTop: 8 }}>
@@ -471,7 +471,7 @@ function Bridge() {
                 )}
               </li>
               <li>
-                Starten: <code>node gohigh-bridge.mjs</code> – laufen lassen, solange du sie nutzen willst. Im Chat dann oben als Modell „Mein Abo über die Bridge“ wählen.
+                Start: <code>node gohigh-bridge.mjs</code> – leave it running while you want to use it. In chat, choose “My subscription via the bridge” as the model at the top.
               </li>
             </ol>
             <h3>Your devices</h3>
@@ -480,10 +480,10 @@ function Bridge() {
               <div key={d.id} className="row" style={{ alignItems: 'center', marginBottom: 6 }}>
                 <Badge tone={d.online ? 'green' : 'gray'}>{d.online ? 'connected' : 'offline'}</Badge>
                 <strong>{d.name}</strong>
-                <span className="muted small">zuletzt {d.last_seen_at ? ago(d.last_seen_at) : '–'}</span>
+                <span className="muted small">last seen {d.last_seen_at ? ago(d.last_seen_at) : '–'}</span>
                 <Select value={d.cli} onChange={async (v) => (await act(() => api.patch(`/api/agent/bridge/devices/${d.id}`, { cli: v }))) && st.reload()} options={[['claude', 'Claude Code'], ['codex', 'Codex CLI']]} />
                 <button className="btn small ghost" onClick={async () => confirmAsk('Remove device?') && (await act(() => api.del(`/api/agent/bridge/devices/${d.id}`))) && st.reload()}>
-                  Entfernen
+                  Remove
                 </button>
               </div>
             ))}
@@ -501,7 +501,7 @@ function Usage() {
   const s = useLoad(() => api.get('/api/agent/settings'), []);
   if (!u.data) return <Spinner />;
   const d = u.data;
-  const usd = (v: number) => `${(v ?? 0).toLocaleString('de-DE', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} $`;
+  const usd = (v: number) => `${(v ?? 0).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 4 })} $`;
   const saveSettings = async (patch: any) => {
     const r = await act(() => api.put('/api/agent/settings', patch), 'Saved');
     if (r) s.setData({ ...s.data, ...r });
@@ -509,13 +509,13 @@ function Usage() {
   return (
     <>
       <SortableGrid id="agents.kpis" className="agent-kpis">
-        <Stat label="KI-Agent diesen Monat" value={usd(d.agent.cost_usd)} sub={`${d.agent.calls} Modell-Aufrufe · ${d.agent.tokens.toLocaleString('de-DE')} Tokens`} tour="agent-usage" />
-        <Stat label="Alle KI-Aufrufe" value={usd(d.total.cost_usd)} sub={`Monatslimit ${usd(d.limit_usd)}`} />
+        <Stat label="AI agent this month" value={usd(d.agent.cost_usd)} sub={`${d.agent.calls} model calls · ${d.agent.tokens.toLocaleString('en-GB')} tokens`} tour="agent-usage" />
+        <Stat label="All AI calls" value={usd(d.total.cost_usd)} sub={`Monthly limit ${usd(d.limit_usd)}`} />
       </SortableGrid>
-      <p className="muted small">Agent-Aufrufe zählen auf das Monatslimit des KI-Assistenten (Einstellungen → KI-Assistent). Kosten je Verbindung siehst du unter KI-Anbieter.</p>
+      <p className="muted small">Agent calls count toward the AI assistant monthly limit (Settings → AI assistant). Costs per connection are under AI providers.</p>
       <SortableGrid id="agents.costs" className="grid2">
         <div className="card">
-          <h3>Je Agent</h3>
+          <h3>By agent</h3>
           <table className="agent-table-plain">
             <tbody>
               {d.by_agent.map((a: any) => (
@@ -529,7 +529,7 @@ function Usage() {
           </table>
         </div>
         <div className="card">
-          <h3>Je Person</h3>
+          <h3>By person</h3>
           <table className="agent-table-plain">
             <tbody>
               {d.by_user.map((a: any) => (
@@ -546,24 +546,24 @@ function Usage() {
       {s.data && can(session, 'settings') && (
         <div className="card">
           <h3>Settings for this sub-account</h3>
-          <Check checked={s.data.enabled !== false} onChange={(v) => void saveSettings({ enabled: v })} label="KI-Agent im Sub-Account einschalten" />
-          <Field label="Modus des eingebauten HyperLevel Agent">
+          <Check checked={s.data.enabled !== false} onChange={(v) => void saveSettings({ enabled: v })} label="Enable AI agent in this sub-account" />
+          <Field label="Mode of the built-in HyperLevel agent">
             <Select value={s.data.default_mode} onChange={(v) => void saveSettings({ default_mode: v })} options={Object.entries(MODE_LABEL)} />
           </Field>
           <Check checked={!!s.data.web_fetch} onChange={(v) => void saveSettings({ web_fetch: v })} label="HyperLevel agent may read public web pages" />
         </div>
       )}
       <div className="card">
-        <h3>Letzte runs</h3>
+        <h3>Recent runs</h3>
         <table className="agent-table-plain">
           <thead>
             <tr>
-              <th>Wann</th>
+              <th>When</th>
               <th>Agent</th>
-              <th>Weg</th>
+              <th>Channel</th>
               <th>Status</th>
-              <th>Schritte</th>
-              <th>Kosten</th>
+              <th>Steps</th>
+              <th>Cost</th>
             </tr>
           </thead>
           <tbody>
@@ -587,13 +587,13 @@ function Usage() {
 export function AgentsPage({ tab = 'agents' }: { tab?: string }) {
   const session = useSession();
   const tabs: [string, string][] = [
-    ['agents', 'Agenten'],
+    ['agents', 'Agents'],
     ['templates', 'Templates'],
     ['approvals', 'Approvals'],
     ['connect', 'In ChatGPT & Claude'],
     ['bridge', 'With your subscription'],
-    ...(can(session, 'settings') ? ([['models', 'Modelle'], ['tests', 'Prompt tests']] as [string, string][]) : []),
-    ['usage', 'Nutzung'],
+    ...(can(session, 'settings') ? ([['models', 'Models'], ['tests', 'Prompt tests']] as [string, string][]) : []),
+    ['usage', 'Usage'],
   ];
   return (
     <>
