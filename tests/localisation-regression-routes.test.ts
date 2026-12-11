@@ -408,4 +408,17 @@ describe('localisation regression routes (owner-approved Accounting)', () => {
     expect(aff).toContain("paid: ['paid out', 'green']");
     expect(aff).not.toMatch(/\+ Gutschrift \/ Korrektur|Keine Provisionen in dieser Ansicht\.|<th>Kunde \/ Beleg<\/th>|Gutschrift or Korrektur|Provision stornieren\?|paid: \['ausgezahlt'/);
   });
+
+  it('Affiliates list tab chrome stays UK English', () => {
+    const aff = read('web/src/pages/Affiliates.tsx');
+    expect(aff).toContain('Active affiliates');
+    expect(aff).toContain('Open commission');
+    expect(aff).toContain('<th className="num">Clicks</th>');
+    expect(aff).toContain('<th className="num">Open</th>');
+    expect(aff).toContain('<th className="num">Approved</th>');
+    expect(aff).toContain('<th className="num">Paid out</th>');
+    expect(aff).toContain("'New affiliate'");
+    expect(aff).toContain('Send login link');
+    expect(aff).not.toMatch(/Aktive Affiliates|Provision offen|warten auf Freigabe|alle freigeschaltet|<th className="num">Klicks<\/th>|<th className="num">Offen<\/th>|<th className="num">Freigegeben<\/th>|<th className="num">Ausgezahlt<\/th>|Affiliate anlegen|Freischalten|Login-Link senden/);
+  });
 });

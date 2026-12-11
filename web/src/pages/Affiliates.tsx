@@ -66,10 +66,10 @@ function AffiliateList({ programs }: { programs: any[] }) {
     <>
       {o && (
         <SortableGrid id="affiliates.stats" className="stats">
-          <Stat label="Aktive Affiliates" value={o.affiliates} sub={o.pending_affiliates ? `${o.pending_affiliates} warten auf Freigabe` : 'alle freigeschaltet'} />
-          <Stat label="Clicks" value={o.clicks.toLocaleString('de-DE')} sub={`${o.leads} Leads`} />
-          <Stat label="Net Sales" value={o.sales} sub={`Revenue ${money(o.revenue_cents)} net`} />
-          <Stat label="Provision offen" value={money(o.pending_cents)} sub={`freigegeben ${money(o.approved_cents)}`} />
+          <Stat label="Active affiliates" value={o.affiliates} sub={o.pending_affiliates ? `${o.pending_affiliates} awaiting approval` : 'all approved'} />
+          <Stat label="Clicks" value={o.clicks.toLocaleString('en-GB')} sub={`${o.leads} leads`} />
+          <Stat label="Net sales" value={o.sales} sub={`Revenue ${money(o.revenue_cents)} net`} />
+          <Stat label="Open commission" value={money(o.pending_cents)} sub={`approved ${money(o.approved_cents)}`} />
           <Stat label="Paid out" value={money(o.paid_cents)} />
         </SortableGrid>
       )}
@@ -88,13 +88,13 @@ function AffiliateList({ programs }: { programs: any[] }) {
                 <th>Affiliate</th>
                 <th>Programme / code</th>
                 <th>Status</th>
-                <th className="num">Klicks</th>
+                <th className="num">Clicks</th>
                 <th className="num">Leads</th>
                 <th className="num">Sales</th>
                 <th className="num">Revenue</th>
-                <th className="num">Offen</th>
-                <th className="num">Freigegeben</th>
-                <th className="num">Ausgezahlt</th>
+                <th className="num">Open</th>
+                <th className="num">Approved</th>
+                <th className="num">Paid out</th>
               </tr>
             </thead>
             <tbody>
@@ -144,7 +144,7 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
   };
   return (
     <Modal
-      title={affiliate ? affiliate.name || affiliate.email : 'Affiliate anlegen'}
+      title={affiliate ? affiliate.name || affiliate.email : 'New affiliate'}
       onClose={onClose}
       footer={
         <>
@@ -152,17 +152,17 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
             <button
               className="btn ghost"
               onClick={async () => {
-                if (confirmAsk('Affiliate delete? Klicks and Provisionen are with deleted.') && (await act(() => api.del(`/api/affiliates/${affiliate.id}`), 'Deleted'))) onSaved();
+                if (confirmAsk('Delete this affiliate? Clicks and commissions will be deleted with them.') && (await act(() => api.del(`/api/affiliates/${affiliate.id}`), 'Deleted'))) onSaved();
               }}
             >
               Delete
             </button>
           )}
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={save}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -174,19 +174,19 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
           </Field>
           <div className="actions" style={{ marginBottom: 12 }}>
             {affiliate.status === 'pending' && (
-              <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/affiliates/${affiliate.id}`, { status: 'active' }), 'Freigeschaltet')) && onSaved()}>
-                Freischalten
+              <button className="btn small" onClick={async () => (await act(() => api.patch(`/api/affiliates/${affiliate.id}`, { status: 'active' }), 'Approved')) && onSaved()}>
+                Approve
               </button>
             )}
             <button
               className="btn small secondary"
               onClick={async () => {
                 const r = await act(() => api.post(`/api/affiliates/${affiliate.id}/login-link`, {}));
-                if (r?.link) window.prompt('E-Mail-Versand ist nicht eingerichtet. Login-Link zum Testen:', r.link);
-                else if (r) toast(r.status === 'sent' ? 'Login-Link per E-Mail gesendet' : 'E-Mail-Versand ist nicht eingerichtet – Link wurde nur protokolliert');
+                if (r?.link) window.prompt('Email sending is not set up. Login link for testing:', r.link);
+                else if (r) toast(r.status === 'sent' ? 'Login link sent by email' : 'Email sending is not set up – link was logged only');
               }}
             >
-              <Icon name="email" /> Login-Link senden
+              <Icon name="email" /> Send login link
             </button>
             <a className="btn small secondary" href={affiliate.portal_url} target="_blank" rel="noreferrer">
               <Icon name="external" /> Partner area
@@ -207,7 +207,7 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
         <Field label="Name">
           <Input value={f.name} onChange={(v) => set('name', v)} />
         </Field>
-        <Field label="Code" hint={affiliate ? undefined : 'leer = aus dem Namen'}>
+        <Field label="Code" hint={affiliate ? undefined : 'empty = from the name'}>
           <Input value={f.code} onChange={(v) => set('code', v.toLowerCase())} />
         </Field>
         <Field label="Status">
@@ -224,7 +224,7 @@ function AffiliateModal({ programs, affiliate, onClose, onSaved }: { programs: a
           />
         </Field>
         {f.payout_method === 'paypal' ? (
-          <Field label="PayPal-E-Mail">
+          <Field label="PayPal email">
             <Input value={f.paypal_email} onChange={(v) => set('paypal_email', v)} />
           </Field>
         ) : (
