@@ -840,3 +840,64 @@ describe('localisation regression routes (owner-approved Nango apps)', () => {
     expect(mod).not.toMatch(/Nango ist noch nicht eingerichtet|Anmeldung abgelaufen oder ungültig|API-Aufruf über Nango/);
   });
 });
+
+describe('localisation regression routes (owner-approved Apps hub)', () => {
+  /** OWNER APPROVED /app/apps (+ events, ai tabs); books; mcp */
+  it('Apps hub tabs and catalogue chrome stay UK English', () => {
+    const hub = read('web/src/pages/Composio.tsx');
+    const cat = read('web/src/pages/Integrations.tsx');
+
+    expect(hub).toContain("['catalog', 'Catalogue']");
+    expect(hub).toContain("['composio', 'Composio apps']");
+    expect(hub).toContain("['events', 'App events']");
+    expect(hub).toContain("['ai', 'AI & MCP']");
+    expect(hub).toContain("['direct', 'Direct connections']");
+    expect(hub).toContain("['books', 'Accounting']");
+    expect(hub).toContain("['nango', 'Nango']");
+    expect(hub).toContain("['mcp', 'MCP servers']");
+    expect(hub).toContain('data-tour="apps-events"');
+    expect(hub).toContain('+ App event');
+    expect(hub).toContain('Subscribe to app event');
+    expect(hub).toContain('data-tour="apps-ai-allow"');
+    expect(hub).toContain('Permissions for AI & MCP');
+    expect(hub).toContain('Grants saved');
+    expect(hub).toContain('MCP: Claude & Codex across all apps');
+    expect(hub).not.toMatch(/\['catalog', 'Katalog'\]|\['events', 'App-Ereignisse'\]|\['ai', 'KI & MCP'\]|\+ App-Ereignis|Freigaben gespeichert|Berechtigungen für KI/);
+
+    expect(cat).toContain("ok: ['Set up', 'green']");
+    expect(cat).toContain('Go to setup');
+    expect(cat).toContain('Credentials');
+    expect(cat).not.toMatch(/Integrations-Katalog|Agentur → Integrationen → Katalog|Zur Einrichtung|Zugangsdaten/);
+  });
+
+  it('Accounting sync (books) chrome stays UK English', () => {
+    const src = read('web/src/pages/BooksSync.tsx');
+    const mod = read('server/modules/books-sync.ts');
+
+    expect(src).toContain('data-tour="books-sync"');
+    expect(src).toContain('not connected');
+    expect(src).toContain('Test connection');
+    expect(src).toContain('Reconcile payments');
+    expect(src).toContain('Transfer older invoices');
+    expect(src).toContain('Transfers');
+    expect(src).toContain('API docs');
+    expect(src).toContain('Connect ${def.name}');
+    expect(src).toContain('Save & test');
+    expect(src).toContain('Connection OK');
+    expect(src).not.toMatch(/nicht verbunden|Verbindung testen|Zahlungen abgleichen|Ältere Rechnungen|Übertragungen|API-Doku|verbinden<|>Speichern & testen|Abbrechen|Protokoll/);
+
+    expect(mod).toContain('Please choose Lexware Office or sevDesk');
+    expect(mod).toContain('API key missing');
+    expect(mod).not.toMatch(/Bitte Lexware Office oder sevDesk wählen|API-Schlüssel fehlt|Verbindung getrennt/);
+  });
+
+  it('Apps MCP servers chrome stays UK English', () => {
+    const src = read('web/src/pages/McpServers.tsx');
+    expect(src).toContain('+ Custom server');
+    expect(src).toContain('<h2>Templates</h2>');
+    expect(src).toContain('Guide ↗');
+    expect(src).toContain('Save grants');
+    expect(src).toContain('Recent calls');
+    expect(src).not.toMatch(/\+ Eigener Server|<h2>Vorlagen<\/h2>|Anleitung ↗|Freigaben speichern|Letzte Aufrufe/);
+  });
+});

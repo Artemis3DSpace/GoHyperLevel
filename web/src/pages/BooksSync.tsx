@@ -4,7 +4,7 @@ import { Icon } from '../icons';
 import { Badge, Check, Empty, Field, Input, Modal, Select, Spinner, act, confirmAsk, useLoad } from '../ui';
 
 /**
- * Apps → Buchhaltung: live sync with Lexware Office or sevDesk. Connect with the API key (sealed on the server, never shown
+ * Apps → Accounting: live sync with Lexware Office or sevDesk. Connect with the API key (sealed on the server, never shown
  * again), choose the mapping, test the connection; finalised invoices and credit notes go over by themselves, payments come
  * back every two hours. Queue with retry and the error log below. Server: modules/books-sync.ts, docs/integrations.md.
  */
@@ -15,14 +15,16 @@ type Provider = 'lexware' | 'sevdesk';
 const STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow']> = {
   pending: ['waiting', 'blue'],
   running: ['running', 'blue'],
-  retry: ['neuer Versuch geplant', 'yellow'],
-  done: ['transfer', 'green'],
+  retry: ['retry scheduled', 'yellow'],
+  done: ['transferred', 'green'],
   failed: ['Error', 'red'],
   skipped: ['skipped', 'gray'],
 };
 const BLURB: Record<Provider, string> = {
-  lexware: 'Every lockede invoice is in Lexware Office as receipt booked – with deiner Rechnungsnummer, Kunde, einem Posten je Steuersatz and your PDF. Lexware creates no zweite invoice.',
-  sevdesk: 'Every lockede invoice is in sevDesk with deiner Nummer, Kunde and allen Positionen angelegt and as versendet markiert (without sie to verschicken). Gutschriften are to sevDesk-Gutschriften.',
+  lexware:
+    'Every finalised invoice is booked in Lexware Office as a receipt – with your invoice number, customer, one line per tax rate and your PDF. Lexware does not create a second invoice.',
+  sevdesk:
+    'Every finalised invoice is created in sevDesk with your number, customer and all line items and marked as sent (without actually sending it). Credit notes become sevDesk credit notes.',
 };
 
 export function BooksSync() {
@@ -48,7 +50,7 @@ export function BooksSync() {
   return (
     <div className="books" data-tour="books-sync">
       <p className="muted">
-        Rechnungen bleiben in HyperLevel – deine Buchhaltung bekommt sie automatisch: festgeschriebene Rechnungen und Gutschriften gehen sofort rüber, Zahlungseingänge kommen zurück und werden hier als Zahlung verbucht. Der API-Schlüssel wird verschlüsselt gespeichert und nie wieder angezeigt.
+        Invoices stay in HyperLevel – your accounting package receives them automatically: finalised invoices and credit notes go across immediately, incoming payments come back and are recorded here as payments. The API key is stored encrypted and never shown again.
       </p>
       <div className="books-providers">
         {(s.providers as Json[]).map((p) => {
@@ -61,32 +63,45 @@ export function BooksSync() {
                   <Icon name="invoices" size={18} />
                 </span>
                 <strong>{p.name}</strong>
-                {on ? <Badge tone={!s.enabled ? 'gray' : s.last_test_ok === false || counts.failed ? 'red' : 'green'}>{!s.enabled ? 'paused' : s.last_test_ok === false ? 'Test fehlgeschlagen' : counts.failed ? `${counts.failed} Fehler` : 'connected'}</Badge> : <Badge>nicht verbunden</Badge>}
+                {on ? (
+                  <Badge tone={!s.enabled ? 'gray' : s.last_test_ok === false || counts.failed ? 'red' : 'green'}>
+                    {!s.enabled ? 'paused' : s.last_test_ok === false ? 'Test failed' : counts.failed ? `${counts.failed} errors` : 'connected'}
+                  </Badge>
+                ) : (
+                  <Badge>not connected</Badge>
+                )}
               </div>
               <p className="small">{BLURB[p.key as Provider]}</p>
               {on && s.last_test_at && (
                 <p className="muted small">
-                  Letzter Test {dt(s.last_test_at)}: {s.last_test_result}
+                  Last test {dt(s.last_test_at)}: {s.last_test_result}
                 </p>
               )}
-              {on && s.last_pull_at && <p className="muted small">Zahlungen zuletzt abgeglichen {dt(s.last_pull_at)}</p>}
+              {on && s.last_pull_at && <p className="muted small">Payments last reconciled {dt(s.last_pull_at)}</p>}
               <div className="books-actions">
-                <button className={on ? 'btn secondary' : 'btn'} disabled={other} title={other ? 'Es ist schon ein anderes Programm verbunden' : undefined} onClick={() => setEdit(p.key)}>
+                <button className={on ? 'btn secondary' : 'btn'} disabled={other} title={other ? 'Another programme is already connected' : undefined} onClick={() => setEdit(p.key)}>
                   {on ? 'Settings' : 'Connect'}
                 </button>
                 {on && (
                   <>
-                    <button className="btn secondary" disabled={!!busy} onClick={() => run('test', () => api.post('/api/books-sync/test'), 'Verbindung klappt')}>
-                      Verbindung testen
+                    <button className="btn secondary" disabled={!!busy} onClick={() => run('test', () => api.post('/api/books-sync/test'), 'Connection OK')}>
+                      Test connection
                     </button>
-                    <button className="btn secondary" disabled={!!busy || !s.options.pull_payments} onClick={() => run('pull', () => api.post('/api/books-sync/pull'), 'Zahlungen abgeglichen')}>
-                      <Icon name="refresh" /> Zahlungen abgleichen
+                    <button className="btn secondary" disabled={!!busy || !s.options.pull_payments} onClick={() => run('pull', () => api.post('/api/books-sync/pull'), 'Payments reconciled')}>
+                      <Icon name="refresh" /> Reconcile payments
                     </button>
                     <button className="btn secondary" disabled={!!busy} onClick={() => setBackfill(true)}>
-                      Ältere Rechnungen übertragen
+                      Transfer older invoices
                     </button>
-                    <button className="btn ghost" disabled={!!busy} onClick={() => confirmAsk(`${p.name} trennen? Bereits übertragene Belege bleiben dort, neue gehen nicht mehr rüber.`) && run('del', () => api.del('/api/books-sync'), 'Disconnected')}>
-                      Trennen
+                    <button
+                      className="btn ghost"
+                      disabled={!!busy}
+                      onClick={() =>
+                        confirmAsk(`${p.name} disconnect? Documents already transferred stay there; new ones will no longer go across.`) &&
+                        run('del', () => api.del('/api/books-sync'), 'Disconnected')
+                      }
+                    >
+                      Disconnect
                     </button>
                   </>
                 )}
@@ -94,7 +109,7 @@ export function BooksSync() {
               <p className="muted small">
                 {p.key_help}{' '}
                 <a href={p.docs} target="_blank" rel="noreferrer noopener">
-                  API-Doku ↗
+                  API docs ↗
                 </a>
               </p>
             </div>
@@ -105,24 +120,24 @@ export function BooksSync() {
       {active && (
         <div className="card" data-tour="books-queue">
           <div className="books-head">
-            <h2 style={{ margin: 0 }}>Übertragungen</h2>
+            <h2 style={{ margin: 0 }}>Transfers</h2>
             <span className="muted small">
-              {counts.done ?? 0} übertragen · {(counts.pending ?? 0) + (counts.running ?? 0) + (counts.retry ?? 0)} in Arbeit · {counts.failed ?? 0} Fehler
+              {counts.done ?? 0} transferred · {(counts.pending ?? 0) + (counts.running ?? 0) + (counts.retry ?? 0)} in progress · {counts.failed ?? 0} errors
             </span>
           </div>
           {!jobs.data ? (
             <Spinner />
           ) : !jobs.data.length ? (
-            <p className="muted">Noch nichts übertragen – die nächste festgeschriebene Rechnung geht automatisch rüber.</p>
+            <p className="muted">Nothing transferred yet – the next finalised invoice goes across automatically.</p>
           ) : (
             <div className="table-wrap">
               <table className="t">
                 <thead>
                   <tr>
-                    <th>Beleg</th>
-                    <th>Betrag</th>
+                    <th>Document</th>
+                    <th>Amount</th>
                     <th>Status</th>
-                    <th>Hinweis</th>
+                    <th>Note</th>
                     <th />
                   </tr>
                 </thead>
@@ -136,13 +151,13 @@ export function BooksSync() {
                       <td>{money(j.total_cents, j.currency)}</td>
                       <td>
                         <Badge tone={STATUS[j.status]?.[1] ?? 'gray'}>{STATUS[j.status]?.[0] ?? j.status}</Badge>
-                        {j.status === 'retry' && <div className="muted small">nächster Versuch {dt(j.next_at)}</div>}
+                        {j.status === 'retry' && <div className="muted small">next attempt {dt(j.next_at)}</div>}
                       </td>
                       <td className="small">{j.last_error || (j.remote_id ? `ID ${j.remote_id}` : '')}</td>
                       <td>
                         {['failed', 'retry', 'skipped'].includes(j.status) && (
-                          <button className="btn secondary" disabled={!!busy} onClick={() => run(`retry-${j.id}`, () => api.post(`/api/books-sync/jobs/${j.id}/retry`), 'Neuer Versuch gestartet')}>
-                            Erneut versuchen
+                          <button className="btn secondary" disabled={!!busy} onClick={() => run(`retry-${j.id}`, () => api.post(`/api/books-sync/jobs/${j.id}/retry`), 'Retry started')}>
+                            Try again
                           </button>
                         )}
                       </td>
@@ -157,9 +172,9 @@ export function BooksSync() {
 
       {active && (
         <div className="card" data-tour="books-log">
-          <h2>Protokoll</h2>
+          <h2>Log</h2>
           {!log.data?.length ? (
-            <p className="muted">Noch keine Einträge.</p>
+            <p className="muted">No entries yet.</p>
           ) : (
             <ul className="books-log">
               {log.data.map((l) => (
@@ -190,64 +205,68 @@ function ConnectModal({ provider, state, onClose, onSaved }: { provider: Provide
   const save = async (test: boolean) => {
     setBusy(true);
     const r = await act(() => api.put('/api/books-sync', { provider, enabled, options: o, ...(key ? { api_key: key } : {}) }), test ? undefined : 'Saved');
-    if (r && test) await act(() => api.post('/api/books-sync/test'), 'Verbindung klappt');
+    if (r && test) await act(() => api.post('/api/books-sync/test'), 'Connection OK');
     setBusy(false);
     onSaved();
     if (r) onClose();
   };
   return (
     <Modal
-      title={`${def.name} verbinden`}
+      title={`Connect ${def.name}`}
       onClose={onClose}
       wide
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn secondary" disabled={busy || (!same && !key)} onClick={() => save(false)}>
-            Speichern
+            Save
           </button>
           <button className="btn" disabled={busy || (!same && !key)} onClick={() => save(true)}>
-            Speichern & testen
+            Save & test
           </button>
         </>
       }
     >
       <div className="books-form" data-tour="books-connect">
         <Field label={def.key_label} hint={def.key_help}>
-          <Input type="password" autoComplete="off" value={key} onChange={setKey} placeholder={same ? `•••••••• gespeichert (${state.hint})` : 'Schlüssel einfügen'} />
+          <Input type="password" autoComplete="off" value={key} onChange={setKey} placeholder={same ? `•••••••• saved (${state.hint})` : 'Paste key'} />
         </Field>
-        <Check checked={enabled} onChange={setEnabled} label="Automatisch übertragen (from = pausiert, nichts geht rüber)" />
-        <h4>Zuordnung</h4>
+        <Check checked={enabled} onChange={setEnabled} label="Transfer automatically (off = paused, nothing goes across)" />
+        <h4>Mapping</h4>
         <div className="grid2">
-          <Field label="Kunde in der Buchhaltung" hint="only the gespeicherte Verknüpfung, then Kundennummer, then E-Mail – otherwise is the Kunde angelegt.">
-            <Select value={o.contact_match} onChange={(v) => set('contact_match', v)} options={provider === 'lexware' ? [['auto', 'Match or create customers'], ['collective', 'Sammelkunde (ohne Kundendaten)']] : [['auto', 'Match or create customers']]} />
+          <Field label="Customer in accounting" hint="Only the saved link, then customer number, then email – otherwise the customer is created.">
+            <Select
+              value={o.contact_match}
+              onChange={(v) => set('contact_match', v)}
+              options={provider === 'lexware' ? [['auto', 'Match or create customers'], ['collective', 'Collective customer (no customer data)']] : [['auto', 'Match or create customers']]}
+            />
           </Field>
-          <Field label="Eigenes Feld mit der Kundennummer" hint="Schlüssel des eigenen Kontaktfelds (the Umzug füllt customer_number)">
+          <Field label="Custom field with the customer number" hint="Key of the custom contact field (migration fills customer_number)">
             <Input value={o.customer_number_field} onChange={(v) => set('customer_number_field', v)} placeholder="customer_number" />
           </Field>
           {provider === 'lexware' && (
-            <Field label="Buchungskategorie (ID)" hint="Standard: Einnahmen. Andere IDs liefert GET /v1/posting-categories.">
+            <Field label="Posting category (ID)" hint="Default: income. Other IDs come from GET /v1/posting-categories.">
               <Input value={o.category_id} onChange={(v) => set('category_id', v)} />
             </Field>
           )}
           {provider === 'sevdesk' && (
             <>
-              <Field label="Ansprechpartner (sevDesk-Benutzer-ID)" hint="Leer = wird beim Test automatisch gesetzt">
+              <Field label="Contact person (sevDesk user ID)" hint="Blank = set automatically on test">
                 <Input value={o.sev_user_id} onChange={(v) => set('sev_user_id', v)} />
               </Field>
-              <Field label="Einheit der Positionen (ID)" hint="1 piece">
+              <Field label="Unit for line items (ID)" hint="1 = piece">
                 <Input value={o.unity_id} onChange={(v) => set('unity_id', v)} />
               </Field>
             </>
           )}
         </div>
-        <Check checked={!!o.push_credit_notes} onChange={(v) => set('push_credit_notes', v)} label="Gutschriften and Stornorechnungen übertragen" />
-        <Check checked={!!o.pull_payments} onChange={(v) => set('pull_payments', v)} label="Zahlungseingänge zurückholen and here as payment verbuchen (alle 2 Stunden)" />
-        {provider === 'lexware' && <Check checked={!!o.attach_pdf} onChange={(v) => set('attach_pdf', v)} label="PDF the invoice to the receipt hängen" />}
-        {provider === 'sevdesk' && <Check checked={!!o.mark_sent} onChange={(v) => set('mark_sent', v)} label="In sevDesk als versendet markieren (es wird nichts verschickt)" />}
-        <p className="muted small">Übertragen werden nur festgeschriebene Belege – nie doppelt: jede Rechnung hat genau einen Auftrag, und vor dem Anlegen wird nach der Rechnungsnummer gesucht.</p>
+        <Check checked={!!o.push_credit_notes} onChange={(v) => set('push_credit_notes', v)} label="Transfer credit notes and cancellation invoices" />
+        <Check checked={!!o.pull_payments} onChange={(v) => set('pull_payments', v)} label="Pull incoming payments back and record them here as payments (every 2 hours)" />
+        {provider === 'lexware' && <Check checked={!!o.attach_pdf} onChange={(v) => set('attach_pdf', v)} label="Attach the invoice PDF to the receipt" />}
+        {provider === 'sevdesk' && <Check checked={!!o.mark_sent} onChange={(v) => set('mark_sent', v)} label="Mark as sent in sevDesk (nothing is actually sent)" />}
+        <p className="muted small">Only finalised documents are transferred – never twice: each invoice has exactly one job, and the invoice number is looked up before creating.</p>
       </div>
     </Modal>
   );
@@ -263,7 +282,7 @@ function BackfillModal({ onClose, onDone }: { onClose: () => void; onDone: () =>
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button
             className="btn"
@@ -278,12 +297,12 @@ function BackfillModal({ onClose, onDone }: { onClose: () => void; onDone: () =>
               }
             }}
           >
-            Übertragen
+            Transfer
           </button>
         </>
       }
     >
-      <Field label="Rechnungsdatum ab" hint="Festgeschriebene invoices ab diesem date, the still nirgends verknüpft are (höchstens 200 on einmal).">
+      <Field label="Invoice date from" hint="Finalised invoices from this date that are not linked anywhere yet (at most 200 at once).">
         <Input type="date" value={since} onChange={setSince} />
       </Field>
     </Modal>

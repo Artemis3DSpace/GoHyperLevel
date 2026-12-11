@@ -6,7 +6,7 @@ import { Badge, CodeBox, Empty, Modal, PageHead, Spinner, Tabs, navigate, useLoa
 import { SignupLink } from '../referrals';
 import { SortableGrid } from '../sortable/Sortable';
 
-/** Integrations catalogue: Agentur → Integrationen → Katalog and the sub-account's "Apps" page. */
+/** Integrations catalogue: Agency → Integrations → Catalogue and the sub-account's "Apps" page. */
 
 type Status = 'ok' | 'partial' | 'missing' | 'info' | 'unavailable';
 interface Item {

@@ -30,8 +30,8 @@ import { invoicePdfOf } from '../services/invoice-render.js';
 import { safeFetch } from '../services/net.js';
 
 /**
- * Lexware Office / sevDesk live sync (Apps → Buchhaltung): one connection per sub-account (API key sealed), mapping options,
- * "Verbindung testen". Every finalised invoice and credit note goes into a queue (one job per document and tool – never two),
+ * Lexware Office / sevDesk live sync (Apps → Accounting): one connection per sub-account (API key sealed), mapping options,
+ * "Test connection". Every finalised invoice and credit note goes into a queue (one job per document and tool – never two),
  * is pushed with contact upsert, lines/tax rates and the PDF, its remote id lands in invoice_links, failures retry with backoff
  * and show in the log. A tick pulls the payment status of open linked invoices and records payments through recordPayment.
  * Logic: services/books-sync-model.ts (pure) and books-sync-http.ts (API clients). Docs: docs/integrations.md.
@@ -173,7 +173,7 @@ export const booksSyncModule: Module = {
         `UPDATE books_sync_jobs SET status = ?, attempts = ?, next_at = ?, locked_until = NULL, last_error = ?, updated_at = ? WHERE id = ?`,
         wait === null ? 'failed' : 'retry', attempts, wait === null ? t : new Date(Date.now() + wait).toISOString(), msg.slice(0, 500), t, job.id,
       );
-      log(job.location_id, job.provider, 'error', 'push', `${inv ? `${inv.kind === 'credit_note' ? 'Gutschrift' : 'Rechnung'} ${inv.number}: ` : ''}${msg}${wait === null ? ' – angehalten, bitte prüfen und „Erneut versuchen“' : ` – neuer Versuch in ${Math.round(wait / 60_000)} Min.`}`, job.invoice_id);
+      log(job.location_id, job.provider, 'error', 'push', `${inv ? `${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ${inv.number}: ` : ''}${msg}${wait === null ? ' – paused, please check and “Try again”' : ` – retry in ${Math.round(wait / 60_000)} min`}`, job.invoice_id);
     };
 
     /** Remote id stored the moment it exists – in the job (stage) and in invoice_links, so a retry continues instead of creating again. */
@@ -212,7 +212,7 @@ export const booksSyncModule: Module = {
         rid = (number ? await api.contactByNumber(number) : undefined) ?? (email ? await api.contactByEmail(email) : undefined);
         if (!rid) rid = await api.createContact(sevContact(input, doc.buyer), email || undefined);
       }
-      if (!rid) throw new Error(`${PROVIDER_LABEL[s.provider]} hat keine Kontakt-ID zurückgegeben`);
+      if (!rid) throw new Error(`${PROVIDER_LABEL[s.provider]} did not return a contact ID`);
       db.run(
         `INSERT INTO books_sync_contacts (location_id, provider, contact_id, remote_id, updated_at) VALUES (?, ?, ?, ?, ?)
          ON CONFLICT(location_id, provider, contact_id) DO UPDATE SET remote_id = excluded.remote_id, updated_at = excluded.updated_at`,
@@ -231,13 +231,13 @@ export const booksSyncModule: Module = {
         if (found) {
           adopted = true;
           saveRemote(job, inv, found, 'adopted', bookedTotalCents(doc));
-          log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: Beleg gibt es in Lexware Office schon – verknüpft statt doppelt angelegt`, inv.id);
+          log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: document already exists in Lexware Office – linked instead of creating a duplicate`, inv.id);
         }
       }
       if (!job.remote_id) {
         const contactId = s.options.contact_match === 'collective' ? undefined : await remoteContact(s, client, inv, doc);
         const rid = await api.createVoucher(lexVoucher(doc, { contactId, categoryId: s.options.category_id }));
-        if (!rid) throw new Error('Lexware Office hat keine Beleg-ID zurückgegeben');
+        if (!rid) throw new Error('Lexware Office did not return a document ID');
         saveRemote(job, inv, rid, 'created', bookedTotalCents(doc));
       }
       if (s.options.attach_pdf && !adopted && job.stage === 'created') {
@@ -259,21 +259,21 @@ export const booksSyncModule: Module = {
         if (found) {
           adopted = true;
           saveRemote(job, inv, found, 'adopted', bookedTotalCents(doc));
-          log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: gibt es in sevDesk schon – verknüpft statt doppelt angelegt`, inv.id);
+          log(inv.location_id, s.provider, 'info', 'adopt', `${inv.number}: already exists in sevDesk – linked instead of creating a duplicate`, inv.id);
         }
       }
       if (!job.remote_id) {
         if (!s.options.sev_user_id) {
           const users = await api.users();
-          if (!users[0]?.id) throw new Error('sevDesk: kein Benutzer für „Ansprechpartner“ gefunden');
+          if (!users[0]?.id) throw new Error('sevDesk: no user found for “contact person”');
           s.options = { ...s.options, sev_user_id: String(users[0].id) };
           saveOptions(inv.location_id, s.options);
         }
         const contactId = await remoteContact(s, client, inv, doc);
-        if (!contactId) throw new BooksApiError(422, 'sevDesk braucht einen Kontakt – die Rechnung hat keinen');
+        if (!contactId) throw new BooksApiError(422, 'sevDesk needs a contact – the invoice has none');
         const input = { contactId, sevUserId: s.options.sev_user_id, unityId: s.options.unity_id };
         const rid = credit ? await api.saveCreditNote(sevCreditNote(doc, input)) : await api.saveInvoice(sevInvoice(doc, input));
-        if (!rid) throw new Error('sevDesk hat keine ID zurückgegeben');
+        if (!rid) throw new Error('sevDesk did not return an ID');
         saveRemote(job, inv, rid, 'created', bookedTotalCents(doc));
       }
       if (!credit && s.options.mark_sent && !adopted && job.stage === 'created') {
@@ -285,16 +285,16 @@ export const booksSyncModule: Module = {
 
     async function runJob(job: Job) {
       const s = settings(job.location_id);
-      if (!active(s) || s.provider !== job.provider) return finish(job, 'skipped', `${PROVIDER_LABEL[job.provider] ?? job.provider} ist nicht (mehr) verbunden`);
+      if (!active(s) || s.provider !== job.provider) return finish(job, 'skipped', `${PROVIDER_LABEL[job.provider] ?? job.provider} is not (or no longer) connected`);
       const inv = loadInvoice(app, job.location_id, job.invoice_id);
-      if (!inv || !inv.finalised_at || inv.kind === 'estimate') return finish(job, 'skipped', 'Kein festgeschriebener Beleg');
-      if (inv.kind === 'credit_note' && !s.options.push_credit_notes) return finish(job, 'skipped', `Gutschrift ${inv.number}: Gutschriften werden laut Einstellung nicht übertragen`);
+      if (!inv || !inv.finalised_at || inv.kind === 'estimate') return finish(job, 'skipped', 'Not a finalised document');
+      if (inv.kind === 'credit_note' && !s.options.push_credit_notes) return finish(job, 'skipped', `Credit note ${inv.number}: credit notes are not transferred per settings`);
       const link = db.get<{ provider: string; external_id: string }>('SELECT provider, external_id FROM invoice_links WHERE invoice_id = ?', inv.id);
-      if (link && link.provider !== job.provider) return finish(job, 'skipped', `${inv.number}: schon mit „${link.provider}“ verknüpft – nichts übertragen`);
+      if (link && link.provider !== job.provider) return finish(job, 'skipped', `${inv.number}: already linked with “${link.provider}” – nothing transferred`);
       if (link?.external_id && !job.remote_id) Object.assign(job, { remote_id: link.external_id, stage: 'linked' });
       try {
         const rid = job.provider === 'lexware' ? await pushLexware(s, job, inv) : await pushSevdesk(s, job, inv);
-        finish(job, 'done', `${inv.kind === 'credit_note' ? 'Gutschrift' : 'Rechnung'} ${inv.number} übertragen (ID ${rid})`);
+        finish(job, 'done', `${inv.kind === 'credit_note' ? 'Credit note' : 'Invoice'} ${inv.number} transferred (ID ${rid})`);
       } catch (e) {
         fail(job, e, inv);
       }
@@ -345,13 +345,13 @@ export const booksSyncModule: Module = {
           const delta = Math.min(st.paidCents - (inv.paid_cents ?? 0), openCents(inv));
           if (delta > 0) {
             const paidAt = st.paidAt && !Number.isNaN(Date.parse(st.paidAt)) && Date.parse(st.paidAt) <= Date.now() ? new Date(st.paidAt).toISOString() : undefined;
-            const r = recordPayment(app, loc, inv.id, { amount_cents: delta, paid_at: paidAt, method: label, note: `Zahlungseingang aus ${label} übernommen` }, { id: null, name: label }, { source: s.provider, via: label });
+            const r = recordPayment(app, loc, inv.id, { amount_cents: delta, paid_at: paidAt, method: label, note: `Incoming payment taken from ${label}` }, { id: null, name: label }, { source: s.provider, via: label });
             updated++;
-            log(loc, s.provider, 'info', 'payment', `Rechnung ${inv.number}: ${r.paid ? 'bezahlt' : 'Teilzahlung'} laut ${label} (${(delta / 100).toFixed(2).replace('.', ',')} ${inv.currency})`, inv.id);
+            log(loc, s.provider, 'info', 'payment', `Invoice ${inv.number}: ${r.paid ? 'paid' : 'part payment'} per ${label} (${(delta / 100).toFixed(2)} ${inv.currency})`, inv.id);
           }
           if (st.settled || delta > 0) db.run(`UPDATE invoice_links SET status = ?, synced_at = ? WHERE invoice_id = ? AND provider = ?`, st.settled ? 'paid' : 'sent', now(), inv.id, s.provider);
         } catch (e) {
-          log(loc, s.provider, 'error', 'payment', `Rechnung ${inv.number}: Zahlungsstatus nicht abrufbar – ${(e as Error).message}`, inv.id);
+          log(loc, s.provider, 'error', 'payment', `Invoice ${inv.number}: payment status not available – ${(e as Error).message}`, inv.id);
         }
         db.run('UPDATE books_sync_jobs SET checked_at = ? WHERE id = ?', now(), j.id);
       }
@@ -400,19 +400,19 @@ export const booksSyncModule: Module = {
       const cur = settings(ctx.locationId);
       const provider = b.provider === undefined ? (cur?.provider ?? '') : String(b.provider ?? '');
       if (provider && !isProvider(provider)) throw bad('Unbekanntes Programm – lexware oder sevdesk');
-      if (!provider) throw bad('Bitte Lexware Office oder sevDesk wählen');
+      if (!provider) throw bad('Please choose Lexware Office or sevDesk');
       let options: SyncOptions;
       try {
         options = cleanOptions(b.options ?? {}, cur?.options ?? {});
       } catch (e) {
         throw bad((e as Error).message);
       }
-      const key = str(b.api_key, 'API-Schlüssel', { max: 300 });
-      if (key && !/^[A-Za-z0-9._~+/=-]{16,300}$/.test(key)) throw bad('Der API-Schlüssel sieht nicht richtig aus (ohne Leerzeichen einfügen)');
+      const key = str(b.api_key, 'API key', { max: 300 });
+      if (key && !/^[A-Za-z0-9._~+/=-]{16,300}$/.test(key)) throw bad('The API key does not look right (paste without spaces)');
       const changedProvider = !!cur?.provider && cur.provider !== provider;
-      if (changedProvider && !key) throw bad(`Für ${PROVIDER_LABEL[provider as Provider]} bitte den API-Schlüssel eingeben`);
+      if (changedProvider && !key) throw bad(`Please enter the API key for ${PROVIDER_LABEL[provider as Provider]}`);
       const sealed = key ? sealSecret(app, key) : (cur?.row.secret_sealed ?? '');
-      if (!sealed) throw bad('API-Schlüssel fehlt');
+      if (!sealed) throw bad('API key missing');
       const hint = key ? `…${key.slice(-4)}` : (cur?.hint ?? '');
       const enabled = b.enabled === undefined ? (cur ? cur.enabled : true) : !!b.enabled;
       const t = now();
@@ -430,27 +430,27 @@ export const booksSyncModule: Module = {
     router.delete('/api/books-sync', 'location', (ctx) => {
       const t = now();
       db.run(`UPDATE books_sync_settings SET secret_sealed = '', hint = '', enabled = 0, last_test_at = NULL, last_test_ok = NULL, last_test_result = '', updated_at = ? WHERE location_id = ?`, t, ctx.locationId);
-      db.run(`UPDATE books_sync_jobs SET status = 'skipped', last_error = 'Verbindung getrennt', updated_at = ? WHERE location_id = ? AND status IN ('pending', 'retry')`, t, ctx.locationId);
+      db.run(`UPDATE books_sync_jobs SET status = 'skipped', last_error = 'Connection disconnected', updated_at = ? WHERE location_id = ? AND status IN ('pending', 'retry')`, t, ctx.locationId);
       db.run('DELETE FROM books_sync_contacts WHERE location_id = ?', ctx.locationId);
       return view(ctx.locationId);
     });
 
     router.post('/api/books-sync/test', 'location', async (ctx) => {
       const s = settings(ctx.locationId);
-      if (!s?.provider || !s.apiKey) throw new HttpError(409, 'Erst Programm und API-Schlüssel speichern.');
+      if (!s?.provider || !s.apiKey) throw new HttpError(409, 'Save the programme and API key first.');
       const client = new BooksClient(deps(), s.provider, s.apiKey);
       let ok = true;
       let detail = '';
       try {
         if (s.provider === 'lexware') {
           const p = await lexApi(client).profile();
-          detail = `Verbunden mit ${String(p?.companyName ?? p?.organizationName ?? 'Lexware Office').slice(0, 100)}`;
+          detail = `Connected to ${String(p?.companyName ?? p?.organizationName ?? 'Lexware Office').slice(0, 100)}`;
         } else {
           const users = await sevApi(client).users();
-          if (!users.length) throw new Error('sevDesk: kein Benutzer gefunden');
+          if (!users.length) throw new Error('sevDesk: no user found');
           const u = users.find((x) => String(x.id) === s.options.sev_user_id) ?? users[0];
           if (!s.options.sev_user_id) saveOptions(ctx.locationId, { ...s.options, sev_user_id: String(u.id) });
-          detail = `Verbunden – Ansprechpartner auf Rechnungen: ${String([u.firstName ?? u.fullname ?? '', u.lastName ?? ''].join(' ').trim() || u.username || u.id).slice(0, 80)}`;
+          detail = `Connected – contact person on invoices: ${String([u.firstName ?? u.fullname ?? '', u.lastName ?? ''].join(' ').trim() || u.username || u.id).slice(0, 80)}`;
         }
       } catch (e) {
         ok = false;
@@ -480,8 +480,8 @@ export const booksSyncModule: Module = {
     router.post('/api/books-sync/jobs/:id/retry', 'location', (ctx) => {
       const job = db.get('SELECT * FROM books_sync_jobs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       if (!job) throw notFound('Auftrag nicht gefunden');
-      if (job.status === 'done') throw new HttpError(409, 'Schon übertragen');
-      if (job.status === 'running') throw new HttpError(409, 'Läuft gerade');
+      if (job.status === 'done') throw new HttpError(409, 'Already transferred');
+      if (job.status === 'running') throw new HttpError(409, 'Already running');
       db.run(`UPDATE books_sync_jobs SET status = 'pending', attempts = 0, next_at = ?, last_error = '', updated_at = ? WHERE id = ?`, now(), now(), job.id);
       kick(ctx.locationId);
       return jobView(ctx.locationId, 'AND j.id = ?', [job.id], 1)[0];
@@ -491,8 +491,8 @@ export const booksSyncModule: Module = {
       const s = settings(ctx.locationId);
       if (!active(s)) throw new HttpError(409, 'Lexware Office / sevDesk ist nicht verbunden');
       const inv = loadInvoice(app, ctx.locationId, ctx.params.id);
-      if (!inv) throw notFound('Rechnung nicht gefunden');
-      if (inv.kind === 'estimate' || !inv.finalised_at) throw new HttpError(409, 'Nur festgeschriebene Rechnungen und Gutschriften lassen sich übertragen');
+      if (!inv) throw notFound('Invoice not found');
+      if (inv.kind === 'estimate' || !inv.finalised_at) throw new HttpError(409, 'Only finalised invoices and credit notes can be transferred');
       const job = enqueue(ctx.locationId, inv.id, s.provider, true);
       kick(ctx.locationId);
       return jobView(ctx.locationId, 'AND j.id = ?', [job.id], 1)[0];
@@ -513,7 +513,7 @@ export const booksSyncModule: Module = {
       );
       for (const r of rows) enqueue(ctx.locationId, r.id, s.provider);
       if (rows.length) {
-        log(ctx.locationId, s.provider, 'info', 'backfill', `${rows.length} ältere Belege ab ${since.split('-').reverse().join('.')} in die Warteschlange gestellt`);
+        log(ctx.locationId, s.provider, 'info', 'backfill', `${rows.length} older documents from ${since} queued`);
         kick(ctx.locationId);
       }
       return { queued: rows.length };
@@ -532,7 +532,7 @@ export const booksSyncModule: Module = {
       if (!s?.apiKey || s.provider !== provider) return { status: 'missing', detail: 'Not connected' };
       if (!s.enabled) return { status: 'info', detail: 'Pausiert' };
       const failed = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM books_sync_jobs WHERE location_id = ? AND status = 'failed'`, loc)!.n;
-      if (failed) return { status: 'partial', detail: `${failed} Beleg(e) mit Fehler` };
+      if (failed) return { status: 'partial', detail: `${failed} document(s) with errors` };
       if (s.row.last_test_ok === 0) return { status: 'partial', detail: `Test fehlgeschlagen: ${String(s.row.last_test_result).slice(0, 80)}` };
       return { status: 'ok', detail: 'Connected – invoices are synced' };
     };
@@ -541,7 +541,7 @@ export const booksSyncModule: Module = {
       ...PROVIDERS.map((p) => ({
         entry: {
           key: `books_${p}`,
-          name: `${PROVIDER_LABEL[p]} (Live-Sync)`,
+          name: `${PROVIDER_LABEL[p]} (live sync)`,
           category: 'Payments',
           icon: 'invoices',
           scope: 'location' as const,

@@ -85,7 +85,7 @@ export class BooksClient {
         continue;
       }
       if (r.status === 429 || r.status >= 500) {
-        if (attempt >= RETRIES) throw new BooksApiError(r.status, r.status === 429 ? `${this.vendor}: zu viele Anfragen – später erneut` : `${this.vendor} antwortet mit Fehler ${r.status}`);
+        if (attempt >= RETRIES) throw new BooksApiError(r.status, r.status === 429 ? `${this.vendor}: too many requests – try again later` : `${this.vendor} responded with error ${r.status}`);
         const ra = Number(header(r, 'retry-after'));
         await this.deps.sleep(Number.isFinite(ra) && ra > 0 ? Math.min(ra * 1000, 30_000) : Math.min(1000 * 2 ** attempt, 10_000));
         continue;
@@ -101,9 +101,9 @@ export class BooksClient {
       const own = String(data?.message ?? data?.error?.message ?? (Array.isArray(data?.IssueList) ? data.IssueList.map((i: any) => [i?.i18nKey, i?.source].filter(Boolean).join(' ')).join(', ') : '') ?? '').slice(0, 200);
       const msg =
         r.status === 401
-          ? `${this.vendor}: API-Schlüssel ungültig oder abgelaufen`
+          ? `${this.vendor}: API key invalid or expired`
           : r.status === 403
-            ? `${this.vendor}: keine Berechtigung für ${where}${own ? ` (${own})` : ''}`
+            ? `${this.vendor}: no permission for ${where}${own ? ` (${own})` : ''}`
             : r.status === 404
               ? `${this.vendor}: nicht gefunden (${where})`
               : `${this.vendor}: ${own || `HTTP ${r.status}`}`;

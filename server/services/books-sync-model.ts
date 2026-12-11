@@ -67,7 +67,7 @@ export function cleanOptions(input: Record<string, unknown> | undefined, cur: Pa
   }
   if (b.customer_number_field !== undefined) {
     const k = String(b.customer_number_field ?? '').trim();
-    if (k && !/^[A-Za-z0-9_]{1,60}$/.test(k)) throw new Error('Feld für die Kundennummer: Schlüssel eines eigenen Feldes (Buchstaben, Ziffern, _)');
+    if (k && !/^[A-Za-z0-9_]{1,60}$/.test(k)) throw new Error('Customer number field: key of a custom field (letters, digits, _)');
     o.customer_number_field = k;
   }
   for (const k of ['push_credit_notes', 'pull_payments', 'attach_pdf', 'mark_sent'] as const) if (b[k] !== undefined) o[k] = !!b[k];
@@ -207,7 +207,7 @@ export function lexVoucher(doc: DocSnapshot, o: LexVoucherInput): Record<string,
     totalTaxAmount: amount(groups.reduce((n, g) => n + g.tax_cents, 0)),
     taxType: 'net',
     ...(o.contactId ? { contactId: o.contactId, useCollectiveContact: false } : { useCollectiveContact: true }),
-    remark: clip(o.remark ?? `Aus HyperLevel übertragen: ${doc.title || doc.number}`, 250),
+    remark: clip(o.remark ?? `Transferred from HyperLevel: ${doc.title || doc.number}`, 250),
     voucherItems: groups.map((g) => ({ amount: amount(g.net_cents), taxAmount: amount(g.tax_cents), taxRatePercent: g.rate, categoryId: o.categoryId })),
   };
 }
@@ -247,7 +247,7 @@ function sevPositions(doc: DocSnapshot, unityId: string, kind: 'InvoicePos' | 'C
   });
   for (const d of doc.deductions ?? [])
     for (const g of d.groups ?? [])
-      pos.push({ objectName: kind, mapAll: true, quantity: 1, price: -amount(g.net_cents), priceNet: -amount(g.net_cents), name: clip(`Abzüglich Abschlagsrechnung ${d.number}`, 250), unity: { id: Number(unityId) || 1, objectName: 'Unity' }, taxRate: g.rate, positionNumber: pos.length });
+      pos.push({ objectName: kind, mapAll: true, quantity: 1, price: -amount(g.net_cents), priceNet: -amount(g.net_cents), name: clip(`Less progress invoice ${d.number}`, 250), unity: { id: Number(unityId) || 1, objectName: 'Unity' }, taxRate: g.rate, positionNumber: pos.length });
   return pos;
 }
 

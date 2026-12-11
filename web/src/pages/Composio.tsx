@@ -204,7 +204,7 @@ export function AppsHub({ tab = 'catalog' }: { tab?: string }) {
   );
 }
 
-/** Under the native catalogue: matching Composio apps (or the most used ones), with logo and „Verbinden“. */
+/** Under the native catalogue: matching Composio apps (or the most used ones), with logo and “Connect”. */
 function ComposioSuggestions({ q }: { q: string }) {
   const st = useLoad(() => api.get<Json>('/api/composio'), []);
   const [list, setList] = useState<Toolkit[] | null>(null);
@@ -926,7 +926,7 @@ function AiTest() {
   );
 }
 
-// --- Agentur → Integrationen → Einrichtung ----------------------------------------------------------------
+// --- Agency → Integrations → Set-up ----------------------------------------------------------------
 
 export function ComposioAgencySetup() {
   const s = useLoad(() => api.get<Json>('/api/agency/composio'), []);
