@@ -331,7 +331,7 @@ export function BoardView({ id }: { id: string }) {
                   <Icon name="plus" size={15} /> Widget hinzufügen
                 </button>
                 <Link to="boards/vorlagen" className="btn secondary">
-                  <Icon name="template" size={15} /> Vorlagen ansehen
+                  <Icon name="template" size={15} /> Browse templates
                 </Link>
               </div>
             )}

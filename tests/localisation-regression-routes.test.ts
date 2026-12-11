@@ -970,3 +970,57 @@ describe('localisation regression routes (owner-approved Attribution)', () => {
     expect(tour).not.toMatch(/Attribution & Werbung|Klicke auf \*\*Werbung|Tracking & Werbekonten/);
   });
 });
+
+describe('localisation regression routes (owner-approved Boards)', () => {
+  /** OWNER APPROVED /app/boards (+ Templates tab /app/boards/vorlagen) */
+  it('Boards list and Templates gallery chrome stays UK English', () => {
+    const list = read('web/src/boards/BoardList.tsx');
+    const tpl = read('web/src/boards/Templates.tsx');
+    const save = read('web/src/boards/TemplateSave.tsx');
+    const nav = read('web/src/boards/Nav.tsx');
+    const shelf = read('web/src/boards/Shelf.tsx');
+    const tour = read('web/src/tour/content/boards.ts');
+    const mod = read('server/modules/boards-templates.ts');
+    const svc = read('server/services/boards-templates.ts');
+
+    expect(list).toContain("['boards', 'My boards']");
+    expect(list).toContain("['vorlagen', 'Templates']");
+    expect(list).toContain('New board');
+    expect(list).toContain('Your first board');
+    expect(list).not.toMatch(/Meine Boards|Vorlagen|>Neues Board</);
+
+    expect(tpl).toContain('Search templates');
+    expect(tpl).toContain('Import template');
+    expect(tpl).toContain('Starters');
+    expect(tpl).toContain('My templates');
+    expect(tpl).toContain('Create board from this');
+    expect(tpl).toContain('Remove from Marketplace');
+    expect(tpl).toContain('I have read this and want to install the template.');
+    expect(tpl).not.toMatch(/Vorlage importieren|Meine Vorlagen|Zum Starten|Board daraus anlegen|Aus dem Marktplatz nehmen|Löschen|Exportieren|Wer sieht es\?|Nur ich|Das Team|Keine Vorlage passt/);
+
+    expect(save).toContain('Save as template');
+    expect(save).toContain('Publish in Marketplace');
+    expect(save).toContain('<h4 className="bd-h4">Review</h4>');
+    expect(save).toContain("['projekte', 'Projects']");
+    expect(save).not.toMatch(/Als Vorlage speichern|Im Marktplatz veröffentlichen|<h4 className="bd-h4">Prüfung<\/h4>|Projekte|Abbrechen|Wer darf sie benutzen/);
+
+    expect(nav).toContain('Templates');
+    expect(nav).not.toMatch(/>\s*Vorlagen\s*</);
+
+    expect(shelf).toContain('Board templates');
+    expect(shelf).toContain('View all');
+    expect(shelf).not.toMatch(/Board-Vorlagen|Alle ansehen|installiert/);
+
+    expect(tour).toContain("title: 'Living Boards: your workspace, the way you want it'");
+    expect(tour).toContain("title: 'Templates'");
+    expect(tour).not.toMatch(/dein Arbeitsplatz, wie du ihn willst|Vorlagen and – wenn jemand/);
+
+    expect(mod).toContain("Template not found");
+    expect(mod).toContain('Only admins can publish in');
+    expect(mod).not.toMatch(/Vorlage nicht gefunden|Nur Admins veröffentlichen/);
+
+    expect(svc).toContain("The board has no widgets.");
+    expect(svc).toContain("Reads data from");
+    expect(svc).not.toMatch(/Das Board hat keine Widgets|Liest Daten aus|Hat Schnellaktions-Knöpfe/);
+  });
+});

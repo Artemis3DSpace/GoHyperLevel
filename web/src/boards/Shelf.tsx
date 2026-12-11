@@ -11,13 +11,13 @@ export function BoardShelf() {
   const list = data?.marketplace ?? [];
   if (!list.length) return null;
   return (
-    <section className="bd-shelf" aria-label="Board-Vorlagen" data-tour="mk-board-shelf">
+    <section className="bd-shelf" aria-label="Board templates" data-tour="mk-board-shelf">
       <header>
         <h3>
-          <Icon name="boards" size={16} /> Board-Vorlagen <span className="bd-badge">{list.length}</span>
+          <Icon name="boards" size={16} /> Board templates <span className="bd-badge">{list.length}</span>
         </h3>
         <Link to="boards/vorlagen" className="btn ghost small">
-          Alle ansehen
+          View all
         </Link>
       </header>
       <div className="bd-shelf-row">
@@ -28,7 +28,7 @@ export function BoardShelf() {
               <Icon name={(t.icon || 'boards') as IconName} size={14} /> {t.name}
             </b>
             <span className="muted small">
-              {t.widgets} Widgets · von {t.author || 'unbekannt'} · {t.installs}× installiert
+              {t.widgets} widgets · by {t.author || 'unknown'} · {t.installs}× installed
             </span>
           </Link>
         ))}

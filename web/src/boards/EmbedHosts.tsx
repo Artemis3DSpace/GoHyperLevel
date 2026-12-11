@@ -16,7 +16,7 @@ export function EmbedHosts({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Schließen
+            Close
           </button>
           {data?.can_edit && (
             <button
@@ -26,7 +26,7 @@ export function EmbedHosts({ onClose }: { onClose: () => void }) {
                 if (await act(() => api.put('/api/boards/embed-hosts', { hosts }), 'Saved')) onClose();
               }}
             >
-              Speichern
+              Save
             </button>
           )}
         </>

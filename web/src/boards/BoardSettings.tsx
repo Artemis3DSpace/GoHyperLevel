@@ -120,7 +120,7 @@ export function BoardSettings({ board, admin, home, autoApply, onPatch, onReload
             <Icon name="copy" size={15} /> Duplizieren
           </button>
           <button type="button" className="btn secondary" onClick={() => setTpl(true)} disabled={!canEdit}>
-            <Icon name="template" size={15} /> Als Vorlage speichern
+            <Icon name="template" size={15} /> Save as template
           </button>
           <button
             type="button"
@@ -138,7 +138,7 @@ export function BoardSettings({ board, admin, home, autoApply, onPatch, onReload
           </button>
         </div>
       </Modal>
-      {tpl && <TemplateSave board={board} admin={admin} onClose={() => setTpl(false)} onDone={(t) => toast(`„${t.name}“ ist jetzt unter „Vorlagen“ zu finden`)} />}
+      {tpl && <TemplateSave board={board} admin={admin} onClose={() => setTpl(false)} onDone={(t) => toast(`“${t.name}” is now under “Templates”`)} />}
     </>
   );
 }

@@ -334,13 +334,13 @@ export const boardsModule: Module = {
       if (!key) return { state: blank, template: '', summary: 'Board angelegt' };
       const starter = starterByKey(key);
       const saved = starter ? undefined : db.get<{ id: string; name: string; icon: string; accent: string; widgets: string; scope: string; location_id: string }>('SELECT id, name, icon, accent, widgets, scope, location_id FROM board_templates WHERE id = ?', key);
-      if (!starter && !saved) throw notFound('Vorlage nicht gefunden');
+      if (!starter && !saved) throw notFound('Template not found');
       // A saved template belongs to its sub-account; only marketplace templates travel (and those need the consent route).
-      if (saved && saved.location_id !== ctx.locationId) throw notFound('Vorlage nicht gefunden');
+      if (saved && saved.location_id !== ctx.locationId) throw notFound('Template not found');
       const src = starter ?? { name: saved!.name, icon: saved!.icon, accent: saved!.accent, widgets: JSON.parse(saved!.widgets) };
       const r = stateFromTemplate({ name, icon: src.icon, accent: src.accent, widgets: src.widgets }, { ...env(ctx.locationId), strict: false });
-      if (r.errors.length) throw bad(`Die Vorlage lässt sich hier nicht anlegen: ${r.errors[0]}`);
-      return { state: r.state, template: key, summary: `Aus Vorlage „${src.name}“ angelegt` };
+      if (r.errors.length) throw bad(`The template cannot be created here: ${r.errors[0]}`);
+      return { state: r.state, template: key, summary: `Created from template “${src.name}”` };
     };
     app.services.boardsStart = startFor;
 

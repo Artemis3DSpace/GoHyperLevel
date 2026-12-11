@@ -4,7 +4,7 @@ import { Icon } from '../icons';
 import { Check, Field, Input, Modal, Select, Spinner, Textarea, act, useLoad } from '../ui';
 import type { BoardFull, TemplateItem, TemplateReview } from './types';
 
-const CATEGORIES: [string, string][] = [['vertrieb', 'Sales'], ['service', 'Service'], ['projekte', 'Projekte'], ['marketing', 'Marketing'], ['agentur', 'Agency'], ['sonstiges', 'Other']];
+const CATEGORIES: [string, string][] = [['vertrieb', 'Sales'], ['service', 'Service'], ['projekte', 'Projects'], ['marketing', 'Marketing'], ['agentur', 'Agency'], ['sonstiges', 'Other']];
 
 export function ReviewList({ review }: { review: TemplateReview }) {
   return (
@@ -38,13 +38,13 @@ export function TemplateSave({ board, admin, onClose, onDone }: { board: BoardFu
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button
             className="btn"
             disabled={!review || blocked || !name.trim()}
             onClick={async () => {
-              const r = await act(() => api.post<TemplateItem>('/api/board-templates', { board_id: board.id, name, description, category, scope, ...(market ? { approve: true, accept_warnings: read } : {}) }), market ? 'in Marktplatz veröffentlicht' : 'Template saved');
+              const r = await act(() => api.post<TemplateItem>('/api/board-templates', { board_id: board.id, name, description, category, scope, ...(market ? { approve: true, accept_warnings: read } : {}) }), market ? 'Published in Marketplace' : 'Template saved');
               if (r) {
                 onDone(r);
                 onClose();
@@ -56,40 +56,40 @@ export function TemplateSave({ board, admin, onClose, onDone }: { board: BoardFu
         </>
       }
     >
-      <p className="muted small">Eine Vorlage enthält nur die Anordnung und die Einstellungen der Widgets – keine Kontakte, Zahlen oder Zugangsdaten. Wer sie benutzt, sieht die Daten des eigenen Sub-Accounts.</p>
+      <p className="muted small">A template contains only the layout and widget settings – no contacts, figures or credentials. Whoever uses it sees data from their own sub-account.</p>
       <Field label="Name">
         <Input value={name} onChange={setName} maxLength={80} />
       </Field>
       <Field label="Description">
-        <Textarea value={description} onChange={setDescription} maxLength={600} rows={3} placeholder="Wofür is the Board gut?" />
+        <Textarea value={description} onChange={setDescription} maxLength={600} rows={3} placeholder="What is this board good for?" />
       </Field>
       <Field label="Category">
         <Select value={category} onChange={setCategory} options={CATEGORIES} />
       </Field>
       <div className="field">
-        <span>Wer darf sie benutzen?</span>
-        <div className="chips" role="radiogroup" aria-label="Wer darf sie benutzen?">
+        <span>Who may use it?</span>
+        <div className="chips" role="radiogroup" aria-label="Who may use it?">
           <button type="button" role="radio" aria-checked={!market} className={`chip${!market ? ' on' : ''}`} onClick={() => setScope('location')}>
-            Nur dieser Sub-Account
+            This sub-account only
           </button>
-          <button type="button" role="radio" aria-checked={market} className={`chip${market ? ' on' : ''}`} onClick={() => setScope('marketplace')} disabled={!admin} title={admin ? '' : 'the dürfen nur Admins'}>
-            Im Marktplatz veröffentlichen
+          <button type="button" role="radio" aria-checked={market} className={`chip${market ? ' on' : ''}`} onClick={() => setScope('marketplace')} disabled={!admin} title={admin ? '' : 'Only admins may publish'}>
+            Publish in Marketplace
           </button>
         </div>
       </div>
-      <h4 className="bd-h4">Prüfung</h4>
+      <h4 className="bd-h4">Review</h4>
       {loading && <Spinner />}
       {error && <p className="bd-error">{error}</p>}
       {review && <ReviewList review={review} />}
       {data && data.stripped.length > 0 && (
         <p className="muted small">
-          Nicht mitgenommen (gehören zu diesem Sub-Account, wer die Vorlage nutzt wählt sie neu): {data.stripped.join(', ')}.
+          Not included (belong to this sub-account; whoever uses the template chooses them again): {data.stripped.join(', ')}.
         </p>
       )}
       {market && review && (
         <div className="bd-consent">
-          {review.verdict === 'warn' && <Check checked={read} onChange={setRead} label="Ich habe die Hinweise gelesen." />}
-          <Check checked={approve} onChange={setApprove} label="Ich möchte diese Vorlage in Marktplatz veröffentlichen. Alle Sub-Accounts dieser Installation können sie then installieren." />
+          {review.verdict === 'warn' && <Check checked={read} onChange={setRead} label="I have read the notes." />}
+          <Check checked={approve} onChange={setApprove} label="I want to publish this template in the Marketplace. All sub-accounts in this installation can then install it." />
         </div>
       )}
     </Modal>
