@@ -33,7 +33,7 @@ async function tregGet(app: App, cfg: ConnectorConfig, path: string) {
 }
 
 async function test(app: App, cfg: ConnectorConfig): Promise<string> {
-  if (!base(cfg)) throw new Error('Treg-Basis-URL fehlt');
+  if (!base(cfg)) throw new Error('Treg base URL missing');
   const meta = await tregGet(app, cfg, '/meta');
   const platforms = await tregGet(app, cfg, '/catalog/platforms');
   const n = Array.isArray(platforms)
@@ -44,7 +44,7 @@ async function test(app: App, cfg: ConnectorConfig): Promise<string> {
   const label = meta && typeof meta === 'object' && 'name' in (meta as object)
     ? String((meta as { name: unknown }).name)
     : 'treg';
-  return `Verbunden mit ${label}${n !== undefined ? ` · ${n} Plattform-Einträge (Katalog)` : ''}`;
+  return `Connected with ${label}${n !== undefined ? ` · ${n} platform entries (catalogue)` : ''}`;
 }
 
 function cfgOrThrow(app: App, locationId: string): ConnectorConfig {
@@ -102,7 +102,7 @@ export const connectorTregModule: Module = {
             : body && typeof body === 'object'
               ? Object.keys(body as object).length
               : 0;
-          return `Treg Katalogsuche „${q}“: ${count} Ergebnis-Feld(er)`;
+          return `Treg catalogue search “${q}”: ${count} result field(s)`;
         },
       },
     });

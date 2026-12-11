@@ -768,3 +768,49 @@ describe('localisation regression routes (owner-approved Composio apps)', () => 
   });
 });
 
+describe('localisation regression routes (owner-approved Direct connections)', () => {
+  /** OWNER APPROVED /app/apps/direct */
+  it('Direct connections chrome stays UK English', () => {
+    const src = read('web/src/pages/Connectors.tsx');
+    const kit = read('server/services/app-kit.ts');
+    const sheets = read('server/modules/connector-sheets.ts');
+    const treg = read('server/modules/connector-treg.ts');
+    const work = read('server/modules/connector-apps-work.ts');
+    const biz = read('server/modules/connector-apps-biz.ts');
+
+    expect(src).toContain('data-tour="apps-direct"');
+    expect(src).toContain('Google Sheets connected');
+    expect(src).toContain("not set up");
+    expect(src).toContain('Test failed');
+    expect(src).toContain('Test connection');
+    expect(src).toMatch(/>\s*Save\s*</);
+    expect(src).toMatch(/>\s*Remove\s*</);
+    expect(src).toContain('Connect with Google');
+    expect(src).toContain('OAuth app missing');
+    expect(src).toContain('Apps → Direct connections');
+    expect(src).not.toMatch(/Direkt-Verbindungen|nicht eingerichtet|Test fehlgeschlagen|Verbindung testen|>Speichern<|>Entfernen<|>Mit Google verbinden|OAuth-App fehlt|Google Tabellen verbunden/);
+
+    expect(kit).toContain("label: 'Nango integration (OAuth instead of token)'");
+    expect(kit).toContain("placeholder: 'e.g. trello'");
+    expect(kit).not.toMatch(/Nango-Integration \(OAuth statt Token\)|z\. B\. trello/);
+
+    expect(work).toContain("label: 'Bot token'");
+    expect(work).toContain("label: 'Default channel'");
+    expect(work).toContain("steps: ['Slack: message in channel']");
+    expect(work).not.toMatch(/label: 'Bot-Token'|label: 'Standardkanal'|steps: \['Slack: Nachricht in Kanal'\]/);
+
+    expect(biz).toContain("label: 'Default audience (ID)'");
+    expect(biz).toContain("label: 'Shop address'");
+    expect(biz).toContain("label: 'Client secret'");
+    expect(biz).toContain("steps: ['Shopify: create discount code', 'Shopify: fetch order']");
+    expect(biz).not.toMatch(/label: 'Standard-Audience \(ID\)'|label: 'Shop-Adresse'|label: 'Client-Secret'|Shopify: Rabattcode erstellen/);
+
+    expect(sheets).toContain("messagePage('Connection failed'");
+    expect(sheets).toContain('Please allow access to Google Sheets when connecting.');
+    expect(sheets).not.toMatch(/Verbinden fehlgeschlagen|Bitte beim Verbinden den Zugriff auf Google Tabellen/);
+
+    expect(treg).toContain('platform entries (catalogue)');
+    expect(treg).toContain('Treg base URL missing');
+    expect(treg).not.toMatch(/Plattform-Einträge \(Katalog\)|Treg-Basis-URL fehlt/);
+  });
+});

@@ -42,11 +42,11 @@ export interface AppResult {
 
 export const NANGO_FIELD: ConnectorField = {
   key: 'nango_integration',
-  label: 'Nango-Integration (OAuth statt Token)',
+  label: 'Nango integration (OAuth instead of token)',
   max: 100,
-  placeholder: 'z. B. trello',
+  placeholder: 'e.g. trello',
   pattern: /^[A-Za-z0-9_.-]{1,100}$/,
-  patternHint: 'Nur Buchstaben, Ziffern, Punkt, Minus und Unterstrich',
+  patternHint: 'Letters, digits, dot, hyphen and underscore only',
   help: 'Optional: name of the integration in Nango (Apps → Nango). Calls then run through Nango with OAuth and the token field stays empty.',
 };
 
