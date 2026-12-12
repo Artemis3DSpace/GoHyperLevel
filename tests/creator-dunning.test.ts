@@ -74,10 +74,10 @@ describe('maths', () => {
   });
 
   it('validates settings', () => {
-    expect(() => cleanLevels([{ days: 10 }, { days: 10 }])).toThrow('wachsen');
-    expect(() => cleanLevels([])).toThrow('Mahnstufen');
-    expect(() => cleanInv({ interest: { base_rate: 50 } })).toThrow('Basiszinssatz');
-    expect(() => cleanInv({ mode: 'sometimes' })).toThrow('Modus');
+    expect(() => cleanLevels([{ days: 10 }, { days: 10 }])).toThrow('increase');
+    expect(() => cleanLevels([])).toThrow('Dunning stages');
+    expect(() => cleanInv({ interest: { base_rate: 50 } })).toThrow('Base rate');
+    expect(() => cleanInv({ mode: 'sometimes' })).toThrow('Mode');
     expect(cleanInv({ interest: { base_rate: '2,5' } }).interest.base_rate).toBe(2.5);
     expect(cleanInv({ levels: [{ days: 5, fee_cents: 250 }] }).levels).toHaveLength(1);
   });
@@ -107,7 +107,7 @@ describe('failed subscription payments', () => {
     expect(cases).toHaveLength(1);
     expect(cases[0]).toMatchObject({ status: 'open', attempts: 1, product_name: 'Club', amount_cents: 2900, contact: { email }, stripe_subscription: sub });
     expect(lastEvents('dunning.started')).toHaveLength(1);
-    const m = mails(email, 'Mahnwesen');
+    const m = mails(email, 'Dunning');
     expect(m).toHaveLength(1);
     expect(m[0].subject).toContain('Club');
     expect(m[0].body).toMatch(new RegExp(`${t.app.baseUrl().replace(/\//g, '\\/')}/abo/[A-Za-z0-9_-]+\\.[A-Za-z0-9_-]+`));
@@ -119,18 +119,18 @@ describe('failed subscription payments', () => {
     const again = (await t.api.get('/api/dunning/cases')).data;
     expect(again).toHaveLength(1);
     expect(again[0].attempts).toBe(2);
-    expect(mails(email, 'Mahnwesen')).toHaveLength(1);
+    expect(mails(email, 'Dunning')).toHaveLength(1);
     expect(lastEvents('dunning.started')).toHaveLength(1);
   });
 
   it('sends the reminder on its day', async () => {
     t.app.db.run(`UPDATE dunning_cases SET first_failed_at = ? WHERE stripe_subscription = ?`, new Date(Date.now() - 3.2 * 864e5).toISOString(), sub);
     await t.app.services.dunning.sweep(true);
-    const m = mails(email, 'Mahnwesen');
+    const m = mails(email, 'Dunning');
     expect(m).toHaveLength(2);
-    expect(m[1].subject).toContain('Erinnerung');
+    expect(m[1].subject).toContain('Reminder');
     await t.app.services.dunning.sweep(true);
-    expect(mails(email, 'Mahnwesen')).toHaveLength(2); // not twice
+    expect(mails(email, 'Dunning')).toHaveLength(2); // not twice
     const c = (await t.api.get('/api/dunning/cases')).data[0];
     expect((await t.api.get(`/api/dunning/cases/${c.id}`)).data.events.map((e: any) => e.kind)).toEqual(expect.arrayContaining(['started', 'failed_again', 'message_first', 'message_reminder']));
   });
@@ -143,7 +143,7 @@ describe('failed subscription payments', () => {
     expect(tags(email)).not.toContain('kauf:club');
     expect(lastEvents('dunning.final_failed')).toHaveLength(1);
     expect(lastEvents('dunning.final_failed')[0].data).toMatchObject({ access: 'paused', productId: p.id });
-    expect(mails(email, 'Mahnwesen').at(-1)!.subject).toContain('pausiert');
+    expect(mails(email, 'Dunning').at(-1)!.subject).toContain('paused');
 
     await sendEvent(t, 'invoice.paid', stripeInvoice({ id: 'in_f1', sub, amount: 2900, metadata: meta, email }));
     const after = (await t.api.get('/api/dunning/cases')).data[0];
@@ -203,7 +203,7 @@ describe('failed subscription payments', () => {
     const contact = (await t.api.post('/api/contacts', { email: e3, first_name: 'Hanna' })).data;
     t.app.db.insert('dunning_cases', { id: 'case_hand', location_id: loc(), contact_id: contact.id, product_id: p.id, product_name: 'Club', stripe_subscription: 'sub_hand', stripe_invoice: 'in_hand', status: 'open', amount_cents: 2900, currency: 'EUR', attempts: 1, first_failed_at: new Date().toISOString(), last_failed_at: new Date().toISOString(), reminders: [], own_retries: [], created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
     expect((await t.api.post('/api/dunning/cases/case_hand/remind')).data.channels).toEqual(['email']);
-    expect(mails(e3, 'Mahnwesen')).toHaveLength(1);
+    expect(mails(e3, 'Dunning')).toHaveLength(1);
     expect((await t.api.post('/api/dunning/cases/case_hand/access', { on: false })).data.access_paused).toBe(true);
     expect((await t.api.post('/api/dunning/cases/case_hand/close', { reason: 'Kunde hat gekündigt' })).data).toMatchObject({ status: 'closed', closed_reason: 'Kunde hat gekündigt' });
     expect((await t.api.post('/api/dunning/cases/case_hand/close')).status).toBe(400);
@@ -234,13 +234,13 @@ describe('the billing page', () => {
     expect(link.url).toContain('/abo/');
     url = new URL(link.url).pathname;
     const html = await page();
-    expect(html).toContain('Abo &amp; Rechnungen');
+    expect(html).toContain('Subscription &amp; invoices');
     expect(html).toContain('Basic');
     expect(html).toContain('10,00');
-    expect(html).toContain('05.11.2026');
-    expect(html).toContain('Zahlungsmethode ändern');
-    expect(html).toContain('Zum Laufzeitende kündigen'); // cancelling is allowed by default (§ 312k BGB)
-    expect(html).not.toContain('Abo pausieren'); // pausing is not
+    expect(html).toContain('05/11/2026');
+    expect(html).toContain('Change payment method');
+    expect(html).toContain('Cancel at period end'); // cancelling is allowed by default (§ 312k BGB)
+    expect(html).not.toContain('Pause subscription'); // pausing is not
     expect(html).toMatch(/RE-\d+/); // the purchase invoice
     const res = await t.api.raw(url);
     expect(res.headers.get('cache-control')).toBe('no-store');
@@ -284,7 +284,7 @@ describe('the billing page', () => {
     expect(stripe.last(`/v1/customers/cus_bill`)!.params.get('invoice_settings[default_payment_method]')).toBe('pm_new_card');
     expect(stripe.last(`/v1/subscriptions/${sub}`)!.params.get('default_payment_method')).toBe('pm_new_card');
     expect(stripe.last('/v1/invoices/in_open1/pay')).toBeDefined();
-    expect(await (await t.api.raw(back.headers.get('location')!)).text()).toContain('Danke! Deine neue Zahlungsmethode');
+    expect(await (await t.api.raw(back.headers.get('location')!)).text()).toContain('Thank you! Your new payment method');
     // the same session twice changes nothing
     const n = stripe.calls.filter((c) => c.path === '/v1/customers/cus_bill').length;
     await t.api.raw(`${url}/karte?session_id=${sid}`, { redirect: 'manual' });
@@ -313,8 +313,8 @@ describe('the billing page', () => {
     expect(stripe.last(`/v1/subscriptions/${sub}`)!.params.get('cancel_at_period_end')).toBe('true');
     stripe.subs.get(sub).cancel_at_period_end = true;
     const html = await page();
-    expect(html).toContain('Gekündigt');
-    expect(html).toContain('Kündigung zurücknehmen');
+    expect(html).toContain('Cancelled');
+    expect(html).toContain('Withdraw cancellation');
     expect((await post('uncancel', { sub })).headers.get('location')).toContain('m=uncanceled');
     expect(stripe.last(`/v1/subscriptions/${sub}`)!.params.get('cancel_at_period_end')).toBe('false');
     stripe.subs.get(sub).cancel_at_period_end = false;
@@ -325,7 +325,7 @@ describe('the billing page', () => {
     expect((await post('pause', { sub })).headers.get('location')).toContain('m=paused');
     expect(stripe.last(`/v1/subscriptions/${sub}`)!.params.get('pause_collection[behavior]')).toBe('void');
     stripe.subs.get(sub).pause_collection = { behavior: 'void' };
-    expect(await page()).toContain('Abo fortsetzen');
+    expect(await page()).toContain('Resume subscription');
     expect((await post('resume', { sub })).headers.get('location')).toContain('m=resumed');
     stripe.subs.get(sub).pause_collection = null;
 
@@ -337,7 +337,7 @@ describe('the billing page', () => {
     const oneTime = await product({ name: 'Einmal', price_cents: 500 });
     expect((await t.api.put(`/api/dunning/products/${basic.id}`, { switch_to: [oneTime.id] })).status).toBe(400);
     await t.api.put(`/api/dunning/products/${basic.id}`, { switch_to: [pro.id] });
-    expect(await page()).toContain('Tarif wechseln');
+    expect(await page()).toContain('Switch plan');
     expect(tags(email)).toContain('kauf:basic');
     expect((await post('switch', { sub, product: pro.id })).headers.get('location')).toContain('m=switched');
     const sw = stripe.last(`/v1/subscriptions/${sub}`)!.params;
@@ -352,7 +352,7 @@ describe('the billing page', () => {
     // cancel immediately, when the product says so
     await t.api.put(`/api/dunning/products/${pro.id}`, { cancel_mode: 'now' });
     t.app.db.run(`UPDATE stripe_checkouts SET product_id = ? WHERE subscription = ?`, pro.id, sub);
-    expect(await page()).toContain('Sofort kündigen');
+    expect(await page()).toContain('Cancel immediately');
     await post('cancel', { sub });
     expect(stripe.subs.get(sub).status).toBe('canceled');
     expect(lastEvents('dunning.final_failed').length).toBeGreaterThan(0);
@@ -390,7 +390,7 @@ describe('Mahnstufen for invoices', () => {
     expect((await t.api.post('/api/dunning/run', {})).data).toMatchObject({ mode: 'off', created: [] });
     await t.api.put('/api/dunning/settings', { inv: { mode: 'approval' } });
     const dry = (await t.api.post('/api/dunning/run', { dry_run: true })).data;
-    expect(dry.due).toEqual([expect.objectContaining({ invoice_id: inv.id, level: 1, label: 'Zahlungserinnerung', days_overdue: 10, total_cents: 11900 })]);
+    expect(dry.due).toEqual([expect.objectContaining({ invoice_id: inv.id, level: 1, label: 'Payment reminder', days_overdue: 10, total_cents: 11900 })]);
     expect(await notices()).toHaveLength(0);
   });
 
@@ -400,8 +400,8 @@ describe('Mahnstufen for invoices', () => {
     expect(run.sent).toHaveLength(0);
     const list = await notices('?status=pending');
     expect(list).toHaveLength(1);
-    expect(list[0]).toMatchObject({ level: 1, label: 'Zahlungserinnerung', status: 'pending', total_cents: 11900, fee_cents: 0, contact: { name: 'Paula Privat' } });
-    expect(list[0].body).toContain('Rechnung RE-');
+    expect(list[0]).toMatchObject({ level: 1, label: 'Payment reminder', status: 'pending', total_cents: 11900, fee_cents: 0, contact: { name: 'Paula Privat' } });
+    expect(list[0].body).toContain('invoice RE-');
     // running again does not pile up
     expect((await t.api.post('/api/dunning/run', {})).data.created).toHaveLength(0);
     // edit, then send
@@ -409,11 +409,11 @@ describe('Mahnstufen for invoices', () => {
     expect(edited.edited).toBe(true);
     const sent = (await t.api.post(`/api/dunning/notices/${list[0].id}/send`)).data;
     expect(sent).toMatchObject({ status: 'sent', channels: ['email'] });
-    const m = mails('privat@kunde.de', 'Zahlungserinnerung');
+    const m = mails('privat@kunde.de', 'Payment reminder');
     expect(m).toHaveLength(1);
     expect(m[0].subject).toBe('Kurze Erinnerung');
     expect(m[0].body).toBe('Hallo Paula, bitte zahlen.');
-    expect(lastEvents('invoice.dunning_sent')[0].data).toMatchObject({ level: 1, level_key: 'reminder', label: 'Zahlungserinnerung', total_cents: 11900 });
+    expect(lastEvents('invoice.dunning_sent')[0].data).toMatchObject({ level: 1, level_key: 'reminder', label: 'Payment reminder', total_cents: 11900 });
     expect((await t.api.post(`/api/dunning/notices/${list[0].id}/send`)).status).toBe(400); // already sent
 
     // PDF: with a login and by the unguessable link
@@ -422,7 +422,7 @@ describe('Mahnstufen for invoices', () => {
     expect(pdf.headers.get('content-type')).toBe('application/pdf');
     const bytes = Buffer.from(await pdf.arrayBuffer());
     expect(bytes.subarray(0, 5).toString()).toBe('%PDF-');
-    expect(bytes.toString('latin1')).toContain('Zahlungserinnerung');
+    expect(bytes.toString('latin1')).toContain('Payment reminder');
     expect(bytes.toString('latin1')).toContain('119,00');
     const row = t.app.db.get<any>('SELECT token FROM dunning_notices WHERE id = ?', list[0].id)!;
     expect((await t.api.raw(`/mahnung/${row.token}/pdf`)).status).toBe(200);
@@ -435,18 +435,18 @@ describe('Mahnstufen for invoices', () => {
     await t.api.put('/api/dunning/settings', { inv: { mode: 'auto', min_gap_days: 0, levels: [{ days: 7, fee_cents: 0 }, { days: 21, fee_cents: 500 }, { days: 35, fee_cents: 1000 }] } });
     // the invoice is 40 days overdue: the first step is still the reminder
     const first = (await t.api.post('/api/dunning/run', {})).data;
-    expect(first.sent).toEqual([expect.objectContaining({ number: inv.number, label: 'Zahlungserinnerung', status: 'sent' })]);
+    expect(first.sent).toEqual([expect.objectContaining({ number: inv.number, label: 'Payment reminder', status: 'sent' })]);
     // and then, one run later, the next level – with interest from the 2nd level on
     const second = (await t.api.post('/api/dunning/run', {})).data;
     expect(second.sent).toHaveLength(1);
     const n = (await notices(`?invoice_id=${inv.id}`)).find((x) => x.level === 2)!;
-    expect(n).toMatchObject({ label: '1. Mahnung', status: 'sent', fee_cents: 500, flat_fee_cents: 4000, days_overdue: 40, interest_rate: 10.27 });
+    expect(n).toMatchObject({ label: '1st dunning notice', status: 'sent', fee_cents: 500, flat_fee_cents: 4000, days_overdue: 40, interest_rate: 10.27 });
     expect(n.interest_cents).toBe(Math.round((100000 * 0.1027 * 40) / 365));
     expect(n.total_cents).toBe(100000 + 500 + 4000 + n.interest_cents);
-    expect(mails('firma@kunde.de', '1. Mahnung')).toHaveLength(1);
-    const body = mails('firma@kunde.de', '1. Mahnung')[0].body as string;
+    expect(mails('firma@kunde.de', '1st dunning notice')).toHaveLength(1);
+    const body = mails('firma@kunde.de', '1st dunning notice')[0].body as string;
     expect(body).toContain('/mahnung/');
-    expect(body).toContain('Mahngebühr');
+    expect(body).toContain('late fee');
     // the third level waits for its day
     expect((await t.api.post('/api/dunning/run', {})).data.sent).toHaveLength(1);
     expect((await t.api.post('/api/dunning/run', {})).data.created).toHaveLength(0);
@@ -460,7 +460,7 @@ describe('Mahnstufen for invoices', () => {
     const voided = await mkInvoice(contactId, 30);
     expect((await t.api.post(`/api/dunning/invoices/${held.id}/hold`, { reason: 'Zahlungsvereinbarung' })).data.held).toBe(true);
     const overview = (await t.api.get('/api/dunning/invoices')).data as any[];
-    expect(overview.find((x) => x.id === held.id)).toMatchObject({ held: true, level: 0, next_label: 'Zahlungserinnerung' });
+    expect(overview.find((x) => x.id === held.id)).toMatchObject({ held: true, level: 0, next_label: 'Payment reminder' });
     await t.api.patch(`/api/invoices/${voided.id}`, { status: 'void' });
     const run = (await t.api.post('/api/dunning/run', {})).data;
     const ids = run.created.map((c: any) => c.invoice_id);
@@ -471,7 +471,7 @@ describe('Mahnstufen for invoices', () => {
     await t.api.patch(`/api/invoices/${paid.id}`, { status: 'paid' });
     await t.app.events.flush();
     const n = (await notices(`?invoice_id=${paid.id}`))[0];
-    expect(n).toMatchObject({ status: 'canceled', error: 'Rechnung ist bezahlt' });
+    expect(n).toMatchObject({ status: 'canceled', error: 'Invoice is paid' });
     // …and sending a notice for a paid invoice is refused even if the status was missed
     const later = await mkInvoice(contactId, 30);
     const made = (await t.api.post('/api/dunning/run', { invoice_id: later.id })).data.created[0];
@@ -501,7 +501,7 @@ describe('Mahnstufen for invoices', () => {
     expect(failed.error).toContain('Kanal');
     // preview of the amounts
     const pv = (await t.api.get(`/api/dunning/preview?invoice_id=${inv.id}&level=2`)).data;
-    expect(pv).toMatchObject({ level: 2, label: '1. Mahnung' });
+    expect(pv).toMatchObject({ level: 2, label: '1st dunning notice' });
     expect(pv.amounts.fee_cents).toBe(500);
     expect((await t.api.get('/api/dunning/preview?invoice_id=nope')).status).toBe(404);
   });

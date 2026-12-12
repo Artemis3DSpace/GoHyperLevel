@@ -148,7 +148,7 @@ describe('later dunning notices claim the fees of the earlier ones', () => {
     expect(second).toMatchObject({ level: 3, fee_cents: 1000, prior_fee_cents: 500, total_cents: 11500 });
     expect(second.body).toContain('115,00');
     const pdf = Buffer.from(await (await t.api.raw(`/mahnung/${second.token}/pdf`)).arrayBuffer()).toString('latin1');
-    expect(pdf).toContain('Mahngeb');
+    expect(pdf).toContain('Late fee');
     expect(pdf).toContain('5,00');
     expect(pdf).toContain('115,00');
     expect((await t.api.get(`/api/dunning/notices?invoice_id=${inv.id}`)).data.find((n: any) => n.id === second.id)).toMatchObject({ prior_fee_cents: 500 });

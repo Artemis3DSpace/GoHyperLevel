@@ -45,7 +45,7 @@ function CaseDialog({ id, onClose, onChanged }: { id: string; onClose: () => voi
             </button>
             {c.stripe_invoice && (
               <button className="btn secondary" onClick={() => run('retry', 'Payment retried')}>
-                Jetzt erneut einziehen
+                Retry payment now
               </button>
             )}
             {c.contact?.id && c.product_id && (
@@ -68,20 +68,20 @@ function CaseDialog({ id, onClose, onChanged }: { id: string; onClose: () => voi
     >
       <Facts
         rows={[
-          ['Contact', c.contact?.id ? <Link to={`contacts/${c.contact.id}`}>{c.contact.name || 'Open Contact'}</Link> : 'nicht zugeordnet'],
+          ['Contact', c.contact?.id ? <Link to={`contacts/${c.contact.id}`}>{c.contact.name || 'Open Contact'}</Link> : 'Unassigned'],
           ['Product', c.product_name],
           ['Amount', money(c.amount_cents, c.currency)],
           ['Status', <StatusBadge key="s" status={c.status} />],
           ['Attempts', c.attempts],
           ['First failure', dt(c.first_failed_at)],
-          ['Let\'s try again. ', c.next_attempt_at ? dt(c.next_attempt_at) : ''],
+          ['Next attempt', c.next_attempt_at ? dt(c.next_attempt_at) : ''],
           ['Access', c.access_paused ? 'paused' : 'active'],
           ['Reason', c.reason],
-          ['Wieder bezahlt', c.recovered_at ? dt(c.recovered_at) : ''],
+          ['Paid again', c.recovered_at ? dt(c.recovered_at) : ''],
           ['Closed', c.closed_reason],
         ]}
       />
-      <h4 style={{ margin: '16px 0 8px' }}>Verlauf</h4>
+      <h4 style={{ margin: '16px 0 8px' }}>History</h4>
       <div className="cr-list">
         {c.events.map((e: any, i: number) => (
           <Item key={i}>
@@ -111,7 +111,7 @@ function BillingLinkDialog({ onClose }: { onClose: () => void }) {
     if (r) setLink(r);
   };
   return (
-    <Modal title="Link to Public Administration" onClose={onClose}>
+    <Modal title="Billing management link" onClose={onClose}>
       <p className="cr-hint">The link opens a page where the person can manage payment method, invoices and subscription themselves — no login. It applies only to this person and expires.</p>
       {!pick ? (
         <>
@@ -135,13 +135,13 @@ function BillingLinkDialog({ onClose }: { onClose: () => void }) {
           </Item>
           <div className="actions" style={{ margin: '12px 0' }}>
             <button className="btn" onClick={() => make()}>
-              Link erzeugen
+              Create link
             </button>
             <button className="btn secondary" onClick={() => make('email')} disabled={!pick.email}>
-              Per E-Mail senden
+              Send by email
             </button>
             <button className="btn secondary" onClick={() => make('sms')} disabled={!pick.phone}>
-              Per SMS senden
+              Send by SMS
             </button>
           </div>
           {link && (
@@ -175,10 +175,10 @@ function CasesTab({ overview, reloadOverview }: { overview: any; reloadOverview:
       </SortableGrid>
       {overview && !overview.stripe.connected && (
         <Callout tone="warn">
-          <strong>Stripe is not connected.</strong> Without the Stripe webhook, dunning cannot see failed payments. Connect Stripe under <Link to="settings/stripe">Settings → Stripe</Link>; the required events are listed in the guide.
+          <strong>Stripe is not connected.</strong> Without the Stripe webhook, collections cannot see failed payments. Connect Stripe under <Link to="settings/stripe">Settings → Stripe</Link>; the required events are listed in the guide.
         </Callout>
       )}
-      {overview && overview.stripe.connected && !overview.settings.sub_enabled && <Callout tone="warn">Subscription-payment dunning is turned off (Settings tab).</Callout>}
+      {overview && overview.stripe.connected && !overview.settings.sub_enabled && <Callout tone="warn">Subscription-payment collections is turned off (Settings tab).</Callout>}
       <Panel
         title="Failed payments for subscriptions and instalments"
         sub="Who has not paid? Each case gets reminders with a link so the person can update their card themselves."
@@ -252,12 +252,12 @@ function NoticeDialog({ notice, onClose, onChanged }: { notice: any; onClose: ()
       footer={
         <>
           <a className="btn secondary" href={notice.pdf_url} target="_blank" rel="noreferrer">
-            PDF ansehen
+            View PDF
           </a>
           {live && (
             <>
-              <button className="btn secondary" onClick={async () => (await act(() => api.post(`/api/dunning/notices/${notice.id}/dismiss`), 'Verworfen')) && done('')()}>
-                Verwerfen
+              <button className="btn secondary" onClick={async () => (await act(() => api.post(`/api/dunning/notices/${notice.id}/dismiss`), 'Discarded')) && done('')()}>
+                Discard
               </button>
               <button className="btn" data-tour="notice-send" onClick={send}>
                 {dirty ? 'Save and send' : 'Send now'}
@@ -266,7 +266,7 @@ function NoticeDialog({ notice, onClose, onChanged }: { notice: any; onClose: ()
           )}
           {notice.status === 'sent' && (
             <button className="btn secondary" onClick={async () => confirmAsk('Send the same reminder again?') && (await act(() => api.post(`/api/dunning/notices/${notice.id}/resend`), 'Sent again')) && done('')()}>
-              Erneut senden
+              Send again
             </button>
           )}
         </>
@@ -320,16 +320,16 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
     if (await act(() => api.post(`/api/dunning/invoices/${inv.id}/notice`, { send: now }), now ? 'Reminder sent' : 'Draft ready for approval')) refresh();
   };
   const hold = async (inv: any, on: boolean) => {
-    const reason = on ? window.prompt('Reason for the dunning hold (e.g. “payment arrangement”)', '') : '';
+    const reason = on ? window.prompt('Reason for the reminder hold (e.g. “payment arrangement”)', '') : '';
     if (reason === null) return;
-    if (await act(() => api.post(`/api/dunning/invoices/${inv.id}/hold`, { on, reason }), on ? 'Dunning hold gesetzt' : 'Dunning hold aufgehoben')) refresh();
+    if (await act(() => api.post(`/api/dunning/invoices/${inv.id}/hold`, { on, reason }), on ? 'Reminder hold set' : 'Reminder hold lifted')) refresh();
   };
   return (
     <>
       <Callout tone={mode === 'off' ? 'warn' : 'info'} tour="dunning-mode">
         {mode === 'off' && (
           <>
-            <strong>Invoice dunning is off.</strong> It sends nothing until you turn it on — first with approval, later automatically if you prefer.{' '}
+            <strong>Invoice collections is off.</strong> It sends nothing until you turn it on — first with approval, later automatically if you prefer.{' '}
           </>
         )}
         {mode === 'approval' && (
@@ -339,7 +339,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
         )}
         {mode === 'auto' && (
           <>
-            <strong>Automatic:</strong> Due reminders go out immediately. A dunning hold per invoice is possible.{' '}
+            <strong>Automatic:</strong> Due reminders go out immediately. A reminder hold per invoice is possible.{' '}
           </>
         )}
         <button className="btn small secondary" onClick={goSettings}>
@@ -350,7 +350,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
         </button>
       </Callout>
       <div className="cr-panels two">
-        <Panel title="Awaiting approval" sub="check, Text anpassen, senden or verwerfen." tour="dunning-approval">
+        <Panel title="Awaiting approval" sub="Check amounts, edit the text, send or discard." tour="dunning-approval">
           {pending.data?.length ? (
             <div className="cr-list">
               {pending.data.map((n) => (
@@ -377,7 +377,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
                     <>
                       {inv.held ? (
                         <button className="btn small secondary" onClick={() => hold(inv, false)}>
-                          Lift dunning hold
+                          Lift reminder hold
                         </button>
                       ) : (
                         <>
@@ -392,7 +392,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
                             </button>
                           )}
                           <button className="btn small secondary" onClick={() => hold(inv, true)}>
-                            Dunning hold
+                            Reminder hold
                           </button>
                         </>
                       )}
@@ -404,8 +404,8 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
                     {inv.days_overdue} days overdue ·{' '}
                     {inv.last_status === 'pending'
                       ? `${inv.level_label} awaiting approval`
-                      : `Stand: ${inv.level_label}${inv.next_label ? ` · next ${inv.next_label} (${money(inv.next_total_cents, inv.currency)})` : ' · all stages complete'}`}
-                    {inv.held ? ' · Dunning hold' : ''}
+                      : `Stage: ${inv.level_label}${inv.next_label ? ` · next ${inv.next_label} (${money(inv.next_total_cents, inv.currency)})` : ' · all stages complete'}`}
+                    {inv.held ? ' · Reminder hold' : ''}
                   </div>
                 </Item>
               ))}
@@ -434,7 +434,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
       {open && <NoticeDialog notice={open} onClose={() => setOpen(null)} onChanged={refresh} />}
       {preview && (
         <Modal title="Dry run" onClose={() => setPreview(null)}>
-          <p className="cr-hint">This is how dunning would work now — nothing was sent or created.</p>
+          <p className="cr-hint">This is how collections would work now — nothing was sent or created.</p>
           {preview.due.length ? (
             <div className="cr-list">
               {preview.due.map((n: any) => (
@@ -442,7 +442,7 @@ function InvoicesTab({ overview, reloadOverview, goSettings }: { overview: any; 
                   <strong>{n.label}</strong> · Invoice {n.number}
                   <div className="cr-sub">
                     {n.days_overdue} days overdue · {money(n.total_cents ?? 0)}
-                    {n.held ? ' · Dunning hold – is skipped' : ''}
+                    {n.held ? ' · Reminder hold – skipped' : ''}
                   </div>
                 </Item>
               ))}
@@ -467,9 +467,9 @@ function BillingTab() {
   return (
     <>
       <Callout tone="info" tour="billing-intro">
-        Customers manage their subscription on a dedicated page: change payment method, view invoices, pause, cancel or switch plan — no login, via a personal link. The link appears in dunning emails, in the member area (“My subscription”), and from you at the click of a button. Here you set per subscription what is allowed.{' '}
+        Customers manage their subscription on a dedicated page: change payment method, view invoices, pause, cancel or switch plan — no login, via a personal link. The link appears in collection emails, in the member area (“My subscription”), and from you at the click of a button. Here you set per subscription what is allowed.{' '}
         <button className="btn small secondary" onClick={() => setLinking(true)}>
-          Link erzeugen
+          Create link
         </button>
       </Callout>
       <Panel title="Subscriptions and what customers may do" wide tour="billing-products">
@@ -482,9 +482,9 @@ function BillingTab() {
                 <strong>{p.name}</strong> <span className="muted">· {money(p.price_cents, p.currency)} / {p.recurring === 'year' ? 'Year' : 'Month'}</span>
                 <div className="cr-form-row" style={{ marginTop: 10 }}>
                   <Check checked={p.allow_cancel} onChange={(v) => save(p, { allow_cancel: v })} label="Cancellation allowed" />
-                  <Check checked={p.allow_pause} onChange={(v) => save(p, { allow_pause: v })} label="Pausieren erlaubt" />
+                  <Check checked={p.allow_pause} onChange={(v) => save(p, { allow_pause: v })} label="Pause allowed" />
                   <Field label="Cancellation takes effect">
-                    <Select value={p.cancel_mode} onChange={(v) => save(p, { cancel_mode: v })} options={[['period_end', 'zum Ende der bezahlten Zeit'], ['now', 'immediately']]} />
+                    <Select value={p.cancel_mode} onChange={(v) => save(p, { cancel_mode: v })} options={[['period_end', 'At the end of the paid period'], ['now', 'Immediately']]} />
                   </Field>
                 </div>
                 {products.data!.length > 1 && (
@@ -542,7 +542,7 @@ function SettingsTab() {
     <>
       <div className="cr-panels two">
         <Panel title="Subscription and installment payments" sub="What happens when a payment fails." tour="dunning-settings-sub" actions={<button className="btn small secondary" onClick={() => reset('sub')}>Defaults</button>}>
-          <Check checked={sub.enabled} onChange={(v) => setSub({ enabled: v })} label="Dunning for subscription payments enabled" />
+          <Check checked={sub.enabled} onChange={(v) => setSub({ enabled: v })} label="Collections for subscription payments enabled" />
           <Field label="Repeated collection attempts" hint={sub.retry_mode === 'stripe' ? 'Stripe retries itself (Smart Retries). Set count and window in the Stripe Dashboard under Settings → Subscriptions and emails → Failed payments.' : 'HyperLevel retries the open invoice itself on the days you set. Then turn off Stripe retries.'}>
             <Select value={sub.retry_mode} onChange={(v) => setSub({ retry_mode: v })} options={[['stripe', 'Stripe (Smart Retries)'], ['own', 'HyperLevel (custom days)']]} />
           </Field>
@@ -595,15 +595,15 @@ function SettingsTab() {
             </Field>
           </Fold>
         </Panel>
-        <Panel title="Invoices: reminders and dunning" sub="Stages, fees and default interest for overdue invoices." tour="dunning-settings-inv" actions={<button className="btn small secondary" onClick={() => reset('inv')}>Defaults</button>}>
+        <Panel title="Invoices: reminders and collections" sub="Stages, fees and default interest for overdue invoices." tour="dunning-settings-inv" actions={<button className="btn small secondary" onClick={() => reset('inv')}>Defaults</button>}>
           <Field label="Operations" hint="Start with approval: nothing goes out until you have seen it.">
             <Select value={inv.mode} onChange={(v) => setInv({ mode: v })} options={[['off', 'Off'], ['approval', 'With approval'], ['auto', 'Send automatically']]} />
           </Field>
           <div className="cr-form-row">
-            <Field label="Mindestabstand zwischen zwei Schreiben (Tage)">
+            <Field label="Minimum gap between notices (days)">
               <Input type="number" min={1} max={60} value={inv.min_gap_days} onChange={(v) => setInv({ min_gap_days: Math.max(1, Number(v) || 7) })} />
             </Field>
-            <Field label="Only invoices from (€)" hint="Do not dunning small amounts — counts the still-open amount">
+            <Field label="Only invoices from (€)" hint="Skip small amounts — counts the still-open amount">
               <Input inputMode="decimal" value={euroText(inv.min_amount_cents)} onChange={(v) => setInv({ min_amount_cents: parseEuro(v) ?? 0 })} />
             </Field>
           </div>
@@ -618,7 +618,7 @@ function SettingsTab() {
                 <Field label="Days after due date">
                   <Input type="number" min={1} max={365} value={l.days} onChange={(v) => setLevel(i, { days: Math.max(1, Number(v) || 1) })} />
                 </Field>
-                <Field label="Dunning fee (€)">
+                <Field label="Late fee (€)">
                   <Input inputMode="decimal" value={euroText(l.fee_cents)} onChange={(v) => setLevel(i, { fee_cents: parseEuro(v) ?? 0 })} />
                 </Field>
                 <Field label="Payment deadline (days)">
@@ -640,19 +640,19 @@ function SettingsTab() {
           {inv.interest.enabled && (
             <>
               <div className="cr-form-row">
-                <Field label="Basiszinssatz (% p. a.)" hint="Bundesbank — changes on 1 January and 1 July. Keep this up to date.">
+                <Field label="Base rate (% p. a.)" hint="Bundesbank — changes on 1 January and 1 July. Keep this up to date.">
                   <Input inputMode="decimal" value={String(inv.interest.base_rate).replace('.', ',')} onChange={(v) => setInv({ interest: { ...inv.interest, base_rate: Number(v.replace(',', '.')) || 0 } })} />
                 </Field>
-                <Field label="Aufschlag Verbraucher (%)" hint="gesetzlich 5">
+                <Field label="Consumer uplift (%)" hint="Statutory 5">
                   <Input inputMode="decimal" value={String(inv.interest.b2c_margin).replace('.', ',')} onChange={(v) => setInv({ interest: { ...inv.interest, b2c_margin: Number(v.replace(',', '.')) || 0 } })} />
                 </Field>
-                <Field label="Aufschlag Unternehmen (%)" hint="gesetzlich 9">
+                <Field label="Business uplift (%)" hint="Statutory 9">
                   <Input inputMode="decimal" value={String(inv.interest.b2b_margin).replace('.', ',')} onChange={(v) => setInv({ interest: { ...inv.interest, b2b_margin: Number(v.replace(',', '.')) || 0 } })} />
                 </Field>
               </div>
               <div className="cr-form-row">
-                <Field label="Kunde gilt als">
-                  <Select value={inv.interest.customer_type} onChange={(v) => setInv({ interest: { ...inv.interest, customer_type: v } })} options={[['auto', 'automatisch (Firma am Kontakt = Unternehmen)'], ['b2c', 'immer Verbraucher'], ['b2b', 'immer Unternehmen']]} />
+                <Field label="Customer treated as">
+                  <Select value={inv.interest.customer_type} onChange={(v) => setInv({ interest: { ...inv.interest, customer_type: v } })} options={[['auto', 'Automatic (company on contact = business)'], ['b2c', 'Always consumer'], ['b2b', 'Always business']]} />
                 </Field>
                 <Field label="Interest from stage">
                   <Select value={String(inv.interest.from_level)} onChange={(v) => setInv({ interest: { ...inv.interest, from_level: Number(v) } })} options={inv.levels.map((l: any, i: number) => [String(i + 1), `${i + 1}. ${l.label}`] as [string, string])} />
@@ -668,7 +668,7 @@ function SettingsTab() {
               </div>
             </>
           )}
-          <Callout tone="warn">This is not legal advice. Fees and interest must match the contract; for consumers, dunning fees are only permitted at the level of actual costs.</Callout>
+          <Callout tone="warn">This is not legal advice. Fees and interest must match the contract; for consumers, late fees are only permitted at the level of actual costs.</Callout>
         </Panel>
       </div>
       <div className="actions" style={{ marginTop: 14 }}>
@@ -684,9 +684,16 @@ export function Dunning({ tab: tabParam }: { tab?: string }) {
   const [tab, setTab] = useState(['cases', 'invoices', 'billing', 'settings'].includes(tabParam ?? '') ? tabParam! : 'cases');
   const overview = useLoad(() => api.get('/api/dunning/overview'), []);
   const pending = overview.data?.notices.pending ?? 0;
+  // Canonical UI route is /app/collections (legacy /app/dunning still loads this page).
+  useEffect(() => {
+    if (!location.pathname.startsWith('/app/dunning')) return;
+    const rest = location.pathname.replace(/^\/app\/dunning\/?/, '') || (tabParam ? tabParam : '');
+    history.replaceState(null, '', `/app/collections${rest ? `/${rest}` : ''}${location.search}`);
+    window.dispatchEvent(new Event('pghl:nav'));
+  }, [tabParam]);
   return (
     <div className="cr cr-dunning">
-      <PageHead title="Dunning" sub="Catch failed subscription and instalment payments, follow up on overdue invoices politely and in a compliant way — and let customers manage their own subscription.">
+      <PageHead title="Collections" sub="Catch failed subscription and instalment payments, follow up on overdue invoices politely and in a compliant way — and let customers manage their own subscription.">
         <Link to="payment-plans" className="btn secondary">
           Payment plans
         </Link>

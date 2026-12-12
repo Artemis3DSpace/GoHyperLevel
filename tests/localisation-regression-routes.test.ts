@@ -1647,6 +1647,49 @@ describe('localisation regression routes (owner-approved Dashboard)', () => {
   });
 });
 
+describe('localisation regression routes (Collections English)', () => {
+  /** Protect /app/collections (legacy /app/dunning redirect) + billing portal + default templates (await OWNER APPROVED). */
+  it('Collections admin chrome, defaults and billing portal stay UK English', () => {
+    const page = read('web/src/pages/Dunning.tsx');
+    const main = read('web/src/main.tsx');
+    const shell = read('web/src/i18n/en/shell.ts');
+    const model = read('server/services/dunning-model.ts');
+    const billing = read('server/modules/dunning-billing.ts');
+    const pdf = read('server/services/dunning-pdf.ts');
+
+    expect(main).toContain("['collections', 'push', 'Collections', 'payments']");
+    expect(main).toContain('collections: [Dunning]');
+    expect(shell).toContain("Mahnwesen: 'Collections'");
+    expect(page).toContain('title="Collections"');
+    expect(page).toContain('/app/collections');
+    expect(page).toContain('Retry payment now');
+    expect(page).toContain('Billing management link');
+    expect(page).toContain('Create link');
+    expect(page).toContain('Pause allowed');
+    expect(page).toContain('Minimum gap between notices (days)');
+    expect(page).toContain('Base rate (% p. a.)');
+    expect(page).toContain('Reminder hold');
+    expect(page).not.toMatch(/Jetzt erneut einziehen|Link erzeugen|Per E-Mail senden|Verlauf|Pausieren erlaubt|Mindestabstand|Basiszinssatz|Aufschlag Verbraucher|Kunde gilt als|nicht zugeordnet|Wieder bezahlt|Stand:|Zahlungserinnerung|noch keine|Mahnstopp|title=\"Dunning\"/);
+
+    expect(model).toContain("label: 'Payment reminder'");
+    expect(model).toContain("label: '1st dunning notice'");
+    expect(model).toContain('Your payment for');
+    expect(model).toContain("Zahlungserinnerung: 'Payment reminder'");
+    expect(model).toContain("'noch keine': 'None yet'");
+    expect(model).not.toMatch(/label: 'Zahlungserinnerung'|label: '1\. Mahnung'|Deine Zahlung für|Viele Grüße\\n/);
+
+    expect(billing).toContain('Subscription &amp; invoices');
+    expect(billing).toContain('Thank you! Your new payment method is saved');
+    expect(billing).toContain('Update payment method now');
+    expect(billing).not.toMatch(/Abo &amp; Rechnungen|Zahlungsmethode jetzt aktualisieren|Dein Abo ist pausiert|Link abgelaufen/);
+
+    expect(pdf).toContain('Late fees from earlier notices');
+    expect(pdf).toContain('Please transfer the amount by');
+    expect(pdf).toContain('Invoice ${i.reference.number}');
+    expect(pdf).not.toMatch(/Mahngebühren früherer Schreiben|Bitte überweisen Sie|Gesamtforderung|Rechnung \$\{i\.reference\.number\}/);
+  });
+});
+
 describe('localisation regression routes (owner-approved Reports)', () => {
   /** OWNER APPROVED /app/reports (+ /new builder, library, templates, schedules, dashboard view). */
   it('Reports tabs, builder default name and template catalog stay UK English', () => {

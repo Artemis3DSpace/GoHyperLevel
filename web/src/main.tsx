@@ -186,7 +186,7 @@ const NAV: (['group', string] | NavItem)[] = [
   ['shop', 'cart', 'Online store', 'payments'],
   ['gift-cards', 'gift', 'Gift cards', 'payments'],
   ['payment-plans', 'repeat', 'Payment plans', 'payments'],
-  ['dunning', 'push', 'Dunning', 'payments'],
+  ['collections', 'push', 'Collections', 'payments'],
   ['sepa', 'bank', 'SEPA', 'payments'],
   ['affiliates', 'affiliates', 'Affiliates', 'payments'],
   ['calc', 'calculator', 'Profit calculator', 'payments'],
@@ -219,7 +219,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   contacts: [Contacts, ContactDetail], companies: [Companies], objects: [ObjectsPage], opportunities: [Opportunities], sales: [Sales], tasks: [Tasks], pm: [Pm], time: [PmTime], profit: [PmProfit], tickets: [Tickets],
   'help-center': [KnowledgeBase], surveys: [Surveys], campaigns: [Campaigns], workflows: [Workflows], social: [Social], 'video-studio': [VideoStudio],
   'ki-studio': [KiStudio], 'ai-studio': [AiStudio], attribution: [Attribution], ads: [AdsManager], 'lead-scoring': [LeadScoring], funnels: [Funnels], forms: [Forms], courses: [Courses],
-  community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], dunning: [Dunning], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
+  community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], collections: [Dunning], dunning: [Dunning], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
   agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], 'switch-over': [UmzugAssistent], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
 };
@@ -367,7 +367,8 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <Webinars id={id} tab={route[2]} />;
     case 'payment-plans':
       return <PaymentPlans tab={id} />;
-    case 'dunning':
+    case 'collections':
+    case 'dunning': // legacy alias → Collections
       return <Dunning tab={id} />;
     case 'sepa':
       return <Sepa tab={id} />;

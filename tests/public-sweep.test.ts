@@ -78,7 +78,7 @@ describe('PDFs with long names and addresses', () => {
 
   it('the dunning letter keeps the address clear of the date', () => {
     const letter: LetterInput = {
-      title: '1. Mahnung',
+      title: '1st dunning notice',
       brand: { name: longSeller.name, address: `${longSeller.street}, 10115 Berlin`, email: longSeller.email, iban: 'DE02120300000000202051', bic: 'BYLADEM1001', bank: 'DKB' },
       recipient: { name: longBuyer.name, company: `${LONG_COMPANY} Zweigniederlassung München`, address: longBuyer.street, postal_code: '80331', city: 'München' },
       date: '2026-10-05T10:00:00Z',
@@ -86,7 +86,7 @@ describe('PDFs with long names and addresses', () => {
       reference: { number: 'RE-1008', issued_at: '2026-09-01T10:00:00Z', due_at: '2026-09-15T10:00:00Z' },
       currency: 'EUR',
       amounts: { principal_cents: 10591, fee_cents: 500, interest_cents: 60, flat_fee_cents: 4000, total_cents: 15151, rate: 10.27, days: 20 },
-      levelLabel: '1. Mahnung',
+      levelLabel: '1st dunning notice',
       deadline: '12.10.2026',
       body: 'Hallo,\n\nbitte überweisen Sie den offenen Betrag.',
       invoiceUrl: 'https://crm.example.com/i/abc',

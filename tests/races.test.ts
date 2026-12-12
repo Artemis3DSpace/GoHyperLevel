@@ -164,7 +164,7 @@ describe('a dunning notice goes out once', () => {
     } finally {
       delayMs = 0;
     }
-    expect(sentTo(email, /Zahlungserinnerung/)).toBe(1);
+    expect(sentTo(email, /Payment reminder/)).toBe(1);
     expect(answers.map((a) => a.status).sort()).toEqual([200, 409]);
     expect(t.app.db.get<any>('SELECT status FROM dunning_notices WHERE id = ?', notice.id)!.status).toBe('sent');
   });
