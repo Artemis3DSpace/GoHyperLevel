@@ -57,8 +57,8 @@ export function Contracts() {
           <table className="t">
             <thead>
               <tr>
-                <th>Titel</th>
-                {kind === 'contract' && <th>Kunde</th>}
+                <th>Title</th>
+                {kind === 'contract' && <th>Customer</th>}
                 {kind === 'contract' && <th>Status</th>}
                 <th>Changed</th>
               </tr>
@@ -103,7 +103,7 @@ function NewContract({ templates, onClose }: { templates: any[]; onClose: () => 
             if (r) navigate(`contracts/${r.id}`);
           }}
         >
-          Anlegen
+          Create
         </button>
       }
     >
@@ -175,7 +175,7 @@ export function ContractEditor({ id }: { id: string }) {
         )}
         {!template && v.status !== 'draft' && (
           <a className="btn secondary" href={v.url} target="_blank" rel="noreferrer">
-            Ansehen
+            View
           </a>
         )}
         {!template && ['sent', 'viewed'].includes(v.status) && (
@@ -195,7 +195,7 @@ export function ContractEditor({ id }: { id: string }) {
             <Input value={v.title} onChange={(x) => set({ title: x })} disabled={locked} />
           </Field>
           {!template && (
-            <Field label="Unterzeichner (Kontakt)">
+            <Field label="Signer (contact)">
               <ContactPick value={v.contact_id} onChange={(x) => set({ contact_id: x })} disabled={locked} />
             </Field>
           )}
@@ -213,7 +213,7 @@ export function ContractEditor({ id }: { id: string }) {
               </>
             ) : v.status === 'declined' ? (
               <>
-                <p>Abgelehnt am {d(v.signed_at)}.</p>
+                <p>Declined on {d(v.signed_at)}.</p>
                 {v.decline_reason && <p className="muted">„{v.decline_reason}“</p>}
               </>
             ) : v.status === 'draft' ? (
@@ -221,7 +221,7 @@ export function ContractEditor({ id }: { id: string }) {
             ) : (
               <>
                 <p>Sent on {d(v.sent_at)}{v.viewed_at ? `, opened on ${d(v.viewed_at)}` : ', not opened yet'}.</p>
-                <Field label="Link zum Unterschreiben">
+                <Field label="Link to sign">
                   <CodeBox text={v.url} />
                 </Field>
               </>
@@ -246,7 +246,7 @@ export function ContractEditor({ id }: { id: string }) {
 
 function SendContract({ contract, onClose, onSent }: { contract: any; onClose: () => void; onSent: () => void }) {
   const [channel, setChannel] = useState('email');
-  const [subject, setSubject] = useState('Bitte unterschreiben: {{contract.title}}');
+  const [subject, setSubject] = useState('Please sign: {{contract.title}}');
   const [body, setBody] = useState('Hello {{contact.first_name|}},\n\nhere is the contract “{{contract.title}}” to read and sign:\n{{contract.url}}\n\nKind regards\n{{location.name}}');
   return (
     <Modal
@@ -258,12 +258,12 @@ function SendContract({ contract, onClose, onSent }: { contract: any; onClose: (
           onClick={async () => {
             const r = await act(() => api.post(`/api/contracts/${contract.id}/send`, { channel, subject, body }));
             if (r) {
-              toast(r.message?.status === 'failed' ? `Nicht gesendet: ${r.message.error}` : 'Sent');
+              toast(r.message?.status === 'failed' ? `Not sent: ${r.message.error}` : 'Sent');
               onSent();
             }
           }}
         >
-          Senden
+          Send
         </button>
       }
     >
@@ -273,7 +273,7 @@ function SendContract({ contract, onClose, onSent }: { contract: any; onClose: (
           <Input value={subject} onChange={setSubject} />
         </Field>
       )}
-      <Field label="Nachricht ({{contract.url}} = Link)">
+      <Field label="Message ({{contract.url}} = link)">
         <Textarea value={body} onChange={setBody} rows={7} />
       </Field>
     </Modal>

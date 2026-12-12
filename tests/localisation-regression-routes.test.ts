@@ -1472,3 +1472,41 @@ describe('localisation regression routes (owner-approved Contacts)', () => {
     expect(model).not.toMatch(/Einwilligung erteilt|Altbestand \(ohne Nachweis\)|Nicht stören \(DND\) aktiv/);
   });
 });
+
+describe('localisation regression routes (owner-approved Contracts)', () => {
+  /** OWNER APPROVED /app/contracts — list, templates, editor, send modal, signing pages, tour. */
+  it('Contracts list, editor, seed template and tour stay UK English', () => {
+    const page = read('web/src/pages/Contracts.tsx');
+    const tour = read('web/src/tour/content/revenue.ts');
+    const seed = read('server/services/demo-seed.ts');
+    const mod = read('server/modules/contracts.ts');
+
+    expect(page).toContain('title="Contracts"');
+    expect(page).toContain("['contract', 'Contracts']");
+    expect(page).toContain("['template', 'Templates']");
+    expect(page).toContain('<th>Title</th>');
+    expect(page).toContain('<th>Customer</th>');
+    expect(page).toContain('Signer (contact)');
+    expect(page).toContain('Link to sign');
+    expect(page).toContain('Please sign: {{contract.title}}');
+    expect(page).toMatch(/>\s*Create\s*</);
+    expect(page).toMatch(/>\s*Send\s*</);
+    expect(page).toMatch(/>\s*View\s*</);
+    expect(page).not.toMatch(/<th>Titel<\/th>|<th>Kunde<\/th>|Unterzeichner \(Kontakt\)|Link zum Unterschreiben|Bitte unterschreiben|Anlegen|Senden|Ansehen|Nachricht \(/);
+
+    expect(tour).toContain("id: 'contracts'");
+    expect(tour).toContain('Sign contracts online');
+    expect(tour).toContain('Contract templates with placeholders');
+    expect(tour).not.toMatch(/Verträge online unterschreiben|Vertragsvorlagen mit Platzhaltern|Neuer Vertrag/);
+
+    expect(seed).toContain("title: 'Service agreement'");
+    expect(seed).toContain('Between {{location.name}} and {{contact.first_name}}');
+    expect(seed).toContain('As described in the proposal.');
+    expect(seed).not.toMatch(/Dienstleistungsvertrag|Zwischen \{\{location\.name\}\}|Wie im Angebot beschrieben/);
+
+    expect(mod).toContain("['Sent', when(c.sent_at)]");
+    expect(mod).toContain('Please sign.');
+    expect(mod).toContain('I have read the contract and agree');
+    expect(mod).not.toMatch(/\['Gesendet'|Bitte unterschreiben\.|Ich habe den Vertrag gelesen|Verbindlich unterschreiben/);
+  });
+});

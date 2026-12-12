@@ -212,7 +212,7 @@ export const JOURNEY: Tour[] = [
       { title: 'Webhook check', target: 'stripe-webhook', perm: 'settings', text: 'Steht hier „fehlt“, werden Zahlungen nicht automatisch verbucht. Die Anleitung steht direkt darunter.' },
       { title: 'Produkte & Kauf-Links', route: 'products', target: 'page-head', perm: 'payments', text: 'Leistungen with Preisen. with Stripe has jedes Produkt einen Kauf-Link (/buy/…), optional with Order-Bump, Upsell and Rabattcodes.' },
       { title: 'Buchhaltung mit Norman', text: 'Bezahlte invoices überträgt Claude over the MCP-Werkzeuge in Norman (Buchhaltung) – inklusive receipt. Zuständig is the Claude-Sitzung or. deine Steuerberatung; prüfe monatlich, ob alle invoices the Norman-Badge haben.' },
-      { title: 'Contracts', route: 'contracts', target: 'page-head', perm: 'payments', text: 'Verträge from Vorlagen, online unterschrieben, with checksum and Protokoll. Unterschriebene Verträge kannst du jederzeit as PDF drucken.' },
+      { title: 'Contracts', route: 'contracts', target: 'page-head', perm: 'payments', text: 'Contracts from templates, signed online, with a checksum and log. You can print signed contracts as a PDF at any time.' },
     ],
   },
   {

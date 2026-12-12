@@ -424,7 +424,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     }
 
     // --- contracts ------------------------------------------------------------------------------------
-    await call('POST', '/api/contracts', { kind: 'template', title: 'Service agreement', content: '# Service agreement\n\nZwischen {{location.name}} und {{contact.first_name}} {{contact.last_name}}.\n\n## Leistung\nWie im Angebot beschrieben.\n\nOrt, Datum: ________________' });
+    await call('POST', '/api/contracts', { kind: 'template', title: 'Service agreement', content: '# Service agreement\n\nBetween {{location.name}} and {{contact.first_name}} {{contact.last_name}}.\n\n## Services\nAs described in the proposal.\n\nPlace, date: ________________' });
 
     // --- per-business showcases -------------------------------------------------------------------------
     await seedCallScript(k);
