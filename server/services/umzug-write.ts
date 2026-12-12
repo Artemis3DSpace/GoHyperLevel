@@ -649,7 +649,7 @@ export class Writer {
       return void this.virtual.add(`form:${rec.ext}`);
     }
     const TYPES = ['text', 'email', 'phone', 'textarea', 'select', 'radio', 'checkbox', 'date', 'number'];
-    const fields = (rec.fields?.length ? rec.fields : [{ label: 'Vorname', type: 'text', required: true }, { label: 'E-Mail', type: 'email', required: true }]).slice(0, 60).map((f, i) => ({
+    const fields = (rec.fields?.length ? rec.fields : [{ label: 'First name', type: 'text', required: true }, { label: 'Email', type: 'email', required: true }]).slice(0, 60).map((f, i) => ({
       id: `f${i + 1}`,
       type: TYPES.includes(String(f.type)) ? String(f.type) : 'text',
       label: clip(f.label, 200) || `Feld ${i + 1}`,
@@ -660,8 +660,8 @@ export class Writer {
       value: '',
       show_if: null,
     }));
-    fields.push({ id: `f${fields.length + 1}`, type: 'consent', label: 'Ich stimme der Verarbeitung meiner Daten gemäß Datenschutzerklärung zu.', name: 'consent', required: true, options: [], placeholder: '', value: '', show_if: null });
-    const settings = { submit_text: 'Absenden', thank_you: 'Danke! Wir melden uns in Kürze.', tags: [], notify_team: true, umzug: { source: this.env.source, note: rec.note ?? 'Aus dem Umzug – bitte prüfen' } };
+    fields.push({ id: `f${fields.length + 1}`, type: 'consent', label: 'I agree to the processing of my data in line with the privacy notice.', name: 'consent', required: true, options: [], placeholder: '', value: '', show_if: null });
+    const settings = { submit_text: 'Submit', thank_you: 'Thank you! We will get back to you shortly.', tags: [], notify_team: true, umzug: { source: this.env.source, note: rec.note ?? 'From migration – please review' } };
     const name = clip(`${rec.name} (aus ${this.label}, bitte prüfen)`, 120);
     if (known && this.exists('forms', known.local)) {
       this.db.update('forms', known.local, { name, fields, settings, updated_at: now() }, this.loc);

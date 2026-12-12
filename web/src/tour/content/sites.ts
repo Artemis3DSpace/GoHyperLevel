@@ -136,7 +136,7 @@ export const SITES_TOURS: Tour[] = [
     steps: [
       { title: 'Forms', route: 'forms', target: 'page-head', text: 'Every Einsendung legt einen Kontakt to (or ergänzt ihn) and can Tags, a Opportunity and Workflows auslösen.' },
       { title: 'Deine Formulare', target: 'forms-list', optional: true, text: 'Typ, Felder, Einsendungen. „Öffnen ↗“ zeigt the öffentliche Formular.', missing: 'Noch keine Formulare – gleich legst du eins an.' },
-      { title: 'Templates', target: 'forms-templates', text: 'over zwanzig fertige deutsche Vorlagen: Lead-Qualifizierung, Kundenumfrage with NPS, Bewerbung, Event-Anmeldung, Quiz, Angebotsanfrage for Handwerker, Coaching-Erstgespräch … – with einem click as eigenes Formular.' },
+      { title: 'Templates', target: 'forms-templates', text: 'More than twenty ready-made templates: lead qualification, customer survey with NPS, job application, event registration, quiz, trades quote request, coaching intro call … – one click creates your own form.' },
       { title: 'New form', target: 'forms-new', kind: 'click', text: 'Los geht\'s – ein Formular ist in zwei Minuten fertig.', do: 'Klicke auf **+ Formular**.' },
       { title: 'Name & Typ', target: 'form-name', kind: 'fill', text: 'Formular = eine Seite; Umfrage = mehrere Schritte mit Bedingungen.', do: 'Please enter a name.', demo: { fill: 'Kontakt (Übung)' } },
       { title: 'Create', target: 'modal-foot', kind: 'navigate', to: 'forms/', text: 'Danach öffnet sich the Editor with the Standardfeldern.', do: 'Click on **Create**.' },

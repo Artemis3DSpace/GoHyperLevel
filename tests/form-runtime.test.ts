@@ -103,7 +103,7 @@ describe('what a page carries', () => {
     for (const gone of ['toDataURL', 'window.turnstile', 'Intl.NumberFormat', 'FileReader', '/partial', 'hover:hover', 'pf-stars', 'pf-sig', 'pf-rank', 'pf-slider']) expect(html, gone).not.toContain(gone);
     // markup that nothing uses is not written: no back button, no option letters, no captcha box
     for (const gone of ['pf-back', 'pf-key', 'pf-captcha', 'pf-hintkey', 'pf-progress']) expect(html, gone).not.toContain(gone);
-    expect(html).toContain('class="pf-next">Absenden</button>');
+    expect(html).toContain('class="pf-next">Submit</button>');
     expect(js).toContain('/track');
     expect(() => new Function(js)).not.toThrow();
   });

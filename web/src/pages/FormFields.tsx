@@ -289,10 +289,10 @@ export function TemplateGallery({ onClose }: { onClose: () => void }) {
             {rows.map((c) => (
               <div key={c.id} className="fd-card">
                 <div className="fd-card-head">
-                  <h3>{c.name}</h3>
+                  <h3>{t(c.name)}</h3>
                   <Badge tone={c.mode === 'typeform' ? 'purple' : 'gray'}>{c.mode === 'typeform' ? t('Question by question') : t('Classic')}</Badge>
                 </div>
-                <p className="muted small">{c.description}</p>
+                <p className="muted small">{t(c.description)}</p>
                 <div className="fd-feat">
                   <Badge>{t.plural(c.fields, { other: '{n} fields' })}</Badge>
                   {c.features.map((f) => (

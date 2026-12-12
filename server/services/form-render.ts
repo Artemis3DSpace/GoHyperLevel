@@ -80,8 +80,8 @@ function control(f: FormField, rt: FormRuntime, tf: boolean): string {
     case 'payment': {
       const p = f.product_id ? rt.products?.[f.product_id] : undefined;
       return p
-        ? `<div class="pf-pay"><strong>${escapeHtml(p.name)}</strong><span class="pf-price">${escapeHtml(p.price)}</span><small class="pf-muted">Nach dem Absenden geht es weiter zur sicheren Zahlung über Stripe.</small></div>`
-        : '<div class="pf-pay"><small class="pf-muted">Die Zahlung ist gerade nicht eingerichtet.</small></div>';
+        ? `<div class="pf-pay"><strong>${escapeHtml(p.name)}</strong><span class="pf-price">${escapeHtml(p.price)}</span><small class="pf-muted">After you submit, you continue to secure payment via Stripe.</small></div>`
+        : '<div class="pf-pay"><small class="pf-muted">Payment is not set up right now.</small></div>';
     }
     case 'calculator':
       return `<output class="pf-calc" aria-live="polite"><span class="pf-calc-v">0</span></output><input type="hidden" name="${nm}" value="">`;
@@ -126,7 +126,7 @@ export function renderForm(form: any, opts: RenderOptions = {}): string {
   const fid = `pf_${form.id}`;
   const showProgress = s.show_progress !== false && (tf || screens.length > 1);
   const danger = luminance(theme.card) < 0.4 ? '#fca5a5' : '#b91c1c';
-  const submitText = String(s.submit_text || 'Absenden');
+  const submitText = String(s.submit_text || 'Submit');
   const welcome = s.welcome && (s.welcome.title || s.welcome.text) ? s.welcome : null;
   const plan = planRuntime({ fields, settings: s, mode, screens: screens.length, welcome: !!welcome, progress: showProgress, standalone: !!opts.standalone, captcha: !!rt.captcha?.site_key, partial: !!rt.partial });
   const multi = plan.js.includes('nav');
@@ -135,27 +135,27 @@ export function renderForm(form: any, opts: RenderOptions = {}): string {
     id: form.id,
     ...(tf ? { tf: true, ...(s.auto_advance !== false ? { auto: true } : {}), ...(opts.standalone ? { standalone: true } : {}) } : {}),
     ...(s.redirect_url ? { redirect: s.redirect_url } : {}),
-    ...(multi && submitText !== 'Absenden' ? { submit: submitText } : {}),
+    ...(multi && submitText !== 'Submit' ? { submit: submitText } : {}),
     ...(rt.captcha?.site_key ? { ts: rt.captcha.site_key } : {}),
   };
   const spec = plan.rules ? leanSpec(clientSpec(fields, s, mode), plan.formulas) : null;
   // a form with one screen needs no "back" and says what the button does from the start
-  const next = multi ? (tf ? 'OK' : 'Weiter') : submitText;
+  const next = multi ? (tf ? 'OK' : 'Next') : submitText;
   return `
 <div id="${rid}" class="pf pf-${tf ? 'tf' : 'classic'}${opts.standalone ? ' pf-standalone' : ''}" style="${escapeHtml(themeVars(theme))};--pf-danger:${danger}">
 <style>${formStyle(plan)}</style>
 <div class="pf-inner">
-${showProgress ? '<div class="pf-progress" role="progressbar" aria-label="Fortschritt"><div class="pf-bar"><i></i></div><span class="pf-count"></span></div>' : ''}
-${welcome ? `<section class="pf-welcome"><h1>${escapeHtml(welcome.title)}</h1>${welcome.text ? `<p>${escapeHtml(welcome.text)}</p>` : ''}<button type="button" class="pf-start">${escapeHtml(welcome.button || 'Los geht’s')}</button></section>` : ''}
+${showProgress ? '<div class="pf-progress" role="progressbar" aria-label="Progress"><div class="pf-bar"><i></i></div><span class="pf-count"></span></div>' : ''}
+${welcome ? `<section class="pf-welcome"><h1>${escapeHtml(welcome.title)}</h1>${welcome.text ? `<p>${escapeHtml(welcome.text)}</p>` : ''}<button type="button" class="pf-start">${escapeHtml(welcome.button || 'Let’s go')}</button></section>` : ''}
 <form id="${fid}" class="pghl-form" novalidate>
   <div class="pf-stack">${screens.map((sc, i) => `<section class="pghl-step" data-step="${i}" data-state="${i ? 'after' : 'active'}">${sc.fields.map((f) => question(f, rt, tf)).join('\n')}</section>`).join('\n')}</div>
   <input type="text" name="_hp" tabindex="-1" autocomplete="off" style="position:absolute;left:-9999px" aria-hidden="true">
   ${rt.captcha?.site_key ? '<div class="pf-captcha" hidden></div>' : ''}
-  <div class="pf-nav">${multi ? '<button type="button" class="pf-back" hidden>Zurück</button>' : ''}<button type="button" class="pf-next">${escapeHtml(next)}</button>${tf ? '<span class="pf-hintkey">Drücke <kbd>Enter ↵</kbd></span>' : ''}</div>
+  <div class="pf-nav">${multi ? '<button type="button" class="pf-back" hidden>Back</button>' : ''}<button type="button" class="pf-next">${escapeHtml(next)}</button>${tf ? '<span class="pf-hintkey">Press <kbd>Enter ↵</kbd></span>' : ''}</div>
   <div class="error" data-err role="alert"></div>
 </form>
-<div id="${fid}_done" class="pf-done" hidden>${escapeHtml(s.thank_you || 'Danke! Wir melden uns in Kürze.')}</div>
-<noscript><p class="error">Bitte JavaScript einschalten, um das Formular abzusenden.</p></noscript>
+<div id="${fid}_done" class="pf-done" hidden>${escapeHtml(s.thank_you || 'Thank you! We will get back to you shortly.')}</div>
+<noscript><p class="error">Please enable JavaScript to submit this form.</p></noscript>
 </div>
 </div>
 ${rt.captcha?.site_key ? `<script src="${TURNSTILE_SRC}" async defer data-category="necessary"></script>` : ''}

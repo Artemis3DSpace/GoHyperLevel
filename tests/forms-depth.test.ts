@@ -30,8 +30,8 @@ describe('template gallery', () => {
   it('lists the templates and opens every one as a working form', async () => {
     const list = (await t.api.get('/api/forms/templates')).data;
     expect(list.templates.length).toBeGreaterThanOrEqual(20);
-    expect(list.categories).toEqual(expect.arrayContaining(['Vertrieb', 'Umfragen', 'Personal', 'Events', 'Coaching']));
-    expect(list.templates.find((x: any) => x.id === 'lead-qualifizierung')).toMatchObject({ name: 'Lead-Qualifizierung', mode: 'typeform', features: expect.arrayContaining(['Sprünge', 'Punkte & Auswertung']) });
+    expect(list.categories).toEqual(expect.arrayContaining(['Sales', 'Surveys', 'HR', 'Events', 'Coaching']));
+    expect(list.templates.find((x: any) => x.id === 'lead-qualifizierung')).toMatchObject({ name: 'Lead qualification', mode: 'typeform', features: expect.arrayContaining(['Jumps', 'Points & scoring']) });
     const detail = (await t.api.get('/api/forms/templates/lead-qualifizierung')).data;
     expect(detail.fields.length).toBeGreaterThan(5);
     expect((await t.api.get('/api/forms/templates/gibtsnicht')).status).toBe(404);
@@ -194,32 +194,32 @@ describe('logic jumps', () => {
 describe('scoring, calculators and endings', () => {
   it('scores the lead template and routes by score', async () => {
     const lead = (await t.api.post('/api/forms/templates/lead-qualifizierung/use', {})).data;
-    const full = { team: '6 bis 20', budget: '1.000 bis 5.000 €', start: 'Sofort', entscheider: 'Ja, allein', first_name: 'Hanna', email: 'hanna@example.de', consent: 'ja' };
+    const full = { team: '6 to 20', budget: '€1,000 to €5,000', start: 'Straight away', entscheider: 'Yes, alone', first_name: 'Hanna', email: 'hanna@example.de', consent: 'ja' };
     const r = await submit(lead.id, full);
     expect(r.status).toBe(200);
-    expect(r.data.result).toMatchObject({ title: 'Das passt sehr gut!', text: expect.stringContaining('10 von 12 Punkten') });
+    expect(r.data.result).toMatchObject({ title: 'This looks like a great fit!', text: expect.stringContaining('10 of 12 points') });
     await settle();
     const scored = events.filter((e) => e.type === 'form.scored').at(-1)!;
-    expect(scored.data).toMatchObject({ formId: lead.id, values: { score: 10 }, ending: { title: 'Das passt sehr gut!', tag: 'lead:heiss' } });
+    expect(scored.data).toMatchObject({ formId: lead.id, values: { score: 10 }, ending: { title: 'This looks like a great fit!', tag: 'lead:heiss' } });
     const contact = (await t.api.get('/api/contacts?q=hanna')).data.contacts[0];
     expect(contact.tags).toEqual(expect.arrayContaining(['lead:heiss']));
     const [row] = await subs(lead.id);
-    expect(row.meta.score).toEqual({ values: { score: 10 }, ending: 'Das passt sehr gut!' });
+    expect(row.meta.score).toEqual({ values: { score: 10 }, ending: 'This looks like a great fit!' });
     // no budget: jumps to the contact data, score 0..., ending "kalt"
-    const cold = await submit(lead.id, { team: 'Nur ich', budget: 'Kein Budget', first_name: 'Kalle', email: 'kalle@example.de', consent: 'ja' });
-    expect(cold.data.result.title).toBe('Danke für dein Interesse');
+    const cold = await submit(lead.id, { team: 'Just me', budget: 'No budget', first_name: 'Kalle', email: 'kalle@example.de', consent: 'ja' });
+    expect(cold.data.result.title).toBe('Thank you for your interest');
     await settle();
     expect((await t.api.get('/api/contacts?q=kalle')).data.contacts[0].tags).toContain('lead:kalt');
     // required answers of the path still count
-    expect((await submit(lead.id, { budget: 'Bis 1.000 €', first_name: 'X', email: 'x@example.de', consent: 'ja' })).data.error).toMatch(/Bitte „/);
+    expect((await submit(lead.id, { budget: 'Up to €1,000', first_name: 'X', email: 'x@example.de', consent: 'ja' })).data.error).toMatch(/Please |Bitte /);
   });
 
   it('computes calculator fields on the server (a forged value is ignored) and can show the result', async () => {
     const maler = (await t.api.post('/api/forms/templates/preisrechner-maler/use', {})).data;
-    const r = await submit(maler.id, { flaeche: '85', fenster: '4', decke: 'Ja', richtpreis: '1', first_name: 'Rita', email: 'rita@example.de', consent: 'ja' });
+    const r = await submit(maler.id, { flaeche: '85', fenster: '4', decke: 'Yes', richtpreis: '1', first_name: 'Rita', email: 'rita@example.de', consent: 'ja' });
     expect(r.status).toBe(200);
     const [row] = await subs(maler.id);
-    expect(row.data['Dein Richtpreis (netto, ohne Gewähr)']).toBe('1.545,00 €');
+    expect(row.data['Your guide price (net, without warranty)']).toBe('1.545,00 €');
     // no points, no ending: nothing extra is returned
     expect(r.data.result).toBeUndefined();
     const f = await mk(

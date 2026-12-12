@@ -26,12 +26,12 @@ const SIGNATURE_MAX = 200 * 1024;
 const FILE_TYPES = /^(image\/(png|jpeg|gif|webp|heic)|application\/(pdf|zip|msword|vnd\.openxmlformats-officedocument\.[\w.]+|vnd\.ms-excel|vnd\.ms-powerpoint|vnd\.oasis\.opendocument\.[\w.]+)|text\/(plain|csv))$/;
 
 export const DEFAULT_FIELDS: FormField[] = [
-  { id: 'f1', type: 'text', label: 'Vorname', name: 'first_name', required: true },
-  { id: 'f2', type: 'text', label: 'Nachname', name: 'last_name' },
-  { id: 'f3', type: 'email', label: 'E-Mail', name: 'email', required: true },
-  { id: 'f4', type: 'phone', label: 'Telefon', name: 'phone' },
-  { id: 'f5', type: 'textarea', label: 'Nachricht', name: 'message' },
-  { id: 'f6', type: 'consent', label: 'Ich stimme der Verarbeitung meiner Daten gemäß Datenschutzerklärung zu.', name: 'consent', required: true },
+  { id: 'f1', type: 'text', label: 'First name', name: 'first_name', required: true },
+  { id: 'f2', type: 'text', label: 'Last name', name: 'last_name' },
+  { id: 'f3', type: 'email', label: 'Email', name: 'email', required: true },
+  { id: 'f4', type: 'phone', label: 'Phone', name: 'phone' },
+  { id: 'f5', type: 'textarea', label: 'Message', name: 'message' },
+  { id: 'f6', type: 'consent', label: 'I agree to the processing of my data in line with the privacy notice.', name: 'consent', required: true },
 ];
 
 const RESIZE_SCRIPT = `<script>new ResizeObserver(()=>parent.postMessage({pghlHeight:document.documentElement.scrollHeight},'*')).observe(document.body);</script>`;
@@ -314,7 +314,7 @@ export const formsModule: Module = {
       return { ...withUrls(f), capabilities: { captcha: !!captchaKeys(app, f.location_id), stripe: !!app.services.stripeKey?.(f.location_id) } };
     });
     router.post('/api/forms', 'location', (ctx) => {
-      const settingsIn = { submit_text: 'Absenden', thank_you: 'Danke! Wir melden uns in Kürze.', tags: [], notify_team: true, ...(ctx.body.settings ?? {}) };
+      const settingsIn = { submit_text: 'Submit', thank_you: 'Thank you! We will get back to you shortly.', tags: [], notify_team: true, ...(ctx.body.settings ?? {}) };
       const fields = ctx.body.fields ? cleanFields(ctx.body.fields, { productOk: productOk(ctx.locationId), mode: modeOf(settingsIn) }) : DEFAULT_FIELDS;
       checkContactFields(fields);
       const settings = cleanFormSettings(settingsIn, fields);

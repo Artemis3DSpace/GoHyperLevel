@@ -507,10 +507,10 @@ describe('themes', () => {
 });
 
 describe('template gallery', () => {
-  it('has at least 20 German templates that all open as valid forms', () => {
+  it('has at least 20 English templates that all open as valid forms', () => {
     expect(TEMPLATES.length).toBeGreaterThanOrEqual(20);
     expect(new Set(TEMPLATES.map((x) => x.id)).size).toBe(TEMPLATES.length);
-    for (const name of ['Lead-Qualifizierung', 'Kundenumfrage mit NPS', 'Bewerbung', 'Event-Anmeldung', 'Quiz mit Auswertung', 'Angebotsanfrage Handwerk', 'Coaching-Erstgespräch']) expect(TEMPLATES.map((x) => x.name), name).toContain(name);
+    for (const name of ['Lead qualification', 'Customer survey with NPS', 'Job application', 'Event registration', 'Quiz with results', 'Trades quote request', 'Coaching intro call']) expect(TEMPLATES.map((x) => x.name), name).toContain(name);
     for (const t of TEMPLATES) {
       const where = `${t.id}`;
       const draft = t.fields.map((x) => (x.type === 'payment' ? { ...x, product_id: 'p1' } : x));
@@ -538,10 +538,10 @@ describe('template gallery', () => {
 
   it('scores the lead template the way its text promises', () => {
     const t = templateById('lead-qualifizierung')!;
-    const { values } = computeValues(t.fields, t.settings, { team: '6 bis 20', budget: '1.000 bis 5.000 €', start: 'Sofort', entscheider: 'Ja, allein' });
+    const { values } = computeValues(t.fields, t.settings, { team: '6 to 20', budget: '€1,000 to €5,000', start: 'Straight away', entscheider: 'Yes, alone' });
     expect(values.score).toBe(10);
     expect(pickEnding(t.settings.endings, values)?.tag).toBe('lead:heiss');
-    expect(pickEnding(t.settings.endings, computeValues(t.fields, t.settings, { team: 'Nur ich', budget: 'Kein Budget' }).values)?.tag).toBe('lead:kalt');
+    expect(pickEnding(t.settings.endings, computeValues(t.fields, t.settings, { team: 'Just me', budget: 'No budget' }).values)?.tag).toBe('lead:kalt');
     const quiz = templateById('wissensquiz')!;
     const full = Object.fromEntries(quiz.fields.filter((x) => x.points).map((x) => [x.name, Object.keys(x.points!)[0]]));
     expect(computeValues(quiz.fields, quiz.settings, full).values.score).toBe(5);

@@ -76,7 +76,7 @@ describe.skipIf(!process.env.PGHL_BROWSER_TESTS || !playwright)('public forms in
       { id: 'f3', type: 'consent', label: 'Einverstanden', name: 'consent', required: true },
     ]);
     const { page, seen } = await open(f.id);
-    expect(await text(page, '.pf-next')).toBe('Absenden');
+    expect(await text(page, '.pf-next')).toBe('Submit');
     expect(await page.locator('.pf-back, .pf-progress, .pf-captcha').count()).toBe(0);
     await page.click('.pf-next');
     expect(await page.locator('.pf-q[data-bad="1"]').count()).toBe(3);
@@ -91,7 +91,7 @@ describe.skipIf(!process.env.PGHL_BROWSER_TESTS || !playwright)('public forms in
     await page.locator('.pf-q[data-name=consent] .pf-opt').click();
     await page.click('.pf-next');
     await done(page);
-    expect(await text(page, '.pf-done')).toMatch(/^Danke/);
+    expect(await text(page, '.pf-done')).toMatch(/^Thank you|^Danke/);
     expect(await page.locator('form.pghl-form').isVisible()).toBe(false);
     expect(sent(seen)).toMatchObject({ first_name: 'Erika', email: 'erika@example.de', consent: 'ja' });
     await page.waitForTimeout(200);
@@ -147,7 +147,7 @@ describe.skipIf(!process.env.PGHL_BROWSER_TESTS || !playwright)('public forms in
     expect(await page.locator('[name=nummer]').evaluate((e: HTMLInputElement) => e.disabled)).toBe(true);
     await page.click('.pf-next');
     expect(await text(page, '.pf-count')).toBe('Schritt 3 von 3');
-    expect(await text(page, '.pf-next')).toBe('Absenden');
+    expect(await text(page, '.pf-next')).toBe('Submit');
     await page.click('.pf-back');
     expect(await text(page, '.pf-count')).toBe('Schritt 1 von 3');
     await page.locator('.pf-opt', { hasText: 'Ja' }).click();
@@ -276,7 +276,7 @@ describe.skipIf(!process.env.PGHL_BROWSER_TESTS || !playwright)('public forms in
     await page.mouse.move(box.x + 120, box.y + 100, { steps: 6 });
     await page.mouse.up();
     await page.click('.pf-next');
-    expect(await text(page, '.pf-next')).toBe('Absenden');
+    expect(await text(page, '.pf-next')).toBe('Submit');
     await page.click('.pf-next');
     expect(await page.locator(`${active} .pf-q[data-bad="1"]`).count()).toBe(1);
     await page.locator(`${active} .pf-opt`).click();

@@ -1647,6 +1647,58 @@ describe('localisation regression routes (owner-approved Dashboard)', () => {
   });
 });
 
+describe('localisation regression routes (Form fields English)', () => {
+  /** Protect blank-form defaults, public renderer chrome, and template-use settings. */
+  it('new forms and public form chrome stay UK English at source', () => {
+    const forms = read('server/modules/forms.ts');
+    const render = read('server/services/form-render.ts');
+    const library = read('server/modules/form-library.ts');
+    const nav = read('server/assets/forms/nav.js');
+    const sites = read('server/services/site-templates.ts');
+    expect(forms).toContain("label: 'First name'");
+    expect(forms).toContain("label: 'Last name'");
+    expect(forms).toContain("label: 'Email'");
+    expect(forms).toContain("label: 'Phone'");
+    expect(forms).toContain("label: 'Message'");
+    expect(forms).toContain("label: 'I agree to the processing of my data in line with the privacy notice.'");
+    expect(forms).toContain("submit_text: 'Submit'");
+    expect(forms).toContain("thank_you: 'Thank you! We will get back to you shortly.'");
+    expect(forms).not.toMatch(/label: 'Vorname'|label: 'Nachname'|label: 'E-Mail'|label: 'Telefon'|label: 'Nachricht'|submit_text: 'Absenden'|Ich stimme der Verarbeitung/);
+    expect(render).toContain("s.submit_text || 'Submit'");
+    expect(render).toContain("s.thank_you || 'Thank you! We will get back to you shortly.'");
+    expect(render).toContain("multi ? (tf ? 'OK' : 'Next')");
+    expect(render).not.toMatch(/Absenden|Danke! Wir melden uns|Los geht|Zurück|Weiter'|Fortschritt|Bitte JavaScript/);
+    expect(library).toContain("submit_text: 'Submit'");
+    expect(library).not.toContain("submit_text: 'Absenden'");
+    expect(nav).toContain("CFG.submit||'Submit'");
+    expect(nav).toContain("'Question ':'Page '");
+    expect(nav).not.toMatch(/Absenden|Frage |Seite |'Weiter'/);
+    expect(sites).toContain("field('f1', 'text', 'First name', 'first_name', true)");
+    expect(sites).toContain("'I agree to the processing of my data in line with the privacy notice.'");
+    expect(sites).not.toMatch(/'Vorname'|'Nachname'|Datenschutzerklärung|Jetzt kostenlos|Nachricht senden/);
+  });
+});
+
+describe('localisation regression routes (Form templates English)', () => {
+  /** Protect form template gallery names, descriptions, categories and feature chips. */
+  it('form template catalogue stays UK English at source', () => {
+    const templates = read('server/services/form-templates.ts');
+    expect(templates).toContain("name: 'Contact form'");
+    expect(templates).toContain("name: 'Lead qualification'");
+    expect(templates).toContain("name: 'Customer survey with NPS'");
+    expect(templates).toContain("name: 'Job application'");
+    expect(templates).toContain("name: 'Event registration'");
+    expect(templates).toContain("name: 'Quiz with results'");
+    expect(templates).toContain("category: 'General'");
+    expect(templates).toContain("category: 'Sales'");
+    expect(templates).toContain("category: 'Trades & services'");
+    expect(templates).toContain("out.push('One question after another')");
+    expect(templates).toContain("out.push('Points & scoring')");
+    expect(templates).toContain("t('text', 'First name'");
+    expect(templates).not.toMatch(/name: 'Kontaktformular'|name: 'Lead-Qualifizierung'|name: 'Kundenumfrage mit NPS'|name: 'Bewerbung'|name: 'Event-Anmeldung'|name: 'Quiz mit Auswertung'|category: 'Allgemein'|category: 'Vertrieb'|category: 'Handwerk & Dienstleistung'|out\.push\('Sprünge'\)|out\.push\('Punkte & Auswertung'\)|t\('text', 'Vorname'/);
+  });
+});
+
 describe('localisation regression routes (Collections English)', () => {
   /** Protect /app/collections (legacy /app/dunning redirect) + billing portal + default templates (await OWNER APPROVED). */
   it('Collections admin chrome, defaults and billing portal stay UK English', () => {

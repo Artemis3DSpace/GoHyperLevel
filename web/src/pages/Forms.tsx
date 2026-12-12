@@ -272,7 +272,7 @@ export function FormEditor({ id }: { id: string }) {
                 </div>
               ))}
             </div>
-            <button className="btn small secondary" data-tour="form-add-field" onClick={() => (set({ fields: [...f.fields, { id: `f${Date.now()}`, type: 'text', label: t('New field'), name: `feld_${f.fields.length + 1}` }] }), setSel(f.fields.length))}>
+            <button className="btn small secondary" data-tour="form-add-field" onClick={() => (set({ fields: [...f.fields, { id: `f${Date.now()}`, type: 'text', label: t('New field'), name: `field_${f.fields.length + 1}` }] }), setSel(f.fields.length))}>
               {t('+ Field')}
             </button>
             {field && (
@@ -288,7 +288,7 @@ export function FormEditor({ id }: { id: string }) {
                 {!['page_break', 'heading'].includes(field.type) && (
                   <>
                     <Field label={t('Save to')} hint={t('Contact field, custom field – or only in the submission')}>
-                      <Select value={mapOptions.some((m) => m[0] === field.name) ? field.name : ''} onChange={(v) => setField(sel, { name: v || `feld_${sel + 1}` })} placeholder={t('Submission only')} options={mapOptions} />
+                      <Select value={mapOptions.some((m) => m[0] === field.name) ? field.name : ''} onChange={(v) => setField(sel, { name: v || `field_${sel + 1}` })} placeholder={t('Submission only')} options={mapOptions} />
                     </Field>
                     {['select', 'radio', 'checkbox', 'ranking', 'picture_choice'].includes(field.type) && (
                       <Field label={t('Options (one per line)')}>
