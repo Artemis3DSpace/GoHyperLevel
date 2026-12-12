@@ -6,25 +6,25 @@ import { B2B, COACH, ECOMMERCE, FEEDBACK, HANDWERK } from './mk-gallery-c.js';
 import type { CategoryKey, GalleryTemplate } from './mk-gallery-kit.js';
 
 /**
- * The template gallery: finished, responsive German e-mail designs in the email builder's own format (so every block can be
+ * The template gallery: finished, responsive UK English e-mail designs in the email builder's own format (so every block can be
  * edited in the designer), sorted by occasion, with search and a preview filled with sample data. The designs themselves are
  * built in mk-gallery-a/b/c.ts from the parts in mk-gallery-kit.ts.
  */
 
 export const CATEGORIES: { key: CategoryKey; label: string; description: string }[] = [
-  { key: 'newsletter', label: 'Newsletter', description: 'Regelmäßige Post an deine Liste' },
-  { key: 'angebot', label: 'Angebot & Rabatt', description: 'Aktionen, Gutscheine, Sonderpreise' },
-  { key: 'willkommen', label: 'Willkommen', description: 'Der erste Eindruck nach der Anmeldung' },
-  { key: 'event', label: 'Event & Einladung', description: 'Einladungen, Erinnerungen, Danke-Mails' },
-  { key: 'webinar', label: 'Webinar', description: 'Vom Einladen bis zum Nachfassen' },
-  { key: 'kurs', label: 'Kurs & Training', description: 'Start, Zugang, Motivation, Zertifikat' },
-  { key: 'rechnung', label: 'Rechnung & Zahlung', description: 'Versand, Erinnerung, Mahnung, Bestätigung' },
-  { key: 'feiertage', label: 'Feiertage & Saison', description: 'Grüße, Öffnungszeiten, Aktionstage' },
-  { key: 'b2b', label: 'B2B & Vertrieb', description: 'Ansprache, Fallstudie, Nachfassen' },
-  { key: 'coach', label: 'Coach & Beratung', description: 'Kennenlernen, Impulse, Kundenstimmen' },
-  { key: 'handwerk', label: 'Handwerk & Dienstleistung', description: 'Termin, Angebot, Wartung, Bewertung' },
-  { key: 'ecommerce', label: 'E-Commerce', description: 'Bestellung, Warenkorb, Versand, Nachkauf' },
-  { key: 'feedback', label: 'Feedback & Reaktivierung', description: 'Umfragen und Rückgewinnung' },
+  { key: 'newsletter', label: 'Newsletter', description: 'Regular mail to your list' },
+  { key: 'angebot', label: 'Offer & discount', description: 'Promotions, vouchers, special prices' },
+  { key: 'willkommen', label: 'Welcome', description: 'The first impression after signing up' },
+  { key: 'event', label: 'Event & invitation', description: 'Invitations, reminders, thank-you emails' },
+  { key: 'webinar', label: 'Webinar', description: 'From invite through to follow-up' },
+  { key: 'kurs', label: 'Course & training', description: 'Start, access, motivation, certificate' },
+  { key: 'rechnung', label: 'Invoice & payment', description: 'Send, reminder, chase, confirmation' },
+  { key: 'feiertage', label: 'Holidays & season', description: 'Greetings, opening hours, promotion days' },
+  { key: 'b2b', label: 'B2B & sales', description: 'Outreach, case study, follow-up' },
+  { key: 'coach', label: 'Coach & consulting', description: 'Intro calls, prompts, testimonials' },
+  { key: 'handwerk', label: 'Trades & services', description: 'Appointment, quote, service, review' },
+  { key: 'ecommerce', label: 'E-commerce', description: 'Order, cart, shipping, repurchase' },
+  { key: 'feedback', label: 'Feedback & reactivation', description: 'Surveys and win-back' },
 ];
 
 export const TEMPLATES: GalleryTemplate[] = [...NEWSLETTER, ...ANGEBOT, ...WILLKOMMEN, ...EVENT, ...WEBINAR, ...KURS, ...RECHNUNG, ...FEIERTAGE, ...B2B, ...COACH, ...HANDWERK, ...ECOMMERCE, ...FEEDBACK];
@@ -78,9 +78,9 @@ export const metaOf = (t: GalleryTemplate): TemplateMeta => ({ key: t.key, name:
 
 /** Merge fields for previews: a sample contact, the company, and the data a workflow trigger would bring. */
 export const sampleVars = (location: { name?: string; address?: string } = {}) => ({
-  contact: { first_name: 'Max', last_name: 'Mustermann', name: 'Max Mustermann', full_name: 'Max Mustermann', email: 'max@example.com', company: 'Musterfirma GmbH' },
-  location: { name: location.name || 'Muster GmbH', address: location.address || 'Musterstraße 1, 12345 Musterstadt' },
-  event: { product_name: 'Online-Kurs', recovery_url: 'https://example.com/buy/online-kurs', invoice: { number: 'RE-2026-1001' } },
+  contact: { first_name: 'Alex', last_name: 'Taylor', name: 'Alex Taylor', full_name: 'Alex Taylor', email: 'alex@example.com', company: 'Example Ltd' },
+  location: { name: location.name || 'Example Ltd', address: location.address || '1 High Street, London SW1A 1AA' },
+  event: { product_name: 'Online course', recovery_url: 'https://example.com/buy/online-course', invoice: { number: 'INV-2026-1001' } },
 });
 
 /** The finished HTML and text of a template with sample data (for the preview, never sent). */
@@ -90,7 +90,7 @@ export function preview(design: EmailDesign, location?: { name?: string; address
 }
 
 /**
- * The steps of the recipe "Warenkorbabbruch-Serie": three e-mails (the designs of the E-Commerce templates), waiting times, and a goal
+ * The steps of the recipe "Abandoned cart series": three e-mails (the designs of the E-Commerce templates), waiting times, and a goal
  * after each wait that ends the series as soon as the contact bought the product (the purchase takes the tag away).
  */
 export function ABANDONED_STEPS(): { type: string; [k: string]: unknown }[] {

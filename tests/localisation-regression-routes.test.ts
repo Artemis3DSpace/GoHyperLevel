@@ -1175,3 +1175,52 @@ describe('localisation regression routes (owner-approved Calls)', () => {
     expect(nodeLabels).not.toMatch(/Menü \(Tastenauswahl\)|label: 'Hauptmenü'/);
   });
 });
+
+describe('localisation regression routes (owner-approved Campaigns)', () => {
+  /** OWNER APPROVED /app/campaigns — Campaigns, Segments, Template gallery, Templates, Deliverability, Trigger links. */
+  it('Campaigns module chrome and gallery catalogs stay UK English', () => {
+    const shell = read('web/src/pages/Campaigns.tsx');
+    const gallery = read('web/src/pages/EmailGallery.tsx');
+    const deliverability = read('web/src/pages/Deliverability.tsx');
+    const tools = read('web/src/pages/DeliverabilityTools.tsx');
+    const cats = read('server/services/mk-gallery.ts');
+    const galleryA = read('server/services/mk-gallery-a.ts');
+    const warmup = read('server/services/mk-warmup.ts');
+    const reputation = read('server/services/mk-reputation.ts');
+    const kit = read('server/services/mk-gallery-kit.ts');
+
+    expect(shell).toContain("['gallery', 'Template gallery']");
+    expect(shell).toContain("['deliverability', 'Deliverability']");
+    expect(shell).toContain("['links', 'Trigger links']");
+    expect(shell).not.toMatch(/Vorlagengalerie|Zustellbarkeit|Trigger-Links/);
+
+    expect(gallery).toContain("t('{n} ready-made templates'");
+    expect(gallery).toContain("t('Search, e.g. discount, webinar, reminder, Easter …')");
+    expect(gallery).not.toMatch(/ready-made German templates|Rabatt, Webinar, Mahnung/);
+
+    expect(deliverability).toContain("t('Reputation')");
+    expect(tools).toContain("t('Also tag the contacts with “inactive”')");
+    expect(tools).not.toMatch(/inaktiv/);
+
+    expect(cats).toContain("label: 'Offer & discount'");
+    expect(cats).toContain("label: 'Holidays & season'");
+    expect(cats).toContain("label: 'Trades & services'");
+    expect(cats).not.toMatch(/Angebot & Rabatt|Feiertage & Saison|Handwerk & Dienstleistung|Willkommen'/);
+
+    expect(galleryA).toContain("name: 'Classic newsletter'");
+    expect(galleryA).toContain("name: 'Discount promotion'");
+    expect(galleryA).not.toMatch(/Klassischer Newsletter|Rabattaktion|Willkommensgeschenk/);
+
+    expect(warmup).toContain("label: 'Gentle (about 6 weeks)'");
+    expect(warmup).toContain("label: 'Standard (about 4 weeks)'");
+    expect(warmup).toContain("label: 'Brisk (about 2.5 weeks)'");
+    expect(warmup).not.toMatch(/Behutsam|Zügig|Mails am Tag/);
+
+    expect(reputation).toContain("few: 'too little data'");
+    expect(reputation).toContain("label: 'Spam complaints'");
+    expect(reputation).not.toMatch(/zu wenig Daten|Spam-Beschwerden|in Ordnung/);
+
+    expect(kit).toContain('Your code');
+    expect(kit).not.toMatch(/Dein Code/);
+  });
+});

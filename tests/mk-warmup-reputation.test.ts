@@ -72,7 +72,7 @@ describe('reputation: thresholds and warnings', () => {
     const warn = judge(counts({ bounced: 20 }));
     expect(warn.level).toBe('warn');
     expect(warn.issues[0]).toMatchObject({ metric: 'bounce', level: 'warn' });
-    expect(warn.issues[0].text).toContain('2 %');
+    expect(warn.issues[0].text).toContain('2%');
     expect(judge(counts({ bounced: 50 })).level).toBe('critical');
   });
 
@@ -97,13 +97,13 @@ describe('reputation: thresholds and warnings', () => {
     for (const i of j.issues) expect(i.tip.length).toBeGreaterThan(30);
   });
 
-  it('says "zu wenig Daten" for small sends, but still warns when complaints pile up', () => {
+  it('says "too little data" for small sends, but still warns when complaints pile up', () => {
     expect(MIN_SAMPLE).toBe(100);
     const few = judge({ sent: 40, bounced: 10, complained: 1, unsubscribed: 3, opened: 5, clicked: 1 });
     expect(few.level).toBe('few');
     expect(few.issues).toEqual([]);
     expect(judge({ sent: 40, bounced: 0, complained: 2, unsubscribed: 0, opened: 5, clicked: 1 }).level).toBe('critical');
-    expect(LEVEL_LABEL.few).toBe('zu wenig Daten');
+    expect(LEVEL_LABEL.few).toBe('too little data');
   });
 
   it('orders levels', () => {

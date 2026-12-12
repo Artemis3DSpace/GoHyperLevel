@@ -6,7 +6,7 @@ import { useT } from '../i18n';
 import './email-builder.css';
 
 /**
- * Template gallery: finished German e-mail designs by occasion, searchable, with a preview. A template is copied as the
+ * Template gallery: finished UK English e-mail designs by occasion, searchable, with a preview. A template is copied as the
  * sub-account's own template or onto a campaign draft and is then edited in the designer like any other design.
  */
 
@@ -18,7 +18,7 @@ interface Meta {
   description: string;
   subject: string;
   preheader: string;
-  formal: 'there' | 'sie';
+  formal: 'du' | 'sie';
   service: boolean;
 }
 
@@ -131,7 +131,7 @@ function DetailBody({ tkey, campaignId, onUsed, onDone }: { tkey: string; campai
             <dt>{t('Preview text')}</dt>
             <dd>{tpl.preheader}</dd>
             <dt>{t('Form of address')}</dt>
-            <dd>{tpl.formal === 'sie' ? t('Sie (formal)') : t('Du (personal)')}</dd>
+            <dd>{tpl.formal === 'sie' ? t('Formal') : t('Informal')}</dd>
           </dl>
           <p className="muted small" style={{ margin: 0 }}>{tpl.description}</p>
           {tpl.service && <p className="mk-note">{t('Service email for existing customer relationships (invoice, order) – no advertising. Marketing additions need consent.')}</p>}
@@ -185,14 +185,14 @@ export function EmailGallery({ campaignId, onUsed, onDone }: { campaignId?: stri
     <div data-tour="gallery-page">
       <div className="mk-gal-bar">
         <p className="muted mk-lead" style={{ margin: 0 }}>
-          {r.data ? t('{n} ready-made German templates', { n: de(r.data.total) }) : t('Ready-made German templates')} {t('for newsletters, offers, events, invoices and more – all easy to read on a phone too. Click a template, look at it, apply it and adjust it in the designer.')}
+          {r.data ? t('{n} ready-made templates', { n: de(r.data.total) }) : t('Ready-made templates')} {t('for newsletters, offers, events, invoices and more – all easy to read on a phone too. Click a template, look at it, apply it and adjust it in the designer.')}
         </p>
         <div className="mk-gal-search" data-tour="gallery-search">
           <input
             type="search"
             value={q}
             onChange={(e) => setQ(e.target.value)}
-            placeholder={t('Search, e.g. Rabatt, Webinar, Mahnung, Ostern …')}
+            placeholder={t('Search, e.g. discount, webinar, reminder, Easter …')}
             aria-label={t('Search templates')}
           />
         </div>
@@ -218,7 +218,7 @@ export function EmailGallery({ campaignId, onUsed, onDone }: { campaignId?: stri
               <span className="muted small">{x.description}</span>
               <span className="tags">
                 <Badge tone="gray">{x.category_label}</Badge>
-                {x.formal === 'sie' && <Badge tone="blue">{t('Formal (Sie)')}</Badge>}
+                {x.formal === 'sie' && <Badge tone="blue">{t('Formal')}</Badge>}
                 {x.service && <Badge tone="purple">{t('Service')}</Badge>}
               </span>
             </button>

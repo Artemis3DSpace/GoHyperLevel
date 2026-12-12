@@ -19,17 +19,17 @@ export type Metric = 'bounce' | 'complaint' | 'unsubscribe';
 
 /** Rates (0..1) from which a metric warns or is critical. Gmail/Yahoo/Microsoft ask for complaints below 0.3 % (aim for 0.1 %). */
 export const THRESHOLDS: Record<Metric, { warn: number; critical: number; label: string }> = {
-  bounce: { warn: 0.02, critical: 0.05, label: 'Bounce-Rate' },
-  complaint: { warn: 0.001, critical: 0.003, label: 'Spam-Beschwerden' },
-  unsubscribe: { warn: 0.005, critical: 0.01, label: 'Abmelderate' },
+  bounce: { warn: 0.02, critical: 0.05, label: 'Bounce rate' },
+  complaint: { warn: 0.001, critical: 0.003, label: 'Spam complaints' },
+  unsubscribe: { warn: 0.005, critical: 0.01, label: 'Unsubscribe rate' },
 };
 /** Below this many sent mails a rate says little; the level is "few" (unless complaints already pile up). */
 export const MIN_SAMPLE = 100;
 
 const TIPS: Record<Metric, string> = {
-  bounce: 'Zu viele Adressen sind unzustellbar. Adressen prüfen (Zustellbarkeit → Adressprüfung), alte oder gekaufte Listen nicht verwenden und Kontakte mit wiederholten Soft Bounces ausschließen.',
-  complaint: 'Zu viele Empfänger markieren die Mail als Spam. Nur an Kontakte mit Einwilligung senden, den Abmeldelink gut sichtbar halten, seltener und relevanter schreiben.',
-  unsubscribe: 'Viele melden sich ab. Betreff und Inhalt auf die Erwartung der Empfänger abstimmen, die Häufigkeit senken oder die Liste in Segmente teilen.',
+  bounce: 'Too many addresses are undeliverable. Check addresses (Deliverability → Address check), do not use old or bought lists, and exclude contacts with repeated soft bounces.',
+  complaint: 'Too many recipients mark the email as spam. Only send to contacts with consent, keep the unsubscribe link easy to find, and write less often and more relevantly.',
+  unsubscribe: 'Many people are unsubscribing. Match subject and content to what recipients expect, lower the frequency, or split the list into segments.',
 };
 
 export interface Rates {
@@ -54,7 +54,7 @@ export interface Issue {
   tip: string;
 }
 
-const pct = (r: number) => `${(Math.round(r * 10_000) / 100).toLocaleString('de-DE')} %`;
+const pct = (r: number) => `${(Math.round(r * 10_000) / 100).toLocaleString('en-GB')}%`;
 
 /** The verdict for some counts: ok, warn or critical (or "few" when there is too little data to say). */
 export function judge(c: Counts): { level: Level; issues: Issue[]; rates: Rates } {
@@ -69,7 +69,7 @@ export function judge(c: Counts): { level: Level; issues: Issue[]; rates: Rates 
     const level = rate >= t.critical ? 'critical' : rate >= t.warn ? 'warn' : null;
     if (!level) continue;
     const limit = level === 'critical' ? t.critical : t.warn;
-    issues.push({ metric: m, level, rate, text: `${t.label} ${pct(rate)} (${level === 'critical' ? 'kritisch ab' : 'Warnung ab'} ${pct(limit)})`, tip: TIPS[m] });
+    issues.push({ metric: m, level, rate, text: `${t.label} ${pct(rate)} (${level === 'critical' ? 'critical from' : 'warning from'} ${pct(limit)})`, tip: TIPS[m] });
   }
   const level: Level = issues.some((i) => i.level === 'critical') ? 'critical' : issues.length ? 'warn' : few ? 'few' : 'ok';
   return { level, issues, rates: r };
@@ -78,7 +78,7 @@ export function judge(c: Counts): { level: Level; issues: Issue[]; rates: Rates 
 const ORDER: Record<Level, number> = { ok: 0, few: 1, warn: 2, critical: 3 };
 export const worse = (a: Level, b: Level): Level => (ORDER[a] >= ORDER[b] ? a : b);
 
-export const LEVEL_LABEL: Record<Level, string> = { ok: 'in Ordnung', few: 'zu wenig Daten', warn: 'Warnung', critical: 'kritisch' };
+export const LEVEL_LABEL: Record<Level, string> = { ok: 'OK', few: 'too little data', warn: 'Warning', critical: 'critical' };
 
 // --- the numbers from the database ----------------------------------------------------------------------
 
@@ -150,7 +150,7 @@ export function buildReport(app: App, locationId: string, opts: { days?: number 
     if (!m) continue;
     const camp = campaigns.get(m.campaign_id);
     if (camp) camp.c.unsubscribed++;
-    const dom = domains.get(String(m.email.split('@')[1] ?? '').toLowerCase() || '(ohne)');
+    const dom = domains.get(String(m.email.split('@')[1] ?? '').toLowerCase() || '(none)');
     if (dom) dom.unsubscribed++;
     const wk = weeks.get(weekKey(m.created_at));
     if (wk) wk.c.unsubscribed++;
@@ -163,17 +163,17 @@ export function buildReport(app: App, locationId: string, opts: { days?: number 
     .sort((a, b) => String(b.sent_at ?? '').localeCompare(String(a.sent_at ?? '')));
   const by_domain = [...domains.entries()].map(([d, c]) => row(d, d, c)).sort((a, b) => b.sent - a.sent).slice(0, 15);
   const by_week = [...weeks.entries()]
-    .map(([w, v]) => ({ from: v.from, ...row(w, `ab ${v.from}`, v.c) }))
+    .map(([w, v]) => ({ from: v.from, ...row(w, `from ${v.from}`, v.c) }))
     .sort((a, b) => a.from.localeCompare(b.from));
 
   const warnings: Report['warnings'] = [];
   const add = (scope: string, r: Row) => {
     for (const i of r.issues) warnings.push({ level: i.level, scope, text: `${scope}: ${i.text}`, tip: i.tip });
   };
-  const totalsRow = row('total', `Letzte ${days} Tage`, total);
-  add(`Letzte ${days} Tage`, totalsRow);
-  for (const c of by_campaign.filter((x) => x.sent_at && Date.parse(x.sent_at) >= Date.now() - 14 * 864e5)) add(`Kampagne „${c.label}“`, c);
-  for (const d of by_domain.filter((x) => x.sent >= MIN_SAMPLE)) add(`Empfänger bei ${d.label}`, d);
+  const totalsRow = row('total', `Last ${days} days`, total);
+  add(`Last ${days} days`, totalsRow);
+  for (const c of by_campaign.filter((x) => x.sent_at && Date.parse(x.sent_at) >= Date.now() - 14 * 864e5)) add(`Campaign “${c.label}”`, c);
+  for (const d of by_domain.filter((x) => x.sent >= MIN_SAMPLE)) add(`Recipients at ${d.label}`, d);
   warnings.sort((a, b) => (a.level === b.level ? 0 : a.level === 'critical' ? -1 : 1));
 
   const from = String(app.location(locationId)?.settings?.email?.fromEmail ?? app.location(locationId)?.settings?.email?.user ?? '');

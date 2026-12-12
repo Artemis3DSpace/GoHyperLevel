@@ -74,8 +74,8 @@ describe('reputation dashboard', () => {
     expect(r.by_week.reduce((n: number, w: any) => n + w.sent, 0)).toBe(1300);
     expect(r.by_week.length).toBeGreaterThanOrEqual(1);
     expect(r.warnings[0].level).toBe('critical');
-    expect(r.warnings.map((w: any) => w.text).join('\n')).toContain('Kampagne „Kampagne repB“');
-    expect(r.warnings.map((w: any) => w.text).join('\n')).toContain('Empfänger bei web.de');
+    expect(r.warnings.map((w: any) => w.text).join('\n')).toContain('Campaign “Kampagne repB”');
+    expect(r.warnings.map((w: any) => w.text).join('\n')).toContain('Recipients at web.de');
     for (const w of r.warnings) expect(w.tip.length).toBeGreaterThan(20);
     expect(r.thresholds.complaint).toMatchObject({ warn: 0.001, critical: 0.003 });
   });
@@ -91,7 +91,7 @@ describe('reputation dashboard', () => {
   it('shows the verdict on the campaign page', async () => {
     const c = (await t.api.get(`/api/campaigns/${campA}`)).data;
     expect(c.reputation.level).toBe('warn');
-    expect(c.reputation.text).toContain('Spam-Beschwerden');
+    expect(c.reputation.text).toContain('Spam complaints');
   });
 
   it('other sub-accounts see nothing of it', async () => {

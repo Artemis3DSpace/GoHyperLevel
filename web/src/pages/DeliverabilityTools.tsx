@@ -81,7 +81,7 @@ export function HygieneBox() {
             <Input type="number" min={1} max={36} value={m} onChange={setMonths} style={{ width: 120 }} />
           </Field>
         </div>
-        <Check checked={tag} onChange={setTag} label={t('Also tag the contacts with “inaktiv”')} />
+        <Check checked={tag} onChange={setTag} label={t('Also tag the contacts with “inactive”')} />
         <button className="btn secondary" style={{ marginBottom: 12 }} onClick={sunset} data-tour="mk-sunset">
           {d.sunset_segment ? t('Update segment') : t('Create segment')}
         </button>
