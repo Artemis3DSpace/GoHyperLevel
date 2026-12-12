@@ -70,13 +70,13 @@ export function ExportDialog({ api: ed, data, onClose }: DialogProps) {
   if (use) return <UseDialog ed={ed} media={use} onClose={onClose} onBack={() => setUse(null)} />;
   return (
     <Modal
-      title="Exportieren"
+      title="Export"
       onClose={onClose}
       wide
       footer={
         <>
-          <button className="btn secondary" onClick={toLibrary} disabled={busy || format === 'pdf'} title={format === 'pdf' ? 'for PDF: only herunterladen' : 'Speichert the Grafik and bietet Social-Post, E-Mail and Funnel to'} data-tour="canvas-export-use">
-            In Mediathek / verwenden …
+          <button className="btn secondary" onClick={toLibrary} disabled={busy || format === 'pdf'} title={format === 'pdf' ? 'For PDF: download only' : 'Saves the graphic and offers social post, email and funnel'} data-tour="canvas-export-use">
+            To library / use …
           </button>
           <a className="btn" href={href} download data-tour="canvas-export-download">
             <Icon name="download" /> Herunterladen
@@ -99,7 +99,7 @@ export function ExportDialog({ api: ed, data, onClose }: DialogProps) {
             <Select
               value={scope}
               onChange={(v) => setScope(v as Scope)}
-              options={[['board', 'Ganzes Board'], ...(hasSel ? ([['selection', `Auswahl (${ed.selection.length})`]] as [string, string][]) : []), ...(frames.length ? ([['frame', 'Ein Rahmen / Artboard']] as [string, string][]) : [])]}
+              options={[['board', 'Whole board'], ...(hasSel ? ([['selection', `Selection (${ed.selection.length})`]] as [string, string][]) : []), ...(frames.length ? ([['frame', 'One frame / artboard']] as [string, string][]) : [])]}
             />
           </Field>
           {scope === 'frame' && <Select value={frameId} onChange={setFrameId} options={frames.map((f) => [f.id, `${f.name ?? 'Border'} (${Math.round(f.w)}×${Math.round(f.h)})`] as [string, string])} />}
@@ -114,18 +114,18 @@ export function ExportDialog({ api: ed, data, onClose }: DialogProps) {
               </div>
             </Field>
           )}
-          {format === 'pdf' && scope === 'board' && frames.length > 1 && <Check checked={pages} onChange={setPages} label="Eine Seite pro Rahmen" />}
+          {format === 'pdf' && scope === 'board' && frames.length > 1 && <Check checked={pages} onChange={setPages} label="One page per frame" />}
           <Check checked={dark} onChange={setDark} label="Dunkles Design" />
           {format !== 'pdf' && <Check checked={transparent} onChange={setTransparent} label="Transparenter Hintergrund" />}
           {dims && (
             <p className="muted small">
-              {format === 'pdf' && scope === 'board' && pages && frames.length > 1 ? `${frames.length} Seiten` : `${dims.w} × ${dims.h} px`}
-              {format === 'svg' ? ' · Vektor, Text bleibt Text' : format === 'pdf' ? ' · Vektor, druckfertig' : ''}
+              {format === 'pdf' && scope === 'board' && pages && frames.length > 1 ? `${frames.length} pages` : `${dims.w} × ${dims.h} px`}
+              {format === 'svg' ? ' · Vector, text stays text' : format === 'pdf' ? ' · Vector, print-ready' : ''}
             </p>
           )}
-          <p className="muted small">CRM-Karten erscheinen mit dem aktuellen Stand der Daten.</p>
+          <p className="muted small">CRM cards appear with the current state of the data.</p>
         </div>
-        <div className={`cv-preview wide${transparent ? ' checker' : ''}${dark ? ' dark' : ''}`} dangerouslySetInnerHTML={{ __html: preview || '<p class="muted" style="padding:20px">Nichts zu exportieren.</p>' }} />
+        <div className={`cv-preview wide${transparent ? ' checker' : ''}${dark ? ' dark' : ''}`} dangerouslySetInnerHTML={{ __html: preview || '<p class="muted" style="padding:20px">Nothing to export.</p>' }} />
       </div>
     </Modal>
   );
@@ -135,12 +135,12 @@ export function ExportDialog({ api: ed, data, onClose }: DialogProps) {
 function UseDialog({ ed, media, onClose, onBack }: { ed: EditorApi; media: { id: string; src: string; url: string; name: string }; onClose: () => void; onBack: () => void }) {
   const [tab, setTab] = useState('link');
   return (
-    <Modal title="Grafik verwenden" onClose={onClose} wide footer={<button className="btn secondary" onClick={onBack}>Zurück zum Export</button>}>
+    <Modal title="Use graphic" onClose={onClose} wide footer={<button className="btn secondary" onClick={onBack}>Back to export</button>}>
       <div className="cv-use-head">
         <img src={media.src} alt="" />
         <div>
           <b>{media.name}</b>
-          <p className="muted small">Liegt jetzt in der Mediathek und ist von dort in Social-Posts, E-Mails und Funnels nutzbar.</p>
+          <p className="muted small">Now in the media library and usable from there in social posts, emails and funnels.</p>
         </div>
       </div>
       <Tabs
@@ -148,7 +148,7 @@ function UseDialog({ ed, media, onClose, onBack }: { ed: EditorApi; media: { id:
           ['link', 'Link'],
           ['social', 'Social-Post'],
           ['email', 'Email'],
-          ['funnel', 'Funnel-Seite'],
+          ['funnel', 'Funnel page'],
         ]}
         value={tab}
         onChange={setTab}
@@ -171,11 +171,11 @@ function UseSocial({ media, board, onDone }: { media: { id: string }; board: str
   const [text, setText] = useState('');
   const [chosen, setChosen] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
-  if (social.loading) return <p className="muted">Lädt …</p>;
+  if (social.loading) return <p className="muted">Loading …</p>;
   if (social.error || !social.data?.configured || !social.data.channels?.length)
     return (
       <p className="muted">
-        Es ist noch kein Social-Kanal verbunden. <a href="/app/social" onClick={(e) => (e.preventDefault(), onDone(), navigate('social'))}>Zum Social Planner</a> – danach kannst du Grafiken direkt als Entwurf einplanen.
+        No social channel is connected yet. <a href="/app/social" onClick={(e) => (e.preventDefault(), onDone(), navigate('social'))}>Go to Social Planner</a> – then you can schedule graphics directly as drafts.
       </p>
     );
   const channels = (social.data.channels as any[]).filter((c) => c.supported !== false && !c.disabled);
@@ -199,12 +199,12 @@ function UseSocial({ media, board, onDone }: { media: { id: string }; board: str
         disabled={busy || !text.trim() || !chosen.length}
         onClick={async () => {
           setBusy(true);
-          const r = await act(() => api.post('/api/social/posts', { content: text.trim(), integration_ids: chosen, type: 'draft', upload_ids: [media.id] }), 'Als Entwurf im Social Planner gespeichert');
+          const r = await act(() => api.post('/api/social/posts', { content: text.trim(), integration_ids: chosen, type: 'draft', upload_ids: [media.id] }), 'Saved as draft in Social Planner');
           setBusy(false);
           if (r) onDone();
         }}
       >
-        Als Entwurf speichern
+        Save as draft
       </button>
     </div>
   );
@@ -215,7 +215,7 @@ function UseEmail({ media, board, onDone }: { media: { url: string; name: string
   const [busy, setBusy] = useState(false);
   return (
     <div>
-      <p className="muted">Legt eine neue E-Mail-Kampagne als Entwurf an – die Grafik steht schon im Text. Empfänger und Versand bestimmst du im Kampagnen-Editor.</p>
+      <p className="muted">Creates a new email campaign as a draft – the graphic is already in the body. You set recipients and send in the campaign editor.</p>
       <Field label="Subject">
         <Input value={subject} onChange={setSubject} />
       </Field>
@@ -233,7 +233,7 @@ function UseEmail({ media, board, onDone }: { media: { url: string; name: string
           }
         }}
       >
-        E-Mail-Entwurf anlegen
+        Create email draft
       </button>
     </div>
   );
@@ -248,8 +248,8 @@ function UseFunnel({ media, board, onDone }: { media: { url: string; name: strin
   useEffect(() => {
     if (!fid && funnels.data?.length) setFid(funnels.data[0].id);
   }, [funnels.data, fid]);
-  if (funnels.loading) return <p className="muted">Lädt …</p>;
-  if (!funnels.data?.length) return <p className="muted">Noch kein Funnel angelegt. Unter „Funnels & Websites“ geht’s los – oder gestalte Seiten als Rahmen und nutze „Rahmen → Funnel-Seiten“.</p>;
+  if (funnels.loading) return <p className="muted">Loading …</p>;
+  if (!funnels.data?.length) return <p className="muted">No funnel created yet. Start under “Funnels & websites” – or design pages as frames and use “Frames → funnel pages”.</p>;
   const pages: any[] = detail.data?.pages ?? [];
   const block = { type: 'image', src: media.url, alt: media.name };
   return (
@@ -278,7 +278,7 @@ function UseFunnel({ media, board, onDone }: { media: { url: string; name: strin
             if (page === 'new') return api.post(`/api/funnels/${fid}/pages`, { name: board.slice(0, 100), blocks: [block] });
             const p = pages.find((x) => x.id === page);
             return api.patch(`/api/funnel-pages/${page}`, { blocks: [...(p?.blocks ?? []), block] });
-          }, 'Bild in the Funnel eingefügt');
+          }, 'Image inserted into the funnel');
           setBusy(false);
           if (r) {
             onDone();
@@ -286,7 +286,7 @@ function UseFunnel({ media, board, onDone }: { media: { url: string; name: strin
           }
         }}
       >
-        Einfügen
+        Insert
       </button>
     </div>
   );
@@ -315,20 +315,20 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
       <Tabs
         tabs={[
           ['team', 'Team'],
-          ['link', 'Öffentlicher Link'],
+          ['link', 'Public link'],
         ]}
         value={tab}
         onChange={setTab}
       />
       {tab === 'team' && (
         <div data-tour="canvas-share-team">
-          <Field label="Alle mit Zugang zu diesem Projekt" hint={isOwner ? undefined : 'Nur the Besitzerin or the Besitzer ändert the.'}>
+          <Field label="Everyone with access to this project" hint={isOwner ? undefined : 'Only the owner can change this.'}>
             <Select
               value={team}
               onChange={(v) => void ed.saveBoard({ team_access: v as 'edit' | 'view' | 'none' })}
               options={[
-                ['edit', 'dürfen bearbeiten'],
-                ['view', 'dürfen ansehen and kommentieren'],
+                ['edit', 'may edit'],
+                ['view', 'may view and comment'],
                 ['none', 'haben keinen Zugriff (privat)'],
               ]}
             />
@@ -342,7 +342,7 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
                   {p.name.slice(0, 1).toUpperCase()}
                 </span>
                 <span>
-                  <b>{p.name}</b> {p.owner && <Badge tone="blue">Besitzer:in</Badge>} {p.admin && <Badge tone="purple">Agentur</Badge>}
+                  <b>{p.name}</b> {p.owner && <Badge tone="blue">Owner</Badge>} {p.admin && <Badge tone="purple">Agency</Badge>}
                   <br />
                   <small className="muted">{p.email}</small>
                 </span>
@@ -356,25 +356,25 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
                     }}
                     aria-label={`Rolle von ${p.name}`}
                   >
-                    <option value="default">wie Team ({team === 'edit' ? 'bearbeiten' : team === 'view' ? 'ansehen' : 'No access'})</option>
-                    <option value="edit">bearbeiten</option>
-                    <option value="view">nur ansehen</option>
+                    <option value="default">same as team ({team === 'edit' ? 'edit' : team === 'view' ? 'view' : 'No access'})</option>
+                    <option value="edit">edit</option>
+                    <option value="view">view only</option>
                   </select>
                 ) : (
                   <span className="muted small">{p.owner ? 'Besitz' : (p.member ?? 'Team')}</span>
                 )}
               </div>
             ))}
-            {people.loading && <p className="muted">Lädt …</p>}
+            {people.loading && <p className="muted">Loading …</p>}
           </div>
         </div>
       )}
       {tab === 'link' && (
         <div data-tour="canvas-share-link">
-          <p className="muted">Wer den Link hat, sieht das Board – nur ansehen, ohne Anmeldung, mit Zoom und Verschieben. CRM-Karten zeigen dort keine Live-Daten, nur ihre Form. Du kannst einen Link jederzeit widerrufen.</p>
+          <p className="muted">Anyone with the link sees the board – view only, no sign-in, with zoom and pan. CRM cards show no live data there, only their shape. You can revoke a link any time.</p>
           {isOwner ? (
             <div className="cv-link-new">
-              <Input value={label} onChange={setLabel} placeholder="Bezeichnung, z. B. „Kunde Müller“" />
+              <Input value={label} onChange={setLabel} placeholder="Label, e.g. “Customer Smith”" />
               <button
                 className="btn"
                 onClick={async () => {
@@ -389,7 +389,7 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
               </button>
             </div>
           ) : (
-            <p className="muted small">Links erstellt die Besitzerin oder der Besitzer des Boards.</p>
+            <p className="muted small">Links are created by the board owner.</p>
           )}
           <div className="cv-share-list">
             {(shares.data ?? []).map((s) => (
@@ -402,19 +402,19 @@ export function ShareDialog({ api: ed, onClose }: DialogProps) {
                       <Copy text={s.url} />
                     </div>
                   ) : (
-                    <div className="muted small">widerrufen {dt(s.revoked_at)}</div>
+                    <div className="muted small">revoked {dt(s.revoked_at)}</div>
                   )}
                 </div>
                 {s.url && isOwner && (
                   <button
                     className="btn small danger"
                     onClick={async () => {
-                      if (!confirmAsk('Diesen Link widerrufen? Er funktioniert dann nicht mehr.')) return;
+                      if (!confirmAsk('Revoke this link? It will no longer work.')) return;
                       const r = await act(() => api.del(`/api/canvas/${ed.board.id}/shares/${s.id}`), 'Link revoked');
                       if (r) await shares.reload();
                     }}
                   >
-                    Widerrufen
+                    Revoke
                   </button>
                 )}
               </div>
@@ -437,7 +437,7 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
   const save = async () => {
     setBusy(true);
     await ed.store.flush();
-    const r = await act(() => api.post(`/api/canvas/${ed.board.id}/snapshots`, { name: name.trim() }), 'Version gespeichert');
+    const r = await act(() => api.post(`/api/canvas/${ed.board.id}/snapshots`, { name: name.trim() }), 'Version saved');
     setBusy(false);
     if (r) {
       setName('');
@@ -446,12 +446,12 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
   };
   return (
     <Modal title="Versions" onClose={onClose} wide>
-      <p className="muted">Das Board speichert sich alle 30 Minuten selbst eine Version, wenn daran gearbeitet wird. Eigene Versionen kannst du jederzeit anlegen – und eine alte zurückholen, ohne dass etwas verloren geht (vorher wird der aktuelle Stand gesichert).</p>
+      <p className="muted">The board saves a version itself every 30 minutes while you work. You can create your own versions any time – and restore an old one without losing anything (the current state is saved first).</p>
       {canEdit && (
         <div className="cv-link-new">
-          <Input value={name} onChange={setName} placeholder="Name der Version, z. B. „Vor dem Kundentermin“" />
+          <Input value={name} onChange={setName} placeholder="Version name, e.g. “Before the customer meeting”" />
           <button className="btn" onClick={save} disabled={busy}>
-            Version speichern
+            Save version
           </button>
         </div>
       )}
@@ -461,14 +461,14 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
             <img src={withLocation(`/api/canvas/${ed.board.id}/snapshots/${s.id}/svg`)} alt="" loading="lazy" />
             <b>{s.name || 'Version'}</b>
             <span className="muted small">
-              {dt(s.created_at)} · {s.element_count} Elemente {s.auto ? <Badge>automatisch</Badge> : null}
+              {dt(s.created_at)} · {s.element_count} {s.element_count === 1 ? 'element' : 'elements'} {s.auto ? <Badge>automatic</Badge> : null}
             </span>
             {canEdit && (
               <div className="cv-actions">
                 <button
                   className="btn small secondary"
                   onClick={async () => {
-                    if (!confirmAsk('Diese Version wiederherstellen? Der aktuelle Stand wird vorher als Version gesichert.')) return;
+                    if (!confirmAsk('Restore this version? The current state will be saved as a version first.')) return;
                     await ed.store.flush();
                     const r = await act(() => api.post(`/api/canvas/${ed.board.id}/snapshots/${s.id}/restore`, { clientId: ed.store.clientId }), 'Version restored');
                     if (r) {
@@ -483,9 +483,9 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
                 {ed.board.access === 'owner' && (
                   <button
                     className="icon-btn"
-                    title="Version delete"
+                    title="Delete version"
                     onClick={async () => {
-                      if (!confirmAsk('Diese Version delete?')) return;
+                      if (!confirmAsk('Delete this version?')) return;
                       const r = await act(() => api.del(`/api/canvas/${ed.board.id}/snapshots/${s.id}`));
                       if (r) await snaps.reload();
                     }}
@@ -497,8 +497,8 @@ export function HistoryDialog({ api: ed, onClose }: DialogProps) {
             )}
           </div>
         ))}
-        {snaps.loading && <p className="muted">Lädt …</p>}
-        {!snaps.loading && !snaps.data?.length && <p className="muted">Noch keine Versionen.</p>}
+        {snaps.loading && <p className="muted">Loading …</p>}
+        {!snaps.loading && !snaps.data?.length && <p className="muted">No versions yet.</p>}
       </div>
     </Modal>
   );
@@ -524,7 +524,7 @@ export function SettingsDialog({ api: ed, onClose }: DialogProps) {
   };
   return (
     <Modal
-      title="Board-Einstellungen"
+      title="Board settings"
       onClose={onClose}
       footer={
         <>
@@ -533,19 +533,19 @@ export function SettingsDialog({ api: ed, onClose }: DialogProps) {
               className="btn danger"
               style={{ marginRight: 'auto' }}
               onClick={async () => {
-                if (!confirmAsk(`Board „${b.name}“ endgültig löschen? Alle Elemente, Kommentare und Versionen gehen verloren.`)) return;
+                if (!confirmAsk(`Permanently delete board “${b.name}”? All elements, comments and versions will be lost.`)) return;
                 const r = await act(() => api.del(`/api/canvas/${b.id}`), 'Board deleted');
                 if (r) navigate('canvas');
               }}
             >
-              Löschen
+              Delete
             </button>
           )}
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={save} disabled={busy || b.access === 'view'}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -572,20 +572,20 @@ export function SettingsDialog({ api: ed, onClose }: DialogProps) {
           <Check checked={snap} onChange={setSnap} label="Am Raster einrasten" />
         </div>
       </div>
-      <Check checked={sketch} onChange={setSketch} label="Neue Formen „Handgezeichnet“" />
+      <Check checked={sketch} onChange={setSketch} label="New shapes hand-drawn" />
       <div className="cv-actions" style={{ marginTop: 14 }}>
         <button
           className="btn small secondary"
           onClick={async () => {
             await ed.store.flush();
-            const r = await act(() => api.post(`/api/canvas/${b.id}/duplicate`, {}), 'Board dupliziert');
+            const r = await act(() => api.post(`/api/canvas/${b.id}/duplicate`, {}), 'Board duplicated');
             if (r) {
               onClose();
               navigate(`canvas/${r.id}`);
             }
           }}
         >
-          <Icon name="copy" /> Board duplizieren
+          <Icon name="copy" /> Duplicate board
         </button>
       </div>
     </Modal>

@@ -4,18 +4,18 @@ import { act, toast } from '../ui';
 import { Icon } from '../icons';
 import type { EditorApi } from './Editor';
 
-/** „KI zeichnen lassen“: prompt → diagram/mind map/wireframe; with a selection: explain, tasks, tidy up. */
+/** „Draw with AI“: prompt → diagram/mind map/wireframe; with a selection: explain, tasks, tidy up. */
 
 const KINDS: [string, string][] = [
   ['auto', 'Automatic'],
-  ['flowchart', 'Flussdiagramm'],
+  ['flowchart', 'Flowchart'],
   ['mindmap', 'Mindmap'],
-  ['orgchart', 'Organigramm'],
+  ['orgchart', 'Org chart'],
   ['diagram', 'Chart'],
   ['wireframe', 'Wireframe'],
 ];
 
-const IDEAS = ['Vertriebsprozess vom Lead bis zum Abschluss', 'Mindmap: Marketing-Ideen for the Herbst', 'Wireframe a Landingpage for a Webinar', 'Onboarding neuer Kunden als Flussdiagramm', 'Organigramm einer kleinen Agentur'];
+const IDEAS = ['Sales process from lead to close', 'Mind map: marketing ideas for autumn', 'Wireframe a landing page for a webinar', 'New customer onboarding as a flowchart', 'Org chart of a small agency'];
 
 export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolean; setOpen: (v: boolean) => void }) {
   const [prompt, setPrompt] = useState('');
@@ -25,7 +25,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
   const sel = ed.selection;
   const run = async (mode: 'draw' | 'explain' | 'tasks' | 'tidy') => {
     if (mode === 'draw' && !prompt.trim()) return;
-    setBusy(mode === 'draw' ? 'KI zeichnet …' : mode === 'explain' ? 'KI liest …' : mode === 'tasks' ? 'KI legt Aufgaben an …' : 'Cleaning up …');
+    setBusy(mode === 'draw' ? 'AI is drawing …' : mode === 'explain' ? 'AI is reading …' : mode === 'tasks' ? 'AI is creating tasks …' : 'Cleaning up …');
     await ed.store.flush();
     const r = await act(() => api.post(`/api/canvas/${ed.board.id}/ai`, { mode, prompt: prompt.trim() || undefined, kind, ids: sel, clientId: ed.store.clientId, sketch: !!ed.defaults.sketch }));
     setBusy('');
@@ -42,7 +42,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
     <div className={`cv-ai cv-panel${open ? ' open' : ''}`} data-tour="canvas-ai">
       {!open ? (
         <button className="cv-ai-btn" onClick={() => setOpen(true)}>
-          <Icon name="ai" /> KI zeichnen lassen
+          <Icon name="ai" /> Draw with AI
         </button>
       ) : (
         <>
@@ -51,7 +51,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
             <input
               autoFocus
               value={prompt}
-              placeholder={sel.length ? 'Was soll mit der Auswahl passieren? Oder neu zeichnen …' : 'what soll ich zeichnen? z. B. „Kundenreise for unseren Onlinekurs“'}
+              placeholder={sel.length ? 'What should happen with the selection? Or draw something new …' : 'What should I draw? e.g. “customer journey for our online course”'}
               onChange={(e) => setPrompt(e.target.value)}
               onKeyDown={(e) => {
                 e.stopPropagation();
@@ -69,7 +69,7 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
               ))}
             </select>
             <button className="btn small" onClick={() => void run('draw')} disabled={!!busy || !prompt.trim()}>
-              {busy || 'Zeichnen'}
+              {busy || 'Draw'}
             </button>
             <button className="icon-btn" onClick={() => setOpen(false)} aria-label="Close">
               ✕
@@ -78,15 +78,15 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
           <div className="cv-ai-chips">
             {sel.length > 0 ? (
               <>
-                <span className="muted small">{sel.length} ausgewählt:</span>
+                <span className="muted small">{sel.length} selected:</span>
                 <button className="cv-chip" onClick={() => void run('explain')} disabled={!!busy}>
-                  Auswahl erklären
+                  Explain selection
                 </button>
                 <button className="cv-chip" onClick={() => void run('tasks')} disabled={!!busy}>
-                  In Aufgaben verwandeln
+                  Turn into tasks
                 </button>
                 <button className="cv-chip" onClick={() => void run('tidy')} disabled={!!busy}>
-                  Layout aufräumen
+                  Tidy layout
                 </button>
               </>
             ) : (
@@ -96,8 +96,8 @@ export function AiBar({ api: ed, open, setOpen }: { api: EditorApi; open: boolea
                     {i}
                   </button>
                 ))}
-                <button className="cv-chip" onClick={() => void run('tidy')} disabled={!!busy} title="Ordnet verbundene Formen automatisch an">
-                  Layout aufräumen
+                <button className="cv-chip" onClick={() => void run('tidy')} disabled={!!busy} title="Automatically arranges connected shapes">
+                  Tidy layout
                 </button>
               </>
             )}

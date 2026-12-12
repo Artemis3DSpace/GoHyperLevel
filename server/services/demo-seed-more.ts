@@ -403,7 +403,7 @@ const SEQUENCE: Partial<Record<string, { name: string; steps: Record<string, any
   ] },
   craft: { name: 'PV-Anfrage: Angebot und Nachfassen', steps: [
     { type: 'email', delay_days: 0, subject: 'Ihre Anfrage zur Solar', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\ndanke fuer Ihre Anfrage! Fuer ein genaues Angebot schauen wir uns Dach und Zaehlerschrank vor Ort an. Passt Ihnen ein Termin in der kommenden Woche?' },
-    { type: 'call', delay_days: 2, title: 'Vor-Ort-Book appointment' },
+    { type: 'call', delay_days: 2, title: 'Book on-site appointment' },
     { type: 'email', delay_days: 7, subject: 'Ihr Angebot – noch Fragen?', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\nhaben Sie noch Fragen zum Angebot? Die Montage ist aktuell in etwa sechs Wochen moeglich.', reply_in_thread: true },
   ] },
   saas: { name: 'Trial: Aktivierung', steps: [
@@ -507,23 +507,23 @@ export async function seedInventory(k: Kit, products: any[]) {
 
 const BOARDS: Record<string, [name: string, mermaid: string][]> = {
   agency: [
-    ['Kundenreise Website relaunch', 'flowchart LR\n  A[Anfrage ueber Website] --> B[Erstgespraech 30 Min.]\n  B --> C{Passt das Projekt?}\n  C -->|Ja| D[Angebot in 48 h]\n  C -->|Nein| E[Referral an Partner]\n  D --> F[Kick-off & Moodboard]\n  F --> G[Entwurf & Feedback]\n  G --> H[Go-live]\n  H --> I[Maintenance contract]'],
-    ['Content-Plan Q1', 'flowchart TD\n  J[Januar: Website-Check-Aktion] --> F[Februar: Google-Profil-Webinar]\n  F --> M[Maerz: Kundenstimmen-Serie]\n  M --> R[Review: Anfragen je Kanal]'],
+    ['Customer journey website relaunch', 'flowchart LR\n  A[Enquiry via website] --> B[First call 30 min]\n  B --> C{Is the project a fit?}\n  C -->|Yes| D[Quote in 48 h]\n  C -->|No| E[Referral to partner]\n  D --> F[Kick-off & moodboard]\n  F --> G[Draft & feedback]\n  G --> H[Go-live]\n  H --> I[Maintenance contract]'],
+    ['Content plan Q1', 'flowchart TD\n  J[January: website check campaign] --> F[February: Google profile webinar]\n  F --> M[March: customer stories series]\n  M --> R[Review: enquiries by channel]'],
   ],
-  physio: [['Ablauf Neupatient', 'flowchart LR\n  A[Online-Buchung] --> B[Erinnerung per SMS]\n  B --> C[Erstbefund 60 Min.]\n  C --> D{Rezept vorhanden?}\n  D -->|Ja| E[6× KG planen]\n  D -->|Nein| F[self-pay-Angebot]\n  E --> G[Abschlussgespraech]\n  G --> H[Bewertung anfragen]']],
-  craft: [['Ablauf PV-Projekt', 'flowchart LR\n  A[Anfrage] --> B[On-site appointment]\n  B --> C[Angebot]\n  C --> D{Auftrag?}\n  D -->|Ja| E[Material bestellen]\n  E --> F[Montage 2 Tage]\n  F --> G[Anmeldung grid operator]\n  G --> H[commissioning & Uebergabe]\n  D -->|Nein| I[Nachfassen in 14 Tagen]']],
-  coach: [['Funnel Masterclass', 'flowchart LR\n  A[Instagram-Reel] --> B[Landing page Masterclass]\n  B --> C[Anmeldung]\n  C --> D[Webinar live]\n  D --> E{Angebot angenommen?}\n  E -->|Ja| F[Fit in 30 Tagen]\n  E -->|Nein| G[Email-Serie 5 Tage]\n  F --> H[Community & 1:1-Upsell]']],
+  physio: [['New patient flow', 'flowchart LR\n  A[Online booking] --> B[SMS reminder]\n  B --> C[Initial assessment 60 min]\n  C --> D{Prescription available?}\n  D -->|Yes| E[Plan 6× physio]\n  D -->|No| F[Self-pay offer]\n  E --> G[Closing conversation]\n  G --> H[Request review]']],
+  craft: [['Flow PV project', 'flowchart LR\n  A[Enquiry] --> B[On-site appointment]\n  B --> C[Proposal]\n  C --> D{Order?}\n  D -->|Yes| E[Order materials]\n  E --> F[Installation 2 days]\n  F --> G[Grid operator registration]\n  G --> H[Commissioning & handover]\n  D -->|No| I[Follow-up in 14 days]']],
+  coach: [['Funnel masterclass', 'flowchart LR\n  A[Instagram reel] --> B[Masterclass landing page]\n  B --> C[Registration]\n  C --> D[Live webinar]\n  D --> E{Offer accepted?}\n  E -->|Yes| F[Fit in 30 days]\n  E -->|No| G[Email series 5 days]\n  F --> H[Community & 1:1 upsell]']],
   saas: [
-    ['Roadmap Taktwerk 2.0', 'flowchart TD\n  Q4[Q4: Schichtgruppen] --> Q1[Q1: Lohn-Schnittstelle]\n  Q1 --> Q2[Q2: App fuer die Tauschboerse]\n  Q2 --> Q3[Q3: KI-Vorschlaege fuer Plaene]'],
-    ['Customer Journey Trial', 'flowchart LR\n  A[Waitlist] --> B[Trial 14 Tage]\n  B --> C[Onboarding-Mails]\n  C --> D[Check-in-Call Tag 4]\n  D --> E{Tarif gewaehlt?}\n  E -->|Ja| F[Kunde]\n  E -->|Nein| G[Feedback-Umfrage]'],
+    ['Roadmap Taktwerk 2.0', 'flowchart TD\n  Q4[Q4: shift groups] --> Q1[Q1: payroll interface]\n  Q1 --> Q2[Q2: shift-swap app]\n  Q2 --> Q3[Q3: AI suggestions for plans]'],
+    ['Customer journey trial', 'flowchart LR\n  A[Waitlist] --> B[Trial 14 days]\n  B --> C[Onboarding emails]\n  C --> D[Check-in call day 4]\n  D --> E{Plan chosen?}\n  E -->|Yes| F[Customer]\n  E -->|No| G[Feedback survey]'],
   ],
-  shop: [['Weg der Bohne', 'flowchart LR\n  A[Rohkaffee-Import] --> B[Roestung donnerstags]\n  B --> C[Abfuellen & Etikett]\n  C --> D{Kanal}\n  D --> E[Laden]\n  D --> F[Online-Shop]\n  D --> G[Café-Wholesale supply]\n  F --> H[Versand DHL]']],
+  shop: [['Path of the bean', 'flowchart LR\n  A[Green coffee import] --> B[Roasting on Thursdays]\n  B --> C[Fill & label]\n  C --> D{Channel}\n  D --> E[Shop]\n  D --> F[Online shop]\n  D --> G[Café wholesale supply]\n  F --> H[DHL shipping]']],
 };
 
 export async function seedCanvas(k: Kit) {
   for (const [i, [name, mermaid]] of (BOARDS[k.plan.key] ?? []).entries()) {
-    const b = await k.call('POST', '/api/canvas', { name, description: 'Demo-Board – frei bearbeitbar', mermaid });
-    if (b?.id && i === 0) await k.call('POST', `/api/canvas/${b.id}/comments`, { body: 'Sieht gut aus – lass uns den Schritt mit der Bewertung noch automatisieren.' });
+    const b = await k.call('POST', '/api/canvas', { name, description: 'Demo board – freely editable', mermaid });
+    if (b?.id && i === 0) await k.call('POST', `/api/canvas/${b.id}/comments`, { body: 'Looks good – let’s still automate the review step.' });
   }
   if (k.plan.key === 'agency') await k.call('POST', '/api/canvas', { name: 'SWOT Nordlicht Digital 2027', template: 'swot' });
 }

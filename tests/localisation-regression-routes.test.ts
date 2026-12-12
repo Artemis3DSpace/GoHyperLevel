@@ -1176,6 +1176,76 @@ describe('localisation regression routes (owner-approved Calls)', () => {
   });
 });
 
+describe('localisation regression routes (owner-approved Canvas)', () => {
+  /** OWNER APPROVED /app/canvas — board list, editor chrome, AI draw, CRM/insert/share/help dialogs, XR 3D preview. */
+  it('Canvas module chrome, CRM insert dialog and XR preview stay UK English', () => {
+    const page = read('web/src/canvas/CanvasPage.tsx');
+    const editor = read('web/src/canvas/Editor.tsx');
+    const panels = read('web/src/canvas/panels.tsx');
+    const crm = read('web/src/canvas/dialogs-crm.tsx');
+    const insert = read('web/src/canvas/dialogs-insert.tsx');
+    const share = read('web/src/canvas/dialogs-share.tsx');
+    const help = read('web/src/canvas/dialogs-help.tsx');
+    const ai = read('web/src/canvas/ai.tsx');
+    const model = read('server/services/canvas-model.ts');
+    const templates = read('server/services/canvas-templates.ts');
+    const xrBtn = read('web/src/xr/XrButton.tsx');
+    const xrViewer = read('web/src/xr/XrViewer.tsx');
+    const spatial = read('web/src/xr/SpatialCard.tsx');
+    const overlay = read('web/src/i18n/overlay-map.json');
+    const overlaySup = read('web/src/i18n/overlay-supplement.json');
+    const seed = read('server/services/demo-seed-more.ts');
+
+    expect(page).toContain('Draw with AI');
+    expect(page).not.toMatch(/Zeichnen lassen|Neues Board|CRM-Karte/);
+
+    expect(editor).toContain('title="Minimap"');
+    expect(editor).toContain('Draw with AI');
+    expect(editor).not.toMatch(/Übersichtskarte|Zeichnen lassen|3D-Vorschau/);
+
+    expect(panels).toContain("['clean', 'Clean']");
+    expect(panels).toContain("['sketch', 'Hand-drawn']");
+    expect(panels).not.toMatch(/Sauber|Handgezeichnet|Handskizze/);
+
+    expect(crm).toContain('Insert live CRM card');
+    expect(crm).toContain('Search ${CARD_LABELS[kind].toLowerCase()}…');
+    expect(crm).toContain('Create new contact from the note title');
+    expect(crm).toContain('Add ${n} deals');
+    expect(crm).not.toMatch(/CRM-Karte einfügen|suchen …|Neuen Kontakt|Deals anlegen/);
+
+    expect(insert).toContain('Hand-drawn');
+    expect(share).not.toMatch(/Freigeben|Link kopieren|Öffentlich/);
+    expect(help).toContain("['K', 'Draw with AI']");
+
+    expect(ai).toContain('Draw with AI');
+    expect(ai).not.toMatch(/Zeichnen lassen|Aufräumen/);
+
+    expect(model).toContain("appointment: 'Appointment'");
+    expect(model).toContain('CRM card: card {kind, id} is missing');
+    expect(model).not.toMatch(/CRM-Karte:|Termin'|Kontakt'/);
+
+    expect(templates).not.toMatch(/Vorlage|Einfügen|Löschen\?/);
+
+    expect(xrBtn).toContain('3D preview');
+    expect(xrBtn).not.toMatch(/3D-Vorschau|In XR öffnen(?!")/);
+    expect(xrViewer).toContain('Allow microphone');
+    expect(xrViewer).toContain('3D preview');
+    expect(xrViewer).not.toMatch(/Mikrofon erlauben|Mikrofon ist erlaubt/);
+
+    expect(spatial).toContain('Spatial mode');
+    expect(spatial).toContain('Open workspace');
+    expect(spatial).not.toMatch(/Raum-Modus|Arbeitsfläche öffnen|Dieses Gerät|möglich/);
+
+    expect(overlay).toContain('"Übersichtskarte": "Minimap"');
+    expect(overlay).not.toContain('"Übersichtskarte": "Genel Harita"');
+    expect(overlaySup).toContain('"Übersichtskarte": "Minimap"');
+    expect(overlaySup).not.toContain('"Übersichtskarte": "Genel Harita"');
+
+    expect(seed).toContain("title: 'Book on-site appointment'");
+    expect(seed).not.toMatch(/Vor-Ort-Book appointment|Vor-Ort-Appointment|Baustellenbesprechung/);
+  });
+});
+
 describe('localisation regression routes (owner-approved Campaigns)', () => {
   /** OWNER APPROVED /app/campaigns — Campaigns, Segments, Template gallery, Templates, Deliverability, Trigger links. */
   it('Campaigns module chrome and gallery catalogs stay UK English', () => {

@@ -44,14 +44,14 @@ export function Toolbar({ api }: { api: EditorApi }) {
   return (
     <nav className="cv-toolbar cv-panel" aria-label="Tools" data-tour="canvas-tools">
       {T('select', <span className="cv-glyph">➚</span>, 'Select', 'V', 'canvas-tool-select')}
-      {T('hand', <span className="cv-glyph">✋</span>, 'Move', 'H / Leertaste')}
-      {T('lasso', <span className="cv-glyph">➰</span>, 'Lasso', 'Q / Strg + Ziehen')}
+      {T('hand', <span className="cv-glyph">✋</span>, 'Move', 'H / Space')}
+      {T('lasso', <span className="cv-glyph">➰</span>, 'Lasso', 'Q / Ctrl + drag')}
       <span className="cv-sep" />
       <div className="cv-fly">
-        <button className={`cv-tool${['rect', 'ellipse', 'diamond'].includes(api.tool) ? ' on' : ''}`} onClick={() => api.setTool(shape)} onContextMenu={(e) => (e.preventDefault(), setFly('shapes'))} title="Formen (R, O, D) – rechts/lang drücken for mehr" aria-label="Formen" data-tour="canvas-tool-shapes">
+        <button className={`cv-tool${['rect', 'ellipse', 'diamond'].includes(api.tool) ? ' on' : ''}`} onClick={() => api.setTool(shape)} onContextMenu={(e) => (e.preventDefault(), setFly('shapes'))} title="Shapes (R, O, D) – right-click / long-press for more" aria-label="Shapes" data-tour="canvas-tool-shapes">
           {shapeIcon(shape)}
         </button>
-        <button className="cv-fly-more" onClick={() => setFly(fly === 'shapes' ? '' : 'shapes')} aria-label="Weitere Formen">
+        <button className="cv-fly-more" onClick={() => setFly(fly === 'shapes' ? '' : 'shapes')} aria-label="More shapes">
           ▾
         </button>
         {fly === 'shapes' && (
@@ -65,7 +65,7 @@ export function Toolbar({ api }: { api: EditorApi }) {
                   api.setTool(s);
                   setFly('');
                 }}
-                title={{ rect: 'Rechteck (R)', ellipse: 'Ellipse (O)', diamond: 'Raute (D)' }[s]}
+                title={{ rect: 'Rectangle (R)', ellipse: 'Ellipse (O)', diamond: 'Diamond (D)' }[s]}
               >
                 {shapeIcon(s)}
               </button>
@@ -73,14 +73,14 @@ export function Toolbar({ api }: { api: EditorApi }) {
           </Pop>
         )}
       </div>
-      {T('arrow', 'move', 'Pfeil', 'A', 'canvas-tool-arrow')}
+      {T('arrow', 'move', 'Arrow', 'A', 'canvas-tool-arrow')}
       {T('line', <span className="cv-glyph">╱</span>, 'Line', 'L')}
-      {T('draw', 'edit', 'Stift', 'P', 'canvas-tool-pen')}
+      {T('draw', 'edit', 'Pen', 'P', 'canvas-tool-pen')}
       {T('text', <span className="cv-glyph" style={{ fontWeight: 700 }}>T</span>, 'Text', 'T')}
       {T('sticky', 'note', 'Note', 'S', 'canvas-tool-sticky')}
       <div className="cv-fly">
-        {T('frame', 'monitor', 'Rahmen / Artboard', 'F', 'canvas-tool-frame')}
-        <button className="cv-fly-more" onClick={() => setFly(fly === 'frames' ? '' : 'frames')} aria-label="Rahmen-Größen">
+        {T('frame', 'monitor', 'Frame / artboard', 'F', 'canvas-tool-frame')}
+        <button className="cv-fly-more" onClick={() => setFly(fly === 'frames' ? '' : 'frames')} aria-label="Frame sizes">
           ▾
         </button>
         {fly === 'frames' && (
@@ -104,7 +104,7 @@ export function Toolbar({ api }: { api: EditorApi }) {
           </Pop>
         )}
       </div>
-      <button className="cv-tool" onClick={() => api.open('media')} title="Bild (I) – hochladen, einfügen, Mediathek" aria-label="Image" data-tour="canvas-tool-image">
+      <button className="cv-tool" onClick={() => api.open('media')} title="Image (I) – upload, insert, media library" aria-label="Image" data-tour="canvas-tool-image">
         <Icon name="image" size={18} />
       </button>
       <button className="cv-tool" onClick={() => api.open('icons')} title="Icon" aria-label="Icon">
@@ -134,14 +134,14 @@ export function Toolbar({ api }: { api: EditorApi }) {
         <Icon name="vizBar" size={18} />
       </button>
       <span className="cv-sep" />
-      <button className="cv-tool accent" onClick={() => api.open('crm')} title="Live-CRM-Karte: Kontakt, Firma, Deal, Aufgabe, Ticket, Termin, Projekt, Bericht, Pipeline" aria-label="CRM-Karte" data-tour="canvas-tool-crm">
+      <button className="cv-tool accent" onClick={() => api.open('crm')} title="Live CRM card: contact, company, deal, task, ticket, appointment, project, report, pipeline" aria-label="CRM card" data-tour="canvas-tool-crm">
         <Icon name="contacts" size={18} />
       </button>
       <button className="cv-tool" onClick={() => api.open('templates')} title="Templates" aria-label="Templates" data-tour="canvas-tool-templates">
         <Icon name="template" size={18} />
       </button>
       {T('comment', 'chat', 'Comment', 'C')}
-      {T('eraser', <span className="cv-glyph">⌫</span>, 'Radierer', 'X')}
+      {T('eraser', <span className="cv-glyph">⌫</span>, 'Eraser', 'X')}
       <div className="cv-fly">
         <button className="cv-tool" onClick={() => setFly(fly === 'more' ? '' : 'more')} title="Mehr: Mermaid, Workflow, Funnel" aria-label="More" data-tour="canvas-tool-more">
           <span className="cv-glyph">⋯</span>
@@ -149,13 +149,13 @@ export function Toolbar({ api }: { api: EditorApi }) {
         {fly === 'more' && (
           <Pop onClose={() => setFly('')}>
             <div className="cv-pop-list">
-              <button onClick={() => (api.open('mermaid'), setFly(''))}>Mermaid-Diagramm einfügen</button>
+              <button onClick={() => (api.open('mermaid'), setFly(''))}>Insert Mermaid diagram</button>
               <button onClick={() => (api.open('workflow'), setFly(''))}>Workflow als Diagramm</button>
-              <button onClick={() => (api.open('workflowDraft'), setFly(''))}>Flussdiagramm → Workflow-Entwurf</button>
-              <button onClick={() => (api.open('funnel'), setFly(''))}>Rahmen → Funnel-Seiten</button>
-              <button onClick={() => (api.open('settings'), setFly(''))}>Board-Einstellungen</button>
+              <button onClick={() => (api.open('workflowDraft'), setFly(''))}>Flowchart → workflow draft</button>
+              <button onClick={() => (api.open('funnel'), setFly(''))}>Frames → funnel pages</button>
+              <button onClick={() => (api.open('settings'), setFly(''))}>Board settings</button>
               <button onClick={() => (api.open('shortcuts'), setFly(''))}>
-                Tastenkürzel <small>?</small>
+                Shortcuts <small>?</small>
               </button>
             </div>
           </Pop>
@@ -177,10 +177,10 @@ function Swatches({ colors, value, onPick, label }: { colors: string[]; value: s
   return (
     <div className="cv-swatches" role="group" aria-label={label}>
       {colors.map((c) => (
-        <button key={c} className={`cv-swatch${value === c ? ' on' : ''}${c === 'transparent' ? ' none' : ''}`} style={{ background: c === 'transparent' ? undefined : c }} onClick={() => onPick(c)} title={c === 'transparent' ? 'None' : c} aria-label={c === 'transparent' ? 'No Füllung' : c} />
+        <button key={c} className={`cv-swatch${value === c ? ' on' : ''}${c === 'transparent' ? ' none' : ''}`} style={{ background: c === 'transparent' ? undefined : c }} onClick={() => onPick(c)} title={c === 'transparent' ? 'None' : c} aria-label={c === 'transparent' ? 'No fill' : c} />
       ))}
       <label className="cv-swatch custom" title="Custom colour">
-        <input type="color" value={value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} onChange={(e) => onPick(e.target.value)} aria-label={`${label}: eigene Farbe`} />
+        <input type="color" value={value && /^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'} onChange={(e) => onPick(e.target.value)} aria-label={`${label}: custom colour`} />
       </label>
     </div>
   );
@@ -215,18 +215,18 @@ export function Inspector({ api }: { api: EditorApi }) {
     return (
       <aside className="cv-inspector cv-panel" data-tour="canvas-inspector">
         <div className="cv-insp-head">
-          <b>Stil für neue Elemente</b>
+          <b>Style for new elements</b>
         </div>
         <Row label="Style">
-          <Seg value={api.defaults.sketch ? 'sketch' : 'clean'} options={[['clean', 'Sauber'], ['sketch', 'Handgezeichnet']]} onPick={(v) => api.setDefaults({ sketch: v === 'sketch' || undefined })} label="Style" />
+          <Seg value={api.defaults.sketch ? 'sketch' : 'clean'} options={[['clean', 'Clean'], ['sketch', 'Hand-drawn']]} onPick={(v) => api.setDefaults({ sketch: v === 'sketch' || undefined })} label="Style" />
         </Row>
         <Row label="Line" stack>
-          <Swatches colors={STROKE_COLORS} value={api.defaults.stroke} onPick={(c) => api.setDefaults({ stroke: c })} label="Linienfarbe" />
+          <Swatches colors={STROKE_COLORS} value={api.defaults.stroke} onPick={(c) => api.setDefaults({ stroke: c })} label="Stroke colour" />
         </Row>
         <Row label="Fill" stack>
           <Swatches colors={FILL_COLORS} value={api.defaults.fill} onPick={(c) => api.setDefaults({ fill: c })} label="Fill" />
         </Row>
-        <p className="muted small">Tipp: Doppelklick schreibt Text, Strg + Rad zoomt, Leertaste + Ziehen verschiebt.</p>
+        <p className="muted small">Tip: double-click writes text, Ctrl + wheel zooms, Space + drag pans.</p>
       </aside>
     );
   }
@@ -236,22 +236,22 @@ export function Inspector({ api }: { api: EditorApi }) {
   const texty = has(els, 'text', 'rect', 'ellipse', 'diamond', 'sticky', 'arrow', 'line', 'table');
   const one = els.length === 1 ? els[0] : null;
   const locked = els.some((e) => e.locked);
-  const title = one ? (one.type === 'card' ? `${CARD_LABELS[one.card!.kind]}-Karte` : typeLabel(one.type)) : `${els.length} Elemente`;
+  const title = one ? (one.type === 'card' ? `${CARD_LABELS[one.card!.kind]} card` : typeLabel(one.type)) : `${els.length} elements`;
   return (
     <aside className={`cv-inspector cv-panel${collapsed ? ' collapsed' : ''}`} data-tour="canvas-inspector">
       <div className="cv-insp-head">
         <b>{title}</b>
-        <button className="icon-btn" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Stil zeigen' : 'Stil einklappen'}>
+        <button className="icon-btn" onClick={() => setCollapsed(!collapsed)} aria-label={collapsed ? 'Show style' : 'Collapse style'}>
           {collapsed ? '▴' : '▾'}
         </button>
       </div>
       {!collapsed && (
         <div className="cv-insp-body">
           {api.readOnly ? (
-            <p className="muted small">Nur Lesezugriff – Kommentare sind möglich.</p>
+            <p className="muted small">Read-only – comments are allowed.</p>
           ) : locked ? (
             <button className="btn small secondary" onClick={() => set({ locked: undefined })}>
-              <Icon name="lock" /> Entsperren
+              <Icon name="lock" /> Unlock
             </button>
           ) : (
             <>
@@ -262,7 +262,7 @@ export function Inspector({ api }: { api: EditorApi }) {
                     const p = FRAME_PRESETS.find((x) => x.key === e.target.value);
                     if (p) set({ preset: p.key, w: p.w, h: p.h });
                   }}>
-                    <option value="">Eigene ({Math.round(one.w)}×{Math.round(one.h)})</option>
+                    <option value="">Custom ({Math.round(one.w)}×{Math.round(one.h)})</option>
                     {FRAME_PRESETS.map((p) => (
                       <option key={p.key} value={p.key}>
                         {p.label}
@@ -273,7 +273,7 @@ export function Inspector({ api }: { api: EditorApi }) {
               )}
               {has(els, 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'draw', 'icon', 'table', 'chart', 'image') && (
                 <Row label="Line" stack>
-                  <Swatches colors={STROKE_COLORS} value={common(els, 'stroke', undefined)} onPick={(c) => set({ stroke: c })} label="Linienfarbe" />
+                  <Swatches colors={STROKE_COLORS} value={common(els, 'stroke', undefined)} onPick={(c) => set({ stroke: c })} label="Stroke colour" />
                 </Row>
               )}
               {has(els, 'rect', 'ellipse', 'diamond', 'frame', 'table', 'chart') && (
@@ -283,17 +283,17 @@ export function Inspector({ api }: { api: EditorApi }) {
               )}
               {has(els, 'sticky') && (
                 <Row label="Colour" stack>
-                  <Swatches colors={Object.values(STICKY_COLORS)} value={common(els, 'fill', undefined)} onPick={(c) => set({ fill: c })} label="Notizfarbe" />
+                  <Swatches colors={Object.values(STICKY_COLORS)} value={common(els, 'fill', undefined)} onPick={(c) => set({ fill: c })} label="Note colour" />
                 </Row>
               )}
               {has(els, 'rect', 'ellipse', 'diamond', 'line', 'arrow') && (
                 <Row label="Style">
-                  <Seg value={common(els, 'sketch', undefined) ? 'sketch' : 'clean'} options={[['clean', 'Sauber'], ['sketch', 'Handgezeichnet']]} onPick={(v) => set({ sketch: v === 'sketch' || undefined })} label="Style" />
+                  <Seg value={common(els, 'sketch', undefined) ? 'sketch' : 'clean'} options={[['clean', 'Clean'], ['sketch', 'Hand-drawn']]} onPick={(v) => set({ sketch: v === 'sketch' || undefined })} label="Style" />
                 </Row>
               )}
               {has(els, 'rect', 'ellipse', 'diamond') && common(els, 'sketch', undefined) && (
                 <Row label="Filling type">
-                  <Seg value={common(els, 'fillStyle', 'hachure')} options={[['hachure', '▤', 'Schraffur'], ['cross', '▦', 'Kreuz'], ['solid', '■', 'Voll']]} onPick={(v) => set({ fillStyle: v })} label="Filling type" />
+                  <Seg value={common(els, 'fillStyle', 'hachure')} options={[['hachure', '▤', 'Hatch'], ['cross', '▦', 'Cross'], ['solid', '■', 'Solid']]} onPick={(v) => set({ fillStyle: v })} label="Filling type" />
                 </Row>
               )}
               {has(els, 'rect', 'ellipse', 'diamond', 'line', 'arrow', 'draw', 'icon', 'image') && (
@@ -302,30 +302,30 @@ export function Inspector({ api }: { api: EditorApi }) {
                 </Row>
               )}
               {has(els, 'rect', 'ellipse', 'diamond', 'line', 'arrow') && (
-                <Row label="Strich">
-                  <Seg value={common(els, 'strokeStyle', 'solid')} options={[['solid', '—', 'Solid'], ['dashed', '– –', 'Dashed'], ['dotted', '···', 'Dotted']]} onPick={(v) => set({ strokeStyle: v === 'solid' ? undefined : v })} label="Strichart" />
+                <Row label="Stroke">
+                  <Seg value={common(els, 'strokeStyle', 'solid')} options={[['solid', '—', 'Solid'], ['dashed', '– –', 'Dashed'], ['dotted', '···', 'Dotted']]} onPick={(v) => set({ strokeStyle: v === 'solid' ? undefined : v })} label="Stroke style" />
                 </Row>
               )}
               {lines.length > 0 && (
                 <>
-                  <Row label="History">
-                    <Seg value={common(lines, 'route', 'straight')} options={[['straight', '╱', 'Gerade'], ['elbow', '┐', 'Rechtwinklig'], ['curved', '∿', 'Kurve']]} onPick={(v) => set({ route: v })} label="History" />
+                  <Row label="Path">
+                    <Seg value={common(lines, 'route', 'straight')} options={[['straight', '╱', 'Straight'], ['elbow', '┐', 'Elbow'], ['curved', '∿', 'Curve']]} onPick={(v) => set({ route: v })} label="Path" />
                   </Row>
-                  <Row label="Spitzen">
-                    <Seg value={common(lines, 'startHead', 'none')} options={[['none', '—'], ['arrow', '←'], ['triangle', '◀'], ['dot', '●']]} onPick={(v) => set({ startHead: v === 'none' ? undefined : v })} label="Anfang" />
+                  <Row label="Ends">
+                    <Seg value={common(lines, 'startHead', 'none')} options={[['none', '—'], ['arrow', '←'], ['triangle', '◀'], ['dot', '●']]} onPick={(v) => set({ startHead: v === 'none' ? undefined : v })} label="Start" />
                     <Seg value={common(lines, 'endHead', lines[0].type === 'arrow' ? 'arrow' : 'none')} options={[['none', '—'], ['arrow', '→'], ['triangle', '▶'], ['dot', '●']]} onPick={(v) => set({ endHead: v })} label="End" />
                   </Row>
                 </>
               )}
               {has(els, 'rect', 'frame', 'image', 'sticky', 'table', 'chart') && (
                 <Row label="Corners">
-                  <Seg value={common(els, 'radius', 0)} options={[[0, '┌', 'Square'], [8, '╭', 'Leicht rund'], [24, '◜', 'Round']]} onPick={(v) => set({ radius: v || undefined })} label="Corners" />
+                  <Seg value={common(els, 'radius', 0)} options={[[0, '┌', 'Square'], [8, '╭', 'Slightly round'], [24, '◜', 'Round']]} onPick={(v) => set({ radius: v || undefined })} label="Corners" />
                 </Row>
               )}
               {texty && (
                 <>
                   <Row label="Font">
-                    <Seg value={common(els, 'font', 'sans')} options={[['sans', 'Aa', 'Sans'], ['serif', <span key="s" style={{ fontFamily: 'Georgia, serif' }}>Aa</span>, 'Serif'], ['mono', <span key="m" style={{ fontFamily: 'monospace' }}>Aa</span>, 'Mono'], ['hand', <span key="h" style={{ fontFamily: "'Segoe Print','Comic Sans MS',cursive" }}>Aa</span>, 'Handschrift']]} onPick={(v) => set({ font: v as FontKey })} label="Typeface" />
+                    <Seg value={common(els, 'font', 'sans')} options={[['sans', 'Aa', 'Sans'], ['serif', <span key="s" style={{ fontFamily: 'Georgia, serif' }}>Aa</span>, 'Serif'], ['mono', <span key="m" style={{ fontFamily: 'monospace' }}>Aa</span>, 'Mono'], ['hand', <span key="h" style={{ fontFamily: "'Segoe Print','Comic Sans MS',cursive" }}>Aa</span>, 'Handwriting']]} onPick={(v) => set({ font: v as FontKey })} label="Typeface" />
                   </Row>
                   <Row label="Size">
                     <Seg value={common(els, 'fontSize', 20)} options={[[14, 'S'], [20, 'M'], [28, 'L'], [40, 'XL'], [64, 'XXL']]} onPick={(v) => set({ fontSize: v })} label="Font size" />
@@ -344,26 +344,26 @@ export function Inspector({ api }: { api: EditorApi }) {
               )}
               {one?.type === 'image' && (
                 <Row label="Image">
-                  <Seg value={one.fit ?? 'cover'} options={[['cover', 'Fill'], ['contain', 'Ganz']]} onPick={(v) => set({ fit: v })} label="Bild anpassen" />
+                  <Seg value={one.fit ?? 'cover'} options={[['cover', 'Fill'], ['contain', 'Fit']]} onPick={(v) => set({ fit: v })} label="Fit image" />
                 </Row>
               )}
               {one?.type === 'icon' && (
                 <button className="btn small secondary" onClick={() => api.open('icons', { id: one.id })}>
-                  Icon wechseln
+                  Change icon
                 </button>
               )}
               {one?.type === 'table' && (
                 <button className="btn small secondary" onClick={() => api.open('table', { id: one.id })}>
-                  Tabelle bearbeiten
+                  Edit table
                 </button>
               )}
               {one?.type === 'chart' && (
                 <button className="btn small secondary" onClick={() => api.open('chart', { id: one.id })}>
-                  Daten bearbeiten
+                  Edit data
                 </button>
               )}
-              <Row label="Deckkraft">
-                <input type="range" min={10} max={100} step={5} value={Math.round((common(els, 'opacity', 1) ?? 1) * 100)} onChange={(e) => set({ opacity: Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100 })} aria-label="Deckkraft" />
+              <Row label="Opacity">
+                <input type="range" min={10} max={100} step={5} value={Math.round((common(els, 'opacity', 1) ?? 1) * 100)} onChange={(e) => set({ opacity: Number(e.target.value) >= 100 ? undefined : Number(e.target.value) / 100 })} aria-label="Opacity" />
               </Row>
               {one && one.type !== 'line' && one.type !== 'arrow' && (
                 <Row label="Link">
@@ -371,12 +371,12 @@ export function Inspector({ api }: { api: EditorApi }) {
                 </Row>
               )}
               <div className="cv-actions">
-                <IconBtn title="Nach vorne" onClick={() => reorder(api.store, ids, 'front')}>⤒</IconBtn>
-                <IconBtn title="Nach hinten" onClick={() => reorder(api.store, ids, 'back')}>⤓</IconBtn>
-                <IconBtn title="Duplizieren (Strg D)" onClick={() => api.select(duplicate(api.store, ids))}>⧉</IconBtn>
-                {els.length > 1 && <IconBtn title="Gruppieren (Strg G)" onClick={() => group(api.store, ids)}>⊞</IconBtn>}
-                {els.some((e) => e.groupIds?.length) && <IconBtn title="Gruppierung aufheben" onClick={() => ungroup(api.store, ids)}>⊟</IconBtn>}
-                <IconBtn title="Sperren (Strg L)" onClick={() => set({ locked: true })}>
+                <IconBtn title="Bring to front" onClick={() => reorder(api.store, ids, 'front')}>⤒</IconBtn>
+                <IconBtn title="Send to back" onClick={() => reorder(api.store, ids, 'back')}>⤓</IconBtn>
+                <IconBtn title="Duplicate (Ctrl D)" onClick={() => api.select(duplicate(api.store, ids))}>⧉</IconBtn>
+                {els.length > 1 && <IconBtn title="Group (Ctrl G)" onClick={() => group(api.store, ids)}>⊞</IconBtn>}
+                {els.some((e) => e.groupIds?.length) && <IconBtn title="Ungroup" onClick={() => ungroup(api.store, ids)}>⊟</IconBtn>}
+                <IconBtn title="Lock (Ctrl L)" onClick={() => set({ locked: true })}>
                   <Icon name="lock" />
                 </IconBtn>
                 <IconBtn title="Comment" onClick={() => api.comments.toggle()}>
@@ -388,34 +388,34 @@ export function Inspector({ api }: { api: EditorApi }) {
               </div>
               {els.length > 1 && (
                 <div className="cv-actions">
-                  <IconBtn title="Links ausrichten" onClick={() => align(api.store, ids, 'left')}>⫷</IconBtn>
-                  <IconBtn title="Horizontal zentrieren" onClick={() => align(api.store, ids, 'hcenter')}>⫼</IconBtn>
-                  <IconBtn title="Rechts ausrichten" onClick={() => align(api.store, ids, 'right')}>⫸</IconBtn>
-                  <IconBtn title="Oben ausrichten" onClick={() => align(api.store, ids, 'top')}>⊤</IconBtn>
-                  <IconBtn title="Vertikal zentrieren" onClick={() => align(api.store, ids, 'vcenter')}>⊝</IconBtn>
-                  <IconBtn title="Unten ausrichten" onClick={() => align(api.store, ids, 'bottom')}>⊥</IconBtn>
-                  {els.length > 2 && <IconBtn title="Horizontal verteilen" onClick={() => distribute(api.store, ids, 'h')}>↔</IconBtn>}
-                  {els.length > 2 && <IconBtn title="Vertikal verteilen" onClick={() => distribute(api.store, ids, 'v')}>↕</IconBtn>}
+                  <IconBtn title="Align left" onClick={() => align(api.store, ids, 'left')}>⫷</IconBtn>
+                  <IconBtn title="Align centre horizontally" onClick={() => align(api.store, ids, 'hcenter')}>⫼</IconBtn>
+                  <IconBtn title="Align right" onClick={() => align(api.store, ids, 'right')}>⫸</IconBtn>
+                  <IconBtn title="Align top" onClick={() => align(api.store, ids, 'top')}>⊤</IconBtn>
+                  <IconBtn title="Align centre vertically" onClick={() => align(api.store, ids, 'vcenter')}>⊝</IconBtn>
+                  <IconBtn title="Align bottom" onClick={() => align(api.store, ids, 'bottom')}>⊥</IconBtn>
+                  {els.length > 2 && <IconBtn title="Distribute horizontally" onClick={() => distribute(api.store, ids, 'h')}>↔</IconBtn>}
+                  {els.length > 2 && <IconBtn title="Distribute vertically" onClick={() => distribute(api.store, ids, 'v')}>↕</IconBtn>}
                 </div>
               )}
               {els.some((e) => (e.text ?? '').trim() && e.type !== 'card') && (
                 <div className="cv-crm-actions" data-tour="canvas-convert">
-                  <span className="muted small">In das CRM übernehmen</span>
+                  <span className="muted small">Add to CRM</span>
                   <button className="btn small secondary" onClick={() => api.open('convertTask', { ids })}>
-                    <Icon name="tasks" /> Als Aufgabe
+                    <Icon name="tasks" /> As task
                   </button>
                   <button className="btn small secondary" onClick={() => api.open('deal', { ids })}>
-                    <Icon name="deal" /> Als Deal
+                    <Icon name="deal" /> As deal
                   </button>
                 </div>
               )}
               {els.some((e) => e.type === 'frame') && (
                 <div className="cv-crm-actions">
                   <button className="btn small secondary" onClick={() => api.open('export', { scope: 'frame', frameId: els.find((e) => e.type === 'frame')!.id })}>
-                    <Icon name="download" /> Rahmen exportieren
+                    <Icon name="download" /> Export frame
                   </button>
                   <button className="btn small secondary" onClick={() => api.open('funnel', { frameIds: els.filter((e) => e.type === 'frame').map((e) => e.id) })}>
-                    <Icon name="funnels" /> Als Funnel-Seiten
+                    <Icon name="funnels" /> As funnel pages
                   </button>
                 </div>
               )}
@@ -441,7 +441,7 @@ function CardSection({ api, el }: { api: EditorApi; el: CanvasElement }) {
       <div className="cv-actions">
         {data?.url && (
           <button className="btn small" onClick={() => navigate(data.url!)}>
-            Öffnen
+            Open
           </button>
         )}
         <button className="btn small secondary" onClick={() => void api.refreshCards().then(() => toast('Updated'))}>

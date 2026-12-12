@@ -79,7 +79,7 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
     const common = { scene: rt.scene, onStatus: (t: string) => !closed && setStatus(t), onError: (t: string) => !closed && setError(t), onExit: () => (rt.immersive ? void rt.end() : exit.current()) };
     (kind === 'board' ? openBoardXr({ ...common, boardId: id }) : openCanvasXr({ ...common, canvasId: id, name }))
       .then((c) => (closed ? c.close() : (content = c)))
-      .catch((e: Error) => !closed && setError(e.message || 'the lässt sich not öffnen.'));
+      .catch((e: Error) => !closed && setError(e.message || 'Could not open.'));
     el.focus({ preventScroll: true });
     return () => {
       closed = true;
@@ -116,7 +116,7 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
 
   const canXr = support.vr || support.ar;
   return createPortal(
-    <div className="xr-layer" role="dialog" aria-modal="true" aria-label={`3D-Ansicht: ${name}`} data-tour="xr-viewer">
+    <div className="xr-layer" role="dialog" aria-modal="true" aria-label={`3D-View: ${name}`} data-tour="xr-viewer">
       <canvas ref={canvas} className="xr-canvas" tabIndex={0} aria-label="3D-Szene. Maus ziehen dreht, Mausrad zoomt, Panels lassen sich ziehen." />
       <header className="xr-bar">
         <div className="xr-title">
@@ -138,12 +138,12 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
             </button>
           )}
           {kind === 'board' && canRecord() && (
-            <button type="button" className="btn secondary" onClick={async () => setMic((await warmUpMicrophone()) ?? 'Mikrofon ist erlaubt.')} title="for the Sprachsteuerung in Headset: the Browser jetzt fragen, not only in Raum">
-              <Icon name="mic" size={16} /> Mikrofon erlauben
+            <button type="button" className="btn secondary" onClick={async () => setMic((await warmUpMicrophone()) ?? 'Microphone allowed.')} title="For voice control in a headset: ask the browser now, not only once you are in the room">
+              <Icon name="mic" size={16} /> Allow microphone
             </button>
           )}
           <button type="button" className="btn secondary" onClick={() => runtime.current?.orbit.reset()}>
-            <Icon name="reset" size={16} /> Ansicht
+            <Icon name="reset" size={16} /> View
           </button>
         </div>
         <button type="button" className="icon-btn xr-close" onClick={onClose} aria-label="Close">
@@ -152,8 +152,8 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
       </header>
       <footer className="xr-help">
         {mic && <span className="xr-mic">{mic}</span>}
-        {!canXr && <span>Dieses Gerät bietet kein WebXR – du siehst die 3D-Vorschau. </span>}
-        <span>Maus ziehen: drehen · Rad: Zoom · Panel ziehen: verschieben (beim Ziehen: Rad näher/ferner, Umschalt+Rad größer/kleiner) · Pfeiltasten: drehen · Esc: schließen</span>
+        {!canXr && <span>This device has no WebXR – you are seeing the 3D preview. </span>}
+        <span>Drag mouse: rotate · wheel: zoom · drag panel: move (while dragging: wheel nearer/further, Shift+wheel larger/smaller) · arrow keys: rotate · Esc: close</span>
       </footer>
     </div>,
     document.body,

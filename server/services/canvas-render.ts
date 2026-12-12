@@ -723,7 +723,7 @@ function cardPrims(el: CanvasElement, ctx: RenderCtx): Prim[] {
   ];
   const pad = 14;
   if (!data || !data.ok) {
-    const msg = ctx.publicView ? 'Live-Daten nur im CRM sichtbar' : data?.error ?? 'Lädt Live-Daten …';
+    const msg = ctx.publicView ? 'Live data only visible in the CRM' : data?.error ?? 'Loading live data …';
     out.push(text(x + pad, y + 46, [ellipsize(el.name || CARD_LABELS[kind], w - pad * 2, 16, true)], 16, ink, { bold: true }));
     out.push(text(x + pad, y + 70, layoutText(msg, 13, { maxWidth: w - pad * 2, maxLines: 3 }).lines, 13, muted));
     return out;
@@ -757,7 +757,7 @@ function cardPrims(el: CanvasElement, ctx: RenderCtx): Prim[] {
         out.push(text(cx + 12, dy + 5, [ellipsize(d.name, cw - 24, 12, true)], 12, ink, { bold: true }));
         out.push(text(cx + 12, dy + 22, [ellipsize(d.value, cw - 24, 11)], 11, muted));
       });
-      if (s.deals.length > maxDeals && maxDeals >= 0) out.push(text(cx + 8, cy + colH - 18, [`+ ${s.deals.length - maxDeals} weitere`], 11, muted));
+      if (s.deals.length > maxDeals && maxDeals >= 0) out.push(text(cx + 8, cy + colH - 18, [`+ ${s.deals.length - maxDeals} more`], 11, muted));
     });
     return out;
   }
@@ -779,7 +779,7 @@ function cardPrims(el: CanvasElement, ctx: RenderCtx): Prim[] {
   }
   out.push({ t: 'path', d: ellipseCmds(x + pad + 3, y + h - 15, 3, 3), fill: '#2f9e44' });
   out.push(text(x + pad + 11, y + h - 22, ['Live'], 11, muted));
-  if (data.url) out.push(text(x + w - pad, y + h - 22, ['Öffnen ›'], 11, accent, { anchor: 'end', bold: true }));
+  if (data.url) out.push(text(x + w - pad, y + h - 22, ['Open ›'], 11, accent, { anchor: 'end', bold: true }));
   return out;
 }
 

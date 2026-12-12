@@ -25,7 +25,7 @@ export function Preview({ els, max = 360, prefix = 'pv' }: { els: CanvasElement[
       return '';
     }
   }, [els, max, prefix]);
-  return svg ? <div className="cv-preview" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="cv-preview empty">Keine Vorschau</div>;
+  return svg ? <div className="cv-preview" dangerouslySetInnerHTML={{ __html: svg }} /> : <div className="cv-preview empty">No preview</div>;
 }
 
 // --- templates ----------------------------------------------------------------------------------------
@@ -70,7 +70,7 @@ export function TemplatesDialog({ api: ed, onClose }: DialogProps) {
           </button>
         ))}
       </div>
-      <p className="muted small">Die Vorlage landet in der Mitte deiner Ansicht und lässt sich danach wie alles andere ändern (Strg Z nimmt sie zurück).</p>
+      <p className="muted small">The template lands in the middle of your view and can then be changed like everything else (Ctrl Z undoes it).</p>
     </Modal>
   );
 }
@@ -129,7 +129,7 @@ export function MediaDialog({ api: ed, onClose }: DialogProps) {
       <Tabs
         tabs={[
           ['upload', 'Upload'],
-          ['library', 'Mediathek'],
+          ['library', 'Library'],
           ['ai', 'AI image'],
         ]}
         value={tab}
@@ -146,23 +146,23 @@ export function MediaDialog({ api: ed, onClose }: DialogProps) {
         >
           <Icon name="imageUp" size={30} />
           <p>
-            Bilder hierher ziehen oder <button className="btn small" onClick={() => file.current?.click()} disabled={busy}>Dateien wählen</button>
+            Drop images here or <button className="btn small" onClick={() => file.current?.click()} disabled={busy}>Choose files</button>
           </p>
-          <p className="muted small">PNG, JPG, GIF oder WebP bis 8 MB. Du kannst Bilder auch direkt auf das Board ziehen oder mit Strg V einfügen. Sie landen in der Mediathek.</p>
+          <p className="muted small">PNG, JPG, GIF or WebP up to 8 MB. You can also drop images on the board or paste with Ctrl V. They go into the media library.</p>
           <input ref={file} type="file" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden onChange={(e) => void upload([...(e.target.files ?? [])])} />
         </div>
       ) : tab === 'ai' ? (
         <div className="cv-drop">
           <Icon name="sparkles" size={30} />
-          <p>Beschreibe das Bild – es wird mit deinem KI-Anbieter (KI-Studio) erzeugt, in der Mediathek gespeichert und aufs Board gelegt.</p>
+          <p>Describe the image – it is created with your AI provider (AI Studio), saved in the media library and placed on the board.</p>
           <button className="btn" onClick={() => setGen(true)} data-tour="canvas-media-ai">
-            <Icon name="sparkles" size={14} /> KI-Bild generieren
+            <Icon name="sparkles" size={14} /> Generate AI image
           </button>
         </div>
       ) : (
         <div className="cv-media-grid">
-          {lib.loading && <p className="muted">Lädt …</p>}
-          {!lib.loading && !lib.data?.length && <p className="muted">Noch keine Bilder in der Mediathek.</p>}
+          {lib.loading && <p className="muted">Loading …</p>}
+          {!lib.loading && !lib.data?.length && <p className="muted">No images in the media library yet.</p>}
           {(lib.data ?? []).map((m) => (
             <button
               key={m.id}
@@ -213,7 +213,7 @@ export function IconsDialog({ api: ed, data, onClose }: DialogProps) {
     onClose();
   };
   return (
-    <Modal title={data?.id ? 'Icon wechseln' : 'Icon einfügen'} onClose={onClose} wide>
+    <Modal title={data?.id ? 'Change icon' : 'Insert icon'} onClose={onClose} wide>
       <Input value={q} onChange={setQ} placeholder="Suchen: Person, Kalender, Euro …" autoFocus aria-label="Search Icons" />
       <div className="cv-icon-grid">
         {list.map(([k, [label]]) => (
@@ -267,15 +267,15 @@ export function TableDialog({ api: ed, data, onClose }: DialogProps) {
   };
   return (
     <Modal
-      title="ALTER TABLE"
+      title="Edit table"
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={apply}>
-            Übernehmen
+            Apply
           </button>
         </>
       }
@@ -284,7 +284,7 @@ export function TableDialog({ api: ed, data, onClose }: DialogProps) {
         {grid.map((row, r) => (
           <FragmentRow key={r}>
             {row.map((v, c) => (
-              <input key={c} value={v} className={header && r === 0 ? 'head' : ''} onChange={(e) => set(r, c, e.target.value)} onPaste={(e) => paste(r, c, e.clipboardData.getData('text')) && e.preventDefault()} aria-label={`Zeile ${r + 1}, Spalte ${c + 1}`} />
+              <input key={c} value={v} className={header && r === 0 ? 'head' : ''} onChange={(e) => set(r, c, e.target.value)} onPaste={(e) => paste(r, c, e.clipboardData.getData('text')) && e.preventDefault()} aria-label={`Row ${r + 1}, column ${c + 1}`} />
             ))}
             <button className="icon-btn" title="Delete row" disabled={grid.length < 2} onClick={() => setCells(grid.filter((_, i) => i !== r))}>
               ✕
@@ -293,21 +293,21 @@ export function TableDialog({ api: ed, data, onClose }: DialogProps) {
         ))}
         {cols > 1 &&
           Array.from({ length: cols }, (_, c) => (
-            <button key={`d${c}`} className="icon-btn" title="Spalte delete" onClick={() => setCells(grid.map((row) => row.filter((_, j) => j !== c)))}>
+            <button key={`d${c}`} className="icon-btn" title="Delete column" onClick={() => setCells(grid.map((row) => row.filter((_, j) => j !== c)))}>
               ✕
             </button>
           ))}
       </div>
       <div className="cv-actions" style={{ marginTop: 10 }}>
         <button className="btn small secondary" onClick={() => setCells([...grid, Array(cols).fill('')])} disabled={grid.length >= 40}>
-          + Zeile
+          + Row
         </button>
         <button className="btn small secondary" onClick={() => setCells(grid.map((row) => [...row, '']))} disabled={cols >= 20}>
-          + Spalte
+          + Column
         </button>
-        <Check checked={header} onChange={setHeader} label="Erste Zeile ist Kopfzeile" />
+        <Check checked={header} onChange={setHeader} label="First row is header" />
       </div>
-      <p className="muted small">Tipp: Zellen aus Excel oder Google Sheets kopieren und in eine Zelle einfügen.</p>
+      <p className="muted small">Tip: copy cells from Excel or Google Sheets and paste into a cell.</p>
     </Modal>
   );
 }
@@ -319,14 +319,21 @@ const FragmentRow = ({ children }: { children: ReactNode }) => <>{children}</>;
 const CHART_KINDS: [ChartKind, string][] = [
   ['bar', 'Bars'],
   ['line', 'Line'],
-  ['area', 'Surface'],
-  ['pie', 'Kuchen'],
+  ['area', 'Area'],
+  ['pie', 'Pie'],
   ['donut', 'Donut'],
 ];
 
 export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
   const el = ed.store.els.get(data?.id);
-  const start: ChartData = el?.chart ?? { kind: 'bar', labels: ['A', 'B', 'C'], series: [{ name: 'Werte', values: [3, 5, 2] }] };
+  const rawChart: ChartData = el?.chart ?? { kind: 'bar', labels: ['A', 'B', 'C'], series: [{ name: 'Values', values: [3, 5, 2] }] };
+  const start: ChartData = {
+    ...rawChart,
+    series: rawChart.series.map((s) => ({
+      ...s,
+      name: s.name === 'Werte' ? 'Values' : s.name,
+    })),
+  };
   const [kind, setKind] = useState<ChartKind>(start.kind);
   const [title, setTitle] = useState(start.title ?? '');
   const [labels, setLabels] = useState<string[]>(start.labels);
@@ -346,7 +353,7 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
   }, [el, chart]);
   if (!el) return null;
   const addRow = () => {
-    setLabels([...labels, `Wert ${labels.length + 1}`]);
+    setLabels([...labels, `Value ${labels.length + 1}`]);
     setSeries(series.map((s) => ({ ...s, values: [...s.values, '0'] })));
   };
   const paste = (text: string) => {
@@ -361,13 +368,13 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
   };
   return (
     <Modal
-      title="Diagramm bearbeiten"
+      title="Edit chart"
       onClose={onClose}
       wide
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button
             className="btn"
@@ -376,7 +383,7 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
               onClose();
             }}
           >
-            Übernehmen
+            Apply
           </button>
         </>
       }
@@ -391,20 +398,20 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
             ))}
           </div>
           <Field label="Title">
-            <Input value={title} onChange={setTitle} placeholder="z. B. Umsatz pro Monat" />
+            <Input value={title} onChange={setTitle} placeholder="e.g. Revenue per month" />
           </Field>
           <div className="cv-table-wrap" onPaste={(e) => paste(e.clipboardData.getData('text')) && e.preventDefault()}>
             <table className="cv-data">
               <thead>
                 <tr>
-                  <th>Beschriftung</th>
+                  <th>Label</th>
                   {series.map((s, j) => (
                     <th key={j}>
-                      <input value={s.name} onChange={(e) => setSeries(series.map((x, i) => (i === j ? { ...x, name: e.target.value } : x)))} aria-label={`Reihe ${j + 1}`} />
+                      <input value={s.name} onChange={(e) => setSeries(series.map((x, i) => (i === j ? { ...x, name: e.target.value } : x)))} aria-label={`Series ${j + 1}`} />
                     </th>
                   ))}
                   <th>
-                    <button className="icon-btn" title="Reihe hinzufügen" disabled={series.length >= 8 || kind === 'pie' || kind === 'donut'} onClick={() => setSeries([...series, { name: `Reihe ${series.length + 1}`, values: labels.map(() => '0') }])}>
+                    <button className="icon-btn" title="Add series" disabled={series.length >= 8 || kind === 'pie' || kind === 'donut'} onClick={() => setSeries([...series, { name: `Series ${series.length + 1}`, values: labels.map(() => '0') }])}>
                       +
                     </button>
                   </th>
@@ -414,7 +421,7 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
                 {labels.map((l, i) => (
                   <tr key={i}>
                     <td>
-                      <input value={l} onChange={(e) => setLabels(labels.map((x, k) => (k === i ? e.target.value : x)))} aria-label={`Beschriftung ${i + 1}`} />
+                      <input value={l} onChange={(e) => setLabels(labels.map((x, k) => (k === i ? e.target.value : x)))} aria-label={`Label ${i + 1}`} />
                     </td>
                     {series.map((s, j) => (
                       <td key={j}>
@@ -440,9 +447,9 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
             </table>
           </div>
           <button className="btn small secondary" onClick={addRow} disabled={labels.length >= 60}>
-            + Zeile
+            + Row
           </button>
-          <p className="muted small">Tipp: Eine Tabelle aus Excel oder Sheets (erste Zeile = Reihen-Namen) kopieren und hier einfügen.</p>
+          <p className="muted small">Tip: copy a table from Excel or Sheets (first row = series names) and paste here.</p>
         </div>
         <div className="cv-preview wide" dangerouslySetInnerHTML={{ __html: `<svg viewBox="-6 -6 ${el.w + 12} ${el.h + 12}" width="100%" style="background:#fff;border-radius:8px">${prev}</svg>` }} />
       </div>
@@ -453,9 +460,9 @@ export function ChartDialog({ api: ed, data, onClose }: DialogProps) {
 // --- Mermaid ------------------------------------------------------------------------------------------
 
 const MERMAID_EXAMPLES: [string, string][] = [
-  ['Flussdiagramm', 'flowchart TD\n  A([Anfrage]) --> B{Passt?}\n  B -->|Ja| C[Angebot senden]\n  B -->|Nein| D[Absage]\n  C --> E([Abschluss])'],
-  ['Mindmap', 'mindmap\n  root((Herbst-Kampagne))\n    Kanäle\n      E-Mail\n      Social\n    Inhalte\n      Blog\n      Video'],
-  ['Ablauf (Sequenz)', 'sequenceDiagram\n  Kunde->>Formular: Anfrage\n  Formular->>CRM: Kontakt anlegen\n  CRM-->>Kunde: Bestätigung'],
+  ['Flowchart', 'flowchart TD\n  A([Enquiry]) --> B{A fit?}\n  B -->|Yes| C[Send quote]\n  B -->|No| D[Decline]\n  C --> E([Closed])'],
+  ['Mind map', 'mindmap\n  root((Autumn campaign))\n    Channels\n      Email\n      Social\n    Content\n      Blog\n      Video'],
+  ['Sequence', 'sequenceDiagram\n  Customer->>Form: Enquiry\n  Form->>CRM: Create contact\n  CRM-->>Customer: Confirmation'],
 ];
 
 export function MermaidDialog({ api: ed, onClose }: DialogProps) {
@@ -489,10 +496,10 @@ export function MermaidDialog({ api: ed, onClose }: DialogProps) {
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={insert} disabled={!built.els.length}>
-            Einfügen
+            Insert
           </button>
         </>
       }
@@ -506,9 +513,9 @@ export function MermaidDialog({ api: ed, onClose }: DialogProps) {
               </button>
             ))}
           </div>
-          <textarea className="cv-code" rows={14} value={src} onChange={(e) => setSrc(e.target.value)} spellCheck={false} aria-label="Mermaid-Text" />
-          <Check checked={sketch} onChange={setSketch} label="Handgezeichnet" />
-          <p className="muted small">Unterstützt: flowchart/graph, mindmap und sequenceDiagram. Pfeile bleiben an den Formen haften.</p>
+          <textarea className="cv-code" rows={14} value={src} onChange={(e) => setSrc(e.target.value)} spellCheck={false} aria-label="Mermaid text" />
+          <Check checked={sketch} onChange={setSketch} label="Hand-drawn" />
+          <p className="muted small">Supported: flowchart/graph, mindmap and sequenceDiagram. Arrows stay attached to shapes.</p>
         </div>
         <div>{built.error ? <p className="cv-error">{built.error}</p> : <Preview els={built.els} max={460} prefix="mm" />}</div>
       </div>

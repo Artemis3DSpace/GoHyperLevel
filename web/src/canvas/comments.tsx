@@ -112,7 +112,7 @@ export function CommentsPanel({ api: ed, draft, focusId, onDraftDone, onClose }:
   return (
     <aside className="cv-comments cv-panel" data-tour="canvas-comments-panel">
       <div className="cv-insp-head">
-        <b>Kommentare</b>
+        <b>Comments</b>
         <div className="cv-seg small">
           <button className={filter === 'open' ? 'on' : ''} onClick={() => setFilter('open')}>
             Offen
@@ -127,8 +127,8 @@ export function CommentsPanel({ api: ed, draft, focusId, onDraftDone, onClose }:
       </div>
       {draft && (
         <div className="cv-thread new">
-          <div className="muted small">Neuer Kommentar · {draft.elementId ? target({ element_id: draft.elementId } as Comment) : 'an dieser Stelle'}</div>
-          <Composer boardId={ed.board.id} people={people} autoFocus placeholder="Kommentar … with @Name erwähnen" onSend={async (body, mentions) => {
+          <div className="muted small">New comment · {draft.elementId ? target({ element_id: draft.elementId } as Comment) : 'at this spot'}</div>
+          <Composer boardId={ed.board.id} people={people} autoFocus placeholder="Comment … mention with @Name" onSend={async (body, mentions) => {
             const r = await post(body, mentions, { element_id: draft.elementId, x: Math.round(draft.x), y: Math.round(draft.y) });
             if (r) onDraftDone();
             return r;
@@ -136,7 +136,7 @@ export function CommentsPanel({ api: ed, draft, focusId, onDraftDone, onClose }:
         </div>
       )}
       <div className="cv-thread-list">
-        {!threads.length && !draft && <p className="muted small">{filter === 'open' ? 'Keine offenen Kommentare. Mit dem Kommentar-Werkzeug (C) auf ein Element klicken.' : 'Nichts erledigt.'}</p>}
+        {!threads.length && !draft && <p className="muted small">{filter === 'open' ? 'No open comments. Click an element with the comment tool (C).' : 'Nothing done.'}</p>}
         {threads.map((c) => (
           <div key={c.id} id={`cm-${c.id}`} className={`cv-thread${focusId === c.id ? ' focus' : ''}`}>
             <button className="cv-thread-target" onClick={() => ed.comments.focus(c)}>
