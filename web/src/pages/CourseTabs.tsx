@@ -223,7 +223,7 @@ export function CourseReviews({ course }: { course: any }) {
       <div className="cd-split two" style={{ marginBottom: 14 }}>
         <div className="cd-stat">
           <b>{data.summary.count ? `${dec(data.summary.average)} ` : '–'}<span className="cd-stars">{data.summary.count ? stars(data.summary.average) : ''}</span></b>
-          <span>{t.plural(data.summary.count, { one: '{n} veröffentlichte Bewertung', other: '{n} published reviews' })}{data.pending ? t(' · {n} awaiting approval', { n: data.pending }) : ''}</span>
+          <span>{t.plural(data.summary.count, { one: '{n} published review', other: '{n} published reviews' })}{data.pending ? t(' · {n} awaiting approval', { n: data.pending }) : ''}</span>
         </div>
         <div className="cd-stat" aria-label={t('Star distribution')}>
           {[5, 4, 3, 2, 1].map((n) => (

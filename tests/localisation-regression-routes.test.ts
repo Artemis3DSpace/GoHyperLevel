@@ -1562,3 +1562,53 @@ describe('localisation regression routes (owner-approved Conversations)', () => 
     expect(teamTour).not.toMatch(/Team-Posteingang: zuweisen|Zurückstellen|interne Notiz/);
   });
 });
+
+describe('localisation regression routes (owner-approved Courses)', () => {
+  /** OWNER APPROVED /app/courses (+ detail tabs, learning paths, members’ area, portal). */
+  it('Courses list, editor chrome, portal and AI/server defaults stay UK English', () => {
+    const courses = read('web/src/pages/Courses.tsx');
+    const tabs = read('web/src/pages/CourseTabs.tsx');
+    const portal = read('server/modules/portal.ts');
+    const mod = read('server/modules/courses.ts');
+    const svc = read('server/services/courses.ts');
+    const ai = read('server/modules/course-ai.ts');
+    const seed = read('server/services/demo-seed-content.ts');
+    const pathSeed = read('server/services/demo-seed-depth.ts');
+
+    expect(courses).toContain("tag: 'tag'");
+    expect(courses).toContain("t('Draft')");
+    expect(courses).not.toMatch(/\(Entwurf\)|tag: 'Day'|tag: 'Tag'/);
+
+    expect(tabs).toContain("one: '{n} published review'");
+    expect(tabs).not.toMatch(/veröffentlichte Bewertung/);
+
+    expect(portal).toContain('Sign in with your email address');
+    expect(portal).toContain('Email address');
+    expect(portal).toContain('you@example.com');
+    expect(portal).toContain('members’ area');
+    expect(portal).not.toMatch(/Melde dich mit deiner E-Mail|E-Mail-Adresse|du@beispiel\.de|Mitgliederbereich|Jetzt anmelden|E-Mail unterwegs|Schau in dein Postfach/);
+
+    expect(mod).toContain("'Module 1'");
+    expect(mod).toContain('members’ area');
+    expect(mod).toContain('Course not found');
+    expect(mod).toContain('Grant course access');
+    expect(mod).not.toMatch(/Kurs nicht gefunden|'Modul 1'|Begrüßung|Mitgliederbereich nicht|Diese Adresse ist schon vergeben/);
+
+    expect(svc).toContain('Your access to “{{course.title}}”');
+    expect(svc).toContain("manual: 'manual'");
+    expect(svc).toContain("source: 'Courses'");
+    expect(svc).not.toMatch(/manual: 'manuell'|source: 'Kurse'|Dein Zugang zu/);
+
+    expect(ai).toContain('Language: English (UK)');
+    expect(ai).toContain('Topic:');
+    expect(ai).not.toMatch(/Sprache: Deutsch|`Thema:|Zielgruppe:/);
+
+    expect(seed).toContain('Understanding photovoltaics');
+    expect(seed).toContain('What converts the modules');
+    expect(seed).not.toMatch(/Photovoltaik verstehen|Gleichstrom|Wechselstrom/);
+
+    expect(pathSeed).toContain('complete programme');
+    expect(pathSeed).toContain('All courses in a sensible order');
+    expect(pathSeed).not.toMatch(/Komplettprogramm|sinnvollen Reihenfolge/);
+  });
+});

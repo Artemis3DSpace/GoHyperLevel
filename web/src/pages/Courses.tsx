@@ -25,7 +25,7 @@ type Mod = { id: string; title: string; drip_days: number; published: number; le
 export const useCourses = () => useLoad(() => api.get<any[]>('/api/courses'), []);
 
 // German labels (message ids of the courses catalog), shown through t()
-const SOURCE: Record<string, string> = { manual: 'manual', tag: 'Day', workflow: 'workflow', purchase: 'Purchase', api: 'API', community: 'community level' };
+const SOURCE: Record<string, string> = { manual: 'manual', tag: 'tag', workflow: 'workflow', purchase: 'purchase', api: 'API', community: 'community level' };
 
 function Progress({ p }: { p: { done: number; total: number; percent: number } }) {
   const t = useT('courses');
@@ -746,7 +746,7 @@ export function CourseStep({ step, set }: { step: any; set: (p: any) => void }) 
   return (
     <>
       <Field label={t('Course')}>
-        <Select value={step.course_id} onChange={(v) => set({ course_id: v })} placeholder={t('choose…')} options={(list.data ?? []).map((c) => [c.id, `${c.title}${c.status === 'published' ? '' : ' (Entwurf)'}`])} />
+        <Select value={step.course_id} onChange={(v) => set({ course_id: v })} placeholder={t('choose…')} options={(list.data ?? []).map((c) => [c.id, `${c.title}${c.status === 'published' ? '' : ` (${t('Draft')})`}`])} />
       </Field>
       <p className="muted small">{step.type === 'course_revoke' ? t('Removes the contact’s access; their progress stays saved.') : t('Grants the contact access to the course. They sign in to the member portal with their email.')}</p>
     </>

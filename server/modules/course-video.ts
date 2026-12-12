@@ -127,7 +127,7 @@ export const courseVideoModule: Module = {
 
     const mustVideo = (loc: string, vid: string) => {
       const v = getVideo(app, loc, vid);
-      if (!v) throw notFound('Video nicht gefunden');
+      if (!v) throw notFound('Video not found');
       return v;
     };
     const lessonsUsing = (loc: string, vid: string) =>
@@ -183,27 +183,27 @@ export const courseVideoModule: Module = {
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 200 });
       if (ctx.body?.duration_sec !== undefined) {
         const d = Number(ctx.body.duration_sec);
-        if (!Number.isFinite(d) || d < 0 || d > 86_400) throw bad('Dauer ungültig');
+        if (!Number.isFinite(d) || d < 0 || d > 86_400) throw bad('Invalid duration');
         patch.duration_sec = Math.round(d * 10) / 10;
       }
       if (Object.keys(patch).length) db.update('course_videos', v.id, patch);
       return detail(mustVideo(ctx.locationId, v.id));
     });
     router.delete('/api/courses/videos/:vid', 'location', (ctx) => {
-      if (!removeVideo(app, ctx.locationId, ctx.params.vid)) throw notFound('Video nicht gefunden');
+      if (!removeVideo(app, ctx.locationId, ctx.params.vid)) throw notFound('Video not found');
       return { ok: true };
     });
 
     // --- admin: preview, poster ----------------------------------------------------------------------------------------------------
     router.get('/api/courses/videos/:vid/file', 'location', (ctx) => {
       const v = readyVideo(app, ctx.locationId, ctx.params.vid);
-      if (!v) throw notFound('Video nicht gefunden');
+      if (!v) throw notFound('Video not found');
       return streamFile(videoFile(app, v), ctx, mimeOfVideo(v.file));
     });
     router.get('/api/courses/videos/:vid/poster', 'location', (ctx) => {
       const v = mustVideo(ctx.locationId, ctx.params.vid);
       const f = posterFile(app, v);
-      if (!v.poster || !existsSync(f)) throw notFound('Kein Titelbild');
+      if (!v.poster || !existsSync(f)) throw notFound('No cover image');
       return { __raw: true, status: 200, headers: { 'content-type': IMG_MIME[v.poster.slice(v.poster.lastIndexOf('.'))] ?? 'image/jpeg', 'cache-control': 'private, no-cache', ...MEDIA_HEADERS }, body: readFileSync(f) } as RawResult;
     });
     /** `{at: seconds}` takes the frame with ffmpeg; `{data: "data:image/…;base64,…"}` is a picture of your own. */
@@ -211,17 +211,17 @@ export const courseVideoModule: Module = {
       const v = mustVideo(ctx.locationId, ctx.params.vid);
       if (ctx.body?.data) {
         const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(ctx.body.data));
-        if (!m) throw bad('Bitte ein JPEG-, PNG- oder WebP-Bild senden');
+        if (!m) throw bad('Please send a JPEG, PNG or WebP image');
         const buf = Buffer.from(m[2], 'base64');
-        if (buf.length > POSTER_MAX) throw bad('Das Bild ist größer als 2 MB');
+        if (buf.length > POSTER_MAX) throw bad('The image is larger than 2 MB');
         if (!contentMatches(m[1], buf)) throw bad('Der Dateiinhalt passt nicht zum Bildtyp');
         const name = `${v.id}${POSTER_TYPES[m[1]]}`;
         writeFileSync(join(courseVideoDir(app), name), buf);
         db.run('UPDATE course_videos SET poster = ? WHERE id = ?', name, v.id);
       } else {
-        if (!(await hasFfmpeg(app))) throw new HttpError(409, 'Ohne ffmpeg kann das Titelbild nicht aus dem Video geholt werden – lade ein Bild hoch.');
+        if (!(await hasFfmpeg(app))) throw new HttpError(409, 'Without ffmpeg the cover image cannot be taken from the video – upload an image.');
         const at = Math.max(0, Number(ctx.body?.at) || 0);
-        if (!(await makePoster(app, ctx.locationId, v.id, at))) throw new HttpError(502, 'ffmpeg konnte kein Bild aus dem Video holen');
+        if (!(await makePoster(app, ctx.locationId, v.id, at))) throw new HttpError(502, 'ffmpeg could not take a frame from the video');
       }
       return detail(mustVideo(ctx.locationId, v.id));
     });
@@ -230,7 +230,7 @@ export const courseVideoModule: Module = {
     router.post('/api/courses/videos/:vid/captions', 'location', (ctx) => {
       const v = mustVideo(ctx.locationId, ctx.params.vid);
       const body = String(ctx.body?.vtt ?? ctx.body?.text ?? '');
-      if (Buffer.byteLength(body) > CAPTION_MAX_BYTES) throw bad(`Die Untertitel-Datei ist größer als ${CAPTION_MAX_BYTES / 1024} KB`);
+      if (Buffer.byteLength(body) > CAPTION_MAX_BYTES) throw bad(`The caption file is larger than ${CAPTION_MAX_BYTES / 1024} KB`);
       const lang = cleanLang(ctx.body?.lang);
       saveCaption(app, v, lang, str(ctx.body?.label, 'Name', { max: 60 }) || langLabel(lang), body, 'upload');
       return detail(v);
@@ -238,12 +238,12 @@ export const courseVideoModule: Module = {
     router.get('/api/courses/videos/:vid/captions/:cid', 'location', (ctx) => {
       const v = mustVideo(ctx.locationId, ctx.params.vid);
       const c = captionsOf(app, v.id).find((x) => x.id === ctx.params.cid);
-      if (!c) throw notFound('Untertitel nicht gefunden');
+      if (!c) throw notFound('Captions not found');
       return text(c.vtt, 'text/vtt; charset=utf-8');
     });
     router.delete('/api/courses/videos/:vid/captions/:cid', 'location', (ctx) => {
       const v = mustVideo(ctx.locationId, ctx.params.vid);
-      if (!db.run('DELETE FROM course_captions WHERE id = ? AND video_id = ?', ctx.params.cid, v.id).changes) throw notFound('Untertitel nicht gefunden');
+      if (!db.run('DELETE FROM course_captions WHERE id = ? AND video_id = ?', ctx.params.cid, v.id).changes) throw notFound('Captions not found');
       return detail(v);
     });
     router.post('/api/courses/videos/:vid/captions/ai', 'location', async (ctx) => {
@@ -269,20 +269,20 @@ export const courseVideoModule: Module = {
       const p = kit?.resolve(ctx.params.p);
       if (!p) return plain(404, 'Nicht gefunden');
       const m = kit.memberOf(ctx, p);
-      if (!m) return plain(401, 'Bitte anmelden');
+      if (!m) return plain(401, 'Please sign in');
       const site = String(ctx.req.headers['sec-fetch-site'] ?? '');
-      if (site && site !== 'same-origin') return plain(403, 'Nur im Mitgliederbereich');
+      if (site && site !== 'same-origin') return plain(403, 'Members’ area only');
       const ref = String(ctx.req.headers.referer ?? '');
       if (ref) {
         try {
-          if (new URL(ref).host !== String(ctx.req.headers.host ?? '')) return plain(403, 'Nur im Mitgliederbereich');
+          if (new URL(ref).host !== String(ctx.req.headers.host ?? '')) return plain(403, 'Members’ area only');
         } catch {
-          return plain(403, 'Nur im Mitgliederbereich');
+          return plain(403, 'Members’ area only');
         }
       }
       const raw = String(ctx.query.get('t') ?? '');
       const tok = openMedia(app, raw);
-      if (!tok || tok.v !== ctx.params.vid || tok.c !== m.contact.id || tok.l !== p.locationId) return plain(403, 'Der Link ist abgelaufen – bitte die Lektion neu laden');
+      if (!tok || tok.v !== ctx.params.vid || tok.c !== m.contact.id || tok.l !== p.locationId) return plain(403, 'The link has expired – please reload the lesson');
       const allowed = db.get(
         `SELECT 1 AS ok FROM course_lessons l JOIN courses c ON c.id = l.course_id JOIN course_enrollments e ON e.course_id = l.course_id
          WHERE l.video_id = ? AND l.location_id = ? AND l.published = 1 AND c.status = 'published' AND e.contact_id = ? AND e.status = 'active'`,
@@ -338,7 +338,7 @@ export const courseVideoModule: Module = {
       (p: any, m: any, s: any, l: any): string | undefined => {
         if (!l.video_id) return undefined;
         const v = readyVideo(app, p.locationId, l.video_id);
-        if (!v) return '<div class="panel empty"><p class="muted">Dieses Video ist gerade nicht verfügbar.</p></div>';
+        if (!v) return '<div class="panel empty"><p class="muted">This video is not available right now.</p></div>';
         const tok = signMedia(app, v.id, m.contact.id, p.locationId);
         const base = `${p.base}/media/${encodeURIComponent(v.id)}`;
         const q = `?t=${encodeURIComponent(tok)}`;
@@ -375,7 +375,7 @@ export const courseVideoModule: Module = {
         if (!rule(l)) return undefined;
         const pb = getPlayback(app, s.enrollment.id, l.id);
         const done = s.done.has(l.id);
-        const note = done ? '<span class="pill ok">✓ Erledigt</span>' : `<span class="muted small">Gesehen: ${watchedPercent(pb)} % von ${l.complete_percent} % – die Lektion schließt sich von selbst ab.</span>`;
+        const note = done ? '<span class="pill ok">✓ Done</span>' : `<span class="muted small">Watched: ${watchedPercent(pb)}% of ${l.complete_percent}% – the lesson completes itself.</span>`;
         return { html: `<p style="margin:22px 0 0">${note}</p>`, hideMark: true };
       },
     ];
@@ -387,7 +387,7 @@ export const courseVideoModule: Module = {
       const p = kit?.resolve(ctx.params.p);
       if (!p || !course) return json({ error: 'Nicht gefunden' }, 404);
       const m = kit.memberOf(ctx, p);
-      if (!m) return json({ error: 'Bitte neu anmelden' }, 401);
+      if (!m) return json({ error: 'Please sign in again' }, 401);
       // Only our own player may report: same origin and a header that a foreign page cannot add without our consent.
       if (!kit.sameOrigin(ctx) || ctx.req.headers['x-course-player'] !== '1') return json({ error: 'Anfrage abgelehnt' }, 403);
       if (reportLimit(m.contact.id)) return json({ error: 'Zu viele Meldungen' }, 429);

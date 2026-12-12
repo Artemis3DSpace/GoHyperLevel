@@ -101,7 +101,7 @@ export async function seedCourses(k: Kit) {
     if (c) made.push(c);
   }
   if (made.length < 2) return;
-  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: Komplettprogramm`, description: 'Alle Kurse in einer sinnvollen Reihenfolge – der naechste oeffnet sich, wenn der vorige geschafft ist.', items: made.map((m) => m.id) });
+  const path = await k.call('POST', '/api/courses/paths', { title: `${k.plan.name}: complete programme`, description: 'All courses in a sensible order – the next one opens when you finish the previous.', items: made.map((m) => m.id) });
   if (!path?.id) return;
   await k.call('PATCH', `/api/courses/paths/${path.id}`, { status: 'published' });
   for (let i = 0; i < 14; i++) await k.call('POST', `/api/courses/paths/${path.id}/members`, { contact_id: k.contact(i * 3).id });

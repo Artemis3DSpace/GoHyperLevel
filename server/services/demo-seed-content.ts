@@ -60,22 +60,22 @@ export interface CoursePlan {
 }
 const L = (title: string, text: string, minutes = 8): [string, string, number] => [title, text, minutes];
 const GOOD: [number, string, string][] = [
-  [5, 'Sehr klar aufgebaut', 'Kurze Lektionen, die man wirklich im Alltag umsetzen kann.'],
-  [5, 'Genau das, was ich gebraucht habe', 'Endlich ein Kurs ohne Fachchinesisch – danke!'],
+  [5, 'Very clearly structured', 'Short lessons you can actually put into practice day to day.'],
+  [5, 'Exactly what I needed', 'Finally a course without jargon – thank you!'],
   [4, 'Good and practical', 'One or two more examples would be nice, otherwise great.'],
-  [5, 'Klare Referral', 'Habe schon nach der ersten Woche Ergebnisse gesehen.'],
+  [5, 'Clear recommendation', 'I already saw results after the first week.'],
 ];
 
 export const COURSE_PLANS: Record<PlanKey, CoursePlan[]> = {
   agency: [
     {
-      title: 'Online-Marketing fuer lokale Betriebe',
-      description: 'Die Kunden-Academy von Nordlicht Digital: sichtbar werden, Win more enquiries, Bewertungen sammeln – in kurzen Lektionen.',
+      title: 'Online marketing for local businesses',
+      description: 'Nordlicht Digital’s customer academy: get visible, win more enquiries, collect reviews – in short lessons.',
       modules: [
-        ['Get visible', [L('Das Google Business Profile einrichten', 'Name, Kategorie, Opening hours und Fotos: So fuellst du das Profil vollstaendig aus – und warum Aktualitaet mehr zaehlt als Perfektion.'), L('Lokale Suchbegriffe finden', 'Mit drei einfachen Fragen findest du heraus, wonach deine Kunden in deiner Stadt wirklich suchen.'), L('Die Website in fuenf Minuten pruefen', 'Ladezeit, Handy-Ansicht, klarer Kontaktweg: Die Checkliste fuer den Schnelltest.', 12)]],
-        ['Win more enquiries', [L('Ein Contact form, das ausgefuellt wird', 'Weniger Felder, klarer Nutzen, schnelle Antwort: Drei Stellschrauben fuer mehr Anfragen.'), L('Newsletter mit Plan', 'Wie oft, worueber und mit welchem Betreff – ein Jahresplan zum Abschreiben.'), L('Bewertungen systematisch sammeln', 'Der beste Zeitpunkt, die richtige Frage und eine Vorlage fuer die Message.', 10)]],
+        ['Get visible', [L('Set up your Google Business Profile', 'Name, category, opening hours and photos: how to complete the profile – and why being up to date beats perfection.'), L('Find local search terms', 'Three simple questions show what customers in your town really search for.'), L('Check your website in five minutes', 'Load time, mobile view, clear contact path: the quick-test checklist.', 12)]],
+        ['Win more enquiries', [L('A contact form people actually fill in', 'Fewer fields, clear benefit, fast reply: three levers for more enquiries.'), L('Newsletter with a plan', 'How often, about what and with which subject – a yearly plan you can copy.'), L('Collect reviews systematically', 'Best timing, the right question and a message template.', 10)]],
       ],
-      quiz: { title: 'Knowledge check: Win more enquiries', questions: [{ text: 'Was gehoert in ein vollstaendiges Google Business Profile?', options: [['Opening hours, Kategorie und Fotos', true], ['Nur der Firmenname', false], ['Ein Foto vom Logo reicht', false]] }, { text: 'Warum sind aktuelle Opening hours wichtig?', options: [['Kunden verlassen sich darauf – falsche Angaben kosten Vertrauen', true], ['Sie haben keinen Einfluss', false]] }] },
+      quiz: { title: 'Knowledge check: Win more enquiries', questions: [{ text: 'What belongs in a complete Google Business Profile?', options: [['Opening hours, category and photos', true], ['Only the company name', false], ['A logo photo is enough', false]] }, { text: 'Why do current opening hours matter?', options: [['Customers rely on them – wrong details cost trust', true], ['They have no effect', false]] }] },
       enroll: 22,
       reviews: GOOD,
     },
@@ -83,60 +83,60 @@ export const COURSE_PLANS: Record<PlanKey, CoursePlan[]> = {
   physio: [
     {
       title: 'Back fitness in daily life',
-      description: 'Zehn Minuten am Tag: Uebungen und Tipps aus der Praxis fuer Buero, Haushalt und Freizeit.',
+      description: 'Ten minutes a day: exercises and tips from the practice for desk work, home and leisure.',
       modules: [
-        ['Basics', [L('Wie der Ruecken funktioniert', 'spine, discs und Muskeln – kurz erklaert, damit du verstehst, warum Bewegung hilft.', 6), L('Richtig sitzen – und oefter aufstehen', 'Die beste Sitzhaltung ist die naechste. Mit drei Mini-Pausen pro Stunde entlastest du den Ruecken.', 7), L('Warm-up in zwei Minuten', 'Schultern, Becken, Brustwirbelsaeule: Die kleine Routine fuer den Morgen.', 5)]],
-        ['Strengthen', [L('Die Plank-Variationen', 'Von der Einsteiger- bis zur Fortgeschrittenen-Version – mit typischen Fehlern.', 9), L('Mobilisation der Brustwirbelsaeule', 'Sanfte Drehungen, die Verspannungen im oberen Ruecken loesen.', 8), L('Dein 4-Wochen-Plan', 'Wann du was trainierst und woran du Fortschritte erkennst.', 6)]],
+        ['Basics', [L('How the back works', 'Spine, discs and muscles – briefly explained so you know why movement helps.', 6), L('Sit well – and stand up more often', 'The best sitting posture is the next one. Three mini-breaks per hour ease your back.', 7), L('Warm-up in two minutes', 'Shoulders, pelvis, thoracic spine: the short morning routine.', 5)]],
+        ['Strengthen', [L('Plank variations', 'From beginner to advanced – with common mistakes.', 9), L('Mobilise the thoracic spine', 'Gentle rotations that ease upper-back tension.', 8), L('Your 4-week plan', 'When to train what and how you spot progress.', 6)]],
       ],
-      quiz: { title: 'Quiz: Rueckengesund arbeiten', questions: [{ text: 'Wie oft solltest du im Buero kurz aufstehen?', options: [['Mehrmals pro Stunde', true], ['Einmal pro Tag', false]] }] },
+      quiz: { title: 'Quiz: working with a healthy back', questions: [{ text: 'How often should you stand up briefly at a desk?', options: [['Several times an hour', true], ['Once a day', false]] }] },
       enroll: 26,
       reviews: GOOD,
     },
   ],
   craft: [
     {
-      title: 'Solar verstehen',
-      description: 'Der Kurs fuer home builders und landlords: Wie eine PV system funktioniert, was sie kostet und welche funding es gibt.',
+      title: 'Understanding photovoltaics',
+      description: 'The course for homeowners and landlords: how a PV system works, what it costs and which funding exists.',
       modules: [
-        ['Basics', [L('So funktioniert eine PV system', 'Module, inverter, Zaehler: Der Weg vom Sonnenlicht zur Steckdose.', 9), L('Wie gross darf die Anlage sein?', 'Dachflaeche, Ausrichtung und Verbrauch bestimmen die passende Groesse.', 8), L('storage: ja oder nein?', 'Wann sich ein Batteriespeicher lohnt und wann nicht.', 10)]],
-        ['Planung & Betrieb', [L('Von der Anfrage bis zur commissioning', 'Ablauf, Fristen und Anmeldung beim grid operator im Ueberblick.', 9), L('Wartung und Monitoring', 'Was du selbst pruefen kannst und wann der Fachbetrieb kommt.', 7), L('funding und Steuer', 'Kurzer Ueberblick – bitte immer mit dem tax adviser abstimmen.', 8)]],
+        ['Basics', [L('How a PV system works', 'Modules, inverter, meter: the path from sunlight to the socket.', 9), L('How large may the system be?', 'Roof area, orientation and consumption set the right size.', 8), L('Storage: yes or no?', 'When a battery storage unit pays off – and when it does not.', 10)]],
+        ['Planning & operations', [L('From enquiry to commissioning', 'Process, deadlines and registration with the grid operator at a glance.', 9), L('Maintenance and monitoring', 'What you can check yourself and when the specialist comes.', 7), L('Funding and tax', 'A short overview – always check with your tax adviser.', 8)]],
       ],
-      quiz: { title: 'Quiz: Solar-Basics', questions: [{ text: 'Was wandelt den Gleichstrom der Module in Wechselstrom um?', options: [['Der inverter', true], ['Der Zaehler', false], ['Der storage', false]] }] },
+      quiz: { title: 'Quiz: photovoltaics basics', questions: [{ text: 'What converts the modules’ DC into AC?', options: [['The inverter', true], ['The meter', false], ['The storage', false]] }] },
       enroll: 18,
       reviews: GOOD,
     },
   ],
   coach: [
     {
-      title: 'Fit in 30 Tagen',
-      description: 'Vier Wochen, zwoelf Videos, ein Plan – fuer Einsteiger.',
+      title: 'Fit in 30 days',
+      description: 'Four weeks, twelve videos, one plan – for beginners.',
       modules: [
-        ['Woche 1: Basics', [L('Willkommen & dein Plan', 'So nutzt du den Kurs: Wochenplan, Trainingstage und dein Startfoto.', 6), L('Richtig aufwaermen', 'Fuenf Minuten, die Verletzungen vorbeugen.', 7), L('Full body-Basics (15 Min.)', 'Kniebeuge, Liegestuetz, Rudern: die Grunduebungen mit Technik-Tipps.', 15)]],
-        ['Woche 2: Kraft aufbauen', [L('Full body-Workout (20 Min.)', 'Dein erstes volles Workout – mit Varianten fuer Einsteiger und Fortgeschrittene.', 20), L('Mobilitaet am Morgen', 'Sanfte Bewegung fuer einen geschmeidigen Start in den Tag.', 10), L('Ernaehrung: einfache Wochenplanung', 'Eine Einkaufsliste, drei Basisrezepte und ein Wochenplan zum Abhaken.', 12)]],
-        ['Woche 3: Ausdauer', [L('Intervalle fuer Einsteiger', 'Kurze, harte Phasen und lockere Pausen – so steigerst du die Ausdauer.', 14), L('Schlaf und Erholung', 'Warum Fortschritt in der Pause passiert.', 8), L('Motivation halten', 'Kleine Rituale gegen den inneren Schweinehund.', 7)]],
-        ['Woche 4: Dranbleiben', [L('Dein Abschluss-Test', 'Wiederhole die Basics aus Woche 1 und vergleiche mit deinem Startwert.', 18), L('Wie es weitergeht', 'Dein Plan fuer die naechsten 90 Tage.', 6)]],
+        ['Week 1: Basics', [L('Welcome & your plan', 'How to use the course: weekly plan, training days and your start photo.', 6), L('Warm up properly', 'Five minutes that help prevent injury.', 7), L('Full-body basics (15 min)', 'Squat, press-up, row: the fundamentals with technique tips.', 15)]],
+        ['Week 2: Build strength', [L('Full-body workout (20 min)', 'Your first full workout – with beginner and advanced variants.', 20), L('Morning mobility', 'Gentle movement for a smoother start to the day.', 10), L('Nutrition: simple weekly planning', 'One shopping list, three base recipes and a weekly plan to tick off.', 12)]],
+        ['Week 3: Endurance', [L('Intervals for beginners', 'Short hard efforts and easy rests – how to build endurance.', 14), L('Sleep and recovery', 'Why progress happens in the rest.', 8), L('Stay motivated', 'Small rituals against the inner critic.', 7)]],
+        ['Week 4: Stick with it', [L('Your final test', 'Repeat the week-1 basics and compare with your starting values.', 18), L('What comes next', 'Your plan for the next 90 days.', 6)]],
       ],
-      quiz: { title: 'Quiz: Training und Warm-up', questions: [{ text: 'Warum waermst du dich vor dem Training auf?', options: [['Um Verletzungen vorzubeugen', true], ['Weil es Pflicht ist', false]] }, { text: 'Wie lange sollte eine Aufwaerm-Routine mindestens dauern?', options: [['Etwa fuenf Minuten', true], ['Eine Stunde', false]] }] },
+      quiz: { title: 'Quiz: training and warm-up', questions: [{ text: 'Why do you warm up before training?', options: [['To help prevent injury', true], ['Because it is mandatory', false]] }, { text: 'How long should a warm-up routine last at least?', options: [['About five minutes', true], ['One hour', false]] }] },
       enroll: 34,
       reviews: GOOD,
     },
     {
-      title: 'Ernaehrung einfach gemacht',
-      description: 'Ohne Verbote und Kalorienzaehlen: Essgewohnheiten Schritt fuer Schritt verbessern.',
+      title: 'Nutrition made simple',
+      description: 'Without bans or calorie counting: improve eating habits step by step.',
       modules: [
-        ['Basics', [L('Was dein Koerper wirklich braucht', 'Eiweiss, Kohlenhydrate, Fette – verstaendlich und ohne Dogma.', 9), L('Der Teller als Faustregel', 'So viel von allem – ohne Waage.', 6)]],
-        ['Alltag', [L('Meal-Prep fuer Berufstaetige', 'Zwei Stunden am Sonntag, fuenf entspannte Tage.', 14), L('Snacks und Heisshunger', 'Was hilft, wenn der Magen knurrt.', 8), L('Auswaerts essen', 'Kantine, Restaurant, Dienstreise: Tipps fuer unterwegs.', 7)]],
-        ['Dranbleiben', [L('Rueckschlaege einplanen', 'Ein Ausrutscher ist kein Scheitern – so gehst du damit um.', 7)]],
+        ['Basics', [L('What your body really needs', 'Protein, carbohydrates, fats – clear and without dogma.', 9), L('The plate as a rule of thumb', 'How much of each – without a scale.', 6)]],
+        ['Everyday life', [L('Meal prep for people at work', 'Two hours on Sunday, five relaxed weekdays.', 14), L('Snacks and cravings', 'What helps when you are hungry between meals.', 8), L('Eating out', 'Canteen, restaurant, business trip: tips on the go.', 7)]],
+        ['Stick with it', [L('Plan for setbacks', 'One slip is not failure – how to handle it.', 7)]],
       ],
       enroll: 21,
       reviews: GOOD,
     },
     {
-      title: 'Mobility & Ruecken',
-      description: 'Beweglich und schmerzfrei: taegliche Routinen fuer Huefte, Schultern und spine.',
+      title: 'Mobility & back',
+      description: 'Mobile and pain-free: daily routines for hips, shoulders and spine.',
       modules: [
-        ['Beweglichkeit', [L('Huefte oeffnen', 'Fuenf Uebungen gegen steife Hueften.', 10), L('Schultern und Nacken', 'Gegen Verspannungen am Bildschirm.', 9)]],
-        ['Stabilitaet', [L('Rumpfkraft ohne Geraete', 'Eine 12-Minuten-Routine fuer den Core.', 12), L('Dein Wochenplan', 'Drei kurze Einheiten pro Woche genuegen.', 6)]],
+        ['Mobility', [L('Open the hips', 'Five exercises against stiff hips.', 10), L('Shoulders and neck', 'Against screen tension.', 9)]],
+        ['Stability', [L('Core strength without gear', 'A 12-minute core routine.', 12), L('Your weekly plan', 'Three short sessions a week are enough.', 6)]],
       ],
       enroll: 16,
       reviews: GOOD,
@@ -144,27 +144,27 @@ export const COURSE_PLANS: Record<PlanKey, CoursePlan[]> = {
   ],
   saas: [
     {
-      title: 'Taktwerk-Akademie: shift planning meistern',
-      description: 'Der Onboarding-Kurs fuer neue Kunden: vom ersten Plan bis zur Tauschboerse und zum Export fuer die Lohnabrechnung.',
+      title: 'Taktwerk Academy: master shift planning',
+      description: 'The onboarding course for new customers: from the first plan to the shift exchange and payroll export.',
       modules: [
-        ['Erste Schritte', [L('Team und Standorte anlegen', 'Mitarbeitende importieren, Rollen vergeben und Standorte einrichten.', 7), L('Schichtvorlagen bauen', 'Frueh-, Spaet- und Nachtschicht als Vorlage – einmal anlegen, immer wieder nutzen.', 9), L('Der erste Wochenplan', 'Vom leeren Plan zur Veroeffentlichung in zehn Minuten.', 10)]],
-        ['Fuer Fortgeschrittene', [L('Tauschboerse und Urlaubsantraege', 'Wie dein Team Schichten selbst tauscht – mit Freigabe durch die Leitung.', 8), L('Regeln und Ruhezeiten', 'Mindestruhezeit, Hoechstarbeitszeit und Warnungen im Plan.', 9), L('Auswertungen und Export', 'Stunden pro Person, Zuschlaege und der Export fuer die Lohnabrechnung.', 8)]],
-        ['Schnittstellen', [L('Kalender-Abo und Erinnerungen', 'Schichten im Handy-Kalender und Erinnerungen per Email.', 6), L('Sicher arbeiten: Rechte und Datenschutz', 'Wer sieht was – und wie du Zugriffe nachvollziehst.', 8)]],
+        ['First steps', [L('Set up team and sites', 'Import staff, assign roles and create sites.', 7), L('Build shift templates', 'Early, late and night shifts as templates – create once, reuse always.', 9), L('The first weekly plan', 'From a blank plan to publish in ten minutes.', 10)]],
+        ['For advanced users', [L('Shift exchange and leave requests', 'How your team swaps shifts themselves – with manager approval.', 8), L('Rules and rest periods', 'Minimum rest, maximum hours and warnings in the plan.', 9), L('Reports and export', 'Hours per person, premiums and the payroll export.', 8)]],
+        ['Integrations', [L('Calendar feed and reminders', 'Shifts in the phone calendar and email reminders.', 6), L('Work securely: rights and data protection', 'Who sees what – and how you audit access.', 8)]],
       ],
-      quiz: { title: 'Quiz: Dein erster Schichtplan', questions: [{ text: 'Wofuer nutzt du Schichtvorlagen?', options: [['Wiederkehrende Schichten schnell einzutragen', true], ['Um Mitarbeitende zu loeschen', false]] }, { text: 'Wer gibt einen Schichttausch aus der Tauschboerse frei?', options: [['Die Leitung', true], ['Niemand', false]] }] },
+      quiz: { title: 'Quiz: your first shift plan', questions: [{ text: 'What are shift templates for?', options: [['Entering recurring shifts quickly', true], ['Deleting staff', false]] }, { text: 'Who approves a swap from the shift exchange?', options: [['Management', true], ['Nobody', false]] }] },
       enroll: 30,
       reviews: GOOD,
     },
   ],
   shop: [
     {
-      title: 'Kaffee-Wissen: Von der Bohne zur Tasse',
-      description: 'Roestung, Mahlgrad, Zubereitung: der Barista course fuer zu Hause.',
+      title: 'Coffee knowledge: from bean to cup',
+      description: 'Roasting, grind size, brewing: the barista course for home.',
       modules: [
-        ['Die Bohne', [L('Sorten und Anbau', 'Arabica und Robusta, Hoehenlagen und was das mit dem Geschmack zu tun hat.', 9), L('Wie Roestung schmeckt', 'Hell, mittel, dunkel – eine Verkostung zum Mitmachen.', 10), L('Frisch halten und lagern', 'Licht, Luft und Waerme sind die Feinde – so lagerst du richtig.', 6)]],
-        ['Zubereitung', [L('Mahlgrad verstehen', 'Warum der Mahlgrad die wichtigste Stellschraube ist.', 8), L('Handfilter wie im Café', 'Wassertemperatur, Ziehzeit und Giesstechnik Schritt fuer Schritt.', 12), L('Espresso aus der Siebtraegermaschine', 'Dosierung, Tampen und Extraktion.', 14)]],
+        ['The bean', [L('Varieties and growing', 'Arabica and Robusta, altitude and what that means for taste.', 9), L('How roasting tastes', 'Light, medium, dark – a tasting you can join in.', 10), L('Keep it fresh and store it', 'Light, air and heat are the enemies – how to store properly.', 6)]],
+        ['Brewing', [L('Understand grind size', 'Why grind size is the most important lever.', 8), L('Pour-over like in a café', 'Water temperature, brew time and pouring technique step by step.', 12), L('Espresso on a portafilter machine', 'Dose, tamp and extraction.', 14)]],
       ],
-      quiz: { title: 'Quiz: Kaffee-Basics', questions: [{ text: 'Was beeinflusst den Geschmack am staerksten?', options: [['Der Mahlgrad', true], ['Die Farbe der Tasse', false]] }] },
+      quiz: { title: 'Quiz: coffee basics', questions: [{ text: 'What influences taste the most?', options: [['Grind size', true], ['The colour of the cup', false]] }] },
       enroll: 24,
       reviews: GOOD,
     },
