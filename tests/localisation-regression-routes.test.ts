@@ -1329,3 +1329,68 @@ describe('localisation regression routes (owner-approved Campaigns)', () => {
     expect(kit).not.toMatch(/Dein Code/);
   });
 });
+
+describe('localisation regression routes (owner-approved Community)', () => {
+  /** OWNER APPROVED /app/community — groups list, group tabs, join/growth/engage/import/messages/stats. */
+  it('Community chrome, group tabs and join/growth/engage strings stay UK English', () => {
+    const page = read('web/src/pages/Community.tsx');
+    const join = read('web/src/pages/CommunityJoin.tsx');
+    const growth = read('web/src/pages/CommunityGrowth.tsx');
+    const engage = read('web/src/pages/CommunityEngage.tsx');
+    const messages = read('web/src/pages/CommunityMessages.tsx');
+    const stats = read('web/src/pages/CommunityStats.tsx');
+    const parts = read('web/src/pages/CommunityParts.tsx');
+    const imp = read('web/src/pages/CommunityImport.tsx');
+    const mod = read('server/modules/community.ts');
+    const tour = read('web/src/tour/content/sites.ts');
+
+    expect(page).toContain('title="Community"');
+    expect(page).toContain("['groups', 'Groups']");
+    expect(page).toContain("['events', 'Events']");
+    expect(page).toContain('Upcoming');
+    expect(page).toContain('Past');
+    expect(page).toContain('+ New group');
+    expect(page).toContain('General, Introductions and Announcements');
+    expect(page).not.toMatch(/Kommend|Vergangen|Neue Gruppe|Allgemein|Vorstellungsrunde|Ankündigungen|Mitgliederbereich|Beiträge|Speichern|Löschen/);
+
+    expect(join).toContain('Join via the Community page');
+    expect(join).toContain("['requests', `Requests");
+    expect(join).toContain('Discount codes');
+    expect(join).not.toMatch(/Anfragen|Rabattcodes|Freigeben|Ablehnen|Jetzt umstellen|Noch keine/);
+
+    expect(growth).toContain('Partner programme');
+    expect(growth).toContain('Placeholders:');
+    expect(growth).toContain('Welcome message');
+    expect(growth).not.toMatch(/Partner-Programm|Platzhalter|Willkommensnachricht|Glocke|Absender/);
+
+    expect(engage).toContain('Perks & unlocks');
+    expect(engage).toContain('Live calls');
+    expect(engage).toContain('Award points manually');
+    expect(engage).not.toMatch(/Vorteile & Freischaltungen|Live-Calls|Punkte von Hand|Rangliste jeden Monat|Aufzeichnung/);
+
+    expect(messages).toContain('Conversations with the team');
+    expect(messages).toContain('Assign role');
+    expect(messages).toContain('Live calls run over Jitsi');
+    expect(messages).not.toMatch(/Neue Nachricht|Rolle vergeben|Online jetzt|Installieren|embeinken|Live-Calls laufen|mapndienste|shortcunstalliert/);
+
+    expect(stats).toContain('Trial → paid');
+    expect(stats).toContain('Active today');
+    expect(stats).not.toMatch(/Testphase → Abo|Aktiv heute|Zeitraum:|gegangen|umgewandelt/);
+
+    expect(parts).toContain("awaiting_payment: 'Awaiting payment'");
+    expect(parts).toContain("trialing: 'Trial'");
+    expect(parts).not.toMatch(/Wartet auf Zahlung|Testphase|mindestens 2 Zeichen/);
+
+    expect(imp).toContain('Import and export');
+    expect(imp).toContain('Go to import');
+    expect(imp).not.toMatch(/Importieren \/ Exportieren|Zum Import|CSV thereren|Beiträge importieren/);
+
+    expect(mod).toContain("['General', '💬', 0]");
+    expect(mod).toContain("['Introductions', '👋', 0]");
+    expect(mod).toContain("['Announcements', '📣', 1]");
+    expect(mod).not.toMatch(/\['Allgemein'|\['Vorstellungsrunde'|\['Ankündigungen'/);
+
+    expect(tour).toContain('Starts with the channels General, Introductions and Announcements');
+    expect(tour).not.toMatch(/Allgemein, Vorstellungsrunde|Ankündigungen/);
+  });
+});

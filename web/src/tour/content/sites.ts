@@ -194,7 +194,7 @@ export const SITES_TOURS: Tour[] = [
     docs: { label: 'Community', file: 'community' },
     steps: [
       { title: 'Community', route: 'community', target: 'page-head', text: 'Gruppen in Mitgliederbereich – wie Skool or GHL Communities: Mitglieder schreiben Beiträge, kommentieren, sammeln Punkte.' },
-      { title: 'Neue Gruppe', target: 'community-new', text: 'Startet with the Kanälen Allgemein, Vorstellungsrunde and Ankündigungen. Zugang: alle Mitglieder, Teilnehmer bestimmter Kurse or per Tag.' },
+      { title: 'Neue Gruppe', target: 'community-new', text: 'Starts with the channels General, Introductions and Announcements. Access: all members, participants of specific courses or by tag.' },
       { title: 'a Gruppe öffnen', target: 'community-list', kind: 'navigate', to: 'community/', do: 'Klicke auf eine **Gruppe**.', optional: true, missing: 'Lege zuerst eine Gruppe an.', text: 'Innerhalb a Gruppe findest du Beiträge, Kanäle, Mitglieder, Termine and the Werkzeuge to Wachsen.' },
       { title: 'Beitritt', target: 'tab-join', kind: 'click', do: 'Klicke auf **Beitritt**.', optional: true, text: 'the öffentliche Seite deiner Community.' },
       { title: 'Öffentliche Seite, Stufen, payment', target: 'community-join', optional: true, text: 'Interessenten sehen without Anmeldung Titelbild or Video, Beschreibung, Mitgliederzahl and Preise. **Stufen** are kostenlos, monatlich, jährlich (with Testphase) or einmalig; bezahlt is over Stripe. Dazu: until to drei Fragen, Freigabe per Warteschlange, Einladungs-Links with Zuordnung and Rabattcodes. Bleibt a payment from or kündigt jemand, endet the Zugang von selbst.' },

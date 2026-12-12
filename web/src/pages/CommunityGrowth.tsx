@@ -18,8 +18,8 @@ export function GrowthTab({ group, onChange }: { group: any; onChange: () => voi
         onChange={setSub}
         tabs={[
           ['welcome', 'Welcome'],
-          ['broadcast', 'Rundschreiben'],
-          ['partner', 'Partner-Programm'],
+          ['broadcast', 'Broadcast'],
+          ['partner', 'Partner programme'],
         ]}
       />
       {sub === 'welcome' && <Welcome group={group} />}
@@ -30,14 +30,14 @@ export function GrowthTab({ group, onChange }: { group: any; onChange: () => voi
 }
 
 const KINDS: [string, string][] = [
-  ['profile', 'Profil ausfüllen (photo or Text)'],
-  ['intro', 'Sich vorstellen (Beitrag)'],
-  ['post', 'Einen Beitrag schreiben'],
-  ['comment', 'Einen Beitrag kommentieren'],
-  ['like', 'a „Gefällt mir“ geben'],
-  ['challenge', 'An einer Challenge teilnehmen'],
-  ['start_here', '„Hier starten“-Beitrag lesen'],
-  ['custom', 'Eigener Punkt (Mitglied hakt ab)'],
+  ['profile', 'Complete profile (photo or text)'],
+  ['intro', 'Introduce yourself (post)'],
+  ['post', 'Write a post'],
+  ['comment', 'Comment on a post'],
+  ['like', 'Give a like'],
+  ['challenge', 'Join a challenge'],
+  ['start_here', 'Read the “Start here” post'],
+  ['custom', 'Custom item (member ticks off)'],
 ];
 
 function Welcome({ group }: { group: any }) {
@@ -53,63 +53,63 @@ function Welcome({ group }: { group: any }) {
   const setItems = (next: any[]) => setW('checklist', { items: next });
   return (
     <div className="cma-grid">
-      <Sec title="Willkommens-Nachricht" lead="Jedes new Mitglied bekommt immediately a private Nachricht in Postfach the Community (with Hinweis and – wenn erlaubt – Push). Antworten landen for dir under „Nachrichten“.">
-        <Check checked={w.dm.enabled} onChange={(v) => setW('dm', { enabled: v })} label="new Mitglieder per Nachricht begrüßen" />
-        <Field label="Absender" hint="Zum Beispiel dein Vorname. Leer = „Team“.">
+      <Sec title="Welcome message" lead="Every new member immediately gets a private message in the Community inbox (with a tip and – if allowed – push). Replies land with the team.">
+        <Check checked={w.dm.enabled} onChange={(v) => setW('dm', { enabled: v })} label="Greet new members with a message" />
+        <Field label="Sender" hint="For example your first name. Empty = “Team”.">
           <Input value={w.dm.sender} maxLength={60} onChange={(v) => setW('dm', { sender: v })} placeholder="Team" />
         </Field>
-        <Field label="Text" hint="Platzhalter: {{name}}, {{first_name}}, {{group}}">
+        <Field label="Text" hint="Placeholders: {{name}}, {{first_name}}, {{group}}">
           <Textarea rows={5} value={w.dm.text} onChange={(v) => setW('dm', { text: v })} />
         </Field>
         <div className="cma-actions">
           <button className="btn" onClick={save}>
-            Speichern
+            Save
           </button>
         </div>
       </Sec>
-      <Sec title="Willkommens-Beitrag" lead="a Beitrag in Namen des Teams, the the new Mitglied erwähnt – so bekommt es the ersten Antworten the Gruppe.">
-        <Check checked={w.post.enabled} onChange={(v) => setW('post', { enabled: v })} label="for jedes new Mitglied einen Beitrag schreiben" />
+      <Sec title="Welcome post" lead="A post in the team’s name that mentions the new member – so they get the group’s first replies.">
+        <Check checked={w.post.enabled} onChange={(v) => setW('post', { enabled: v })} label="Write a post for every new member" />
         <Field label="Channel">
-          <Select value={w.post.channel_id} onChange={(v) => setW('post', { channel_id: v })} placeholder="Erster freier Kanal" options={(group.channels ?? []).filter((c: any) => !c.admin_only).map((c: any) => [c.id, c.name])} />
+          <Select value={w.post.channel_id} onChange={(v) => setW('post', { channel_id: v })} placeholder="First free channel" options={(group.channels ?? []).filter((c: any) => !c.admin_only).map((c: any) => [c.id, c.name])} />
         </Field>
         <Field label="Title">
           <Input value={w.post.title} onChange={(v) => setW('post', { title: v })} />
         </Field>
-        <Field label="Text" hint="Platzhalter: {{name}}, {{mention}} (erwähnt the Mitglied), {{group}}">
+        <Field label="Text" hint="Placeholders: {{name}}, {{mention}} (mentions the member), {{group}}">
           <Textarea rows={4} value={w.post.body} onChange={(v) => setW('post', { body: v })} />
         </Field>
         <div className="cma-actions">
           <button className="btn" onClick={save}>
-            Speichern
+            Save
           </button>
         </div>
       </Sec>
-      <Sec title="„Hier starten“" lead="Ein Beitrag, den jedes Mitglied oben im Feed sieht, bis es ihn gelesen hat. Heft ihn am besten auch an.">
+      <Sec title="“Start here”" lead="A post every member sees at the top of the feed until they have read it. Pin it as well if you can.">
         <Field label="Post">
           <Select value={f.start_here.post_id} onChange={(v) => setF({ ...f, start_here: { ...f.start_here, post_id: v } })} placeholder="None" options={(posts.data ?? []).map((p: any) => [p.id, `${p.pinned ? '📌 ' : ''}${p.title || p.body.slice(0, 40)}`])} />
         </Field>
-        <Field label="Überschrift the Karte">
+        <Field label="Card heading">
           <Input value={f.start_here.label} maxLength={40} onChange={(v) => setF({ ...f, start_here: { ...f.start_here, label: v } })} />
         </Field>
         <div className="cma-actions">
           <button className="btn" onClick={save}>
-            Speichern
+            Save
           </button>
         </div>
       </Sec>
-      <Sec title="Checkliste for the Start" lead="„So startest du“ im Feed: Die Punkte haken sich von selbst ab, sobald das Mitglied sie erledigt hat.">
-        <Check checked={w.checklist.enabled} onChange={(v) => setW('checklist', { enabled: v })} label="Checkliste neuen Mitgliedern zeigen" />
-        <NumberField label="Zeigen for … days after the Beitritt" min={1} max={365} value={w.checklist.days} onChange={(v) => setW('checklist', { days: v ?? 30 })} />
+      <Sec title="Starter checklist" lead="“How to start” in the feed: items tick themselves off once the member completes them.">
+        <Check checked={w.checklist.enabled} onChange={(v) => setW('checklist', { enabled: v })} label="Show checklist to new members" />
+        <NumberField label="Show for … days after joining" min={1} max={365} value={w.checklist.days} onChange={(v) => setW('checklist', { days: v ?? 30 })} />
         <ul className="cma-list">
           {items.map((it, i) => (
             <li key={it.id ?? i}>
               <div className="grow">
-                <Input value={it.label} maxLength={120} onChange={(v) => setItems(items.map((x, n) => (n === i ? { ...x, label: v } : x)))} aria-label={`Punkt ${i + 1}`} />
+                <Input value={it.label} maxLength={120} onChange={(v) => setItems(items.map((x, n) => (n === i ? { ...x, label: v } : x)))} aria-label={`Item ${i + 1}`} />
                 <div style={{ marginTop: 6 }}>
                   <Select value={it.kind} onChange={(v) => setItems(items.map((x, n) => (n === i ? { ...x, kind: v } : x)))} options={KINDS} />
                 </div>
               </div>
-              <button className="btn small ghost" aria-label={`Punkt ${i + 1} entfernen`} onClick={() => setItems(items.filter((_, n) => n !== i))}>
+              <button className="btn small ghost" aria-label={`Remove item ${i + 1}`} onClick={() => setItems(items.filter((_, n) => n !== i))}>
                 ✕
               </button>
             </li>
@@ -117,12 +117,12 @@ function Welcome({ group }: { group: any }) {
         </ul>
         {items.length < 8 && (
           <button className="btn secondary" onClick={() => setItems([...items, { id: `punkt${items.length + 1}${Math.random().toString(36).slice(2, 5)}`, label: '', kind: 'custom' }])}>
-            + Punkt hinzufügen
+            + Add item
           </button>
         )}
         <div className="cma-actions">
           <button className="btn" onClick={save}>
-            Speichern
+            Save
           </button>
         </div>
       </Sec>
@@ -147,33 +147,33 @@ function Broadcast({ group }: { group: any }) {
   const preview = async () => setCount(await act(() => api.post(`/api/community/groups/${group.id}/broadcasts/preview`, { segment: segment() })));
   const send = async () => {
     const n = (await api.post<any>(`/api/community/groups/${group.id}/broadcasts/preview`, { segment: segment() }).catch(() => null)) ?? null;
-    if (!(await confirmAsk(`Rundschreiben${f.scheduled_at ? ' einplanen' : ' jetzt senden'}?${n ? ` Es erreicht ${n.members} Mitglieder${has('email') ? ` (${n.email} per E-Mail)` : ''}.` : ''}`))) return;
+    if (!(await confirmAsk(`Broadcast${f.scheduled_at ? ' schedule' : ' send now'}?${n ? ` It reaches ${n.members} members${has('email') ? ` (${n.email} by email)` : ''}.` : ''}`))) return;
     await run(() => api.post(`/api/community/groups/${group.id}/broadcasts`, { subject: f.subject, body: f.body, channels: f.channels, segment: segment(), scheduled_at: f.scheduled_at ? fromLocalInput(f.scheduled_at) : undefined }), f.scheduled_at ? 'Scheduled' : 'Sent', () => (setF(blank), setCount(null), void hist.reload()));
   };
   return (
     <div className="cma-grid">
-      <Sec title="Neues Rundschreiben" lead="a Nachricht to alle or to einen Teil the Mitglieder: per E-Mail (over deine Kampagnen), as Push aufs phone and as Eintrag in the Glocke.">
+      <Sec title="New broadcast" lead="A message to all or part of the members: by email (via your campaigns), as a push to the phone and as a bell notification in the Community.">
         <Field label="Subject">
-          <Input value={f.subject} maxLength={140} onChange={(v) => setF({ ...f, subject: v })} placeholder="z. B. Neuer Kurs ist da" />
+          <Input value={f.subject} maxLength={140} onChange={(v) => setF({ ...f, subject: v })} placeholder="e.g. New course is live" />
         </Field>
         <Field label="Text (Markdown)">
           <MarkdownEditor value={f.body} onChange={(v) => setF({ ...f, body: v })} rows={9} />
         </Field>
-        <Field label="Wohin">
+        <Field label="Where">
           <div className="cma-chips">
-            {[['email', 'Email'], ['push', 'Push aufs Handy'], ['bell', 'Glocke in der Community']].map(([k, l]) => (
+            {[['email', 'Email'], ['push', 'Push to phone'], ['bell', 'Bell in the Community']].map(([k, l]) => (
               <label key={k} className={`cma-chip${has(k) ? ' on' : ''}`}>
                 <input type="checkbox" checked={has(k)} onChange={() => toggle(k)} /> {l}
               </label>
             ))}
           </div>
         </Field>
-        <h4 style={{ margin: '8px 0 0' }}>An wen</h4>
+        <h4 style={{ margin: '8px 0 0' }}>Who</h4>
         <p className="muted small" style={{ margin: '0 0 6px' }}>
-          Ohne Auswahl bekommen alle Mitglieder die Nachricht (Gesperrte nie).
+          With no selection, all members get the message (banned never).
         </p>
         {(tiers.data?.tiers ?? []).length > 1 && (
-          <Field label="Nur diese Stufen">
+          <Field label="Only these tiers">
             <div className="cma-chips">
               {tiers.data.tiers.map((t: any) => (
                 <label key={t.id} className={`cma-chip${f.tier_ids.includes(t.id) ? ' on' : ''}`}>
@@ -184,21 +184,21 @@ function Broadcast({ group }: { group: any }) {
           </Field>
         )}
         <div className="cma-two">
-          <NumberField label="Mindestens Level" min={1} value={f.min_level === '' ? null : Number(f.min_level)} onChange={(v) => setF({ ...f, min_level: v ?? '' })} />
+          <NumberField label="Minimum level" min={1} value={f.min_level === '' ? null : Number(f.min_level)} onChange={(v) => setF({ ...f, min_level: v ?? '' })} />
           <NumberField label="Aktiv in den letzten … Tagen" min={1} value={f.active_days === '' ? null : Number(f.active_days)} onChange={(v) => setF({ ...f, active_days: v ?? '' })} />
-          <NumberField label="Nicht aktiv seit … Tagen" min={1} value={f.inactive_days === '' ? null : Number(f.inactive_days)} onChange={(v) => setF({ ...f, inactive_days: v ?? '' })} hint="to Zurückholen" />
+          <NumberField label="Inactive for … days" min={1} value={f.inactive_days === '' ? null : Number(f.inactive_days)} onChange={(v) => setF({ ...f, inactive_days: v ?? '' })} hint="for win-back" />
         </div>
-        <Field label="Später senden (freiwillig)">
+        <Field label="Send later (optional)">
           <Input type="datetime-local" value={f.scheduled_at} onChange={(v) => setF({ ...f, scheduled_at: v })} />
         </Field>
         {count && (
           <div className="cma-note info" role="status">
-            Erreicht <strong>{count.members}</strong> Mitglieder – {count.email} per E-Mail, {count.push} mit Push auf dem Gerät.
+            Reaches <strong>{count.members}</strong> members – {count.email} by email, {count.push} with push on the device.
           </div>
         )}
         <div className="cma-actions">
           <button className="btn secondary" onClick={preview}>
-            Empfänger zählen
+            Count recipients
           </button>
           <button className="btn" onClick={send} disabled={!f.subject.trim() || !f.body.trim() || !f.channels.length}>
             {f.scheduled_at ? 'Schedule' : 'Send'}
@@ -217,13 +217,13 @@ function Broadcast({ group }: { group: any }) {
                     <strong>{b.subject}</strong> <Badge tone={b.status === 'sent' ? 'green' : b.status === 'scheduled' ? 'yellow' : 'gray'}>{b.status === 'sent' ? 'Sent' : b.status === 'scheduled' ? 'Scheduled' : 'Withdrawn,'}</Badge>
                   </div>
                   <div className="muted small">
-                    {b.status === 'scheduled' ? `für ${dt(b.scheduled_at)}` : dt(b.sent_at ?? b.created_at)} · {b.recipients} Empfänger · {b.channels.map((c: string) => hist.data.channels[c]).join(', ')}
-                    {b.push_devices ? ` · ${b.push_devices} Geräte` : ''}
+                    {b.status === 'scheduled' ? `for ${dt(b.scheduled_at)}` : dt(b.sent_at ?? b.created_at)} · {b.recipients} recipients · {b.channels.map((c: string) => hist.data.channels[c]).join(', ')}
+                    {b.push_devices ? ` · ${b.push_devices} devices` : ''}
                   </div>
                 </div>
                 {b.status === 'scheduled' && (
                   <button className="btn small secondary" onClick={() => run(() => api.del(`/api/community/broadcasts/${b.id}`), 'Withdrawn,', () => void hist.reload())}>
-                    Zurücknehmen
+                    Withdraw
                   </button>
                 )}
               </li>
@@ -245,36 +245,35 @@ function Partner({ group, onChange }: { group: any; onChange: () => void }) {
   const cur = pid ?? r.data.program?.id ?? '';
   return (
     <div className="cma-grid">
-      <Sec title="Mitglieder werben Mitglieder" lead="Verbinde the Community with einem Partner-Programm: Mitglieder bekommen in Mitgliederbereich einen eigenen Link, du zahlst Provision, sobald jemand darüber beitritt and kauft (Abrechnung and Auszahlung wie for allen Partnern).">
+      <Sec title="Members refer members" lead="Connect the Community to a partner programme: members get their own link in the members’ area; you pay commission when someone joins via that link.">
         {r.data.programs.length ? (
           <>
-            <Field label="Partner-Programm">
-              <Select value={cur} onChange={setPid} placeholder="Keins (Partner-Seite aus)" options={r.data.programs.filter((p: any) => p.active).map((p: any) => [p.id, `${p.name} – ${p.commission_type === 'fixed' ? `${(p.commission_value / 100).toFixed(2).replace('.', ',')} €` : `${p.commission_value} %`}`])} />
+            <Field label="Partner programme">
+              <Select value={cur} onChange={setPid} placeholder="None (partner page off)" options={r.data.programs.filter((p: any) => p.active).map((p: any) => [p.id, `${p.name} – ${p.commission_type === 'fixed' ? `${(p.commission_value / 100).toFixed(2).replace('.', ',')} €` : `${p.commission_value} %`}`])} />
             </Field>
-            <Check checked={point} onChange={setPoint} label={<>Die Links des Programms zeigen auf die öffentliche Seite <span className="muted">({r.data.landing_url})</span></>} />
+            <Check checked={point} onChange={setPoint} label={<>The programme links point to the public page <span className="muted">({r.data.landing_url})</span></>} />
             <div className="cma-actions">
               <button className="btn" onClick={() => run(() => api.put(`/api/community/groups/${group.id}/affiliate`, { program_id: cur, point_links: point }), 'Saved', () => (void r.reload(), onChange()))}>
-                Speichern
+                Save
               </button>
               <Link to="affiliates" className="btn secondary">
-                Partner-Programme verwalten
+                Manage partner programmes
               </Link>
             </div>
           </>
         ) : (
-          <Empty action={<Link to="affiliates" className="btn">Programm anlegen</Link>}>Es gibt noch kein Partner-Programm. Lege eines an (Provision, Cookie-Dauer, Auszahlung) und komm dann hierher zurück.</Empty>
+          <Empty action={<Link to="affiliates" className="btn">Create programme</Link>}>There is no partner programme yet. Create one (commission, cookie duration, payouts) and link it here.</Empty>
         )}
       </Sec>
       {r.data.program && (
-        <Sec title="So funktioniert es for Mitglieder">
+        <Sec title="How it works for members">
           <p style={{ marginTop: 0 }}>
-            Im Mitgliederbereich erscheint der Reiter <strong>🤝 Partner</strong>. Ein Klick auf „Partner werden“ erzeugt den persönlichen Link, dazu sehen Mitglieder Klicks, Anmeldungen, Verkäufe und ihre Provision.
-          </p>
+            In the members’ area the <strong>🤝 Partner</strong> tab appears. One click on “Become a partner” creates the personal link; they also see clicks, sign-ups and commission.</p>
           <ul className="muted small">
             <li>{r.data.program.affiliates} Partner im Programm</li>
-            <li>Provisionen, Freigabe und Auszahlung: Verkaufen → Partner</li>
+            <li>Commissions, approval and payout: Sell → Partners</li>
           </ul>
-          <CopyField value={r.data.program.signup_url} label="Anmelde-Seite des Programms (ohne Community)" />
+          <CopyField value={r.data.program.signup_url} label="Programme sign-up page (without Community)" />
         </Sec>
       )}
     </div>

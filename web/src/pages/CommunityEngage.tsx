@@ -19,10 +19,10 @@ export function EngageTab({ group, onChange }: { group: any; onChange: () => voi
         onChange={setSub}
         tabs={[
           ['badges', 'Badges'],
-          ['perks', 'Vorteile & Freischaltungen'],
+          ['perks', 'Perks & unlocks'],
           ['challenges', 'Challenges'],
-          ['live', 'Live-Calls'],
-          ['points', 'Punkte & Rangliste'],
+          ['live', 'Live calls'],
+          ['points', 'Points & leaderboard'],
         ]}
       />
       {sub === 'badges' && <Badges group={group} />}
@@ -47,27 +47,27 @@ function Badges({ group }: { group: any }) {
           <Sec key={b.id} title={`${b.emoji || '🏅'} ${b.name}`} lead={b.description || undefined}>
             <div className="cma-chips">
               <Badge tone={b.rule.type === 'manual' ? 'gray' : 'blue'}>{b.rule.type === 'manual' ? 'By hand.' : `${r.data.rules[b.rule.type]}: ${b.rule.value}`}</Badge>
-              {b.points > 0 && <Badge tone="green">+{b.points} Punkte</Badge>}
-              <Badge>{b.awarded} vergeben</Badge>
+              {b.points > 0 && <Badge tone="green">+{b.points} points</Badge>}
+              <Badge>{b.awarded} awarded</Badge>
             </div>
             <div className="cma-actions">
               <button className="btn secondary" onClick={() => setEdit(b)}>
-                Bearbeiten
+                Edit
               </button>
               <button className="btn" onClick={() => setAward(b)}>
-                Vergeben
+                Award
               </button>
             </div>
           </Sec>
         ))}
-        <Sec title="Neues Abzeichen" lead="Abzeichen erscheinen on the Profil. Du vergibst sie von Hand or lässt sie sich after a Regel selbst verdienen (z. B. 10 Beiträge, 30 days in Folge aktiv).">
+        <Sec title="New badge" lead="Badges appear on the profile. You award them by hand or let a rule earn them automatically (e.g. 10 posts, active 30 days in a row).">
           <button className="btn" onClick={() => setEdit({ name: '', emoji: '🏅', color: '', description: '', points: 0, rule: { type: 'manual', value: 0 } })}>
-            + Abzeichen anlegen
+            + Create badge
           </button>
           {r.data.badges.some((b: any) => b.rule.type !== 'manual') && (
             <div className="cma-actions">
               <button className="btn secondary" onClick={() => run(() => api.post(`/api/community/groups/${group.id}/badges/evaluate`), 'Checked', () => void r.reload())}>
-                Regeln jetzt für alle prüfen
+                Check rules for everyone now
               </button>
             </div>
           )}
@@ -90,17 +90,17 @@ function BadgeEditor({ group, badge, rules, onClose, onDone }: { group: any; bad
   };
   return (
     <Modal
-      title={badge.id ? `Abzeichen „${badge.name}“` : 'Neues Abzeichen'}
+      title={badge.id ? `Badge “${badge.name}”` : 'New badge'}
       onClose={onClose}
       footer={
         <>
           {badge.id && (
-            <button className="btn danger" onClick={async () => (await confirmAsk(`Abzeichen „${badge.name}“ löschen? Es verschwindet bei allen Mitgliedern.`)) && (await act(() => api.del(`/api/community/badges/${badge.id}`), 'Deleted')) && onDone()}>
-              Löschen
+            <button className="btn danger" onClick={async () => (await confirmAsk(`Delete badge “${badge.name}”? It disappears for all members.`)) && (await act(() => api.del(`/api/community/badges/${badge.id}`), 'Deleted')) && onDone()}>
+              Delete
             </button>
           )}
           <button className="btn" disabled={!f.name.trim()} onClick={async () => (await act(() => (badge.id ? api.patch(`/api/community/badges/${badge.id}`, body) : api.post(`/api/community/groups/${group.id}/badges`, body)), 'Saved')) && onDone()}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -115,13 +115,13 @@ function BadgeEditor({ group, badge, rules, onClose, onDone }: { group: any; bad
           </Field>
         </div>
         <Field label="Description">
-          <Input value={f.description} maxLength={300} onChange={(v) => set({ description: v })} placeholder="z. B. Von Anfang an dabei" />
+          <Input value={f.description} maxLength={300} onChange={(v) => set({ description: v })} placeholder="e.g. Here from the start" />
         </Field>
         <div className="cma-two">
           <Field label="Farbe (freiwillig)">
             <Input type="color" value={f.color || '#2563eb'} onChange={(v) => set({ color: v })} />
           </Field>
-          <NumberField label="Bonuspunkte" min={0} max={1000} value={f.points} onChange={(v) => set({ points: v ?? 0 })} />
+          <NumberField label="Bonus points" min={0} max={1000} value={f.points} onChange={(v) => set({ points: v ?? 0 })} />
         </div>
         <Field label="Wie bekommt man es?">
           <Select value={f.rule.type} onChange={(v) => (set({ rule: { type: v, value: v === 'manual' ? 0 : f.rule.value || 1 } }), setPreview(null))} options={Object.entries(rules)} />
@@ -131,9 +131,9 @@ function BadgeEditor({ group, badge, rules, onClose, onDone }: { group: any; bad
             <NumberField label="Ab wie viel" min={1} value={f.rule.value} onChange={(v) => (set({ rule: { ...f.rule, value: v ?? 1 } }), setPreview(null))} />
             <div className="cma-actions" style={{ marginTop: 0 }}>
               <button className="btn secondary" onClick={showPreview}>
-                Wer erfüllt das schon?
+                Who already qualifies?
               </button>
-              {preview !== null && <span>{preview} Mitglieder</span>}
+              {preview !== null && <span>{preview} members</span>}
             </div>
           </>
         )}
@@ -153,7 +153,7 @@ function AwardModal({ group, badge, onClose, onDone }: { group: any; badge: any;
     }
   };
   return (
-    <Modal title={`„${badge.name}“ vergeben`} onClose={onClose} wide>
+    <Modal title={`Award “${badge.name}”`} onClose={onClose} wide>
       <div className="cma">
         <Field label="Grund (freiwillig, nur for dich)">
           <Input value={reason} onChange={setReason} />
@@ -172,7 +172,7 @@ function AwardModal({ group, badge, onClose, onDone }: { group: any; badge: any;
                 </div>
               </div>
               <button className="btn small ghost" onClick={async () => (await act(() => api.del(`/api/community/badges/${badge.id}/award/${a.contact_id}`), 'Withdrawn,')) && (void awards.reload(), onDone())}>
-                Zurücknehmen
+                Withdraw
               </button>
             </li>
           ))}
@@ -196,7 +196,7 @@ function Perks({ group }: { group: any }) {
   return (
     <>
       <div className="cma-grid">
-        <Sec title="what sich for welchem Level öffnet" lead="Kurse stellst du under Settings → Level a. here kommen Gutscheincodes, Downloads, Links and Texte dazu – and gesperrte Kanäle (rechts).">
+        <Sec title="What unlocks at which level" lead="Set courses under Settings → Level. Here you add coupon codes, downloads, links and texts – and banned channels (read-only until that level).">
           <ul className="cma-list">
             {unlocks.data.map((l) => (
               <li key={l.level} style={{ alignItems: 'flex-start' }}>
@@ -204,7 +204,7 @@ function Perks({ group }: { group: any }) {
                   <strong>
                     Level {l.level}: {l.name}
                   </strong>{' '}
-                  <span className="muted small">ab {l.points} Punkten</span>
+                  <span className="muted small">from {l.points} points</span>
                   {l.courses.map((c: string) => (
                     <div key={c} className="small">
                       🎓 Kurs: {c}
@@ -212,7 +212,7 @@ function Perks({ group }: { group: any }) {
                   ))}
                   {l.channels.map((c: string) => (
                     <div key={c} className="small">
-                      💬 Kanal: {c}
+                      💬 Channel: {c}
                     </div>
                   ))}
                   {l.perks.map((p: any) => (
@@ -224,13 +224,13 @@ function Perks({ group }: { group: any }) {
                   ))}
                 </div>
                 <button className="btn small secondary" onClick={() => setEdit({ kind: 'coupon', level: l.level, title: '', body: '', note: '' })}>
-                  + Vorteil
+                  + Perk
                 </button>
               </li>
             ))}
           </ul>
         </Sec>
-        <Sec title="Kanäle freischalten" lead="a Kanal can ab einem Level or nur for bestimmte Stufen offen sein. who ihn still not öffnen darf, sieht the Grund. Team and Moderatoren sehen alles.">
+        <Sec title="Unlock channels" lead="A channel can open from a level or only for certain tiers. Anyone who cannot open it yet sees the reason. Team and Moderatoren sehen alles.">
           {rules.data.length ? (
             <ul className="cma-list">
               {rules.data.map((c) => (
@@ -257,7 +257,7 @@ function Perks({ group }: { group: any }) {
               ))}
             </ul>
           ) : (
-            <p className="muted">Die Gruppe hat noch keine Kanäle.</p>
+            <p className="muted">The group has no channels yet.</p>
           )}
         </Sec>
       </div>
@@ -273,7 +273,7 @@ function PerkEditor({ group, perk, levels, onClose, onDone }: { group: any; perk
   const pick = (el: HTMLInputElement) => {
     const fl = el.files?.[0];
     if (!fl) return;
-    if (fl.size > 8 * 1024 * 1024) return void alert('the file is größer as 8 MB.');
+    if (fl.size > 8 * 1024 * 1024) return void alert('The file is larger than 8 MB.');
     const rd = new FileReader();
     rd.onload = () => setFile({ name: fl.name, data: String(rd.result) });
     rd.readAsDataURL(fl);
@@ -291,17 +291,17 @@ function PerkEditor({ group, perk, levels, onClose, onDone }: { group: any; perk
   };
   return (
     <Modal
-      title={perk.id ? `Vorteil „${perk.title}“` : 'Neuer Vorteil'}
+      title={perk.id ? `Perk “${perk.title}”` : 'New perk'}
       onClose={onClose}
       footer={
         <>
           {perk.id && (
-            <button className="btn danger" onClick={async () => (await confirmAsk('Vorteil delete?')) && (await act(() => api.del(`/api/community/perks/${perk.id}`), 'Deleted')) && onDone()}>
-              Löschen
+            <button className="btn danger" onClick={async () => (await confirmAsk('Delete perk?')) && (await act(() => api.del(`/api/community/perks/${perk.id}`), 'Deleted')) && onDone()}>
+              Delete
             </button>
           )}
           <button className="btn" disabled={!f.title.trim() || (f.kind !== 'file' && !f.body?.trim() && !perk.id)} onClick={save}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -316,10 +316,10 @@ function PerkEditor({ group, perk, levels, onClose, onDone }: { group: any; perk
           </Field>
         </div>
         <Field label="Title">
-          <Input value={f.title} maxLength={120} onChange={(v) => set({ title: v })} autoFocus placeholder="z. B. 20 % auf alle Kurse" />
+          <Input value={f.title} maxLength={120} onChange={(v) => set({ title: v })} autoFocus placeholder="e.g. 20% off all courses" />
         </Field>
         {f.kind === 'coupon' && (
-          <Field label="Gutscheincode" hint="without Leerzeichen. the passenden Rabattcode legst du for the Produkten or under Beitritt → Rabattcodes to.">
+          <Field label="Coupon code" hint="No spaces. Create the matching discount code on products or under Join → Discount codes.">
             <Input value={f.body} maxLength={80} onChange={(v) => set({ body: v })} />
           </Field>
         )}
@@ -335,12 +335,12 @@ function PerkEditor({ group, perk, levels, onClose, onDone }: { group: any; perk
         )}
         {f.kind === 'file' && (
           <div className="cma-drop">
-            <p style={{ marginTop: 0 }}>{file ? <strong>{file.name}</strong> : perk.filename ? <>Aktuell: <strong>{perk.filename}</strong></> : 'PDF, ZIP, Bilder, Office-Dateien – bis 8 MB'}</p>
+            <p style={{ marginTop: 0 }}>{file ? <strong>{file.name}</strong> : perk.filename ? <>Current: <strong>{perk.filename}</strong></> : 'PDF, ZIP, images, Office files – max 8 MB'}</p>
             <input type="file" onChange={(e) => pick(e.target)} aria-label="Choose file" />
           </div>
         )}
-        <Field label="Hinweis for Mitglieder (freiwillig)">
-          <Input value={f.note ?? ''} maxLength={400} onChange={(v) => set({ note: v })} placeholder="z. B. Gültig until Jahresende" />
+        <Field label="Note for members (optional)">
+          <Input value={f.note ?? ''} maxLength={400} onChange={(v) => set({ note: v })} placeholder="e.g. Valid until year end" />
         </Field>
       </div>
     </Modal>
@@ -365,22 +365,22 @@ function Challenges({ group }: { group: any }) {
             <div className="cma-chips">
               <Badge tone={c.status === 'active' ? 'green' : c.status === 'draft' ? 'gray' : 'blue'}>{c.status === 'active' ? 'Open' : c.status === 'draft' ? 'Draft' : 'Archived'}</Badge>
               <Badge tone={c.phase === 'running' ? 'yellow' : 'gray'}>{c.phase === 'running' ? 'Running' : c.phase === 'upcoming' ? 'Startet bald' : 'Vorbei'}</Badge>
-              <Badge>{c.members} Teilnehmer</Badge>
+              <Badge>{c.members} Attendees</Badge>
               <Badge tone="green">{c.done} geschafft</Badge>
             </div>
             <div className="cma-actions">
               <button className="btn secondary" onClick={() => open(c)}>
-                Bearbeiten
+                Edit
               </button>
               <button className="btn secondary" onClick={() => setView(c)}>
-                Teilnehmer
+                Attendees
               </button>
             </div>
           </Sec>
         ))}
-        <Sec title="Neue Challenge" lead="a Aufgabe on Zeit – z. B. „30 days Schreiben“. Mitglieder checken täglich a, sammeln Punkte and stehen on a eigenen Rangliste.">
+        <Sec title="New challenge" lead="A timed task – e.g. “30 days of writing”. Members check in daily, earn points and appear on their own leaderboard.">
           <button className="btn" onClick={() => setEdit({ title: '', emoji: '🔥', description: '', starts_on: ymd(1), ends_on: ymd(30), goal_days: null, status: 'draft', points_checkin: null, points_complete: null, badge_id: '', require_note: false, reminder_hour: 18, tasks: [] })}>
-            + Challenge anlegen
+            + Create challenge
           </button>
         </Sec>
       </div>
@@ -418,18 +418,18 @@ function ChallengeEditor({ group, challenge, badges, onClose, onDone }: { group:
   const save = async () => (await act(() => (challenge.id ? api.patch(`/api/community/challenges/${challenge.id}`, body()) : api.post(`/api/community/groups/${group.id}/challenges`, body())), 'Saved')) && onDone();
   return (
     <Modal
-      title={challenge.id ? `Challenge „${challenge.title}“` : 'Neue Challenge'}
+      title={challenge.id ? `Challenge “${challenge.title}”` : 'New challenge'}
       onClose={onClose}
       wide
       footer={
         <>
           {challenge.id && (
-            <button className="btn danger" onClick={async () => (await confirmAsk(`Challenge „${challenge.title}“ mit allen Check-ins löschen?`)) && (await act(() => api.del(`/api/community/challenges/${challenge.id}`), 'Deleted')) && onDone()}>
-              Löschen
+            <button className="btn danger" onClick={async () => (await confirmAsk(`Delete challenge “${challenge.title}” with all check-ins?`)) && (await act(() => api.del(`/api/community/challenges/${challenge.id}`), 'Deleted')) && onDone()}>
+              Delete
             </button>
           )}
           <button className="btn" disabled={!f.title.trim()} onClick={save}>
-            Speichern
+            Save
           </button>
         </>
       }
@@ -443,7 +443,7 @@ function ChallengeEditor({ group, challenge, badges, onClose, onDone }: { group:
             <Input value={f.emoji} maxLength={4} onChange={(v) => set({ emoji: v })} />
           </Field>
         </div>
-        <Field label="Beschreibung (Markdown)">
+        <Field label="Description (Markdown)">
           <MarkdownEditor value={f.description} onChange={(v) => set({ description: v })} rows={6} />
         </Field>
         <div className="cma-two">
@@ -455,21 +455,21 @@ function ChallengeEditor({ group, challenge, badges, onClose, onDone }: { group:
           </Field>
           <NumberField label="Ziel: so viele Check-ins" min={1} max={days} value={f.goal_days} onChange={(v) => set({ goal_days: v })} hint="Leer = alle Tage" />
           <Field label="Status">
-            <Select value={f.status} onChange={(v) => set({ status: v })} options={[['draft', 'Entwurf (Mitglieder sehen nichts)'], ['active', 'Open'], ['archived', 'Archived']]} />
+            <Select value={f.status} onChange={(v) => set({ status: v })} options={[['draft', 'Draft (members see nothing)'], ['active', 'Open'], ['archived', 'Archived']]} />
           </Field>
         </div>
         <div className="cma-two">
-          <NumberField label="Punkte je Check-in" min={0} max={1000} value={f.points_checkin} onChange={(v) => set({ points_checkin: v })} hint="Blank = Group default" />
+          <NumberField label="Points per check-in" min={0} max={1000} value={f.points_checkin} onChange={(v) => set({ points_checkin: v })} hint="Blank = Group default" />
           <NumberField label="Bonus bei Abschluss" min={0} max={1000} value={f.points_complete} onChange={(v) => set({ points_complete: v })} hint="Blank = Group default" />
-          <Field label="Abzeichen bei Abschluss">
+          <Field label="Badge on completion">
             <Select value={f.badge_id} onChange={(v) => set({ badge_id: v })} placeholder="keins" options={badges.map((b) => [b.id, `${b.emoji} ${b.name}`])} />
           </Field>
-          <NumberField label="Erinnerung um … Uhr" min={0} max={23} value={f.reminder_hour} onChange={(v) => set({ reminder_hour: v })} hint="Leer = keine Erinnerung" />
+          <NumberField label="Reminder at … o’clock" min={0} max={23} value={f.reminder_hour} onChange={(v) => set({ reminder_hour: v })} hint="Empty = no reminder" />
         </div>
         <Check checked={!!f.require_note} onChange={(v) => set({ require_note: v })} label="Beim Check-in einen kurzen Text verlangen" />
         <h4 style={{ margin: '8px 0 0' }}>Aufgaben je Tag (freiwillig)</h4>
         <p className="muted small" style={{ margin: 0 }}>
-          Mitglieder sehen die Aufgabe des heutigen Tages. Tage ohne Aufgabe bleiben einfach Check-in-Tage.
+          Members see die Aufgabe des heutigen Tages. Tage ohne Aufgabe bleiben einfach Check-in-Tage.
         </p>
         <div className="cma-days">
           {Array.from({ length: Math.min(days, 366) }, (_x, i) => i + 1).map((day) => (
@@ -478,7 +478,7 @@ function ChallengeEditor({ group, challenge, badges, onClose, onDone }: { group:
                 Tag {day} {task(day)?.title ? '✓' : ''}
               </summary>
               <Input value={task(day)?.title ?? ''} onChange={(v) => setTask(day, { title: v })} placeholder="Task" aria-label={`Aufgabe Tag ${day}`} />
-              <Textarea rows={2} value={task(day)?.body ?? ''} onChange={(v) => setTask(day, { body: v })} placeholder="Hinweis (freiwillig)" aria-label={`Hinweis Tag ${day}`} />
+              <Textarea rows={2} value={task(day)?.body ?? ''} onChange={(v) => setTask(day, { body: v })} placeholder="Note (optional)" aria-label={`Day ${day} note`} />
             </details>
           ))}
         </div>
@@ -490,7 +490,7 @@ function ChallengeEditor({ group, challenge, badges, onClose, onDone }: { group:
 function Participants({ challenge, onClose }: { challenge: any; onClose: () => void }) {
   const r = useLoad(() => api.get<any[]>(`/api/community/challenges/${challenge.id}/participants`), [challenge.id]);
   return (
-    <Modal title={`Teilnehmer: ${challenge.title}`} onClose={onClose} wide>
+    <Modal title={`Attendees: ${challenge.title}`} onClose={onClose} wide>
       {!r.data ? (
         <Spinner />
       ) : r.data.length ? (
@@ -498,11 +498,11 @@ function Participants({ challenge, onClose }: { challenge: any; onClose: () => v
           <table className="t cma-table">
             <thead>
               <tr>
-                <th>Mitglied</th>
+                <th>Member</th>
                 <th>Check-ins</th>
                 <th>Serie</th>
                 <th>Beste Serie</th>
-                <th>Dabei seit</th>
+                <th>Joined</th>
                 <th />
               </tr>
             </thead>
@@ -552,24 +552,24 @@ function Live({ group, onChange }: { group: any; onChange: () => void }) {
         <div className="muted small">
           {dt(e.starts_at)} – {dt(e.ends_at)}
           {e.live ? ` · ${e.attendees} dabei` : ''}
-          {e.recording_post_id ? ' · Aufzeichnung online' : ''}
+          {e.recording_post_id ? ' · recording online' : ''}
         </div>
       </div>
       {e.live ? (
         <>
           <button className="btn small secondary" onClick={() => setAtt(e)}>
-            Teilnehmer
+            Attendees
           </button>
           <button className="btn small secondary" onClick={() => setRec(e)}>
-            Aufzeichnung
+            Recording
           </button>
           <button className="btn small ghost" onClick={() => toggle(e, false)}>
-            Ausschalten
+            Turn off
           </button>
         </>
       ) : (
         <button className="btn small" onClick={() => toggle(e, true)}>
-          Mit Live-Raum
+          With live room
         </button>
       )}
     </li>
@@ -577,18 +577,18 @@ function Live({ group, onChange }: { group: any; onChange: () => void }) {
   return (
     <>
       <div className="cma-grid">
-        <Sec title="Live-Calls" lead="from einem Termin is a Live-Call with eigenem Video-Raum (Jitsi) direkt in the Community. who beitritt, zählt as anwesend and bekommt Punkte. Danach hängst du the Aufzeichnung as Beitrag to.">
+        <Sec title="Live calls" lead="Turn an event into a live call with its own video room (Jitsi) inside the Community. Anyone who joins counts as present and earns points. Afterwards you attach the recording as a post.">
           <p className="muted small" style={{ marginTop: 0 }}>
-            Videoserver: <strong>{server ?? 'https://meet.jit.si'}</strong>. Eigenen Jitsi-Server eintragen: Einstellungen der Gruppe → Live. Der Raum öffnet 15 Minuten vor dem Start; kurz vorher bekommen alle Mitglieder eine Erinnerung.
+            Video server: <strong>{server ?? 'https://meet.jit.si'}</strong>. Set your own Jitsi server: group Settings → Live. The room opens 15 minutes before start; shortly beforehand all members get a reminder.
           </p>
           <button className="btn" onClick={() => setNw({ title: '', starts_at: '', ends_at: '', description: '' })}>
-            + Neuer Live-Call
+            + New live call
           </button>
         </Sec>
-        <Sec title="Kommende Termine">
-          {upcoming.length ? <ul className="cma-list">{upcoming.map(row)}</ul> : <p className="muted">Keine kommenden Termine.</p>}
+        <Sec title="Upcoming events">
+          {upcoming.length ? <ul className="cma-list">{upcoming.map(row)}</ul> : <p className="muted">No upcoming events.</p>}
         </Sec>
-        <Sec title="Vergangene Termine">{past.length ? <ul className="cma-list">{past.slice(0, 12).map(row)}</ul> : <p className="muted">Noch keine.</p>}</Sec>
+        <Sec title="Past events">{past.length ? <ul className="cma-list">{past.slice(0, 12).map(row)}</ul> : <p className="muted">None yet.</p>}</Sec>
       </div>
       {nw && <NewLive group={group} f={nw} onClose={() => setNw(null)} onDone={() => (setNw(null), void list.reload(), onChange())} />}
       {rec && <Recording group={group} event={rec} onClose={() => setRec(null)} onDone={() => (setRec(null), void list.reload(), onChange())} />}
@@ -601,7 +601,7 @@ function NewLive({ group, f: init, onClose, onDone }: { group: any; f: any; onCl
   const [f, setF] = useState(init);
   return (
     <Modal
-      title="Neuer Live-Call"
+      title="New live call"
       onClose={onClose}
       footer={
         <button
@@ -609,30 +609,30 @@ function NewLive({ group, f: init, onClose, onDone }: { group: any; f: any; onCl
           disabled={!f.title.trim() || !f.starts_at}
           onClick={async () => {
             const ev = await act(() => api.post<any>(`/api/community/groups/${group.id}/events`, { title: f.title, description: f.description, starts_at: new Date(f.starts_at).toISOString(), ends_at: f.ends_at ? new Date(f.ends_at).toISOString() : undefined, notify: true }));
-            if (ev && (await act(() => api.put(`/api/community/events/${ev.id}/live`, { enabled: true }), 'Live-Call angelegt'))) onDone();
+            if (ev && (await act(() => api.put(`/api/community/events/${ev.id}/live`, { enabled: true }), 'Live call created'))) onDone();
           }}
         >
-          Anlegen
+          Create
         </button>
       }
     >
       <div className="cma">
         <Field label="Title">
-          <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} autoFocus placeholder="z. B. Fragerunde" />
+          <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} autoFocus placeholder="e.g. Q&A" />
         </Field>
         <div className="cma-two">
           <Field label="Start">
             <Input type="datetime-local" value={f.starts_at} onChange={(v) => setF({ ...f, starts_at: v })} />
           </Field>
-          <Field label="Ende (freiwillig, sonst 1 Stunde)">
+          <Field label="End (optional, otherwise 1 hour)">
             <Input type="datetime-local" value={f.ends_at} onChange={(v) => setF({ ...f, ends_at: v })} />
           </Field>
         </div>
-        <Field label="Beschreibung (freiwillig)">
+        <Field label="Description (optional)">
           <Textarea rows={3} value={f.description} onChange={(v) => setF({ ...f, description: v })} />
         </Field>
         <p className="muted small" style={{ margin: 0 }}>
-          Alle Mitglieder werden über den neuen Termin benachrichtigt.
+          All members are notified about the new event.
         </p>
       </div>
     </Modal>
@@ -640,31 +640,31 @@ function NewLive({ group, f: init, onClose, onDone }: { group: any; f: any; onCl
 }
 
 function Recording({ group, event, onClose, onDone }: { group: any; event: any; onClose: () => void; onDone: () => void }) {
-  const [f, setF] = useState({ video_url: '', title: `Aufzeichnung: ${event.title}`, notify: true, channel_id: '' });
+  const [f, setF] = useState({ video_url: '', title: `Recording: ${event.title}`, notify: true, channel_id: '' });
   return (
     <Modal
-      title={`Aufzeichnung: ${event.title}`}
+      title={`Recording: ${event.title}`}
       onClose={onClose}
       footer={
         <button className="btn" disabled={!f.video_url.trim()} onClick={async () => (await act(() => api.post(`/api/community/events/${event.event_id}/recording`, f), 'Post published')) && onDone()}>
-          Als Beitrag veröffentlichen
+          Publish as post
         </button>
       }
     >
       <div className="cma">
         <p className="muted" style={{ marginTop: 0 }}>
-          Lade die Aufzeichnung zu YouTube (nicht gelistet), Vimeo oder Loom hoch und füge den Link ein. Sie erscheint als Beitrag in der Community und auf der Live-Seite des Termins.
+          Upload the recording to YouTube (unlisted), Vimeo or Loom and paste the link. It appears as a post in the Community and on the event’s live page.
         </p>
         <Field label="Video link">
           <Input value={f.video_url} onChange={(v) => setF({ ...f, video_url: v })} autoFocus placeholder="https://…" />
         </Field>
-        <Field label="Titel des Beitrags">
+        <Field label="Post title">
           <Input value={f.title} onChange={(v) => setF({ ...f, title: v })} />
         </Field>
         <Field label="Channel">
-          <Select value={f.channel_id} onChange={(v) => setF({ ...f, channel_id: v })} placeholder="Erster freier Kanal" options={(group.channels ?? []).map((c: any) => [c.id, c.name])} />
+          <Select value={f.channel_id} onChange={(v) => setF({ ...f, channel_id: v })} placeholder="First free channel" options={(group.channels ?? []).map((c: any) => [c.id, c.name])} />
         </Field>
-        <Check checked={f.notify} onChange={(v) => setF({ ...f, notify: v })} label="Alle Mitglieder benachrichtigen" />
+        <Check checked={f.notify} onChange={(v) => setF({ ...f, notify: v })} label="Notify all members" />
       </div>
     </Modal>
   );
@@ -673,8 +673,8 @@ function Recording({ group, event, onClose, onDone }: { group: any; event: any; 
 function Attendance({ event, onClose }: { event: any; onClose: () => void }) {
   const r = useLoad(() => api.get<any[]>(`/api/community/events/${event.event_id}/attendance`), [event.event_id]);
   return (
-    <Modal title={`Dabei: ${event.title}`} onClose={onClose}>
-      {!r.data ? <Spinner /> : r.data.length ? <ul className="cma-list">{r.data.map((a) => <li key={a.contact_id}><div className="grow"><strong>{a.name}</strong><div className="muted small">{a.email} · {dt(a.joined_at)}</div></div></li>)}</ul> : <Empty>Noch niemand.</Empty>}
+    <Modal title={`Attendance: ${event.title}`} onClose={onClose}>
+      {!r.data ? <Spinner /> : r.data.length ? <ul className="cma-list">{r.data.map((a) => <li key={a.contact_id}><div className="grow"><strong>{a.name}</strong><div className="muted small">{a.email} · {dt(a.joined_at)}</div></div></li>)}</ul> : <Empty>Nobody yet.</Empty>}
     </Modal>
   );
 }
@@ -691,7 +691,7 @@ function Points({ group }: { group: any }) {
   return (
     <>
       <div className="cma-grid">
-        <Sec title="Wofür es Punkte gibt" lead="Beiträge, Kommentare and Likes stellst du under Settings a. here the Punkte for Kurse, Live-Calls and Challenges (0 = no).">
+        <Sec title="What earns points" lead="Posts, comments and likes are set under Settings. Here you set points for courses, live calls and challenges (0 = none).">
           <div className="cma-two">
             <NumberField label="Course completed" min={0} max={1000} value={f.points.course} onChange={(v) => set('course', v)} />
             <NumberField label="Live call attended" min={0} max={1000} value={f.points.event} onChange={(v) => set('event', v)} />
@@ -700,18 +700,18 @@ function Points({ group }: { group: any }) {
           </div>
           <div className="cma-actions">
             <button className="btn" onClick={() => run(() => api.put(`/api/community/groups/${group.id}/ext`, f), 'Saved')}>
-              Speichern
+              Save
             </button>
             <button className="btn secondary" onClick={() => setGive({})}>
-              Punkte von Hand vergeben
+              Award points manually
             </button>
           </div>
         </Sec>
-        <Sec title="Rangliste jeden Monat neu" lead="with the Monats-Reset zählt „Dieser month“ ab the 1. – so haben also new a Chance. the Gesamtpunkte and Level bleiben. the Top 3 des Vormonats are benachrichtigt and stehen here in Archiv.">
-          <Check checked={f.leaderboard.reset === 'monthly'} onChange={(v) => setF({ ...f, leaderboard: { reset: v ? 'monthly' : 'none' } })} label="Monatliche Rangliste (Kalendermonat)" />
+        <Sec title="Reset leaderboard every month" lead="With the monthly reset, “This month” counts from the 1st – so newcomers also get a chance. Total points and levels stay.">
+          <Check checked={f.leaderboard.reset === 'monthly'} onChange={(v) => setF({ ...f, leaderboard: { reset: v ? 'monthly' : 'none' } })} label="Monthly leaderboard" />
           <div className="cma-actions">
             <button className="btn" onClick={() => run(() => api.put(`/api/community/groups/${group.id}/ext`, f), 'Saved', () => void arch.reload())}>
-              Speichern
+              Save
             </button>
           </div>
           {arch.data?.length ? (
@@ -723,7 +723,7 @@ function Points({ group }: { group: any }) {
                   <ol>
                     {m.rows.map((r: any) => (
                       <li key={r.contact_id}>
-                        {r.name || 'Member'} – {r.points} Punkte
+                        {r.name || 'Member'} – {r.points} points
                       </li>
                     ))}
                   </ol>
@@ -748,8 +748,8 @@ function GivePoints({ group, onClose }: { group: any; onClose: () => void }) {
       onClose={onClose}
       footer={
         m && (
-          <button className="btn" disabled={!pts} onClick={async () => (await act(() => api.post(`/api/community/groups/${group.id}/points`, { contact_id: m.contact_id, points: pts, reason }), `${pts! > 0 ? '+' : ''}${pts} Punkte`)) && onClose()}>
-            Vergeben
+          <button className="btn" disabled={!pts} onClick={async () => (await act(() => api.post(`/api/community/groups/${group.id}/points`, { contact_id: m.contact_id, points: pts, reason }), `${pts! > 0 ? '+' : ''}${pts} points`)) && onClose()}>
+            Award
           </button>
         )
       }
@@ -759,9 +759,9 @@ function GivePoints({ group, onClose }: { group: any; onClose: () => void }) {
       ) : (
         <div className="cma">
           <p style={{ marginTop: 0 }}>
-            An <strong>{m.display_name || m.email}</strong> (aktuell {m.points} Punkte)
+            To <strong>{m.display_name || m.email}</strong> (currently {m.points} points)
           </p>
-          <NumberField label="Punkte (negativ zieht ab)" min={-10000} max={10000} value={pts} onChange={setPts} />
+          <NumberField label="Points (negative deducts)" min={-10000} max={10000} value={pts} onChange={setPts} />
           <Field label="Grund (freiwillig)">
             <Input value={reason} onChange={setReason} />
           </Field>

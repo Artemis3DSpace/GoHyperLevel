@@ -54,7 +54,7 @@ export const DEFAULT_EXT: ExtSettings = {
   leaderboard: { reset: 'none' },
   start_here: { post_id: '', label: 'Hier starten' },
   welcome: {
-    dm: { enabled: false, sender: '', text: 'Hallo {{name}}, schön, dass du da bist! Stell dich gern kurz in der Vorstellungsrunde vor – wir freuen uns auf dich.' },
+    dm: { enabled: false, sender: '', text: 'Hi {{name}}, glad you’re here! Feel free to introduce yourself briefly in Introductions – we’re looking forward to meeting you.' },
     post: { enabled: false, channel_id: '', title: 'Willkommen, {{name}}!', body: 'Schön, dass du dabei bist, {{name}}! Sag kurz Hallo und erzähl uns, was dich hierher gebracht hat.' },
     checklist: { enabled: true, days: 30, items: DEFAULT_CHECKLIST },
   },
