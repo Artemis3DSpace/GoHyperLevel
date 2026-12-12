@@ -1767,6 +1767,68 @@ describe('localisation regression routes (Funnels & websites English)', () => {
   });
 });
 
+
+describe('localisation regression routes (owner-approved Gift cards)', () => {
+  /** OWNER APPROVED /app/gift-cards (+ loyalty panel, issue/redeem APIs, pay/store gift chrome). */
+  it('owner-approved Gift cards chrome stays UK English at source', () => {
+    const ui = read('web/src/pages/GiftCards.tsx');
+    const loyalty = read('web/src/pages/Loyalty.tsx');
+    const modLoyalty = read('server/modules/loyalty.ts');
+    const svc = read('server/services/giftcards.ts');
+    const mod = read('server/modules/giftcards.ts');
+    const payMod = read('server/modules/pay-registry.ts');
+    const paySvc = read('server/services/pay-registry.ts');
+    const storePub = read('server/modules/store-public.ts');
+    const appearance = read('server/services/appearance-model.ts');
+    const model = read('server/services/store-model.ts');
+
+    expect(ui).toContain("t('Gift cards')");
+    expect(ui).toContain("t('Issue gift card')");
+    expect(ui).toContain("t('Outstanding balance')");
+    expect(ui).toContain("t('Correct balance')");
+    expect(ui).toContain('§ 3 (15) UStG');
+    expect(ui).not.toMatch(/\bGutscheine\b|Guthaben korrigieren|'Ausgegeben'|'Eingelöst'/);
+
+    expect(loyalty).toContain("t('Loyalty points')");
+    expect(loyalty).toContain("t('Loyalty programme on')");
+    expect(loyalty).toContain("t('Gift card')");
+    expect(loyalty).not.toMatch(/\bTreuepunkte\b|\bTreueprogramm\b|t\('Gutschein'\)|\bPrämien\b|\bSilber\b/);
+    expect(modLoyalty).toContain("name: 'Silver'");
+    expect(modLoyalty).not.toMatch(/name: 'Silber'|Treuepunkte gutgeschrieben|Gratis/);
+
+    expect(svc).toContain("'The gift card balance is not enough'");
+    expect(svc).toContain("'This gift card code does not exist'");
+    expect(svc).toContain('Your ${value} gift card from ${shop}');
+    expect(svc).not.toMatch(/Gutscheincode|Guthaben des Gutscheins|gesperrt|abgelaufen|Dein .* Gutschein/);
+
+    expect(mod).toContain("issue: 'Issued'");
+    expect(mod).toContain("method: 'Gift card'");
+    expect(mod).toContain("'gift_cards (recipient)'");
+    expect(mod).toContain('The gift card ledger is immutable');
+    expect(mod).not.toMatch(/Ausgegeben|Gutschein nicht gefunden|method: 'Gutschein'|gift_cards \(Empfänger\)|unveränderbar/);
+
+    expect(payMod).toContain('Pay with gift card');
+    expect(payMod).toContain('Gift card code');
+    expect(payMod).toContain('Redeem gift card');
+    expect(payMod).not.toMatch(/Mit Gutschein bezahlen|Gutscheincode|Gutschein einlösen|>Einlösen</);
+
+    expect(paySvc).toContain("'Gift card'");
+    expect(paySvc).toContain("'Gift cards are not available'");
+    expect(paySvc).not.toMatch(/'Gutschein'|Gutscheine sind nicht verfügbar/);
+
+    expect(storePub).toContain('Gift card code');
+    expect(storePub).toContain('of which by gift card');
+    expect(storePub).toContain('Gift card, VAT-free at purchase');
+    expect(storePub).not.toMatch(/Gutscheincode|davon mit Gutschein|Gutschein, umsatzsteuerfrei/);
+
+    expect(appearance).toContain("['gift-cards', 'Gift cards']");
+    expect(appearance).not.toMatch(/\['gift-cards', 'Gutscheine'\]/);
+    expect(model).toContain('Multi-purpose gift card');
+    expect(model).toContain('§ 3 (15) UStG');
+    expect(model).not.toMatch(/Mehrzweck-Gutschein|§ 3 Abs\. 15 UStG/);
+  });
+});
+
 describe('localisation regression routes (Form templates English)', () => {
   /** Protect form template gallery names, descriptions, categories and feature chips. */
   it('form template catalogue stays UK English at source', () => {

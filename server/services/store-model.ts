@@ -137,7 +137,7 @@ export interface QuoteProduct {
   image: string;
 }
 
-export const GIFT_NOTE = 'Mehrzweck-Gutschein – die Umsatzsteuer entsteht erst bei der Einlösung (§ 3 Abs. 15 UStG)';
+export const GIFT_NOTE = 'Multi-purpose gift card – VAT arises only on redemption (§ 3 (15) UStG)';
 
 /** Gross per unit as the buyer sees it (no VAT outside the regular tax treatment). */
 export const grossUnit = (p: Pick<QuoteProduct, 'net_cents' | 'tax_rate' | 'kind'>, mode: TaxMode) => (mode === 'standard' && p.kind !== 'gift_card' ? p.net_cents + Math.round((p.net_cents * p.tax_rate) / 100) : p.net_cents);

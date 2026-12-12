@@ -281,7 +281,7 @@ describe('cart, quote and checkout', () => {
     const o = order(r.data.order.number);
     expect(o).toMatchObject({ status: 'paid', provider: 'giftcard', gift_cents: 999 });
     expect(t.app.db.get<any>('SELECT balance_cents FROM gift_cards WHERE id = ?', card.id)!.balance_cents).toBe(501);
-    expect(t.app.db.get<any>('SELECT method, amount_cents FROM invoice_payments WHERE invoice_id = ?', o.invoice_id)).toMatchObject({ method: 'Gutschein', amount_cents: 999 });
+    expect(t.app.db.get<any>('SELECT method, amount_cents FROM invoice_payments WHERE invoice_id = ?', o.invoice_id)).toMatchObject({ method: 'Gift card', amount_cents: 999 });
     expect(t.app.db.get<any>('SELECT status FROM invoices WHERE id = ?', o.invoice_id)!.status).toBe('paid');
     // a part: 5,01 € left on the card, the rest through Mollie; held until paid, released when the payment lapses
     const part = await pub('/checkout', buyer({ items: [{ product_id: ids.mug, article_id: ids.red, qty: 1 }], gift_code: card.code }));
@@ -289,7 +289,7 @@ describe('cart, quote and checkout', () => {
     const s2 = t.app.db.get<any>('SELECT * FROM pay_sessions WHERE id = ?', o2.pay_session_id)!;
     expect(s2).toMatchObject({ gift_cents: 501, amount_cents: o2.total_cents - 501 });
     expect((await t.api.get(`/api/gift-cards/${card.id}`)).data).toMatchObject({ balance_cents: 501, available_cents: 0, holds: [{ amount_cents: 501 }] });
-    expect((await pub('/quote', { items: [{ product_id: ids.book, qty: 1 }], country: 'DE', gift_code: card.code })).data.gift_error).toMatch(/ungültig, abgelaufen oder aufgebraucht/);
+    expect((await pub('/quote', { items: [{ product_id: ids.book, qty: 1 }], country: 'DE', gift_code: card.code })).data.gift_error).toMatch(/invalid, expired or used up|ungültig/);
     const p2 = payments.get(s2.provider_ref)!;
     p2.status = 'expired';
     await mollieHook(p2.id);
@@ -306,7 +306,7 @@ describe('cart, quote and checkout', () => {
     expect(detail).toMatchObject({ balance_cents: 0, state: 'used' });
     expect(detail.ledger.map((l: any) => [l.kind, l.amount_cents])).toEqual([['issue', 1500], ['redeem', -999], ['redeem', -501]]);
     const pays = t.app.db.all<any>('SELECT method, amount_cents FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at', order(o3.number).invoice_id);
-    expect(pays).toEqual([{ method: 'Gutschein', amount_cents: 501 }, { method: 'Mollie', amount_cents: o3.total_cents - 501 }]);
+    expect(pays).toEqual([{ method: 'Gift card', amount_cents: 501 }, { method: 'Mollie', amount_cents: o3.total_cents - 501 }]);
   });
 
   it('sells gift cards: one card per unit, mailed to the recipient, untaxed until redeemed', async () => {

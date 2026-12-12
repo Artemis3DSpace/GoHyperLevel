@@ -5,8 +5,8 @@ import { useT } from '../i18n';
 import { Check, Field, Input, Link, Select, act, useLoad } from '../ui';
 
 /**
- * Umsatz → Gutscheine → Treuepunkte (modules/loyalty.ts, docs/store.md#loyalty-points): switch the programme on, points per euro,
- * tiers and rewards (folded in Einfach-Modus), and the contacts with the most points. Slot "giftcards.panel".
+ * Revenue → Gift cards → Loyalty points (modules/loyalty.ts, docs/store.md#loyalty-points): switch the programme on, points per euro,
+ * tiers and rewards (folded in simple mode), and the contacts with the most points. Slot "giftcards.panel".
  */
 
 type Tier = { name: string; min_points: number };

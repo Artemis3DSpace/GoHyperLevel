@@ -125,7 +125,7 @@ export function registerPayPurpose(app: App, key: string, p: PayPurpose) {
 }
 const purposeOf = (app: App, key: string): PayPurpose | undefined => app.services.payPurposes?.[key];
 export const readyProviders = (app: App, locationId: string): PayProvider[] => [...payProviders(app).values()].filter((p) => p.ready(app, locationId));
-export const providerLabel = (app: App, id: string) => (id === GIFT_PROVIDER ? 'Gutschein' : (payProviders(app).get(id)?.label ?? id));
+export const providerLabel = (app: App, id: string) => (id === GIFT_PROVIDER ? 'Gift card' : (payProviders(app).get(id)?.label ?? id));
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<Response>;
 /** The network of PayPal and Mollie; tests put a fake into app.services.payFetch. Hosts are fixed per provider. */
@@ -243,8 +243,8 @@ export function startSession(app: App, input: StartInput): PaySession {
  */
 export function applyGift(app: App, s: PaySession, code: string): PaySession {
   const gc = app.services.giftCards;
-  if (!gc) throw bad('Gutscheine sind nicht verfügbar');
-  if (s.status !== 'open' || s.provider_ref) throw new HttpError(409, 'Die Zahlung läuft schon – der Gutschein lässt sich jetzt nicht mehr einlösen');
+  if (!gc) throw bad('Gift cards are not available');
+  if (s.status !== 'open' || s.provider_ref) throw new HttpError(409, 'Payment is already in progress – the gift card can no longer be redeemed');
   const total = s.amount_cents + s.gift_cents;
   gc.release(s.id);
   const held: { card_id: string; amount: number } = gc.hold(s.location_id, code, total, s.id, s.currency, MIN_CENTS);

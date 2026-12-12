@@ -8,7 +8,7 @@ import './shop.css';
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Gutscheine (docs/store.md#gift-cards): cards with a code and a balance ledger – issue by hand (and mail the code), look up a code,
+ * Gift cards (docs/store.md#gift-cards): cards with a code and a balance ledger – issue by hand (and mail the code), look up a code,
  * redeem at the counter, correct a balance, switch a card off. Sold cards come from the online store. Redeemed in the store checkout,
  * on invoices and in booking payments.
  */

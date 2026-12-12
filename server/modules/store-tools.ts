@@ -60,9 +60,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_gift_card_create',
-    title: 'Gutschein ausstellen',
+    title: 'Issue gift card',
     description:
-      'Stellt einen Gutschein (Mehrzweck-Gutschein) mit Code und Guthaben aus: amount_cents (mindestens 100), optional expires_at (Datum, leer = unbegrenzt gültig), contact_id (Käufer/Inhaber), recipient_name/recipient_email/message (Beschenkte:r), note. send=true schickt den Code per E-Mail (an recipient_email, sonst an den Kontakt). Einlösbar im Online-Shop, auf Rechnungen und bei Terminbuchungen.',
+      'Issues a gift card (multi-purpose voucher) with a code and balance: amount_cents (at least 100), optional expires_at (date, empty = no expiry), contact_id (buyer/owner), recipient_name/recipient_email/message (recipient), note. send=true emails the code (to recipient_email, otherwise to the contact). Redeemable in the online store, on invoices and when booking appointments.',
     inputSchema: {
       type: 'object',
       properties: {

@@ -361,7 +361,7 @@ export const payRegistryModule: Module = {
       const providers = readyProviders(app, s.location_id);
       const buttons =
         s.amount_cents === 0
-          ? `<form method="post" action="/pay/${s.id}/go"><input type="hidden" name="provider" value="${GIFT_PROVIDER}"><button type="submit" style="width:100%">Mit Gutschein bezahlen</button></form>`
+          ? `<form method="post" action="/pay/${s.id}/go"><input type="hidden" name="provider" value="${GIFT_PROVIDER}"><button type="submit" style="width:100%">Pay with gift card</button></form>`
           : providers.length
             ? providers
                 .map(
@@ -372,10 +372,10 @@ export const payRegistryModule: Module = {
       const body = `${head}<h1>Bezahlen</h1>
 <p>${escapeHtml(s.description)}</p>
 <table><tr><td>Betrag</td><td style="text-align:right">${escapeHtml(money(total, s.currency))}</td></tr>
-${s.gift_cents ? `<tr><td>Gutschein</td><td style="text-align:right">−${escapeHtml(money(s.gift_cents, s.currency))}</td></tr>` : ''}
+${s.gift_cents ? `<tr><td>Gift card</td><td style="text-align:right">−${escapeHtml(money(s.gift_cents, s.currency))}</td></tr>` : ''}
 <tr><td><strong>Noch zu zahlen</strong></td><td style="text-align:right"><strong>${escapeHtml(money(s.amount_cents, s.currency))}</strong></td></tr></table>
 ${error ? `<p class="error">${escapeHtml(error)}</p>` : ''}
-${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><label for="gc">Gutscheincode</label><div class="row"><input id="gc" name="code" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40"><button type="submit" class="btn secondary" style="flex:0 0 auto">Einlösen</button></div></form>` : ''}
+${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><label for="gc">Gift card code</label><div class="row"><input id="gc" name="code" autocomplete="off" placeholder="XXXX-XXXX-XXXX-XXXX" maxlength="40"><button type="submit" class="btn secondary" style="flex:0 0 auto">Redeem</button></div></form>` : ''}
 <div style="margin-top:18px">${buttons}</div>`;
       return page('Bezahlen', body, color);
     }
@@ -443,10 +443,10 @@ ${gift ? `<form method="post" action="/pay/${s.id}/gift" style="margin:16px 0"><
       if (!extra.length && !gift && base) return base;
       if (!extra.length && !gift && !readyProviders(app, inv.location_id).length) return base;
       const what = [...(base ? [] : readyProviders(app, inv.location_id).filter((p) => p.id === 'stripe')), ...extra].map((p) => p.label);
-      const label = base ? `Mit ${[...what, ...(gift ? ['Gutschein'] : [])].join(', ').replace(/, ([^,]*)$/, ' oder $1')} bezahlen` : 'Jetzt online bezahlen';
+      const label = base ? `Pay with ${[...what, ...(gift ? ['gift card'] : [])].join(', ').replace(/, ([^,]*)$/, ' or $1')}` : 'Pay online now';
       return `${base}<form method="post" action="/i/${encodeURIComponent(inv.public_token)}/pay-options" class="noprint" style="margin:0 0 14px">
       <button type="submit" class="${base ? 'btn secondary' : ''}" style="width:100%;max-width:420px">${escapeHtml(label)}</button>
-      <div class="muted" style="font-size:12px;margin-top:6px">${escapeHtml([...extra.flatMap((p) => p.methods(app, inv.location_id)), ...(gift ? ['Gutschein einlösen'] : [])].join(' · '))}</div></form>`;
+      <div class="muted" style="font-size:12px;margin-top:6px">${escapeHtml([...extra.flatMap((p) => p.methods(app, inv.location_id)), ...(gift ? ['Redeem gift card'] : [])].join(' · '))}</div></form>`;
     };
     router.post('/i/:token/pay-options', 'public', (ctx) => {
       const inv = parseJson(db.get<any>('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token), ['items']);

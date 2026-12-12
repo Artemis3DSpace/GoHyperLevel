@@ -166,7 +166,7 @@ export const MODULE_SECTIONS: { id: string; label: string; modules: [route: stri
       ['dunning', 'Mahnwesen'],
       ['sepa', 'SEPA direct debit'],
       ['shop', 'Online-Shop'],
-      ['gift-cards', 'Gutscheine'],
+      ['gift-cards', 'Gift cards'],
       ['affiliates', 'Affiliates'],
       ['calc', 'Profit calculator'],
       ['profit', 'Rentabilität'],

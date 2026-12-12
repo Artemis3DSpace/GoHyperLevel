@@ -94,11 +94,11 @@ export const storePublicModule: Module = {
     function giftPreview(loc: string, code: string, total: number, currency: string): { gift_cents: number; gift_error: string } {
       if (!code) return { gift_cents: 0, gift_error: '' };
       const c = app.services.giftCards?.check(loc, code, currency);
-      if (!c || c.available_cents <= 0) return { gift_cents: 0, gift_error: 'Dieser Gutschein ist ungültig, abgelaufen oder aufgebraucht' };
+      if (!c || c.available_cents <= 0) return { gift_cents: 0, gift_error: 'This gift card is invalid, expired or used up' };
       let gift = Math.min(c.available_cents, total);
       const rest = total - gift;
       if (rest > 0 && rest < MIN_CENTS) gift = Math.max(0, total - MIN_CENTS);
-      return { gift_cents: gift, gift_error: gift > 0 ? '' : 'Der Gutschein lässt sich für diesen kleinen Betrag nicht einlösen' };
+      return { gift_cents: gift, gift_error: gift > 0 ? '' : 'The gift card cannot be redeemed for this small amount' };
     }
     const providersOf = (loc: string) => readyProviders(app, loc).map((p) => ({ id: p.id, label: p.label, methods: p.methods(app, loc) }));
 
@@ -165,7 +165,7 @@ export const storePublicModule: Module = {
       if (due > 0 && !readyProviders(app, loc).some((p) => p.id === providerId)) throw bad('Bitte eine Zahlungsart wählen');
       if (due > 0 && due < MIN_CENTS) throw bad('Der Betrag ist zu klein für eine Online-Zahlung');
       const recipientEmail = normalizeEmail(b.gift_recipient_email);
-      if (recipientEmail && !EMAIL.test(recipientEmail)) throw bad('Die E-Mail für den Gutschein ist ungültig');
+      if (recipientEmail && !EMAIL.test(recipientEmail)) throw bad('The email for the gift card is invalid');
       const name = `${first} ${last}`;
       const phone = str(b.phone, 'Telefon', { max: 40 });
       const contact = upsertContact(app, loc, { email, first_name: first, last_name: last, phone: phone || undefined, company: company || undefined, address: address.street || undefined, postal_code: address.postal_code || undefined, city: address.city || undefined, country }, { source: 'Online-Shop', publicInput: true }).contact;
@@ -288,10 +288,10 @@ export const storePublicModule: Module = {
 <div class="grid2"><div><label for="postal_code">PLZ *</label><input id="postal_code" autocomplete="postal-code"></div><div><label for="city">Ort *</label><input id="city" autocomplete="address-level2"></div></div></div>
 <label for="country">Land *</label><select id="country" autocomplete="country"></select>
 <label for="phone">Telefon (optional)</label><input id="phone" type="tel" autocomplete="tel">
-<div id="giftfor" hidden><h2>Gutschein verschenken (optional)</h2><p class="muted" style="margin:0">Ohne Angabe schicken wir den Gutschein an dich.</p>
+<div id="giftfor" hidden><h2>Gift this gift card (optional)</h2><p class="muted" style="margin:0">Without details we will send the gift card to you.</p>
 <div class="grid2"><div><label for="gr_name">Name</label><input id="gr_name"></div><div><label for="gr_email">E-Mail</label><input id="gr_email" type="email"></div></div><label for="gr_msg">Nachricht</label><input id="gr_msg" maxlength="300"></div>
 <div id="ship-box"><h2>Versand</h2><div id="ship" role="radiogroup" aria-label="Versandart"></div></div>
-<div id="gift-box"><h2>Gutschein</h2><div class="row"><input id="gift" placeholder="Gutscheincode" autocomplete="off" aria-label="Gutscheincode"><button type="button" class="btn secondary" id="gift-btn" style="flex:0 0 auto">Einlösen</button></div><p id="gift-msg" class="muted" style="margin:6px 0 0"></p></div>
+<div id="gift-box"><h2>Gift card</h2><div class="row"><input id="gift" placeholder="Gift card code" autocomplete="off" aria-label="Gift card code"><button type="button" class="btn secondary" id="gift-btn" style="flex:0 0 auto">Redeem</button></div><p id="gift-msg" class="muted" style="margin:6px 0 0"></p></div>
 <div id="pay-box"><h2>Zahlung</h2><div id="pay" role="radiogroup" aria-label="Zahlungsart"></div></div>
 <label for="note">Anmerkung zur Bestellung (optional)</label><input id="note" maxlength="500">
 <p class="muted" id="ck-note" style="font-size:14px"></p>
@@ -336,7 +336,7 @@ ${location.logo_url ? `<img src="${escapeHtml(location.logo_url)}" alt="" style=
 <h1>Bestellung ${escapeHtml(o.number)}</h1>${state}${tracking}
 <table>${rows}${o.shipping?.name ? `<tr><td>Versand: ${escapeHtml(o.shipping.name)}</td><td style="text-align:right">${escapeHtml(money(o.shipping_cents, o.currency))}</td></tr>` : ''}
 <tr><td><strong>Gesamt</strong></td><td style="text-align:right"><strong>${escapeHtml(money(o.total_cents, o.currency))}</strong></td></tr>
-${o.gift_cents ? `<tr><td class="muted">davon mit Gutschein</td><td style="text-align:right" class="muted">${escapeHtml(money(o.gift_cents, o.currency))}</td></tr>` : ''}</table>
+${o.gift_cents ? `<tr><td class="muted">of which by gift card</td><td style="text-align:right" class="muted">${escapeHtml(money(o.gift_cents, o.currency))}</td></tr>` : ''}</table>
 ${inv?.finalised_at ? `<p><a class="btn secondary" href="/i/${escapeHtml(inv.public_token)}">Rechnung ${escapeHtml(inv.number)} ansehen</a></p>` : ''}
 </div></div>`;
       const r = html(publicPage({ title: `Bestellung ${o.number}`, body, color: location.settings?.branding?.color || undefined }));
@@ -360,7 +360,7 @@ ${inv?.finalised_at ? `<p><a class="btn secondary" href="/i/${escapeHtml(inv.pub
     };
     const taxNote = (env: BlockEnv, p: CatalogProduct, physical: boolean) => {
       const small = smallBusiness(env.locationId);
-      const vat = p.kind === 'gift_card' ? 'Gutschein, umsatzsteuerfrei bei Kauf' : small ? 'Gemäß § 19 UStG ohne Umsatzsteuer' : p.tax_rate ? `inkl. ${String(p.tax_rate).replace('.', ',')} % USt.` : 'ohne Umsatzsteuer';
+      const vat = p.kind === 'gift_card' ? 'Gift card, VAT-free at purchase' : small ? 'Gemäß § 19 UStG ohne Umsatzsteuer' : p.tax_rate ? `inkl. ${String(p.tax_rate).replace('.', ',')} % USt.` : 'ohne Umsatzsteuer';
       return `${vat}${physical ? ', zzgl. Versand' : ''}`;
     };
     const priceOf = (env: BlockEnv, p: CatalogProduct) => {
@@ -463,8 +463,8 @@ var tr=function(a,b,cls){var r=el('tr',cls?{'class':cls}:null);r.appendChild(el(
 tr('Zwischensumme',fmt(quote.goods_cents));if(quote.shipping)tr('Versand ('+quote.shipping.name+')',quote.shipping.price_cents?fmt(quote.shipping.price_cents):'kostenlos');
 tr('Gesamt',fmt(quote.total_cents),'tot');(quote.tax_groups||[]).forEach(function(g){tr('enthaltene USt. '+String(g.rate).replace('.',',')+' %',fmt(g.tax_cents))});
 if(quote.mode==='small_business')tr('Gemäß § 19 UStG ohne Umsatzsteuer','');if(quote.mode==='export')tr('Steuerfreie Ausfuhr','');if(quote.mode==='ig_supply')tr('Steuerfreie innergemeinschaftliche Lieferung','');
-if(quote.gift_cents){tr('Gutschein','−'+fmt(quote.gift_cents));tr('Noch zu zahlen',fmt(quote.due_cents),'tot')}
-$('gift-msg').textContent=gift?(quote.gift_error||('Gutschein: '+fmt(quote.gift_cents)+' werden angerechnet')):'';
+if(quote.gift_cents){tr('Gift card','−'+fmt(quote.gift_cents));tr('Still to pay',fmt(quote.due_cents),'tot')}
+$('gift-msg').textContent=gift?(quote.gift_error||('Gift card: '+fmt(quote.gift_cents)+' will be applied')):'';
 $('addr').hidden=!quote.needs_shipping;$('ship-box').hidden=!quote.needs_shipping;var s=$('ship');var cur=sel('ship');s.textContent='';
 (quote.shipping_options||[]).forEach(function(o){var lab=el('label',{'class':'ck-opt'});var r=el('input',{type:'radio',name:'ship',value:o.id});if(quote.shipping&&quote.shipping.id===o.id)r.checked=true;r.onchange=requote;lab.appendChild(r);var sp=el('span',null,o.name+(o.delivery?' · '+o.delivery:''));sp.appendChild(el('b',null,o.price_cents?fmt(o.price_cents):'kostenlos'));lab.appendChild(sp);s.appendChild(lab)});
 var p=$('pay');var pc=sel('pay');p.textContent='';$('pay-box').hidden=quote.due_cents<=0;(quote.providers||[]).forEach(function(o,i){var lab=el('label',{'class':'ck-opt'});var r=el('input',{type:'radio',name:'pay',value:o.id});if(pc?pc===o.id:i===0)r.checked=true;lab.appendChild(r);var sp=el('span');sp.appendChild(el('strong',null,o.id==='stripe'?'Karte, SEPA, Apple Pay':o.label));sp.appendChild(el('br'));sp.appendChild(el('small',{'class':'muted'},o.methods.join(' · ')));lab.appendChild(sp);p.appendChild(lab)});

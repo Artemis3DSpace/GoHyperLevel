@@ -427,15 +427,15 @@ export async function seedSequence(k: Kit) {
 
 export async function seedLoyalty(k: Kit) {
   if (!['shop', 'physio', 'coach'].includes(k.plan.key)) return;
-  const reward = k.plan.key === 'shop' ? 'Gratis-Packung Kaffee (500 g)' : k.plan.key === 'physio' ? 'Massage (30 Min.) gratis' : 'Monat Community gratis';
+  const reward = k.plan.key === 'shop' ? 'Free pack of coffee (500 g)' : k.plan.key === 'physio' ? 'Free massage (30 min)' : 'Free community month';
   await k.call('PUT', '/api/loyalty/settings', {
     enabled: true,
     notify: false,
     points_per_euro: 1,
-    tiers: [{ name: 'Bronze', min_points: 0 }, { name: 'Silber', min_points: 250 }, { name: 'Gold', min_points: 750 }],
-    rewards: [{ name: `Gutschein 10 €`, points: 200, kind: 'gift_card', value: 1000 }, { name: reward, points: 400, kind: 'gift_card', value: k.plan.key === 'shop' ? 1690 : 3900 }],
+    tiers: [{ name: 'Bronze', min_points: 0 }, { name: 'Silver', min_points: 250 }, { name: 'Gold', min_points: 750 }],
+    rewards: [{ name: `Gift card €10`, points: 200, kind: 'gift_card', value: 1000 }, { name: reward, points: 400, kind: 'gift_card', value: k.plan.key === 'shop' ? 1690 : 3900 }],
   });
-  const reasons = k.plan.key === 'shop' ? ['Einkauf im Laden', 'Online-Bestellung', 'Barista course', 'Bewertung geschrieben'] : k.plan.key === 'physio' ? ['Behandlung self-pay', 'Prevention course', 'Freundin geworben', 'Bewertung geschrieben'] : ['Programm gekauft', 'Challenge abgeschlossen', 'Freund geworben', 'Bewertung geschrieben'];
+  const reasons = k.plan.key === 'shop' ? ['In-store purchase', 'Online order', 'Barista course', 'Review written'] : k.plan.key === 'physio' ? ['Self-pay treatment', 'Prevention course', 'Friend referred', 'Review written'] : ['Programme bought', 'Challenge completed', 'Friend referred', 'Review written'];
   for (let i = 0; i < 18; i++) {
     const c = k.contact(i * 3 + 1);
     for (let j = 0; j < 1 + (i % 4); j++) await k.call('POST', `/api/loyalty/contacts/${c.id}/adjust`, { points: [40, 85, 120, 25, 160, 60][(i + j) % 6] * (i % 5 === 0 ? 3 : 1), reason: reasons[(i + j) % reasons.length] });
