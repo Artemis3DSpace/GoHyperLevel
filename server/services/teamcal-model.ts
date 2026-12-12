@@ -23,7 +23,7 @@ export interface Question {
   required: boolean;
   options: string[];
   help: string;
-  /** Conditional logic: only asked when an earlier choice/multi/checkbox question was answered with one of `values` (checkbox: "Ja"). */
+  /** Conditional logic: only asked when an earlier choice/multi/checkbox question was answered with one of `values` (checkbox: "Yes"/"No"; legacy "Ja"/"Nein" still accepted). */
   show_if?: { id: string; values: string[] };
 }
 export const QUESTION_TYPES: Record<Question['type'], string> = { text: 'Short answer', textarea: 'Long text', choice: 'Choice (one)', multi: 'Choice (several)', checkbox: 'Checkbox' };
@@ -123,11 +123,18 @@ export function checkConditions(questions: Question[]): Question[] {
     if (!q.show_if) return;
     const ref = questions.slice(0, i).find((x) => x.id === q.show_if!.id);
     if (!ref || !['choice', 'multi', 'checkbox'].includes(ref.type)) throw bad(`Question “${q.label}”: the condition must point to an earlier choice or yes/no question`);
-    const allowed = ref.type === 'checkbox' ? ['Ja', 'Nein'] : ref.options;
+    const allowed = ref.type === 'checkbox' ? ['Yes', 'No', 'Ja', 'Nein'] : ref.options;
     if (q.show_if.values.some((v) => !allowed.includes(v))) throw bad(`Question “${q.label}”: the condition names an answer that does not exist on “${ref.label}”`);
   });
   return questions;
 }
+
+const checkboxOn = (raw: unknown) => raw === true || raw === 'true' || raw === 'on' || raw === 1 || raw === 'Yes' || raw === 'Ja';
+const checkboxLabel = (on: boolean) => (on ? 'Yes' : 'No');
+const checkboxMatch = (stored: string, wanted: string[]) => {
+  const norm = stored === 'Ja' ? 'Yes' : stored === 'Nein' ? 'No' : stored;
+  return wanted.some((w) => w === stored || w === norm || (w === 'Ja' && norm === 'Yes') || (w === 'Nein' && norm === 'No'));
+};
 
 /** Is a question asked, given the answers so far (`given` as the page sends them)? */
 export function questionShown(q: Question, questions: Question[], given: Record<string, unknown>, shown: Set<string>): boolean {
@@ -135,7 +142,8 @@ export function questionShown(q: Question, questions: Question[], given: Record<
   const ref = questions.find((x) => x.id === q.show_if!.id);
   if (!ref || !shown.has(ref.id)) return false;
   const raw = given[ref.id];
-  const vals = ref.type === 'checkbox' ? [raw === true || raw === 'true' || raw === 'on' || raw === 1 || raw === 'Ja' ? 'Ja' : 'Nein'] : (Array.isArray(raw) ? raw : raw ? [raw] : []).map((x) => String(x));
+  if (ref.type === 'checkbox') return checkboxMatch(checkboxLabel(checkboxOn(raw)), q.show_if.values);
+  const vals = (Array.isArray(raw) ? raw : raw ? [raw] : []).map((x) => String(x));
   return vals.some((v) => q.show_if!.values.includes(v));
 }
 
@@ -258,9 +266,9 @@ export function validateAnswers(questions: Question[], given: unknown, o: { leni
     const raw = src[q.id];
     let value = '';
     if (q.type === 'checkbox') {
-      const on = raw === true || raw === 'true' || raw === 'on' || raw === 1 || raw === 'Ja';
+      const on = checkboxOn(raw);
       if (q.required && !on && !o.lenient) throw bad(`Please confirm: ${q.label}`);
-      value = on ? 'Ja' : o.lenient ? '' : 'Nein';
+      value = on ? 'Yes' : o.lenient ? '' : 'No';
     } else if (q.type === 'multi') {
       const list = (Array.isArray(raw) ? raw : raw ? [raw] : []).map((x: unknown) => String(x));
       if (list.some((x: string) => !q.options.includes(x))) throw bad(`Invalid choice for “${q.label}”`);
