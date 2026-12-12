@@ -168,7 +168,7 @@ export const MODULE_SECTIONS: { id: string; label: string; modules: [route: stri
       ['shop', 'Online-Shop'],
       ['gift-cards', 'Gutscheine'],
       ['affiliates', 'Affiliates'],
-      ['calc', 'Gewinnrechner'],
+      ['calc', 'Profit calculator'],
       ['profit', 'Rentabilität'],
       ['reviews', 'Bewertungen'],
     ],

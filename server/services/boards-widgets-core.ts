@@ -40,7 +40,7 @@ export const PAGE_TARGETS: Record<string, { label: string; access: string }> = {
   invoices: { label: 'Rechnungen & Angebote', access: '/api/invoices' },
   wiki: { label: 'Wiki', access: '/api/wiki' },
   canvas: { label: 'Canvas', access: '/api/canvas' },
-  calc: { label: 'Gewinnrechner', access: '/api/calc' },
+  calc: { label: 'Profit calculator', access: '/api/calc' },
   workflows: { label: 'Automationen', access: '/api/workflows' },
   'team-chat': { label: 'Team-Chat', access: '/api/team-chat' },
 };
@@ -301,19 +301,19 @@ async function actionsView(w: WidgetCtx, c: Record<string, any>): Promise<View> 
 // --- calc, plugin ----------------------------------------------------------------------------------------------------------
 
 async function calcView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
-  if (!c.scenario_id) return msg('Wähle in den Einstellungen ein Szenario des Gewinnrechners.', 'gray');
+  if (!c.scenario_id) return msg('Choose a profit calculator scenario in the settings.', 'gray');
   const list: any[] = await w.call('GET', '/api/calc/scenarios').catch(() => []);
   const s = list.find((x) => x.id === c.scenario_id);
-  if (!s) return msg('Das Szenario gibt es nicht mehr.', 'yellow');
+  if (!s) return msg('That scenario no longer exists.', 'yellow');
   const k = s.summary ?? {};
   return {
     kind: 'numbers',
     title: String(s.name),
     items: [
-      { label: 'Nettogewinn / Monat', value: k.net_profit_month ?? null, format: 'money', tone: (k.net_profit_month ?? 0) >= 0 ? 'green' : 'red' },
-      { label: 'Umsatz netto / Monat', value: k.revenue_net_month ?? null, format: 'money' },
-      { label: 'Marge', value: k.margin_pct ?? null, format: 'percent' },
-      { label: 'Break-even', value: k.breakeven_customers != null ? `${k.breakeven_customers} Kunden` : '–' },
+      { label: 'Net profit / month', value: k.net_profit_month ?? null, format: 'money', tone: (k.net_profit_month ?? 0) >= 0 ? 'green' : 'red' },
+      { label: 'Net revenue / month', value: k.revenue_net_month ?? null, format: 'money' },
+      { label: 'Margin', value: k.margin_pct ?? null, format: 'percent' },
+      { label: 'Break-even', value: k.breakeven_customers != null ? `${k.breakeven_customers} customers` : '–' },
     ],
     hint: 'Estimate, not tax advice',
     url: `/app/calc/${s.id}`,
@@ -574,15 +574,15 @@ export const CORE_WIDGETS: WidgetDef[] = [
   },
   {
     type: 'calc',
-    label: 'Gewinnrechner',
-    description: 'Das Ergebnis eines gespeicherten Gewinnrechner-Szenarios: Nettogewinn, Umsatz, Marge und Break-even.',
+    label: 'Profit calculator',
+    description: 'The result of a saved profit calculator scenario: net profit, revenue, margin and break-even.',
     icon: 'calculator',
     category: 'zahlen',
-    keywords: ['gewinnrechner', 'gewinn', 'marge', 'break-even', 'szenario', 'kalkulation', 'preis'],
+    keywords: ['profit calculator', 'profit', 'margin', 'break-even', 'scenario', 'pricing', 'gewinnrechner'],
     access: '/api/calc',
-    accessLabel: 'Rechnungen & Produkte',
+    accessLabel: 'Invoices & products',
     size: { w: 4, h: 3, minW: 3, minH: 2 },
-    fields: [{ key: 'scenario_id', label: 'Szenario', type: 'select', optionsFrom: 'scenarios', local: true, default: '' }],
+    fields: [{ key: 'scenario_id', label: 'Scenario', type: 'select', optionsFrom: 'scenarios', local: true, default: '' }],
     data: calcView,
   },
   {

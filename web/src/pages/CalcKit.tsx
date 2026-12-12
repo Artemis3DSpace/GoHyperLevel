@@ -39,7 +39,7 @@ export function leafOf(path: string): { kind: string; desc: string; unit?: strin
 
 // --- numbers (German decimal comma) ------------------------------------------------------------------------------------
 
-export const fmtNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(Math.round(v * 1e6) / 1e6).replace('.', ',') : '');
+export const fmtNum = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? String(Math.round(v * 1e6) / 1e6) : '');
 
 /** "1.234,5" · "12,5" · "12.5" · "-3" → number; anything else → null. */
 export function parseNum(s: string): number | null {

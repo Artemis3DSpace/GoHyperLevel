@@ -4,7 +4,7 @@
 
 Where: **Umsatz → Gewinnrechner** (route `/app/calc`). Training for the team: **Akademie → Gewinnrechner: Was bleibt übrig?**.
 
-> **Schätzung, keine Steuerberatung.** The numbers are a planning aid with simplified assumptions. The tax part is an estimate, not tax advice; the notice is shown on the page, in every API answer and in the CSV export. Have the result checked by your Steuerberater before you rely on it.
+> **Estimate, not tax advice.** The numbers are a planning aid with simplified assumptions. The tax part is an estimate, not tax advice; the notice is shown on the page, in every API answer and in the CSV export. Have the result checked by your Steuerberater before you rely on it.
 
 What you get:
 
@@ -85,113 +85,113 @@ The *Meaning* column is the German text the page shows as a tooltip on each fiel
 <!-- defaults:start -->
 | Field | Type | Unit | Default | Meaning |
 | --- | --- | --- | --- | --- |
-| `pricing.price_basis` | net \| gross |  | `net` | Preise sind Netto (ohne USt) oder Brutto (inkl. deutscher USt, wie sie Endkunden sehen) |
-| `pricing.plans[]` | Liste |  | `[Standard]` | Tarife mit Kunden-Mix (Staffeln nach Teamgröße, Agentur-Stufen, Standort-Modell …) |
-| `pricing.plans[].name` | Text |  | `Standard` | Name des Tarifs (z. B. Solo, Team, Agentur Pro) |
-| `pricing.plans[].mix` | Zahl | % | `100` | Anteil der Kunden in diesem Tarif; die Anteile aller Tarife werden auf 100 % hochgerechnet |
-| `pricing.plans[].base_price` | Zahl | €/Monat | `49` | Pauschalpreis pro Kunde und Monat (Staffelpreis, nicht pro Nutzer) |
-| `pricing.plans[].included_units` | Zahl |  | `0` | Im Grundpreis enthaltene Einheiten (Standorte, Nutzer oder Kunden-Accounts) |
-| `pricing.plans[].unit_price` | Zahl | €/Monat | `0` | Preis je weiterer Einheit über den enthaltenen hinaus (Stufenpreis) |
-| `pricing.plans[].cap` | Zahl | €/Monat | `0` | Deckel: höchster Monatspreis (0 = kein Deckel) |
-| `pricing.plans[].setup_fee` | Zahl | € | `0` | Einmalige Einrichtungsgebühr pro Neukunde |
-| `pricing.plans[].users` | Zahl |  | `1` | Durchschnittliche Nutzer pro Kunde in diesem Tarif (für Kosten pro Nutzer) |
-| `pricing.plans[].avg_units` | Zahl |  | `0` | Durchschnittliche Einheiten pro Kunde in diesem Tarif; 0 = Kundeneinstellungen (Verteilung oder Durchschnitt) gelten |
-| `pricing.plans[].extra_cost` | Zahl | €/Monat | `0` | Zusätzliche variable Kosten pro Kunde dieses Tarifs (z. B. White-Label-App) |
-| `pricing.plans[].note` | Text |  | – | Hinweis zum Tarif (z. B. „2–99 Nutzer“, „bis 5 Clients“) |
-| `pricing.annual.share` | Zahl | % | `0` | Anteil der Kunden, die jährlich im Voraus zahlen |
-| `pricing.annual.discount` | Zahl | % | `16.7` | Rabatt bei Jahreszahlung (16,7 % = zwei Monate gratis) |
-| `pricing.addons[]` | Liste |  | `[]` | Add-ons (zubuchbar) |
-| `pricing.addons[].name` | Text |  | `Add-on` | Name |
-| `pricing.addons[].price` | Zahl | €/Monat | `0` | Preis pro Monat |
-| `pricing.addons[].take_rate` | Zahl | % | `0` | Anteil der Kunden, die es buchen |
-| `pricing.addons[].per_unit` | ja/nein |  | `false` | Preis gilt je Einheit (Standort/Nutzer) statt je Kunde |
-| `customers.count` | Zahl (ganz) |  | `100` | Anzahl zahlender Kunden für die Einzelrechnung („Was verdiene ich bei … Kunden?“) |
-| `customers.avg_units` | Zahl |  | `1` | Durchschnittliche Einheiten (Standorte/Nutzer/Accounts) je Kunde, wenn keine Verteilung angegeben ist |
-| `customers.unit_mix[]` | Liste |  | `[]` | Verteilung der Einheiten je Kunde, z. B. 40 % mit 1 Standort, 10 % mit 30 (genauer als ein Durchschnitt, weil Deckel und Inklusiv-Einheiten nicht linear wirken) |
-| `customers.unit_mix[].units` | Zahl |  | `1` | Einheiten |
-| `customers.unit_mix[].share` | Zahl | % | `0` | Anteil der Kunden |
-| `customers.b2b_share` | Zahl | % | `80` | Anteil Geschäftskunden (B2B); wichtig für die Umsatzsteuer bei Kunden im EU-Ausland |
-| `customers.eu_share` | Zahl | % | `0` | Anteil der Kunden in anderen EU-Ländern (B2B: Reverse Charge ohne USt, B2C: USt des Landes) |
-| `customers.churn` | Zahl | % pro Monat | `3` | Kündigungsquote pro Monat |
-| `customers.max_lifetime_months` | Zahl | Monate | `60` | Obergrenze der Kundenlebensdauer für den Kundenwert (LTV), z. B. wenn die Kündigungsquote 0 ist |
-| `customers.growth.start` | Zahl (ganz) |  | `0` | Kunden zu Beginn |
-| `customers.growth.monthly_new` | Zahl |  | `10` | Neukunden pro Monat |
-| `customers.growth.monthly_new_growth` | Zahl | % pro Monat | `0` | Wachstum der Neukunden pro Monat (z. B. 2 = jeden Monat 2 % mehr Neukunden) |
-| `customers.growth.months` | Zahl (ganz) | Monate | `36` | Länge der Prognose |
-| `vat.rate` | Zahl | % | `19` | Umsatzsteuersatz im Inland (19, 7 oder 0) |
-| `vat.kleinunternehmer` | ja/nein |  | `false` | Kleinunternehmer (§ 19 UStG): keine USt auf Umsätze, aber auch keine Vorsteuer – Einkäufe kosten brutto |
-| `vat.eu_b2c_rate` | Zahl | % | `21` | USt-Satz für Privatkunden im EU-Ausland (One-Stop-Shop, Durchschnitt) |
-| `vat.input_rate` | Zahl | % | `19` | Vorsteuersatz der Einkäufe (nur für Kleinunternehmer relevant) |
-| `costs.variable.payment.methods[]` | Liste |  | `[Karte (EU)]` | Zahlungsarten mit Anteil und Gebühr (Richtwerte, beim Anbieter prüfen); die Gebühr fällt auf den Bruttobetrag je Abbuchung an |
-| `costs.variable.payment.methods[].label` | Text |  | `Karte (EU)` | Name |
-| `costs.variable.payment.methods[].share` | Zahl | % | `100` | Anteil der Zahlungen |
-| `costs.variable.payment.methods[].pct` | Zahl | % | `1.5` | Prozent vom Bruttobetrag (Stripe, EU-Karten: 1,5 %) |
-| `costs.variable.payment.methods[].fixed` | Zahl | € | `0.25` | Fester Betrag je Abbuchung (Stripe: 0,25 €) |
-| `costs.variable.payment.methods[].cap` | Zahl | € | `0` | Höchstgebühr je Abbuchung (0 = keine) |
-| `costs.variable.hosting.per_customer` | Zahl | €/Monat | `1` | Hosting: pro Kunde und Monat |
-| `costs.variable.hosting.per_user` | Zahl | €/Monat | `0` | Hosting: pro Nutzer und Monat |
-| `costs.variable.hosting.per_unit` | Zahl | €/Monat | `0` | Hosting: pro Einheit (Standort/Account) und Monat |
-| `costs.variable.ai.per_customer` | Zahl | €/Monat | `1.5` | KI-Token: pro Kunde und Monat |
-| `costs.variable.ai.per_user` | Zahl | €/Monat | `0` | KI-Token: pro Nutzer und Monat |
-| `costs.variable.ai.per_unit` | Zahl | €/Monat | `0` | KI-Token: pro Einheit (Standort/Account) und Monat |
-| `costs.variable.messaging.per_customer` | Zahl | €/Monat | `0.5` | E-Mail/SMS: pro Kunde und Monat |
-| `costs.variable.messaging.per_user` | Zahl | €/Monat | `0` | E-Mail/SMS: pro Nutzer und Monat |
-| `costs.variable.messaging.per_unit` | Zahl | €/Monat | `0` | E-Mail/SMS: pro Einheit (Standort/Account) und Monat |
-| `costs.variable.support.minutes_per_customer` | Zahl | Min. | `5` | Support-Minuten pro Kunde und Monat |
-| `costs.variable.support.hourly_rate` | Zahl | €/Std. | `45` | Stundensatz für Support (Vollkosten) |
-| `costs.variable.other.per_customer` | Zahl | €/Monat | `0` | Sonstige variable Kosten pro Kunde und Monat |
-| `costs.variable.other.pct_of_revenue` | Zahl | % | `0` | Sonstige variable Kosten in Prozent vom Netto-Umsatz |
-| `costs.variable.referral.commission_pct` | Zahl | % | `20` | Provision in Prozent vom Netto-Umsatz der vermittelten Kunden (dauerhaft) |
-| `costs.variable.referral.share` | Zahl | % | `0` | Anteil der Kunden, die über Partner kommen |
-| `costs.variable.app_store.fee_pct` | Zahl | % | `15` | Store-Gebühr in Prozent vom Netto-Umsatz (Apple/Google: 15–30 %) |
-| `costs.variable.app_store.share` | Zahl | % | `0` | Anteil der Kunden, die über einen App-Store zahlen (dann fallen keine Zahlungsgebühren an) |
-| `costs.fixed.servers_tools` | Zahl | €/Monat | `150` | Server und Software-Werkzeuge |
-| `costs.fixed.salaries` | Zahl | €/Monat | `0` | Gehälter inkl. Nebenkosten (ohne Unternehmerlohn) |
-| `costs.fixed.insurance` | Zahl | €/Monat | `50` | Versicherungen |
-| `costs.fixed.marketing` | Zahl | €/Monat | `500` | Marketing (laufend) |
-| `costs.fixed.other` | Zahl | €/Monat | `100` | Sonstige Fixkosten (Buchhaltung, Büro …) |
-| `costs.fixed.one_time` | Zahl | € | `0` | Einmalige Anfangsinvestition (nur Prognose; wird im ersten Monat abgezogen) |
-| `costs.cac` | Zahl | € | `150` | Kosten je Neukunde (CAC: Werbung, Vertrieb, Onboarding) |
-| `tax.legal_form` | einzelunternehmen \| kapitalgesellschaft \| keine |  | `einzelunternehmen` | Rechtsform: Einzelunternehmen (ESt), GmbH/UG (KSt) oder keine Steuern (Ergebnis vor Steuern) |
-| `tax.est.year` | Zahl (ganz) |  | `2026` | Veranlagungsjahr der Tarifwerte (nur Beschriftung; 2024–2026 sind eingebaut, „year“ allein lädt die Werte) |
-| `tax.est.grundfreibetrag` | Zahl | € | `12348` | Grundfreibetrag: bis hierhin keine Steuer |
-| `tax.est.zone2_end` | Zahl | € | `17799` | Ende der ersten Progressionszone |
-| `tax.est.zone3_end` | Zahl | € | `69878` | Ende der zweiten Progressionszone (danach Spitzensteuersatz) |
-| `tax.est.zone4_end` | Zahl | € | `277825` | Ab hier gilt der Reichensteuersatz |
-| `tax.est.y_a` | Zahl |  | `914.51` | Zone 2: Koeffizient von y² ((a·y + b)·y) |
-| `tax.est.y_b` | Zahl |  | `1400` | Zone 2: Koeffizient von y |
-| `tax.est.z_a` | Zahl |  | `173.1` | Zone 3: Koeffizient von z² ((a·z + b)·z + c) |
-| `tax.est.z_b` | Zahl |  | `2397` | Zone 3: Koeffizient von z |
-| `tax.est.z_c` | Zahl |  | `1034.87` | Zone 3: konstanter Betrag |
-| `tax.est.rate4` | Zahl |  | `0.42` | Spitzensteuersatz als Faktor (0,42) |
-| `tax.est.sub4` | Zahl | € | `11135.63` | Spitzensteuersatz: abzuziehender Betrag |
-| `tax.est.rate5` | Zahl |  | `0.45` | Reichensteuersatz als Faktor (0,45) |
-| `tax.est.sub5` | Zahl | € | `19470.38` | Reichensteuersatz: abzuziehender Betrag |
-| `tax.soli.rate` | Zahl | % | `5.5` | Prozent der Einkommensteuer |
-| `tax.soli.freigrenze` | Zahl | € | `20350` | Freigrenze der Einkommensteuer (Einzelveranlagung; bei Zusammenveranlagung doppelt) |
-| `tax.soli.milderung` | Zahl | % | `11.9` | Milderungszone: höchstens dieser Prozentsatz des Betrags über der Freigrenze |
-| `tax.church.enabled` | ja/nein |  | `false` | Kirchensteuer berechnen |
-| `tax.church.rate` | Zahl | % | `9` | Prozent der Einkommensteuer (8 in Bayern und Baden-Württemberg, sonst 9) |
-| `tax.joint` | ja/nein |  | `false` | Zusammenveranlagung (Splittingtarif) statt Einzelveranlagung |
-| `tax.other_income` | Zahl | €/Jahr | `0` | Weitere zu versteuernde Einkünfte pro Jahr (z. B. Gehalt, Partner); der Gewinn kommt obendrauf |
-| `tax.deductions` | Zahl | €/Jahr | `0` | Weitere Abzüge pro Jahr (Sonderausgaben, Freibeträge) neben der Vorsorge |
-| `tax.vorsorge_monat` | Zahl | €/Monat | `0` | Kranken-, Pflege- und Rentenversicherung als fester Monatsbetrag (nur Einzelunternehmen; mindert Steuer und Gewinn) |
-| `tax.gewerbesteuer.enabled` | ja/nein |  | `true` | Gewerbesteuer berechnen (Freiberufler zahlen keine: ausschalten) |
-| `tax.gewerbesteuer.hebesatz` | Zahl | % | `400` | Hebesatz der Gemeinde |
-| `tax.gewerbesteuer.messzahl` | Zahl | % | `3.5` | Steuermesszahl |
-| `tax.gewerbesteuer.freibetrag` | Zahl | €/Jahr | `24500` | Freibetrag bei Einzelunternehmen (Kapitalgesellschaften haben keinen) |
-| `tax.gewerbesteuer.hinzurechnung` | Zahl | €/Jahr | `0` | Hinzurechnungen zum Gewerbeertrag pro Jahr |
-| `tax.gewerbesteuer.s35_factor` | Zahl |  | `4` | Anrechnung auf die Einkommensteuer nach § 35 EStG: Vielfaches des Messbetrags (Einzelunternehmen) |
-| `tax.kst.rate` | Zahl | % | `15` | Körperschaftsteuer |
-| `tax.kst.soli_rate` | Zahl | % | `5.5` | Solidaritätszuschlag auf die Körperschaftsteuer |
-| `tax.kst.distribution_pct` | Zahl | % | `0` | Anteil des Gewinns nach Steuern, der an den Inhaber ausgeschüttet wird |
-| `tax.kst.dividend_rate` | Zahl | % | `25` | Abgeltungsteuer auf Ausschüttungen (zuzüglich Soli darauf) |
-| `matrix.customers` | Liste |  | `[10,25,50,100,250,500,1000,5000]` | Zeilen: Kundenzahlen |
-| `matrix.columns` | price \| factor \| plan |  | `price` | Spalten: price = Grundpreis des Tarifs „plan_index“, factor = alle Preise mit einem Faktor, plan = ein Tarif pro Spalte |
-| `matrix.prices` | Liste | €/Monat | `[29,49,79,99,149]` | Spalten bei columns=price: Grundpreise pro Monat |
-| `matrix.factors` | Liste |  | `[0.6,0.8,1,1.25,1.5]` | Spalten bei columns=factor: Preisfaktoren (1 = aktuelle Preise) |
-| `matrix.plan_index` | Zahl (ganz) |  | `0` | Tarif (0 = erster), dessen Grundpreis bei columns=price ersetzt wird |
-| `matrix.sensitivity_pct` | Zahl | % | `20` | Schwankung für die Sensitivitätsanalyse (Tornado) |
+| `pricing.price_basis` | net \| gross |  | `net` | Prices are net (ex VAT) or gross (incl. German VAT, as end customers see them) |
+| `pricing.plans[]` | list |  | `[Standard]` | Plans with customer mix (team-size tiers, agency stages, location model …) |
+| `pricing.plans[].name` | text |  | `Standard` | Plan name (e.g. Solo, Team, Agency Pro) |
+| `pricing.plans[].mix` | number | % | `100` | Share of customers on this plan; all plan shares are scaled to 100 % |
+| `pricing.plans[].base_price` | number | €/month | `49` | Flat price per customer and month (band price, not per seat) |
+| `pricing.plans[].included_units` | number |  | `0` | Units included in the base price (locations, seats or customer accounts) |
+| `pricing.plans[].unit_price` | number | €/month | `0` | Price per extra unit beyond the included amount (step price) |
+| `pricing.plans[].cap` | number | €/month | `0` | Cap: highest monthly price (0 = no cap) |
+| `pricing.plans[].setup_fee` | number | € | `0` | One-off setup fee per new customer |
+| `pricing.plans[].users` | number |  | `1` | Average users per customer on this plan (for per-user costs) |
+| `pricing.plans[].avg_units` | number |  | `0` | Average units per customer on this plan; 0 = use customer settings (distribution or average) |
+| `pricing.plans[].extra_cost` | number | €/month | `0` | Extra variable cost per customer of this plan (e.g. white-label app) |
+| `pricing.plans[].note` | text |  | – | Note for the plan (e.g. “2–99 users”, “up to 5 clients”) |
+| `pricing.annual.share` | number | % | `0` | Share of customers who pay yearly in advance |
+| `pricing.annual.discount` | number | % | `16.7` | Discount for annual billing (16.7 % = two months free) |
+| `pricing.addons[]` | list |  | `[]` | Add-ons (optional extras) |
+| `pricing.addons[].name` | text |  | `Add-on` | Name |
+| `pricing.addons[].price` | number | €/month | `0` | Price per month |
+| `pricing.addons[].take_rate` | number | % | `0` | Share of customers who book it |
+| `pricing.addons[].per_unit` | yes/no |  | `false` | Price is per unit (location/seat) instead of per customer |
+| `customers.count` | integer |  | `100` | Paying customers for the single calculation (“What do I earn at … customers?”) |
+| `customers.avg_units` | number |  | `1` | Average units (locations/seats/accounts) per customer when no distribution is given |
+| `customers.unit_mix[]` | list |  | `[]` | Distribution of units per customer, e.g. 40 % with 1 location, 10 % with 30 (more precise than an average because caps and included units are not linear) |
+| `customers.unit_mix[].units` | number |  | `1` | Units |
+| `customers.unit_mix[].share` | number | % | `0` | Share of customers |
+| `customers.b2b_share` | number | % | `80` | Share of business customers (B2B); matters for VAT on customers elsewhere in the EU |
+| `customers.eu_share` | number | % | `0` | Share of customers in other EU countries (B2B: reverse charge without German VAT, B2C: that country’s VAT) |
+| `customers.churn` | number | % per month | `3` | Churn rate per month |
+| `customers.max_lifetime_months` | number | months | `60` | Cap on customer lifetime for LTV, e.g. when churn is 0 |
+| `customers.growth.start` | integer |  | `0` | Customers at the start |
+| `customers.growth.monthly_new` | number |  | `10` | New customers per month |
+| `customers.growth.monthly_new_growth` | number | % per month | `0` | Growth of new customers per month (e.g. 2 = 2 % more new customers each month) |
+| `customers.growth.months` | integer | months | `36` | Forecast length |
+| `vat.rate` | number | % | `19` | Domestic VAT rate (19, 7 or 0) |
+| `vat.kleinunternehmer` | yes/no |  | `false` | Small-business scheme (§ 19 UStG): no VAT on sales and no input VAT — purchases cost gross |
+| `vat.eu_b2c_rate` | number | % | `21` | VAT rate for private customers elsewhere in the EU (One-Stop-Shop, average) |
+| `vat.input_rate` | number | % | `19` | Input VAT rate on purchases (relevant for the small-business scheme) |
+| `costs.variable.payment.methods[]` | list |  | `[Card (EU)]` | Payment methods with share and fee (indicative — check with the provider); the fee applies to the gross amount per charge |
+| `costs.variable.payment.methods[].label` | text |  | `Card (EU)` | Name |
+| `costs.variable.payment.methods[].share` | number | % | `100` | Share of payments |
+| `costs.variable.payment.methods[].pct` | number | % | `1.5` | Percent of the gross amount (Stripe, EU cards: 1.5 %) |
+| `costs.variable.payment.methods[].fixed` | number | € | `0.25` | Fixed amount per charge (Stripe: €0.25) |
+| `costs.variable.payment.methods[].cap` | number | € | `0` | Fee cap per charge (0 = none) |
+| `costs.variable.hosting.per_customer` | number | €/month | `1` | Hosting: per customer and month |
+| `costs.variable.hosting.per_user` | number | €/month | `0` | Hosting: per user and month |
+| `costs.variable.hosting.per_unit` | number | €/month | `0` | Hosting: per unit (location/account) and month |
+| `costs.variable.ai.per_customer` | number | €/month | `1.5` | AI tokens: per customer and month |
+| `costs.variable.ai.per_user` | number | €/month | `0` | AI tokens: per user and month |
+| `costs.variable.ai.per_unit` | number | €/month | `0` | AI tokens: per unit (location/account) and month |
+| `costs.variable.messaging.per_customer` | number | €/month | `0.5` | Email/SMS: per customer and month |
+| `costs.variable.messaging.per_user` | number | €/month | `0` | Email/SMS: per user and month |
+| `costs.variable.messaging.per_unit` | number | €/month | `0` | Email/SMS: per unit (location/account) and month |
+| `costs.variable.support.minutes_per_customer` | number | min | `5` | Support minutes per customer and month |
+| `costs.variable.support.hourly_rate` | number | €/h | `45` | Hourly rate for support (fully loaded) |
+| `costs.variable.other.per_customer` | number | €/month | `0` | Other variable costs per customer and month |
+| `costs.variable.other.pct_of_revenue` | number | % | `0` | Other variable costs as a percent of net revenue |
+| `costs.variable.referral.commission_pct` | number | % | `20` | Commission as a percent of net revenue from referred customers (ongoing) |
+| `costs.variable.referral.share` | number | % | `0` | Share of customers who come via partners |
+| `costs.variable.app_store.fee_pct` | number | % | `15` | Store fee as a percent of net revenue (Apple/Google: 15–30 %) |
+| `costs.variable.app_store.share` | number | % | `0` | Share of customers who pay via an app store (then no payment fees apply) |
+| `costs.fixed.servers_tools` | number | €/month | `150` | Servers and software tools |
+| `costs.fixed.salaries` | number | €/month | `0` | Salaries incl. on-costs (excluding owner’s draw) |
+| `costs.fixed.insurance` | number | €/month | `50` | Insurance |
+| `costs.fixed.marketing` | number | €/month | `500` | Marketing (ongoing) |
+| `costs.fixed.other` | number | €/month | `100` | Other fixed costs (bookkeeping, office …) |
+| `costs.fixed.one_time` | number | € | `0` | One-off start-up investment (forecast only; deducted in the first month) |
+| `costs.cac` | number | € | `150` | Cost per new customer (CAC: ads, sales, onboarding) |
+| `tax.legal_form` | einzelunternehmen \| kapitalgesellschaft \| keine |  | `einzelunternehmen` | Legal form: sole trader (income tax), GmbH/UG (corporation tax), or no tax (result before tax) |
+| `tax.est.year` | integer |  | `2026` | Assessment year for tariff values (label only; 2024–2026 are built in; “year” alone loads the values) |
+| `tax.est.grundfreibetrag` | number | € | `12348` | Basic allowance: no tax up to this amount |
+| `tax.est.zone2_end` | number | € | `17799` | End of the first progression zone |
+| `tax.est.zone3_end` | number | € | `69878` | End of the second progression zone (top rate applies after this) |
+| `tax.est.zone4_end` | number | € | `277825` | From here the wealth tax rate applies |
+| `tax.est.y_a` | number |  | `914.51` | Zone 2: coefficient of y² ((a·y + b)·y) |
+| `tax.est.y_b` | number |  | `1400` | Zone 2: coefficient of y |
+| `tax.est.z_a` | number |  | `173.1` | Zone 3: coefficient of z² ((a·z + b)·z + c) |
+| `tax.est.z_b` | number |  | `2397` | Zone 3: coefficient of z |
+| `tax.est.z_c` | number |  | `1034.87` | Zone 3: constant amount |
+| `tax.est.rate4` | number |  | `0.42` | Top rate as a factor (0.42) |
+| `tax.est.sub4` | number | € | `11135.63` | Top rate: amount to subtract |
+| `tax.est.rate5` | number |  | `0.45` | Wealth tax rate as a factor (0.45) |
+| `tax.est.sub5` | number | € | `19470.38` | Wealth tax rate: amount to subtract |
+| `tax.soli.rate` | number | % | `5.5` | Percent of income tax |
+| `tax.soli.freigrenze` | number | € | `20350` | Income-tax exemption threshold (single assessment; doubled for joint assessment) |
+| `tax.soli.milderung` | number | % | `11.9` | Relief zone: at most this percent of the amount above the exemption threshold |
+| `tax.church.enabled` | yes/no |  | `false` | Calculate church tax |
+| `tax.church.rate` | number | % | `9` | Percent of income tax (8 in Bavaria and Baden-Württemberg, otherwise 9) |
+| `tax.joint` | yes/no |  | `false` | Joint assessment (splitting tariff) instead of single assessment |
+| `tax.other_income` | number | €/year | `0` | Other taxable income per year (e.g. salary, partner); profit is added on top |
+| `tax.deductions` | number | €/year | `0` | Other deductions per year (special expenses, allowances) beside provisions |
+| `tax.vorsorge_monat` | number | €/month | `0` | Health, care and pension insurance as a fixed monthly amount (sole traders only; reduces tax and profit) |
+| `tax.gewerbesteuer.enabled` | yes/no |  | `true` | Calculate trade tax (freelancers pay none: turn off) |
+| `tax.gewerbesteuer.hebesatz` | number | % | `400` | Municipal multiplier (Hebesatz) |
+| `tax.gewerbesteuer.messzahl` | number | % | `3.5` | Base rate (Messzahl) |
+| `tax.gewerbesteuer.freibetrag` | number | €/year | `24500` | Allowance for sole traders (corporations have none) |
+| `tax.gewerbesteuer.hinzurechnung` | number | €/year | `0` | Add-backs to trade income per year |
+| `tax.gewerbesteuer.s35_factor` | number |  | `4` | Credit against income tax under § 35 EStG: multiple of the measurement amount (sole traders) |
+| `tax.kst.rate` | number | % | `15` | Corporation tax |
+| `tax.kst.soli_rate` | number | % | `5.5` | Solidarity surcharge on corporation tax |
+| `tax.kst.distribution_pct` | number | % | `0` | Share of after-tax profit distributed to the owner |
+| `tax.kst.dividend_rate` | number | % | `25` | Withholding tax on distributions (plus soli on that) |
+| `matrix.customers` | list |  | `[10,25,50,100,250,500,1000,5000]` | Rows: customer counts |
+| `matrix.columns` | price \| factor \| plan |  | `price` | Columns: price = base price of plan “plan_index”, factor = all prices scaled by a factor, plan = one plan per column |
+| `matrix.prices` | list | €/month | `[29,49,79,99,149]` | Columns when columns=price: base prices per month |
+| `matrix.factors` | list |  | `[0.6,0.8,1,1.25,1.5]` | Columns when columns=factor: price factors (1 = current prices) |
+| `matrix.plan_index` | integer |  | `0` | Plan (0 = first) whose base price is replaced when columns=price |
+| `matrix.sensitivity_pct` | number | % | `20` | Swing for the sensitivity analysis (tornado) |
 <!-- defaults:end -->
 
 ## Presets
@@ -247,7 +247,7 @@ curl -s https://office.example.com/api/calc/run \
 | `ghl_calc_scenario_run` | recalculate a scenario with changes, or compare it with others (`compare_with`) |
 | `ghl_calc_scenario_save` | save a new scenario or change one (a write: the HyperLevel Agent asks for confirmation as usual) |
 
-The tool descriptions double as the **agent hint**: they say when to use the calculator (price, profit, margin, break-even, customer value, "what is left?"), list the input fields, and tell the agent to quote the key figures **and the assumptions**, to ask when price or customer count is missing instead of guessing, and to add *Schätzung, keine Steuerberatung*. Results carry a `link` (`/app/calc/<id>`), which the in-app agent shows as an "Öffnen" button. Examples to ask:
+The tool descriptions double as the **agent hint**: they say when to use the calculator (price, profit, margin, break-even, customer value, "what is left?"), list the input fields, and tell the agent to quote the key figures **and the assumptions**, to ask when price or customer count is missing instead of guessing, and to add *Estimate, not tax advice*. Results carry a `link` (`/app/calc/<id>`), which the in-app agent shows as an "Öffnen" button. Examples to ask:
 
 - "Was bleibt bei 300 Kunden im HyperLevel Standort-Modell nach allen Kosten und Steuern übrig?"
 - "Ab wie vielen Kunden bin ich mit der HyperLevel Staffel im Plus?"

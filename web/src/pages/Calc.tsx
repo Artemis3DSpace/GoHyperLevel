@@ -27,7 +27,7 @@ interface ScenarioItem {
   summary: Kpis | null;
 }
 
-const de = (v: number, d = 0) => new Intl.NumberFormat('de-DE', { maximumFractionDigits: d }).format(v);
+const de = (v: number, d = 0) => new Intl.NumberFormat('en-GB', { maximumFractionDigits: d }).format(v);
 const slug = (s: string) =>
   s
     .toLowerCase()
@@ -37,18 +37,50 @@ const slug = (s: string) =>
     .replace(/^-|-$/g, '') || 'szenario';
 const SHORT: Record<string, string> = { 'gohigh-staffel': 'HyperLevel tiers', 'gohigh-standort': 'HyperLevel location model', 'saas-pro-nutzer': 'SaaS per user', 'agentur-retainer': 'Agency retainer', 'kurs-community': 'Course/community', handwerk: 'Trades' };
 
+/** Old German chrome that may still sit in a browser draft from before the English build. */
+const DRAFT_EN: Record<string, string> = {
+  Auftrag: 'Job',
+  'durchschnittlicher Auftragswert (brutto)': 'average job value (gross)',
+  Überweisung: 'Bank transfer',
+  Kartenzahlung: 'Card payment',
+  'Karte (EU)': 'Card (EU)',
+  Firma: 'Company',
+  'Agentur Start': 'Agency Start',
+  'Agentur Pro': 'Agency Pro',
+  'Agentur SaaS': 'Agency SaaS',
+  'Community + Kursarchiv': 'Community + course archive',
+  '1:1-Coaching-Call': '1:1 coaching call',
+  Mitgliedschaft: 'Membership',
+  'Pro Nutzer': 'Per user',
+};
+
+function migrateCalcDraft(input: CalcInput): CalcInput {
+  const out: CalcInput = JSON.parse(JSON.stringify(input));
+  for (const p of out.pricing.plans) {
+    if (DRAFT_EN[p.name]) p.name = DRAFT_EN[p.name];
+    if (DRAFT_EN[p.note]) p.note = DRAFT_EN[p.note];
+  }
+  for (const a of out.pricing.addons) {
+    if (DRAFT_EN[a.name]) a.name = DRAFT_EN[a.name];
+  }
+  for (const m of out.costs.variable.payment.methods) {
+    if (DRAFT_EN[m.label]) m.label = DRAFT_EN[m.label];
+  }
+  return out;
+}
+
 const draftKey = () => `pghl.calc.draft.${currentLocation()}`;
 const readDraft = (): CalcInput | null => {
   try {
     const raw = localStorage.getItem(draftKey());
-    return raw ? normalizeInput(JSON.parse(raw)) : null;
+    return raw ? migrateCalcDraft(normalizeInput(JSON.parse(raw))) : null;
   } catch {
     return null;
   }
 };
 const writeDraft = (input: CalcInput | null) => {
   try {
-    if (input) localStorage.setItem(draftKey(), JSON.stringify(input));
+    if (input) localStorage.setItem(draftKey(), JSON.stringify(migrateCalcDraft(input)));
     else localStorage.removeItem(draftKey());
   } catch {
     /* storage blocked: the draft is just not kept */
@@ -68,6 +100,15 @@ export function Calc({ id }: { id?: string }) {
   const [period, setPeriod] = useState<Period>('month');
   const [focus, setFocus] = useState<Focus>({ cell: null });
   const [pane, setPane] = useState<'inputs' | 'results'>('results');
+
+  // Rewrite any German leftover from an older draft the moment the page opens.
+  useEffect(() => {
+    if (id) return;
+    setInput((cur) => {
+      const next = migrateCalcDraft(cur);
+      return JSON.stringify(next) === JSON.stringify(cur) ? cur : next;
+    });
+  }, [id]);
   const [modal, setModal] = useState<null | 'save' | 'scenarios'>(null);
   const list = useLoad<ScenarioItem[]>(() => api.get('/api/calc/scenarios'), []);
 
@@ -96,8 +137,9 @@ export function Calc({ id }: { id?: string }) {
   // Opening /app/calc/<id> or /app/calc?preset=<key> loads that scenario / preset.
   const loaded = useRef('');
   const applyScenario = useCallback((s: any) => {
-    setInput(s.input);
-    setBaseline(JSON.stringify(s.input));
+    const inputEn = migrateCalcDraft(normalizeInput(s.input));
+    setInput(inputEn);
+    setBaseline(JSON.stringify(inputEn));
     setScenario({ id: s.id, name: s.name, note: s.note });
     setPresetKey(s.preset);
     setFocus({ cell: null });
@@ -162,7 +204,7 @@ export function Calc({ id }: { id?: string }) {
     setInput(p);
     setPresetKey(key);
     setFocus({ cell: null });
-    toast(`Vorlage „${PRESETS.find((x) => x.key === key)?.name ?? key}“ geladen`);
+    toast(`Template “${PRESETS.find((x) => x.key === key)?.name ?? key}” loaded`);
   }, []);
 
   const reset = () => {
@@ -178,12 +220,12 @@ export function Calc({ id }: { id?: string }) {
 
   const exportCsv = () => {
     if (!calc.res) return;
-    download(`gewinnrechner-${slug(scenario?.name ?? (presetKey ? SHORT[presetKey] : '') ?? '')}.csv`, csvDe(exportRows(calc.res)), 'text/csv;charset=utf-8');
+    download(`profit-calculator-${slug(scenario?.name ?? (presetKey ? SHORT[presetKey] : '') ?? '')}.csv`, csvDe(exportRows(calc.res)), 'text/csv;charset=utf-8');
   };
   const copyJson = async () => {
     try {
       await navigator.clipboard.writeText(JSON.stringify(input, null, 2));
-      toast('Eingabe as JSON kopiert – for the API or the Agenten');
+      toast('Input copied as JSON – for the API or agents');
     } catch (e) {
       toastError(e);
     }
@@ -234,17 +276,17 @@ export function Calc({ id }: { id?: string }) {
 
         <div className="calc-pane-switch seg" role="group" aria-label="View">
           <button type="button" className={pane === 'inputs' ? 'on' : ''} onClick={() => setPane('inputs')} aria-pressed={pane === 'inputs'}>
-            Eingaben
+            Inputs
           </button>
           <button type="button" className={pane === 'results' ? 'on' : ''} onClick={() => setPane('results')} aria-pressed={pane === 'results'}>
-            Ergebnis
+            Results
           </button>
         </div>
 
         <div className="calc-grid">
           <aside className="calc-inputs card" aria-label="Input">
             <div className="calc-inputs-head">
-              <h3>Eingaben</h3>
+              <h3>Inputs</h3>
               <button type="button" className="btn ghost small" onClick={reset}>
                 Reset
               </button>
@@ -268,14 +310,14 @@ export function Calc({ id }: { id?: string }) {
               <Spinner />
             )}
             <section className="card calc-agent" data-tour="calc-agent">
-              <h3>Mit dem HyperLevel Agent rechnen</h3>
-              <p className="muted small">The agent and external AI clients (Claude, ChatGPT, Codex via MCP) use this same calculator: ask questions, save scenarios, vergleichen. Ein Klick legt die Frage in den Agenten.</p>
+              <h3>Calculate with the HyperLevel Agent</h3>
+              <p className="muted small">The agent and external AI clients (Claude, ChatGPT, Codex via MCP) use this same calculator: ask questions, save scenarios, compare. One click puts the question into the agent.</p>
               <div className="calc-agent-chips">
                 {[
                   'What remains for 300 customers on the HyperLevel location model after all costs and taxes?',
-                  'Ab wie vielen Kunden bin ich mit der HyperLevel Staffel im Plus?',
-                  'Welcher Grundpreis bringt bei 200 Kunden 5.000 € Nettogewinn im Monat?',
-                  'Vergleiche meine gespeicherten Scenarios im Gewinnrechner.',
+                  'From how many customers am I in profit with the HyperLevel tiers?',
+                  'Which base price yields €5,000 net profit per month at 200 customers?',
+                  'Compare my saved scenarios in the profit calculator.',
                 ].map((q) => (
                   <button key={q} type="button" className="chip" onClick={() => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: { prompt: q } }))}>
                     {q}
@@ -352,7 +394,7 @@ function SaveModal({ input, presetKey, scenario, onClose, onSaved }: { input: Ca
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={save} disabled={busy || !name.trim()}>
             {update ? 'Update' : 'Save'}
@@ -361,17 +403,17 @@ function SaveModal({ input, presetKey, scenario, onClose, onSaved }: { input: Ca
       }
     >
       {scenario && (
-        <div className="seg calc-save-mode" role="group" aria-label="Speichern als">
+        <div className="seg calc-save-mode" role="group" aria-label="Save as">
           <button type="button" className={mode === 'update' ? 'on' : ''} onClick={() => (setMode('update'), setName(scenario.name), setNote(scenario.note))}>
             Overwrite “{scenario.name}”
           </button>
-          <button type="button" className={mode === 'new' ? 'on' : ''} onClick={() => (setMode('new'), setName(`${scenario.name} (Kopie)`))}>
+          <button type="button" className={mode === 'new' ? 'on' : ''} onClick={() => (setMode('new'), setName(`${scenario.name} (copy)`))}>
             As new scenario
           </button>
         </div>
       )}
       <Field label="Name">
-        <Input value={name} onChange={setName} maxLength={80} placeholder="z. B. Standort-Modell, 300 Kunden" autoFocus />
+        <Input value={name} onChange={setName} maxLength={80} placeholder="e.g. location model, 300 customers" autoFocus />
       </Field>
       <Field label="Note (optional)" hint="What is this scenario for? Who reviewed it?">
         <Textarea value={note} onChange={setNote} rows={3} maxLength={500} />
@@ -415,8 +457,8 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
                 <tr>
                   <th aria-label="Select for comparison" />
                   <th>Name</th>
-                  <th className="num">Kunden</th>
-                  <th className="num">Nettogewinn/Monat</th>
+                  <th className="num">Customers</th>
+                  <th className="num">Net profit/month</th>
                   <th className="num">Break-even</th>
                   <th>Changed</th>
                   <th aria-label="Actions" />
@@ -434,7 +476,7 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
                     </td>
                     <td className="num">{s.summary ? de(s.summary.customers) : '–'}</td>
                     <td className={`num${s.summary && s.summary.net_profit_month < 0 ? ' neg' : ''}`}>{s.summary ? formatKpi(s.summary.net_profit_month, 'eur') : '–'}</td>
-                    <td className="num">{s.summary?.breakeven_customers == null ? 'nie' : `ab ${de(s.summary.breakeven_customers)}`}</td>
+                    <td className="num">{s.summary?.breakeven_customers == null ? 'never' : `from ${de(s.summary.breakeven_customers)}`}</td>
                     <td className="small muted">
                       {dt(s.updated_at)}
                       {s.created_by ? ` · ${s.created_by}` : ''}
@@ -456,7 +498,7 @@ function ScenariosModal({ items, loading, currentId, onClose, onChanged, onOpen,
             <button className="btn" onClick={compare} disabled={picked.length < 2}>
               {picked.length < 2 ? 'Select at least two to compare' : `${picked.length} scenarios to compare`}
             </button>
-            <span className="muted small">Bis zu sechs nebeneinander.</span>
+            <span className="muted small">Up to six side by side.</span>
           </div>
         </>
       )}
@@ -472,7 +514,7 @@ function CompareTable({ cmp }: { cmp: Comparison }) {
         <table className="t calc-cmp">
           <thead>
             <tr>
-              <th>Kennzahl</th>
+              <th>Metric</th>
               {cmp.scenarios.map((s) => (
                 <th key={s.id} className="num">
                   {s.name}
@@ -500,7 +542,7 @@ function CompareTable({ cmp }: { cmp: Comparison }) {
           </tbody>
         </table>
       </div>
-      <p className="muted small calc-foot">Difference vs the first scenario; the best result per row is highlighben. {cmp.disclaimer}.</p>
+      <p className="muted small calc-foot">Difference vs the first scenario; the best result per row is highlighted. {cmp.disclaimer}.</p>
     </>
   );
 }

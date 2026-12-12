@@ -11,32 +11,32 @@ import type { Tool } from './mcp.js';
  * Calculating changes nothing (read-only tools, no audit entry); saving a scenario is a write.
  */
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account / project ID (from ghl_list_projects)' } };
 /** For pure calculations the sub-account does not matter: agency callers may leave it out. */
-const LOC_OPT = { location_id: { type: 'string', description: 'Sub-Account-ID – bei reinen Rechnungen optional (die Agentur nimmt dann das erste Projekt)' } };
+const LOC_OPT = { location_id: { type: 'string', description: 'Sub-account ID – optional for pure calculations (agency then uses the first project)' } };
 const obj = (props: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
 const RO = { readOnlyHint: true, openWorldHint: false };
 const W = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 
-const INPUT_DOC = `input = Teil-Eingabe über den Standardwerten bzw. der Vorlage – nur ändern, was bekannt ist; Objekte werden feldweise zusammengeführt, Listen komplett ersetzt, unbekannte Felder sind ein Fehler. Felder (Beträge in €, Prozent 0–100):
-pricing.plans[] {name, mix (Kunden-Anteil %), base_price (€/Monat), included_units (enthaltene Standorte/Plätze/Accounts), unit_price (je weitere Einheit), cap (Deckel, 0 = keiner), setup_fee, users, avg_units, extra_cost}; pricing.price_basis net|gross; pricing.annual {share, discount}; pricing.addons[] {name, price, take_rate, per_unit}
-customers {count, avg_units, unit_mix[{units, share}], b2b_share, eu_share, churn (%/Monat), growth {start, monthly_new, monthly_new_growth, months}}
+const INPUT_DOC = `input = partial input over the defaults or a template – only change what you know; objects merge field by field, lists replace wholesale, unknown fields are an error. Fields (amounts in €, percentages 0–100):
+pricing.plans[] {name, mix (customer share %), base_price (€/month), included_units (included locations/seats/accounts), unit_price (per extra unit), cap (0 = none), setup_fee, users, avg_units, extra_cost}; pricing.price_basis net|gross; pricing.annual {share, discount}; pricing.addons[] {name, price, take_rate, per_unit}
+customers {count, avg_units, unit_mix[{units, share}], b2b_share, eu_share, churn (%/month), growth {start, monthly_new, monthly_new_growth, months}}
 vat {rate 19|7|0, kleinunternehmer}
-costs.variable {payment.methods[{label, share, pct, fixed, cap}] (Standard Stripe 1,5 % + 0,25 €), hosting|ai|messaging {per_customer, per_user, per_unit}, support {minutes_per_customer, hourly_rate}, other, referral {commission_pct, share}, app_store {fee_pct, share}}; costs.fixed {servers_tools, salaries, insurance, marketing, other, one_time}; costs.cac
+costs.variable {payment.methods[{label, share, pct, fixed, cap}] (default Stripe 1.5 % + €0.25), hosting|ai|messaging {per_customer, per_user, per_unit}, support {minutes_per_customer, hourly_rate}, other, referral {commission_pct, share}, app_store {fee_pct, share}}; costs.fixed {servers_tools, salaries, insurance, marketing, other, one_time}; costs.cac
 tax {legal_form: einzelunternehmen|kapitalgesellschaft|keine, est {year: 2024–2026}, joint, church, other_income, vorsorge_monat, gewerbesteuer {enabled, hebesatz (400)}, kst {…}}
 matrix {customers[], columns: price|factor|plan, prices[], factors[], plan_index}
-Das vollständige Schema mit allen Standardwerten liefert die REST-Route GET /api/calc/schema.`;
+The full schema with all defaults is at GET /api/calc/schema.`;
 
 const HINT =
-  'Nutze das, wenn jemand nach Preisen, Gewinn, Marge, Break-even, Kundenwert, Kosten, Steuern oder „was bleibt übrig?“ fragt. Nenne in der Antwort die Kernzahlen (Umsatz, Nettogewinn, Break-even) UND die Annahmen (assumptions), auf denen sie beruhen, und weise darauf hin: „Estimate, not tax advice“. Frage nach, wenn Preis oder Kundenzahl fehlen, statt zu raten.';
+  'Use this when someone asks about prices, profit, margin, break-even, customer value, costs, tax or “what is left?”. In the answer name the key figures (revenue, net profit, break-even) AND the assumptions they rest on, and note: “Estimate, not tax advice”. Ask if price or customer count is missing instead of guessing.';
 
 const PRESET_KEYS = PRESETS.map((p) => p.key);
-const PRESET_DOC = `Vorlage (preset): ${PRESETS.map((p) => `${p.key} = ${p.name}`).join('; ')}.`;
+const PRESET_DOC = `Template (preset): ${PRESETS.map((p) => `${p.key} = ${p.name}`).join('; ')}.`;
 
 const common = {
-  preset: { type: 'string', enum: PRESET_KEYS, description: 'Ausgangspunkt statt der Standardwerte' },
-  input: { type: 'object', description: 'Teil-Eingabe (siehe Beschreibung des Werkzeugs)' },
-  customers: { type: 'number', description: 'Kundenzahl für die Einzelrechnung (Standard: customers.count der Eingabe)' },
+  preset: { type: 'string', enum: PRESET_KEYS, description: 'Starting point instead of the defaults' },
+  input: { type: 'object', description: 'Partial input (see the tool description)' },
+  customers: { type: 'number', description: 'Customer count for the single calculation (default: customers.count of the input)' },
 };
 
 const link = (path: string) => `/app/${path}`;
@@ -45,28 +45,28 @@ type Caller = Parameters<Tool['run']>[0];
 /** Agency callers need a sub-account for the route; calculations do not depend on it, so the first project will do. */
 async function anyLocation(call: Caller, loc?: string) {
   if (!call.agency) {
-    if (loc && loc !== call.locationId) throw new HttpError(403, 'Dieser Schlüssel gilt nur für einen Sub-Account');
+    if (loc && loc !== call.locationId) throw new HttpError(403, 'This key is valid for one sub-account only');
     return undefined;
   }
   if (loc) return loc;
   const list: any[] = await call.api('GET', '/api/agency/projects');
-  if (!list.length) throw new HttpError(400, 'Kein Sub-Account vorhanden');
+  if (!list.length) throw new HttpError(400, 'No sub-account available');
   return list[0].id as string;
 }
 
 export const CALC_TOOLS: Tool[] = [
   {
     name: 'ghl_calc_run',
-    title: 'Gewinnrechner: Was bleibt übrig?',
-    description: `Gewinnrechner: rechnet, was bei einem Preismodell und einer Kundenzahl nach Umsatzsteuer, Zahlungsgebühren, variablen Kosten, Fixkosten, CAC und Steuern (Einzelunternehmen: ESt § 32a, Soli, Gewerbesteuer; GmbH: KSt) übrig bleibt. Antwort: Kernaussage (headline), Warnungen, Fokus (Zahlen pro Monat/Jahr, Wasserfall, Kundenwert LTV/CAC, Amortisation, Break-even, Prognose 12/24/36 Monate, wichtigste Hebel) und eine Matrix Kunden × Preisvarianten für EINE Kennzahl (metric). ${HINT} ${PRESET_DOC} ${INPUT_DOC}`,
+    title: 'Profit calculator: what is left?',
+    description: `Profit calculator: what remains for a pricing model and customer count after VAT, payment fees, variable costs, fixed costs, CAC and tax (sole trader: income tax § 32a, soli, trade tax; GmbH: corporation tax). Answer: headline, warnings, focus (month/year figures, waterfall, LTV/CAC, payback, break-even, 12/24/36-month forecast, top levers) and a customers × price matrix for ONE metric. ${HINT} ${PRESET_DOC} ${INPUT_DOC}`,
     inputSchema: obj(
       {
         ...LOC_OPT,
         ...common,
-        scenario_id: { type: 'string', description: 'Gespeichertes Szenario als Ausgangspunkt (aus ghl_calc_scenarios_list)' },
-        column: { type: 'integer', minimum: -1, maximum: 11, description: 'Preisvariante der Matrix für den Fokus (−1 = Preise wie eingegeben)' },
-        sensitivity: { type: 'boolean', description: 'wichtigste Hebel (Tornado) mitrechnen, Standard true' },
-        metric: { type: 'string', enum: METRIC_KEYS, description: 'Kennzahl der Matrix: revenue_gross, revenue_net, contribution (nach variablen Kosten), ebit, net_profit (Standard), margin' },
+        scenario_id: { type: 'string', description: 'Saved scenario as starting point (from ghl_calc_scenarios_list)' },
+        column: { type: 'integer', minimum: -1, maximum: 11, description: 'Matrix price variant for the focus (−1 = prices as entered)' },
+        sensitivity: { type: 'boolean', description: 'Include top levers (tornado); default true' },
+        metric: { type: 'string', enum: METRIC_KEYS, description: 'Matrix metric: revenue_gross, revenue_net, contribution (after variable costs), ebit, net_profit (default), margin' },
         period: { type: 'string', enum: ['month', 'year'] },
       },
       [],
@@ -80,9 +80,9 @@ export const CALC_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_calc_breakeven',
-    title: 'Gewinnrechner: Break-even',
-    description: `Break-even des Gewinnrechners: ab wie vielen Kunden das Geschäft vor und nach Steuern im Plus ist (je Preisvariante), welcher Mindestpreis bei N Kunden nötig ist und – mit target_net_profit_month – wie viele Kunden bzw. welcher Preis für einen gewünschten Nettogewinn pro Monat nötig sind. ${HINT} ${PRESET_DOC} ${INPUT_DOC}`,
-    inputSchema: obj({ ...LOC_OPT, ...common, scenario_id: { type: 'string' }, target_net_profit_month: { type: 'number', description: 'Gewünschter Nettogewinn pro Monat in € (nach Steuern)' } }, []),
+    title: 'Profit calculator: break-even',
+    description: `Profit calculator break-even: from how many customers the business is in profit before and after tax (per price variant), which minimum price is needed at N customers, and – with target_net_profit_month – how many customers or which price yield a desired net profit per month. ${HINT} ${PRESET_DOC} ${INPUT_DOC}`,
+    inputSchema: obj({ ...LOC_OPT, ...common, scenario_id: { type: 'string' }, target_net_profit_month: { type: 'number', description: 'Desired net profit per month in € (after tax)' } }, []),
     annotations: RO,
     run: async (call, a) => {
       const location = await anyLocation(call, a.location_id);
@@ -92,8 +92,8 @@ export const CALC_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_calc_scenarios_list',
-    title: 'Gewinnrechner: Szenarien',
-    description: 'Gespeicherte Szenarien des Gewinnrechners (Name, Notiz, Kernzahlen wie Nettogewinn pro Monat, Break-even, LTV/CAC) und die Vorlagen (preset), mit denen ghl_calc_run startet.',
+    title: 'Profit calculator: scenarios',
+    description: 'Saved profit-calculator scenarios (name, note, key figures such as net profit per month, break-even, LTV/CAC) and the templates (preset) that ghl_calc_run starts from.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -107,19 +107,19 @@ export const CALC_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_calc_scenario_run',
-    title: 'Gewinnrechner: Szenario berechnen',
-    description: `Rechnet ein gespeichertes Szenario neu, optional mit Änderungen (input = Teil-Eingabe, z. B. anderer Preis oder Kundenzahl) – ohne es zu speichern. Mit compare_with (weitere Szenario-IDs) kommt stattdessen ein Vergleich nebeneinander: Kernzahlen je Szenario, Unterschied zum ersten und das beste. ${HINT} ${INPUT_DOC}`,
+    title: 'Profit calculator: run scenario',
+    description: `Recomputes a saved scenario, optionally with changes (input = partial input, e.g. another price or customer count) – without saving. With compare_with (further scenario IDs) you get a side-by-side comparison instead: key figures per scenario, difference vs the first, and the best. ${HINT} ${INPUT_DOC}`,
     inputSchema: obj(
       {
         ...LOC,
-        scenario_id: { type: 'string', description: 'Szenario-ID (aus ghl_calc_scenarios_list)' },
+        scenario_id: { type: 'string', description: 'Scenario ID (from ghl_calc_scenarios_list)' },
         input: common.input,
         customers: common.customers,
         column: { type: 'integer', minimum: -1, maximum: 11 },
         sensitivity: { type: 'boolean' },
         metric: { type: 'string', enum: METRIC_KEYS },
         period: { type: 'string', enum: ['month', 'year'] },
-        compare_with: { type: 'array', items: { type: 'string' }, description: 'IDs weiterer Szenarien (höchstens 5) für den Vergleich – dann werden input/customers ignoriert' },
+        compare_with: { type: 'array', items: { type: 'string' }, description: 'IDs of further scenarios (at most 5) for comparison – then input/customers are ignored' },
       },
       ['location_id', 'scenario_id'],
     ),
@@ -135,9 +135,9 @@ export const CALC_TOOLS: Tool[] = [
   },
   {
     name: 'ghl_calc_scenario_save',
-    title: 'Gewinnrechner: Szenario speichern',
-    description: `Speichert ein Szenario im Gewinnrechner des Sub-Accounts (neu) oder ändert ein vorhandenes (scenario_id: Name, Notiz und/oder input = Teil-Eingabe über dem gespeicherten Stand). Ohne preset/input starten neue Szenarien mit den Standardwerten. ${PRESET_DOC} ${INPUT_DOC}`,
-    inputSchema: obj({ ...LOC, scenario_id: { type: 'string', description: 'Vorhandenes Szenario ändern statt neu anlegen' }, name: { type: 'string', description: 'Name (höchstens 80 Zeichen)' }, note: { type: 'string' }, preset: common.preset, input: common.input }, ['location_id']),
+    title: 'Profit calculator: save scenario',
+    description: `Saves a scenario in the sub-account’s profit calculator (new) or updates an existing one (scenario_id: name, note and/or input = partial input over the saved state). Without preset/input, new scenarios start from the defaults. ${PRESET_DOC} ${INPUT_DOC}`,
+    inputSchema: obj({ ...LOC, scenario_id: { type: 'string', description: 'Update an existing scenario instead of creating one' }, name: { type: 'string', description: 'Name (at most 80 characters)' }, note: { type: 'string' }, preset: common.preset, input: common.input }, ['location_id']),
     annotations: W,
     run: async (call, a) => {
       const body = { name: a.name, note: a.note, preset: a.preset, input: a.input };

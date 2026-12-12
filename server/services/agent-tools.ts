@@ -87,7 +87,7 @@ const GROUPS: [RegExp, string][] = [
   [/task|todoist/, 'Aufgaben'],
   [/ticket|kb\b|_kb/, 'Service'],
   [/social|blog|community|google_post|shorts|clip|recycle|ab_test|attribution|affiliate|template|campaign|form_|forms|survey/, 'Marketing'],
-  [/invoice|saas|plan|course|calc/, 'Umsatz & Kurse'],
+  [/invoice|saas|plan|course|calc/, 'Revenue & courses'],
   [/report|dashboard|audit|doc/, 'Berichte & Dokumente'],
   [/review/, 'Bewertungen'],
   [/project/, 'Projekte'],

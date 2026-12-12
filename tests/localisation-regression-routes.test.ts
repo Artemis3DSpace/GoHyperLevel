@@ -1024,3 +1024,48 @@ describe('localisation regression routes (owner-approved Boards)', () => {
     expect(svc).not.toMatch(/Das Board hat keine Widgets|Liest Daten aus|Hat Schnellaktions-Knöpfe/);
   });
 });
+
+
+describe('localisation regression routes (owner-approved Profit calculator)', () => {
+  /** OWNER APPROVED /app/calc — Inputs/Results, presets, matrix, draft migration. */
+  it('Profit calculator chrome, presets, and matrix hints stay UK English', () => {
+    const page = read('web/src/pages/Calc.tsx');
+    const inputs = read('web/src/pages/CalcInputs.tsx');
+    const results = read('web/src/pages/CalcResults.tsx');
+    const presets = read('server/services/calc-presets.ts');
+    const engine = read('server/services/calc-engine.ts');
+    const appearance = read('server/services/appearance-model.ts');
+    const widgets = read('server/services/boards-widgets-core.ts');
+    const tour = read('web/src/tour/content/calc.ts');
+
+    expect(page).toContain('title="Profit calculator"');
+    expect(page).toContain("Auftrag: 'Job'");
+    expect(page).toContain("'durchschnittlicher Auftragswert (brutto)': 'average job value (gross)'");
+    expect(page).toContain("Überweisung: 'Bank transfer'");
+    expect(page).toContain('function migrateCalcDraft');
+    expect(page).not.toMatch(/title="Gewinnrechner"|Durchschnittlicher Auftragswert/);
+
+    expect(inputs).not.toMatch(/Auftrag|einmalig|Überweisung|Kartenzahlung|Einheit/);
+    expect(results).toContain(".replace(/\\beinmalig\\b/gi, 'one-off')");
+    expect(results).toContain(".replace(/\\/Einheit\\b/g, '/unit')");
+
+    expect(presets).toContain("name: 'Job'");
+    expect(presets).toContain("note: 'average job value (gross)'");
+    expect(presets).toContain("label: 'Bank transfer'");
+    expect(presets).toContain("label: 'Card payment'");
+    expect(presets).not.toMatch(/name: 'Auftrag'|Auftragswert \(brutto\)|Überweisung|Kartenzahlung|einmalig/);
+
+    expect(engine).toContain('one-off');
+    expect(engine).toContain('/unit');
+    expect(engine).not.toMatch(/einmalig|\/Einheit/);
+
+    expect(appearance).toContain("['calc', 'Profit calculator']");
+    expect(appearance).not.toMatch(/\['calc', 'Gewinnrechner'\]/);
+
+    expect(widgets).toContain("label: 'Profit calculator'");
+    expect(widgets).not.toMatch(/Gewinnrechner/);
+
+    expect(tour).toContain("title: 'Profit calculator'");
+    expect(tour).not.toMatch(/Gewinnrechner/);
+  });
+});
