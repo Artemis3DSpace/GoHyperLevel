@@ -1394,3 +1394,37 @@ describe('localisation regression routes (owner-approved Community)', () => {
     expect(tour).not.toMatch(/Allgemein, Vorstellungsrunde|Ankündigungen/);
   });
 });
+
+describe('localisation regression routes (owner-approved Companies)', () => {
+  /** OWNER APPROVED /app/companies — list, detail, settings, merge, CSV import, companies tour. */
+  it('Companies list, detail chrome, catalog and tour stay UK English', () => {
+    const page = read('web/src/pages/Companies.tsx');
+    const catalog = read('web/src/i18n/en/companies.ts');
+    const tour = read('web/src/tour/content/data.ts');
+    const mod = read('server/modules/companies.ts');
+
+    expect(page).toContain("t('Companies')");
+    expect(page).toContain("t('Filters')");
+    expect(page).toContain("t('New company')");
+    expect(page).toContain("t('Merge companies')");
+    expect(page).toContain("t('Company settings')");
+    expect(page).toContain("Kontakt: 'Contact'");
+    expect(page).toContain("t(SOURCE_LABEL[co.source] ?? co.source)");
+    expect(page).not.toMatch(/Neue Firma|Firmen-Einstellungen|Zusammenführen|Firma löschen|Erste Firma anlegen|Branche|Zuständig|Speichern|Löschen/);
+
+    expect(catalog).toContain("Companies: 'Companies'");
+    expect(catalog).toContain("Filters: 'Filters'");
+    expect(catalog).toContain("'Merge companies': 'Merge companies'");
+    expect(catalog).not.toMatch(/Firmen: 'Firmen'|Filter: 'Filter'|Zusammenführen: 'Zusammenführen'/);
+
+    expect(tour).toContain("id: 'companies'");
+    expect(tour).toContain('Company list with views, automatic matching by email domain');
+    expect(tour).toContain('Merge duplicate companies');
+    expect(tour).not.toMatch(/Firmenliste with Ansichten|Doppelte Firmen|primäre Firma|Zusammenführen/);
+
+    expect(mod).toContain("source: 'Contact'");
+    expect(mod).toContain("source: 'Email domain'");
+    expect(mod).toContain('Company created (');
+    expect(mod).not.toMatch(/source: 'Kontakt'|source: 'E-Mail-Domain'|Firma angelegt|Firma nicht gefunden/);
+  });
+});

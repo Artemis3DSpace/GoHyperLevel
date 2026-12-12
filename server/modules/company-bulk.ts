@@ -18,7 +18,7 @@ const bodyIds = (body: any): string[] => (Array.isArray(body?.ids) ? [...new Set
 const TOOLS: Tool[] = [
   {
     name: 'ghl_companies_bulk',
-    title: 'Mehrere Firmen bearbeiten',
+    title: 'Edit several companies',
     description:
       'Massenaktion für Firmen (IDs aus ghl_list_companies): owner (owner_id = Nutzer-ID oder leer), delete, enroll (die mit den Firmen verknüpften Kontakte in workflow_id aufnehmen). Jede Firma läuft über die normale Route; Fehler stehen je Firma in failed.',
     inputSchema: {
@@ -43,9 +43,9 @@ export const companyBulkModule: Module = {
       const action = String(ctx.body?.action ?? '') as Action;
       if (!ACTIONS.includes(action)) throw bad(`Unbekannte Aktion (${ACTIONS.join(', ')})`);
       const ids = bodyIds(ctx.body);
-      if (!ids.length) throw bad('ids: die gewählten Firmen angeben');
+      if (!ids.length) throw bad('ids: provide the selected companies');
       const own = db.all<{ id: string; name: string }>(`SELECT id, name FROM companies WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, ctx.locationId, ...ids);
-      if (own.length !== ids.length) throw bad('Unbekannte Firma');
+      if (own.length !== ids.length) throw bad('Unknown company');
       const failed: { id: string; name: string; error: string }[] = [];
       const msg = (e: unknown) => (e instanceof HttpError || e instanceof Error ? e.message : String(e));
 

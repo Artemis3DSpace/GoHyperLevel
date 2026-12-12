@@ -28,7 +28,7 @@ import { COMPANY_COLUMNS, defaultColumns } from '../areas/easy-core';
 import '../areas/easy-core.css';
 import { SortableGrid } from '../sortable/Sortable';
 
-/** Firmen: list with filters, columns and saved views; company page with everything linked to it. */
+/** Companies: list with filters, columns and saved views; company page with everything linked to it. */
 
 const SIZES = ['1-10', '11-50', '51-200', '201-500', '501-1000', '1000+'];
 /** German labels are message ids – translate with `t()` where shown. */
@@ -73,6 +73,19 @@ function useCompanySchema() {
 }
 
 const stageTone = (s: string) => (s === 'customer' || s === 'evangelist' ? 'green' : s === 'opportunity' || s === 'sql' ? 'blue' : s === 'mql' || s === 'lead' ? 'yellow' : 'gray');
+
+/** Stored company.source values (incl. legacy German) → display label for t(). */
+const SOURCE_LABEL: Record<string, string> = {
+  Kontakt: 'Contact',
+  Contact: 'Contact',
+  'E-Mail-Domain': 'Email domain',
+  'Email domain': 'Email domain',
+  'CSV-Import': 'CSV import',
+  'CSV import': 'CSV import',
+  API: 'API',
+  Manual: 'Manual',
+  Manuell: 'Manual',
+};
 
 function NewCompany({ onClose, onSaved }: { onClose: () => void; onSaved: (c: any) => void }) {
   const t = useT('companies');
@@ -357,7 +370,7 @@ export function CompanyDetail({ id }: { id: string }) {
             )}
             {co.domain ? ' · ' : ''}
             {co.lifecycle_stage && <Badge tone={stageTone(co.lifecycle_stage) as any}>{t(LIFECYCLE[co.lifecycle_stage])}</Badge>} {t('Created')} {dt(co.created_at)}
-            {co.source ? ` · ${t('Source')}: ${co.source}` : ''}
+            {co.source ? ` · ${t('Source')}: ${t(SOURCE_LABEL[co.source] ?? co.source)}` : ''}
           </>
         }
       >

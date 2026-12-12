@@ -151,7 +151,7 @@ export function createCompany(app: App, locationId: string, input: Record<string
   if (!fields.name) throw bad('Name oder Domain angeben');
   if (fields.domain) {
     const dup = findCompanyByDomain(app, locationId, fields.domain);
-    if (dup) throw new HttpError(409, `Die Domain ${fields.domain} gehört schon zu „${dup.name}“`);
+    if (dup) throw new HttpError(409, `Domain ${fields.domain} already belongs to „${dup.name}“`);
   }
   const custom = schema(app).validate(locationId, 'company', input.custom ?? {}, {});
   const row = {
@@ -178,7 +178,7 @@ export function createCompany(app: App, locationId: string, input: Record<string
   };
   app.db.insert('companies', row);
   const company = getCompany(app, locationId, row.id)!;
-  schema(app).log(locationId, 'company', row.id, 'company.created', `Firma angelegt (${row.source})`, {}, opts.userId);
+  schema(app).log(locationId, 'company', row.id, 'company.created', `Company created (${row.source})`, {}, opts.userId);
   if (!opts.quiet) app.events.emit(locationId, 'company.created', { companyId: row.id, company });
   if (company.domain) associateDomainContacts(app, locationId, company);
   return company;
@@ -186,12 +186,12 @@ export function createCompany(app: App, locationId: string, input: Record<string
 
 export function updateCompany(app: App, locationId: string, cid: string, input: Record<string, any>, opts: CompanyOpts = {}): any {
   const cur = getCompany(app, locationId, cid);
-  if (!cur) throw notFound('Firma nicht gefunden');
+  if (!cur) throw notFound('Company not found');
   const fields = cleanFields(app, locationId, input, true);
   if (fields.name !== undefined && !fields.name) throw bad('Name darf nicht leer sein');
   if (fields.domain && fields.domain !== cur.domain) {
     const dup = findCompanyByDomain(app, locationId, fields.domain);
-    if (dup && dup.id !== cur.id) throw new HttpError(409, `Die Domain ${fields.domain} gehört schon zu „${dup.name}“ – Firmen zusammenführen?`);
+    if (dup && dup.id !== cur.id) throw new HttpError(409, `Domain ${fields.domain} already belongs to “${dup.name}” – merge companies?`);
   }
   const customPatch = input.custom !== undefined ? schema(app).validate(locationId, 'company', input.custom, { partial: true, current: cur.custom, recordId: cur.id }) : {};
   const nextCustom = mergeProps(cur.custom, customPatch);
@@ -232,7 +232,7 @@ export function updateCompany(app: App, locationId: string, cid: string, input: 
 /** Creates or updates (by id, then by domain – no duplicate domains). */
 export function upsertCompany(app: App, locationId: string, input: Record<string, any>, opts: CompanyOpts = {}) {
   if (input.id) {
-    if (!getCompany(app, locationId, String(input.id))) throw notFound('Firma nicht gefunden');
+    if (!getCompany(app, locationId, String(input.id))) throw notFound('Company not found');
     const { id: cid, ...rest } = input;
     return { company: updateCompany(app, locationId, String(cid), rest, opts), created: false };
   }
@@ -249,7 +249,7 @@ export function upsertCompany(app: App, locationId: string, input: Record<string
 
 export function deleteCompany(app: App, locationId: string, cid: string, opts: CompanyOpts = {}) {
   const c = getCompany(app, locationId, cid);
-  if (!c) throw notFound('Firma nicht gefunden');
+  if (!c) throw notFound('Company not found');
   const contacts = app.db.all(
     `SELECT primary_of AS id FROM associations WHERE location_id = ? AND primary_of NOT IN ('', ?) AND ((a_type = 'company' AND a_id = ?) OR (b_type = 'company' AND b_id = ?)) AND (a_type = 'contact' OR b_type = 'contact')`,
     locationId,
@@ -314,7 +314,7 @@ export function syncContact(app: App, locationId: string, contactId: string) {
     if (!prim || prim.name.toLowerCase() !== textValue.toLowerCase()) {
       // The typed name wins over the e-mail domain (a consultant may write the client's name).
       let target = findCompanyByName(app, locationId, textValue);
-      if (!target && set.create_from_text) target = createCompany(app, locationId, { name: textValue }, { source: 'Kontakt' });
+      if (!target && set.create_from_text) target = createCompany(app, locationId, { name: textValue }, { source: 'Contact' });
       if (target) A.link(locationId, ref, { type: 'company', id: target.id }, { primary: true });
     }
   } else if (prim) {
@@ -323,7 +323,7 @@ export function syncContact(app: App, locationId: string, contactId: string) {
   }
   if (workDomain && set.auto_associate) {
     let byDomain = findCompanyByDomain(app, locationId, workDomain);
-    if (!byDomain && set.create_from_domain && !A.primary(locationId, ref, 'company')) byDomain = createCompany(app, locationId, { domain: workDomain }, { source: 'E-Mail-Domain' });
+    if (!byDomain && set.create_from_domain && !A.primary(locationId, ref, 'company')) byDomain = createCompany(app, locationId, { domain: workDomain }, { source: 'Email domain' });
     if (byDomain && !A.ids(locationId, ref, 'company').includes(byDomain.id)) A.link(locationId, ref, { type: 'company', id: byDomain.id }, { primary: !A.primary(locationId, ref, 'company') && !textValue });
   }
 }
@@ -421,7 +421,7 @@ export const companiesModule: Module = {
     A.registerType({
       type: 'company',
       label: 'Firma',
-      plural: 'Firmen',
+      plural: 'Companies',
       icon: 'company',
       table: 'companies',
       get: (loc, cid) => {
@@ -618,7 +618,7 @@ export const companiesModule: Module = {
         try {
           // Dedupe: same domain, otherwise same name → update instead of a second company.
           const byName = !companyDomain(input.domain || input.website || '') && input.name ? findCompanyByName(app, ctx.locationId, input.name) : undefined;
-          const r = byName ? { company: updateCompany(app, ctx.locationId, byName.id, input, { userId: uid(ctx), quiet: !ctx.body.triggerWorkflows }), created: false } : upsertCompany(app, ctx.locationId, input, { userId: uid(ctx), source: 'CSV-Import', quiet: !ctx.body.triggerWorkflows });
+          const r = byName ? { company: updateCompany(app, ctx.locationId, byName.id, input, { userId: uid(ctx), quiet: !ctx.body.triggerWorkflows }), created: false } : upsertCompany(app, ctx.locationId, input, { userId: uid(ctx), source: 'CSV import', quiet: !ctx.body.triggerWorkflows });
           r.created ? created++ : updated++;
         } catch (e) {
           if (errors.length < 50) errors.push({ row: i + 2, error: (e as Error).message });
@@ -650,7 +650,7 @@ export const companiesModule: Module = {
 
     router.get('/api/companies/:id', 'location', (ctx) => {
       const c = getCompany(app, ctx.locationId, ctx.params.id);
-      if (!c) throw notFound('Firma nicht gefunden');
+      if (!c) throw notFound('Company not found');
       const loc = ctx.locationId;
       const ref: Ref = { type: 'company', id: c.id };
       const contacts = A.list(loc, ref, { type: 'contact' });
@@ -697,7 +697,7 @@ export const companiesModule: Module = {
     router.post('/api/companies/:id/merge', 'location', (ctx) => {
       const keep = getCompany(app, ctx.locationId, ctx.params.id);
       const other = getCompany(app, ctx.locationId, str(ctx.body.from_id, 'Zweite Firma', { required: true }));
-      if (!keep || !other) throw notFound('Firma nicht gefunden');
+      if (!keep || !other) throw notFound('Company not found');
       if (keep.id === other.id) throw bad('Zweimal dieselbe Firma');
       const loc = ctx.locationId;
       db.tx(() => {
@@ -725,14 +725,14 @@ export const companiesModule: Module = {
     });
 
     router.post('/api/companies/:id/notes', 'location', (ctx) => {
-      if (!getCompany(app, ctx.locationId, ctx.params.id)) throw notFound('Firma nicht gefunden');
+      if (!getCompany(app, ctx.locationId, ctx.params.id)) throw notFound('Company not found');
       return S.addNote(ctx.locationId, 'company', ctx.params.id, str(ctx.body.body, 'Notiz', { required: true, max: 20000 }), uid(ctx));
     });
     router.post('/api/companies/:id/tasks', 'location', (ctx) => {
       const c = getCompany(app, ctx.locationId, ctx.params.id);
-      if (!c) throw notFound('Firma nicht gefunden');
+      if (!c) throw notFound('Company not found');
       const contactId = ctx.body.contact_id ? String(ctx.body.contact_id) : null;
-      if (contactId && !getContact(app, ctx.locationId, contactId)) throw bad('Kontakt nicht gefunden');
+      if (contactId && !getContact(app, ctx.locationId, contactId)) throw bad('Contact not found');
       const t = {
         id: id(),
         location_id: ctx.locationId,
@@ -746,11 +746,11 @@ export const companiesModule: Module = {
       };
       db.insert('tasks', t);
       A.link(ctx.locationId, { type: 'task', id: t.id }, { type: 'company', id: c.id });
-      S.log(ctx.locationId, 'company', c.id, 'task.created', `Aufgabe „${t.title}“ angelegt`, {}, uid(ctx));
+      S.log(ctx.locationId, 'company', c.id, 'task.created', `Task “${t.title}” created`, {}, uid(ctx));
       return t;
     });
     router.get('/api/companies/:id/activities', 'location', (ctx) => {
-      if (!getCompany(app, ctx.locationId, ctx.params.id)) throw notFound('Firma nicht gefunden');
+      if (!getCompany(app, ctx.locationId, ctx.params.id)) throw notFound('Company not found');
       return S.activities(ctx.locationId, 'company', ctx.params.id, clampLimit(ctx.query.get('limit'), 100, 500));
     });
 
