@@ -1069,3 +1069,36 @@ describe('localisation regression routes (owner-approved Profit calculator)', ()
     expect(tour).not.toMatch(/Gewinnrechner/);
   });
 });
+
+
+describe('localisation regression routes (owner-approved Calendar)', () => {
+  /** OWNER APPROVED /app/calendars — list, routing forms, team editor chrome. */
+  it('Calendar routing forms and team editor chrome stay UK English', () => {
+    const page = read('web/src/pages/Calendars.tsx');
+    const team = read('web/src/pages/TeamCalendarEditor.tsx');
+    const mod = read('server/modules/teamcal.ts');
+    const tour = read('web/src/tour/content/teamtools.ts');
+    const slugSql = read('scripts/localisation/englishise-calendar-slugs-demo.sql');
+
+    expect(page).toContain("t('Routing forms')");
+    expect(page).toContain("t('Calendars ({n})'");
+    expect(page).not.toMatch(/Routing-Formulare|Kalender \(/);
+
+    expect(team).toContain('+ Routing form');
+    expect(team).toContain('No routing form yet.');
+    expect(team).toContain('How can we help?');
+    expect(team).toContain("['single', 'Single'");
+    expect(team).toContain('Team settings saved');
+    expect(team).not.toMatch(/Routing-Formular|Wobei können wir helfen|Noch kein Routing|Einzeln|Team-Einstellungen gespeichert/);
+
+    expect(mod).toContain("'How can we help?'");
+    expect(mod).toContain('calendar not found');
+    expect(mod).not.toMatch(/Wobei können wir helfen|Kalender nicht gefunden|Mindestens eine Antwortmöglichkeit/);
+
+    expect(tour).toContain("title: 'Team calendars: round robin, questions, payment, video'");
+    expect(tour).not.toMatch(/Team-Kalender: Round Robin|Routing-Formulare nutzen/);
+
+    expect(slugSql).toContain("slug = 'on-site-appointment'");
+    expect(slugSql).toContain("slug = 'free-intro-call'");
+  });
+});

@@ -346,7 +346,7 @@ describe('configuration', () => {
     const meet = await makeCal('Meet', { kind: 'round_robin', video: 'meet' }, [{ user_id: ids.ben }]);
     expect(meet.warnings.join(' ')).toMatch(/Google Meet braucht/);
     const zoom = await makeCal('Zoom', { video: 'zoom' });
-    expect(zoom.warnings.join(' ')).toMatch(/Zoom ist noch nicht eingerichtet/);
+    expect(zoom.warnings.join(' ')).toMatch(/Zoom is not set up yet/);
   });
 
   it('is for members with the calendars area only, and stays inside the sub-account', async () => {
@@ -582,7 +582,7 @@ describe('routing forms', () => {
     expect(appt(forged.data.id).answers).toBe('[]');
     // management: validation, update, delete, isolation
     expect((await t.api.post('/api/team-routing', { name: 'x', options: [] })).status).toBe(400);
-    expect((await t.api.post('/api/team-routing', { name: 'x', options: [{ label: 'a', calendar_id: 'fremd' }] })).data.error).toMatch(/Kalender nicht gefunden/);
+    expect((await t.api.post('/api/team-routing', { name: 'x', options: [{ label: 'a', calendar_id: 'fremd' }] })).data.error).toMatch(/calendar not found/);
     expect((await t.api.patch(`/api/team-routing/${r.data.id}`, { active: false })).data.active).toBe(false);
     expect((await t.api.raw(`/book/r/${r.data.slug}`)).status).toBe(404);
     t.api.setLocation(other);
@@ -679,7 +679,7 @@ describe('pay when booking', () => {
     // the old API cannot get around the payment
     const old = await t.api.post(`/api/public/calendars/${cal.slug}/book`, { start: at('10:00'), first_name: 'Alt', email: 'alt3@example.com' });
     expect(old.status).toBe(400);
-    expect(old.data.error).toMatch(/kostenpflichtig/);
+    expect(old.data.error).toMatch(/requires payment/);
     stripeCalls.length = 0;
     events.length = 0;
     const r = await addHold(cal.slug, at('10:00'));
