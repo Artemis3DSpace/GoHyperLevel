@@ -473,7 +473,7 @@ export function AssociationsPanel({ type, id, exclude = [], title = 'Association
       {!list.data ? (
         <Spinner />
       ) : !groups.length ? (
-        <p className="muted small">Noch nichts verknüpft.</p>
+        <p className="muted small">Nothing linked yet.</p>
       ) : (
         groups.map(([t, items]) => {
           const meta = types.find((x) => x.type === t);
@@ -487,7 +487,7 @@ export function AssociationsPanel({ type, id, exclude = [], title = 'Association
                   <div className="grow">
                     {l.link ? <Link to={l.link}>{l.name}</Link> : <strong>{l.name}</strong>}
                     {l.primary && (l.primary_for === id || l.primary_for === l.record_id) && (
-                      <Badge tone="blue">{l.primary_for === id ? 'Primary' : type === 'company' ? 'Primary company' : 'Primär (dort)'}</Badge>
+                      <Badge tone="blue">{l.primary_for === id ? 'Primary' : type === 'company' ? 'Primary company' : 'Primary (there)'}</Badge>
                     )}
                     {l.labels.map((x) => (
                       <Badge key={x.id} tone="purple">
@@ -501,7 +501,7 @@ export function AssociationsPanel({ type, id, exclude = [], title = 'Association
                     <button className="icon-btn" data-tour="assoc-edit" title="Labels / primary" aria-label="Edit association" onClick={() => setEditing(editing === l.association_id ? '' : l.association_id)}>
                       <Icon name="edit" size={14} />
                     </button>
-                    <button className="icon-btn" title="Delete link" aria-label="Delete link" onClick={() => confirmAsk(`Verknüpfung mit „${l.name}“ lösen?`) && act(() => api.del(`/api/associations/${l.association_id}`)).then(reload)}>
+                    <button className="icon-btn" title="Delete link" aria-label="Delete link" onClick={() => confirmAsk(`Unlink “${l.name}”?`) && act(() => api.del(`/api/associations/${l.association_id}`)).then(reload)}>
                       <Icon name="unlink" size={14} />
                     </button>
                   </span>
@@ -560,7 +560,7 @@ function AssocAdd({ from, types, onDone }: { from: { type: string; id: string };
           <p style={{ margin: '8px 0' }}>
             <strong>{pick.name}</strong>{' '}
             <a href="#" onClick={(e) => (e.preventDefault(), setPick(undefined))}>
-              ändern
+              change
             </a>
           </p>
           {(avail.data ?? []).length > 0 && (
@@ -572,7 +572,7 @@ function AssocAdd({ from, types, onDone }: { from: { type: string; id: string };
               ))}
             </div>
           )}
-          {canPrimary && <Check checked={primary} onChange={setPrimary} label="as primäre Firma" />}
+          {canPrimary && <Check checked={primary} onChange={setPrimary} label="as primary company" />}
           <button
             className="btn small"
             onClick={async () => {
@@ -580,7 +580,7 @@ function AssocAdd({ from, types, onDone }: { from: { type: string; id: string };
               if (r) onDone();
             }}
           >
-            Verknüpfen
+            Link
           </button>
         </>
       )}
@@ -607,11 +607,11 @@ function AssocEdit({ from, item, onDone }: { from: { type: string; id: string };
         </div>
       ) : (
         <p className="muted small" style={{ margin: '4px 0' }}>
-          Keine Labels für diese Verknüpfung – unter <Link to="properties">Eigenschaften</Link> anlegen.
+          No labels for this association – create some under <Link to="properties">Properties</Link>.
         </p>
       )}
       {canPrimary && <Check checked={primary} onChange={setPrimary} label="Primary company" />}
-      {reverse && <Check checked={primaryOther} onChange={setPrimaryOther} label="Primäre Firma dieses Datensatzes" />}
+      {reverse && <Check checked={primaryOther} onChange={setPrimaryOther} label="Primary company of this record" />}
       <button
         className="btn small"
         onClick={async () => {
@@ -630,7 +630,7 @@ function AssocEdit({ from, item, onDone }: { from: { type: string; id: string };
 // --- timeline ---------------------------------------------------------------------------------------
 
 export function Timeline({ items }: { items: { id: string; at: string; summary: string; kind?: string; by?: string | null; contact_id?: string; contact_name?: string }[] }) {
-  if (!items.length) return <p className="muted">Noch keine Aktivität.</p>;
+  if (!items.length) return <p className="muted">No activity yet.</p>;
   return (
     <ul className="timeline rec-timeline">
       {items.map((a) => (
@@ -671,7 +671,7 @@ export function Notes({ notes, onAdd, onDelete }: { notes: any[]; onAdd: (body: 
               {n.user_name ?? 'Automation'} · {dt(n.created_at)}
             </span>
             <a href="#" onClick={(e) => (e.preventDefault(), confirmAsk('Delete note?') && onDelete(n.id))}>
-              löschen
+              delete
             </a>
           </div>
         </div>
@@ -757,7 +757,7 @@ export function PropertyCard({ id = 'props', title, fields, groups, values, edit
       ) : fields.some(filled) ? (
         render(filled)
       ) : (
-        <p className="muted small">Noch keine Angaben – über „Bearbeiten“ ausfüllen.</p>
+        <p className="muted small">Nothing yet – fill in via “Edit”.</p>
       )}
       {extra}
     </div>

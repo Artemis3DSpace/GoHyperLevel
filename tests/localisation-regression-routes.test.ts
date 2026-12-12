@@ -1428,3 +1428,47 @@ describe('localisation regression routes (owner-approved Companies)', () => {
     expect(mod).not.toMatch(/source: 'Kontakt'|source: 'E-Mail-Domain'|Firma angelegt|Firma nicht gefunden/);
   });
 });
+
+describe('localisation regression routes (owner-approved Contacts)', () => {
+  /** OWNER APPROVED /app/contacts — list, detail tabs, CSV import consent, associations, tour. */
+  it('Contacts list, import consent, consent tab and tour stay UK English', () => {
+    const page = read('web/src/pages/Contacts.tsx');
+    const kit = read('web/src/pages/ConsentKit.tsx');
+    const consent = read('web/src/pages/ConsentContact.tsx');
+    const catalog = read('web/src/i18n/en/contacts.ts');
+    const tour = read('web/src/tour/content/crm.ts');
+    const model = read('server/services/consent-model.ts');
+
+    expect(page).toContain("t('Contacts')");
+    expect(page).toContain("t('Import contacts (CSV)')");
+    expect(page).toContain("t('Tag')");
+    expect(page).toContain("t('Add')");
+    expect(page).toContain("one: '{n} contact'");
+    expect(page).not.toMatch(/t\('Day'\)|t\('Home'\)|\{n\} Kontakt|Neuer Kontakt|Kontakte importieren|Einwilligung der Kontakte/);
+
+    expect(kit).toContain('Contact consent');
+    expect(kit).toContain('What do you know about their consent?');
+    expect(kit).toContain('Existing list – no proof (status “unknown”, source note only)');
+    expect(kit).toContain('Source of the list');
+    expect(kit).not.toMatch(/Einwilligung der Kontakte|Was weißt du|Altbestand – kein Nachweis|Herkunft der Liste/);
+
+    expect(consent).toContain('Record consent');
+    expect(consent).toContain('Record withdrawal');
+    expect(consent).toContain('History & proof');
+    expect(consent).toContain('confirmed consents only');
+    expect(consent).not.toMatch(/Einwilligung erfassen|Widerruf erfassen|Verlauf & Nachweis|nur bestätigte Einwilligungen/);
+
+    expect(catalog).toContain("Contacts: 'Contacts'");
+    expect(catalog).toContain("'Import contacts (CSV)': 'Import contacts (CSV)'");
+
+    expect(tour).toContain("id: 'contacts'");
+    expect(tour).toContain('Manage contacts');
+    expect(tour).toContain('Import CSV files (including GoHighLevel exports)');
+    expect(tour).not.toMatch(/Kontakte verwalten|Das Herz des CRMs|Kontakte import/);
+
+    expect(model).toContain("granted: 'Consent given'");
+    expect(model).toContain("legacy: 'Existing list (no proof)'");
+    expect(model).toContain("reason: 'Do not disturb (DND) on'");
+    expect(model).not.toMatch(/Einwilligung erteilt|Altbestand \(ohne Nachweis\)|Nicht stören \(DND\) aktiv/);
+  });
+});

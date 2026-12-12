@@ -115,7 +115,7 @@ function ImportCsv({ onClose, onDone }: { onClose: () => void; onDone: () => voi
             <>
               <br />
               <span className="muted">
-                {t('Consent:')} {res.consent.mode === 'doi' ? t('confirmation emails are being sent') : res.consent.mode === 'confirmed' ? t('recorded as proven') : t('recorded as existing data without proof')} ({t.plural(res.consent.contacts, { one: '{n} Kontakt', other: '{n} contacts' })}).
+                {t('Consent:')} {res.consent.mode === 'doi' ? t('confirmation emails are being sent') : res.consent.mode === 'confirmed' ? t('recorded as proven') : t('recorded as existing data without proof')} ({t.plural(res.consent.contacts, { one: '{n} contact', other: '{n} contacts' })}).
               </span>
             </>
           )}
@@ -149,7 +149,7 @@ function BulkBar({ ids, onDone, workflows }: { ids: string[]; onDone: () => void
   const bulk = async (action: string, extra: any = {}) => {
     const r = await act(() => api.post('/api/contacts/bulk', { ids, action, tag, ...extra }));
     if (r) {
-      toast(t.plural(r.count, { one: '{n} Kontakt aktualisiert', other: '{n} contacts updated' }));
+      toast(t.plural(r.count, { one: '{n} contact updated', other: '{n} contacts updated' }));
       onDone();
     }
   };
@@ -157,13 +157,13 @@ function BulkBar({ ids, onDone, workflows }: { ids: string[]; onDone: () => void
     <div className="card row" style={{ marginBottom: 12, alignItems: 'center' }}>
       <strong>{t('{n} selected', { n: ids.length })}</strong>
       <div style={{ width: 160 }}>
-        <Input value={tag} onChange={setTag} placeholder={t('Day')} aria-label={t('Day')} />
+        <Input value={tag} onChange={setTag} placeholder={t('Tag')} aria-label={t('Tag')} />
       </div>
       <button className="btn small secondary" disabled={!tag} onClick={() => bulk('add_tag')}>
-        + {t('Day')}
+        + {t('Tag')}
       </button>
       <button className="btn small secondary" disabled={!tag} onClick={() => bulk('remove_tag')}>
-        − {t('Day')}
+        − {t('Tag')}
       </button>
       {/* Einfach-Modus: workflow and "Do not disturb" behind one "More" */}
       <span className="filter-fold">
@@ -187,7 +187,7 @@ function BulkBar({ ids, onDone, workflows }: { ids: string[]; onDone: () => void
           </button>
         </MoreFields>
       </span>
-      <button className="btn small danger" onClick={() => confirmAsk(t.plural(ids.length, { one: '{n} Kontakt delete?', other: 'Delete {n} contacts?' })) && bulk('delete')}>
+      <button className="btn small danger" onClick={() => confirmAsk(t.plural(ids.length, { one: 'Delete {n} contact?', other: 'Delete {n} contacts?' })) && bulk('delete')}>
         {t('Delete')}
       </button>
     </div>
@@ -264,7 +264,7 @@ export function Contacts() {
 
   return (
     <>
-      <PageHead title={t('Contacts')} sub={data ? t.plural(data.total, { one: '{n} Kontakt', other: '{n} contacts' }) : undefined}>
+      <PageHead title={t('Contacts')} sub={data ? t.plural(data.total, { one: '{n} contact', other: '{n} contacts' }) : undefined}>
         <button className="btn secondary" data-tour="contacts-import" onClick={() => setModal('import')}>
           {t('Import')}
         </button>
@@ -614,7 +614,7 @@ export function ContactDetail({ id }: { id: string }) {
                 <Select value={wf} onChange={setWf} placeholder={t('Choose a workflow…')} options={(workflows.data ?? []).filter((w) => w.status === 'active').map((w) => [w.id, w.name])} />
               </div>
               <button className="btn secondary" disabled={!wf} onClick={() => act(() => api.post(`/api/workflows/${wf}/enroll`, { contact_ids: [id] }), t('Added')).then(reload)}>
-                {t('Home')}
+                {t('Add')}
               </button>
             </div>
           </Field>

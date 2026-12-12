@@ -306,9 +306,9 @@ export function ContactLeadScore({ contactId }: { contactId: string }) {
     <div className="card lead-score-card" data-tour="contact-lead-score">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <h2 style={{ margin: 0 }}>
-          <Icon name="gauge" /> Lead-Score
+          <Icon name="gauge" /> Lead score
         </h2>
-        <button className="icon-btn" title="Neu berechnen" aria-label="Neu berechnen" onClick={() => act(() => api.post(`/api/lead-scoring/contacts/${contactId}/recalculate`)).then((r) => r && s.setData(r))}>
+        <button className="icon-btn" title="Recalculate" aria-label="Recalculate" onClick={() => act(() => api.post(`/api/lead-scoring/contacts/${contactId}/recalculate`)).then((r) => r && s.setData(r))}>
           <Icon name="refresh" size={15} />
         </button>
       </div>
@@ -329,14 +329,14 @@ export function ContactLeadScore({ contactId }: { contactId: string }) {
                 <b className={b.points < 0 ? 'neg' : 'pos'}>{b.points > 0 ? `+${b.points}` : b.points}</b>
               </div>
             ))}
-            {!sc.breakdown.length && <span className="muted small">Noch keine Punkte.</span>}
+            {!sc.breakdown.length && <span className="muted small">No points yet.</span>}
           </div>
         </div>
       ))}
       {s.data.history.length > 0 && (
         <>
           <button className="th-sort small ls-hist-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-            {open ? '▾' : '▸'} Verlauf ({s.data.history.length})
+            {open ? '▾' : '▸'} History ({s.data.history.length})
           </button>
           {open && (
             <div className="ls-history">

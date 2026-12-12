@@ -11,7 +11,7 @@ export function ContactBulkOwner({ ids, onDone }: { ids: string[]; onDone: () =>
   const assign = async () => {
     const r = await act(() => api.post<{ count: number }>('/api/contacts/bulk-owner', { ids, assigned_to: owner === '-' ? null : owner }));
     if (r) {
-      toast(t.plural(r.count, { one: '{n} Kontakt neu zugewiesen', other: '{n} contacts reassigned' }));
+      toast(t.plural(r.count, { one: '{n} contact reassigned', other: '{n} contacts reassigned' }));
       setOwner('');
       onDone();
     }

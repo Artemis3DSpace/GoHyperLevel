@@ -6,16 +6,80 @@ import { Badge, Check, Copy, Empty, Field, Input, Modal, Select, Spinner, Textar
 
 const STATUS: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray']> = {
   confirmed: ['Confirmed', 'green'],
-  pending: ['Bestätigung offen', 'yellow'],
-  revoked: ['Revoke', 'red'],
+  pending: ['Confirmation pending', 'yellow'],
+  revoked: ['Revoked', 'red'],
   unknown: ['Unknown', 'gray'],
 };
-const ACTION: Record<string, string> = { granted: 'Einwilligung erteilt', confirmed: 'Bestätigt (Double-Opt-in)', revoked: 'Revoke', declined: 'Rejected', expired: 'Bestätigung abgelaufen', reset: 'Reset', legacy: 'Altbestand (ohne Nachweis)' };
-const SOURCE: Record<string, string> = { form: 'Form', funnel: 'Funnel', webinar: 'Webinar', community: 'Community', import: 'Import', api: 'API', manual: 'Manual', unsubscribe: 'Abmeldelink', preferences: 'Einstellungsseite', doi: 'Bestätigungslink', checkout: 'Order', cmp: 'Cookie-Banner', system: 'System' };
-const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Advertising & offers', webinar: 'Webinar-Hinweise', community: 'Community', transactional: 'Service & Vertrag', statistics: 'Statistics', external_media: 'Externe Medien', '*': 'alle Zwecke' };
-const CHANNEL_PURPOSES: Record<string, string[]> = { email: ['newsletter', 'marketing', 'webinar', 'community'], sms: ['marketing', 'webinar'], whatsapp: ['marketing', 'webinar'], phone: ['marketing'], tracking: ['statistics', 'marketing', 'external_media'] };
-const CHANNELS: [string, string][] = [['email', 'Email'], ['sms', 'SMS'], ['whatsapp', 'WhatsApp'], ['phone', 'Phone']];
+const ACTION: Record<string, string> = {
+  granted: 'Consent given',
+  confirmed: 'Confirmed (double opt-in)',
+  revoked: 'Revoked',
+  declined: 'Declined',
+  expired: 'Confirmation expired',
+  reset: 'Reset',
+  legacy: 'Existing list (no proof)',
+};
+const SOURCE: Record<string, string> = {
+  form: 'Form',
+  funnel: 'Funnel',
+  webinar: 'Webinar',
+  community: 'Community',
+  import: 'Import',
+  api: 'API',
+  manual: 'Manual',
+  unsubscribe: 'Unsubscribe link',
+  preferences: 'Preferences page',
+  doi: 'Confirmation link',
+  checkout: 'Order',
+  cmp: 'Cookie banner',
+  system: 'System',
+};
+const PURPOSE: Record<string, string> = {
+  newsletter: 'Newsletter',
+  marketing: 'Advertising & offers',
+  webinar: 'Webinar notices',
+  community: 'Community',
+  transactional: 'Service & contract',
+  statistics: 'Statistics',
+  external_media: 'External media',
+  '*': 'all purposes',
+};
+const CHANNEL_PURPOSES: Record<string, string[]> = {
+  email: ['newsletter', 'marketing', 'webinar', 'community'],
+  sms: ['marketing', 'webinar'],
+  whatsapp: ['marketing', 'webinar'],
+  phone: ['marketing'],
+  tracking: ['statistics', 'marketing', 'external_media'],
+};
+const CHANNELS: [string, string][] = [
+  ['email', 'Email'],
+  ['sms', 'SMS'],
+  ['whatsapp', 'WhatsApp'],
+  ['phone', 'Phone'],
+];
 const CHANNEL: Record<string, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp', phone: 'Phone', tracking: 'Tracking' };
+
+/** Map common German API reason strings (and English) for display. */
+const REASON: Record<string, string> = {
+  'Double-Opt-in ausstehend': 'Double opt-in pending',
+  'Double opt-in pending': 'Double opt-in pending',
+  Widerrufen: 'Revoked',
+  Revoked: 'Revoked',
+  Abgelehnt: 'Declined',
+  Declined: 'Declined',
+  'Bestätigung abgelaufen': 'Confirmation expired',
+  'Confirmation expired': 'Confirmation expired',
+  'Zurückgesetzt (ohne Nachweis)': 'Reset (no proof)',
+  'Reset (no proof)': 'Reset (no proof)',
+  'Altbestand (ohne Nachweis)': 'Existing list (no proof)',
+  'Existing list (no proof)': 'Existing list (no proof)',
+  'Nicht stören (DND) aktiv': 'Do not disturb (DND) on',
+  'Do not disturb (DND) on': 'Do not disturb (DND) on',
+};
+
+function reasonLabel(r: string) {
+  return REASON[r] ?? r;
+}
 
 export function StatusBadge({ status }: { status: string }) {
   const [label, tone] = STATUS[status] ?? STATUS.unknown;
@@ -32,20 +96,32 @@ function RecordDialog({ contact, onClose, onDone, mode }: { contact: any; onClos
   const options = CHANNEL_PURPOSES[channel];
   const give = mode === 'granted';
   const submit = async () => {
-    const r = await act(() => api.post(`/api/contacts/${contact.id}/consent`, { action: mode, channel, purposes, note, text: text || undefined, proof_url: proof || undefined, doi: give ? doi : undefined }), give ? (doi ? 'Confirmation email will be sent' : 'Einwilligung gespeichert') : 'Widerruf gespeichert');
+    const r = await act(
+      () =>
+        api.post(`/api/contacts/${contact.id}/consent`, {
+          action: mode,
+          channel,
+          purposes,
+          note,
+          text: text || undefined,
+          proof_url: proof || undefined,
+          doi: give ? doi : undefined,
+        }),
+      give ? (doi ? 'Confirmation email will be sent' : 'Consent saved') : 'Withdrawal saved',
+    );
     if (r) onDone();
   };
   return (
     <Modal
-      title={give ? 'Einwilligung erfassen' : 'Widerruf erfassen'}
+      title={give ? 'Record consent' : 'Record withdrawal'}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" onClick={submit} disabled={give ? !doi && !note.trim() && !text.trim() : false} data-tour="consent-record-save">
-            {give ? (doi ? 'Bestätigungs-Mail senden' : 'Save') : 'Widerruf speichern'}
+            {give ? (doi ? 'Send confirmation email' : 'Save') : 'Save withdrawal'}
           </button>
         </>
       }
@@ -54,7 +130,7 @@ function RecordDialog({ contact, onClose, onDone, mode }: { contact: any; onClos
         <Field label="Channel">
           <Select value={channel} onChange={(v) => (setChannel(v), setPurposes([]))} options={give ? CHANNELS.map(([k, l]) => [k, l]) : [['all', 'All channels'], ...CHANNELS]} />
         </Field>
-        <Field label="Zweck" hint={give ? undefined : 'Nichts angehakt = alle Zwecke'}>
+        <Field label="Purpose" hint={give ? undefined : 'Nothing ticked = all purposes'}>
           <div>
             {(channel === 'all' ? [] : options).map((p) => (
               <Check key={p} checked={purposes.includes(p)} onChange={(v) => setPurposes(v ? [...purposes, p] : purposes.filter((x) => x !== p))} label={PURPOSE[p]} />
@@ -64,19 +140,25 @@ function RecordDialog({ contact, onClose, onDone, mode }: { contact: any; onClos
       </div>
       {give && (
         <>
-          <Field label="Nachweis" hint="Wie and when has the Person zugestimmt? without Nachweis is a Einwilligung vor Gericht wertlos.">
-            <Textarea value={note} onChange={setNote} placeholder="z. B. Am 12.03.2026 am Telefon ausdrücklich zugestimmt, Gespräch notiert von …" />
+          <Field label="Proof" hint="How and when did the person agree? Without proof, consent is worthless in court.">
+            <Textarea value={note} onChange={setNote} placeholder="e.g. Explicitly agreed on the phone on 12/03/2026, conversation noted by …" />
           </Field>
-          <Field label="Wortlaut der Einwilligung (optional)">
-            <Textarea value={text} onChange={setText} placeholder="Ich möchte the Newsletter per E-Mail erhalten." />
+          <Field label="Consent wording (optional)">
+            <Textarea value={text} onChange={setText} placeholder="I would like to receive the newsletter by email." />
           </Field>
-          <Field label="Nachweis-Link (optional)">
+          <Field label="Proof link (optional)">
             <Input value={proof} onChange={setProof} placeholder="https://…" />
           </Field>
-          {channel === 'email' && <Check checked={doi} onChange={setDoi} label="Stattdessen per Double-Opt-in anfragen (the Person bekommt a Bestätigungs-Mail; only ihr click zählt)" />}
+          {channel === 'email' && (
+            <Check checked={doi} onChange={setDoi} label="Ask via double opt-in instead (the person gets a confirmation email; only their click counts)" />
+          )}
         </>
       )}
-      {!give && <Field label="Note (optional)"><Textarea value={note} onChange={setNote} placeholder="z. B. Per E-Mail widerrufen am …" /></Field>}
+      {!give && (
+        <Field label="Note (optional)">
+          <Textarea value={note} onChange={setNote} placeholder="e.g. Withdrawn by email on …" />
+        </Field>
+      )}
     </Modal>
   );
 }
@@ -92,15 +174,15 @@ export function ContactConsent({ contactId }: { contactId: string }) {
     <div data-tour="contact-consent">
       <div className="row" style={{ marginBottom: 10 }}>
         <div className="grow muted small">
-          Versandregel: {data.policy === 'confirmed' ? 'nur bestätigte Einwilligungen' : 'Bestätigte and Altbestand without Nachweis'}.
-          {email.status === 'unknown' && email.legacy && <> Zu diesem Kontakt gibt es keinen Nachweis (Quelle: {data.contact.source || 'unbekannt'}).</>}
+          Send rule: {data.policy === 'confirmed' ? 'confirmed consents only' : 'confirmed consents and existing lists without proof'}.
+          {email.status === 'unknown' && email.legacy && <> There is no proof for this contact (source: {data.contact.source || 'unknown'}).</>}
         </div>
         <div className="actions">
           <button className="btn small" onClick={() => setModal('granted')} data-tour="consent-record">
-            Einwilligung erfassen
+            Record consent
           </button>
           <button className="btn small secondary" onClick={() => setModal('revoked')}>
-            Widerruf erfassen
+            Record withdrawal
           </button>
         </div>
       </div>
@@ -109,13 +191,13 @@ export function ContactConsent({ contactId }: { contactId: string }) {
         {Object.entries(data.channels as Record<string, any>).map(([ch, s]) => (
           <div key={ch} className="card" style={{ padding: 12, margin: 0 }}>
             <div className="row" style={{ justifyContent: 'space-between' }}>
-              <strong>{s.channel_label}</strong>
+              <strong>{CHANNEL[ch] ?? s.channel_label}</strong>
               <StatusBadge status={s.status} />
             </div>
             {(s.reason || s.since) && (
               <div className="muted small">
-                {s.reason}
-                {s.since ? `${s.reason ? ' · ' : ''}seit ${dt(s.since)}` : ''}
+                {reasonLabel(s.reason)}
+                {s.since ? `${s.reason ? ' · ' : ''}since ${dt(s.since)}` : ''}
               </div>
             )}
             <div className="small" style={{ marginTop: 6 }}>
@@ -133,54 +215,78 @@ export function ContactConsent({ contactId }: { contactId: string }) {
 
       {data.contact.dnd && (
         <p className="muted small" style={{ marginTop: 8 }}>
-          „Nicht stören“ ist aktiv – das gilt als Widerruf für alle Kanäle.{' '}
-          <a href="#" onClick={async (e) => (e.preventDefault(), (await act(() => api.post(base, { action: 'reset', note: 'Sperre vom Team aufgehoben' }), 'Sperre aufgehoben')) && reload())}>
-            Sperre aufheben (Status: unbekannt)
+          “Do not disturb” is on – that counts as withdrawal for every channel.{' '}
+          <a
+            href="#"
+            onClick={async (e) =>
+              (e.preventDefault(), (await act(() => api.post(base, { action: 'reset', note: 'Block lifted by the team' }), 'Block lifted')) && reload())
+            }
+          >
+            Lift block (status: unknown)
           </a>
         </p>
       )}
 
-      {data.doi.filter((x: any) => x.status === 'pending').map((x: any) => (
-        <div key={x.id} className="card" style={{ marginTop: 10, padding: 12 }}>
-          <div className="row" style={{ justifyContent: 'space-between' }}>
-            <span>
-              Bestätigung per E-Mail offen seit {dt(x.requested_at)} <span className="muted small">(läuft ab {dt(x.expires_at)})</span>
-            </span>
-            <button className="btn small secondary" onClick={async () => (await act(() => api.post(`${base}/doi`, { doi_id: x.id }), 'Mail erneut gesendet')) && reload()}>
-              Mail erneut senden
-            </button>
+      {data.doi
+        .filter((x: any) => x.status === 'pending')
+        .map((x: any) => (
+          <div key={x.id} className="card" style={{ marginTop: 10, padding: 12 }}>
+            <div className="row" style={{ justifyContent: 'space-between' }}>
+              <span>
+                Email confirmation pending since {dt(x.requested_at)} <span className="muted small">(expires {dt(x.expires_at)})</span>
+              </span>
+              <button className="btn small secondary" onClick={async () => (await act(() => api.post(`${base}/doi`, { doi_id: x.id }), 'Email resent')) && reload()}>
+                Resend email
+              </button>
+            </div>
           </div>
-        </div>
-      ))}
+        ))}
       {email.status !== 'confirmed' && email.status !== 'pending' && data.contact.email && (
         <p className="small" style={{ marginTop: 10 }}>
-          <a href="#" onClick={async (e) => (e.preventDefault(), (await act(() => api.post(`${base}/doi`, { purposes: ['newsletter'] }), 'Confirmation email will be sent')) && reload())}>
-            Per Double-Opt-in um Einwilligung bitten
+          <a
+            href="#"
+            onClick={async (e) =>
+              (e.preventDefault(), (await act(() => api.post(`${base}/doi`, { purposes: ['newsletter'] }), 'Confirmation email will be sent')) && reload())
+            }
+          >
+            Ask for consent via double opt-in
           </a>{' '}
-          <span className="muted">– nur sinnvoll, wenn die Person vorher danach gefragt hat oder zugestimmt hat, ihre Zustimmung zu bestätigen.</span>
+          <span className="muted">– only useful if the person previously asked for this or agreed to confirm their consent.</span>
         </p>
       )}
 
       <div className="row" style={{ margin: '14px 0 6px', justifyContent: 'space-between' }}>
-        <strong>Verlauf & Nachweis</strong>
+        <strong>History & proof</strong>
         <div className="actions">
           <a className="btn small secondary" href={`${base}/export.pdf?locationId=${loc}`} data-tour="consent-export">
-            Nachweis als PDF
+            Proof as PDF
           </a>
           <a className="btn small secondary" href={`${base}/export.csv?locationId=${loc}`}>
-            als CSV
+            as CSV
           </a>
-          <Copy text={data.preferences_url} label="Link zur Einstellungsseite" />
+          <Copy text={data.preferences_url} label="Link to preferences page" />
         </div>
       </div>
       {!data.events.length ? (
-        <Empty>Noch keine Einwilligungsereignisse. Neue Anmeldungen über Formulare, Webinare, die API oder Importe erscheinen hier mit Quelle, Zeitpunkt und Text.</Empty>
+        <Empty>No consent events yet. New sign-ups via forms, webinars, the API or imports appear here with source, time and wording.</Empty>
       ) : (
         <ul style={{ listStyle: 'none', padding: 0, margin: 0 }} data-tour="consent-history">
           {data.events.map((e: any) => (
             <li key={e.id} style={{ padding: '8px 0', borderBottom: '1px solid var(--line)' }}>
               <div className="row" style={{ justifyContent: 'space-between', gap: 8 }}>
-                <Badge tone={e.action === 'revoked' || e.action === 'expired' ? 'red' : e.action === 'granted' && e.doi_required ? 'yellow' : e.action === 'granted' || e.action === 'confirmed' ? 'green' : 'gray'}>{e.action === 'granted' && e.doi_required ? 'Angefragt (Double-Opt-in)' : ACTION[e.action] ?? e.action}</Badge>
+                <Badge
+                  tone={
+                    e.action === 'revoked' || e.action === 'expired'
+                      ? 'red'
+                      : e.action === 'granted' && e.doi_required
+                        ? 'yellow'
+                        : e.action === 'granted' || e.action === 'confirmed'
+                          ? 'green'
+                          : 'gray'
+                  }
+                >
+                  {e.action === 'granted' && e.doi_required ? 'Requested (double opt-in)' : ACTION[e.action] ?? e.action}
+                </Badge>
                 <span className="muted small">{dt(e.created_at)}</span>
               </div>
               <div className="small" style={{ marginTop: 4 }}>
@@ -190,17 +296,17 @@ export function ContactConsent({ contactId }: { contactId: string }) {
               <div className="small muted">
                 {e.text && (
                   <div title={e.text}>
-                    „{e.text.length > 140 ? `${e.text.slice(0, 140)}…` : e.text}“{e.text_version ? ` (Version ${e.text_version})` : ''}
+                    “{e.text.length > 140 ? `${e.text.slice(0, 140)}…` : e.text}”{e.text_version ? ` (version ${e.text_version})` : ''}
                   </div>
                 )}
                 {e.note && <div>{e.note}</div>}
                 {(e.ip_net || e.proof_url) && (
                   <div>
-                    {e.ip_net ? `IP-Netz ${e.ip_net}` : ''}
+                    {e.ip_net ? `IP network ${e.ip_net}` : ''}
                     {e.ip_net && e.proof_url ? ' · ' : ''}
                     {e.proof_url && (
                       <a href={e.proof_url} target="_blank" rel="noopener noreferrer">
-                        Nachweis-Link
+                        Proof link
                       </a>
                     )}
                   </div>

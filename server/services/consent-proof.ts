@@ -75,7 +75,7 @@ export function buildProof(app: App, locationId: string, contactId: string): Pro
       status: s.status,
       label: STATUS_LABEL[s.status],
       legacy: s.legacy,
-      reason: s.reason || (s.status === 'unknown' && s.legacy ? `Kein Nachweis gespeichert (Quelle des Kontakts: ${contact.source || 'unbekannt'})` : ''),
+      reason: s.reason || (s.status === 'unknown' && s.legacy ? `No proof stored (contact source: ${contact.source || 'unknown'})` : ''),
       since: s.since,
       purposes: Object.fromEntries(Object.entries(s.purposes).map(([p, x]) => [p, { status: x.status, label: STATUS_LABEL[x.status], reason: x.reason, since: x.since }])),
     };
@@ -109,7 +109,7 @@ export function buildProof(app: App, locationId: string, contactId: string): Pro
     generated_at: new Date().toISOString(),
     location: { id: loc.id, name: loc.name, address: loc.address ?? '', email: loc.email ?? '' },
     contact: { id: contact.id, name: contactName(contact), email: contact.email, phone: contact.phone, source: contact.source, created_at: contact.created_at, dnd: !!contact.dnd },
-    policy: settingsOf(app, locationId).policy === 'confirmed' ? 'Nur bestätigte Einwilligungen' : 'Bestätigte Einwilligungen und Altbestand ohne Nachweis',
+    policy: settingsOf(app, locationId).policy === 'confirmed' ? 'Confirmed consents only' : 'Confirmed consents and existing lists without proof',
     status,
     events,
     doi: doiOf(app, contactId).map((d) => ({ id: d.id, status: d.status, channel: d.channel, purposes: d.purposes, email: d.email, requested_at: d.requested_at, confirmed_at: d.confirmed_at, expires_at: d.expires_at, reminded_at: d.reminded_at })),

@@ -298,7 +298,7 @@ export const consentModule: Module = {
       if (!(CHANNELS as readonly string[]).includes(channel)) throw bad('Unbekannter Kanal');
       const note = str(b.note, 'Nachweis', { max: 1000 });
       const doi = !!b.doi;
-      if (!doi && !note && !b.text) throw bad('Bitte den Nachweis angeben (z. B. „telefonisch am 12.03. zugestimmt“) – ohne Nachweis ist eine Einwilligung wertlos');
+      if (!doi && !note && !b.text) throw bad('Please provide proof (e.g. “agreed by phone on 12/03”) – without proof, consent is worthless');
       const r = grantConsent(app, {
         locationId: ctx.locationId,
         contactId: c.id,
@@ -307,7 +307,7 @@ export const consentModule: Module = {
         source,
         text: b.text ? { key: `manual:${channel}`, text: str(b.text, 'Text', { max: 4000 }) } : undefined,
         proofUrl: cleanProofUrl(b.proof_url),
-        note: doi && !note ? 'Bestätigungsanfrage per Double-Opt-in (Einwilligung steht noch aus)' : note,
+        note: doi && !note ? 'Confirmation request via double opt-in (consent still pending)' : note,
         actor,
         doi,
         clearDnd: !!b.clear_dnd,
@@ -325,10 +325,10 @@ export const consentModule: Module = {
       if (d && (d.contact_id !== c.id || d.location_id !== ctx.locationId)) throw notFound();
       if (!d) {
         const purposes = Array.isArray(ctx.body?.purposes) && ctx.body.purposes.length ? ctx.body.purposes.map(String) : ['newsletter'];
-        const r = grantConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: 'email', purposes, source: { kind: 'manual', label: ctx.user?.name || 'Team' }, note: 'Bestätigungsanfrage per Double-Opt-in (Einwilligung steht noch aus)', actor: ctx.user?.id ?? 'team', doi: true });
+        const r = grantConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: 'email', purposes, source: { kind: 'manual', label: ctx.user?.name || 'Team' }, note: 'Confirmation request via double opt-in (consent still pending)', actor: ctx.user?.id ?? 'team', doi: true });
         d = r.doi!;
       }
-      if (d.status !== 'pending') throw bad('Diese Bestätigung ist nicht mehr offen');
+      if (d.status !== 'pending') throw bad('This confirmation is no longer open');
       const ok = await sendDoiMail(app, d);
       if (!ok) throw bad('Die E-Mail konnte nicht gesendet werden (Kontakt ohne E-Mail-Adresse oder Versand nicht eingerichtet)');
       db.run('UPDATE consent_doi SET mailed_at = ? WHERE id = ?', new Date().toISOString(), d.id);

@@ -302,7 +302,7 @@ export function grantConsent(app: App, i: GrantInput): GrantResult {
       app.db.insert('consent_doi', { ...doi, purposes });
       for (const p of purposes) events.push(insertEvent(app, { ...base, purpose: p, action: 'granted', doiRequired: true, expiresAt: doi.expires_at, doiId: doi.id }));
     });
-    logActivity(app, i.locationId, contact.id, 'consent.pending', `Einwilligung angefragt (Double-Opt-in): ${CHANNEL_LABEL[i.channel]} · ${purposesText(purposes)} – ${labelOf(i.source.kind, i.source.label)}`, { channel: i.channel, purposes, doi_id: doi.id });
+    logActivity(app, i.locationId, contact.id, 'consent.pending', `Consent requested (double opt-in): ${CHANNEL_LABEL[i.channel]} · ${purposesText(purposes)} – ${labelOf(i.source.kind, i.source.label)}`, { channel: i.channel, purposes, doi_id: doi.id });
     return { status: 'pending', events, doi, mailQueued: true };
   }
 
@@ -310,7 +310,7 @@ export function grantConsent(app: App, i: GrantInput): GrantResult {
   app.db.tx(() => {
     for (const p of purposes) events.push(insertEvent(app, { ...base, purpose: p, action: 'granted' }));
   });
-  logActivity(app, i.locationId, contact.id, 'consent.granted', `Einwilligung erteilt: ${CHANNEL_LABEL[i.channel]} · ${purposesText(purposes)} – ${labelOf(i.source.kind, i.source.label)}`, { channel: i.channel, purposes });
+  logActivity(app, i.locationId, contact.id, 'consent.granted', `Consent given: ${CHANNEL_LABEL[i.channel]} · ${purposesText(purposes)} – ${labelOf(i.source.kind, i.source.label)}`, { channel: i.channel, purposes });
   liftDnd(app, contact, i.clearDnd ?? PERSON_SOURCES.has(i.source.kind), i.channel);
   app.events.emit(i.locationId, 'consent.confirmed', { contactId: contact.id, channel: i.channel, purposes, source: i.source.kind, doi: false });
   return { status: 'confirmed', events, mailQueued: false };
@@ -320,7 +320,7 @@ export function grantConsent(app: App, i: GrantInput): GrantResult {
 function liftDnd(app: App, contact: Contact, on: boolean, channel: ConsentChannel) {
   if (!on || !contact.dnd || channel === 'tracking') return;
   app.db.run('UPDATE contacts SET dnd = 0, updated_at = ? WHERE id = ?', now(), contact.id);
-  logActivity(app, contact.location_id, contact.id, 'consent.dnd_lifted', 'Nicht stören aufgehoben (neue Einwilligung der Person)');
+  logActivity(app, contact.location_id, contact.id, 'consent.dnd_lifted', 'Do not disturb lifted (new consent from the person)');
 }
 
 export interface RevokeInput {
@@ -354,7 +354,7 @@ export function revokeConsent(app: App, i: RevokeInput): EventRow[] {
   });
   if (events.length) {
     const what = i.purposes?.length ? purposesText(i.purposes) : 'alle Zwecke';
-    logActivity(app, i.locationId, contact.id, 'consent.revoked', `Einwilligung widerrufen: ${i.channel === 'all' ? 'alle Kanäle' : CHANNEL_LABEL[i.channel]} · ${what} – ${labelOf(i.source.kind, i.source.label)}`, { channel: i.channel, purposes: i.purposes ?? [] });
+    logActivity(app, i.locationId, contact.id, 'consent.revoked', `Consent withdrawn: ${i.channel === 'all' ? 'all channels' : CHANNEL_LABEL[i.channel]} · ${what} – ${labelOf(i.source.kind, i.source.label)}`, { channel: i.channel, purposes: i.purposes ?? [] });
     app.events.emit(i.locationId, 'consent.revoked', { contactId: contact.id, channel: i.channel, purposes: i.purposes ?? [], source: i.source.kind });
   }
   return events;
@@ -369,7 +369,7 @@ export function resetConsent(app: App, locationId: string, contactId: string, so
   app.db.tx(() => {
     for (const channel of channels) if (app.db.get('SELECT 1 FROM consent_events WHERE contact_id = ? AND channel = ?', contactId, channel)) events.push(insertEvent(app, { locationId, contactId, channel, purpose: '*', action: 'reset', source, actor: o.actor, note: o.note }));
   });
-  if (events.length) logActivity(app, locationId, contactId, 'consent.reset', 'Sperre aufgehoben (ohne Nachweis, Status „unbekannt“)');
+  if (events.length) logActivity(app, locationId, contactId, 'consent.reset', 'Block lifted (no proof, status “unknown”)');
   return events;
 }
 
@@ -392,7 +392,7 @@ export function confirmDoi(app: App, doiId: string, meta: Meta): ConfirmResult {
     app.db.run('UPDATE consent_doi SET status = ?, confirmed_at = ? WHERE id = ?', 'confirmed', at, d.id);
     for (const p of d.purposes) insertEvent(app, { locationId: d.location_id, contactId: d.contact_id, channel: d.channel, purpose: p, action: 'confirmed', doiRequired: false, source: { kind: 'doi', id: d.id, label: labelOf(d.source_kind, d.source_label) }, text: text ?? null, proofUrl: d.proof_url, meta, note: `Link aus der E-Mail an ${d.email} bestätigt`, actor: 'contact', doiId: d.id });
   });
-  logActivity(app, d.location_id, d.contact_id, 'consent.confirmed', `Einwilligung bestätigt (Double-Opt-in): ${CHANNEL_LABEL[d.channel]} · ${purposesText(d.purposes)}`, { channel: d.channel, purposes: d.purposes, doi_id: d.id });
+  logActivity(app, d.location_id, d.contact_id, 'consent.confirmed', `Consent confirmed (double opt-in): ${CHANNEL_LABEL[d.channel]} · ${purposesText(d.purposes)}`, { channel: d.channel, purposes: d.purposes, doi_id: d.id });
   liftDnd(app, contact, true, d.channel);
   app.events.emit(d.location_id, 'consent.confirmed', { contactId: d.contact_id, channel: d.channel, purposes: d.purposes, source: d.source_kind, doi: true });
   return { ok: true, doi: { ...d, status: 'confirmed', confirmed_at: at }, already: false };
@@ -460,7 +460,7 @@ export async function runDoiTick(app: App, limit = 40): Promise<{ sent: number; 
     try {
       if (await sendDoiMail(app, d, true)) {
         out.reminded++;
-        logActivity(app, d.location_id, d.contact_id, 'consent.reminded', `Erinnerung an die Bestätigung gesendet (${CHANNEL_LABEL[d.channel]} · ${purposesText(d.purposes)})`, { doi_id: d.id });
+        logActivity(app, d.location_id, d.contact_id, 'consent.reminded', `Confirmation reminder sent (${CHANNEL_LABEL[d.channel]} · ${purposesText(d.purposes)})`, { doi_id: d.id });
       }
     } catch (e) {
       console.error('[consent] DOI-Erinnerung:', (e as Error).message);
@@ -471,9 +471,9 @@ export async function runDoiTick(app: App, limit = 40): Promise<{ sent: number; 
     const d = parseDoi(r)!;
     app.db.tx(() => {
       app.db.run('UPDATE consent_doi SET status = ? WHERE id = ? AND status = ?', 'expired', d.id, 'pending');
-      for (const p of d.purposes) insertEvent(app, { locationId: d.location_id, contactId: d.contact_id, channel: d.channel, purpose: p, action: 'expired', source: { kind: 'system', label: labelOf(d.source_kind, d.source_label) }, doiId: d.id, note: 'Bestätigungslink nicht rechtzeitig angeklickt', actor: 'system' });
+      for (const p of d.purposes) insertEvent(app, { locationId: d.location_id, contactId: d.contact_id, channel: d.channel, purpose: p, action: 'expired', source: { kind: 'system', label: labelOf(d.source_kind, d.source_label) }, doiId: d.id, note: 'Confirmation link not clicked in time', actor: 'system' });
     });
-    logActivity(app, d.location_id, d.contact_id, 'consent.expired', `Bestätigung abgelaufen (${CHANNEL_LABEL[d.channel]} · ${purposesText(d.purposes)}) – keine Werbung ohne neue Einwilligung`, { doi_id: d.id });
+    logActivity(app, d.location_id, d.contact_id, 'consent.expired', `Confirmation expired (${CHANNEL_LABEL[d.channel]} · ${purposesText(d.purposes)}) – no advertising without new consent`, { doi_id: d.id });
     out.expired++;
   }
   return out;
