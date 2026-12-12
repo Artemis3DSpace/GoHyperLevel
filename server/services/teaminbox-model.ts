@@ -11,26 +11,26 @@ import { DAY_KEYS, defaultHours, slaDeadlines, type BusinessHours, type WorkCale
 
 export const STATUSES = ['open', 'waiting', 'closed'] as const;
 export type InboxStatus = (typeof STATUSES)[number];
-export const STATUS_LABEL: Record<InboxStatus, string> = { open: 'Offen', waiting: 'Wartet auf Kontakt', closed: 'Erledigt' };
+export const STATUS_LABEL: Record<InboxStatus, string> = { open: 'Open', waiting: 'Waiting for contact', closed: 'Done' };
 
 export const PRIORITIES = ['low', 'normal', 'high', 'urgent'] as const;
 export type InboxPriority = (typeof PRIORITIES)[number];
-export const PRIORITY_LABEL: Record<InboxPriority, string> = { low: 'Niedrig', normal: 'Normal', high: 'Hoch', urgent: 'Dringend' };
+export const PRIORITY_LABEL: Record<InboxPriority, string> = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' };
 export const PRIORITY_RANK: Record<InboxPriority, number> = { urgent: 0, high: 1, normal: 2, low: 3 };
 
 export const VIEWS = ['all', 'open', 'mine', 'unassigned', 'team', 'waiting', 'done', 'snoozed', 'sla', 'mentions'] as const;
 export type InboxView = (typeof VIEWS)[number];
 export const VIEW_LABEL: Record<InboxView, string> = {
-  all: 'Alle',
-  open: 'Offen',
-  mine: 'Mir zugewiesen',
-  unassigned: 'Nicht zugewiesen',
+  all: 'All',
+  open: 'Open',
+  mine: 'Assigned to me',
+  unassigned: 'Unassigned',
   team: 'Team',
-  waiting: 'Wartet auf Kontakt',
-  done: 'Erledigt',
-  snoozed: 'Zurückgestellt',
-  sla: 'SLA gefährdet',
-  mentions: 'Erwähnungen',
+  waiting: 'Waiting for contact',
+  done: 'Done',
+  snoozed: 'Snoozed',
+  sla: 'SLA at risk',
+  mentions: 'Mentions',
 };
 
 export const isStatus = (v: unknown): v is InboxStatus => (STATUSES as readonly string[]).includes(String(v));
@@ -83,7 +83,7 @@ export interface InboxSettings {
   holidays: string[];
   /** Conversations nobody answered for this many days after our last message close themselves (0 = never). */
   auto_close_days: number;
-  /** Our reply sets the status to "Wartet auf Kontakt". */
+  /** Our reply sets the status to "Waiting for contact". */
   reply_sets_waiting: boolean;
   notifications: { assign_push: boolean; assign_email: boolean; mention_email: boolean };
 }

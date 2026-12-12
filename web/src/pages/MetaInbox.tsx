@@ -52,12 +52,12 @@ export function MessageMedia({ m }: { m: any }) {
   if (a.kind === 'location' && Number.isFinite(a.lat) && Number.isFinite(a.lng)) {
     return (
       <a className="media-link" href={`https://www.openstreetmap.org/?mlat=${a.lat}&mlon=${a.lng}#map=17/${a.lat}/${a.lng}`} target="_blank" rel="noreferrer">
-        <Icon name="location" size={14} /> Karte öffnen
+        <Icon name="location" size={14} /> Open map
       </a>
     );
   }
   const src = `/api/messages/meta/media/${encodeURIComponent(m.id)}?locationId=${encodeURIComponent(currentLocation())}`;
-  if (broken) return <div className="media-link muted">Datei bei Meta nicht mehr verfügbar</div>;
+  if (broken) return <div className="media-link muted">File no longer available at Meta</div>;
   if (a.kind === 'image' || a.kind === 'sticker') {
     return (
       <a href={src} target="_blank" rel="noreferrer" className="media-wrap">
@@ -114,7 +114,7 @@ export function useMetaComposer(contact: any, messages: any[] | undefined) {
 function left(ends: string) {
   const ms = new Date(ends).getTime() - Date.now();
   const h = Math.floor(ms / 3600_000);
-  return h >= 1 ? `noch ${h} Std.` : `noch ${Math.max(1, Math.round(ms / 60_000))} Min.`;
+  return h >= 1 ? `${h} h left` : `${Math.max(1, Math.round(ms / 60_000))} min left`;
 }
 
 /** Shows whether free text is allowed right now. */
@@ -123,7 +123,7 @@ export function WindowState({ channel, st }: { channel: string; st: any }) {
   if (w.open) {
     return (
       <div className="win-state open">
-        <Icon name="ok" size={14} /> 24-Stunden-Fenster offen · {left(w.ends_at)}
+        <Icon name="ok" size={14} /> 24-hour window open · {left(w.ends_at)}
       </div>
     );
   }
@@ -133,9 +133,9 @@ export function WindowState({ channel, st }: { channel: string; st: any }) {
       <Icon name="pending" size={14} />{' '}
       {channel === 'whatsapp'
         ? w.last_inbound_at
-          ? 'Fenster geschlossen (letzte Nachricht vor over 24 Std.) – nur freigegebene Vorlagen'
-          : 'Der Kontakt hat noch nicht per WhatsApp geschrieben – die erste Nachricht muss eine Vorlage sein'
-        : `Fenster geschlossen – über ${label} geht es erst weiter, wenn der Kontakt wieder schreibt`}
+          ? 'Window closed (last message over 24 h ago) – approved templates only'
+          : 'The contact has not written on WhatsApp yet – the first message must be a template'
+        : `Window closed – ${label} can continue only when the contact writes again`}
     </div>
   );
 }
@@ -247,25 +247,25 @@ function MetaComposerPanel({ channel, contact, st, onSent, draft }: { channel: s
           onChange={setBody}
           rows={4}
           disabled={!open}
-          placeholder={open ? `${CHANNEL_LABELS[channel]}-Nachricht an ${contact.first_name || 'den Kontakt'}` : channel === 'whatsapp' ? 'Freier Text only wieder after a Nachricht des Kontakts – please „Vorlage“ wählen' : 'Freier Text erst wieder nach einer Nachricht des Kontakts'}
+          placeholder={open ? `${CHANNEL_LABELS[channel]} message to ${contact.first_name || 'the contact'}` : channel === 'whatsapp' ? 'Free text again only after a message from the contact – please choose “Template”' : 'Free text again only after a message from the contact'}
         />
       ) : !st.templates ? (
         <p className="muted small">
-          Für Vorlagen fehlt die WhatsApp-Business-Konto-ID – <Link to="settings/channels">Einstellungen → Kanäle</Link>.
+          WhatsApp Business Account ID is missing for templates – <Link to="settings/channels">Settings → Channels</Link>.
         </p>
       ) : templates.loading && !templates.data ? (
         <Spinner />
       ) : templates.error ? (
         <p className="muted small">Vorlagen nicht geladen: {templates.error}</p>
       ) : !templates.data?.length ? (
-        <p className="muted small">Keine freigegebenen Vorlagen. Vorlagen legst du im WhatsApp Manager von Meta an; nach der Freigabe erscheinen sie hier.</p>
+        <p className="muted small">No approved templates. Create templates in Meta’s WhatsApp Manager; after approval they appear here.</p>
       ) : (
         <>
           <Select
             value={tpl}
             onChange={(v) => (setTpl(v), setValues({}))}
             placeholder="Choose a template…"
-            options={templates.data.map((t) => [`${t.name}|${t.language}`, `${t.name} (${t.language}, ${t.category === 'MARKETING' ? 'Marketing' : t.category === 'UTILITY' ? 'Service' : t.category === 'AUTHENTICATION' ? 'Code' : t.category})${t.supported ? '' : ' – not unterstützt'}`])}
+            options={templates.data.map((t) => [`${t.name}|${t.language}`, `${t.name} (${t.language}, ${t.category === 'MARKETING' ? 'Marketing' : t.category === 'UTILITY' ? 'Service' : t.category === 'AUTHENTICATION' ? 'Code' : t.category})${t.supported ? '' : ' – not supported'}`])}
           />
           {chosen && !chosen.supported && <p className="muted small">{chosen.reason}</p>}
           {chosen?.supported && (
@@ -278,10 +278,10 @@ function MetaComposerPanel({ channel, contact, st, onSent, draft }: { channel: s
       )}
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <small className="muted">
-          {mode === 'text' ? `${body.length} / ${st.limit} Zeichen` : chosen ? 'Vorlagen kosten je after Kategorie a Meta-Gebühr.' : ''}
+          {mode === 'text' ? `${body.length} / ${st.limit} characters` : chosen ? 'Templates incur a Meta fee by category.' : ''}
         </small>
         <button className="btn" disabled={!canSend} onClick={send}>
-          <ChannelIcon channel={channel} /> Senden
+          <ChannelIcon channel={channel} /> Send
         </button>
       </div>
     </>

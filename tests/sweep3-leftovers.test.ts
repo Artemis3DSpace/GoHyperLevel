@@ -36,10 +36,10 @@ describe('merge fields on a line of their own (pure)', () => {
     const vars = (place: string) => ({ contact: { first_name: 'Anna' }, calendar: { name: 'Beratung', meeting_location: place }, appointment: { start_text: 'Mo., 5.10.2026, 10:00 (Europe/Berlin)', manage_url: 'https://crm.example/book/manage/x' }, location: { name: 'Testfirma' } });
     const none = render(DEFAULT_SETTINGS.confirmation_body, vars(''));
     expect(none).not.toContain('\n\n\n');
-    expect(none).toContain('ist bestätigt.\n\nTermin verwalten oder absagen:');
-    const place = render(DEFAULT_SETTINGS.confirmation_body, vars('Ort/Link: Hauptstraße 1'));
-    expect(place).toContain('ist bestätigt.\nOrt/Link: Hauptstraße 1\n\nTermin verwalten');
-    expect(render(DEFAULT_SETTINGS.reminder_body, vars(''))).toContain('(Europe/Berlin).\n\nAbsagen oder verschieben:');
+    expect(none).toContain('is confirmed.\n\nManage or cancel your appointment:');
+    const place = render(DEFAULT_SETTINGS.confirmation_body, vars('Place/link: High Street 1'));
+    expect(place).toContain('is confirmed.\nPlace/link: High Street 1\n\nManage or cancel');
+    expect(render(DEFAULT_SETTINGS.reminder_body, vars(''))).toContain('(Europe/Berlin).\n\nCancel or reschedule:');
   });
 });
 

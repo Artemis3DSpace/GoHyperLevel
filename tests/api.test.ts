@@ -118,7 +118,7 @@ describe('calendars & booking', () => {
     expect(appts).toHaveLength(1);
     // Confirmation email went into Bea's conversation ('log' provider records it).
     const msgs = (await t.api.get(`/api/contacts/${appts[0].contact_id}/messages`)).data;
-    expect(msgs[0].subject).toContain('Termin bestätigt');
+    expect(msgs[0].subject).toContain('Appointment confirmed');
     const ics = await t.api.get(book.data.icsUrl);
     expect(ics.data).toContain('BEGIN:VEVENT');
     const token = book.data.manageUrl.split('/').pop();

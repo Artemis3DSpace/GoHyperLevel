@@ -40,12 +40,13 @@ const DEFAULT_AVAILABILITY: Availability = {
 
 export const DEFAULT_SETTINGS = {
   confirmation_email: true,
-  confirmation_subject: 'Termin bestätigt: {{calendar.name}}',
+  confirmation_subject: 'Appointment confirmed: {{calendar.name}}',
   confirmation_body:
-    'Hallo {{contact.first_name|du}},\n\ndein Termin „{{calendar.name}}“ am {{appointment.start_text}} ist bestätigt.\n{{calendar.meeting_location}}\n\nTermin verwalten oder absagen: {{appointment.manage_url}}\n\nBis bald!\n{{location.name}}',
+    'Hello {{contact.first_name|there}},\n\nyour appointment “{{calendar.name}}” on {{appointment.start_text}} is confirmed.\n{{calendar.meeting_location}}\n\nManage or cancel your appointment: {{appointment.manage_url}}\n\nSee you soon!\n{{location.name}}',
   reminder_hours: 24,
-  reminder_subject: 'Erinnerung: {{calendar.name}} am {{appointment.start_text}}',
-  reminder_body: 'Hallo {{contact.first_name|du}},\n\nkurze Erinnerung an deinen Termin am {{appointment.start_text}}.\n{{calendar.meeting_location}}\n\nAbsagen oder verschieben: {{appointment.manage_url}}',
+  reminder_subject: 'Reminder: {{calendar.name}} on {{appointment.start_text}}',
+  reminder_body:
+    'Hello {{contact.first_name|there}},\n\nA quick reminder of your appointment on {{appointment.start_text}}.\n{{calendar.meeting_location}}\n\nCancel or reschedule: {{appointment.manage_url}}',
   notify_team: true,
   meeting_location: '',
   tags: [] as string[],

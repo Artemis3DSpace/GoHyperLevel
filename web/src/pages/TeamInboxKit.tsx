@@ -80,9 +80,9 @@ const VIEW_ORDER: [string, IconName][] = [
   ['done', 'ok'],
   ['all', 'archive'],
 ];
-// German labels below (and the ones the server sends in meta.views/statuses/priorities) are message ids of the inbox catalog.
+// Fallback English labels (server meta.views/statuses/priorities are also UK English; inbox catalog covers residual ids).
 const FALLBACK_LABEL: Record<string, string> = { all: 'All', open: 'Open', mine: 'Assigned to me', unassigned: 'Unassigned', team: 'Team', waiting: 'Waiting for contact', done: 'Done', snoozed: 'Snoozed', sla: 'SLA at risk', mentions: 'Mentions' };
-export const PRIORITY_LABEL: Record<string, string> = { low: 'Low', normal: 'Normal', high: 'Up', urgent: 'Urgent' };
+export const PRIORITY_LABEL: Record<string, string> = { low: 'Low', normal: 'Normal', high: 'High', urgent: 'Urgent' };
 export const STATUS_LABEL: Record<string, string> = { open: 'Open', waiting: 'Waiting', closed: 'Done' };
 
 // --- small helpers ------------------------------------------------------------------------------------------------
@@ -553,7 +553,7 @@ function Mentions({ text }: { text: string }) {
 export function TimelineEntry({ t: item, me, admin, convId, onChanged }: { t: TimelineItem; me: string | null; admin: boolean; convId: string; onChanged: () => void }) {
   const t = useT('inbox');
   if (item.type !== 'note') {
-    // The line itself ("Anna hat zugewiesen …") is written by the server and stays German.
+    // System lines (assign/status/priority) are written by the server in UK English.
     return (
       <div className="tx-sys" data-type={item.type}>
         <Icon name={item.type === 'assigned' ? 'contact' : item.type === 'snooze' ? 'schedule' : item.type === 'priority' || item.type === 'sla' ? 'flag' : 'history'} size={12} />
@@ -642,7 +642,7 @@ export function NoteComposer({ convId, people, me, focusKey, onSaved }: { convId
     const r = await act(() => api.post<any>(`/api/inbox/conversations/${convId}/notes`, { body: text }));
     setBusy(false);
     if (!r) return;
-    toast(r.mentioned?.length ? t.plural(r.mentioned.length, { one: 'Notiz gespeichert – {n} Person benachrichtigt', other: 'Note saved – {n} people notified' }) : t('Note saved'));
+    toast(r.mentioned?.length ? t.plural(r.mentioned.length, { one: 'Note saved – {n} person notified', other: 'Note saved – {n} people notified' }) : t('Note saved'));
     setText('');
     setOpen(false);
     onSaved();

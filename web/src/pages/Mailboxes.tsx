@@ -14,11 +14,11 @@ import { MoreFields } from '../areas/fields';
  */
 
 const PROVIDER: Record<string, string> = { google: 'Gmail', microsoft: 'Outlook' };
-const FOLDER: Record<string, string> = { inbox: 'Posteingang', archive: 'Archive', sent: 'Sent', drafts: 'Drafts', all: 'All', trash: 'Trash', deleted: 'Deleted', other: 'Folder' };
+const FOLDER: Record<string, string> = { inbox: 'Inbox', archive: 'Archive', sent: 'Sent', drafts: 'Drafts', all: 'All', trash: 'Trash', deleted: 'Deleted', other: 'Folder' };
 const ACCESS: [string, string][] = [
-  ['full', 'Vollzugriff: lesen, senden and verwalten (Archiv, Labels, gelesen/Stern)'],
-  ['readonly', 'Nur lesen (Postfach abgleichen, nichts ändern or senden)'],
-  ['send', 'Nur senden (kein Abgleich – for Workflow-E-Mails)'],
+  ['full', 'Full access: read, send and manage (archive, labels, read/star)'],
+  ['readonly', 'Read only (sync the mailbox, do not change or send)'],
+  ['send', 'Send only (no sync – for workflow emails)'],
 ];
 
 /** The focus goes back to what opened a dialog (the ✕ and Esc of Modal close it). */
@@ -36,7 +36,7 @@ function useMailReturn(onOk: () => void) {
     const state = q.get('oauth');
     if (!state || (state === 'ok' && !q.get('mailbox'))) return;
     if (state === 'ok') {
-      toast('Postfach connected – the Sync running');
+      toast('Mailbox connected – sync is running');
       onOk();
     } else toastError(q.get('msg') || 'Connect fehlgeschlagen');
     history.replaceState(null, '', location.pathname);
@@ -365,7 +365,7 @@ export function MailboxTransportPanel({ value, onChange }: { value: string; onCh
     <div data-tour="mailbox-transport">
       <p className="muted small">Alle E-Mails dieses sub-accounts (Automationen, Kampagnen, Nachrichten im Posteingang) gehen über das gewählte Postfach – sie erscheinen in dessen „Gesendet“.</p>
       <Field label="Postfach">
-        <Select value={value} onChange={onChange} options={boxes.map((m) => [m.id, `${m.name} (${m.address})`] as [string, string])} placeholder="Postfach wählen …" />
+        <Select value={value} onChange={onChange} options={boxes.map((m) => [m.id, `${m.name} (${m.address})`] as [string, string])} placeholder="Choose mailbox…" />
       </Field>
       {l.data && !boxes.length && <p className="small" style={{ color: 'var(--red)' }}>Kein sub-account-Postfach mit Senderecht connected – unten „Postfach verbinden“.</p>}
     </div>
@@ -517,7 +517,7 @@ export function MailMessageExtras({ m, contact, onChanged }: { m: any; contact: 
           <button
             className="btn small"
             onClick={async () => {
-              if (!confirmAsk(`Entwurf jetzt über das Postfach an ${contact?.email || 'den Kontakt'} senden?`)) return;
+              if (!confirmAsk(`Send the draft via the mailbox to ${contact?.email || 'the contact'} now?`)) return;
               if (await act(() => api.post(`/api/mail/drafts/${m.id}/send`, {}), 'Sent')) onChanged();
             }}
           >
@@ -606,8 +606,8 @@ export function MailThreadPanel({ conversationId, contact, messages, onChanged }
             ))}
             {modifiable.length > 0 && (
               <>
-                <button className="btn small secondary" data-tour="mail-archive" onClick={() => run(() => api.post(`/api/mail/conversations/${conversationId}/archive`, { archive: !data.archived }), data.archived ? 'Zurück in Posteingang' : 'Archived')}>
-                  <Icon name="archive" size={14} /> {data.archived ? 'Zurück in the Posteingang' : 'Archive'}
+                <button className="btn small secondary" data-tour="mail-archive" onClick={() => run(() => api.post(`/api/mail/conversations/${conversationId}/archive`, { archive: !data.archived }), data.archived ? 'Back to inbox' : 'Archived')}>
+                  <Icon name="archive" size={14} /> {data.archived ? 'Back to inbox' : 'Archive'}
                 </button>
                 <details className="mbx-labels" data-tour="mail-labels">
                   <summary className="btn small secondary">
@@ -616,7 +616,7 @@ export function MailThreadPanel({ conversationId, contact, messages, onChanged }
                   <div className="mbx-pop">
                     <div className="check-list">
                       {(labels.data ?? []).map((l: any) => (
-                        <Check key={l.id} checked={mine.has(l.id)} onChange={(on) => run(() => api.post(`/api/mail/conversations/${conversationId}/labels`, on ? { add: [l.id] } : { remove: [l.id] }), 'Label geändert')} label={l.name} />
+                        <Check key={l.id} checked={mine.has(l.id)} onChange={(on) => run(() => api.post(`/api/mail/conversations/${conversationId}/labels`, on ? { add: [l.id] } : { remove: [l.id] }), 'Label updated')} label={l.name} />
                       ))}
                       {[...mine].filter((id) => !(labels.data ?? []).some((l: any) => l.id === id)).map((id) => (
                         <Check key={id} checked onChange={() => run(() => api.post(`/api/mail/conversations/${conversationId}/labels`, { remove: [id] }), 'Label entfernt')} label={names[id] ?? id} />
@@ -647,7 +647,7 @@ export function MailThreadPanel({ conversationId, contact, messages, onChanged }
         )}
         {senders.length > 0 && contact?.email && (
           <button className="btn small" data-tour="mail-reply-toggle" onClick={() => setReply(!reply)}>
-            <Icon name="send" size={14} /> {reply ? 'Antwort schließen' : 'Per Postfach antworten'}
+            <Icon name="send" size={14} /> {reply ? 'Close reply' : 'Reply via mailbox'}
           </button>
         )}
       </div>
@@ -672,7 +672,7 @@ function MailReply({ conversationId, info, contact, onDone }: { conversationId: 
     const r = await act(() => api.post<any>(`/api/mail/conversations/${conversationId}/reply`, { ...common(), ...(at ? { send_at: at } : {}) }));
     setBusy(false);
     if (r) {
-      toast(r.status === 'scheduled' ? `Geplant für ${dt(r.send_at)}` : 'Sent');
+      toast(r.status === 'scheduled' ? `Scheduled for ${dt(r.send_at)}` : 'Sent');
       onDone();
     }
   };
@@ -733,7 +733,7 @@ function MailReply({ conversationId, info, contact, onDone }: { conversationId: 
         <Check checked={f.signature} onChange={(v) => setF({ ...f, signature: v })} label="Signatur" />
         {tracked && <Check checked={f.track} onChange={(v) => setF({ ...f, track: v })} label="Track opens and clicks" />}
         <label className="mbx-later">
-          Später senden <input type="datetime-local" value={f.send_at} onChange={(e) => setF({ ...f, send_at: e.target.value })} />
+          Send later <input type="datetime-local" value={f.send_at} onChange={(e) => setF({ ...f, send_at: e.target.value })} />
         </label>
       </div>
       {files.length > 0 && (

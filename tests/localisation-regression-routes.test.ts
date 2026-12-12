@@ -1510,3 +1510,55 @@ describe('localisation regression routes (owner-approved Contracts)', () => {
     expect(mod).not.toMatch(/\['Gesendet'|Bitte unterschreiben\.|Ich habe den Vertrag gelesen|Verbindlich unterschreiben/);
   });
 });
+
+describe('localisation regression routes (owner-approved Conversations)', () => {
+  /** OWNER APPROVED /app/conversations — list, views, Team & rules (incl. Availability), status/timeline, mailbox bar, Meta composer. */
+  it('Conversations list, Team inbox settings, status labels and tours stay UK English', () => {
+    const settings = read('web/src/pages/TeamInboxSettings.tsx');
+    const kit = read('web/src/pages/TeamInboxKit.tsx');
+    const mail = read('web/src/pages/Mailboxes.tsx');
+    const model = read('server/services/teaminbox-model.ts');
+    const store = read('server/services/teaminbox-store.ts');
+    const tour = read('web/src/tour/content/crm.ts');
+    const teamTour = read('web/src/tour/content/teamtools.ts');
+
+    expect(settings).toContain('title="Team inbox"');
+    expect(settings).toContain("['people', 'Availability']");
+    expect(settings).toContain('Working hours');
+    expect(settings).toContain('Save working hours');
+    expect(settings).toContain("'Available'");
+    expect(settings).toContain('(me)');
+    expect(settings).toMatch(/>\s*Today\s*</);
+    expect(settings).toMatch(/>\s*Tomorrow\s*</);
+    expect(settings).toMatch(/>\s*Log\s*</);
+    expect(settings).not.toMatch(/Arbeitszeiten|Erreichbar|Abwesend bis|\(ich\)|>Heute<|>Morgen<|>Eintragen<|>Entfernen|feste Arbeitszeiten/);
+
+    expect(kit).toContain("open: 'Open'");
+    expect(kit).toContain("waiting: 'Waiting'");
+    expect(kit).toContain("closed: 'Done'");
+    expect(kit).toContain("high: 'High'");
+    expect(kit).not.toMatch(/open: 'Offen'|waiting: 'Wartet'|closed: 'Erledigt'|high: 'Up'|Notiz gespeichert – \{n\} Person benachrichtigt/);
+
+    expect(mail).toContain("inbox: 'Inbox'");
+    expect(mail).not.toMatch(/inbox: 'Posteingang'/);
+
+    expect(model).toContain("open: 'Open'");
+    expect(model).toContain("waiting: 'Waiting for contact'");
+    expect(model).toContain("closed: 'Done'");
+    expect(model).toContain("mine: 'Assigned to me'");
+    expect(model).not.toMatch(/open: 'Offen'|waiting: 'Wartet auf Kontakt'|closed: 'Erledigt'|mine: 'Mir zugewiesen'/);
+
+    expect(store).toContain('Status: ${STATUS_LABEL[conv.inbox_status]} → ${STATUS_LABEL[status]}');
+    expect(store).toContain('Snoozed until');
+    expect(store).toContain('Priority:');
+    expect(store).not.toMatch(/Zurückgestellt bis|Priorität:|Zurückstellen aufgehoben/);
+
+    expect(tour).toContain("id: 'conversations'");
+    expect(tour).toContain('One inbox for everything');
+    expect(tour).toContain('Filter conversations (new, starred, drafts, channel)');
+    expect(teamTour).toContain("id: 'team-inbox'");
+    expect(teamTour).toContain('Team inbox: assign, snooze, note');
+    expect(tour).not.toMatch(/Team & Regeln|Team-Posteingang|Ein Posteingang für alles/);
+    expect(teamTour).not.toMatch(/Team-Posteingang: zuweisen|Zurückstellen|interne Notiz/);
+  });
+});

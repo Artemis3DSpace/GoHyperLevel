@@ -93,7 +93,7 @@ export const conversationsModule: Module = {
       const channel = ctx.body.channel === 'sms' ? 'sms' : ctx.body.channel === 'chat' ? 'chat' : 'email';
       const contactId = str(ctx.body.contact_id, 'Kontakt', { required: true });
       if (!getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
-      const body = str(ctx.body.body, 'Nachricht', { required: true, max: 100_000 });
+      const body = str(ctx.body.body, 'Message', { required: true, max: 100_000 });
       return sendToContact(app, ctx.locationId, {
         contactId,
         channel,
@@ -108,7 +108,7 @@ export const conversationsModule: Module = {
     /** Checks the configured provider by sending a real message to the given address/number. */
     router.post('/api/settings/test-message', 'location', async (ctx) => {
       const loc = app.location(ctx.locationId)!;
-      const to = str(ctx.body.to, 'Empfänger', { required: true });
+      const to = str(ctx.body.to, 'Recipient', { required: true });
       try {
         if (ctx.body.channel === 'sms') return await deliverSms(loc, to, `Test von ${loc.name}: SMS-Versand funktioniert.`);
         const body = `Hallo,\n\ndiese Test-E-Mail kommt von ${loc.name}. Der Versand funktioniert.`;
@@ -132,7 +132,7 @@ export const conversationsModule: Module = {
 
     const checkKey = (locationId: string, key: string | null) => {
       const loc = app.location(locationId);
-      if (!loc || !loc.settings.inbound_key || !safeEqual(key, loc.settings.inbound_key)) throw new HttpError(401, 'Falscher Schlüssel');
+      if (!loc || !loc.settings.inbound_key || !safeEqual(key, loc.settings.inbound_key)) throw new HttpError(401, 'Wrong key');
       return loc;
     };
 

@@ -71,9 +71,9 @@ export const JOURNEY: Tour[] = [
     steps: [
       { title: 'Die Morgenrunde', text: 'Jeden Morgen the same Runde, ca. 15 Minuten: 1. Dashboard, 2. Posteingang, 3. verpasste Anrufe, 4. Aufgaben, 5. Termine, 6. Pipeline – and wenn ihr Kundenservice macht: 7. Tickets. for mehreren Projekten: zuerst the Agentur-Übersicht.' },
       { title: '1. Dashboard', route: 'dashboard', target: 'dashboard-stats', perm: 'dashboard', text: 'a Blick genügt: new Kontakte, Nachrichten, Termine, Umsatz. Ungewöhnliche Zahlen? Nachhaken.' },
-      { title: '2. Posteingang: nur Neues', route: 'conversations', target: 'tab-unread', kind: 'click', perm: 'conversations', text: 'E-Mail, SMS, WhatsApp, Messenger, Instagram, Chat and Anrufe landen alle here.', do: 'Klicke auf **Neu**.' },
-      { title: 'Abarbeiten', target: 'inbox-list', perm: 'conversations', text: 'Von oben after unten: öffnen, antworten or as Aufgabe merken. under „Entwürfe“ warten Antworten des KI-Assistenten and importierte Mail-Entwürfe on deine Freigabe.' },
-      { title: 'Reply', target: 'inbox-thread', perm: 'conversations', text: 'in Verlauf unten the Kanal wählen and schreiben. for WhatsApp gilt the 24-Stunden-Fenster – danach nur with Vorlage.' },
+      { title: '2. Inbox: new only', route: 'conversations', target: 'tab-unread', kind: 'click', perm: 'conversations', text: 'Email, SMS, WhatsApp, Messenger, Instagram, chat and calls all land here.', do: 'Click **New**.' },
+      { title: 'Work through them', target: 'inbox-list', perm: 'conversations', text: 'Top to bottom: open, reply or save as a task. Under “Drafts”, AI assistant replies and imported mail drafts wait for your approval.' },
+      { title: 'Reply', target: 'inbox-thread', perm: 'conversations', text: 'At the bottom of the thread choose the channel and write. For WhatsApp the 24-hour window applies – afterwards only with a template.' },
       { title: '3. Verpasste Anrufe', route: 'calls', target: 'tab-missed', kind: 'click', perm: 'conversations', text: 'who angerufen has and niemanden erreicht has – with Voicemail to Anhören.', do: 'Klicke auf **Verpasst**.' },
       { title: 'Call back', target: 'calls-list', optional: true, perm: 'conversations', text: '„Zurückrufen“ klingelt only for dir (phone or Browser) and verbindet then.', missing: 'Keine verpassten Anrufe – super.' },
       { title: '4. Aufgaben', route: 'tasks', target: 'page-head', perm: 'contacts', text: 'what is heute due, what overdue (rot)? Erledigtes abhaken, Neues with date anlegen.' },
