@@ -515,7 +515,7 @@ export function HelpdeskSettings() {
             <Field label={t('Subject')}>
               <Input value={s.csat.subject} onChange={(v) => set('csat', { subject: v })} />
             </Field>
-            <Field label={t('Text')} hint="{{csat_link}} is Pflicht – per E-Mail erscheinen dort fünf Smiley-Knöpfe. the Link is signiert and gilt nur for dieses Ticket.">
+            <Field label={t('Text')} hint={t('{{csat_link}} is required – in email, five smiley buttons appear in the message. The link is signed and only valid for this ticket.')}>
               <Textarea value={s.csat.body} onChange={(v) => set('csat', { body: v })} rows={7} />
             </Field>
             {saveBtn}

@@ -342,6 +342,10 @@ export default {
   'Platzhalter wie bei Textbausteinen, z. B. {{ticket.number}}': 'Placeholders as in canned replies, e.g. {{ticket.number}}',
   'Zufriedenheits-Umfrage (CSAT)': 'Satisfaction survey (CSAT)',
   'Nach dem Lösen eines Tickets einen Bewertungs-Link senden (1–5 + Kommentar)': 'Send a rating link after a ticket is resolved (1–5 + comment)',
+  '{{csat_link}} is required – in email, five smiley buttons appear in the message. The link is signed and only valid for this ticket.':
+    '{{csat_link}} is required – in email, five smiley buttons appear in the message. The link is signed and only valid for this ticket.',
+  '{{csat_link}} ist Pflicht – per E-Mail erscheinen dort fünf Smiley-Knöpfe. Der Link ist signiert und gilt nur für dieses Ticket.':
+    '{{csat_link}} is required – in email, five smiley buttons appear in the message. The link is signed and only valid for this ticket.',
   Kanal: 'Channel',
   'Wie das Ticket (E-Mail, sonst SMS)': 'Like the ticket (email, otherwise SMS)',
   'Verzögerung (Minuten)': 'Delay (minutes)',

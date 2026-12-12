@@ -122,8 +122,8 @@ export function defaultHelpdeskSettings(): HelpdeskSettings {
       enabled: true,
       delay_min: 0,
       channel: 'auto',
-      subject: 'Wie zufrieden warst du? [Ticket #{{ticket.number}}]',
-      body: 'Hallo {{contact.first_name|}},\n\nwir haben dein Anliegen „{{ticket.subject}}“ gelöst. Wie zufrieden warst du mit unserer Hilfe? Ein Klick genügt:\n\n{{csat_link}}\n\nDanke!\n{{location.name}}',
+      subject: 'How satisfied were you? [Ticket #{{ticket.number}}]',
+      body: 'Hello {{contact.first_name|}},\n\nwe have resolved your request “{{ticket.subject}}”. How satisfied were you with our help? One click is enough:\n\n{{csat_link}}\n\nThank you!\n{{location.name}}',
     },
     portal: { enabled: true, any_contact: false },
     help_center: { enabled: false, slug: '', title: '', intro: 'Wie können wir helfen?', color: '', domain: '', seo_title: '', seo_description: '', contact_text: '' },
@@ -258,15 +258,15 @@ export function cleanHelpdeskSettings(b: any, cur: HelpdeskSettings): HelpdeskSe
   if (b.csat && typeof b.csat === 'object') {
     const c = b.csat;
     if (c.enabled !== undefined) out.csat.enabled = bool(c.enabled);
-    if (c.delay_min !== undefined) out.csat.delay_min = Math.min(minutes(c.delay_min, 'Verzögerung'), 43_200);
+    if (c.delay_min !== undefined) out.csat.delay_min = Math.min(minutes(c.delay_min, 'Delay'), 43_200);
     if (c.channel !== undefined) {
-      if (!['auto', 'email', 'sms'].includes(c.channel)) throw bad('Unbekannter Kanal');
+      if (!['auto', 'email', 'sms'].includes(c.channel)) throw bad('Unknown channel');
       out.csat.channel = c.channel;
     }
-    if (c.subject !== undefined) out.csat.subject = str(c.subject, 'Betreff', { max: 300 });
+    if (c.subject !== undefined) out.csat.subject = str(c.subject, 'Subject', { max: 300 });
     if (c.body !== undefined) {
       const body = str(c.body, 'Text', { max: 10_000 });
-      if (body && !body.includes('{{csat_link}}')) throw bad('Der Text braucht den Platzhalter {{csat_link}}');
+      if (body && !body.includes('{{csat_link}}')) throw bad('The text needs the {{csat_link}} placeholder');
       out.csat.body = body;
     }
   }
