@@ -14,13 +14,14 @@ import { SortableGrid } from '../sortable/Sortable';
  * Docs: docs/telephony.md.
  */
 
-const SOURCE: Record<string, string> = { call: 'Call', upload: 'Aufnahme', text: 'Transkript' };
+const SOURCE: Record<string, string> = { call: 'Call', upload: 'Recording', text: 'Transcript' };
 const RUNNING = ['queued', 'transcribing', 'analyzing'];
-const STATUS_TEXT: Record<string, string> = { queued: 'waiting', transcribing: 'wird transkribiert …', analyzing: 'wird ausgewertet …', failed: 'failed' };
+const STATUS_TEXT: Record<string, string> = { queued: 'waiting', transcribing: 'transcribing…', analyzing: 'analysing…', failed: 'failed' };
 const TONE: Record<string, 'green' | 'red' | 'gray' | 'yellow'> = { positiv: 'green', negativ: 'red', neutral: 'gray', gemischt: 'yellow' };
-const SPEAKER: Record<string, string> = { agent: 'Member', customer: 'From' };
+const SPEAKER: Record<string, string> = { agent: 'Team', customer: 'Other party' };
+const SENTIMENT_LABEL: Record<string, string> = { positiv: 'Positive', negativ: 'Negative', neutral: 'Neutral', gemischt: 'Mixed' };
 
-const sentimentBadge = (s: any) => (s?.overall ? <Badge tone={TONE[s.overall] ?? 'gray'}>{s.overall}</Badge> : null);
+const sentimentBadge = (s: any) => (s?.overall ? <Badge tone={TONE[s.overall] ?? 'gray'}>{SENTIMENT_LABEL[s.overall] ?? s.overall}</Badge> : null);
 
 // --- settings ---------------------------------------------------------------------------------------------------------------------
 
@@ -43,43 +44,43 @@ function SettingsDialog({ onClose }: { onClose: () => void }) {
       onClose={onClose}
       footer={
         <button className="btn" onClick={save}>
-          Speichern
+          Save
         </button>
       }
     >
-      {!d.stt_ready && <Callout tone="warn">Für die Transkription fehlt eine Sprach-Verbindung (Einstellungen → KI-Verbindungen, Art „Sprache zu Text“).</Callout>}
-      {d.ai_problem && <Callout tone="warn">Für Zusammenfassung und Aufgaben fehlt der KI-Assistent: {d.ai_problem} Ohne ihn zählt die Auswertung nur Redeanteile, Füllwörter und Stichwörter.</Callout>}
-      <Check checked={s.auto_calls} onChange={(v) => set({ auto_calls: v })} label="Jedes aufgezeichnete Gespräch automatisch auswerten" tour="intel-auto" />
+      {!d.stt_ready && <Callout tone="warn">Transcription needs a speech connection (Settings → AI connections, type “Speech to text”).</Callout>}
+      {d.ai_problem && <Callout tone="warn">Summary and tasks need the AI assistant: {d.ai_problem} Without it, analysis only counts talk share, filler words and keywords.</Callout>}
+      <Check checked={s.auto_calls} onChange={(v) => set({ auto_calls: v })} label="Automatically analyse every recorded call" tour="intel-auto" />
       <p className="muted small" style={{ margin: '0 0 12px 32px' }}>
-        Dafür wird die Aufnahme an deinen Sprachanbieter gesendet. Schalte das nur ein, wenn die Aufzeichnung rechtmäßig ist (Hinweis am Telefon, Einwilligung) und der Anbieter in deiner Datenschutzerklärung und im Auftragsverarbeitungsvertrag steht. Einzelne Gespräche kannst du auch von Hand auswerten.
+        The recording is sent to your speech provider. Only turn this on when recording is lawful (phone notice, consent) and the provider is named in your privacy notice and processing agreement. You can still analyse individual calls by hand.
       </p>
       <div className="cr-form-row">
-        <Field label="Kürzere Aufnahmen auslassen (Sekunden)">
+        <Field label="Skip shorter recordings (seconds)">
           <Input type="number" min={5} max={3600} value={s.min_seconds} onChange={(v) => set({ min_seconds: Number(v) })} />
         </Field>
-        <Field label="Sprache the Gespräche">
+        <Field label="Language of the calls">
           <Input value={s.language} onChange={(v) => set({ language: v })} maxLength={5} placeholder="de" />
         </Field>
-        <Field label="Aufbewahrung der Auswertungen (Tage, 0 = unbegrenzt)">
+        <Field label="Keep analyses for (days, 0 = unlimited)">
           <Input type="number" min={0} max={3650} value={s.retention_days} onChange={(v) => set({ retention_days: Number(v) })} />
         </Field>
       </div>
       {d.stt_connections.length > 1 && (
-        <Field label="Sprachanbieter">
+        <Field label="Speech provider">
           <Select value={s.stt_connection_id} onChange={(v) => set({ stt_connection_id: v })} placeholder="Default" options={d.stt_connections.map((c: any) => [c.id, `${c.label} (${c.provider})`])} />
         </Field>
       )}
-      <Check checked={s.ai} onChange={(v) => set({ ai: v })} label="KI fasst zusammen and findet Aufgaben, Themen and Einwände" />
-      <Check checked={s.timeline} onChange={(v) => set({ timeline: v })} label="Zusammenfassung in den Verlauf des Kontakts schreiben" />
-      <Check checked={s.auto_tasks} onChange={(v) => set({ auto_tasks: v })} label="Aufgaben der eigenen Seite sofort als Aufgabe anlegen" />
-      <Check checked={s.channel_swap} onChange={(v) => set({ channel_swap: v })} label="Mitarbeiter and Gegenüber vertauschen (falls the Zuordnung the Tonspuren for dir umgekehrt is)" />
-      <Field label="Standard-Scorecard" hint="Wird nach jeder Auswertung automatisch von der KI vorbewertet.">
-        <Select value={s.default_scorecard_id} onChange={(v) => set({ default_scorecard_id: v })} placeholder="keine" options={d.scorecards.map((c: any) => [c.id, c.name])} />
+      <Check checked={s.ai} onChange={(v) => set({ ai: v })} label="AI summarises and finds tasks, topics and objections" />
+      <Check checked={s.timeline} onChange={(v) => set({ timeline: v })} label="Write the summary to the contact’s timeline" />
+      <Check checked={s.auto_tasks} onChange={(v) => set({ auto_tasks: v })} label="Create tasks for our side as tasks immediately" />
+      <Check checked={s.channel_swap} onChange={(v) => set({ channel_swap: v })} label="Swap team and other party (if your audio track mapping is reversed)" />
+      <Field label="Default scorecard" hint="Pre-scored by the AI after every analysis.">
+        <Select value={s.default_scorecard_id} onChange={(v) => set({ default_scorecard_id: v })} placeholder="none" options={d.scorecards.map((c: any) => [c.id, c.name])} />
       </Field>
-      <Field label="Eigene Füllwörter" hint="Kommen zur eingebauten Liste (äh, ähm, also, quasi …) dazu.">
-        <TagInput value={s.fillers} onChange={(v) => set({ fillers: v })} placeholder="Wort + Enter" />
+      <Field label="Your own filler words" hint="Added to the built-in list (um, er, so, like …).">
+        <TagInput value={s.fillers} onChange={(v) => set({ fillers: v })} placeholder="Word + Enter" />
       </Field>
-      <Field label="Namen and Fachbegriffe" hint="Hilft der Spracherkennung, z. B. Produktnamen richtig zu schreiben.">
+      <Field label="Names and terms" hint="Helps speech recognition spell product names correctly.">
         <Input value={s.glossary} onChange={(v) => set({ glossary: v })} maxLength={500} />
       </Field>
     </Modal>
@@ -102,7 +103,7 @@ function UploadDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: s
       const f = file.current?.files?.[0];
       if (!f) {
         setBusy(false);
-        return toast('Please a Audiodatei wählen.');
+        return toast('Please choose an audio file.');
       }
       r = await act(() => uploadRaw(`/api/call-intel/upload?title=${encodeURIComponent(title)}&consent=${consent ? '1' : '0'}`, f), 'Under Evaluation');
     } else r = await act(() => api.post('/api/call-intel/text', { title, transcript: text }), 'Under Evaluation');
@@ -118,27 +119,27 @@ function UploadDialog({ onClose, onDone }: { onClose: () => void; onDone: (id: s
       onClose={onClose}
       footer={
         <button className="btn" disabled={busy || (mode === 'audio' ? !consent : text.trim().length < 20)} onClick={send}>
-          {busy ? 'Uploading …' : 'Auswerten'}
+          {busy ? 'Uploading…' : 'Analyse'}
         </button>
       }
     >
-      <Field label="Was hast du?">
-        <Select value={mode} onChange={setMode} options={[['audio', 'Eine Aufnahme (MP3, WAV, M4A, WebM …)'], ['text', 'Ein fertiges Transkript (Teams, Zoom, Meet)']]} />
+      <Field label="What do you have?">
+        <Select value={mode} onChange={setMode} options={[['audio', 'A recording (MP3, WAV, M4A, WebM…)'], ['text', 'A finished transcript (Teams, Zoom, Meet)']]} />
       </Field>
       <Field label="Title (optional)">
-        <Input value={title} onChange={setTitle} maxLength={120} placeholder="z. B. Erstgespräch Müller GmbH" />
+        <Input value={title} onChange={setTitle} maxLength={120} placeholder="e.g. Intro call Acme Ltd" />
       </Field>
       {mode === 'audio' ? (
         <>
-          <Field label="Aufnahme" hint="with a Tonspur je Gesprächspartner (z. B. from a Konferenz-Aufzeichnung) lässt sich also the Redeanteil messen.">
+          <Field label="Recording" hint="With one audio track per speaker (e.g. from a conference recording), talk share can be measured too.">
             <input ref={file} type="file" accept="audio/*,.mp3,.wav,.m4a,.webm,.ogg,.flac,.aac" />
           </Field>
-          <Check checked={consent} onChange={setConsent} label="Alle Beteiligten wurden over the Aufzeichnung informiert and haben zugestimmt (§ 201 StGB, DSGVO)." />
-          <p className="muted small">Die Aufnahme geht zur Transkription an deinen Sprachanbieter und wird danach gelöscht; behalten wird das Transkript.</p>
+          <Check checked={consent} onChange={setConsent} label="Everyone involved was told about the recording and consented (§ 201 StGB, GDPR)." />
+          <p className="muted small">The recording goes to your speech provider for transcription and is then deleted; the transcript is kept.</p>
         </>
       ) : (
-        <Field label="Transkript">
-          <Textarea value={text} onChange={setText} rows={10} placeholder="Sprecher: Text …" />
+        <Field label="Transcript">
+          <Textarea value={text} onChange={setText} rows={10} placeholder="Speaker: text…" />
         </Field>
       )}
     </Modal>
@@ -187,7 +188,7 @@ function Detail({ id, onClose, ready }: { id: string; onClose: () => void; ready
           {d.duration_s ? ` · ${dur(d.duration_s)}` : ''}
         </span>
         {sentimentBadge(d.sentiment)}
-        {d.separated && <Badge>je Sprecher getrennt</Badge>}
+        {d.separated && <Badge>speakers separated</Badge>}
       </div>
       {running && (
         <p>
@@ -196,32 +197,32 @@ function Detail({ id, onClose, ready }: { id: string; onClose: () => void; ready
       )}
       {d.status === 'failed' && (
         <Callout tone="bad">
-          <p>{d.error || 'Die Auswertung ist fehlgeschlagen.'}</p>
+          <p>{d.error || 'Analysis failed.'}</p>
           <button
             className="btn small"
             onClick={async () => {
-              if (await act(() => api.post(`/api/call-intel/${id}/retry`), 'Neuer Versuch gestartet')) void data.reload();
+              if (await act(() => api.post(`/api/call-intel/${id}/retry`), 'Retry started')) void data.reload();
             }}
           >
-            Nochmal versuchen
+            Try again
           </button>
         </Callout>
       )}
       {d.ai_error && d.status === 'done' && (
         <Callout tone="warn">
-          Die KI konnte nicht zusammenfassen ({d.ai_error}). Redeanteile, Füllwörter und Stichwörter sind trotzdem gezählt.{' '}
-          <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/call-intel/${id}/retry`), 'Neuer Versuch gestartet')) && data.reload()}>
-            Erneut versuchen
+          The AI could not summarise ({d.ai_error}). Talk share, filler words and keywords were still counted.{' '}
+          <button className="btn small secondary" onClick={async () => (await act(() => api.post(`/api/call-intel/${id}/retry`), 'Retry started')) && data.reload()}>
+            Try again
           </button>
         </Callout>
       )}
       {d.status === 'done' && (
         <div className="cr-panels two">
           <Panel title="Summary" tour="intel-summary">
-            {d.summary ? <p style={{ marginTop: 0 }}>{d.summary}</p> : <p className="muted">Keine Zusammenfassung (die KI war nicht erreichbar).</p>}
+            {d.summary ? <p style={{ marginTop: 0 }}>{d.summary}</p> : <p className="muted">No summary (the AI was not available).</p>}
             {d.next_step && (
               <p>
-                <strong>Nächster Schritt:</strong> {d.next_step}
+                <strong>Next step:</strong> {d.next_step}
               </p>
             )}
             {d.topics.length > 0 && (
@@ -235,7 +236,7 @@ function Detail({ id, onClose, ready }: { id: string; onClose: () => void; ready
             )}
             {d.objections.length > 0 && (
               <>
-                <h4 style={{ margin: '8px 0 6px' }}>Einwände</h4>
+                <h4 style={{ margin: '8px 0 6px' }}>Objections</h4>
                 <div className="tl-tags">
                   {d.objections.map((t: string) => (
                     <span className="tl-tag bad" key={t}>
@@ -249,33 +250,33 @@ function Detail({ id, onClose, ready }: { id: string; onClose: () => void; ready
           <Panel title="Numbers" tour="intel-metrics">
             {m.talk ? (
               <>
-                <div className="tl-talk" role="img" aria-label={`Redeanteil Mitarbeiter ${m.talk.agent_pct} Prozent`}>
+                <div className="tl-talk" role="img" aria-label={`Team talk share ${m.talk.agent_pct} percent`}>
                   <i className="a" style={{ width: `${m.talk.agent_pct}%` }} />
                   <i className="b" style={{ width: `${m.talk.customer_pct}%` }} />
                 </div>
                 <div className="tl-legend">
                   <span>
-                    Mitarbeiter <b>{m.talk.agent_pct} %</b>
+                    Team <b>{m.talk.agent_pct} %</b>
                   </span>
                   <span>
-                    Gegenüber <b>{m.talk.customer_pct} %</b>
+                    Other party <b>{m.talk.customer_pct} %</b>
                   </span>
                   <span>
-                    Längster Monolog <b>{dur(m.talk.longest_agent_s)}</b> / <b>{dur(m.talk.longest_customer_s)}</b>
+                    Longest monologue <b>{dur(m.talk.longest_agent_s)}</b> / <b>{dur(m.talk.longest_customer_s)}</b>
                   </span>
                   <span>
-                    Redewechsel <b>{m.talk.turns}</b>
+                    Turns <b>{m.talk.turns}</b>
                   </span>
                 </div>
               </>
             ) : (
-              <p className="muted small">Der Redeanteil lässt sich nur messen, wenn die Aufnahme eine Tonspur je Gesprächspartner hat (Anrufe mit Aufzeichnung haben sie).</p>
+              <p className="muted small">Talk share can only be measured when the recording has one track per speaker (recorded calls have that).</p>
             )}
             <SortableGrid id="calls-intel.stats" className="stats" style={{ marginTop: 12 }}>
               <Stat label="words" value={m.words?.total ?? 0} sub={m.words?.agent !== undefined ? `${m.words.agent} / ${m.words.customer}` : undefined} />
-              <Stat label="Ask" value={m.questions?.total ?? 0} sub={m.questions?.agent !== undefined ? `${m.questions.agent} / ${m.questions.customer}` : undefined} />
-              <Stat label="Filler words per 100 words" value={m.fillers?.per_100 ?? 0} sub={m.fillers?.agent ? `Mitarbeiter ${m.fillers.agent.per_100}` : undefined} />
-              {m.wpm && <Stat label="Wörter pro Minute" value={m.wpm.agent} sub={`Gegenüber ${m.wpm.customer}`} />}
+              <Stat label="Questions" value={m.questions?.total ?? 0} sub={m.questions?.agent !== undefined ? `${m.questions.agent} / ${m.questions.customer}` : undefined} />
+              <Stat label="Filler words per 100 words" value={m.fillers?.per_100 ?? 0} sub={m.fillers?.agent ? `Team ${m.fillers.agent.per_100}` : undefined} />
+              {m.wpm && <Stat label="Words per minute" value={m.wpm.agent} sub={`Other party ${m.wpm.customer}`} />}
             </SortableGrid>
             {m.fillers?.by && Object.keys(m.fillers.by).length > 0 && (
               <div className="tl-tags" style={{ marginTop: 8 }}>
@@ -291,37 +292,37 @@ function Detail({ id, onClose, ready }: { id: string; onClose: () => void; ready
             )}
             {d.sentiment?.score !== undefined && (
               <p className="muted small">
-                Stimmung: {d.sentiment.overall} ({d.sentiment.score > 0 ? '+' : ''}
-                {Math.round(d.sentiment.score * 100) / 100}){d.sentiment.customer ? ` · Gegenüber ${d.sentiment.customer}` : ''}
-                {d.sentiment.agent ? ` · Mitarbeiter ${d.sentiment.agent}` : ''}
+                Sentiment: {SENTIMENT_LABEL[d.sentiment.overall] ?? d.sentiment.overall} ({d.sentiment.score > 0 ? '+' : ''}
+                {Math.round(d.sentiment.score * 100) / 100}){d.sentiment.customer ? ` · other party ${SENTIMENT_LABEL[d.sentiment.customer] ?? d.sentiment.customer}` : ''}
+                {d.sentiment.agent ? ` · team ${SENTIMENT_LABEL[d.sentiment.agent] ?? d.sentiment.agent}` : ''}
               </p>
             )}
           </Panel>
-          <Panel title="Aufgaben from the Gespräch" wide tour="intel-actions">
+          <Panel title="Tasks from the call" wide tour="intel-actions">
             {d.action_items.length ? (
               d.action_items.map((a: any, i: number) => (
                 <div className="tl-action" key={i}>
                   <Check checked={a.done} onChange={(on) => done(i, on)} label="" />
                   <span className="grow" style={a.done ? { textDecoration: 'line-through' } : undefined}>
-                    {a.title} <span className="muted small">· {a.owner === 'agent' ? 'wir' : a.owner === 'customer' ? 'From' : 'andere'}{a.due ? ` · bis ${a.due.slice(8)}.${a.due.slice(5, 7)}.` : ''}</span>
+                    {a.title} <span className="muted small">· {a.owner === 'agent' ? 'us' : a.owner === 'customer' ? 'them' : 'other'}{a.due ? ` · by ${a.due.slice(8)}.${a.due.slice(5, 7)}.` : ''}</span>
                   </span>
                   {a.task_id ? (
-                    <Badge tone="green">als Aufgabe angelegt</Badge>
+                    <Badge tone="green">created as task</Badge>
                   ) : (
                     <button className="btn small secondary" onClick={() => task(i)}>
-                      <Icon name="todo" size={14} /> Aufgabe anlegen
+                      <Icon name="todo" size={14} /> Create task
                     </button>
                   )}
                 </div>
               ))
             ) : (
-              <p className="muted">Keine Aufgaben erkannt.</p>
+              <p className="muted">No tasks detected.</p>
             )}
           </Panel>
-          <Panel title="Bewertung (Scorecard)" wide sub="the KI schlägt je Kriterium a Note vor, a Führungskraft prüft." tour="intel-scores">
+          <Panel title="Scorecard" wide sub="The AI suggests a score per criterion; a manager reviews." tour="intel-scores">
             <Scores intelId={id} ready={ready} />
           </Panel>
-          <Panel title="Transkript" wide>
+          <Panel title="Transcript" wide>
             {d.utterances?.length ? (
               <div className="tl-transcript">
                 {d.utterances.map((u: any, i: number) => (
@@ -331,7 +332,7 @@ function Detail({ id, onClose, ready }: { id: string; onClose: () => void; ready
                 ))}
               </div>
             ) : (
-              <div className="tl-transcript">{d.transcript || 'Kein Transkript.'}</div>
+              <div className="tl-transcript">{d.transcript || 'No transcript.'}</div>
             )}
             {d.consent_note && <p className="muted small">{d.consent_note}</p>}
           </Panel>
@@ -340,16 +341,16 @@ function Detail({ id, onClose, ready }: { id: string; onClose: () => void; ready
       <div className="actions" style={{ marginTop: 12 }}>
         {d.call_id && (
           <button className="btn secondary" onClick={() => navigate('calls')}>
-            Zur Anrufliste
+            To call list
           </button>
         )}
         <button
           className="btn danger"
           onClick={async () => {
-            if (confirmAsk('Auswertung with Transkript delete?') && (await act(() => api.del(`/api/call-intel/${id}`), 'Deleted'))) onClose();
+            if (confirmAsk('Delete analysis and transcript?') && (await act(() => api.del(`/api/call-intel/${id}`), 'Deleted'))) onClose();
           }}
         >
-          <Icon name="trash" size={14} /> Löschen
+          <Icon name="trash" size={14} /> Delete
         </button>
       </div>
     </Modal>
@@ -382,32 +383,32 @@ export function CallsIntel({ open }: { open?: string }) {
     <Tl name="intel">
       {settings.data && !settings.data.stt_ready && (
         <Callout tone="warn">
-          Für die Transkription fehlt eine Sprach-Verbindung. Trage bei den KI-Verbindungen einen Sprachanbieter ein (Art „Sprache zu Text“), dann lassen sich Anrufe und Aufnahmen auswerten.
+          Transcription needs a speech connection. Add a speech provider under AI connections (type “Speech to text”), then calls and recordings can be analysed.
         </Callout>
       )}
       {st && (
         <SortableGrid id="intel-stats" className="stats" style={{ marginBottom: 14 }} data-tour="intel-stats">
-          <Stat label="Ausgewertet (30 Tage)" value={st.analysed} sub={st.open ? `${st.open} laufen` : st.failed ? `${st.failed} fehlgeschlagen` : undefined} />
-          <Stat label="Redeanteil Mitarbeiter" value={st.avg_agent_talk_pct === null ? '–' : `${Math.round(st.avg_agent_talk_pct)} %`} sub="Richtwert: unter 50 %" />
+          <Stat label="Analysed (30 days)" value={st.analysed} sub={st.open ? `${st.open} running` : st.failed ? `${st.failed} failed` : undefined} />
+          <Stat label="Team talk share" value={st.avg_agent_talk_pct === null ? '–' : `${Math.round(st.avg_agent_talk_pct)} %`} sub="Guideline: under 50 %" />
           <Stat label="Filler words per 100 words" value={st.avg_fillers_per_100 ?? '–'} />
-          <Stat label="Stimmung" value={Object.entries(st.sentiment as Record<string, number>).map(([k, n]) => `${n} ${k}`).join(' · ') || '–'} />
+          <Stat label="Sentiment" value={Object.entries(st.sentiment as Record<string, number>).map(([k, n]) => `${n} ${SENTIMENT_LABEL[k] ?? k}`).join(' · ') || '–'} />
         </SortableGrid>
       )}
       <div className="tl-bar">
         <div className="grow" data-tour="intel-search">
-          <Input value={q} onChange={setQ} placeholder="Suchen in Titel, Zusammenfassung, Transkript …" aria-label="Search" />
+          <Input value={q} onChange={setQ} placeholder="Search in title, summary, transcript…" aria-label="Search" />
         </div>
-        <Select value={sentiment} onChange={setSentiment} placeholder="Jede Stimmung" options={['positiv', 'neutral', 'negativ', 'gemischt']} />
+        <Select value={sentiment} onChange={setSentiment} placeholder="Any sentiment" options={[['positiv', 'Positive'], ['neutral', 'Neutral'], ['negativ', 'Negative'], ['gemischt', 'Mixed']]} />
         <Select value={source} onChange={setSource} placeholder="Any source" options={Object.entries(SOURCE)} />
         <button className="btn" onClick={() => setUpload(true)} data-tour="intel-upload">
-          <Icon name="upload" size={14} /> Aufnahme oder Transkript
+          <Icon name="upload" size={14} /> Recording or transcript
         </button>
         <button className="btn secondary" onClick={() => setCards(true)} data-tour="intel-cards">
           <Icon name="award" size={14} /> Scorecards
         </button>
         {can && (
           <button className="btn secondary" onClick={() => setPrefs(true)}>
-            <Icon name="settings" size={14} /> Einstellungen
+            <Icon name="settings" size={14} /> Settings
           </button>
         )}
       </div>
@@ -426,7 +427,7 @@ export function CallsIntel({ open }: { open?: string }) {
                 </>
               }
             >
-              <strong>{r.title || (r.source === 'call' ? 'Telefonat' : 'Conversation')}</strong>{' '}
+              <strong>{r.title || (r.source === 'call' ? 'Phone call' : 'Conversation')}</strong>{' '}
               <span className="muted small">
                 {r.contact_name && `${r.contact_name} · `}
                 {dt(r.created_at)}
@@ -435,7 +436,7 @@ export function CallsIntel({ open }: { open?: string }) {
               {r.summary && <div className="cr-sub">{r.summary.slice(0, 220)}</div>}
               {r.metrics?.talk && (
                 <div className="cr-sub">
-                  Redeanteil Mitarbeiter {pct(r.metrics.talk.agent_pct)}
+                  Team talk share {pct(r.metrics.talk.agent_pct)}
                   {r.topics.length > 0 && ` · ${r.topics.slice(0, 3).join(', ')}`}
                 </div>
               )}
@@ -443,18 +444,18 @@ export function CallsIntel({ open }: { open?: string }) {
           ))}
         </div>
       ) : (
-        <Empty>Noch nichts ausgewertet. Aufgezeichnete Anrufe wertest du in der Anrufliste per ✨ aus, Meeting-Aufnahmen und Transkripte lädst du oben hoch.</Empty>
+        <Empty>Nothing analysed yet. Analyse recorded calls from the call list with ✨; upload meeting recordings and transcripts above.</Empty>
       )}
       {st?.agents?.length > 0 && (
         <div style={{ marginTop: 18 }}>
-          <Panel title="Pro Person (30 Tage)" sub="to Coaching, not to Ranking: Redeanteil, Füllwörter, Stimmung and Scorecard-Durchschnitt." wide>
+          <Panel title="Per person (30 days)" sub="For coaching, not ranking: talk share, filler words, sentiment and scorecard average." wide>
             <table className="tl-report">
               <thead>
                 <tr>
                   <th>Person</th>
-                  <th className="n">Gespräche</th>
-                  <th className="n">Redeanteil</th>
-                  <th className="n">Füllwörter / 100</th>
+                  <th className="n">Calls</th>
+                  <th className="n">Talk share</th>
+                  <th className="n">Fillers / 100</th>
                   <th className="n">Scorecard</th>
                 </tr>
               </thead>

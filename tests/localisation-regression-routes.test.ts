@@ -1102,3 +1102,76 @@ describe('localisation regression routes (owner-approved Calendar)', () => {
     expect(slugSql).toContain("slug = 'free-intro-call'");
   });
 });
+
+describe('localisation regression routes (owner-approved Calls)', () => {
+  /** OWNER APPROVED /app/calls — call list, dialler, conversations/intel, guidelines/scripts, phone menu/IVR, numbers (+ settings). */
+  it('Calls module chrome stays UK English', () => {
+    const shell = read('web/src/pages/Calls.tsx');
+    const dialer = read('web/src/pages/CallsDialer.tsx');
+    const intel = read('web/src/pages/CallsIntel.tsx');
+    const scripts = read('web/src/pages/CallScripts.tsx');
+    const flows = read('web/src/pages/CallsFlows.tsx');
+    const routing = read('web/src/pages/CallsRouting.tsx');
+    const numbers = read('web/src/pages/CallsNumbers.tsx');
+    const scorecards = read('web/src/pages/CallsScorecards.tsx');
+    const tour = read('web/src/tour/content/calls.ts');
+    const routeLabels = read('server/modules/telephony-numbers.ts');
+    const nodeLabels = read('server/services/ivr.ts');
+
+    expect(shell).toContain("['log', 'Call list', false]");
+    expect(shell).toContain("['dialer', 'Power dialler'");
+    expect(shell).toContain("['intel', 'Conversations'");
+    expect(shell).toContain("['scripts', 'Guidelines'");
+    expect(shell).toContain("['ivr', 'Phone menu'");
+    expect(shell).toContain("['numbers', 'Numbers'");
+    expect(shell).toContain('Load numbers from Twilio');
+    expect(shell).toContain('Greeting & voicemail');
+    expect(shell).toContain('Test call to my phone');
+    expect(shell).not.toMatch(/Anrufliste|Gespräche'|Leitfäden|Telefonmenü'|Nummern von Twilio|Ansage & Voicemail|Testanruf an mein Handy/);
+
+    expect(dialer).toContain('Call lists');
+    expect(dialer).toContain('No call list yet');
+    expect(dialer).not.toMatch(/Anruf-Listen|Noch keine Anruf-Liste/);
+
+    expect(intel).toContain('Analysed (30 days)');
+    expect(intel).toContain('Team talk share');
+    expect(intel).toContain('Any sentiment');
+    expect(intel).toContain('Nothing analysed yet');
+    expect(intel).not.toMatch(/Ausgewertet \(30|Redeanteil Mitarbeiter|Jede Stimmung/);
+
+    expect(scripts).toContain("t('applies everywhere')");
+    expect(scripts).toContain("t('Script')");
+    expect(scripts).not.toMatch(/gilt überall|Leitfaden erscheinen|Noch kein Leitfaden/);
+
+    expect(flows).toContain('Phone menus');
+    expect(flows).toContain('Groups & queues');
+    expect(flows).toContain('No phone menu yet');
+    expect(flows).not.toMatch(/Noch kein Telefonmenü|Neues Menü|Gruppen & Warteschlangen/);
+
+    expect(routing).toContain('Ring groups and queues');
+    expect(routing).toContain('Public holidays count as closed');
+    expect(routing).not.toMatch(/Gesetzliche Feiertage gelten|Neuer Zeitplan/);
+
+    expect(numbers).toContain('Phone numbers');
+    expect(numbers).toContain('Buy number');
+    expect(numbers).toContain('Calls by source');
+    expect(numbers).not.toMatch(/Rufnummern|Nummer kaufen|Anrufe nach Quelle/);
+
+    expect(scorecards).toContain('AI pre-score');
+    expect(scorecards).toContain('Overall comment');
+    expect(scorecards).not.toMatch(/KI bewertet vor|Gesamtkommentar/);
+
+    expect(tour).toContain("title: 'Phone menu, schedules and queues'");
+    expect(tour).toContain("title: 'Buy numbers, assign them and calls by source'");
+    expect(tour).toContain("title: 'Analyse conversations: summary, tasks, scorecards'");
+    expect(tour).not.toMatch(/Telefonmenü, Zeitpläne and Warteschlangen|Nummern kaufen, zuordnen and Anrufe/);
+
+    expect(routeLabels).toContain("ivr: 'Phone menu (IVR)'");
+    expect(routeLabels).toContain("group: 'Ring group or queue'");
+    expect(routeLabels).not.toMatch(/Telefonmenü \(IVR\)|Ruf-Gruppe oder Warteschlange/);
+
+    expect(nodeLabels).toContain("menu: 'Menu (key selection)'");
+    expect(nodeLabels).toContain("label: 'Main menu'");
+    expect(nodeLabels).not.toMatch(/Menü \(Tastenauswahl\)|label: 'Hauptmenü'/);
+  });
+});

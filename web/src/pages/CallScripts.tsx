@@ -7,7 +7,7 @@ import './call-scripts.css';
 
 /**
  * Call scripts (modules/call-scripts.ts): the panel the browser phone and the power dialer show through the slot `call.panel`
- * (one step at a time, answer buttons follow the branches), and Anrufe → Leitfäden to write them.
+ * (one step at a time, answer buttons follow the branches), and Calls → Guidelines to write them.
  */
 
 interface Step {
@@ -172,7 +172,7 @@ function ScriptEditor({ script, onClose, onSaved }: { script?: any; onClose: () 
   );
 }
 
-/** Anrufe → Leitfäden. */
+/** Calls → Guidelines. */
 export function CallScripts() {
   const t = useT('callscripts');
   const list = useLoad(() => api.get<any[]>('/api/call-scripts'), []);

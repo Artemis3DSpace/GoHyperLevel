@@ -155,7 +155,7 @@ function cleanSettings(b: any, cur: TelephonySettings): TelephonySettings {
     s.account_sid = v;
   }
   if (b.numbers !== undefined) s.numbers = phoneList(b.numbers, 'Twilio-Nummer');
-  if (b.forward_to !== undefined) s.forward_to = phoneList(b.forward_to, 'Weiterleitung');
+  if (b.forward_to !== undefined) s.forward_to = phoneList(b.forward_to, 'Forwarding');
   if (b.ring_timeout !== undefined) s.ring_timeout = clamp(b.ring_timeout, 5, 60, 20);
   if (b.hours_mode !== undefined) {
     if (!['always', 'hours', 'never'].includes(b.hours_mode)) throw bad('Erreichbarkeit unbekannt');
@@ -578,7 +578,7 @@ export const telephonyModule: Module = {
       const cur = telephonyConfig(app, ctx.locationId);
       const s = cleanSettings(b, cur.s);
       const numbers = s.numbers.length ? s.numbers : cur.numbers;
-      if (s.forward_to.some((n) => numbers.includes(n))) throw bad('Die Weiterleitung darf nicht auf die Twilio-Nummer selbst zeigen');
+      if (s.forward_to.some((n) => numbers.includes(n))) throw bad('Forwarding must not point to the Twilio number itself');
       let token: string | null | undefined;
       if (b.auth_token === null) token = null;
       else if (typeof b.auth_token === 'string' && b.auth_token && b.auth_token !== MASK) {
@@ -612,7 +612,7 @@ export const telephonyModule: Module = {
         ['StatusCallbackMethod', 'POST'],
       ]);
       if (E164.test(j.phone_number ?? '') && !cfg.s.numbers.includes(j.phone_number)) {
-        if (cfg.s.forward_to.includes(j.phone_number)) throw bad('Diese Nummer ist als Weiterleitung eingetragen');
+        if (cfg.s.forward_to.includes(j.phone_number)) throw bad('This number is entered as a forwarding destination');
         saveSettings(ctx.locationId, { ...cfg.s, numbers: [...cfg.s.numbers, j.phone_number] });
       }
       return { ok: true, phone_number: j.phone_number, settings: settingsOut(ctx.locationId) };

@@ -7,8 +7,8 @@ import { dur, pct, splitList, uploadRaw } from './CallsKit';
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Behind "Phone menus": Zeitpläne (Öffnungszeiten, Feiertage, Sonderzeiten), Ruf-Gruppen und Warteschlangen (gleichzeitig, der Reihe nach,
- * reihum; Wartemusik, Wartezeit, Überlauf) und Audio (Ansagen, Wartemusik, Voicemail-Drops). Docs: docs/telephony.md.
+ * Behind "Phone menus": schedules (opening hours, holidays, special hours), ring groups and queues (simultaneous, in order,
+ * round-robin; hold music, wait time, overflow) and audio (announcements, hold music, voicemail drops). Docs: docs/telephony.md.
  */
 
 interface Meta {
@@ -54,19 +54,19 @@ function ScheduleDialog({ initial, meta, onClose, onSaved }: { initial: any | nu
   };
   return (
     <Modal
-      title={initial ? `Zeitplan: ${initial.name}` : 'Neuer Zeitplan'}
+      title={initial ? `Schedule: ${initial.name}` : 'New schedule'}
       wide
       onClose={onClose}
       footer={
         <button className="btn" disabled={!s.name.trim()} onClick={save}>
-          Speichern
+          Save
         </button>
       }
     >
-      <Field label="Name" hint="to Beispiel „Büro“ or „Support, werktags“.">
+      <Field label="Name" hint="e.g. “Office” or “Support, weekdays”.">
         <Input value={s.name} onChange={(v) => set({ name: v })} maxLength={80} />
       </Field>
-      <h4 style={{ margin: '4px 0 8px' }}>Öffnungszeiten</h4>
+      <h4 style={{ margin: '4px 0 8px' }}>Opening hours</h4>
       <div className="tl-days">
         {DAYS.map(([k, label]) => {
           const iv: { from: string; to: string }[] = s.hours[k] ?? [];
@@ -96,17 +96,17 @@ function ScheduleDialog({ initial, meta, onClose, onSaved }: { initial: any | nu
           );
         })}
       </div>
-      <p className="muted small">Ein Zeitraum über Mitternacht (22:00 bis 02:00) gilt bis zum nächsten Morgen.</p>
-      <h4 style={{ margin: '14px 0 8px' }}>Feiertage</h4>
-      <Check checked={s.german_holidays.enabled} onChange={(on) => set({ german_holidays: { ...s.german_holidays, enabled: on } })} label="Gesetzliche Feiertage gelten als geschlossen" />
+      <p className="muted small">A span past midnight (22:00 to 02:00) runs until the next morning.</p>
+      <h4 style={{ margin: '14px 0 8px' }}>Holidays</h4>
+      <Check checked={s.german_holidays.enabled} onChange={(on) => set({ german_holidays: { ...s.german_holidays, enabled: on } })} label="Public holidays count as closed" />
       {s.german_holidays.enabled && (
         <div className="cr-form-row">
-          <Field label="Bundesland" hint="Ohne Auswahl gelten nur die bundesweiten Feiertage.">
-            <Select value={s.german_holidays.state} onChange={(v) => set({ german_holidays: { ...s.german_holidays, state: v } })} placeholder="nur bundesweite" options={meta.states.map((x) => [x.code, x.name])} />
+          <Field label="Federal state" hint="With no selection, only nationwide holidays apply.">
+            <Select value={s.german_holidays.state} onChange={(v) => set({ german_holidays: { ...s.german_holidays, state: v } })} placeholder="nationwide only" options={meta.states.map((x) => [x.code, x.name])} />
           </Field>
           <Field label="Zur Kontrolle">
             <button type="button" className="btn secondary" onClick={showYear}>
-              Feiertage dieses Jahres anzeigen
+              Show this year’s holidays
             </button>
           </Field>
         </div>
@@ -120,21 +120,21 @@ function ScheduleDialog({ initial, meta, onClose, onSaved }: { initial: any | nu
           ))}
         </div>
       )}
-      <h4 style={{ margin: '14px 0 8px' }}>Eigene Feiertage und Sonderzeiten</h4>
+      <h4 style={{ margin: '14px 0 8px' }}>Custom holidays and special hours</h4>
       {s.holidays.map((h: any, i: number) => (
         <div className="tl-holi" key={i}>
           <Input value={h.date} onChange={(v) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, date: v } : x)) })} placeholder="24-12 or 2026-12-24" aria-label="Date" />
-          <Input value={h.name} onChange={(v) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, name: v } : x)) })} placeholder="Name, z. B. Betriebsferien" aria-label="Name" />
+          <Input value={h.name} onChange={(v) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, name: v } : x)) })} placeholder="Name, e.g. company holidays" aria-label="Name" />
           <Check checked={h.closed !== false} onChange={(on) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, closed: on, intervals: on ? [] : x.intervals?.length ? x.intervals : [{ from: '10:00', to: '14:00' }] } : x)) })} label="closed" />
-          <button className="icon-btn" aria-label="Eintrag entfernen" onClick={() => set({ holidays: s.holidays.filter((_: any, j: number) => j !== i) })}>
+          <button className="icon-btn" aria-label="Remove entry" onClick={() => set({ holidays: s.holidays.filter((_: any, j: number) => j !== i) })}>
             ✕
           </button>
           {h.closed === false && (
             <span className="cr-line" style={{ gridColumn: '1 / -1' }}>
-              <span className="muted">Sonderzeit</span>
-              <Input type="time" value={h.intervals?.[0]?.from ?? '10:00'} onChange={(v) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, intervals: [{ from: v, to: x.intervals?.[0]?.to ?? '14:00' }] } : x)) })} aria-label="Sonderzeit von" />
+              <span className="muted">Special hours</span>
+              <Input type="time" value={h.intervals?.[0]?.from ?? '10:00'} onChange={(v) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, intervals: [{ from: v, to: x.intervals?.[0]?.to ?? '14:00' }] } : x)) })} aria-label="Special hours from" />
               <span className="muted">bis</span>
-              <Input type="time" value={h.intervals?.[0]?.to ?? '14:00'} onChange={(v) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, intervals: [{ from: x.intervals?.[0]?.from ?? '10:00', to: v }] } : x)) })} aria-label="Sonderzeit bis" />
+              <Input type="time" value={h.intervals?.[0]?.to ?? '14:00'} onChange={(v) => set({ holidays: s.holidays.map((x: any, j: number) => (j === i ? { ...x, intervals: [{ from: x.intervals?.[0]?.from ?? '10:00', to: v }] } : x)) })} aria-label="Special hours until" />
             </span>
           )}
         </div>
@@ -142,7 +142,7 @@ function ScheduleDialog({ initial, meta, onClose, onSaved }: { initial: any | nu
       <button className="btn small secondary" onClick={() => set({ holidays: [...s.holidays, { date: '', name: '', closed: true, intervals: [] }] })}>
         ＋ Eintrag
       </button>
-      <p className="muted small">„24-12“ gilt jedes Jahr, „2026-12-24“ nur einmal. Eigene Einträge gehen den gesetzlichen Feiertagen vor.</p>
+      <p className="muted small">“24-12” applies every year, “2026-12-24” only once. Custom entries override public holidays.</p>
     </Modal>
   );
 }
@@ -156,11 +156,11 @@ function Schedules({ meta, reloadMeta }: { meta: Meta; reloadMeta: () => void })
     <>
       <Panel
         title="Schedules"
-        sub="when is geöffnet – with Pausen, gesetzlichen Feiertagen and eigenen Sonderzeiten. a Telefonmenü fragt the Zeitplan ab and verzweigt."
+        sub="When you are open – with breaks, public holidays and your own special hours. A phone menu checks the schedule and branches."
         wide
         actions={
           <button className="btn" onClick={() => setEdit('new')} data-tour="sched-new">
-            <Icon name="plus" size={14} /> Neuer Zeitplan
+            <Icon name="plus" size={14} /> New schedule
           </button>
         }
       >
@@ -172,13 +172,13 @@ function Schedules({ meta, reloadMeta }: { meta: Meta; reloadMeta: () => void })
                 onClick={() => setEdit(s)}
                 side={
                   <>
-                    <Badge tone={s.state_now.state === 'open' ? 'green' : 'gray'}>{s.state_now.state === 'open' ? 'jetzt geöffnet' : s.state_now.reason || 'jetzt geschlossen'}</Badge>
+                    <Badge tone={s.state_now.state === 'open' ? 'green' : 'gray'}>{s.state_now.state === 'open' ? 'open now' : s.state_now.reason || 'closed now'}</Badge>
                     <button
                       className="icon-btn"
-                      aria-label={`${s.name} löschen`}
+                      aria-label={`Delete ${s.name}`}
                       onClick={async (e) => {
                         e.stopPropagation();
-                        if (confirmAsk(`Zeitplan „${s.name}“ löschen?`) && (await act(() => api.del(`/api/telephony/schedules/${s.id}`), 'Deleted'))) reload();
+                        if (confirmAsk(`Delete schedule “${s.name}”?`) && (await act(() => api.del(`/api/telephony/schedules/${s.id}`), 'Deleted'))) reload();
                       }}
                     >
                       <Icon name="trash" size={16} />
@@ -196,7 +196,7 @@ function Schedules({ meta, reloadMeta }: { meta: Meta; reloadMeta: () => void })
             ))}
           </div>
         ) : (
-          <Empty>Noch kein Zeitplan. Ohne Zeitplan nutzt ein Menü die Geschäftszeiten aus den Telefonie-Einstellungen.</Empty>
+          <Empty>No schedule yet. Without one, a menu uses business hours from telephony settings.</Empty>
         )}
       </Panel>
       {edit && <ScheduleDialog initial={edit === 'new' ? null : edit} meta={meta} onClose={() => setEdit(null)} onSaved={reload} />}
@@ -241,12 +241,12 @@ function GroupDialog({ initial, onClose, onSaved }: { initial: any | null; onClo
   const others = (m.users as any[]).length;
   return (
     <Modal
-      title={initial ? `Gruppe: ${initial.name}` : 'new Ruf-Gruppe or Warteschlange'}
+      title={initial ? `Group: ${initial.name}` : 'New ring group or queue'}
       wide
       onClose={onClose}
       footer={
         <button className="btn" disabled={!cur.name.trim() || !cur.members.length} onClick={save}>
-          Speichern
+          Save
         </button>
       }
     >
@@ -254,27 +254,27 @@ function GroupDialog({ initial, onClose, onSaved }: { initial: any | null; onClo
         <Field label="Name">
           <Input value={cur.name} onChange={(v) => set({ name: v })} maxLength={80} placeholder="z. B. Support" />
         </Field>
-        <Field label="Type" hint={queue ? 'Anrufer warten mit Musik, bis jemand frei ist.' : 'Es klingelt einmal in the Runde, then the Überlauf.'}>
-          <Select value={cur.kind} onChange={(v) => set({ kind: v })} options={[['queue', 'Warteschlange (Anrufer warten)'], ['group', 'Ruf-Gruppe (eine Runde)']]} />
+        <Field label="Type" hint={queue ? 'Callers wait with music until someone is free.' : 'It rings once round the group, then overflow.'}>
+          <Select value={cur.kind} onChange={(v) => set({ kind: v })} options={[['queue', 'Queue (callers wait)'], ['group', 'Ring group (one round)']]} />
         </Field>
         <Field label="Verteilung">
           <Select value={cur.strategy} onChange={(v) => set({ strategy: v })} options={m.strategies.map((s: any) => [s.key, s.label])} />
         </Field>
       </div>
-      <h4 style={{ margin: '4px 0 8px' }}>Mitglieder</h4>
-      <p className="muted small">Personen klingeln im Browser-Telefon – nur, solange sie dort erreichbar und nicht im Urlaub oder in einem anderen Gespräch sind. Nummern klingeln immer.</p>
+      <h4 style={{ margin: '4px 0 8px' }}>Members</h4>
+      <p className="muted small">People ring on the browser phone – only while they are reachable there and not on leave or on another call. Numbers always ring.</p>
       <div className="cr-lines" style={{ marginBottom: 10 }}>
         {m.users.map((u: any) => (
           <Check key={u.id} checked={has('user', u.id)} onChange={(on) => toggleUser(u, on)} label={u.name} />
         ))}
-        {!others && <span className="muted small">Noch keine Teammitglieder in diesem Projekt.</span>}
+        {!others && <span className="muted small">No team members in this project yet.</span>}
       </div>
       <div className="cr-line">
         <div className="grow">
-          <Input value={numText} onChange={setNumText} placeholder="Nummer(n) hinzufügen, z. B. +49151…" onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addNumbers())} aria-label="Nummern" />
+          <Input value={numText} onChange={setNumText} placeholder="Add number(s), e.g. +447…" onKeyDown={(e) => e.key === 'Enter' && (e.preventDefault(), addNumbers())} aria-label="Numbers" />
         </div>
         <button className="btn secondary" onClick={addNumbers} disabled={!numText.trim()}>
-          Hinzufügen
+          Add
         </button>
       </div>
       {cur.members.length > 0 && (
@@ -283,7 +283,7 @@ function GroupDialog({ initial, onClose, onSaved }: { initial: any | null; onClo
             <li key={`${x.type}:${x.id}`}>
               <span className="cr-line">
                 <span className="grow">
-                  {x.name} <span className="muted small">{x.type === 'user' ? 'Browser-Telefon' : 'Number'}</span>
+                  {x.name} <span className="muted small">{x.type === 'user' ? 'Browser phone' : 'Number'}</span>
                 </span>
                 {cur.strategy !== 'simultaneous' && (
                   <>
@@ -308,7 +308,7 @@ function GroupDialog({ initial, onClose, onSaved }: { initial: any | null; onClo
           <Input type="number" min={5} max={60} value={cur.ring_timeout} onChange={(v) => set({ ring_timeout: Number(v) })} />
         </Field>
         {queue && (
-          <Field label="Längste Wartezeit (Sekunden)" hint="Danach greift the Überlauf.">
+          <Field label="Longest wait (seconds)" hint="Then overflow applies.">
             <Input type="number" min={10} max={900} value={cur.max_wait} onChange={(v) => set({ max_wait: Number(v) })} />
           </Field>
         )}
@@ -316,14 +316,14 @@ function GroupDialog({ initial, onClose, onSaved }: { initial: any | null; onClo
       {queue && (
         <>
           <div className="cr-form-row">
-            <Field label="Wartemusik" hint="Eigene Musik lädst du in Reiter „Audio“ hoch.">
+            <Field label="Hold music" hint="Upload your own music under the “Audio” tab.">
               <Select value={cur.hold_audio_id} onChange={(v) => set({ hold_audio_id: v })} placeholder="Eingebaute Melodie" options={m.hold_audio.map((a: any) => [a.id, `${a.name} (${a.duration_s} s)`])} />
             </Field>
-            <Field label="Begrüßung vor the Warten (optional)">
-              <Input value={cur.welcome} onChange={(v) => set({ welcome: v })} maxLength={500} placeholder="Alle Mitarbeiter are in Gespräch." />
+            <Field label="Greeting before waiting (optional)">
+              <Input value={cur.welcome} onChange={(v) => set({ welcome: v })} maxLength={500} placeholder="All colleagues are on a call." />
             </Field>
           </div>
-          <Check checked={cur.announce_position} onChange={(v) => set({ announce_position: v })} label="Platz in der Warteschlange ansagen" />
+          <Check checked={cur.announce_position} onChange={(v) => set({ announce_position: v })} label="Announce place in the queue" />
         </>
       )}
       <h4 style={{ margin: '14px 0 8px' }}>{queue ? 'Wenn the Wartezeit um is or niemand erreichbar is' : 'If no one answers'}</h4>
@@ -346,7 +346,7 @@ function GroupDialog({ initial, onClose, onSaved }: { initial: any | null; onClo
         )}
       </div>
       {(o.kind === 'voicemail' || o.kind === 'hangup' || o.kind === 'number') && (
-        <Field label="Ansage dazu (optional)">
+        <Field label="Announcement for that (optional)">
           <Textarea value={o.say} onChange={(v) => set({ overflow: { ...o, say: v } })} rows={2} />
         </Field>
       )}
@@ -370,8 +370,8 @@ function GroupStats({ id }: { id: string }) {
   return (
     <SortableGrid id="calls-routing.stats" className="stats" style={{ marginTop: 10 }}>
       <Stat label="Anrufe (30 Tage)" value={s.offered} sub={`${s.answered} angenommen`} />
-      <Stat label="Aufgelegt beim Warten" value={s.abandoned} sub={s.overflowed ? `${s.overflowed} über den Überlauf` : undefined} />
-      <Stat label="Wartezeit" value={dur(s.avg_wait)} sub={`längste ${dur(s.max_wait)}`} />
+      <Stat label="Hung up while waiting" value={s.abandoned} sub={s.overflowed ? `${s.overflowed} via overflow` : undefined} />
+      <Stat label="Wait time" value={dur(s.avg_wait)} sub={`longest ${dur(s.max_wait)}`} />
       <Stat label="In 20 s angenommen" value={pct(s.service_level)} sub={s.by_member.length ? s.by_member.map((m: any) => `${m.name} ${m.answered}`).join(' · ') : undefined} />
     </SortableGrid>
   );
@@ -386,12 +386,12 @@ function Groups({ reloadMeta }: { reloadMeta: () => void }) {
   return (
     <>
       <Panel
-        title="Ruf-Gruppen and Warteschlangen"
-        sub="Mehrere Personen or Nummern for einen Anruf: alle gleichzeitig, the Reihe after or reihum. In the Warteschlange hören Anrufer Musik and ihren Platz, until jemand frei is."
+        title="Ring groups and queues"
+        sub="Several people or numbers for one call: all at once, in order or round-robin. In a queue, callers hear music and their place until someone is free."
         wide
         actions={
           <button className="btn" onClick={() => setEdit('new')} data-tour="group-new">
-            <Icon name="plus" size={14} /> Neue Gruppe
+            <Icon name="plus" size={14} /> New group
           </button>
         }
       >
@@ -409,10 +409,10 @@ function Groups({ reloadMeta }: { reloadMeta: () => void }) {
                       </button>
                       <button
                         className="icon-btn"
-                        aria-label={`${g.name} löschen`}
+                        aria-label={`Delete ${g.name}`}
                         onClick={async (e) => {
                           e.stopPropagation();
-                          if (confirmAsk(`„${g.name}“ löschen?`) && (await act(() => api.del(`/api/telephony/groups/${g.id}`), 'Deleted'))) reload();
+                          if (confirmAsk(`Delete “${g.name}”?`) && (await act(() => api.del(`/api/telephony/groups/${g.id}`), 'Deleted'))) reload();
                         }}
                       >
                         <Icon name="trash" size={16} />
@@ -420,7 +420,7 @@ function Groups({ reloadMeta }: { reloadMeta: () => void }) {
                     </>
                   }
                 >
-                  <strong>{g.name}</strong> <Badge tone={g.kind === 'queue' ? 'blue' : 'gray'}>{g.kind === 'queue' ? 'Warteschlange' : 'Ruf-Gruppe'}</Badge>
+                  <strong>{g.name}</strong> <Badge tone={g.kind === 'queue' ? 'blue' : 'gray'}>{g.kind === 'queue' ? 'Queue' : 'Ring group'}</Badge>
                   <div className="cr-sub">
                     {g.members.length} Mitglied{g.members.length === 1 ? '' : 'er'} · {g.members.map((m: any) => m.name).join(', ')}
                     {g.numbers.length > 0 && ` · Nummer ${g.numbers.map((n: any) => n.number).join(', ')}`}
@@ -431,7 +431,7 @@ function Groups({ reloadMeta }: { reloadMeta: () => void }) {
             ))}
           </div>
         ) : (
-          <Empty>Noch keine Gruppe. Lege ein Team an, das gemeinsam Anrufe annimmt.</Empty>
+          <Empty>No group yet. Create a team that takes calls together.</Empty>
         )}
       </Panel>
       {edit && <GroupDialog initial={edit === 'new' ? null : edit} onClose={() => setEdit(null)} onSaved={reload} />}
@@ -441,7 +441,7 @@ function Groups({ reloadMeta }: { reloadMeta: () => void }) {
 
 // --- audio --------------------------------------------------------------------------------------------------------------------
 
-const KIND: Record<string, string> = { greeting: 'Ansage', hold: 'Wartemusik', drop: 'Voicemail-Drop' };
+const KIND: Record<string, string> = { greeting: 'Announcement', hold: 'Hold music', drop: 'Voicemail drop' };
 
 function Audio({ reloadMeta }: { reloadMeta: () => void }) {
   const list = useLoad(() => api.get('/api/telephony/audio'), []);
@@ -454,7 +454,7 @@ function Audio({ reloadMeta }: { reloadMeta: () => void }) {
   const reload = () => (void list.reload(), reloadMeta());
   const upload = async () => {
     const f = file.current?.files?.[0];
-    if (!f) return toast('Please a MP3- or WAV-Datei wählen.');
+    if (!f) return toast('Please choose an MP3 or WAV file.');
     setBusy(true);
     const r = await act(() => uploadRaw(`/api/telephony/audio?kind=${kind}&name=${encodeURIComponent(name.trim() || f.name.replace(/\.[^.]+$/, ''))}`, f), 'Hochgeladen');
     setBusy(false);
@@ -476,12 +476,12 @@ function Audio({ reloadMeta }: { reloadMeta: () => void }) {
   };
   return (
     <div className="cr-panels two">
-      <Panel title="Neue Audiodatei" sub="Twilio spielt MP3 and WAV ab. Ansagen for Menüs, Musik for the Warteschlange, Voicemail-Drops for the Power-Dialer." tour="audio-new">
+      <Panel title="New audio file" sub="Twilio plays MP3 and WAV. Announcements for menus, music for the queue, voicemail drops for the power dialler." tour="audio-new">
         <Field label="Type">
           <Select value={kind} onChange={setKind} options={Object.entries(KIND)} />
         </Field>
         <Field label="Name">
-          <Input value={name} onChange={setName} maxLength={80} placeholder="z. B. Begrüßung Hauptnummer" />
+          <Input value={name} onChange={setName} maxLength={80} placeholder="e.g. Main number greeting" />
         </Field>
         <Field label="file hochladen (MP3 or WAV)">
           <input ref={file} type="file" accept="audio/mpeg,audio/wav,audio/x-wav,.mp3,.wav" />
@@ -497,7 +497,7 @@ function Audio({ reloadMeta }: { reloadMeta: () => void }) {
           <Icon name="audio" size={14} /> Aufnahme erzeugen
         </button>
       </Panel>
-      <Panel title="Deine Dateien" sub={list.data.default_hold ? 'Ohne eigene Wartemusik spielt die Warteschlange eine eingebaute Melodie.' : undefined} wide>
+      <Panel title="Your files" sub={list.data.default_hold ? 'Without your own hold music, the queue plays a built-in tune.' : undefined} wide>
         {list.data.audio.length ? (
           <div className="cr-list">
             {list.data.audio.map((a: any) => (
@@ -506,8 +506,8 @@ function Audio({ reloadMeta }: { reloadMeta: () => void }) {
                 side={
                   <button
                     className="icon-btn"
-                    aria-label={`${a.name} löschen`}
-                    onClick={async () => confirmAsk(`„${a.name}“ löschen?`) && (await act(() => api.del(`/api/telephony/audio/${a.id}`), 'Deleted')) && reload()}
+                    aria-label={`Delete ${a.name}`}
+                    onClick={async () => confirmAsk(`Delete “${a.name}”?`) && (await act(() => api.del(`/api/telephony/audio/${a.id}`), 'Deleted')) && reload()}
                   >
                     <Icon name="trash" size={16} />
                   </button>
@@ -520,7 +520,7 @@ function Audio({ reloadMeta }: { reloadMeta: () => void }) {
             ))}
           </div>
         ) : (
-          <Empty>Noch keine eigenen Dateien.</Empty>
+          <Empty>No custom files yet.</Empty>
         )}
       </Panel>
     </div>
@@ -534,7 +534,7 @@ export function CallsRouting({ tab, meta, reloadMeta }: { tab: 'schedules' | 'gr
       {tab === 'groups' && <Groups reloadMeta={reloadMeta} />}
       {tab === 'audio' && <Audio reloadMeta={reloadMeta} />}
       <Callout>
-        Welche Nummer in welches Menü, welche Gruppe oder zu welcher Person führt, stellst du unter <strong>Anrufe → Nummern</strong> ein.
+        Which number leads into which menu, group or person is set under <strong>Calls → Numbers</strong>.
       </Callout>
     </>
   );

@@ -64,7 +64,7 @@ export function CallNotesModal({ call, onClose }: { call: { id: string; contact_
   );
 }
 
-const ROUTE: Record<string, string> = { ivr: 'Phone menu', group: 'Group', ai: 'AI phone agent', voicemail: 'Voicemail', forward: 'Weiterleitung', user: 'Person' };
+const ROUTE: Record<string, string> = { ivr: 'Phone menu', group: 'Group', ai: 'AI phone agent', voicemail: 'Voicemail', forward: 'Forwarding', user: 'Person' };
 
 /** Extra lines under the number: the way through the menu, the campaign, the tracking number, the notice. */
 export function CallMeta({ c }: { c: any }) {

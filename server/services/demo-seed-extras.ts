@@ -123,7 +123,7 @@ export async function seedCallScript(k: Kit) {
   await k.call('POST', '/api/call-scripts', {
     name: k.plan.script,
     steps: [
-      { id: 'start', title: 'Begruessung', text: `Hallo, hier ist {{user.name}} von ${k.plan.name}. Sie hatten bei uns angefragt – passt es gerade fuer fuenf Minuten?`, options: [{ label: 'Ja', next: 'bedarf' }, { label: 'Spaeter', next: 'rueckruf' }] },
+      { id: 'start', title: 'Greeting', text: `Hello, this is {{user.name}} from ${k.plan.name}. You enquired with us – is now a good time for five minutes?`, options: [{ label: 'Yes', next: 'bedarf' }, { label: 'Later', next: 'rueckruf' }] },
       { id: 'bedarf', title: 'Clarify needs', text: 'What exactly is it about, when should it be done, and is there already a budget?', options: [{ label: 'Fits us', next: 'termin' }, { label: 'Does not fit', next: '' }] },
       { id: 'termin', title: 'Book appointment', text: 'Then I will suggest an appointment – morning or afternoon?', options: [] },
       { id: 'rueckruf', title: 'Callback', text: 'When may I call you back? I will add it as a task.', options: [] },

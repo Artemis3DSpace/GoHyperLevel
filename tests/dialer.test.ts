@@ -41,7 +41,7 @@ describe('calling window (pure)', () => {
     expect(sat.next).toBe('2026-10-12T07:00:00.000Z'); // Monday 09:00
     const holiday = callingWindow(s, TZ, new Date('2026-12-25T09:00:00Z'));
     expect(holiday).toMatchObject({ open: false });
-    expect(holiday.reason).toContain('Feiertag (1. Weihnachtstag)');
+    expect(holiday.reason).toContain('Public holiday (1. Weihnachtstag)');
     expect(holiday.next).toBe('2026-12-28T08:00:00.000Z');
     // Fronleichnam only counts with the right state.
     expect(callingWindow({ ...s, holiday_state: 'BY' }, TZ, new Date('2026-06-04T09:00:00Z')).open).toBe(false);
@@ -110,7 +110,7 @@ describe('the queue (pure)', () => {
     expect(() => cleanDialerSettings({ days: [] }, cur)).toThrow(/Wochentag/);
     expect(() => cleanDialerSettings({ from: '20:00', to: '09:00' }, cur)).toThrow(/Ende der Anrufzeit/);
     expect(() => cleanDialerSettings({ holiday_state: 'XX' }, cur)).toThrow(/Bundesland/);
-    expect(() => cleanDialerSettings({ consent_policy: 'egal' }, cur)).toThrow(/Einwilligungsregel/);
+    expect(() => cleanDialerSettings({ consent_policy: 'egal' }, cur)).toThrow(/Consent rule/);
     expect(() => cleanDialerSettings({ dispositions: [{ key: 'ok', label: 'OK', kind: 'final' }] }, cur)).toThrow(/nicht mehr anrufen/);
     expect(() => cleanDialerSettings({ dispositions: [{ key: 'A b', label: 'x', kind: 'final', dnd: true }] }, cur)).toThrow(/Schlüssel/);
     expect(cleanDialerSettings({ dispositions: [{ key: 'stop', label: 'Stop', kind: 'final', dnd: true }, { key: 'hot', label: 'Heiß', kind: 'final', positive: true, tag: 'heiss' }] }, cur).dispositions).toHaveLength(2);
@@ -238,7 +238,7 @@ describe('power dialer', () => {
     expect(t.app.db.get('SELECT disposition FROM calls WHERE id = ?', ids.annaCall)!.disposition).toBe('no_answer');
     expect(t.app.db.get('SELECT body FROM notes WHERE contact_id = ?', ids.anna)!.body).toContain('Mailbox ohne Ansage');
     await t.app.events.flush();
-    expect(events.find((e) => e.type === 'dialer.disposition')!.data).toMatchObject({ contactId: ids.anna, disposition: 'no_answer', label: 'Nicht erreicht', attempts: 1 });
+    expect(events.find((e) => e.type === 'dialer.disposition')!.data).toMatchObject({ contactId: ids.anna, disposition: 'no_answer', label: 'No answer', attempts: 1 });
     expect((await t.api.post(`/api/dialer/items/${annaItem}/disposition`, { code: 'gibtsnicht' })).status).toBe(400);
     // Two hours later Anna is due again (and goes before fresh entries); two more misses use up the attempts.
     pinClock('2026-10-05T10:05:00Z');
