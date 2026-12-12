@@ -5,7 +5,7 @@
  * `[bitte ergänzen: …]` and listed in `missing`. modules/legal-pages.ts collects the facts and serves them.
  */
 
-export const LEGAL_NOTICE = 'Entwurf – keine Rechtsberatung. Diese Vorlage wurde automatisch aus deinen Angaben und den aktiv genutzten Funktionen erstellt. Bitte prüfe jeden Abschnitt, ergänze die markierten Stellen und lass den Text von einer Rechtsanwältin oder einem Rechtsanwalt bzw. dem Datenschutzbeauftragten prüfen, bevor du ihn veröffentlichst oder unterschreibst.';
+export const LEGAL_NOTICE = 'Draft – not legal advice. This template was generated automatically from your details and the features you use. Review every section, fill in the marked gaps, and have the text checked by a solicitor or your data protection officer before you publish or sign it.';
 
 export const FORMS = ['einzel', 'gbr', 'ek', 'ug', 'gmbh', 'ag', 'verein', 'freiberuf', 'sonstige'] as const;
 export type LegalForm = (typeof FORMS)[number];

@@ -11,7 +11,7 @@ import type { FormKind, SiteTemplate } from './site-templates-kit.js';
  */
 
 export const TEMPLATES: SiteTemplate[] = [...SITE_TEMPLATES, ...FUNNEL_TEMPLATES];
-export const CATEGORIES = ['Dienstleistung', 'Handwerk & Lokal', 'Gesundheit', 'Immobilien', 'Verkauf & Kurse', 'Events & Webinare', 'Lead-Funnel', 'Persönlich'];
+export const CATEGORIES = ['Services', 'Trades & local', 'Health', 'Property', 'Sales & courses', 'Events & webinars', 'Lead funnel', 'Personal'];
 export const templateOf = (id: unknown) => TEMPLATES.find((t) => t.id === id);
 
 export function templateMeta(t: SiteTemplate) {
@@ -24,7 +24,7 @@ export function templateMeta(t: SiteTemplate) {
     tags: t.tags,
     color: t.tokens.colors?.brand ?? '#2563eb',
     surface: t.tokens.colors?.surface ?? '#f3f4f6',
-    pages: t.pages.map((p) => ({ name: p.name, slug: p.slug, legal: ['impressum', 'datenschutz', 'widerruf'].includes(p.slug) })),
+    pages: t.pages.map((p) => ({ name: p.name, slug: p.slug, legal: ['imprint', 'privacy', 'cancellation', 'impressum', 'datenschutz', 'widerruf'].includes(p.slug) })),
     needs: t.needs,
     legal: t.legal,
     collections: (t.collections ?? []).map((c) => c.preset),

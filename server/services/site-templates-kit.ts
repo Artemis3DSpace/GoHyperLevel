@@ -40,7 +40,8 @@ export interface SiteTemplate {
   /** path of the page the form sends people to after submitting */
   thanks?: string;
   /** legal pages that are in the template (filled from the company data when it is known) */
-  legal: ('impressum' | 'datenschutz' | 'widerruf')[];
+  /** Page path slugs for legal pages (English); generator kinds still map via LEGAL_SLUG. */
+  legal: ('imprint' | 'privacy' | 'cancellation')[];
   search?: boolean;
 }
 
@@ -120,7 +121,7 @@ export function testimonials(title: string, items: [quote: string, author: strin
 export const pricing = (title: string, plans: { name: string; price: string; features: string; button: string; to: string }[], o: B = {}): B =>
   section(row([col(12, [{ type: 'pricing', heading: title, align: 'center', padding: 0, items: plans.map((x) => ({ name: x.name, price: x.price, features: x.features, button_text: x.button, button_url: x.to })) }])]), { bg: o.bg ?? 'token:bg', ...o });
 
-export const faq = (items: [string, string][], title = 'Häufige Fragen', o: B = {}): B =>
+export const faq = (items: [string, string][], title = 'Frequently asked questions', o: B = {}): B =>
   section(row([col(12, [{ type: 'faq', heading: title, padding: 0, items: items.map(([q, a]) => ({ q, a })) }])]), { width: 'narrow', bg: o.bg ?? 'token:bg', ...o });
 
 export const ctaBand = (title: string, text: string, button: [string, string], o: B = {}): B =>
@@ -143,7 +144,10 @@ export const card = (blocks: B[], o: B = {}): B => ({ bg: 'token:surface', pad: 
 // --- legal pages ---------------------------------------------------------------------------------------------------------
 
 /** Placeholder pages the legal generator recognises and fills from the company data (modules/legal-pages.ts). */
-export const IMPRESSUM: TemplatePage = { name: 'Impressum', slug: 'impressum', seo: { title: 'Impressum', noindex: false }, blocks: [h('Impressum', 1), p('Angaben gemäß § 5 DDG\n\nName\nStraße\nPLZ Ort')] };
-export const DATENSCHUTZ: TemplatePage = { name: 'Datenschutz', slug: 'datenschutz', seo: { title: 'Datenschutzerklärung' }, blocks: [h('Datenschutzerklärung', 1), p('Hier deine Datenschutzerklärung einfügen.')] };
-export const WIDERRUF: TemplatePage = { name: 'Widerruf', slug: 'widerruf', seo: { title: 'Widerrufsbelehrung' }, blocks: [h('Widerrufsbelehrung', 1), p('Hier deine Widerrufsbelehrung einfügen.')] };
+export const IMPRESSUM: TemplatePage = { name: 'Imprint', slug: 'imprint', seo: { title: 'Imprint', noindex: false }, blocks: [h('Imprint', 1), p('Legal notice (e.g. under applicable company law)\n\nName\nStreet\nPostcode City')] };
+export const DATENSCHUTZ: TemplatePage = { name: 'Privacy', slug: 'privacy', seo: { title: 'Privacy notice' }, blocks: [h('Privacy notice', 1), p('Insert your privacy notice here.')] };
+export const WIDERRUF: TemplatePage = { name: 'Cancellation', slug: 'cancellation', seo: { title: 'Cancellation policy' }, blocks: [h('Cancellation policy', 1), p('Insert your cancellation / withdrawal policy here.')] };
+/** Legal document kind (Consent & legal) → English page path. */
+export const LEGAL_SLUG: Record<string, string> = { impressum: 'imprint', datenschutz: 'privacy', widerruf: 'cancellation', imprint: 'imprint', privacy: 'privacy', cancellation: 'cancellation' };
+export const LEGAL_KIND: Record<string, string> = { imprint: 'impressum', privacy: 'datenschutz', cancellation: 'widerruf', impressum: 'impressum', datenschutz: 'datenschutz', widerruf: 'widerruf' };
 export const legalPages = (withdrawal = false): TemplatePage[] => [IMPRESSUM, DATENSCHUTZ, ...(withdrawal ? [WIDERRUF] : [])];

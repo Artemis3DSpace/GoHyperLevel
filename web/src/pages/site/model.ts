@@ -225,7 +225,7 @@ export function labelOf(n: Block): string {
   const t = tr('sites');
   const k = kindOf(n);
   if (k === 'section') return n.name || t('Section');
-  if (k === 'row') return t.plural((n.cols ?? []).length, { one: 'Zeile · {n} Spalte', other: 'Row · {n} columns' });
+  if (k === 'row') return t.plural((n.cols ?? []).length, { one: 'Row · {n} column', other: 'Row · {n} columns' });
   if (k === 'col') return t('Column · {span}/12', { span: n.span ?? '' });
   return String(n.heading || n.text || n.title || n.quote || n.button_text || n.name || '').replace(/\s+/g, ' ').slice(0, 40);
 }

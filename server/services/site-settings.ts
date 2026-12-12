@@ -47,7 +47,7 @@ export function cleanMenus(v: unknown): Record<string, MenuItem[]> {
   if (!v || typeof v !== 'object') return {};
   const out: Record<string, MenuItem[]> = {};
   for (const [name, items] of Object.entries(v as Record<string, unknown>).slice(0, 8)) {
-    if (!MENU_NAME.test(name)) throw bad(`Menü-Name „${name}“: nur Kleinbuchstaben, Ziffern, - und _`);
+    if (!MENU_NAME.test(name)) throw bad(`Menu name “${name}”: only lower-case letters, digits, - and _`);
     out[name] = cleanMenuItems(items);
   }
   return out;

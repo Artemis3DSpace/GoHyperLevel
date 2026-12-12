@@ -211,7 +211,7 @@ export const legalPagesModule: Module = {
     // --- funnel pages ---------------------------------------------------------------------------------------------------
     /** Name and one way to reach the company: the least a legal page can start from. */
     const ready = (p: LegalProfile) => !!p.company.trim() && (!!p.email || !!p.street);
-    const PLACEHOLDER = /Hier deine Datenschutzerklärung einfügen|Angaben gemäß § 5 DDG\s*\n+\s*Name\s*\n\s*Straße/;
+    const PLACEHOLDER = /Hier deine Datenschutzerklärung einfügen|Insert your privacy notice here|Angaben gemäß § 5 DDG\s*\n+\s*Name\s*\n\s*Straße|Legal notice[\s\S]*?Name\s*\n\s*Street/;
     const urlOf = (f: any, slug: string) => (f.domain ? `https://${f.domain}/${slug}` : `${app.baseUrl()}/p/${f.slug}/${slug}`);
 
     function applyToFunnel(locationId: string, funnelId: string, kinds: string[], overwrite: boolean) {
@@ -221,19 +221,23 @@ export const legalPagesModule: Module = {
       // Without any company data the placeholder stays – a generated text full of gaps on a live page would be worse.
       if (!ready(profile)) return [];
       const out: { kind: string; page_id: string; url: string; created: boolean; updated: boolean }[] = [];
-      for (const kind of kinds.filter((k) => k === 'impressum' || k === 'datenschutz' || k === 'widerruf')) {
-        const slug = kind;
-        const doc = generate(locationId, kind);
+      for (const kind of kinds.filter((k) => k === 'impressum' || k === 'datenschutz' || k === 'widerruf' || k === 'imprint' || k === 'privacy' || k === 'cancellation')) {
+        const kindKey = ({ imprint: 'impressum', privacy: 'datenschutz', cancellation: 'widerruf' } as Record<string, string>)[kind] ?? kind;
+        const slug = ({ impressum: 'imprint', datenschutz: 'privacy', widerruf: 'cancellation' } as Record<string, string>)[kindKey] ?? kindKey;
+        const doc = generate(locationId, kindKey);
         const blocks = docToBlocks(doc).map((b) => ({ ...b, id: id(8) }));
-        const page = parseJson(db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug), ['blocks', 'seo']);
+        const legacy = ({ imprint: 'impressum', privacy: 'datenschutz', cancellation: 'widerruf' } as Record<string, string>)[slug];
+        const page = parseJson(db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, slug) ?? (legacy ? db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? AND slug = ?', f.id, legacy) : undefined), ['blocks', 'seo']);
         if (!page) {
           const pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM funnel_pages WHERE funnel_id = ?', f.id)!.n;
           const pid = id();
-          db.insert('funnel_pages', { id: pid, location_id: locationId, funnel_id: f.id, name: DOC_LABEL[kind as DocKind].replace(/ \(.*/, ''), slug, position: pos, blocks, seo: { title: doc.title }, created_at: now(), updated_at: now() });
-          out.push({ kind, page_id: pid, url: urlOf(f, slug), created: true, updated: false });
+          db.insert('funnel_pages', { id: pid, location_id: locationId, funnel_id: f.id, name: DOC_LABEL[kindKey as DocKind].replace(/ \(.*/, ''), slug, position: pos, blocks, seo: { title: doc.title }, created_at: now(), updated_at: now() });
+          out.push({ kind: kindKey, page_id: pid, url: urlOf(f, slug), created: true, updated: false });
         } else if (overwrite || PLACEHOLDER.test((page.blocks as any[]).map((b) => String(b?.text ?? '')).join('\n'))) {
-          db.update('funnel_pages', page.id, { blocks, updated_at: now() });
-          out.push({ kind, page_id: page.id, url: urlOf(f, slug), created: false, updated: true });
+          db.update('funnel_pages', page.id, { blocks, slug, updated_at: now() });
+          out.push({ kind: kindKey, page_id: page.id, url: urlOf(f, slug), created: false, updated: true });
+        } else if (page.slug !== slug) {
+          db.update('funnel_pages', page.id, { slug, updated_at: now() });
         }
       }
       if (out.length) {
@@ -241,7 +245,7 @@ export const legalPagesModule: Module = {
         const s = f.settings ?? {};
         if (!String(s.footer_text ?? '').trim()) {
           const base = f.domain ? '' : `/p/${f.slug}`;
-          const footer = [`[Impressum](${base}/impressum)`, `[Datenschutz](${base}/datenschutz)`, ...(factsOf(locationId).cmp ? ['[Cookie-Einstellungen](#cookie-settings)'] : [])].join(' · ');
+          const footer = [`[Imprint](${base}/imprint)`, `[Privacy](${base}/privacy)`, ...(factsOf(locationId).cmp ? ['[Cookie settings](#cookie-settings)'] : [])].join(' · ');
           db.update('funnels', f.id, { settings: { ...s, footer_text: footer }, updated_at: now() });
         }
         db.run('UPDATE funnels SET updated_at = ? WHERE id = ?', now(), f.id);
@@ -302,7 +306,7 @@ export const legalPagesModule: Module = {
       writable(ctx);
       const kinds = Array.isArray(ctx.body?.kinds) && ctx.body.kinds.length ? ctx.body.kinds.map(String) : ['impressum', 'datenschutz'];
       if (!db.get('SELECT 1 FROM funnels WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)) throw notFound('Funnel nicht gefunden');
-      if (!ready(profileOf(ctx.locationId).profile)) throw bad('Bitte erst die Firmendaten (Name, Anschrift oder E-Mail) unter „Einwilligung & Recht“ eintragen');
+      if (!ready(profileOf(ctx.locationId).profile)) throw bad('First enter the company details (name, address or email) under “Consent & legal”');
       return { pages: applyToFunnel(ctx.locationId, ctx.params.id, kinds, ctx.body?.overwrite === true) };
     });
 

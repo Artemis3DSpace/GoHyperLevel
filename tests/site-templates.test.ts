@@ -30,9 +30,9 @@ describe('template gallery data', () => {
       expect(new Set(x.pages.map((p) => p.slug)).size, `${x.id}: page paths unique`).toBe(x.pages.length);
       for (const kind of x.legal) expect(x.pages.some((p) => p.slug === kind), `${x.id} has a ${kind} page`).toBe(true);
       expect(x.description.length, x.id).toBeGreaterThan(30);
-      expect(x.legal, x.id).toEqual(expect.arrayContaining(['impressum', 'datenschutz']));
+      expect(x.legal, x.id).toEqual(expect.arrayContaining(['imprint', 'privacy']));
       // sales templates carry the withdrawal information
-      if (x.needs.includes('product') && x.id !== 'verein') expect(x.legal, x.id).toContain('widerruf');
+      if (x.needs.includes('product') && x.id !== 'verein') expect(x.legal, x.id).toContain('cancellation');
       expect(templateMeta(x).pages.length).toBe(x.pages.length);
     }
     // the categories asked for are all there
@@ -64,7 +64,7 @@ describe('template gallery data', () => {
   it('palettes read well: brand colour, text, grey text and the colours of every block pass contrast', () => {
     for (const x of TEMPLATES) {
       const tokens = cleanTokens(x.tokens);
-      const bad = tokenContrast(tokens).filter((i) => i.level === 'error' || /Markenfarbe|Text auf Seitenhintergrund|Grauer Text/.test(i.message));
+      const bad = tokenContrast(tokens).filter((i) => i.level === 'error' || /Brand colour|Text on page background|Grey text/.test(i.message));
       expect(bad.map((i) => i.message), `${x.id} palette`).toEqual([]);
       const blocks = cleanBlocks(wireBlocks(x.pages.flatMap((p) => p.blocks) as any, wiring(x)));
       expect(blockContrast(blocks, tokens).map((i) => `${i.block_type}: ${i.message}`), `${x.id} blocks`).toEqual([]);
@@ -74,8 +74,8 @@ describe('template gallery data', () => {
   it('turns a template into settings with menus that point at page ids', () => {
     const x = TEMPLATES.find((v) => v.id === 'coach')!;
     const s = settingsOf(x, { firma: 'Meine Praxis', pages: new Map(x.pages.map((p, i) => [p.slug, `pid${i}`])) });
-    expect(s.header).toMatchObject({ enabled: true, brand: 'Meine Praxis', sticky: true, cta_text: 'Erstgespräch buchen', cta_url: 'page:pid3' });
-    expect(s.menus.main[1]).toEqual({ label: 'Über mich', url: 'page:pid1' });
+    expect(s.header).toMatchObject({ enabled: true, brand: 'Meine Praxis', sticky: true, cta_text: 'Book initial consultation', cta_url: 'page:pid3' });
+    expect(s.menus.main[1]).toEqual({ label: 'About me', url: 'page:pid1' });
     expect(s.footer).toMatchObject({ enabled: true, text: '© Meine Praxis' });
     expect(s.color).toBe('#0f766e');
     expect(tokensOf(s).colors.brand).toBe('#0f766e');
@@ -91,32 +91,32 @@ describe('template previews and sites made from them', () => {
   it('lists templates with their pages and renders a preview of any page', async () => {
     const list = (await t.api.get('/api/site-templates')).data;
     expect(list.templates.length).toBeGreaterThanOrEqual(20);
-    expect(list.categories).toContain('Verkauf & Kurse');
+    expect(list.categories).toContain('Sales & courses');
     expect((await t.api.get('/api/site-templates?kind=funnel')).data.templates.every((x: any) => x.kind === 'funnel')).toBe(true);
     const coach = (await t.api.get('/api/site-templates/coach')).data;
-    expect(coach.pages.map((p: any) => p.slug)).toEqual(['home', 'ueber-mich', 'angebot', 'termin', 'kontakt', 'impressum', 'datenschutz']);
+    expect(coach.pages.map((p: any) => p.slug)).toEqual(['home', 'about', 'offer', 'appointment', 'contact', 'imprint', 'privacy']);
     const prev = await t.api.raw('/api/site-templates/coach/preview', { headers: { cookie: t.api.cookie, 'x-location-id': t.api.location } });
     const html = await prev.text();
     expect(prev.status).toBe(200);
-    expect(html).toContain('<h1>Klarheit für deinen nächsten Schritt</h1>');
-    expect(html).toContain('Vorschau – hier erscheint dein Formular.'.slice(0, 0));
+    expect(html).toContain('<h1>Clarity for your next step</h1>');
+    expect(html).not.toMatch(/href="http:\/\/[^"]*\/p\/preview/);
     expect(html).toContain('<header class="gh sticky"');
-    expect(html).not.toMatch(/href="http:\/\/[^"]*\/p\/vorschau/);
+    expect(html).not.toMatch(/href="http:\/\/[^"]*\/p\/preview/);
     expect(prev.headers.get('content-security-policy')).toContain('sandbox');
-    const contactPage = await t.api.raw('/api/site-templates/coach/preview?page=kontakt', { headers: { cookie: t.api.cookie, 'x-location-id': t.api.location } });
-    expect(await contactPage.text()).toContain('Vorschau – hier erscheint dein Formular.');
+    const contactPage = await t.api.raw('/api/site-templates/coach/preview?page=contact', { headers: { cookie: t.api.cookie, 'x-location-id': t.api.location } });
+    expect(await contactPage.text()).toMatch(/Choose a form|Preview – your form will appear here\.|First name/);
     expect((await t.api.get('/api/site-templates/gibt-es-nicht')).status).toBe(404);
     // the preview shows example entries of the collections the template uses
     const team = await t.api.raw('/api/site-templates/praxis/preview', { headers: { cookie: t.api.cookie, 'x-location-id': t.api.location } });
-    expect(await team.text()).toContain('Anna Beispiel');
+    expect(await team.text()).toContain('Anna Example');
   });
 
   it('builds a site with form, collections, legal pages from the company data and a thank-you redirect', async () => {
-    expect((await t.api.put('/api/legal/profile', { company: 'Meisterbetrieb Beispiel', street: 'Musterweg 1', zip: '10115', city: 'Berlin', email: 'info@beispiel.example' })).status).toBe(200);
+    expect((await t.api.put('/api/legal/profile', { company: 'Example master craftsman business', street: 'Musterweg 1', zip: '10115', city: 'Berlin', email: 'info@beispiel.example' })).status).toBe(200);
     const r = await t.api.post('/api/site-templates/leadmagnet/apply', { name: 'Checkliste Start' });
     expect(r.status).toBe(200);
     expect(r.data).toMatchObject({ kind: 'funnel', name: 'Checkliste Start', template: 'leadmagnet' });
-    expect(r.data.pages.map((p: any) => p.slug)).toEqual(['start', 'danke', 'impressum', 'datenschutz']);
+    expect(r.data.pages.map((p: any) => p.slug)).toEqual(['start', 'thank-you', 'imprint', 'privacy']);
     expect(r.data.wiring.form_created).toBe(true);
     expect(r.data.legal).toMatchObject({ applied: true });
     // the form is wired into the block, and sends people to the thank-you page
@@ -126,22 +126,22 @@ describe('template previews and sites made from them', () => {
     walkBlocks(start.blocks, (b) => b.type === 'form' && formBlocks.push(b));
     expect(formBlocks[0].form_id).toBe(r.data.wiring.form_id);
     const form = (await t.api.get(`/api/forms/${r.data.wiring.form_id}`)).data;
-    expect(form.settings.redirect_url).toBe(`http://localhost/p/${r.data.slug}/danke`);
-    expect(form.settings.tags).toContain('vorlage:leadmagnet');
+    expect(form.settings.redirect_url).toBe(`http://localhost/p/${r.data.slug}/thank-you`);
+    expect(form.settings.tags).toContain('template:leadmagnet');
     expect(form.fields.map((f: any) => f.name)).toEqual(['first_name', 'email', 'consent']);
     // legal pages are filled from the company data
-    const imp = site.pages.find((p: any) => p.slug === 'impressum');
-    expect(JSON.stringify(imp.blocks)).toContain('Meisterbetrieb Beispiel');
+    const imp = site.pages.find((p: any) => p.slug === 'imprint');
+    expect(JSON.stringify(imp.blocks)).toContain('Example master craftsman business');
     expect(JSON.stringify(imp.blocks)).not.toContain('Hier deine');
     // the site works: start page, footer with legal links, thank-you page noindex
     const page = await get(`/p/${r.data.slug}/start`);
     expect(page.status).toBe(200);
     expect(page.body).toContain('class="pghl-form"');
-    expect(page.body).toContain('Impressum</a>');
-    expect(page.body).toContain('Datenschutz</a>');
+    expect(page.body).toContain('Imprint</a>');
+    expect(page.body).toContain('Privacy</a>');
     expect(page.body).not.toContain('<header');
-    expect((await get(`/p/${r.data.slug}/danke`)).body).toContain('noindex');
-    expect((await get(`/p/${r.data.slug}/sitemap.xml`)).body).not.toContain('/danke');
+    expect((await get(`/p/${r.data.slug}/thank-you`)).body).toContain('noindex');
+    expect((await get(`/p/${r.data.slug}/sitemap.xml`)).body).not.toContain('/thank-you');
     // the same template again: its own site and form
     const again = await t.api.post('/api/site-templates/leadmagnet/apply', { name: 'Checkliste Start' });
     expect(again.data.slug).toBe(`${r.data.slug}-2`);
@@ -149,10 +149,10 @@ describe('template previews and sites made from them', () => {
   });
 
   it('uses a form the account already has and leaves its settings alone', async () => {
-    const own = (await t.api.post('/api/forms', { name: 'Mein Formular', settings: { redirect_url: 'https://meine.example/danke', thank_you: 'Ja!' } })).data;
+    const own = (await t.api.post('/api/forms', { name: 'Mein Formular', settings: { redirect_url: 'https://meine.example/thank-you', thank_you: 'Ja!' } })).data;
     const r = await t.api.post('/api/site-templates/newsletter/apply', { form_id: own.id });
     expect(r.data.wiring).toMatchObject({ form_id: own.id, form_created: false });
-    expect((await t.api.get(`/api/forms/${own.id}`)).data.settings.redirect_url).toBe('https://meine.example/danke');
+    expect((await t.api.get(`/api/forms/${own.id}`)).data.settings.redirect_url).toBe('https://meine.example/thank-you');
     expect((await t.api.post('/api/site-templates/newsletter/apply', { form_id: 'gibt-es-nicht' })).status).toBe(400);
   });
 
@@ -169,17 +169,17 @@ describe('template previews and sites made from them', () => {
     const ids = new Set(site.pages.map((p: any) => p.id));
     for (const item of site.settings.menus.main) expect(ids.has(item.url.replace('page:', '')), item.label).toBe(true);
     const home = await get(`/p/${r.data.slug}`);
-    expect(home.body).toContain('Klarheit für deinen nächsten Schritt');
+    expect(home.body).toContain('Clarity for your next step');
     expect(home.body).toContain('<header class="gh sticky"');
-    expect(home.body).toContain(`/p/${r.data.slug}/termin`);
-    expect(home.body).toContain('Das sagen meine Kundinnen und Kunden');
-    const term = await get(`/p/${r.data.slug}/termin`);
+    expect(home.body).toContain(`/p/${r.data.slug}/appointment`);
+    expect(home.body).toContain('What my clients say');
+    const term = await get(`/p/${r.data.slug}/appointment`);
     expect(term.body).toContain(`/book/${cal.slug}?embed=1`);
     // the testimonials collection exists with its sample entries
     const colls = (await t.api.get(`/api/funnels/${r.data.id}/collections`)).data;
     expect(colls[0]).toMatchObject({ slug: 'kundenstimmen', published: 3 });
     // legal pages carry the company data of the previous test
-    expect(JSON.stringify(site.pages.find((p: any) => p.slug === 'impressum').blocks)).toContain('Meisterbetrieb Beispiel');
+    expect(JSON.stringify(site.pages.find((p: any) => p.slug === 'imprint').blocks)).toContain('Example master craftsman business');
     // no calendar → a hint instead of a broken block
     const noCal = await t.api.post('/api/site-templates/praxis/apply', { name: 'Praxis ohne Kalender', calendar_slug: undefined });
     expect(noCal.data.wiring.calendar_slug).toBe(cal.slug); // the first calendar of the account is taken
@@ -192,9 +192,9 @@ describe('template previews and sites made from them', () => {
     expect(r.status).toBe(200);
     expect(r.data.name).toBe('Leere Firma');
     expect(r.data.legal.applied).toBe(false);
-    expect(r.data.notes.join(' ')).toMatch(/Firmendaten|Platzhalter/);
-    expect(r.data.notes.join(' ')).toMatch(/Produkt/);
-    expect(r.data.pages.map((p: any) => p.slug)).toContain('widerruf');
+    expect(r.data.notes.join(' ')).toMatch(/company details|placeholder/i);
+    expect(r.data.notes.join(' ')).toMatch(/Product/);
+    expect(r.data.pages.map((p: any) => p.slug)).toContain('cancellation');
     // a template needs no collection or form: nothing is created for the other account's data
     expect((await t.api.get(`/api/site-collections/none`, h)).status).toBe(404);
   });

@@ -12,13 +12,12 @@ import { useT } from '../i18n';
 import { MoreFields, useSimple } from '../areas/fields';
 import { SortableGrid } from '../sortable/Sortable';
 
-// The page editor, the design, collections, redirects, statistics, accessibility check and the template gallery load as their own chunks
+// The page editor, the design, collections, redirects, statistics and the template gallery load as their own chunks
 // (web/src/pages/site): none of it is part of the first download.
 const { SiteEditor } = lazyPages(() => import('./site/Editor'), 'SiteEditor');
 const { DesignTab } = lazyPages(() => import('./site/Design'), 'DesignTab');
 const { CmsTab } = lazyPages(() => import('./site/Cms'), 'CmsTab');
 const { RedirectsTab } = lazyPages(() => import('./site/Redirects'), 'RedirectsTab');
-const { A11yTab } = lazyPages(() => import('./site/A11y'), 'A11yTab');
 const { AnalyticsTab } = lazyPages(() => import('./site/Analytics'), 'AnalyticsTab');
 const { TemplateGallery } = lazyPages(() => import('./site/Templates'), 'TemplateGallery');
 // Funnel & Website AI: "Create with AI" and the banner of an unpublished AI draft (docs/site-ai.md).
@@ -46,7 +45,7 @@ export function FunnelEditor({ id }: { id: string }) {
   const [pageId, setPageId] = useState('');
   const [tab, setTab] = useState(() => {
     const q = new URLSearchParams(location.search).get('tab') ?? '';
-    return ['blog', 'design', 'cms', 'redirects', 'stats', 'a11y', 'seo', 'settings'].includes(q) ? q : 'pages';
+    return ['blog', 'design', 'cms', 'redirects', 'stats', 'seo', 'settings'].includes(q) ? q : 'pages';
   });
   const [focusBlock, setFocusBlock] = useState('');
   const [newPage, setNewPage] = useState('');
@@ -76,7 +75,6 @@ export function FunnelEditor({ id }: { id: string }) {
           ['design', t('Design')],
           ...(f.kind === 'website' ? [['blog', t('Blog')] as [string, string], ['cms', t('Content (CMS)')] as [string, string], ['redirects', t('Redirects')] as [string, string]] : []),
           ['stats', t('Statistics')],
-          ['a11y', t('Accessibility')],
           ['seo', t('SEO & access')],
           ['settings', t('Settings & domain')],
         ]}
@@ -108,20 +106,6 @@ export function FunnelEditor({ id }: { id: string }) {
       {tab === 'stats' && (
         <Later>
           <AnalyticsTab funnel={f} />
-        </Later>
-      )}
-      {tab === 'a11y' && (
-        <Later>
-          <A11yTab
-            funnel={f}
-            onChanged={funnel.reload}
-            onOpenPage={(pid, blockId) => {
-              setPageId(pid);
-              setFocusBlock(blockId ?? '');
-              setPageTab('content');
-              setTab('pages');
-            }}
-          />
         </Later>
       )}
       {tab === 'pages' && (
@@ -214,7 +198,7 @@ export function FunnelEditor({ id }: { id: string }) {
                 {t('At your domain provider, set an A record for')} <code>@</code> {t('and')} <code>www</code> {t('pointing to')} <code>{domainInfo.data?.server_ip || t('the server IP')}</code>
                 {/* the English catalog has the verb before the address */}
                 {t('.')}{' '}
-                {domainInfo.data?.agent ? t('HTTPS then sets itself up within a few minutes.') : t('Then add the domain to the proxy (README, “Eigene Domains”).')}
+                {domainInfo.data?.agent ? t('HTTPS then sets itself up within a few minutes.') : t('Then add the domain to the proxy (README, “Custom domains”).')}
               </>
             }
           >
@@ -256,7 +240,7 @@ export function FunnelEditor({ id }: { id: string }) {
             <p className="muted small">
               {t('Included automatically:')} <a href={`${f.url}/sitemap.xml`} target="_blank" rel="noreferrer">sitemap.xml</a> {t('and')} <a href={`${f.url}/robots.txt`} target="_blank" rel="noreferrer">robots.txt</a> {t('– submit the sitemap in Google Search Console.')}
             </p>
-            <Field label={t('Footer (e.g. [Imprint](/p/slug/impressum) · [Privacy](…))')}>
+            <Field label={t('Footer (e.g. [Imprint](/p/slug/imprint) · [Privacy](/p/slug/privacy))')}>
               <Input value={s.footer_text} onChange={(v) => funnel.setData({ ...f, settings: { ...s, footer_text: v } })} />
             </Field>
             <Check checked={!!s.chat_widget} onChange={(v) => funnel.setData({ ...f, settings: { ...s, chat_widget: v } })} label={t('Show live chat (turn it on under Settings → Live chat)')} />

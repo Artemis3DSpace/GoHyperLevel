@@ -202,7 +202,7 @@ const CORE: BlockDef[] = [
     type: 'image',
     render: (env, b, o) => {
       const img = imgTag(env, { src: b.src, alt: b.alt ?? '', w: num(b.w, 0) || undefined, h: num(b.h, 0) || undefined, srcset: b.srcset, style: `max-width:${clamp(b.width, 1, 100, 100)}%;height:auto;border-radius:var(--r-md)` });
-      return img ? wrap(env, b, o.bare, img) : env.preview ? wrap(env, b, o.bare, '<p class="muted">Bild fehlt</p>') : '';
+      return img ? wrap(env, b, o.bare, img) : env.preview ? wrap(env, b, o.bare, '<p class="muted">Image missing</p>') : '';
     },
   },
   {
@@ -225,7 +225,7 @@ const CORE: BlockDef[] = [
         ? e.kind === 'iframe'
           ? `<div class="video"><iframe src="${escapeHtml(e.src)}" title="${title}" loading="lazy" allow="autoplay; fullscreen; picture-in-picture" allowfullscreen></iframe></div>`
           : `<div class="video"><video src="${escapeHtml(e.src)}" controls preload="metadata" playsinline aria-label="${title}"></video></div>`
-        : '<p class="muted">Video-URL fehlt</p>';
+        : '<p class="muted">Video URL missing</p>';
       return wrap(env, b, o.bare, inner);
     },
   },
@@ -241,13 +241,13 @@ const CORE: BlockDef[] = [
         const k = cid(b.id);
         return wrap(env, b, o.bare, `<div class="card form-card">${b.heading ? `<h2>${escapeHtml(b.heading)}</h2>` : ''}<form onsubmit="return false" aria-label="Example form"><label for="${k}n">First name</label><input id="${k}n" type="text" autocomplete="given-name"><label for="${k}e">Email</label><input id="${k}e" type="email" autocomplete="email"><p style="margin:16px 0 0"><button type="button">Submit</button></p></form><p class="muted" style="font-size:.8em;margin:.8em 0 0">Preview – your form will appear here.</p></div>`);
       }
-      return wrap(env, b, o.bare, f ? `<div class="card form-card">${b.heading ? `<h2>${escapeHtml(b.heading)}</h2>` : ''}${renderForm(f)}</div>` : env.preview ? '<p class="muted">Formular wählen</p>' : '');
+      return wrap(env, b, o.bare, f ? `<div class="card form-card">${b.heading ? `<h2>${escapeHtml(b.heading)}</h2>` : ''}${renderForm(f)}</div>` : env.preview ? '<p class="muted">Choose a form</p>' : '');
     },
   },
   {
     type: 'calendar',
     render: (env, b, o) =>
-      wrap(env, b, o.bare, b.calendar_slug ? `<iframe src="/book/${encodeURIComponent(b.calendar_slug)}?embed=1" title="${escapeHtml(String(b.title || 'Terminbuchung'))}" loading="lazy" style="width:100%;min-height:720px;border:0"></iframe>` : env.preview ? `<div class="card" style="min-height:300px;display:grid;place-items:center;text-align:center"><p class="muted">Vorschau – hier erscheint dein Terminkalender.</p></div>` : '', { wide: true }),
+      wrap(env, b, o.bare, b.calendar_slug ? `<iframe src="/book/${encodeURIComponent(b.calendar_slug)}?embed=1" title="${escapeHtml(String(b.title || 'Booking'))}" loading="lazy" style="width:100%;min-height:720px;border:0"></iframe>` : env.preview ? `<div class="card" style="min-height:300px;display:grid;place-items:center;text-align:center"><p class="muted">Preview – your booking calendar appears here.</p></div>` : '', { wide: true }),
   },
   {
     type: 'features',
@@ -287,7 +287,7 @@ const CORE: BlockDef[] = [
     css: `.countdown{display:flex;gap:14px;justify-content:center;flex-wrap:wrap}.countdown div{background:var(--c-brand);color:var(--c-on-brand);border-radius:var(--r-md);padding:.6em .8em;min-width:4.4em;text-align:center}.countdown b{display:block;font-size:1.7em}.countdown span{font-size:.75em;opacity:.9}`,
     render: (env, b, o) => {
       const until = new Date(b.until ?? '').getTime();
-      if (!until) return wrap(env, b, o.bare, '<p class="muted">Enddatum fehlt</p>');
+      if (!until) return wrap(env, b, o.bare, '<p class="muted">End date missing</p>');
       const c = `cd_${String(b.id).replace(/[^A-Za-z0-9_]/g, '')}`;
       return wrap(
         env,

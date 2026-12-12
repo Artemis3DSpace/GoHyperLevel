@@ -15,6 +15,15 @@ const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart
 // German labels (message ids of the sites catalog), shown through t()
 const RANGES: [number, string][] = [[7, '7 days'], [30, '30 days'], [90, '90 days'], [365, '12 months']];
 const KIND: Record<string, string> = { form: 'Forms', booking: 'Appointments', purchase: 'Purchases' };
+/** Demo / legacy German source keys → UK English labels (message ids). */
+const SOURCE_LABEL: Record<string, string> = {
+  direkt: 'direct',
+  direct: 'direct',
+  empfehlung: 'referral',
+  referral: 'referral',
+  'google (Suche)': 'google (Search)',
+  'google (Search)': 'google (Search)',
+};
 
 /** Views → conversions per step with drop-off, the A/B test of each step, revenue and where visitors came from. */
 export function AnalyticsTab({ funnel }: { funnel: any }) {
@@ -150,7 +159,7 @@ export function AnalyticsTab({ funnel }: { funnel: any }) {
               <tbody>
                 {d.sources.slice(0, 6).map((s: any) => (
                   <tr key={s.source}>
-                    <td>{s.source}</td>
+                    <td>{t(SOURCE_LABEL[s.source] ?? s.source)}</td>
                     <td className="r">{num(s.visitors)}</td>
                   </tr>
                 ))}

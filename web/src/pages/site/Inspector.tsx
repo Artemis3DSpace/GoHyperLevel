@@ -95,7 +95,7 @@ function ContrastHint({ fg, bg }: { fg?: string; bg?: string }) {
   if (r >= 4.5) return null;
   return (
     <p className="warn small" role="status">
-      {t('Contrast {ratio}:1 – readable text needs at least 4.5:1 (BFSG/WCAG). Pick a lighter or darker colour.', { ratio: r.toFixed(1) })}
+      {t('Contrast {ratio}:1 – readable text needs at least 4.5:1 (WCAG). Pick a lighter or darker colour.', { ratio: r.toFixed(1) })}
     </p>
   );
 }

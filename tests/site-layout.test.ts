@@ -91,7 +91,7 @@ describe('design tokens', () => {
     expect(c.header).toMatchObject({ enabled: true, brand: 'X', logo: '', menu: 'main' });
     expect(c.footer.columns).toHaveLength(4);
     expect(c.favicon).toBe('https://x/y.ico');
-    expect(() => cleanSiteSettings({ menus: { 'Bad Name': [] } }, {})).toThrow(/Menü-Name/);
+    expect(() => cleanSiteSettings({ menus: { 'Bad Name': [] } }, {})).toThrow(/Menu name/);
     expect(cleanSiteSettings({ languages: { default: 'xx!', list: [{ code: 'en', label: 'English' }] } }, {}).languages).toEqual({ default: 'de', list: [{ code: 'de', label: 'Deutsch' }, { code: 'en', label: 'English' }] });
   });
 });
@@ -123,7 +123,7 @@ describe('sections, rows and columns', () => {
     walkBlocks(blocks, (b) => seen.push(b.type));
     expect(seen).toEqual(['section', 'text', 'hero']);
     expect(pageText(blocks)).toContain('a');
-    expect(() => cleanBlocks(Array.from({ length: 150 }, () => newSection([6, 6], [[{ id: 'x', type: 'text' }, { id: 'y', type: 'text' }], [{ id: 'z', type: 'text' }]])))).toThrow(/zu viele Blöcke/);
+    expect(() => cleanBlocks(Array.from({ length: 150 }, () => newSection([6, 6], [[{ id: 'x', type: 'text' }, { id: 'y', type: 'text' }], [{ id: 'z', type: 'text' }]])))).toThrow(/too many blocks/);
   });
 
   it('renders columns as a 12-column grid with stacking, per-device widths, hiding, font size and padding overrides', async () => {
@@ -238,7 +238,7 @@ describe('design in the page', () => {
     const h = (await html(`/p/${f.slug}`)).body;
     expect(h).toContain('--c-brand:#0f766e');
     expect(h).toContain('--r-md:4px');
-    expect(h).toContain('<a class="skip" href="#main">Zum Inhalt springen</a>');
+    expect(h).toContain('<a class="skip" href="#main">Skip to content</a>');
     expect(h).toContain('<header class="gh sticky" id="gh">');
     expect(h).toContain('<span>Müller GmbH</span>');
     expect(h).toContain(`<a href="http://localhost/p/${f.slug}" aria-current="page">Start</a>`);
@@ -297,7 +297,7 @@ describe('components', () => {
     expect((await html(`/p/${f.slug}/zwei`)).body).toContain('Jetzt anfragen');
     const list = (await t.api.get('/api/site-components')).data;
     expect(list.find((c: any) => c.id === cta.id).uses).toBe(2);
-    expect((await t.api.get(`/api/site-components/${cta.id}`)).data.used_on.map((u: any) => u.name).sort()).toEqual(['Seite 1', 'Zwei']);
+    expect((await t.api.get(`/api/site-components/${cta.id}`)).data.used_on.map((u: any) => u.name).sort()).toEqual(['Page 1', 'Zwei']);
     // one change, both pages
     await t.api.patch(`/api/site-components/${cta.id}`, { blocks: [newSection([12], [[{ id: 'c1', type: 'cta', heading: 'Neue Überschrift', button_text: 'Los', button_url: '#' }]])] });
     expect((await html(`/p/${f.slug}`)).body).toContain('Neue Überschrift');
@@ -352,9 +352,9 @@ describe('redirects, 404 and search', () => {
     expect(findLoop([rule('/a', '/b')], rule('/c', 'https://x.de'))).toBeUndefined();
     expect(findLoop([], rule('/wild/*', '/wild/x'))).toMatch(/Schleife/);
     expect(cleanSource('https://x.de/alt?x=1')).toEqual({ source: '/alt', wildcard: false });
-    expect(() => cleanSource('/')).toThrow(/Startseite/);
+    expect(() => cleanSource('/')).toThrow(/home|Startseite/i);
     expect(() => cleanSource('/api/x')).toThrow(/App/);
-    expect(() => cleanSource('/a b')).toThrow(/Quelle/);
+    expect(() => cleanSource('/a b')).toThrow(/Source/);
     expect(() => cleanTarget('javascript:alert(1)')).toThrow();
     expect(() => cleanTarget('//evil.example')).toThrow();
     expect(cleanTarget('/neu')).toBe('/neu');
@@ -429,7 +429,7 @@ describe('redirects, 404 and search', () => {
     const { f } = await site([{ type: 'hero', heading: 'Start' }], { header: { enabled: true, brand: 'Site' } }, 'Fehlerseite');
     const std = await html(`/p/${f.slug}/gibt-es-nicht`, { 'user-agent': 'Mozilla/5.0 (X11; Linux) Firefox/130' });
     expect(std.status).toBe(404);
-    expect(std.body).toContain('Zur Startseite');
+    expect(std.body).toContain('Back to home');
     expect(std.body).toContain('noindex');
     expect(std.body).toContain('<header class="gh"');
     expect(std.headers.get('content-security-policy')).toContain('sandbox');
@@ -476,7 +476,7 @@ describe('redirects, 404 and search', () => {
     const res = (await html(`/p/${f.slug}/search?q=gaertner`)).body;
     expect(res).toContain('class="sres"');
     expect(res).toContain('Gärtner-Tipps im Herbst');
-    expect(res).toContain('Seite 1');
+    expect(res).toContain('Page 1');
     expect(res).not.toContain('Geheim');
     expect(res).toContain('name="q" value="gaertner"');
     const none = (await html(`/p/${f.slug}/search?q=zzzz`)).body;

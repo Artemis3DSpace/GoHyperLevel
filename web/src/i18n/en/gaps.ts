@@ -53,7 +53,9 @@ export default {
   // URL parameters
   'Text aus dem Link (URL-Parameter)': 'Text from the link (URL parameters)',
   'Schreib in einen Text': 'Write in any text',
-  'wer …/seite?name=Anna öffnet, liest „Anna“, alle anderen „Freund“.': 'whoever opens …/page?name=Anna reads “Anna”, everyone else “Freund”.',
+  'wer …/seite?name=Anna öffnet, liest „Anna“, alle anderen „Freund“.': 'whoever opens …/page?name=Anna reads “Anna”, everyone else “Friend”.',
+  'whoever opens …/page?name=Anna reads “Anna”, everyone else “Freund”.': 'whoever opens …/page?name=Anna reads “Anna”, everyone else “Friend”.',
+  'whoever opens …/page?name=Anna reads “Anna”, everyone else “Friend”.': 'whoever opens …/page?name=Anna reads “Anna”, everyone else “Friend”.',
   'Text je nach Link zeigen:': 'Show text depending on the link:',
   'Beliebige Website prüfen': 'Check any website',
   'Website eines Interessenten oder die alte Seite prüfen': 'Check a prospect’s website or your old site',

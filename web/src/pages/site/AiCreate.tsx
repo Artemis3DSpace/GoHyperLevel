@@ -234,7 +234,7 @@ export function SiteAiCreate({ onClose, onCreated }: { onClose(): void; onCreate
               {gen.pages.map((p) => (
                 <button key={p.slug} className={`btn small ${p.slug === page ? '' : 'secondary'}`} onClick={() => setPage(p.slug)}>
                   {p.name}
-                  <span className="muted small"> · {t.plural(p.sections.length, { one: '{n} Abschnitt', other: '{n} sections' })}</span>
+                  <span className="muted small"> · {t.plural(p.sections.length, { one: '{n} section', other: '{n} sections' })}</span>
                 </button>
               ))}
               <div className="ai-cost">

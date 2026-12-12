@@ -109,7 +109,7 @@ export async function seedCourses(k: Kit) {
 
 // --- landing pages, funnels and their visits --------------------------------------------------------------------------------
 
-const SOURCES = ['google (Suche)', 'direkt', 'instagram', 'newsletter', 'empfehlung', 'facebook', 'linkedin'];
+const SOURCES = ['google (Search)', 'direct', 'instagram', 'newsletter', 'referral', 'facebook', 'linkedin'];
 const hex = (k: Kit, n: number) => Array.from({ length: n }, () => Math.floor(k.rand() * 16).toString(16)).join('');
 
 /** Visits per day for the last 60 days (growing, quieter at weekends) and conversions on the last page of the funnel. */

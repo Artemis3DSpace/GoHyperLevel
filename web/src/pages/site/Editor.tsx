@@ -471,7 +471,7 @@ export function SiteEditor({ page, funnel, onSaved, endpoints, extra, component,
               {pageTab === 'layout' && endpoints && <p className="muted small">{t('The variant uses the page layout of the original page.')}</p>}
               {pageTab === 'a11y' &&
                 (endpoints ? (
-                  <p className="muted small">{t('Check the original page or the whole site under “Accessibility”.')}</p>
+                  <p className="muted small">{t('Check the original page under SEO → Check.')}</p>
                 ) : (
                   <DraftCheck pageId={page.id} body={() => ({ blocks, layout, seo })} onPick={(id) => setSelId(id)} />
                 ))}

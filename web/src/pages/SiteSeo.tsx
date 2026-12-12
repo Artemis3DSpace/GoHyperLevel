@@ -330,10 +330,10 @@ function DynTextCard() {
     <div className="card" data-tour="site-dyntext">
       <h2 style={{ marginTop: 0 }}>{t('Text from the link (URL parameters)')}</h2>
       <p className="small">
-        {t('Write in any text')} <code>{'{{url.name|Freund}}'}</code> – {t('whoever opens …/page?name=Anna reads “Anna”, everyone else “Freund”.')}
+        {t('Write in any text')} <code>{'{{url.name|Friend}}'}</code> – {t('whoever opens …/page?name=Anna reads “Anna”, everyone else “Friend”.')}
       </p>
       <p className="small muted">
-        {t('Show text depending on the link:')} <code>{'{{#if url.quelle == "facebook"}}…{{else}}…{{/if}}'}</code>
+        {t('Show text depending on the link:')} <code>{'{{#if url.source == "facebook"}}…{{else}}…{{/if}}'}</code>
       </p>
     </div>
   );

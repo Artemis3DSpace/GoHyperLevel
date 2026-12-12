@@ -1679,6 +1679,94 @@ describe('localisation regression routes (Form fields English)', () => {
   });
 });
 
+describe('localisation regression routes (Funnels & websites English)', () => {
+  /** Owner-approved /app/funnels: templates, slugs, tabs, analytics sources, no Accessibility tab. */
+  it('owner-approved Funnels & websites chrome stays UK English at source', () => {
+    const funnels = read('server/modules/funnels.ts');
+    const cats = read('server/services/site-templates.ts');
+    const kit = read('server/services/site-templates-kit.ts');
+    const sites = read('server/services/site-templates-sites.ts');
+    const funnelTpls = read('server/services/site-templates-funnels.ts');
+    const render = read('server/services/site-render.ts');
+    const blocks = read('server/services/site-blocks.ts');
+    const seo = read('server/services/site-seo.ts');
+    const ai = read('server/services/site-ai.ts');
+    const legal = read('server/modules/legal-pages.ts');
+    const a11yMod = read('server/modules/site-a11y.ts');
+    const a11yUi = read('web/src/pages/site/A11y.tsx');
+
+    expect(funnels).toContain("heading: 'Your free guide to get started'");
+    expect(funnels).toContain("name: 'Thank you'");
+    expect(funnels).toContain("slug: 'thank-you'");
+    expect(funnels).toContain("slug: 'imprint'");
+    expect(funnels).toContain("slug: 'appointment'");
+    expect(funnels).toContain("slug: 'privacy'");
+    expect(funnels).toContain("name: 'Imprint'");
+    expect(funnels).not.toMatch(/slug: 'danke'|slug: 'impressum'|slug: 'anmeldung'|slug: 'termin'|slug: 'datenschutz'|Dein gratis|Jetzt gratis/);
+
+    expect(cats).toContain("'Services'");
+    expect(cats).toContain("'Trades & local'");
+    expect(cats).toContain("'Lead funnel'");
+    expect(cats).not.toMatch(/Dienstleistung|Handwerk & Lokal|Persönlich'|Lead-Funnel/);
+
+    expect(kit).toContain("title = 'Frequently asked questions'");
+    expect(kit).toContain("name: 'Imprint'");
+    expect(kit).toContain("slug: 'privacy'");
+    expect(kit).not.toMatch(/Häufige Fragen|name: 'Impressum'|slug: 'datenschutz'/);
+
+    expect(sites).toContain("category: 'Services'");
+    expect(funnelTpls).toContain("category: 'Lead funnel'");
+    expect(funnelTpls).toContain("slug: 'sign-in'");
+    expect(sites + funnelTpls).not.toMatch(/category: 'Dienstleistung'|category: 'Persönlich'|category: 'Lead-Funnel'|slug: 'anmeldung'/);
+
+    expect(render).toContain('Skip to content');
+    expect(render).toContain('aria-label="Menu"');
+    expect(render).not.toMatch(/Zum Inhalt springen|aria-label="Menü"|Hauptnavigation/);
+
+    expect(blocks).toContain('Choose a form');
+    expect(blocks).toContain('Image missing');
+    expect(blocks).not.toMatch(/Formular wählen|Bild fehlt|Video-URL fehlt|Enddatum fehlt|Terminbuchung/);
+
+    expect(seo).toContain("label: 'Local business'");
+    expect(seo).toContain('No page title.');
+    expect(seo).not.toMatch(/Lokales Unternehmen|Kein Seitentitel|Keine Meta-Beschreibung/);
+
+    expect(ai).toContain("label: 'Make shorter'");
+    expect(ai).toContain("label: 'Add FAQ'");
+    expect(ai).not.toMatch(/label: 'Kürzer machen'|label: 'FAQ hinzufügen'|label: 'In Du-Form umschreiben'/);
+
+    expect(legal).toContain("impressum: 'imprint'");
+    expect(legal).toContain("datenschutz: 'privacy'");
+    expect(legal).toContain('[Imprint]');
+    expect(legal).toContain('[Privacy]');
+
+    const depth = read('server/services/demo-seed-depth.ts');
+    const demo = read('server/services/demo-seed-content.ts');
+    const analytics = read('web/src/pages/site/Analytics.tsx');
+    const attr = read('server/services/attribution.ts');
+    expect(depth).toContain("'google (Search)'");
+    expect(depth).toContain("'referral'");
+    expect(depth).toContain("'direct'");
+    expect(depth).not.toMatch(/google \(Suche\)|'direkt'|'empfehlung'/);
+    expect(demo).toContain("name: 'Sign-in'");
+    expect(demo).toContain("slug: 'sign-in'");
+    expect(demo).toContain("Webinar: Solar for homeowners");
+    expect(demo).not.toMatch(/slug: 'anmeldung'|name: 'Anmeldung'|Solar fuer Hausbesitzer|Mehr Anfragen ueber Google|Fit trotz Buerojob/);
+    expect(analytics).toContain('empfehlung: \'referral\'');
+    expect(attr).toContain("v === 'empfehlung' ? 'referral'");
+    expect(attr).not.toMatch(/'\(direkt\)'|'\(keins\)'|'\(unbekannt\)'/);
+
+    const funnelsUi = read('web/src/pages/Funnels.tsx');
+    expect(funnelsUi).toContain("t('Funnels & websites')");
+    expect(funnelsUi).toContain("t('Statistics')");
+    expect(funnelsUi).toContain("t('SEO & access')");
+    expect(funnelsUi).toContain("t('Settings & domain')");
+    expect(funnelsUi).not.toMatch(/A11yTab|\['a11y'|t\('Accessibility'\)|tab === 'a11y'|Funnels & Websites|Statistik|Einstellungen & Domain/);
+    expect(a11yUi).not.toMatch(/export function A11yTab|Accessibility statement|View draft/);
+    expect(a11yMod).not.toMatch(/a11y\/statement|statementDoc|There is no accessibility statement/);
+  });
+});
+
 describe('localisation regression routes (Form templates English)', () => {
   /** Protect form template gallery names, descriptions, categories and feature chips. */
   it('form template catalogue stays UK English at source', () => {

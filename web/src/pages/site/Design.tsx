@@ -180,7 +180,7 @@ export function DesignTab({ funnel, onSaved }: { funnel: any; onSaved: () => voi
                       Aa
                     </span>
                     {/* i18n-ignore – WCAG levels */}
-                    {label}: <b>{r.toFixed(1)} : 1</b> · {r >= 7 ? 'AAA' : r >= 4.5 ? 'AA ✓' : t('too low (at least 4.5:1 for BFSG)')}
+                    {label}: <b>{r.toFixed(1)} : 1</b> · {r >= 7 ? 'AAA' : r >= 4.5 ? 'AA ✓' : t('too low (at least 4.5:1 for WCAG)')}
                   </li>
                 );
               })}

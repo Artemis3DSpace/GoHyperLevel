@@ -39,7 +39,7 @@ describe('Impressum', () => {
     expect(t).toContain('nicht bereit');
     expect(t).not.toContain('OS-Plattform');
     expect(d.notice).toBe(LEGAL_NOTICE);
-    expect(d.notice).toContain('keine Rechtsberatung');
+    expect(d.notice).toContain('not legal advice');
   });
 
   it('marks what is missing and lists it; the form decides which sections appear', () => {
@@ -104,7 +104,7 @@ describe('Datenschutzerklärung knows what is in use', () => {
     const d = datenschutz(cleanProfile({ company: 'Test' }), facts());
     expect(d.missing).toEqual(expect.arrayContaining(['E-Mail', 'Hosting-Anbieter', 'Aufsichtsbehörde']));
     expect(text(d)).toContain('[bitte ergänzen: Hosting-Anbieter mit Anschrift]');
-    expect(d.notice).toContain('Rechtsanwalt');
+    expect(d.notice).toContain('solicitor');
   });
 });
 
@@ -160,12 +160,12 @@ describe('AVV, VVT and Widerrufsbelehrung', () => {
     const html = docToHtml(d, { notice: true });
     expect(html).toContain('A &amp; B &lt;script&gt;');
     expect(html).not.toContain('<script>');
-    expect(html).toContain('keine Rechtsberatung');
-    expect(docToHtml(d)).not.toContain('Rechtsberatung');
+    expect(html).toContain('not legal advice');
+    expect(docToHtml(d)).not.toContain('legal advice');
     const dsg = datenschutz(profile(), facts({ cmp: true }));
     expect(docToHtml(dsg)).toContain('<a href="#cookie-settings">Cookie-Einstellungen öffnen</a>');
     expect(docToHtml(dsg)).toContain('<ul>');
-    expect(docToMarkdown(d, { notice: true })).toMatch(/^> Entwurf – keine Rechtsberatung/);
+    expect(docToMarkdown(d, { notice: true })).toMatch(/^> Draft – not legal advice/);
     expect(docToMarkdown(d)).toContain('## Angaben gemäß § 5 DDG');
     expect(docToText(d)).toContain('IMPRESSUM');
     const blocks = docToBlocks(d);
@@ -233,8 +233,8 @@ describe('legal pages in the app', () => {
   it('the Datenschutzerklärung follows the modules: nothing at first, then what is set up', async () => {
     let doc = (await t.api.post('/api/legal/generate', { kind: 'datenschutz' })).data;
     const heads = () => doc.doc.sections.map((s: any) => s.heading).join('|');
-    expect(doc.notice).toContain('keine Rechtsberatung');
-    expect(doc.html).toContain('keine Rechtsberatung');
+    expect(doc.notice).toContain('not legal advice');
+    expect(doc.html).toContain('not legal advice');
     expect(heads()).not.toContain('Stripe');
     expect(heads()).not.toContain('Newsletter');
 
@@ -274,7 +274,7 @@ describe('legal pages in the app', () => {
     for (const kind of ['impressum', 'datenschutz', 'widerruf', 'vvt']) {
       const r = (await t.api.post('/api/legal/generate', { kind })).data;
       expect(r.doc.sections.length, kind).toBeGreaterThan(3);
-      expect(r.markdown, kind).toContain('keine Rechtsberatung');
+      expect(r.markdown, kind).toContain('not legal advice');
     }
     const a = (await t.api.post('/api/legal/generate', { kind: 'avv', controller_name: 'Kundin GmbH', controller_address: 'Weg 2, 80331 München' })).data;
     expect(a.html).toContain('Kundin GmbH');
@@ -311,7 +311,7 @@ describe('legal pages in the app', () => {
     const html = await r.text();
     expect(html).toContain('Testfirma GmbH');
     expect(html).toContain('Angaben gemäß § 5 DDG');
-    expect(html).not.toContain('Entwurf – keine Rechtsberatung');
+    expect(html).not.toContain('Draft – not legal advice');
     expect(r.headers.get('content-security-policy')).toContain("default-src 'none'");
     expect(await (await t.api.raw(`/legal/${loc}/widerruf`)).text()).toContain('Muster-Widerrufsformular');
   });
@@ -320,27 +320,27 @@ describe('legal pages in the app', () => {
     const funnel = (await t.api.post('/api/funnels', { name: 'Webseite', template: 'website' })).data;
     // The profile exists already: the new website comes with the generated texts.
     const pages = (await t.api.get(`/api/funnels/${funnel.id}`)).data.pages;
-    const datenschutz = pages.find((p: any) => p.slug === 'datenschutz');
-    const impr = pages.find((p: any) => p.slug === 'impressum');
-    expect(JSON.stringify(datenschutz.blocks)).not.toContain('Hier deine Datenschutzerklärung einfügen');
+    const datenschutz = pages.find((p: any) => p.slug === 'privacy');
+    const impr = pages.find((p: any) => p.slug === 'imprint');
+    expect(JSON.stringify(datenschutz.blocks)).not.toContain('Insert your privacy notice here.');
     expect(JSON.stringify(datenschutz.blocks)).toContain('Verantwortlicher');
     expect(JSON.stringify(impr.blocks)).toContain('Testfirma GmbH');
-    expect(JSON.stringify(impr.blocks)).not.toContain('Rechtsberatung');
-    const shown = await (await t.api.raw(`/p/${funnel.slug}/impressum`)).text();
+    expect(JSON.stringify(impr.blocks)).not.toContain('legal advice');
+    const shown = await (await t.api.raw(`/p/${funnel.slug}/imprint`)).text();
     expect(shown).toContain('Angaben gemäß § 5 DDG');
 
     // Own text stays unless asked.
     await t.api.patch(`/api/funnel-pages/${impr.id}`, { blocks: [{ type: 'text', text: 'Mein eigenes Impressum' }] });
     const kept = (await t.api.post(`/api/legal/funnels/${funnel.id}/apply`, {})).data;
     expect(kept.pages.some((p: any) => p.kind === 'impressum')).toBe(false);
-    expect(JSON.stringify((await t.api.get(`/api/funnels/${funnel.id}`)).data.pages.find((p: any) => p.slug === 'impressum').blocks)).toContain('Mein eigenes Impressum');
+    expect(JSON.stringify((await t.api.get(`/api/funnels/${funnel.id}`)).data.pages.find((p: any) => p.slug === 'imprint').blocks)).toContain('Mein eigenes Impressum');
     const forced = (await t.api.post(`/api/legal/funnels/${funnel.id}/apply`, { kinds: ['impressum'], overwrite: true })).data;
     expect(forced.pages[0]).toMatchObject({ kind: 'impressum', updated: true });
-    expect(forced.pages[0].url).toBe(`http://localhost/p/${funnel.slug}/impressum`);
+    expect(forced.pages[0].url).toBe(`http://localhost/p/${funnel.slug}/imprint`);
     // The footer links them (and the cookie settings, because the banner is on).
     const f = (await t.api.get(`/api/funnels/${funnel.id}`)).data;
-    expect(f.settings.footer_text).toContain(`[Impressum](/p/${funnel.slug}/impressum)`);
-    expect(f.settings.footer_text).toContain('[Cookie-Einstellungen](#cookie-settings)');
+    expect(f.settings.footer_text).toContain(`[Imprint](/p/${funnel.slug}/imprint)`);
+    expect(f.settings.footer_text).toContain('[Cookie settings](#cookie-settings)');
     // A funnel of another sub-account cannot be touched.
     const other = (await t.api.post('/api/locations', { name: 'Fremd' })).data;
     expect((await t.api.post(`/api/legal/funnels/${funnel.id}/apply`, {}, { 'x-location-id': other.id })).status).toBe(404);
@@ -352,7 +352,7 @@ describe('legal pages in the app', () => {
     try {
       const funnel = (await t.api.post('/api/funnels', { name: 'Site', template: 'website' })).data;
       const pages = (await t.api.get(`/api/funnels/${funnel.id}`)).data.pages;
-      expect(JSON.stringify(pages.find((p: any) => p.slug === 'datenschutz').blocks)).toContain('Hier deine Datenschutzerklärung einfügen');
+      expect(JSON.stringify(pages.find((p: any) => p.slug === 'privacy').blocks)).toContain('Insert your privacy notice here.');
       expect((await t.api.post(`/api/legal/funnels/${funnel.id}/apply`, {})).status).toBe(400);
     } finally {
       t.api.setLocation(loc);

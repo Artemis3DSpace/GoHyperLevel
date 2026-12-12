@@ -111,10 +111,10 @@ export function SiteAiPanel({ page, blocks, selId, onApply, onClose }: { page: a
 
   const sectionChips: [string, string][] = (status.data?.commands ?? []).map((c) => [c.id, t(c.label)]);
   const PAGE_CHIPS: [string, string, string][] = [
-    ['write', t('Rewrite the page'), 'Schreibe diese Seite neu: klare Struktur with Hero, Nutzen, Ablauf, häufigen Fragen and einem Aufruf am Ende.'], // i18n-ignore – instruction for the AI, not shown
-    ['trust', t('More trust'), 'Ergänze Abschnitte, the Vertrauen schaffen (Ablauf, FAQ, Garantie) – for Kundenstimmen nur klar markierte Platzhalter.'], // i18n-ignore – instruction for the AI, not shown
-    ['short', t('Shorter & clearer'), 'Mach the ganze Seite kürzer and klarer, without Inhalte to erfinden.'], // i18n-ignore – instruction for the AI, not shown
-    ['there', t('All informal (du)'), 'Schreibe alle Texte der Seite in die Du-Form um.'], // i18n-ignore – instruction for the AI, not shown
+    ['write', t('Rewrite the page'), 'Rewrite this page: clear structure with hero, benefits, process, frequently asked questions and a call to action at the end.'], // i18n-ignore – instruction for the AI, not shown
+    ['trust', t('More trust'), 'Add sections that build trust (process, FAQ, guarantee) – for testimonials use only clearly marked placeholders.'], // i18n-ignore – instruction for the AI, not shown
+    ['short', t('Shorter & clearer'), 'Make the whole page shorter and clearer without inventing content.'], // i18n-ignore – instruction for the AI, not shown
+    ['there', t('All informal (du)'), 'Rewrite all page copy in informal “you” address.'], // i18n-ignore – instruction for the AI, not shown
   ];
 
   return (
@@ -185,7 +185,7 @@ export function SiteAiPanel({ page, blocks, selId, onApply, onClose }: { page: a
               <div className="card" ref={card} aria-label={t('Review the proposal')}>
                 <h4 style={{ margin: '0 0 6px' }}>{t('Review the proposal')}</h4>
                 <DiffList sections={proposal.diff.sections.filter((s) => s.change !== 'same')} />
-                {proposal.diff.counts.same > 0 && <p className="muted small">{t.plural(proposal.diff.counts.same, { one: '{n} weiterer Abschnitt bleibt unverändert.', other: '{n} more sections stay as they are.' })}</p>}
+                {proposal.diff.counts.same > 0 && <p className="muted small">{t.plural(proposal.diff.counts.same, { one: '{n} other section stays as it is.', other: '{n} more sections stay as they are.' })}</p>}
                 <Preview url={`/api/site-ai/runs/${proposal.run_id}/preview`} title={t('Preview of the proposal')} />
                 <div className="ai-cost">
                   <span>

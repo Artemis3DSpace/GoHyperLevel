@@ -8,12 +8,12 @@ import { callRoute } from '../services/route-call.js';
 import type { Tool } from './mcp.js';
 
 /**
- * Template gallery: 23 German templates for websites and funnels (coach, craftsman, agency, SaaS, restaurant, practice, real estate,
+ * Template gallery: 23 UK English templates for websites and funnels (coach, trades, agency, SaaS, restaurant, practice, property,
  * law and tax firm, fitness, photographer, salon, club, careers, lead magnet, webinar, course sales, event, link in bio, newsletter,
  * podcast, product launch, video sales letter, application funnel). `POST /api/site-templates/:id/apply` builds the site: pages with
  * blocks, design tokens, header/footer/menu, the collections it uses (with sample entries), a form (or the one you pick) wired into
  * every form block, your calendar and product where the template has a place for them – and the legal pages from the company data
- * of the Einwilligung-&-Recht area (Impressum, Datenschutz, and Widerruf where something is sold).
+ * (Imprint, Privacy, and Cancellation where something is sold; slugs remain impressum/datenschutz/widerruf).
  */
 
 export const siteTemplatesModule: Module = {
@@ -21,11 +21,11 @@ export const siteTemplatesModule: Module = {
   register(app: App) {
     const { db, router } = app;
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
     const tplOr404 = (idv: string) => {
       const t = templateOf(idv);
-      if (!t) throw notFound('Vorlage nicht gefunden');
+      if (!t) throw notFound('Template not found');
       return t;
     };
 
@@ -40,12 +40,12 @@ export const siteTemplatesModule: Module = {
       const t = tplOr404(ctx.params.id);
       const slug = String(ctx.query.get('page') || t.pages[0].slug);
       const page = t.pages.find((p) => p.slug === slug) ?? t.pages[0];
-      const w: Wiring = { firma: 'Ihr Unternehmen', form_id: '', calendar_slug: '', product_id: '', collections: new Map((t.collections ?? []).map((c) => [c.preset, `preset:${c.preset}`])), pages: new Map(t.pages.map((p) => [p.slug, p.slug])), now: new Date() };
-      const funnel = { id: '', location_id: ctx.locationId, slug: 'vorschau', domain: null, kind: t.kind, name: t.name, settings: settingsOf(t, w) };
+      const w: Wiring = { firma: 'Your company', form_id: '', calendar_slug: '', product_id: '', collections: new Map((t.collections ?? []).map((c) => [c.preset, `preset:${c.preset}`])), pages: new Map(t.pages.map((p) => [p.slug, p.slug])), now: new Date() };
+      const funnel = { id: '', location_id: ctx.locationId, slug: 'preview', domain: null, kind: t.kind, name: t.name, settings: settingsOf(t, w) };
       const pages = t.pages.map((p, i) => ({ id: p.slug, name: p.name, slug: p.slug, position: i, seo: p.seo ?? {}, layout: p.layout ?? {} }));
       const full = renderPage(app, funnel, { id: page.slug, name: page.name, slug: page.slug, seo: page.seo ? wireSeo(page.seo, w.firma) : {}, layout: page.layout ?? {}, blocks: cleanBlocks(wireBlocks(page.blocks as any, w)) }, page.slug === t.pages[0].slug, { preview: true, pages });
       // Links lead nowhere in a preview (the frame would show the app's 404).
-      const r = html(full.replace(/href="http:\/\/[^"]*\/p\/vorschau[^"]*"/g, 'href="#"'));
+      const r = html(full.replace(/href="http:\/\/[^"]*\/p\/preview[^"]*"/g, 'href="#"'));
       r.headers['content-security-policy'] = "sandbox allow-scripts; default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; frame-src 'none'";
       r.headers['cache-control'] = 'no-store';
       return r;
@@ -76,20 +76,20 @@ export const siteTemplatesModule: Module = {
       let createdForm = false;
       if (t.needs.includes('form')) {
         const chosen = own('forms', 'id', b.form_id);
-        if (b.form_id && !chosen) throw bad('Formular nicht gefunden');
+        if (b.form_id && !chosen) throw bad('Form not found');
         wiring.form_id = chosen?.id ?? '';
       }
       if (t.needs.includes('calendar')) {
         const chosen = own('calendars', 'slug', b.calendar_slug) ?? (b.calendar_slug ? undefined : db.get('SELECT * FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', loc));
-        if (b.calendar_slug && !chosen) throw bad('Kalender nicht gefunden');
+        if (b.calendar_slug && !chosen) throw bad('Calendar not found');
         wiring.calendar_slug = chosen?.slug ?? '';
-        if (!chosen) notes.push('Du hast noch keinen Kalender: lege unter „Kalender“ einen an und wähle ihn im Block „Kalender“.');
+        if (!chosen) notes.push('You do not have a calendar yet: create one under “Calendars” and select it in the “Calendar” block.');
       }
       if (t.needs.includes('product')) {
         const chosen = own('products', 'id', b.product_id);
-        if (b.product_id && !chosen) throw bad('Produkt nicht gefunden');
+        if (b.product_id && !chosen) throw bad('Product not found');
         wiring.product_id = chosen?.id ?? '';
-        if (!chosen) notes.push('Wähle im Block „Produkt“ das Produkt, das hier verkauft wird (Rechnungen → Produkte; Stripe verbinden, damit der Kauf-Button erscheint).');
+        if (!chosen) notes.push('In the “Product” block, choose the product sold here (Invoices → Products; connect Stripe so the buy button appears).');
       }
 
       db.insert('funnels', { id: fid, location_id: loc, name: firma, slug: uniqueSlug(slug), kind: t.kind, settings: {}, created_at: now(), updated_at: now() });
@@ -97,11 +97,11 @@ export const siteTemplatesModule: Module = {
         if (t.needs.includes('form') && !wiring.form_id) {
           try {
             const spec = formSpec(t.form, firma);
-            const form = await callRoute(app, ctx, 'POST', '/api/forms', { name: spec.name, fields: spec.fields, settings: { ...spec.settings, tags: [`vorlage:${t.id}`] } });
+            const form = await callRoute(app, ctx, 'POST', '/api/forms', { name: spec.name, fields: spec.fields, settings: { ...spec.settings, tags: [`template:${t.id}`] } });
             wiring.form_id = form.id;
             createdForm = true;
           } catch (e) {
-            notes.push(`Das Formular konnte nicht angelegt werden (${(e as Error).message}): wähle in den Formular-Blöcken ein Formular aus.`);
+            notes.push(`The form could not be created (${(e as Error).message}): choose a form in the form blocks.`);
           }
         }
         // pages first (ids), then collections (they hold block references), then the pages' blocks
@@ -133,7 +133,7 @@ export const siteTemplatesModule: Module = {
           } catch (e) {
             legal.message = (e as Error).message;
           }
-          if (!legal.applied) notes.push(legal.message || 'Impressum und Datenschutz enthalten noch Platzhalter: trage unter „Einwilligung & Recht“ die Firmendaten ein und erzeuge die Texte dort mit einem Klick.');
+          if (!legal.applied) notes.push(legal.message || 'Imprint and privacy still contain placeholders: enter your company details under “Consent & legal” and generate the texts there in one click.');
         }
         const out = db.get('SELECT * FROM funnels WHERE id = ?', fid)!;
         const f = JSON.parse(JSON.stringify({ ...out, settings: JSON.parse(out.settings || '{}') }));
@@ -156,9 +156,9 @@ export const siteTemplatesModule: Module = {
     const TOOLS: Tool[] = [
       {
         name: 'ghl_site_templates',
-        title: 'Website- und Funnel-Vorlagen',
-        description: 'Listet die Vorlagen der Galerie (Coach, Handwerk, Agentur, SaaS, Restaurant, Praxis, Immobilien, Kanzlei, Fitness, Fotograf, Salon, Verein, Karriere, Lead-Magnet, Webinar, Kurs-Verkauf, Event, Link-in-Bio, Newsletter, Podcast, Produkt-Launch, Video-Sales-Letter, Termin-Funnel) oder legt aus einer Vorlage eine neue Website/einen Funnel an (apply: true, template_id) – inklusive Formular, Rechtstexten und Sammlungen.',
-        inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' }, template_id: { type: 'string' }, apply: { type: 'boolean', description: 'true: Website aus der Vorlage anlegen' }, name: { type: 'string', description: 'Name der neuen Website (Standard: Name des Projekts)' } }, required: ['location_id'], additionalProperties: false },
+        title: 'Website and funnel templates',
+        description: 'Lists the gallery templates (coach, trades, agency, SaaS, restaurant, practice, property, law firm, fitness, photographer, salon, club, careers, lead magnet, webinar, course sales, event, link in bio, newsletter, podcast, product launch, video sales letter, booking funnel) or creates a new website/funnel from a template (apply: true, template_id) – including form, legal pages and collections.',
+        inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-account / project ID' }, template_id: { type: 'string' }, apply: { type: 'boolean', description: 'true: create a website from the template' }, name: { type: 'string', description: 'Name of the new website (default: project name)' } }, required: ['location_id'], additionalProperties: false },
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
         run: (call, a) => (a.apply && a.template_id ? call.api('POST', `/api/site-templates/${encodeURIComponent(a.template_id)}/apply`, { location: a.location_id, body: { name: a.name } }) : call.api('GET', '/api/site-templates', { location: a.location_id })),
       },

@@ -184,39 +184,39 @@ export interface SitePlan {
 }
 const hero = (heading: string, subheading: string, extra: Record<string, any> = {}) => ({ type: 'hero', heading, subheading, align: 'center', ...extra });
 const webinar = (title: string, sub: string, thanks: string, replay: string): NonNullable<SitePlan['pages']> => [
-  { name: 'Anmeldung', slug: 'anmeldung', blocks: [hero(title, sub, { button_text: 'Platz sichern', button_url: '#anmeldung' }), { type: 'form', form_id: '', heading: 'Jetzt anmelden' }] },
-  { name: 'Danke', slug: 'danke', blocks: [hero('Du bist dabei! 🎉', thanks)] },
-  { name: 'Replay', slug: 'replay', blocks: [hero('Das Replay', replay)] },
+  { name: 'Sign-in', slug: 'sign-in', blocks: [hero(title, sub, { button_text: 'Save my place', button_url: '#sign-in' }), { type: 'form', form_id: '', heading: 'Sign up now' }] },
+  { name: 'Thank you', slug: 'thank-you', blocks: [hero('You are in! 🎉', thanks)] },
+  { name: 'Replay', slug: 'replay', blocks: [hero('The replay', replay)] },
 ];
 export const SITE_PLANS: Record<PlanKey, SitePlan[]> = {
   agency: [
     { name: 'Intro call booking page', template: 'booking', traffic: 9, flow: [1], conversion: 'booking' },
     { name: 'Landing page SEO-Check', template: 'leadmagnet', traffic: 14, flow: [0.34, 1], conversion: 'form' },
-    { name: 'Webinar: More enquiries via Google', template: 'blank', traffic: 11, flow: [0.42, 0.7, 0.5], conversion: 'form', pages: webinar('Mehr Anfragen ueber Google', 'Live-Webinar: In 45 Minuten zum besseren Google-Profil.', 'Den Link zum Webinar bekommst du per Email.', 'Aufzeichnung und Folien zum Download.') },
+    { name: 'Webinar: More enquiries via Google', template: 'blank', traffic: 11, flow: [0.42, 0.7, 0.5], conversion: 'form', pages: webinar('More enquiries via Google', 'Live webinar: improve your Google profile in 45 minutes.', 'You will get the webinar link by email.', 'Recording and slides to download.') },
   ],
   physio: [
     { name: 'Online appointment booking', template: 'booking', traffic: 18, flow: [1], conversion: 'booking' },
     { name: 'Landing page Prevention course', template: 'leadmagnet', traffic: 12, flow: [0.3, 1], conversion: 'form' },
-    { name: 'Webinar: desk back pain', template: 'blank', traffic: 8, flow: [0.4, 0.65, 0.45], conversion: 'form', pages: webinar('desk back pain?', 'Kostenloses Live-Webinar mit unseren Physiotherapeuten.', 'Wir schicken dir den Zugangslink per Email.', 'Replay und Uebungsblatt zum Nachmachen.') },
+    { name: 'Webinar: desk back pain', template: 'blank', traffic: 8, flow: [0.4, 0.65, 0.45], conversion: 'form', pages: webinar('Desk back pain?', 'Free live webinar with our physiotherapists.', 'We will send you the access link by email.', 'Replay and exercise sheet to follow along.') },
   ],
   craft: [
     { name: 'Appointment booking On-site consultation', template: 'booking', traffic: 8, flow: [1], conversion: 'booking' },
     { name: 'Landing page wallbox offer', template: 'leadmagnet', traffic: 12, flow: [0.28, 1], conversion: 'form' },
-    { name: 'Webinar: Solar fuer Hausbesitzer', template: 'blank', traffic: 7, flow: [0.38, 0.6, 0.4], conversion: 'form', pages: webinar('Solar fuer Hausbesitzer', 'Kosten, funding, Ablauf – live erklaert vom Elektromeister.', 'Der Link kommt per Email.', 'Aufzeichnung und Checkliste zum Download.') },
+    { name: 'Webinar: Solar for homeowners', template: 'blank', traffic: 7, flow: [0.38, 0.6, 0.4], conversion: 'form', pages: webinar('Solar for homeowners', 'Costs, funding and process – explained live by a master electrician.', 'The link arrives by email.', 'Recording and checklist to download.') },
   ],
   coach: [
-    { name: 'Application page 1:1-Coaching', template: 'booking', traffic: 16, flow: [1], conversion: 'booking' },
+    { name: 'Application page 1:1 coaching', template: 'booking', traffic: 16, flow: [1], conversion: 'booking' },
     { name: 'Landing page free training plan', template: 'leadmagnet', traffic: 26, flow: [0.36, 1], conversion: 'form' },
-    { name: 'Webinar-Funnel: Masterclass', template: 'blank', traffic: 20, flow: [0.45, 0.72, 0.5], conversion: 'purchase', pages: webinar('Masterclass: Fit trotz Buerojob', 'Live-Webinar mit Fragerunde und Bonus fuer alle Teilnehmer.', 'Alle Infos stehen in deinem Postfach.', 'Replay und Sonderangebot: „Fit in 30 Tagen“ nur 48 Stunden mit Rabatt.') },
+    { name: 'Webinar funnel: Masterclass', template: 'blank', traffic: 20, flow: [0.45, 0.72, 0.5], conversion: 'purchase', pages: webinar('Masterclass: Fit despite a desk job', 'Live webinar with Q&A and a bonus for every attendee.', 'All the details are in your inbox.', 'Replay and special offer: “Fit in 30 days” – 48 hours only with a discount.') },
   ],
   saas: [
     { name: 'Landing page Trial', template: 'leadmagnet', traffic: 38, flow: [0.34, 1], conversion: 'form' },
     { name: 'Booking page Product demo', template: 'booking', traffic: 14, flow: [1], conversion: 'booking' },
-    { name: 'Webinar: shift planning without Excel', template: 'blank', traffic: 22, flow: [0.44, 0.7, 0.48], conversion: 'form', pages: webinar('shift planning without Excel', 'Live-Demo mit Fragerunde: So planst du dein Team in zehn Minuten.', 'Wir sehen uns im Webinar – der Link ist unterwegs.', 'Aufzeichnung, Folien und Trialn-Gutschein.') },
+    { name: 'Webinar: shift planning without Excel', template: 'blank', traffic: 22, flow: [0.44, 0.7, 0.48], conversion: 'form', pages: webinar('Shift planning without Excel', 'Live demo with Q&A: plan your team in ten minutes.', 'See you in the webinar – the link is on its way.', 'Recording, slides and trial voucher.') },
   ],
   shop: [
-    { name: 'Landing page Kaffee-sampler pack', template: 'leadmagnet', traffic: 16, flow: [0.32, 1], conversion: 'purchase' },
-    { name: 'Buchung Barista course', template: 'booking', traffic: 8, flow: [1], conversion: 'booking' },
-    { name: 'Online tasting', template: 'blank', traffic: 9, flow: [0.4, 0.66, 0.45], conversion: 'form', pages: webinar('Online tasting', 'Drei Roestungen, ein Abend – das Probierset kommt vorab per Post.', 'Dein Probierset ist auf dem Weg.', 'Die Verkostung zum Nachschauen.') },
+    { name: 'Landing page coffee sampler pack', template: 'leadmagnet', traffic: 16, flow: [0.32, 1], conversion: 'purchase' },
+    { name: 'Booking Barista course', template: 'booking', traffic: 8, flow: [1], conversion: 'booking' },
+    { name: 'Online tasting', template: 'blank', traffic: 9, flow: [0.4, 0.66, 0.45], conversion: 'form', pages: webinar('Online tasting', 'Three roasts, one evening – the tasting kit arrives by post beforehand.', 'Your tasting kit is on the way.', 'The tasting to watch again.') },
   ],
 };
