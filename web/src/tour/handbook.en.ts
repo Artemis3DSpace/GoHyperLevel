@@ -120,7 +120,7 @@ export const HANDBOOK_EN: Record<string, string> = {
   'Klicke auf einen Kontakt.': 'Click a contact.',
   'Profile': 'The profile',
   'Alle Daten, eigene Felder, Tags, „not stören“ and Aktionen: anrufen, Bewertung anfragen, invoice schreiben.': 'All details, custom fields, tags, “Do not disturb” and actions: call, request a review, write an invoice.',
-  'History': 'The history',
+  'History': 'History',
   'Alles, what with the Kunden passiert is: Nachrichten, Termine, Formulare, Käufe, Notizen, Aufgaben. Lies for wichtigen Kunden einmal alles durch.': 'Everything that has happened with the client: messages, appointments, forms, purchases, notes, tasks. For important clients, read through it all once.',
   'Tags': 'Tags',
   'Tags steuern Newsletter, Workflows and Kurszugänge. Ändere sie bewusst – a entfernter Tag can z. B. einen Kurszugang entziehen.': 'Tags control newsletters, workflows and course access. Change them deliberately – removing a tag can, for example, take away access to a course.',
@@ -431,6 +431,11 @@ export const HANDBOOK_EN: Record<string, string> = {
   // Erste Schritte
   'First steps': 'Getting started',
   'So findest du dich zurecht': 'Finding your way around',
+  'Finding your way around': 'Finding your way around',
+  'I’ll show you in five minutes how {brand} is put together. With ✕ or Esc you can pause at any time – your progress stays saved.':
+    'I’ll show you in five minutes how {brand} is put together. With ✕ or Esc you can pause at any time – your progress stays saved.',
+  'Reading the dashboard': 'Reading the dashboard',
+  'The Academy & the practice firm': 'The Academy & the practice firm',
   'Menü, Projekt-Wechsler, Suche, Strg+K and the „?“ – the Oberfläche in fünf Minuten.': 'Menu, project switcher, search, Ctrl+K and the “?” – the interface in five minutes.',
   'the Akademie & the Übungs-Firma': 'The Academy & the practice company',
   'Gesamt-Guide, Modul-Touren, Abzeichen, Übergabe-Status and the Handbuch.': 'Complete guide, module tours, badges, handover status and the handbook.',

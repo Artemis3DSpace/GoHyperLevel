@@ -78,7 +78,7 @@ export function Dashboard() {
         return <Stat key={k} to="invoices" label={t('Revenue paid')} value={list('paid')} sub={t('{amount} outstanding', { amount: list('outstanding') })} />;
       }
       case 'reviews':
-        return <Stat key={k} to="reviews" label={t('Reviews')} value={data.reviews.average?.a ? `${data.reviews.average.a} ★` : '–'} sub={t.plural(data.reviews.average?.n ?? 0, { one: '{n} Bewertung', other: '{n} reviews' })} />;
+        return <Stat key={k} to="reviews" label={t('Reviews')} value={data.reviews.average?.a ? `${data.reviews.average.a} ★` : '–'} sub={t.plural(data.reviews.average?.n ?? 0, { one: '{n} review', other: '{n} reviews' })} />;
       case 'tasks':
         return (
           <Stat
@@ -126,7 +126,7 @@ export function Dashboard() {
             {visible('tasks') && !layout.stats.includes('tasks') && data.tasks.open > 0 && (
               <p>
                 <Link to="tasks">
-                  {t.plural(data.tasks.open, { one: '{n} offene Aufgabe', other: '{n} open tasks' })}
+                  {t.plural(data.tasks.open, { one: '{n} open task', other: '{n} open tasks' })}
                   {data.tasks.overdue ? ` (${t('{n} overdue', { n: data.tasks.overdue })})` : ''}
                 </Link>
               </p>

@@ -1612,3 +1612,68 @@ describe('localisation regression routes (owner-approved Courses)', () => {
     expect(pathSeed).not.toMatch(/Komplettprogramm|sinnvollen Reihenfolge/);
   });
 });
+
+describe('localisation regression routes (owner-approved Dashboard)', () => {
+  /** OWNER APPROVED /app/dashboard (welcome tour, chrome, History). */
+  it('Dashboard welcome tour and reading-dashboard tour stay UK English', () => {
+    const start = read('web/src/tour/content/start.ts');
+    const crm = read('web/src/tour/content/crm.ts');
+    const dash = read('web/src/pages/Dashboard.tsx');
+    const onboarding = read('web/src/i18n/en/onboarding.ts');
+    const overlay = read('web/src/i18n/overlay-map.json');
+
+    expect(start).toContain("title: 'Finding your way around'");
+    expect(start).toContain("I’ll show you in five minutes how {brand} is put together");
+    expect(start).toContain("title: 'The Academy & the practice firm'");
+    expect(start).not.toMatch(/So findest du dich zurecht|Ich zeige dir in fünf|aufgebaut is|Wednutes|brond|poffieren/);
+
+    expect(crm).toContain("title: 'Reading the dashboard'");
+    expect(crm).toContain('Everything at a glance');
+    expect(crm).not.toMatch(/Dashboard lesen|Alles auf einen Blick|Kennzahlen, new Kontakte/);
+
+    expect(dash).toContain("one: '{n} review'");
+    expect(dash).toContain("one: '{n} open task'");
+    expect(dash).not.toMatch(/\{n\} Bewertung|\{n\} offene Aufgabe/);
+
+    expect(onboarding).toContain("'In 10 Minuten startklar – Academy starten': 'Ready in 10 minutes – start the Academy'");
+    expect(overlay).toContain("I’ll show you in five minutes how {brand} is put together");
+    expect(overlay).not.toMatch(/Me zeige dir in fünf Wednutes|pointing togebaut is/);
+    expect(overlay).not.toMatch(/"History":\s*"The history"/);
+
+    const undo = read('web/src/undo/Undo.tsx');
+    expect(undo).toContain("t('History')");
+    expect(undo).toContain("t('Changes stay in history for {days} days");
+    expect(undo).not.toMatch(/Änderungen bleiben|Suchen: Aufgabe|Ältere zeigen|Zum Papierkorb|Seitdem geändert|Trotzdem wiederherstellen/);
+  });
+});
+
+describe('localisation regression routes (owner-approved Reports)', () => {
+  /** OWNER APPROVED /app/reports (+ /new builder, library, templates, schedules, dashboard view). */
+  it('Reports tabs, builder default name and template catalog stay UK English', () => {
+    const reports = read('web/src/pages/Reports.tsx');
+    const builder = read('web/src/pages/ReportBuilder.tsx');
+    const catalog = read('web/src/i18n/en/reports.ts');
+    const templates = read('server/services/report-templates.ts');
+
+    expect(reports).toContain("['new', 'Create report', 'vizBar']");
+    expect(reports).toContain("['library', 'Library', 'library']");
+    expect(reports).toContain("['templates', 'Templates', 'layers']");
+    expect(reports).toContain("['schedules', 'Schedules', 'schedule']");
+    expect(reports).toContain("t('Reports')");
+    expect(reports).not.toMatch(/'Bericht erstellen'|'Bibliothek'|'Vorlagen'|'Zeitpläne'|'\+ Bericht'/);
+
+    expect(builder).toContain("useState('My dashboard')");
+    expect(builder).not.toMatch(/Mein Dashboard/);
+
+    expect(catalog).toContain("Vertrieb: 'Sales'");
+    expect(catalog).toContain("'Create report': 'Create report'");
+    expect(catalog).toContain("'My dashboard': 'My dashboard'");
+    expect(catalog).not.toMatch(/Mein Dashboard/);
+
+    expect(templates).toContain("name: 'Vertrieb'");
+    expect(templates).toContain("name: 'Marketing'");
+    // Template DE ids must remain catalog keys; UI translates via t(tpl.name)
+    expect(catalog).toContain("Aktivität: 'Activity'");
+    expect(catalog).toContain("Termine: 'Appointments'");
+  });
+});

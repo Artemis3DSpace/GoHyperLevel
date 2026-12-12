@@ -95,7 +95,7 @@ export const FILTER_TYPES: [string, string][] = Object.entries(ENTITY).filter(([
 /** Who made the change, when it was not a person in the browser. */
 export const ACTOR_BADGE: Record<string, string> = { agent: 'AI agent', api_key: 'API key', mcp: 'MCP', agency_key: 'Agency key', app: 'App' };
 
-const dayFmt = new Intl.DateTimeFormat('de-DE', { weekday: 'long', day: '2-digit', month: '2-digit' });
+const dayFmt = new Intl.DateTimeFormat('en-GB', { weekday: 'long', day: '2-digit', month: '2-digit' });
 export function dayLabel(iso: string, now = new Date()): string {
   const d = new Date(iso);
   const same = (a: Date, b: Date) => a.toDateString() === b.toDateString();
@@ -103,7 +103,7 @@ export function dayLabel(iso: string, now = new Date()): string {
   if (same(d, new Date(now.getTime() - 864e5))) return 'Yesterday';
   return dayFmt.format(d);
 }
-export const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('de-DE', { hour: '2-digit', minute: '2-digit' });
+export const timeLabel = (iso: string) => new Date(iso).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
 export const daysLeft = (iso: string, now = Date.now()) => Math.max(0, Math.ceil((Date.parse(iso) - now) / 864e5));
 
 /** A sentence for screen readers (and the toast's live region). */
