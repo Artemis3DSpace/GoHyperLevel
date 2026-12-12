@@ -6,7 +6,7 @@ import { Callout, Fold, Item, Panel, StatusBadge } from './CreatorKit';
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Kommentar-zu-DM: someone comments a keyword under a post or reel (Instagram, Facebook) or answers a story with one – HyperLevel
+ * Comment to DM: someone comments a keyword under a post or reel (Instagram, Facebook) or answers a story with one – HyperLevel
  * answers publicly (rotating texts), sends a private message with a link and buttons, creates the contact, tags it and starts a
  * workflow. Docs: docs/comment-to-dm.md (Meta app permissions, review, limits).
  */
@@ -17,8 +17,8 @@ const PLATFORM: [string, string][] = [
   ['both', 'Instagram and Facebook'],
 ];
 const MODE: [string, string][] = [
-  ['contains', 'enthält the Stichwort (ganzes Wort)'],
-  ['exact', 'ist genau das Stichwort'],
+  ['contains', 'contains the keyword (whole word)'],
+  ['exact', 'is exactly the keyword'],
   ['any', 'any comment'],
 ];
 const platformLabel = (p: string) => (p === 'facebook' ? 'Facebook' : p === 'both' ? 'Instagram + Facebook' : 'Instagram');
@@ -44,7 +44,26 @@ type Rule = {
   once_per_person: boolean;
   enabled: boolean;
 };
-const blank = (): Rule => ({ name: '', kind: 'comment', platform: 'instagram', scope: 'all', media_id: '', media_label: '', keywords: [], match_mode: 'contains', public_replies: ['Schau in deine Nachrichten – ich habe dir den Link geschickt!'], dm_text: '', link_url: '', link_label: 'Open Now', buttons: [], tags: [], workflow_id: '', max_per_hour: 60, once_per_person: true, enabled: true });
+const blank = (): Rule => ({
+  name: '',
+  kind: 'comment',
+  platform: 'instagram',
+  scope: 'all',
+  media_id: '',
+  media_label: '',
+  keywords: [],
+  match_mode: 'contains',
+  public_replies: ['Check your messages – I have sent you the link!'],
+  dm_text: '',
+  link_url: '',
+  link_label: 'Open Now',
+  buttons: [],
+  tags: [],
+  workflow_id: '',
+  max_per_hour: 60,
+  once_per_person: true,
+  enabled: true,
+});
 
 function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => void; onSaved: () => void }) {
   const [r, setR] = useState<Rule>(rule ? { ...blank(), ...rule } : blank());
@@ -66,9 +85,9 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
     r.match_mode !== 'any' && !r.keywords.length
       ? 'Enter at least one keyword – or choose “any comment”.'
       : !r.dm_text.trim() && !r.link_url.trim() && !r.buttons.length
-        ? 'the Direktnachricht braucht einen Text, einen Link or Buttons.'
+        ? 'The direct message needs text, a link or buttons.'
         : r.scope === 'post' && !r.media_id.trim()
-          ? 'Please the Beitrag wählen or seine ID eintragen.'
+          ? 'Please choose the post or enter its ID.'
           : '';
   const save = async () => {
     const body = { ...r, public_replies: r.public_replies.map((x) => x.trim()).filter(Boolean), buttons: r.buttons.filter((b) => b.title.trim()) };
@@ -86,17 +105,17 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" disabled={!!problem} title={problem} onClick={save} data-tour="igc-save">
-            Speichern
+            Save
           </button>
         </>
       }
     >
       <div className="cr-form-row">
         <Field label="Name (optional)">
-          <Input value={r.name} onChange={(v) => set({ name: v })} maxLength={120} placeholder="Stichwort „Guide“" />
+          <Input value={r.name} onChange={(v) => set({ name: v })} maxLength={120} placeholder='Keyword “Guide”' />
         </Field>
         <Field label="Trigger">
           <Select value={r.kind} onChange={(v) => set({ kind: v as Rule['kind'], ...(v === 'story_reply' ? { platform: 'instagram', scope: 'all' as const } : {}) })} options={[['comment', 'Comment under a post or reel'], ['story_reply', 'Reply to an Instagram story']]} />
@@ -109,20 +128,20 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
           </Field>
         )}
         {!story && (
-          <Field label="Welcher Beitrag?">
-            <Select value={r.scope} onChange={(v) => set({ scope: v as Rule['scope'] })} options={[['all', 'Alle Beiträge and Reels'], ['post', 'Nur ein bestimmter Beitrag']]} />
+          <Field label="Which post?">
+            <Select value={r.scope} onChange={(v) => set({ scope: v as Rule['scope'] })} options={[['all', 'All posts and reels'], ['post', 'Only a specific post']]} />
           </Field>
         )}
       </div>
       {!story && r.scope === 'post' && (
-        <Field label="Post" hint="Lade deine letzten Beiträge and wähle einen – or trage the ID von Hand a.">
+        <Field label="Post" hint="Load your recent posts and pick one – or enter the ID by hand.">
           <div className="cr-line">
-            <Input value={r.media_id} className="grow" onChange={(v) => set({ media_id: v.trim(), media_label: '' })} placeholder="ID des Beitrags or Reels" />
+            <Input value={r.media_id} className="grow" onChange={(v) => set({ media_id: v.trim(), media_label: '' })} placeholder="Post or reel ID" />
             <button type="button" className="btn secondary" onClick={loadMedia}>
-              Beiträge laden
+              Load posts
             </button>
           </div>
-          {r.media_label && <small className="muted">Gewählt: {r.media_label}</small>}
+          {r.media_label && <small className="muted">Selected: {r.media_label}</small>}
           {mediaErr && <p className="cr-err">{mediaErr}</p>}
           {media && media.length > 0 && (
             <div className="cr-list" style={{ marginTop: 8 }}>
@@ -139,54 +158,54 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
         </Field>
       )}
       <div className="cr-form-row" data-tour="igc-keywords">
-        <Field label="Das Stichwort …">
+        <Field label="The keyword …">
           <Select value={r.match_mode} onChange={(v) => set({ match_mode: v })} options={MODE} />
         </Field>
       </div>
       {r.match_mode !== 'any' && (
-        <Field label="Stichwörter *" hint="Groß-/Kleinschreibung, Akzente, Satzzeichen and Emojis spielen no Rolle. with Enter hinzufügen.">
-          <TagInput value={r.keywords} onChange={(v) => set({ keywords: v })} placeholder="z. B. guide" />
+        <Field label="Keywords *" hint="Letter case, accents, punctuation and emoji do not matter. Press Enter to add.">
+          <TagInput value={r.keywords} onChange={(v) => set({ keywords: v })} placeholder="e.g. guide" />
         </Field>
       )}
       {!story && (
-        <Field label="Public reply under the comment (rotates)" hint="Mehrere Texte wechseln sich ab – gleiche Texte under vielen Kommentaren können as Spam gelten. Leer = no öffentliche Antwort.">
+        <Field label="Public reply under the comment (rotates)" hint="Several texts rotate – identical replies under many comments can count as spam. Empty = no public reply.">
           <div className="cr-lines" data-tour="igc-public">
             {r.public_replies.map((t, i) => (
               <div className="cr-line" key={i}>
-                <Input value={t} className="grow" onChange={(v) => set({ public_replies: r.public_replies.map((x, j) => (j === i ? v : x)) })} maxLength={300} placeholder="Check deine DMs 📬" />
-                <button type="button" className="btn small ghost" aria-label="Remove answer" onClick={() => set({ public_replies: r.public_replies.filter((_, j) => j !== i) })}>
+                <Input value={t} className="grow" onChange={(v) => set({ public_replies: r.public_replies.map((x, j) => (j === i ? v : x)) })} maxLength={300} placeholder="Check your DMs 📬" />
+                <button type="button" className="btn small ghost" aria-label="Remove reply" onClick={() => set({ public_replies: r.public_replies.filter((_, j) => j !== i) })}>
                   ✕
                 </button>
               </div>
             ))}
             {r.public_replies.length < 10 && (
               <button type="button" className="btn small secondary" style={{ alignSelf: 'flex-start' }} onClick={() => set({ public_replies: [...r.public_replies, ''] })}>
-                + Antwort
+                + Reply
               </button>
             )}
           </div>
         </Field>
       )}
-      <h4 style={{ margin: '14px 0 8px' }}>Direktnachricht</h4>
-      <Field label="Text" hint={story ? 'Geht in die Unterhaltung, in der die Person auf die Story geantwortet hat.' : 'Meta erlaubt a private Antwort je Kommentar. Danach öffnet the Antwort the Person the 24-Stunden-Fenster.'}>
-        <Textarea value={r.dm_text} onChange={(v) => set({ dm_text: v })} rows={3} maxLength={1000} placeholder="here is dein Guide – viel Spaß damit!" data-tour="igc-dm" />
+      <h4 style={{ margin: '14px 0 8px' }}>Direct message</h4>
+      <Field label="Text" hint={story ? 'Goes into the conversation where the person replied to the story.' : 'Meta allows one private reply per comment. After that, the person’s reply opens the 24-hour window.'}>
+        <Textarea value={r.dm_text} onChange={(v) => set({ dm_text: v })} rows={3} maxLength={1000} placeholder="Here is your guide – enjoy!" data-tour="igc-dm" />
       </Field>
       <div className="cr-form-row">
         <Field label="Link (https)">
           <Input value={r.link_url} onChange={(v) => set({ link_url: v })} placeholder="https://…/guide.pdf" />
         </Field>
-        <Field label="Beschriftung des Link-Buttons">
+        <Field label="Link button label">
           <Input value={r.link_label} onChange={(v) => set({ link_label: v })} maxLength={20} />
         </Field>
       </div>
-      <Field label="Weitere Buttons (bis zu 3 insgesamt)" hint="„Antwort“-Buttons schicken ihren Text as Nachricht zurück – damit startest du a Gespräch or a weitere Automation.">
+      <Field label="More buttons (up to 3 in total)" hint="“Reply” buttons send their text back as a message – use that to start a conversation or another automation.">
         <div className="cr-lines">
           {r.buttons.map((b, i) => (
             <div className="cr-line" key={i}>
-              <Select value={b.type} onChange={(v) => setBtn(i, { type: v as 'reply' | 'url' })} options={[['reply', 'Answer'], ['url', 'Link']]} />
+              <Select value={b.type} onChange={(v) => setBtn(i, { type: v as 'reply' | 'url' })} options={[['reply', 'Reply'], ['url', 'Link']]} />
               <Input value={b.title} className="grow" onChange={(v) => setBtn(i, { title: v })} maxLength={20} placeholder="Label" />
-              <Input value={b.value} className="grow" onChange={(v) => setBtn(i, { value: v })} placeholder={b.type === 'url' ? 'https://…' : 'Antworttext (leer = Beschriftung)'} />
-              <button type="button" className="btn small ghost" aria-label="Button entfernen" onClick={() => set({ buttons: r.buttons.filter((_, j) => j !== i) })}>
+              <Input value={b.value} className="grow" onChange={(v) => setBtn(i, { value: v })} placeholder={b.type === 'url' ? 'https://…' : 'Reply text (empty = label)'} />
+              <button type="button" className="btn small ghost" aria-label="Remove button" onClick={() => set({ buttons: r.buttons.filter((_, j) => j !== i) })}>
                 ✕
               </button>
             </div>
@@ -198,9 +217,9 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
           )}
         </div>
       </Field>
-      <div className="cr-callout info" style={{ maxWidth: 420 }} aria-label="Vorschau der Nachricht" data-tour="igc-preview">
-        <strong className="small">Vorschau</strong>
-        <p style={{ margin: '6px 0' }}>{r.dm_text || (r.link_url ? r.link_label : 'Hallo!')}</p>
+      <div className="cr-callout info" style={{ maxWidth: 420 }} aria-label="Message preview" data-tour="igc-preview">
+        <strong className="small">Preview</strong>
+        <p style={{ margin: '6px 0' }}>{r.dm_text || (r.link_url ? r.link_label : 'Hello!')}</p>
         <div className="cr-chips" style={{ marginBottom: 0 }}>
           {r.link_url && <span className="badge blue">🔗 {r.link_label || 'Open Now'}</span>}
           {r.buttons.filter((b) => b.title).map((b, i) => (
@@ -211,19 +230,19 @@ function RuleDialog({ rule, onClose, onSaved }: { rule?: any; onClose: () => voi
           ))}
         </div>
       </div>
-      <h4 style={{ margin: '14px 0 8px' }}>Danach</h4>
-      <Field label="Tags for the contact" hint="the Person is as Kontakt angelegt (or wiedererkannt) and bekommt diese Tags.">
-        <TagInput value={r.tags} onChange={(v) => set({ tags: v })} placeholder="z. B. lead-magnet" />
+      <h4 style={{ margin: '14px 0 8px' }}>Afterwards</h4>
+      <Field label="Tags for the contact" hint="The person is created as a contact (or recognised again) and gets these tags.">
+        <TagInput value={r.tags} onChange={(v) => set({ tags: v })} placeholder="e.g. lead-magnet" />
       </Field>
-      <Field label="Workflow starten (optional)" hint="Nur aktive Workflows. the Auslöser „Kommentar-Stichwort getroffen“ startet weitere Abläufe.">
-        <Select value={r.workflow_id} onChange={(v) => set({ workflow_id: v })} options={(workflows.data ?? []).filter((w) => w.status === 'active').map((w) => [w.id, w.name] as [string, string])} placeholder="Keinen" />
+      <Field label="Start workflow (optional)" hint="Active workflows only. The “Comment keyword matched” trigger starts further flows.">
+        <Select value={r.workflow_id} onChange={(v) => set({ workflow_id: v })} options={(workflows.data ?? []).filter((w) => w.status === 'active').map((w) => [w.id, w.name] as [string, string])} placeholder="None" />
       </Field>
       <div className="cr-form-row">
-        <Field label="Maximum per hour" hint="Schutz vor Spam-Sperren (1–700)">
+        <Field label="Maximum per hour" hint="Protection against spam locks (1–700)">
           <Input type="number" min={1} max={700} value={r.max_per_hour} onChange={(v) => set({ max_per_hour: Math.max(1, Math.min(700, Number(v) || 60)) })} />
         </Field>
       </div>
-      <Check checked={r.once_per_person} onChange={(v) => set({ once_per_person: v })} label="Jede Person bekommt die Direktnachricht nur einmal" />
+      <Check checked={r.once_per_person} onChange={(v) => set({ once_per_person: v })} label="Each person gets the direct message only once" />
       <Check checked={r.enabled} onChange={(v) => set({ enabled: v })} label="Rule is active" />
     </Modal>
   );
@@ -238,26 +257,28 @@ function TestBox({ rules }: { rules: number }) {
     if (r) setRes(r);
   };
   return (
-    <Panel title="Test rule" sub="Schreib einen Beispielkommentar – es wird nichts gesendet." tour="igc-test">
+    <Panel title="Test rule" sub="Write a sample comment – nothing is sent." tour="igc-test">
       <div className="cr-form-row">
         <Field label="Comment">
-          <Input value={text} onChange={setText} placeholder="Guide bitte 🙏" onKeyDown={(e) => e.key === 'Enter' && text && void run()} />
+          <Input value={text} onChange={setText} placeholder="Guide please 🙏" onKeyDown={(e) => e.key === 'Enter' && text && void run()} />
         </Field>
         <Field label="Platform">
           <Select value={platform} onChange={setPlatform} options={[['instagram', 'Instagram'], ['facebook', 'Facebook']]} />
         </Field>
       </div>
       <button className="btn secondary" disabled={!text.trim() || !rules} onClick={run}>
-        Testen
+        Test
       </button>
       {res &&
         (res.match ? (
           <Callout tone="info">
             <p>
-              <strong>Treffer: {res.rule.name}</strong> (Stichwort „{res.keyword}“)
+              <strong>Match: {res.rule.name}</strong> (keyword “{res.keyword}”)
             </p>
-            {res.public_reply && <p className="small">Öffentliche Antwort: „{res.public_reply}“</p>}
-            <p className="small">Direktnachricht: „{res.dm.text}“{res.dm.buttons.length ? ` · Buttons: ${res.dm.buttons.map((b: any) => b.title).join(', ')}` : ''}</p>
+            {res.public_reply && <p className="small">Public reply: “{res.public_reply}”</p>}
+            <p className="small">
+              Direct message: “{res.dm.text}”{res.dm.buttons.length ? ` · Buttons: ${res.dm.buttons.map((b: any) => b.title).join(', ')}` : ''}
+            </p>
             {res.tags.length > 0 && <p className="small">Tags: {res.tags.join(', ')}</p>}
           </Callout>
         ) : (
@@ -293,7 +314,7 @@ export function CommentDm() {
   };
   return (
     <div className="cr cr-igc">
-      <PageHead title="Comment to DM" sub="Jemand kommentiert „Guide“ under your Beitrag – du antwortest öffentlich, schickst privat the Link, legst the Kontakt to and startest einen Workflow.">
+      <PageHead title="Comment to DM" sub="Someone comments “Guide” under your post – you reply publicly, send the link privately, create the contact and start a workflow.">
         <button className="btn" data-tour="igc-new" disabled={!connected} onClick={() => setEditing({})}>
           <Icon name="instagram" /> New rule
         </button>
@@ -304,10 +325,10 @@ export function CommentDm() {
         </Callout>
       )}
       <SortableGrid id="igc-stats" className="stats" data-tour="igc-stats">
-        <Stat label="Treffer (7 Tage)" value={s?.last_7_days.matches ?? '–'} />
-        <Stat label="Direktnachrichten gesendet" value={s?.last_7_days.dms ?? '–'} />
-        <Stat label="Failed" value={s?.last_7_days.failed ?? '–'} sub={s?.last_7_days.failed ? 'Details unter „Recent matches“' : undefined} />
-        <Stat label="Gebremst (Limit)" value={s?.last_7_days.rate_limited ?? '–'} />
+        <Stat label="Matches (7 days)" value={s?.last_7_days.matches ?? '–'} />
+        <Stat label="Direct messages sent" value={s?.last_7_days.dms ?? '–'} />
+        <Stat label="Failed" value={s?.last_7_days.failed ?? '–'} sub={s?.last_7_days.failed ? 'Details under “Recent matches”' : undefined} />
+        <Stat label="Throttled (limit)" value={s?.last_7_days.rate_limited ?? '–'} />
       </SortableGrid>
       <div className="cr-panels two">
         <Panel title="Rules" sub="The first matching rule wins; a rule for a specific post beats one for all posts." tour="igc-rules" wide>
@@ -330,7 +351,7 @@ export function CommentDm() {
                           void toggle(r);
                         }}
                       >
-                        {r.enabled ? 'Turn off' : 'Einschalten'}
+                        {r.enabled ? 'Turn off' : 'Turn on'}
                       </button>
                       <button
                         className="btn small ghost danger-text"
@@ -339,24 +360,32 @@ export function CommentDm() {
                           void remove(r);
                         }}
                       >
-                        Löschen
+                        Delete
                       </button>
                     </>
                   }
                 >
-                  <strong>{r.name}</strong> <span className="muted">· {r.kind === 'story_reply' ? 'Story-Antwort' : platformLabel(r.platform)}{r.scope === 'post' ? ` · ${r.media_label || r.media_id}` : ''}</span>
+                  <strong>{r.name}</strong>{' '}
+                  <span className="muted">
+                    · {r.kind === 'story_reply' ? 'Story reply' : platformLabel(r.platform)}
+                    {r.scope === 'post' ? ` · ${r.media_label || r.media_id}` : ''}
+                  </span>
                   <div className="cr-sub">
-                    {r.match_mode === 'any' ? 'Any comment' : r.keywords.map((k: string) => `„${k}“`).join(', ')} → {r.dm_text ? `„${r.dm_text.slice(0, 70)}${r.dm_text.length > 70 ? '…' : ''}“` : r.link_url}
+                    {r.match_mode === 'any' ? 'Any comment' : r.keywords.map((k: string) => `“${k}”`).join(', ')} →{' '}
+                    {r.dm_text ? `“${r.dm_text.slice(0, 70)}${r.dm_text.length > 70 ? '…' : ''}”` : r.link_url}
                   </div>
                   <div className="cr-sub">
-                    {r.stats.matches} Treffer · {r.stats.dms} Nachrichten · {r.stats.replies} öffentliche Antworten{r.stats.failed ? ` · ${r.stats.failed} Fehler` : ''}
-                    {r.stats.last_at ? ` · zuletzt ${dt(r.stats.last_at)}` : ''}
+                    {r.stats.matches} matches · {r.stats.dms} messages · {r.stats.replies} public replies
+                    {r.stats.failed ? ` · ${r.stats.failed} failed` : ''}
+                    {r.stats.last_at ? ` · last ${dt(r.stats.last_at)}` : ''}
                   </div>
                 </Item>
               ))}
             </div>
           ) : (
-            <Empty action={connected ? <button className="btn" onClick={() => setEditing({})}>Create first rule</button> : undefined}>No rules yet.</Empty>
+            <Empty action={connected ? <button className="btn" onClick={() => setEditing({})}>Create first rule</button> : undefined}>
+              No rules yet.
+            </Empty>
           )}
         </Panel>
         <TestBox rules={rules.data?.length ?? 0} />
@@ -367,7 +396,7 @@ export function CommentDm() {
               <div className="cr-sub">{s?.instagram.username ? `@${s.instagram.username}` : s?.instagram.account_id || '–'}</div>
             </Item>
             <Item side={<Badge tone={s?.facebook.configured ? 'green' : 'gray'}>{s?.facebook.configured ? 'connected' : 'not connected'}</Badge>}>
-              <strong>Facebook-Seite</strong>
+              <strong>Facebook page</strong>
               <div className="cr-sub">{s?.facebook.page_name || s?.facebook.page_id || '–'}</div>
             </Item>
           </div>
@@ -390,12 +419,12 @@ export function CommentDm() {
               Callback URL in the Meta app (webhooks): <span className="cr-code">{s?.webhook_url}</span>
             </p>
             <p className="small">
-              <strong>Instagram:</strong> Felder {s?.webhook_fields.instagram.join(', ')} · Berechtigungen {s?.permissions.instagram.join(', ')}
+              <strong>Instagram:</strong> fields {s?.webhook_fields.instagram.join(', ')} · permissions {s?.permissions.instagram.join(', ')}
             </p>
             <p className="small">
-              <strong>Facebook-Seite:</strong> Felder {s?.webhook_fields.page.join(', ')} · Berechtigungen {s?.permissions.facebook.join(', ')}
+              <strong>Facebook page:</strong> fields {s?.webhook_fields.page.join(', ')} · permissions {s?.permissions.facebook.join(', ')}
             </p>
-            <p className="small muted">Für fremde Konten braucht die App „Advanced Access“ (App Review). Für dein eigenes Konto reicht der Entwicklermodus.</p>
+            <p className="small muted">For other people’s accounts the app needs “Advanced Access” (App Review). For your own account, developer mode is enough.</p>
           </Fold>
           <Fold title="Rules from Meta">
             <ul className="small" style={{ margin: 0, paddingLeft: 20 }}>
@@ -410,13 +439,18 @@ export function CommentDm() {
             <div className="cr-list">
               {events.data.map((e) => (
                 <Item key={e.id} tone={e.status === 'failed' ? 'bad' : e.status === 'rate_limited' ? 'warn' : undefined} side={<StatusBadge status={e.status} />}>
-                  <strong>{e.from_username ? `@${e.from_username}` : e.from_name || 'Unknown'}</strong> · „{String(e.text).slice(0, 90)}“
+                  <strong>{e.from_username ? `@${e.from_username}` : e.from_name || 'Unknown'}</strong> · “{String(e.text).slice(0, 90)}”
                   <div className="cr-sub">
                     {e.rule_name || 'Rule deleted'} · {e.platform === 'facebook' ? 'Facebook' : 'Instagram'}
-                    {e.kind === 'story_reply' ? ' (Story)' : ''} · {dt(e.created_at)} · DM: {e.dm_status === 'sent' ? 'sent' : e.dm_status === 'skipped' ? 'schon erhalten' : e.dm_status === 'failed' ? 'Error' : '–'}
-                    {e.public_status ? ` · Antwort: ${e.public_status === 'sent' ? 'sent' : 'Error'}` : ''}
+                    {e.kind === 'story_reply' ? ' (Story)' : ''} · {dt(e.created_at)} · DM:{' '}
+                    {e.dm_status === 'sent' ? 'sent' : e.dm_status === 'skipped' ? 'already received' : e.dm_status === 'failed' ? 'Error' : '–'}
+                    {e.public_status ? ` · Reply: ${e.public_status === 'sent' ? 'sent' : 'Error'}` : ''}
                   </div>
-                  {e.error && <div className="cr-sub" style={{ color: 'var(--red)' }}>{e.error}</div>}
+                  {e.error && (
+                    <div className="cr-sub" style={{ color: 'var(--red)' }}>
+                      {e.error}
+                    </div>
+                  )}
                 </Item>
               ))}
             </div>

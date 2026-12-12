@@ -97,11 +97,11 @@ export function Fold({ title, children, open: start = false, tour }: { title: Re
 export const STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' | 'yellow' | 'purple']> = {
   active: ['running', 'blue'],
   completed: ['completed', 'green'],
-  defaulted: ['ausgefallen', 'red'],
+  defaulted: ['defaulted', 'red'],
   canceled: ['ended', 'gray'],
   open: ['open', 'yellow'],
-  failed: ['gescheitert', 'red'],
-  recovered: ['wieder bezahlt', 'green'],
+  failed: ['failed', 'red'],
+  recovered: ['paid again', 'green'],
   closed: ['closed', 'gray'],
   pending: ['awaiting approval', 'yellow'],
   sent: ['sent', 'green'],
@@ -109,11 +109,11 @@ export const STATUS: Record<string, [string, 'gray' | 'green' | 'red' | 'blue' |
   queued: ['waiting', 'gray'],
   done: ['done', 'green'],
   skipped: ['skipped', 'gray'],
-  rate_limited: ['gebremst', 'yellow'],
+  rate_limited: ['throttled', 'yellow'],
   submitted: ['submitted', 'yellow'],
   approved: ['passed', 'green'],
-  rejected: ['reworked.', 'red'],
-  graded: ['ausgewertet', 'green'],
+  rejected: ['reworked', 'red'],
+  graded: ['graded', 'green'],
   revoked: ['revoked', 'red'],
 };
 
@@ -122,7 +122,7 @@ export function StatusBadge({ status }: { status: string }) {
   return <Badge tone={tone}>{label}</Badge>;
 }
 
-export const ACCESS_LABEL: Record<string, string> = { active: 'Zugang aktiv', paused: 'Zugang pausiert', revoked: 'Access revoked' };
+export const ACCESS_LABEL: Record<string, string> = { active: 'Access active', paused: 'Access paused', revoked: 'Access revoked' };
 
 /** Opens a file from an admin route (PDF, hand-in) in a new tab – or saves it under `saveAs`: the request carries the session, a plain link would not. */
 export async function openAuthed(path: string, saveAs?: string) {

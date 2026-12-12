@@ -1176,6 +1176,41 @@ describe('localisation regression routes (owner-approved Calls)', () => {
   });
 });
 
+describe('localisation regression routes (owner-approved Comment to DM)', () => {
+  /** OWNER APPROVED /app/comment-dm — rules, test, Meta connection, recent matches, rule dialog. */
+  it('Comment to DM chrome, policy notes and status badges stay UK English', () => {
+    const page = read('web/src/pages/CommentDm.tsx');
+    const kit = read('web/src/pages/CreatorKit.tsx');
+    const service = read('server/services/igcomments.ts');
+    const mod = read('server/modules/igcomments.ts');
+    const tour = read('web/src/tour/content/creator.ts');
+
+    expect(page).toContain('Comment to DM');
+    expect(page).toContain('Matches (7 days)');
+    expect(page).toContain('Direct messages sent');
+    expect(page).toContain('Throttled (limit)');
+    expect(page).toContain('Facebook page');
+    expect(page).toContain('Write a sample comment – nothing is sent.');
+    expect(page).toContain('The direct message needs text, a link or buttons.');
+    expect(page).not.toMatch(/Treffer \(7 Tage\)|Direktnachrichten gesendet|Gebremst \(Limit\)|Facebook-Seite|Schreib einen Beispielkommentar|Abbrechen|Speichern|Löschen|Einschalten|Direktnachricht|Stichwort/);
+
+    expect(kit).toContain("failed: ['failed', 'red']");
+    expect(kit).toContain("rate_limited: ['throttled', 'yellow']");
+    expect(kit).not.toMatch(/gescheitert|gebremst|Zugang aktiv/);
+
+    expect(service).toContain('One private reply per comment');
+    expect(service).toContain("'Open Now'");
+    expect(service).not.toMatch(/Eine private Antwort|Jetzt öffnen|Direktnachricht braucht|Story-Antworten gibt es nur/);
+
+    expect(mod).toContain("label: 'Comment keyword matched (Instagram/Facebook)'");
+    expect(mod).toContain('Page subscribed: comments (feed) and messages');
+    expect(mod).not.toMatch(/Kommentar-Stichwort getroffen|Seite abonniert:|Regel nicht gefunden|Meta ist nicht eingerichtet/);
+
+    expect(tour).toContain("title: 'Comment to DM on Instagram and Facebook'");
+    expect(tour).not.toMatch(/Kommentar-zu-DM on Instagram|Stichwort in Kommentar/);
+  });
+});
+
 describe('localisation regression routes (owner-approved Canvas)', () => {
   /** OWNER APPROVED /app/canvas — board list, editor chrome, AI draw, CRM/insert/share/help dialogs, XR 3D preview. */
   it('Canvas module chrome, CRM insert dialog and XR preview stay UK English', () => {
