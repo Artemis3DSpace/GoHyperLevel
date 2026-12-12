@@ -6,9 +6,9 @@ import { Callout, Facts, Fold, Item, Panel, StatusBadge, euroText, parseEuro } f
 import { SortableGrid } from '../sortable/Sortable';
 
 /**
- * Dunning: failed subscription and instalment payments (cases, reminders with a link to the billing page, access pause),
- * overdue invoices (payment reminder, 1st and 2nd dunning notice with fees and default interest, approval or automatic) and the
- * billing page customers use to update their card. Docs: docs/dunning.md.
+ * Collections: failed subscription and instalment payments (cases, reminders with a link to the billing page, access pause),
+ * overdue invoices (payment reminder, 1st and 2nd notice with fees and default interest, approval or automatic) and the
+ * billing page customers use to update their card. Docs: docs/dunning.md (API module name).
  */
 
 const numList = (s: string) => [...new Set(s.split(/[\s,;]+/).map((x) => Number(x)).filter((x) => Number.isFinite(x) && x >= 0))].sort((a, b) => a - b);
@@ -680,7 +680,7 @@ function SettingsTab() {
   );
 }
 
-export function Dunning({ tab: tabParam }: { tab?: string }) {
+export function Collections({ tab: tabParam }: { tab?: string }) {
   const [tab, setTab] = useState(['cases', 'invoices', 'billing', 'settings'].includes(tabParam ?? '') ? tabParam! : 'cases');
   const overview = useLoad(() => api.get('/api/dunning/overview'), []);
   const pending = overview.data?.notices.pending ?? 0;
@@ -692,7 +692,7 @@ export function Dunning({ tab: tabParam }: { tab?: string }) {
     window.dispatchEvent(new Event('pghl:nav'));
   }, [tabParam]);
   return (
-    <div className="cr cr-dunning">
+    <div className="cr cr-collections">
       <PageHead title="Collections" sub="Catch failed subscription and instalment payments, follow up on overdue invoices politely and in a compliant way — and let customers manage their own subscription.">
         <Link to="payment-plans" className="btn secondary">
           Payment plans

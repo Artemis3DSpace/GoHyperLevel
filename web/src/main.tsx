@@ -63,7 +63,7 @@ const { CompanionLayer } = lazyPages(() => import('./companion/CompanionLayer'),
 import { resumeFocus, useFocusMode } from './focus/store';
 const { Webinars } = lazyPages(() => import('./pages/Webinars'), 'Webinars');
 const { PaymentPlans } = lazyPages(() => import('./pages/PaymentPlans'), 'PaymentPlans');
-const { Dunning } = lazyPages(() => import('./pages/Dunning'), 'Dunning');
+const { Collections } = lazyPages(() => import('./pages/Collections'), 'Collections');
 const { Sepa } = lazyPages(() => import('./pages/Sepa'), 'Sepa');
 // Online-Shop and Gutscheine (docs/store.md) – chunks of their own.
 const { Shop } = lazyPages(() => import('./pages/Shop'), 'Shop');
@@ -219,7 +219,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   contacts: [Contacts, ContactDetail], companies: [Companies], objects: [ObjectsPage], opportunities: [Opportunities], sales: [Sales], tasks: [Tasks], pm: [Pm], time: [PmTime], profit: [PmProfit], tickets: [Tickets],
   'help-center': [KnowledgeBase], surveys: [Surveys], campaigns: [Campaigns], workflows: [Workflows], social: [Social], 'video-studio': [VideoStudio],
   'ki-studio': [KiStudio], 'ai-studio': [AiStudio], attribution: [Attribution], ads: [AdsManager], 'lead-scoring': [LeadScoring], funnels: [Funnels], forms: [Forms], courses: [Courses],
-  community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], collections: [Dunning], dunning: [Dunning], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
+  community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], collections: [Collections], dunning: [Collections], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
   agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], 'switch-over': [UmzugAssistent], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
 };
@@ -369,7 +369,7 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <PaymentPlans tab={id} />;
     case 'collections':
     case 'dunning': // legacy alias → Collections
-      return <Dunning tab={id} />;
+      return <Collections tab={id} />;
     case 'sepa':
       return <Sepa tab={id} />;
     case 'shop':

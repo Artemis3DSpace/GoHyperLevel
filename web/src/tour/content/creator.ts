@@ -2,7 +2,7 @@ import type { Tour } from '../types';
 
 /**
  * Creator & Commerce: Ratenzahlung, Mahnwesen, Quiz & Zertifikate, Kommentar-zu-DM and the KI-Workflow-Builder.
- * Every `target` is a data-tour attribute of the pages (web/src/pages/PaymentPlans.tsx, Dunning.tsx, Quizzes.tsx …).
+ * Every `target` is a data-tour attribute of the pages (web/src/pages/PaymentPlans.tsx, Collections.tsx, Quizzes.tsx …).
  */
 export const CREATOR_TOURS: Tour[] = [
   {

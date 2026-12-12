@@ -1650,7 +1650,7 @@ describe('localisation regression routes (owner-approved Dashboard)', () => {
 describe('localisation regression routes (Collections English)', () => {
   /** Protect /app/collections (legacy /app/dunning redirect) + billing portal + default templates (await OWNER APPROVED). */
   it('Collections admin chrome, defaults and billing portal stay UK English', () => {
-    const page = read('web/src/pages/Dunning.tsx');
+    const page = read('web/src/pages/Collections.tsx');
     const main = read('web/src/main.tsx');
     const shell = read('web/src/i18n/en/shell.ts');
     const model = read('server/services/dunning-model.ts');
@@ -1658,7 +1658,8 @@ describe('localisation regression routes (Collections English)', () => {
     const pdf = read('server/services/dunning-pdf.ts');
 
     expect(main).toContain("['collections', 'push', 'Collections', 'payments']");
-    expect(main).toContain('collections: [Dunning]');
+    expect(main).toContain('collections: [Collections]');
+    expect(main).toContain("import('./pages/Collections')");
     expect(shell).toContain("Mahnwesen: 'Collections'");
     expect(page).toContain('title="Collections"');
     expect(page).toContain('/app/collections');
