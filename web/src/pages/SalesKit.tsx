@@ -134,7 +134,7 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
           <div className="line-foot">
             {optional && (
               <>
-                <Check checked={!!l.optional} onChange={(v) => set(i, { optional: v })} label="Optional (the Kunde wählt)" />
+                <Check checked={!!l.optional} onChange={(v) => set(i, { optional: v })} label="Optional (customer chooses)" />
                 {l.optional && <Check checked={l.selected !== false} onChange={(v) => set(i, { selected: v })} label="Vorangekreuzt" />}
               </>
             )}
