@@ -86,11 +86,11 @@ export function creditorOf(app: App, loc: string, s: SepaSettings = settingsOf(a
     bic: s.iban ? s.bic : s.bic || bank.bic,
     problems: [],
   };
-  if (!out.creditor_id) out.problems.push('Gläubiger-ID fehlt (SEPA → Einstellungen)');
-  else if (!creditorIdCheck(out.creditor_id).valid) out.problems.push('Die Gläubiger-ID ist ungültig');
+  if (!out.creditor_id) out.problems.push('Creditor ID missing (SEPA → Settings)');
+  else if (!creditorIdCheck(out.creditor_id).valid) out.problems.push('Creditor ID is invalid');
   const i = ibanInfo(iban);
-  if (!i.ok) out.problems.push(iban ? `Empfänger-Konto: ${i.reason}` : 'Empfänger-IBAN fehlt (SEPA → Einstellungen oder Rechnungs-Einstellungen)');
-  if (!out.name) out.problems.push('Name des Zahlungsempfängers fehlt');
+  if (!i.ok) out.problems.push(iban ? `Recipient account: ${i.reason}` : 'Recipient IBAN missing (SEPA → Settings or Invoice settings)');
+  if (!out.name) out.problems.push('Creditor name missing');
   return out;
 }
 

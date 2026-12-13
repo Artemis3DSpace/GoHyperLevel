@@ -271,15 +271,15 @@ export const quotesModule: Module = {
 
     router.get('/q/:token', 'public', (ctx) => {
       const q = quoteByToken(app, ctx.params.token);
-      if (!q || q.status === 'draft') return html(messagePage('Nicht gefunden', 'Dieses Angebot gibt es nicht.'), 404);
-      if (throttled(ctx.ip, 120)) return html(messagePage('Bitte kurz warten', 'Zu viele Aufrufe – bitte in einer Minute noch einmal.'), 429);
+      if (!q || q.status === 'draft') return html(messagePage('Not found', 'This quote does not exist.'), 404);
+      if (throttled(ctx.ip, 120)) return html(messagePage('Please wait a moment', 'Too many requests – please try again in a minute.'), 429);
       markViewed(app, q);
       return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex' }, body: quoteHtml(app, getQuote(app, q.location_id, q.id)!) };
     });
 
     router.post('/api/public/quotes/:token/preview', 'public', (ctx) => {
       const q = open(ctx.params.token);
-      if (throttled(ctx.ip, 240)) throw new HttpError(429, 'Zu viele Anfragen');
+      if (throttled(ctx.ip, 240)) throw new HttpError(429, 'Too many requests');
       const sel = asHttp(() => resolveSelection(q.doc, ctx.body ?? {}));
       return { html: totalsHtml(q, sel) };
     });

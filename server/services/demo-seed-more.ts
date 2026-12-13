@@ -395,29 +395,29 @@ export async function seedNps(k: Kit) {
 // --- a sales sequence -----------------------------------------------------------------------------------------------------------------
 
 const SEQUENCE: Partial<Record<string, { name: string; steps: Record<string, any>[] }>> = {
-  agency: { name: 'Nachfassen nach dem Erstgespraech', steps: [
-    { type: 'email', delay_days: 0, subject: 'Danke fuer das Gespraech, {{contact.first_name}}', body: 'Hello {{contact.first_name}},\n\ndanke fuer das nette Gespraech! Wie besprochen schicke ich dir bis Freitag ein Angebot.\n\nBest regards\n{{user.name}}' },
-    { type: 'task', delay_days: 3, title: 'Angebot fertigstellen und verschicken' },
-    { type: 'email', delay_days: 4, subject: 'Fragen zum Angebot?', body: 'Hello {{contact.first_name}},\n\nhast du schon Zeit gehabt, dir das Angebot anzusehen? Gern gehen wir es gemeinsam in 15 Minuten durch.', reply_in_thread: true },
-    { type: 'call', delay_days: 5, title: 'Kurz anrufen und Entscheidung klaeren' },
+  agency: { name: 'Follow-up after intro call', steps: [
+    { type: 'email', delay_days: 0, subject: 'Thank you for our conversation, {{contact.first_name}}', body: 'Hello {{contact.first_name}},\n\nThank you for the great chat! As discussed, I will send you a quote by Friday.\n\nKind regards,\n{{user.name}}' },
+    { type: 'task', delay_days: 3, title: 'Finalise and send quote' },
+    { type: 'email', delay_days: 4, subject: 'Questions about the quote?', body: 'Hello {{contact.first_name}},\n\nHave you had a chance to review the quote yet? I would be happy to walk through it together in 15 minutes.', reply_in_thread: true },
+    { type: 'call', delay_days: 5, title: 'Quick call to confirm next steps' },
   ] },
-  craft: { name: 'PV-Anfrage: Angebot und Nachfassen', steps: [
-    { type: 'email', delay_days: 0, subject: 'Ihre Anfrage zur Solar', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\ndanke fuer Ihre Anfrage! Fuer ein genaues Angebot schauen wir uns Dach und Zaehlerschrank vor Ort an. Passt Ihnen ein Termin in der kommenden Woche?' },
+  craft: { name: 'PV enquiry: quote and follow-up', steps: [
+    { type: 'email', delay_days: 0, subject: 'Your solar installation enquiry', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\nThank you for your enquiry! For an accurate quote, we inspect the roof and meter cabinet on site. Would an appointment next week suit you?' },
     { type: 'call', delay_days: 2, title: 'Book on-site appointment' },
-    { type: 'email', delay_days: 7, subject: 'Ihr Angebot – noch Fragen?', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\nhaben Sie noch Fragen zum Angebot? Die Montage ist aktuell in etwa sechs Wochen moeglich.', reply_in_thread: true },
+    { type: 'email', delay_days: 7, subject: 'Your quote – any questions?', body: 'Hello {{contact.first_name}} {{contact.last_name}},\n\nDo you have any questions about the quote? Installation is currently available in around six weeks.', reply_in_thread: true },
   ] },
-  saas: { name: 'Trial: Aktivierung', steps: [
-    { type: 'email', delay_days: 0, subject: 'Willkommen bei Taktwerk – dein erster Plan in 10 Minuten', body: 'Hello {{contact.first_name}},\n\nschoen, dass du Taktwerk testest! Starte mit einer Schichtvorlage – in zehn Minuten steht dein erster Wochenplan.' },
-    { type: 'email', delay_days: 3, subject: 'Tipp: Lass dein Team Schichten tauschen', body: 'Hello {{contact.first_name}},\n\nmit der Tauschboerse tauscht dein Team Schichten selbst – du gibst nur noch frei.' },
-    { type: 'call', delay_days: 4, title: 'Check-in-Call: Laeuft der Test? Fragen klaeren' },
-    { type: 'email', delay_days: 4, subject: 'Noch 3 Tage Trial', body: 'Hello {{contact.first_name}},\n\ndeine Trial endet in drei Tagen. Mit einem Klick auf „Tarif waehlen“ geht alles nahtlos weiter.' },
+  saas: { name: 'Trial: Activation', steps: [
+    { type: 'email', delay_days: 0, subject: 'Welcome to Taktwerk – your first schedule in 10 minutes', body: 'Hello {{contact.first_name}},\n\nGreat to have you trialling Taktwerk! Start with a shift template – your first weekly schedule will be ready in ten minutes.' },
+    { type: 'email', delay_days: 3, subject: 'Tip: Let your team swap shifts', body: 'Hello {{contact.first_name}},\n\nWith the shift swap board, your team can trade shifts themselves – you only need to approve.' },
+    { type: 'call', delay_days: 4, title: 'Check-in call: How is the trial going? Answer questions' },
+    { type: 'email', delay_days: 4, subject: '3 days left in your trial', body: 'Hello {{contact.first_name}},\n\nYour trial ends in three days. Click "Select plan" to continue seamlessly.' },
   ] },
 };
 
 export async function seedSequence(k: Kit) {
   const spec = SEQUENCE[k.plan.key];
   if (!spec) return;
-  const s = await k.call('POST', '/api/sequences', { name: spec.name, description: 'Schritt fuer Schritt – endet automatisch, sobald der Kontakt antwortet.', steps: spec.steps });
+  const s = await k.call('POST', '/api/sequences', { name: spec.name, description: 'Step by step – stops automatically as soon as the contact replies.', steps: spec.steps });
   if (!s?.id) return;
   // active, but nobody enrolled: a sequence sends from the user's own mailbox, and the demo has none connected
   await k.call('PATCH', `/api/sequences/${s.id}`, { status: 'active' });
@@ -568,13 +568,13 @@ const COSTS: Record<string, { ratio: number; fixed: Cost[]; variable: [account: 
 export async function seedCreditNotes(k: Kit) {
   const db = k.app.db;
   const paid = db.all<any>(`SELECT id, items FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'paid' ORDER BY issued_at DESC LIMIT 12`, k.L);
-  const reasons = ['Kulanz: Termin verschoben', 'Rabatt nachtraeglich gewaehrt', 'Ruecksendung'];
+  const reasons = ['Goodwill gesture – appointment rescheduled', 'Retroactive discount granted', 'Return'];
   for (const [i, inv] of paid.filter((_, j) => j % 5 === 2).slice(0, 2).entries()) {
     const items = JSON.parse(inv.items || '[]');
     const first = items[0];
     if (!first) continue;
     const part = Math.max(100, Math.round(first.price_cents * (i === 0 ? 0.1 : 1)));
-    await k.call('POST', `/api/invoices/${inv.id}/credit-note`, { items: [{ name: `${first.name}${i === 0 ? ' – 10 % Nachlass' : ''}`, qty: 1, price_cents: part, tax_rate: first.tax_rate ?? 19 }], reason: reasons[(i + k.plan.key.length) % reasons.length] });
+    await k.call('POST', `/api/invoices/${inv.id}/credit-note`, { items: [{ name: `${first.name}${i === 0 ? ' – 10% discount' : ''}`, qty: 1, price_cents: part, tax_rate: first.tax_rate ?? 19 }], reason: reasons[(i + k.plan.key.length) % reasons.length] });
   }
 }
 

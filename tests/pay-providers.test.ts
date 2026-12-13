@@ -187,7 +187,7 @@ describe('settings', () => {
     expect((await t.api.put('/api/pay/providers/mollie', { api_key: 'test_wrongMollieKeyForTests000000' })).status).toBe(400);
     const ok = await t.api.put('/api/pay/providers/mollie', { api_key: MOLLIE_KEY });
     expect(ok.status, JSON.stringify(ok.data)).toBe(200);
-    expect(ok.data.providers.find((p: any) => p.id === 'mollie')).toMatchObject({ ready: true, methods: ['iDEAL', 'Card', 'SEPA bank transfer', 'Klarna'] });
+    expect(ok.data.providers.find((p: any) => p.id === 'mollie')).toMatchObject({ ready: true, methods: ['iDEAL', 'Kreditkarte', 'SEPA bank transfer', 'Klarna'] });
     expect((await t.api.post('/api/pay/providers/mollie/test', {})).data).toMatchObject({ ok: true, mode: 'test', methods: ['ideal', 'creditcard', 'klarna'] });
     expect((await t.api.put('/api/pay/providers/stripe', {})).status).toBe(404);
   });
@@ -197,7 +197,7 @@ describe('invoices through the registry', () => {
   it('PayPal: the invoice page offers it, the pay page sends the buyer to PayPal, the webhook captures and books the payment', async () => {
     const inv = await invoice(11900);
     const page = (await t.api.get(`/i/${inv.public_token}`)).data as string;
-    expect(page).toContain('Jetzt online bezahlen');
+    expect(page).toContain('Pay online now');
     expect(page).toContain('Später bezahlen');
     const pay = loc303(await t.api.post(`/i/${inv.public_token}/pay-options`, {}, { 'content-type': 'application/x-www-form-urlencoded' }));
     expect(pay).toMatch(/^\/pay\/ps_/);
@@ -279,8 +279,8 @@ describe('invoices through the registry', () => {
     const inv = await invoice(2380);
     const page = (await t.api.get(`/i/${inv.public_token}`)).data as string;
     // Stripe's own button stays, the registry adds the others
-    expect(page).toContain('Jetzt bezahlen (Karte, SEPA, Apple Pay');
-    expect(page).toContain('Mit PayPal oder Mollie bezahlen');
+    expect(page).toContain('Pay now (Card, SEPA, Apple Pay');
+    expect(page).toContain('Pay with PayPal or Mollie');
     const sid = loc303(await t.api.post(`/i/${inv.public_token}/pay-options`, {})).split('/')[2];
     const go = await t.api.raw(`/pay/${sid}/go`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'provider=stripe', redirect: 'manual' });
     expect(go.headers.get('location')).toMatch(/^https:\/\/checkout\.stripe\.com\/c\/pay\/cs_test_reg/);

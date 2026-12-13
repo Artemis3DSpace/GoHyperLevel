@@ -1923,3 +1923,93 @@ describe('localisation regression routes (owner-approved Reports)', () => {
     expect(catalog).toContain("Termine: 'Appointments'");
   });
 });
+
+describe('localisation regression routes (Batch 1 Sales, Products, Inventory, Invoices, Payment Plans, SEPA, Profitability)', () => {
+  it('Sales, Quotes, Quotas, Duplicates, Access, Products, Inventory, Invoices, Payment Plans, SEPA and Profitability stay UK English', () => {
+    const sales = read('web/src/pages/Sales.tsx');
+    expect(sales).toContain("['sequences', 'Sequences']");
+    expect(sales).toContain("['quotes', 'Quotes']");
+    expect(sales).toContain("['quotas', 'Quotas & leaderboard']");
+    expect(sales).toContain("['duplicates', 'Duplicates']");
+    expect(sales).toContain("['access', 'Access & teams']");
+
+    const salesKit = read('web/src/pages/SalesKit.tsx');
+    expect(salesKit).toContain('Product from catalogue');
+    expect(salesKit).toContain('Custom {label.toLowerCase()}');
+    expect(salesKit).not.toMatch(/Freie |Produkt aus dem Katalog|Vorausgewählt/);
+
+    const dupes = read('web/src/pages/SalesDupes.tsx');
+    expect(dupes).toContain('countChip(n, k)');
+    const dupeMod = read('server/modules/contact-duplicates.ts');
+    expect(dupeMod).toContain('“Do not disturb” from the second contact applies');
+
+    const boCommon = read('web/src/pages/boCommon.tsx');
+    expect(boCommon).toContain("placeholder={rest.placeholder ?? '0.00'}");
+    expect(boCommon).not.toMatch(/replace\('\.', ','\)/);
+
+    const invPage = read('web/src/pages/Inventory.tsx');
+    expect(invPage).toContain("['stock', 'Stock']");
+    expect(invPage).toContain("['counts', 'Stocktake']");
+    expect(invPage).not.toMatch(/Shortcuts|knapp|Buchen/);
+
+    const invStock = read('server/services/inv-stock.ts');
+    expect(invStock).toContain("method: 'Moving average cost'");
+    expect(invStock).toContain("receipt: 'Goods receipt'");
+
+    const payments = read('web/src/pages/Payments.tsx');
+    expect(payments).toContain("t('Quote')");
+    expect(payments).toContain('docTitleText(i.doc_title)');
+    expect(payments).not.toContain("t('Offer')");
+
+    const paymentsMod = read('server/modules/payments.ts');
+    expect(paymentsMod).toContain('corresponds to the invoice date');
+    expect(paymentsMod).toContain("messagePage('Not found', 'This document does not exist.')");
+    expect(paymentsMod).not.toContain('Entwurf angelegt');
+
+    const invoicePdf = read('server/services/invoice-pdf.ts');
+    expect(invoicePdf).toContain('Payment details');
+    expect(invoicePdf).toContain("'DRAFT'");
+    expect(invoicePdf).not.toContain('Zahlungsinformationen');
+
+    const quotePage = read('server/services/quote-page.ts');
+    expect(quotePage).toContain('Optional – add if desired');
+    expect(quotePage).not.toContain('nach Wunsch dazunehmen');
+    const quoteEngine = read('server/services/quote-engine.ts');
+    expect(quoteEngine).toContain('Quote ${q.number}');
+
+    const sepaPage = read('web/src/pages/Sepa.tsx');
+    expect(sepaPage).toContain("' · Link expired'");
+    expect(sepaPage).toContain("'recurring'");
+    expect(sepaPage).not.toContain('wiederkehrend');
+    const sepaPublic = read('server/modules/sepa-public.ts');
+    expect(sepaPublic).toContain('SEPA Direct Debit mandate');
+    expect(sepaPublic).not.toContain('Kontoinhaber');
+
+    const invLegal = read('web/src/pages/InvoiceLegal.tsx');
+    expect(invLegal).toContain("open: ['Open', 'yellow']");
+    expect(invLegal).toContain("DOC_TITLE_EN");
+    expect(invLegal).not.toMatch(/toFixed\(2\)\.replace\('\.', ','\)/);
+
+    const invoicingMod = read('server/modules/invoicing.ts');
+    expect(invoicingMod).toContain('Sender: tax number or VAT ID is missing');
+
+    const stripe = read('web/src/pages/Stripe.tsx');
+    expect(stripe).toContain('Online payment');
+    expect(stripe).toContain('Configure buy link');
+    expect(stripe).not.toMatch(/Online-Zahlung|Kauf-Link einstellen/);
+
+    const buyOffers = read('web/src/pages/BuyOffers.tsx');
+    expect(buyOffers).toContain('Order bump');
+    expect(buyOffers).toContain('Discount codes');
+    expect(buyOffers).not.toMatch(/Rabattcodes|kein Order-Bump/);
+
+    const sepaRuns = read('web/src/pages/SepaRuns.tsx');
+    expect(sepaRuns).toContain("join('/')");
+    const creatorKit = read('web/src/pages/CreatorKit.tsx');
+    expect(creatorKit).not.toMatch(/euroText =.*replace\('\.', ','\)/);
+    expect(creatorKit).not.toContain('Fehler ${r.status}');
+
+    const pmBudget = read('web/src/pages/PmBudget.tsx');
+    expect(pmBudget).not.toContain("'0,00'");
+  });
+});

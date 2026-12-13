@@ -96,7 +96,7 @@ describe('XRechnung: tax treatments', () => {
     expect(x.vc.errors).toEqual([]);
     expect(x.vu.errors).toEqual([]);
     expect(x.cii).toContain('<ram:CategoryCode>E</ram:CategoryCode>');
-    expect(x.cii).toContain('Gemäß § 19 UStG wird keine Umsatzsteuer berechnet.');
+    expect(x.cii).toContain('Under § 19 UStG no VAT is charged.');
     expect(x.cii).not.toContain('schemeID="VA"');
     expect(x.einvoice.totals).toMatchObject({ tax_cents: 0, grand_cents: 45000 });
     // no tax number at all → BR-DE-16

@@ -578,15 +578,15 @@ export const stripeModule: Module = {
      */
     const paymentInProgress = (inv: any) =>
       !!db.get(`SELECT 1 AS x FROM stripe_checkouts WHERE invoice_id = ? AND status = 'pending' AND created_at > ? LIMIT 1`, inv.id, new Date(Date.now() - 21 * 864e5).toISOString());
-    const IN_PROGRESS = 'Für diese Rechnung ist schon eine Zahlung in Bearbeitung (z. B. SEPA-Lastschrift) – sobald die Bank sie bestätigt, gilt die Rechnung als bezahlt.';
+    const IN_PROGRESS = 'A payment is already in progress for this invoice (e.g. SEPA direct debit) – as soon as the bank confirms it, the invoice counts as paid.';
 
     app.services.invoicePayHtml = (inv: any) => {
       if (!payable(inv) || !account(inv.location_id)?.secret_key) return '';
       if (paymentInProgress(inv)) return `<p class="noprint muted" style="margin:10px 0 14px">${escapeHtml(IN_PROGRESS)}</p>`;
       const open = openCents(inv);
       return `<form method="post" action="/i/${encodeURIComponent(inv.public_token)}/pay" class="noprint" style="margin:10px 0 14px">
-      <button type="submit" style="width:100%;max-width:420px">Jetzt bezahlen (Karte, SEPA, Apple Pay …)</button>
-      <div class="muted" style="font-size:12px;margin-top:6px">${open < inv.total_cents ? `Offener Betrag ${escapeHtml(money(open, inv.currency))} · ` : ''}Sichere Zahlung über Stripe</div></form>`;
+      <button type="submit" style="width:100%;max-width:420px">Pay now (Card, SEPA, Apple Pay …)</button>
+      <div class="muted" style="font-size:12px;margin-top:6px">${open < inv.total_cents ? `Open amount ${escapeHtml(money(open, inv.currency))} · ` : ''}Secure payment via Stripe</div></form>`;
     };
 
     /** Checkout pages being made right now, per invoice: a double click waits for the same page instead of making a second one. */

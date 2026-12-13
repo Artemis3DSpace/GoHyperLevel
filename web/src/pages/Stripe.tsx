@@ -70,15 +70,15 @@ export function StripeSettings() {
   return (
     <div className="card stripe-card" style={{ maxWidth: 760 }} data-tour="stripe-settings">
       <h2>
-        <Icon name="card" /> Stripe {s.connected ? <Badge tone="green">verbunden</Badge> : <Badge>nicht verbunden</Badge>}{' '}
-        {s.connected && <Badge tone={s.live ? 'blue' : 'yellow'}>{s.live ? 'Live' : 'Testmodus'}</Badge>}
+        <Icon name="card" /> Stripe {s.connected ? <Badge tone="green">connected</Badge> : <Badge>not connected</Badge>}{' '}
+        {s.connected && <Badge tone={s.live ? 'blue' : 'yellow'}>{s.live ? 'Live' : 'Test mode'}</Badge>}
       </h2>
       <p className="muted" style={{ marginTop: 0 }}>
-        Kunden bezahlen Rechnungen per Karte, SEPA, Apple Pay oder Google Pay mit „Jetzt bezahlen“; Produkte bekommen einen Kauf-Link.
+        Customers pay invoices by card, SEPA, Apple Pay or Google Pay via “Pay now”; products get a buy link.
       </p>
       {s.account && (
         <p>
-          Konto: <strong>{s.account.name}</strong>{' '}
+          Account: <strong>{s.account.name}</strong>{' '}
           <span className="muted small">
             {s.account.id} · {s.key_hint}
             {s.checked_at ? ` · checked ${d(s.checked_at)}` : ''}
@@ -86,45 +86,45 @@ export function StripeSettings() {
         </p>
       )}
       <Field tour="stripe-key" label="Secret key" hint={<>Stripe Dashboard → Developers → API keys. For trying it out, use the test key (sk_test_…) first. <SignupLink id="stripe" /></>}>
-        <Input type="password" value={f.secret_key} onChange={(v) => setF({ ...f, secret_key: v.trim() })} placeholder={s.key_set ? `gespeichert (${s.key_hint}) – leer lassen zum Behalten` : 'sk_live_… or sk_test_…'} autoComplete="off" />
+        <Input type="password" value={f.secret_key} onChange={(v) => setF({ ...f, secret_key: v.trim() })} placeholder={s.key_set ? `Saved (${s.key_hint}) – leave blank to keep` : 'sk_live_… or sk_test_…'} autoComplete="off" />
       </Field>
 
-      <h3 style={{ marginTop: 18 }} data-tour="stripe-webhook">Webhook {s.webhook_set ? <Badge tone="green">eingerichtet</Badge> : <Badge tone="yellow">fehlt</Badge>}</h3>
-      <MoreFields id="stripe-webhook" label="Webhook einrichten" values={[s.key_set && !s.webhook_set]}>
+      <h3 style={{ marginTop: 18 }} data-tour="stripe-webhook">Webhook {s.webhook_set ? <Badge tone="green">configured</Badge> : <Badge tone="yellow">missing</Badge>}</h3>
+      <MoreFields id="stripe-webhook" label="Set up webhook" values={[s.key_set && !s.webhook_set]}>
       <ol className="steps small">
         <li>Stripe Dashboard → Developers → Webhooks → “Add endpoint”.</li>
         <li>
-          Endpunkt-URL: <CodeBox text={s.webhook_url} />
+          Endpoint URL: <CodeBox text={s.webhook_url} />
         </li>
         <li>
-          Events: <CodeList list={EVENTS} />. For subscription products also <CodeList list={SUB_EVENTS} last=" and " />. Optional <code>charge.refunded</code>: refundngen stornieren Affiliate-Provisionen.
+          Events: <CodeList list={EVENTS} />. For subscription products also <CodeList list={SUB_EVENTS} last=" and " />. Optional <code>charge.refunded</code>: refunds cancel affiliate commissions.
         </li>
-        <li>Das „Signing Secret“ (whsec_…) des Endpunkts unten eintragen.</li>
+        <li>Enter the endpoint’s “Signing Secret” (whsec_…) below.</li>
       </ol>
       <Field label="Webhook Signing Secret">
         <Input type="password" value={f.webhook_secret} onChange={(v) => setF({ ...f, webhook_secret: v.trim() })} placeholder={s.webhook_set ? 'Saved – leave blank to keep' : 'whsec_…'} autoComplete="off" />
       </Field>
       </MoreFields>
       {s.connected && (
-        <Check checked={s.options.auto_send_receipt} onChange={(v) => act(() => api.put('/api/stripe', { options: { auto_send_receipt: v } })).then(done)} label="Nach einem Produktkauf die (bezahlte) Rechnung automatisch per E-Mail senden" />
+        <Check checked={s.options.auto_send_receipt} onChange={(v) => act(() => api.put('/api/stripe', { options: { auto_send_receipt: v } })).then(done)} label="Automatically send the (paid) invoice by email after a product purchase" />
       )}
       <div className="actions" style={{ marginTop: 12 }}>
         <button className="btn" disabled={busy || (!f.secret_key && !f.webhook_secret)} onClick={save}>
-          Speichern
+          Save
         </button>
         <button className="btn secondary" disabled={busy || (!s.key_set && !f.secret_key)} onClick={test}>
-          Verbindung testen
+          Test connection
         </button>
         {s.connected && (
-          <button className="btn ghost" onClick={() => confirmAsk('Stripe trennen? „Jetzt bezahlen“ and Kauf-Links are then from.') && act(() => api.del('/api/stripe'), 'Disconnected').then(done)}>
-            Trennen
+          <button className="btn ghost" onClick={() => confirmAsk('Disconnect Stripe? “Pay now” and buy links will be disabled.') && act(() => api.del('/api/stripe'), 'Disconnected').then(done)}>
+            Disconnect
           </button>
         )}
       </div>
       {check && (
         <p className="small" style={{ marginBottom: 0 }}>
-          <Badge tone="green">✓ Verbindung klappt</Badge> {check.account.name} ({check.account.country || '–'}, {check.live ? 'Live' : 'Testmodus'})
-          {!check.account.charges_enabled && <span style={{ color: 'var(--red)' }}> – Zahlungen sind bei Stripe noch nicht freigeschaltet</span>}
+          <Badge tone="green">✓ Connection working</Badge> {check.account.name} ({check.account.country || '–'}, {check.live ? 'Live' : 'Test mode'})
+          {!check.account.charges_enabled && <span style={{ color: 'var(--red)' }}> – Payments are not yet enabled on Stripe</span>}
         </p>
       )}
     </div>
@@ -174,23 +174,23 @@ export function StripeInvoiceBox({ inv }: { inv: any }) {
   return (
     <div className="stripe-box" data-tour="invoice-stripe">
       <strong>
-        <Icon name="card" /> Online-Zahlung
+        <Icon name="card" /> Online payment
       </strong>
       {paid ? (
         <p>
-          Bezahlt via Stripe am {d(paid.paid_at)} ({money(paid.amount_cents, paid.currency)}).
+          Paid via Stripe on {d(paid.paid_at)} ({money(paid.amount_cents, paid.currency)}).
           <br />
           <a href={paid.dashboard_url} target="_blank" rel="noreferrer">
-            Referenz {paid.payment_intent || paid.id} ↗
+            Reference {paid.payment_intent || paid.id} ↗
           </a>
         </p>
       ) : pending ? (
         <p>SEPA direct debit started — marked paid once Stripe confirms the funds.</p>
       ) : s.connected ? (
-        <p className="muted">{inv.status === 'draft' ? 'Nach dem Senden sieht der Kunde auf dem Kunden-Link „Jetzt bezahlen“ (Karte, SEPA, Apple Pay …).' : inv.status === 'paid' || inv.status === 'void' ? 'Keine Stripe-Zahlung.' : 'Der Kunde kann auf dem Kunden-Link mit „Jetzt bezahlen“ sofort zahlen.'}</p>
+        <p className="muted">{inv.status === 'draft' ? 'After sending, the customer sees “Pay now” on the customer link (card, SEPA, Apple Pay …).' : inv.status === 'paid' || inv.status === 'void' ? 'No Stripe payment.' : 'The customer can pay immediately on the customer link using “Pay now”.'}</p>
       ) : (
         <p className="muted">
-          Mit Stripe zahlen Kunden direkt online. <Link to="settings/stripe">Einrichten</Link>
+          With Stripe, customers can pay directly online. <Link to="settings/stripe">Set up</Link>
         </p>
       )}
     </div>
@@ -222,24 +222,24 @@ export function ProductBuyLink({ product, links }: { product: any; links: Return
     <>
       {l.enabled && product.active !== 0 ? (
         <>
-          <Copy text={l.url} label="Kauf-Link" />
-          <QrButton url={l.url} title={`Kauf-Link ${product.name}`} />
+          <Copy text={l.url} label="Buy link" />
+          <QrButton url={l.url} title={`Buy link ${product.name}`} />
         </>
       ) : (
-        <Badge>Kauf-Link aus</Badge>
+        <Badge>Buy link off</Badge>
       )}
-      <button className="btn small ghost" data-tour="buy-link" onClick={() => setEdit({ slug: l.slug, tag: l.custom_tag, redirect_url: l.redirect_url, enabled: l.enabled })} title="Kauf-Link einstellen" aria-label="Kauf-Link einstellen">
+      <button className="btn small ghost" data-tour="buy-link" onClick={() => setEdit({ slug: l.slug, tag: l.custom_tag, redirect_url: l.redirect_url, enabled: l.enabled })} title="Configure buy link" aria-label="Configure buy link">
         <Icon name="settings" size={14} />
       </button>
       {edit && (
-        <Modal title={`Kauf-Link: ${product.name}`} wide onClose={() => setEdit(null)} footer={<button className="btn" onClick={save}>Speichern</button>}>
+        <Modal title={`Buy link: ${product.name}`} wide onClose={() => setEdit(null)} footer={<button className="btn" onClick={save}>Save</button>}>
           <p className="muted small" style={{ marginTop: 0 }}>
-            Public page with “Buy now” → Stripe Checkout. After payment: contact (matched by email), paid invoice, tag and the workflow trigger “Produkt gekauft“.
+            Public page with “Buy now” → Stripe Checkout. After payment: contact (matched by email), paid invoice, tag and the workflow trigger “Product purchased”.
           </p>
           <Field label="Link">
-            <ShareLink url={l.url} title={`Kauf-Link ${product.name}`} />
+            <ShareLink url={l.url} title={`Buy link ${product.name}`} />
           </Field>
-          <Field label="Kurzname im Link (optional)" hint="z. B. „online-kurs“ → /buy/online-kurs">
+          <Field label="Short name in link (optional)" hint="e.g. “online-course” → /buy/online-course">
             <Input value={edit.slug} onChange={(v) => setEdit({ ...edit, slug: v })} placeholder={product.id} />
           </Field>
           <Field label="Tag for buyer" hint={`empty = ${l.tag.startsWith('kauf:') && !l.custom_tag ? l.tag : 'kauf:<shortname>'} — e.g. unlock courses`}>

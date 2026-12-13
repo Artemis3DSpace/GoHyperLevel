@@ -7,33 +7,50 @@ import { Badge, Check, Empty, Modal, Spinner, act, navigate, toast, toastError, 
  * Deals, Aufgaben, Nachrichten und Konversationen wandern mit. „Rückgängig“ (Papierkorb/Verlauf, Strg+Z) holt alles zurück.
  */
 
-const CONF: Record<string, [string, 'green' | 'yellow']> = { high: ['Sicher', 'green'], medium: ['Wahrscheinlich', 'yellow'] };
+const CONF: Record<string, [string, 'green' | 'yellow']> = { high: ['Certain', 'green'], medium: ['Likely', 'yellow'] };
 const show = (v: unknown) => (v === null || v === undefined || String(v).trim() === '' ? '–' : String(v));
+const COUNT_SINGULAR: Record<string, string> = {
+  Deals: 'Deal',
+  Tasks: 'Task',
+  Notes: 'Note',
+  Messages: 'Message',
+  Activities: 'Activity',
+  Appointments: 'Appointment',
+  Invoices: 'Invoice',
+  Contracts: 'Contract',
+  Tickets: 'Ticket',
+  Quotes: 'Quote',
+  Calls: 'Call',
+  'Form submissions': 'Form submission',
+  'Consent records': 'Consent record',
+  Sequences: 'Sequence',
+};
+const countChip = (n: number, k: string) => `${n} ${n === 1 ? (COUNT_SINGULAR[k] ?? k.replace(/s$/, '')) : k}`;
 
 function Person({ c, keep, onKeep, others }: { c: any; keep: boolean; onKeep?: () => void; others?: React.ReactNode }) {
   return (
     <div className={`dupe-person${keep ? ' keep' : ''}`}>
       <h4>
-        <a href={`/app/contacts/${c.id}`}>{c.name}</a> {keep && <Badge tone="blue">behalten</Badge>}
+        <a href={`/app/contacts/${c.id}`}>{c.name}</a> {keep && <Badge tone="blue">keep</Badge>}
       </h4>
       <div className="small">{show(c.email)}</div>
       <div className="small">{show(c.phone)}</div>
       <div className="small muted">{[c.company, c.city].filter(Boolean).join(' · ') || '–'}</div>
       <div className="small muted">
-        angelegt {d(c.created_at)}
+        created {d(c.created_at)}
         {c.owner_name ? ` · ${c.owner_name}` : ''}
       </div>
       <div className="chips">
         {Object.entries<number>(c.counts ?? {}).map(([k, n]) => (
           <span className="chip" key={k}>
-            {n} {k}
+            {countChip(n, k)}
           </span>
         ))}
-        {!Object.keys(c.counts ?? {}).length && <span className="muted small">nichts verknüpft</span>}
+        {!Object.keys(c.counts ?? {}).length && <span className="muted small">nothing linked</span>}
       </div>
       {onKeep && !keep && (
         <button className="btn small secondary" style={{ marginTop: 8 }} onClick={onKeep}>
-          Diesen behalten
+          Keep this one
         </button>
       )}
       {others}
@@ -56,7 +73,7 @@ export function MergeDialog({ keepId, fromId, onClose, onDone }: { keepId: strin
   const merge = async () => {
     try {
       const r = await api.post('/api/contact-duplicates/merge', { keep_id: keep, from_id: from, picks, confirm_detach: detach });
-      toast('Zusammengeführt – over „Rückgängig“ lässt sich the zurücknehmen');
+      toast('Merged – you can reverse this via Undo');
       onDone(r.contact.id);
     } catch (e) {
       if (e instanceof ApiError && e.data?.code === 'frozen_invoices') {
@@ -74,10 +91,10 @@ export function MergeDialog({ keepId, fromId, onClose, onDone }: { keepId: strin
       footer={
         <>
           <button className="btn secondary" onClick={() => (setKeep(from), setFrom(keep))} data-tour="dupe-swap">
-            Rollen tauschen
+            Swap roles
           </button>
           <button className="btn" disabled={data.frozen_invoices > 0 && !detach} onClick={merge} data-tour="dupe-merge">
-            Zusammenführen
+            Merge
           </button>
         </>
       }
@@ -87,15 +104,15 @@ export function MergeDialog({ keepId, fromId, onClose, onDone }: { keepId: strin
         <Person c={data.from} keep={false} />
       </div>
       <p className="muted small">
-        „{data.keep.name}“ bleibt, „{data.from.name}“ wird in ihn überführt und danach gelöscht. {data.reasons.map((r: any) => r.label).join(' · ')}
+        "{data.keep.name}" will be kept; "{data.from.name}" will be merged into it and then deleted. {data.reasons.map((r: any) => r.label).join(' · ')}
       </p>
       <div className="table-wrap" data-tour="dupe-fields">
         <table className="merge-table">
           <thead>
             <tr>
-              <th>Feld</th>
-              <th>Behalten ({data.keep.name})</th>
-              <th>Übernehmen ({data.from.name})</th>
+              <th>Field</th>
+              <th>Keep ({data.keep.name})</th>
+              <th>Take ({data.from.name})</th>
             </tr>
           </thead>
           <tbody>
@@ -116,12 +133,12 @@ export function MergeDialog({ keepId, fromId, onClose, onDone }: { keepId: strin
         </table>
       </div>
       <p className="small">
-        <b>Tags:</b> {data.tags.merged.length ? data.tags.merged.join(', ') : '–'} (immer beide zusammen)
+        <b>Tags:</b> {data.tags.merged.length ? data.tags.merged.join(', ') : '–'} (always combined)
       </p>
       {data.moves.length > 0 && (
         <p className="small">
-          <b>Wandert zu „{data.keep.name}“:</b> {data.moves.map((m: any) => `${m.from} ${m.label}`).join(', ')}
-          {data.other_links ? `, ${data.other_links} weitere Verknüpfungen` : ''}. Die beiden Konversationen werden eine.
+          <b>Moves to "{data.keep.name}":</b> {data.moves.map((m: any) => countChip(m.from, m.label)).join(', ')}
+          {data.other_links ? `, ${data.other_links} other ${data.other_links === 1 ? 'link' : 'links'}` : ''}. The two conversations become one.
         </p>
       )}
       {data.notes.map((n: string) => (
@@ -129,7 +146,7 @@ export function MergeDialog({ keepId, fromId, onClose, onDone }: { keepId: strin
           {n}
         </div>
       ))}
-      {data.frozen_invoices > 0 && <Check checked={detach} onChange={setDetach} label={`Ich bestätige: ${data.frozen_invoices} festgeschriebene Rechnung(en) verlieren die Verknüpfung zum Kontakt (der Rechnungsinhalt bleibt unverändert).`} />}
+      {data.frozen_invoices > 0 && <Check checked={detach} onChange={setDetach} label={`I confirm: ${data.frozen_invoices} finalised invoice(s) will lose the link to this contact (invoice content remains unchanged).`} />}
     </Modal>
   );
 }
@@ -143,14 +160,14 @@ export function SalesDupes() {
   return (
     <div data-tour="dupe-list">
       <div className="sales-bar">
-        <span className="muted">{data ? `${data.scanned.toLocaleString('de-DE')} Kontakte geprüft · ${data.total} mögliche ${data.total === 1 ? 'Dublette' : 'Dubletten'}` : ''}</span>
+        <span className="muted">{data ? `${data.scanned.toLocaleString('en-GB')} contacts checked · ${data.total} possible ${data.total === 1 ? 'duplicate' : 'duplicates'}` : ''}</span>
         <span className="grow" />
-        <Check checked={min === 'high'} onChange={(v) => setMin(v ? 'high' : '')} label="Nur sichere (E-Mail, Telefon, Name + Firma)" />
+        <Check checked={min === 'high'} onChange={(v) => setMin(v ? 'high' : '')} label="Certain matches only (email, phone, name + company)" />
       </div>
       {!data ? (
         <Spinner />
       ) : data.groups.length === 0 ? (
-        <Empty>Keine Dubletten gefunden. Der Assistent prüft E-Mail-Adressen, Telefonnummern (in jeder Schreibweise) und Namen bei derselben Firma.</Empty>
+        <Empty>No duplicates found. The assistant checks email addresses, phone numbers (in any format), and names at the same company.</Empty>
       ) : (
         data.groups.map((g: any) => {
           const keepId = keeps[g.key] ?? g.keep;
@@ -161,7 +178,7 @@ export function SalesDupes() {
                 <span className="muted small">{g.reasons.map((r: string) => data.reasons[r]).join(' · ')}</span>
                 <span style={{ flex: 1 }} />
                 <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/contact-duplicates/ignore', { contact_ids: g.contacts.map((c: any) => c.id) }), 'No longer suggested')) && list.reload()}>
-                  Nicht dieselbe Person
+                  Not the same person
                 </button>
               </div>
               <div className="dupe-people">
@@ -174,7 +191,7 @@ export function SalesDupes() {
                     others={
                       c.id !== keepId && (
                         <button className="btn small" style={{ marginTop: 8, marginLeft: 6 }} onClick={() => setMerge({ keep: keepId, from: c.id })}>
-                          In den behaltenen überführen…
+                          Merge into kept contact…
                         </button>
                       )
                     }
@@ -201,13 +218,13 @@ export function ContactDupes({ contactId }: { contactId: string }) {
     <>
       <div className="dupe-banner" role="status" data-tour="contact-dupes">
         <span className="grow">
-          <b>Mögliche Dublette:</b> <a href={`/app/contacts/${first.id}`}>{first.name}</a> ({first.reason_labels.join(', ')}){list.length > 1 ? ` und ${list.length - 1} weitere` : ''}
+          <b>Possible duplicate:</b> <a href={`/app/contacts/${first.id}`}>{first.name}</a> ({first.reason_labels.join(', ')}){list.length > 1 ? ` and ${list.length - 1} more` : ''}
         </span>
         <button className="btn small" onClick={() => setMerge(first.id)}>
-          Zusammenführen…
+          Merge…
         </button>
         <button className="btn small secondary" onClick={async () => (await act(() => api.post('/api/contact-duplicates/ignore', { contact_ids: [contactId, ...list.map((x) => x.id)] }), 'No longer suggested')) && near.reload()}>
-          Nicht dieselbe Person
+          Not the same person
         </button>
       </div>
       {merge && <MergeDialog keepId={contactId} fromId={merge} onClose={() => setMerge(null)} onDone={(kept) => (setMerge(null), kept === contactId ? near.reload() : navigate(`contacts/${kept}`))} />}

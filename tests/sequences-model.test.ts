@@ -18,24 +18,24 @@ describe('steps', () => {
   it('refuses what cannot work', () => {
     expect(() => cleanSteps([], mint)).toThrow(SequenceError);
     expect(() => cleanSteps('x', mint)).toThrow(SequenceError);
-    expect(() => cleanSteps([mail({ subject: '' })], mint)).toThrow(/Betreff/);
-    expect(() => cleanSteps([mail({ body: ' ' })], mint)).toThrow(/Text/);
-    expect(() => cleanSteps([{ type: 'task', title: '' }], mint)).toThrow(/Titel/);
-    expect(() => cleanSteps([{ type: 'sms' }], mint)).toThrow(/Art/);
-    expect(() => cleanSteps(Array.from({ length: 21 }, () => mail()), mint)).toThrow(/Höchstens 20/);
+    expect(() => cleanSteps([mail({ subject: '' })], mint)).toThrow(/subject/i);
+    expect(() => cleanSteps([mail({ body: ' ' })], mint)).toThrow(/body/i);
+    expect(() => cleanSteps([{ type: 'task', title: '' }], mint)).toThrow(/title/i);
+    expect(() => cleanSteps([{ type: 'sms' }], mint)).toThrow(/type/i);
+    expect(() => cleanSteps(Array.from({ length: 21 }, () => mail()), mint)).toThrow(/At most 20/i);
   });
 
   it('clamps delays, never repeats an id and allows a thread reply without subject only after the first mail', () => {
     const steps = cleanSteps([mail({ id: 'dupl1234' }), mail({ id: 'dupl1234', delay_days: 9999, delay_hours: 99, subject: '', reply_in_thread: true })], mint);
     expect(new Set(steps.map((s) => s.id)).size).toBe(2);
     expect(steps[1]).toMatchObject({ delay_days: 120, delay_hours: 23, reply_in_thread: true });
-    expect(() => cleanSteps([mail({ subject: '', reply_in_thread: true })], mint)).toThrow(/Betreff/);
+    expect(() => cleanSteps([mail({ subject: '', reply_in_thread: true })], mint)).toThrow(/subject/i);
   });
 
   it('variants: at most three, an empty field takes the main mail’s text', () => {
     const [s] = cleanSteps([mail({ variants: [{ subject: 'B-Betreff' }, { body: 'B-Text', label: 'Kurz' }, {}, { subject: 'D' }, { subject: 'E' }] })], mint);
     expect(s.variants).toHaveLength(3);
-    expect(s.variants[0]).toMatchObject({ label: 'Variante B', subject: 'B-Betreff', body: 'Text' });
+    expect(s.variants[0]).toMatchObject({ label: 'Variant B', subject: 'B-Betreff', body: 'Text' });
     expect(s.variants[1]).toMatchObject({ label: 'Kurz', subject: 'Hallo {{contact.first_name|}}', body: 'B-Text' });
   });
 });
@@ -94,8 +94,8 @@ describe('business hours', () => {
 
   it('validates the window', () => {
     expect(cleanWindow({ days: ['mon', 'xyz', 'wed'], from: '08:00', to: '12:30', tz: 'Europe/Wien' }, (z) => z === 'Europe/Vienna')).toMatchObject({ days: ['mon', 'wed'], from: '08:00', to: '12:30', tz: '' });
-    expect(() => cleanWindow({ from: '17:00', to: '09:00' })).toThrow(/vor/);
-    expect(() => cleanWindow({ days: [] })).toThrow(/Wochentag/);
+    expect(() => cleanWindow({ from: '17:00', to: '09:00' })).toThrow(/before/);
+    expect(() => cleanWindow({ days: [] })).toThrow(/day/i);
     expect(cleanWindow({ enabled: false, days: [] }).enabled).toBe(false);
     expect(cleanWindow(undefined)).toEqual(DEFAULT_WINDOW);
   });

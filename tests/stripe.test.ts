@@ -132,10 +132,10 @@ describe('Stripe payments', () => {
     const c = (await t.api.post('/api/contacts', { email: 'kunde@x.de', first_name: 'Kunde' })).data;
     inv = (await t.api.post('/api/invoices', { contact_id: c.id, title: 'Relaunch', items: [{ name: 'Website', qty: 2, price_cents: 10000, tax_rate: 19 }, { name: 'Stunden', qty: 1.5, price_cents: 8000, tax_rate: 19 }] })).data;
     const token = inv.public_token;
-    expect(await (await t.api.raw(`/i/${token}`)).text()).toContain('Nicht gefunden'); // draft
+    expect(await (await t.api.raw(`/i/${token}`)).text()).toContain('Not found'); // draft
     inv = (await t.api.patch(`/api/invoices/${inv.id}`, { status: 'sent' })).data; // finalising gives the number
     const page = await (await t.api.raw(`/i/${token}`)).text();
-    expect(page).toContain('Jetzt bezahlen (Karte, SEPA, Apple Pay …)');
+    expect(page).toContain('Pay now (Card, SEPA, Apple Pay …)');
     expect(page).toContain(`action="/i/${token}/pay"`);
 
     const before = calls.length;
@@ -342,9 +342,9 @@ describe('Stripe payments', () => {
     expect(requiredPermission('PUT', '/api/stripe/products/x')).toBe('payments');
     const inv = (await t.api.post('/api/invoices', { items: [{ name: 'Rest', qty: 1, price_cents: 9900 }] })).data;
     await t.api.patch(`/api/invoices/${inv.id}`, { status: 'sent' });
-    expect(await (await t.api.raw(`/i/${inv.public_token}`)).text()).toContain('Jetzt bezahlen');
+    expect(await (await t.api.raw(`/i/${inv.public_token}`)).text()).toContain('Pay now');
     expect((await t.api.del('/api/stripe')).data.connected).toBe(false);
-    expect(await (await t.api.raw(`/i/${inv.public_token}`)).text()).not.toContain('Jetzt bezahlen');
+    expect(await (await t.api.raw(`/i/${inv.public_token}`)).text()).not.toContain('Pay now');
     expect((await t.api.raw(`/buy/${(await t.api.get('/api/products')).data[0].id}`)).status).toBe(404);
   });
 });

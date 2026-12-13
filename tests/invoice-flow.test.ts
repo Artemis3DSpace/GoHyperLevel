@@ -89,15 +89,15 @@ describe('the state machine (pure)', () => {
     const base = { kind: 'invoice', tax_mode: 'standard' as const, tax_note: '', items: [{ name: 'A', qty: 1, price_cents: 100000, tax_rate: 19 }], total_cents: 119000, seller: { name: 'S', address: 'Str 1', postal_code: '1', city: 'B', vat_id: 'DE811569869' }, buyer: { name: 'K', address: 'Weg 2', postal_code: '2', city: 'M' } };
     expect(checkCompliance(base)).toEqual({ errors: [], warnings: [] });
     const rc = checkCompliance({ ...base, tax_mode: 'reverse_charge', items: [{ name: 'A', qty: 1, price_cents: 1000, tax_rate: 19 }] });
-    expect(rc.errors.join(' ')).toMatch(/0 %/);
-    expect(rc.errors.join(' ')).toMatch(/Hinweistext/);
-    expect(rc.errors.join(' ')).toMatch(/USt-IdNr\. des Kunden/);
-    expect(checkCompliance({ ...base, seller: { ...base.seller, vat_id: '', tax_number: '' } }).warnings.join(' ')).toMatch(/Steuernummer oder USt-IdNr/);
-    expect(checkCompliance({ ...base, buyer: { name: '', address: '', postal_code: '', city: '' } }).warnings.join(' ')).toMatch(/Empfänger/);
+    expect(rc.errors.join(' ')).toMatch(/0%/);
+    expect(rc.errors.join(' ')).toMatch(/tax note/i);
+    expect(rc.errors.join(' ')).toMatch(/customer’s VAT ID/i);
+    expect(checkCompliance({ ...base, seller: { ...base.seller, vat_id: '', tax_number: '' } }).warnings.join(' ')).toMatch(/tax number or VAT ID/i);
+    expect(checkCompliance({ ...base, buyer: { name: '', address: '', postal_code: '', city: '' } }).warnings.join(' ')).toMatch(/Recipient/);
     // a small invoice needs no recipient address (§ 33 UStDV)
     expect(checkCompliance({ ...base, total_cents: 20000, buyer: { name: '', address: '', postal_code: '', city: '' } }).warnings).toEqual([]);
-    expect(checkCompliance({ ...base, tax_mode: 'tax_free', tax_note: TAX_MODES.tax_free.note, items: [{ name: 'A', qty: 1, price_cents: 1000, tax_rate: 0 }] }).errors.join(' ')).toMatch(/Platzhalter/);
-    expect(checkCompliance({ ...base, supply_from: '2026-02-01', supply_to: '2026-01-01' }).errors.join(' ')).toMatch(/Leistungszeitraum/);
+    expect(checkCompliance({ ...base, tax_mode: 'tax_free', tax_note: TAX_MODES.tax_free.note, items: [{ name: 'A', qty: 1, price_cents: 1000, tax_rate: 0 }] }).errors.join(' ')).toMatch(/placeholder/i);
+    expect(checkCompliance({ ...base, supply_from: '2026-02-01', supply_to: '2026-01-01' }).errors.join(' ')).toMatch(/Supply period/i);
   });
 });
 
@@ -108,7 +108,7 @@ describe('finalising: number, freeze, snapshot', () => {
     const gone = await draft();
     expect((await t.api.del(`/api/invoices/${gone.id}`)).status).toBe(200);
     const r = await finalise(d.id);
-    expect(r.data).toMatchObject({ number: 'RE-1001', status: 'sent', locked: true, state: 'open', state_label: 'Festgeschrieben, offen' });
+    expect(r.data).toMatchObject({ number: 'RE-1001', status: 'sent', locked: true, state: 'open', state_label: 'Finalised, open' });
     expect(r.data.doc_hash).toMatch(/^[0-9a-f]{64}$/);
     expect(r.data.finalised_at).toBeTruthy();
     expect(r.data.snapshot).toBeUndefined();
@@ -129,7 +129,7 @@ describe('finalising: number, freeze, snapshot', () => {
     const bad = await draft([item(5000, { tax_rate: 0 })], { tax_mode: 'reverse_charge' });
     const refused = await finalise(bad.id);
     expect(refused.status).toBe(400);
-    expect(refused.data.error).toMatch(/USt-IdNr/);
+    expect(refused.data.error).toMatch(/VAT ID/i);
     // finalise the rest in parallel
     const rs = await Promise.all([ds[0], ds[2], ds[3]].map((d) => finalise(d.id)));
     const nums = rs.map((r) => Number(String(r.data.number).replace('RE-', ''))).sort();
@@ -245,7 +245,7 @@ describe('Storno and credit notes', () => {
     const r = await t.api.post(`/api/invoices/${inv.id}/storno`, { reason: 'Falscher Kunde' });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
     const { storno, original } = r.data;
-    expect(storno).toMatchObject({ kind: 'credit_note', credit_type: 'storno', number: 'ST-1001', ref_id: inv.id, status: 'sent', locked: true, doc_title: 'Stornorechnung' });
+    expect(storno).toMatchObject({ kind: 'credit_note', credit_type: 'storno', number: 'ST-1001', ref_id: inv.id, status: 'sent', locked: true, doc_title: 'Cancellation invoice' });
     expect(storno.total_cents).toBe(-inv.total_cents);
     expect(storno.tax_cents).toBe(-inv.tax_cents);
     expect(storno.subtotal_cents).toBe(-inv.subtotal_cents);
@@ -293,7 +293,7 @@ describe('Storno and credit notes', () => {
     // up to the rest (95,20 gross = 80,00 net) works, one more cent does not
     const rest = await t.api.post(`/api/invoices/${inv.id}/credit-note`, { items: [item(8001, { name: 'Rest' })] });
     expect(rest.status).toBe(409);
-    expect(rest.data.error).toMatch(/übersteigen/);
+    expect(rest.data.error).toMatch(/exceed/);
     expect((await t.api.post(`/api/invoices/${inv.id}/credit-note`, { items: [{ name: 'x', qty: 0, price_cents: 100, tax_rate: 19 }] })).status).toBe(400);
     expect((await t.api.post(`/api/invoices/${inv.id}/credit-note`, { items: [{ name: 'x', qty: 1, price_cents: -100, tax_rate: 19 }] })).status).toBe(400);
     expect((await t.api.post(`/api/invoices/${(await draft()).id}/credit-note`, { items: [item()] })).status).toBe(409);
@@ -463,11 +463,11 @@ describe('tax treatment and fields', () => {
     expect(empty.status).toBe(200);
     const r = await finalise(d.id);
     expect(r.status).toBe(400);
-    expect(r.data.error).toMatch(/Hinweistext/);
+    expect(r.data.error).toMatch(/tax note/i);
     await t.api.patch(`/api/invoices/${d.id}`, { tax_note: TAX_MODES.reverse_charge.note });
     expect((await finalise(d.id)).status).toBe(200);
     // the page and the document carry the text
-    expect(await (await t.api.raw(`/i/${d.public_token}`)).text()).toContain('Steuerschuldnerschaft des Leistungsempfängers');
+    expect(await (await t.api.raw(`/i/${d.public_token}`)).text()).toContain('reverse charge');
   });
 
   it('small business: from the old setting; the page says § 19 and shows no tax', async () => {
@@ -483,7 +483,7 @@ describe('tax treatment and fields', () => {
   });
 
   it('validates VAT ID, Leitweg-ID and the bank data of the settings', async () => {
-    expect((await t.api.post('/api/invoices', { contact_id: contactId, items: [item()], buyer_vat_id: 'DE811569860' })).data.error).toMatch(/Prüfziffer/);
+    expect((await t.api.post('/api/invoices', { contact_id: contactId, items: [item()], buyer_vat_id: 'DE811569860' })).data.error).toMatch(/check digit/i);
     expect((await t.api.post('/api/invoices', { contact_id: contactId, items: [item()], buyer_vat_id: 'XX123' })).status).toBe(400);
     expect((await t.api.post('/api/invoices', { contact_id: contactId, items: [item()], leitweg_id: '04011000-1234512345-35' })).status).toBe(200);
     expect((await t.api.post('/api/invoices', { contact_id: contactId, items: [item()], leitweg_id: 'kein Leitweg' })).status).toBe(400);
@@ -526,13 +526,13 @@ describe('tax treatment and fields', () => {
     status = 500;
     const warn = await finalise((await mk()).id);
     expect(warn.status).toBe(200);
-    expect(warn.data.warnings.join(' ')).toMatch(/nicht über VIES geprüft/);
+    expect(warn.data.warnings.join(' ')).toMatch(/not checked via VIES/i);
     // a standard invoice with an invalid ID only warns
     answer = { isValid: false };
     status = 200;
     const std = await finalise((await draft([item()], { buyer_vat_id: 'FR12345678901' })).id);
     expect(std.status).toBe(200);
-    expect(std.data.warnings.join(' ')).toMatch(/VIES kennt/);
+    expect(std.data.warnings.join(' ')).toMatch(/VIES does not recognise/);
     delete t.app.services.viesFetch;
     await t.api.put('/api/invoice-settings', { vies_check: false });
   });

@@ -80,7 +80,7 @@ describe('finding', () => {
     expect(g.reasons).toEqual(expect.arrayContaining(['email', 'phone']));
     expect(g.contacts.find((x: any) => x.id === b).counts).toMatchObject({ Notizen: 1, Aufgaben: 1, Deals: 1, Nachrichten: 1, Rechnungen: 1 });
     expect(r.groups.some((x: any) => x.contacts.some((c2: any) => c2.id === other))).toBe(false);
-    expect(r.reasons.email).toBe('Gleiche E-Mail-Adresse');
+    expect(r.reasons.email).toBe('Same email address');
     expect((await t.api.get('/api/contact-duplicates?min=high')).data.groups.length).toBeGreaterThan(0);
   });
 
@@ -91,7 +91,7 @@ describe('finding', () => {
     expect(await has()).toBe(true);
     const near = (await t.api.get(`/api/contact-duplicates/for?contact_id=${a}`)).data;
     expect(near.map((x: any) => x.id)).toEqual([b]);
-    expect(near[0].reason_labels).toEqual(['Gleiche E-Mail-Adresse']);
+    expect(near[0].reason_labels).toEqual(['Same email address']);
     expect((await t.api.post('/api/contact-duplicates/ignore', { contact_ids: [a] })).status).toBe(400);
     expect((await t.api.post('/api/contact-duplicates/ignore', { contact_ids: [a, b] })).data).toMatchObject({ ok: true, pairs: 1 });
     expect(await has()).toBe(false);

@@ -19,31 +19,31 @@ export type Entity = (typeof ENTITIES)[number];
 export const LEVELS = ['all', 'team', 'own'] as const;
 export type Level = (typeof LEVELS)[number];
 
-export const ENTITY_LABEL: Record<Entity, string> = { contacts: 'Kontakte', companies: 'Firmen', deals: 'Deals', tasks: 'Aufgaben', conversations: 'Konversationen' };
-export const LEVEL_LABEL: Record<Level, string> = { all: 'Alle sehen', team: 'Nur das Team', own: 'Nur eigene' };
+export const ENTITY_LABEL: Record<Entity, string> = { contacts: 'Contacts', companies: 'Companies', deals: 'Deals', tasks: 'Tasks', conversations: 'Conversations' };
+export const LEVEL_LABEL: Record<Level, string> = { all: 'Everyone sees all', team: 'Team only', own: 'Own only' };
 
 /** Fields that can be hidden per record type; `custom.<key>` hides one custom field, `custom` all of them. */
 export const HIDEABLE: Record<Entity, { key: string; label: string }[]> = {
   contacts: [
-    { key: 'email', label: 'E-Mail' },
-    { key: 'phone', label: 'Telefon' },
-    { key: 'address', label: 'Adresse (mit Ort, PLZ, Land)' },
-    { key: 'date_of_birth', label: 'Geburtstag' },
+    { key: 'email', label: 'Email' },
+    { key: 'phone', label: 'Phone' },
+    { key: 'address', label: 'Address (incl. city, postcode, country)' },
+    { key: 'date_of_birth', label: 'Date of birth' },
     { key: 'website', label: 'Website' },
-    { key: 'custom', label: 'Alle eigenen Felder' },
+    { key: 'custom', label: 'All custom fields' },
   ],
   companies: [
-    { key: 'phone', label: 'Telefon' },
-    { key: 'address', label: 'Adresse (mit Ort, PLZ, Land)' },
+    { key: 'phone', label: 'Phone' },
+    { key: 'address', label: 'Address (incl. city, postcode, country)' },
     { key: 'website', label: 'Website' },
-    { key: 'custom', label: 'Alle eigenen Felder' },
+    { key: 'custom', label: 'All custom fields' },
   ],
   deals: [
-    { key: 'value', label: 'Betrag' },
-    { key: 'source', label: 'Quelle' },
+    { key: 'value', label: 'Value' },
+    { key: 'source', label: 'Source' },
   ],
-  tasks: [{ key: 'description', label: 'Beschreibung' }],
-  conversations: [{ key: 'preview', label: 'Vorschau der letzten Nachricht' }],
+  tasks: [{ key: 'description', label: 'Description' }],
+  conversations: [{ key: 'preview', label: 'Last message preview' }],
 };
 
 export interface RuleSet {

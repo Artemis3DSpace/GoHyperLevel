@@ -270,9 +270,9 @@ export const quotasModule: Module = {
 
     // --- widgets for the living boards ---------------------------------------------------------------------------------------------------------
     const reg = boardWidgets(app);
-    const money = (n: number, cur: string) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n);
-    const periodField = { key: 'period', label: 'Zeitraum', type: 'select' as const, options: [['month', 'Monat'], ['quarter', 'Quartal']] as [string, string][], default: 'month' };
-    const metricField = { key: 'metric', label: 'Kennzahl', type: 'select' as const, options: METRICS.map((m) => [m, METRIC_LABEL[m]] as [string, string]), default: 'won_value' };
+    const money = (n: number, cur: string) => new Intl.NumberFormat('en-GB', { style: 'currency', currency: cur, maximumFractionDigits: 0 }).format(n);
+    const periodField = { key: 'period', label: 'Period', type: 'select' as const, options: [['month', 'Month'], ['quarter', 'Quarter']] as [string, string][], default: 'month' };
+    const metricField = { key: 'metric', label: 'Metric', type: 'select' as const, options: METRICS.map((m) => [m, METRIC_LABEL[m]] as [string, string]), default: 'won_value' };
     const whenOf = (w: WidgetCtx, c: Record<string, unknown>) => {
       const kind = c.period === 'quarter' ? 'quarter' : 'month';
       return { kind: kind as PeriodKind, metric: (c.metric === 'won_count' ? 'won_count' : 'won_value') as Metric, start: currentPeriod(kind, w.now, w.tz).start };
@@ -281,38 +281,38 @@ export const quotasModule: Module = {
 
     reg.register({
       type: 'quota_attainment',
-      label: 'Quote: Zielerreichung',
-      description: 'Wie weit du (oder das ganze Team) in diesem Monat oder Quartal mit der Quote bist: Erreichtes, Ziel, Erreichung in %, gewichtete Pipeline.',
+      label: 'Quota: Attainment',
+      description: 'How far you (or the whole team) are towards your quota this month or quarter: achieved, target, attainment %, weighted pipeline.',
       icon: 'chart',
       category: 'zahlen',
       keywords: ['quote', 'ziel', 'umsatz', 'vertrieb', 'target', 'quota'],
       access: '/api/quotas',
-      accessLabel: 'Vertrieb',
+      accessLabel: 'Sales',
       size: { w: 4, h: 3 },
       source: 'sales',
-      fields: [{ key: 'who', label: 'Für', type: 'select', options: [['me', 'Mich'], ['all', 'Alle zusammen']], default: 'me' }, periodField, metricField],
+      fields: [{ key: 'who', label: 'For', type: 'select', options: [['me', 'Me'], ['all', 'Everyone combined']], default: 'me' }, periodField, metricField],
       data: (w, c): View => {
         const when = whenOf(w, c);
         const cur = settingsOf(w.locationId).currency;
         const fmt = (n: number) => (when.metric === 'won_value' ? money(n, cur) : String(n));
         const b = build(w.locationId, when);
         const mode = visibility(w.ctx);
-        if (mode === 'off') return { kind: 'locked', reason: 'Die Quoten sind in diesem Sub-Account ausgeschaltet.' };
+        if (mode === 'off') return { kind: 'locked', reason: 'Quotas are disabled in this sub-account.' };
         const user = b.rows.filter((r) => r.scope === 'user');
         if (c.who === 'all' && mode === 'all') {
           const target = user.reduce((n, r) => n + (r.target ?? 0), 0);
           const achieved = user.reduce((n, r) => n + r.achieved, 0);
-          if (!target) return { kind: 'message', text: 'Für diese Periode ist noch keine Quote hinterlegt.', tone: 'yellow', action: { label: 'Quoten festlegen', url: 'sales' } };
+          if (!target) return { kind: 'message', text: 'No quota set for this period yet.', tone: 'yellow', action: { label: 'Set quotas', url: 'sales' } };
           const att = pct(achieved, target);
-          return { kind: 'numbers', title: `Quote ${b.range.label}`, items: [{ label: 'Erreicht', value: fmt(achieved) }, { label: 'Ziel', value: fmt(target) }, { label: 'Erreichung', value: att, format: 'percent', tone: att >= 100 ? 'green' : 'blue' }, { label: 'Gewichtete Pipeline', value: money(user.reduce((n, r) => n + r.weighted_pipeline, 0), cur) }], hint: `Noch ${b.days_left} Tage – ${Math.round(b.elapsed_pct)} % der Zeit sind um`, url: 'sales' };
+          return { kind: 'numbers', title: `Quota ${b.range.label}`, items: [{ label: 'Achieved', value: fmt(achieved) }, { label: 'Target', value: fmt(target) }, { label: 'Attainment', value: att, format: 'percent', tone: att >= 100 ? 'green' : 'blue' }, { label: 'Weighted pipeline', value: money(user.reduce((n, r) => n + r.weighted_pipeline, 0), cur) }], hint: `${b.days_left} days left – ${Math.round(b.elapsed_pct)}% of period elapsed`, url: 'sales' };
         }
         const mine = user.find((r) => r.subject_id === w.user?.id);
-        if (!mine || mine.target === null) return { kind: 'message', text: mine && mine.achieved ? `Du hast ${fmt(mine.achieved)} gewonnen – eine Quote für dich fehlt noch.` : 'Für dich ist in dieser Periode noch keine Quote hinterlegt.', tone: 'yellow', action: { label: 'Zu den Quoten', url: 'sales' } };
+        if (!mine || mine.target === null) return { kind: 'message', text: mine && mine.achieved ? `You have won ${fmt(mine.achieved)} – a quota for you has not been set yet.` : 'No quota set for you in this period yet.', tone: 'yellow', action: { label: 'Go to quotas', url: 'sales' } };
         return {
           kind: 'numbers',
-          title: `Meine Quote ${b.range.label}`,
-          items: [{ label: 'Erreicht', value: fmt(mine.achieved) }, { label: 'Ziel', value: fmt(mine.target) }, { label: 'Erreichung', value: mine.attainment_pct, format: 'percent', tone: tone(mine.pace) }, { label: 'Gewichtete Pipeline', value: money(mine.weighted_pipeline, cur) }],
-          hint: `${mine.pace_label} – noch ${b.days_left} Tage, ${Math.round(b.elapsed_pct)} % der Zeit sind um`,
+          title: `My quota ${b.range.label}`,
+          items: [{ label: 'Achieved', value: fmt(mine.achieved) }, { label: 'Target', value: fmt(mine.target) }, { label: 'Attainment', value: mine.attainment_pct, format: 'percent', tone: tone(mine.pace) }, { label: 'Weighted pipeline', value: money(mine.weighted_pipeline, cur) }],
+          hint: `${mine.pace_label} – ${b.days_left} days left, ${Math.round(b.elapsed_pct)}% of period elapsed`,
           url: 'sales',
         };
       },
@@ -320,16 +320,16 @@ export const quotasModule: Module = {
 
     reg.register({
       type: 'sales_leaderboard',
-      label: 'Vertriebs-Rangliste',
-      description: 'Wer in diesem Monat oder Quartal am meisten gewonnen hat – Personen oder Teams, mit Quote und Erreichung.',
+      label: 'Sales leaderboard',
+      description: 'Who has won the most this month or quarter – people or teams, with quota and attainment.',
       icon: 'chart',
       category: 'listen',
-      keywords: ['rangliste', 'leaderboard', 'ranking', 'vertrieb', 'wettbewerb'],
+      keywords: ['leaderboard', 'ranking', 'sales', 'competition'],
       access: '/api/leaderboard',
-      accessLabel: 'Vertrieb',
+      accessLabel: 'Sales',
       size: { w: 5, h: 4 },
       source: 'sales',
-      fields: [{ key: 'scope', label: 'Wer', type: 'select', options: [['user', 'Personen'], ['team', 'Teams']], default: 'user' }, periodField, metricField, { key: 'limit', label: 'Anzahl', type: 'number', default: 5, min: 1, max: 20 }],
+      fields: [{ key: 'scope', label: 'Who', type: 'select', options: [['user', 'People'], ['team', 'Teams']], default: 'user' }, periodField, metricField, { key: 'limit', label: 'Limit', type: 'number', default: 5, min: 1, max: 20 }],
       data: (w, c): View => {
         const when = whenOf(w, c);
         const scope = c.scope === 'team' ? 'team' : 'user';
@@ -337,18 +337,18 @@ export const quotasModule: Module = {
         try {
           r = board(w.ctx, when, scope);
         } catch {
-          return { kind: 'locked', reason: 'Die Rangliste ist in diesem Sub-Account ausgeschaltet.' };
+          return { kind: 'locked', reason: 'The leaderboard is disabled in this sub-account.' };
         }
         const cur = settingsOf(w.locationId).currency;
         const fmt = (n: number) => (when.metric === 'won_value' ? money(n, cur) : String(n));
         const limit = Math.min(20, Math.max(1, Math.round(Number(c.limit) || 5)));
         return {
           kind: 'table',
-          title: `Rangliste ${r.range.label}`,
-          columns: [{ key: 'rank', label: '#' }, { key: 'name', label: scope === 'team' ? 'Team' : 'Name' }, { key: 'achieved', label: METRIC_LABEL[when.metric], align: 'right' }, { key: 'attainment', label: 'Quote', align: 'right' }],
-          rows: r.rows.slice(0, limit).map((x) => ({ rank: x.rank, name: x.me ? `${x.name} (du)` : x.name, achieved: fmt(x.achieved), attainment: x.attainment_pct === null ? '–' : `${x.attainment_pct} %` })),
+          title: `Leaderboard ${r.range.label}`,
+          columns: [{ key: 'rank', label: '#' }, { key: 'name', label: scope === 'team' ? 'Team' : 'Name' }, { key: 'achieved', label: METRIC_LABEL[when.metric], align: 'right' }, { key: 'attainment', label: 'Quota', align: 'right' }],
+          rows: r.rows.slice(0, limit).map((x) => ({ rank: x.rank, name: x.me ? `${x.name} (you)` : x.name, achieved: fmt(x.achieved), attainment: x.attainment_pct === null ? '–' : `${x.attainment_pct}%` })),
           total: r.total,
-          empty: 'In dieser Periode wurde noch nichts gewonnen.',
+          empty: 'Nothing won in this period yet.',
           url: 'sales',
         };
       },

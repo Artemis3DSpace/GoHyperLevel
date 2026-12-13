@@ -75,7 +75,7 @@ CREATE INDEX sepa_items_contact ON sepa_items(contact_id);
 `;
 
 /** Reason of the Mahnstopp the module sets while a collection is with the bank (lifted again on return or withdrawal). */
-const HOLD_REASON = 'SEPA-Lastschrift eingereicht';
+const HOLD_REASON = 'SEPA direct debit submitted';
 
 export const sepaModule: Module = {
   name: 'sepa',
@@ -125,15 +125,15 @@ export const sepaModule: Module = {
     };
 
     const sendLink = async (loc: string, m: MandateRow) => {
-      if (!m.contact_id || !m.capture_token) return { sent: false, error: 'Kein Kontakt' };
+      if (!m.contact_id || !m.capture_token) return { sent: false, error: 'No contact' };
       const cr = creditorOf(app, loc);
       const L = app.location(loc)!;
       const c = db.get<{ first_name: string; email: string }>('SELECT first_name, email FROM contacts WHERE id = ? AND location_id = ?', m.contact_id, loc);
-      if (!c?.email) return { sent: false, error: 'Der Kontakt hat keine E-Mail-Adresse – bitte den Link selbst weitergeben' };
-      const body = `Hallo${c.first_name ? ` ${c.first_name}` : ''},\n\n${cr.name || L.name} bittet dich um ein SEPA-Lastschriftmandat (Mandatsreferenz ${m.reference}). Über diesen Link liest du den Mandatstext, trägst dein Konto ein und bestätigst:\n\n${captureUrl(app, m.capture_token)}\n\nDer Link gilt bis ${deDate(m.capture_expires_at, L.timezone || 'Europe/Berlin')}.\n\nViele Grüße\n${L.name}`;
+      if (!c?.email) return { sent: false, error: 'The contact has no email address – please share the link manually' };
+      const body = `Hello${c.first_name ? ` ${c.first_name}` : ''},\n\n${cr.name || L.name} invites you to provide a SEPA direct debit mandate (mandate reference ${m.reference}). Follow this link to read the mandate text, enter your account details and confirm:\n\n${captureUrl(app, m.capture_token)}\n\nThis link is valid until ${deDate(m.capture_expires_at, L.timezone || 'Europe/Berlin')}.\n\nKind regards,\n${L.name}`;
       try {
-        const r = await sendToContact(app, loc, { contactId: m.contact_id, channel: 'email', subject: `Bitte SEPA-Lastschriftmandat erteilen – ${cr.name || L.name}`, body, source: 'SEPA-Mandat', ignoreDnd: true, purpose: 'transactional' });
-        return r.status === 'failed' ? { sent: false, error: String(r.error ?? 'Versand fehlgeschlagen') } : { sent: true };
+        const r = await sendToContact(app, loc, { contactId: m.contact_id, channel: 'email', subject: `Please provide a SEPA direct debit mandate – ${cr.name || L.name}`, body, source: 'SEPA mandate', ignoreDnd: true, purpose: 'transactional' });
+        return r.status === 'failed' ? { sent: false, error: String(r.error ?? 'Sending failed') } : { sent: true };
       } catch (e) {
         return { sent: false, error: (e as Error).message };
       }
@@ -270,23 +270,23 @@ export const sepaModule: Module = {
     registerTriggers(app, [
       {
         type: 'sepa.mandate_signed',
-        label: 'SEPA-Mandat erteilt',
+        label: 'SEPA mandate issued',
         category: 'payments',
-        summary: 'Ein SEPA-Lastschriftmandat wurde erfasst oder online erteilt.',
-        doc: '{{event.mandate.reference}}, {{event.mandate.scheme}} (CORE/B2B), {{event.mandate.kind}} (RCUR/OOFF) und {{event.mandate.source}} (paper/online) stehen bereit – z. B. für eine Willkommens-Mail oder ein Tag „Lastschrift“.',
+        summary: 'A SEPA direct debit mandate has been recorded or submitted online.',
+        doc: '{{event.mandate.reference}}, {{event.mandate.scheme}} (CORE/B2B), {{event.mandate.kind}} (RCUR/OOFF) and {{event.mandate.source}} (paper/online) are available – e.g. for a welcome email or a "Direct debit" tag.',
         fields: [],
         sample: { mandate: { id: 'm1', reference: 'M-2026-000001', scheme: 'CORE', kind: 'RCUR', source: 'online' } },
-        keywords: 'sepa lastschrift mandat einzug bankeinzug',
+        keywords: 'sepa direct debit mandate collection bank debit',
       },
       {
         type: 'sepa.returned',
-        label: 'SEPA-Lastschrift zurückgegeben',
+        label: 'SEPA direct debit returned',
         category: 'payments',
-        summary: 'Eine Lastschrift kam zurück (Rücklastschrift) – die Rechnung ist wieder offen.',
-        doc: '{{event.code}} (z. B. AM04), {{event.label}}, {{event.amount_cents}}, {{event.fee_cents}} und {{event.invoice.number}} stehen bereit – z. B. für eine Aufgabe „Kunde anrufen“.',
+        summary: 'A direct debit was returned (chargeback) – the invoice is open again.',
+        doc: '{{event.code}} (e.g. AM04), {{event.label}}, {{event.amount_cents}}, {{event.fee_cents}} and {{event.invoice.number}} are available – e.g. for a "Call customer" task.',
         fields: [],
-        sample: { invoice: { id: 'i1', number: 'RE-1001', total_cents: 11900 }, code: 'AM04', label: 'Keine ausreichende Deckung', amount_cents: 11900, fee_cents: 300, mandate_ref: 'M-2026-000001' },
-        keywords: 'sepa rücklastschrift lastschrift zurück deckung widerspruch',
+        sample: { invoice: { id: 'i1', number: 'RE-1001', total_cents: 11900 }, code: 'AM04', label: 'Insufficient funds', amount_cents: 11900, fee_cents: 300, mandate_ref: 'M-2026-000001' },
+        keywords: 'sepa return direct debit chargeback insufficient funds dispute',
       },
     ]);
 

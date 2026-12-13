@@ -248,34 +248,34 @@ export interface EnrollResult {
 
 /** A person is "gate-checked" for a sequence: the reason they must not get its mails, or '' when they may. */
 export function whyNot(app: App, seq: SeqRow, contact: Contact): string {
-  if (contact.dnd) return 'Nicht stören ist aktiv';
-  if (hasEmailStep(seq) && !contact.email) return 'Keine E-Mail-Adresse';
+  if (contact.dnd) return 'Do Not Disturb is enabled';
+  if (hasEmailStep(seq) && !contact.email) return 'No email address';
   const dnd = app.services.channelDnd?.(seq.location_id, contact.id, 'email') as string | undefined;
   if (dnd) return dnd;
   if (hasEmailStep(seq) && seq.mode === 'marketing') {
     const v = app.services.consent?.judge?.({ locationId: seq.location_id, contact, channel: 'email', purpose: 'marketing', bulk: true }) as { allow: boolean; reason: string } | undefined;
-    if (v && !v.allow) return v.reason || 'Keine Einwilligung';
+    if (v && !v.allow) return v.reason || 'No consent';
   }
   return '';
 }
 
 export function enroll(app: App, seq: SeqRow, contactIds: string[], o: { userId: string | null; source?: string; dealId?: string | null; at?: Date }): EnrollResult {
-  if (seq.status !== 'active') throw new HttpError(409, 'Die Sequenz ist nicht aktiv – erst aktivieren');
+  if (seq.status !== 'active') throw new HttpError(409, 'Sequence is not active – activate it first');
   const at = o.at ?? new Date();
   if (hasEmailStep(seq) && !senderMailbox(app, seq.location_id, o.userId, seq.settings.shared_mailbox)) {
-    const who = o.userId ? (app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', o.userId)?.name ?? 'Die Person') : 'Ohne Person';
-    throw new HttpError(409, `${who} hat kein Postfach zum Senden verbunden (Einstellungen → E-Mail & SMS → Postfach verbinden) – die Sequenz sendet E-Mails aus dem eigenen Postfach`);
+    const who = o.userId ? (app.db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', o.userId)?.name ?? 'User') : 'No user';
+    throw new HttpError(409, `${who} has no connected mailbox for sending (Settings → Email & SMS → Connect mailbox) – sequences send emails from your own mailbox`);
   }
   const tz = tzOf(app, seq.location_id, seq.settings);
   const out: EnrollResult = { enrolled: [], skipped: [] };
   for (const cid of [...new Set(contactIds)].slice(0, 1000)) {
     const c = getContact(app, seq.location_id, cid);
     if (!c) {
-      out.skipped.push({ contact_id: cid, reason: 'Kontakt nicht gefunden' });
+      out.skipped.push({ contact_id: cid, reason: 'Contact not found' });
       continue;
     }
     if (app.db.get(`SELECT 1 AS x FROM sequence_enrollments WHERE sequence_id = ? AND contact_id = ? AND status IN ('active', 'waiting')`, seq.id, cid)) {
-      out.skipped.push({ contact_id: cid, reason: 'Ist schon in dieser Sequenz' });
+      out.skipped.push({ contact_id: cid, reason: 'Already enrolled in this sequence' });
       continue;
     }
     const why = whyNot(app, seq, c);
@@ -387,8 +387,8 @@ async function processOne(app: App, e: EnrollRow, seq: SeqRow, at: Date): Promis
     return 'stopped';
   }
   // Business hours: outside them nothing leaves – the step waits for the window to open.
-  if (!inWindow(at, s.window, tz)) return defer(nextSlot(at, s.window, tz, e.id), 'Außerhalb der Sendezeiten – geht im nächsten Zeitfenster raus');
-  const dnd = contact.dnd ? 'Nicht stören ist aktiv' : ((app.services.channelDnd?.(loc, contact.id, 'email') as string | undefined) ?? '');
+  if (!inWindow(at, s.window, tz)) return defer(nextSlot(at, s.window, tz, e.id), 'Outside send window – queued for next window');
+  const dnd = contact.dnd ? 'Do Not Disturb is enabled' : ((app.services.channelDnd?.(loc, contact.id, 'email') as string | undefined) ?? '');
   if (step.type === 'email' && dnd) {
     event(app, e, 'blocked', { step, detail: dnd, at });
     stopEnrollment(app, e, 'unsubscribed', dnd, at);
@@ -399,7 +399,7 @@ async function processOne(app: App, e: EnrollRow, seq: SeqRow, at: Date): Promis
   if (step.type !== 'email') return task(app, e, seq, step, contact, vars, at);
 
   if (!contact.email) {
-    event(app, e, 'skipped', { step, detail: 'Keine E-Mail-Adresse', at });
+    event(app, e, 'skipped', { step, detail: 'No email address', at });
     advance(app, e, seq, at);
     return 'resumed';
   }
@@ -418,10 +418,10 @@ async function processOne(app: App, e: EnrollRow, seq: SeqRow, at: Date): Promis
   const limit = dailyLimit(app, loc, e.user_id);
   if (sentToday(app, loc, e.user_id, at) >= limit) {
     const tomorrow = nextSlot(new Date(zonedToUtc(ymdInTz(at, app.location(loc)?.timezone || 'Europe/Berlin'), '23:59', app.location(loc)?.timezone || 'Europe/Berlin').getTime() + 2 * 60_000), s.window, tz, e.id);
-    return defer(tomorrow, `Tageslimit von ${limit} E-Mails erreicht – morgen geht es weiter`, 'limit');
+    return defer(tomorrow, `Daily limit of ${limit} emails reached – continuing tomorrow`, 'limit');
   }
   const mb = senderMailbox(app, loc, e.user_id, s.shared_mailbox);
-  if (!mb) return defer(delay(at, 6 * 3_600_000), 'Kein Postfach zum Senden verbunden', 'blocked');
+  if (!mb) return defer(delay(at, 6 * 3_600_000), 'No connected mailbox for sending', 'blocked');
 
   const variant = pickVariant(step, e.id);
   const subject = render(variant.subject || step.subject, vars).replace(/[\r\n]+/g, ' ').trim();

@@ -316,7 +316,26 @@ export const invoicingModule: Module = {
       const out = invoicePdfOf(app, inv);
       return attachment(out.filename, 'application/pdf', out.pdf, ctx.query.get('download') !== '1');
     });
-    router.get('/api/invoices/:id/einvoice/check', 'location', (ctx) => einvoiceReport(app, mustInvoice(app, ctx.locationId, ctx.params.id), ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii'));
+    router.get('/api/invoices/:id/einvoice/check', 'location', (ctx) => {
+      const rep = einvoiceReport(app, mustInvoice(app, ctx.locationId, ctx.params.id), ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');
+      if (String(ctx.req.headers['x-pghl-lang'] ?? '') !== 'en') return rep;
+      const PROBLEM_EN: Record<string, string> = {
+        'Absender: Name fehlt (Einstellungen → Sub-Account)': 'Sender: name is missing (Settings → Sub-account)',
+        'Absender: Straße fehlt – bitte unter Einstellungen → Rechnungen die Anschrift ergänzen': 'Sender: street is missing – please complete the address under Settings → Invoices',
+        'Absender: Postleitzahl fehlt (Einstellungen → Rechnungen)': 'Sender: postcode is missing (Settings → Invoices)',
+        'Absender: Ort fehlt (Einstellungen → Rechnungen)': 'Sender: city is missing (Settings → Invoices)',
+        'Absender: Steuernummer oder USt-IdNr. fehlt (Einstellungen → Rechnungen)': 'Sender: tax number or VAT ID is missing (Settings → Invoices)',
+        'Absender: Telefonnummer des Ansprechpartners fehlt (Pflicht bei XRechnung – Einstellungen → Rechnungen)': 'Sender: contact phone number is missing (mandatory for XRechnung – Settings → Invoices)',
+        'Absender: E-Mail des Ansprechpartners fehlt (Pflicht bei XRechnung – Einstellungen → Rechnungen)': 'Sender: contact email is missing (mandatory for XRechnung – Settings → Invoices)',
+        'Kunde: Name fehlt': 'Customer: name is missing',
+        'Kunde: Straße fehlt': 'Customer: street is missing',
+        'Kunde: Postleitzahl fehlt': 'Customer: postcode is missing',
+        'Kunde: Ort fehlt': 'Customer: city is missing',
+        'IBAN fehlt (Einstellungen → Rechnungen) – XRechnung braucht Zahlungsangaben': 'IBAN is missing (Settings → Invoices) – XRechnung requires payment details',
+        'Kunde: E-Mail-Adresse fehlt (elektronische Adresse des Empfängers ist Pflicht)': 'Customer: email address is missing (recipient electronic address is mandatory)',
+      };
+      return { ...rep, problems: rep.problems.map((p: string) => PROBLEM_EN[p] ?? p) };
+    });
     router.get('/api/invoices/:id/xrechnung', 'location', (ctx) => {
       const inv = mustInvoice(app, ctx.locationId, ctx.params.id);
       const out = einvoiceOf(app, inv, ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');

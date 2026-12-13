@@ -17,13 +17,13 @@ const ON_DEFAULT: [string, string][] = [
 ];
 const FILTERS: [string, string][] = [
   ['', 'View All Purchases'],
-  ['active', 'Laufend'],
-  ['defaulted', 'Ausgefallen'],
+  ['active', 'Active'],
+  ['defaulted', 'Defaulted'],
   ['completed', 'Completed'],
   ['canceled', 'Ended'],
 ];
 
-const every = (interval: string, n: number) => (interval === 'week' ? (n === 1 ? 'weekly' : `alle ${n} Wochen`) : n === 1 ? 'monthly' : n === 12 ? 'yearly' : `alle ${n} Monate`);
+const every = (interval: string, n: number) => (interval === 'week' ? (n === 1 ? 'weekly' : `every ${n} weeks`) : n === 1 ? 'monthly' : n === 12 ? 'yearly' : `every ${n} months`);
 
 function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: any; products: any[]; productId?: string; onClose: () => void; onSaved: () => void }) {
   const [f, setF] = useState({
@@ -46,19 +46,19 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
   const problem = !prod
     ? 'Please choose a product.'
     : !(n >= 2 && n <= 60)
-      ? 'Raten: 2 bis 60.'
+      ? 'Instalments: 2 to 60.'
       : !(count >= 1 && count <= (f.interval === 'week' ? 52 : 12))
-        ? f.interval === 'week' ? 'Abstand: 1 bis 52 Wochen.' : 'Abstand: 1 bis 12 Monate.'
+        ? f.interval === 'week' ? 'Interval: 1 to 52 weeks.' : 'Interval: 1 to 12 months.'
         : amount === null || amount < 50
-          ? 'Rate: mindestens 0,50 €.'
+          ? 'Instalment: at least €0.50.'
           : f.first.trim() && (first === null || first < 50)
-            ? 'Erste Rate: mindestens 0,50 € – or leer lassen.'
+            ? 'First instalment: at least €0.50 – or leave blank.'
             : '';
   const total = amount === null || !(n >= 2) ? null : (first ?? amount) + (n - 1) * amount;
   const price = prod ? Math.round(prod.price_cents * (1 + (Number(prod.tax_rate) || 0) / 100)) : null;
   const save = async () => {
     const body = { product_id: f.product_id, name: f.name, installments: n, interval: f.interval, interval_count: count, amount_cents: amount, first_amount_cents: first, on_default: f.on_default, active: f.active };
-    const r = await act(() => (plan ? api.patch(`/api/payment-plans/${plan.id}`, body) : api.post('/api/payment-plans', body)), 'Plan gespeichert');
+    const r = await act(() => (plan ? api.patch(`/api/payment-plans/${plan.id}`, body) : api.post('/api/payment-plans', body)), 'Plan saved');
     if (r) {
       onSaved();
       onClose();
@@ -66,49 +66,49 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
   };
   return (
     <Modal
-      title={plan ? 'Payment plan bearbeiten' : 'New payment plan'}
+      title={plan ? 'Edit payment plan' : 'New payment plan'}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" disabled={!!problem} onClick={save} data-tour="plan-save">
-            Speichern
+            Save
           </button>
         </>
       }
     >
       {plan && <Callout tone="info">Existing purchases keep the terms they were bought under. The change applies to new purchases.</Callout>}
-      <Field label="Produkt *" hint="Ratenzahlung gibt es for Einmal-Produkte, not for Abos.">
+      <Field label="Product *" hint="Payment plans are available for one-time products, not subscriptions.">
         <Select value={f.product_id} onChange={(v) => set({ product_id: v })} options={products.map((p) => [p.id, `${p.name} · ${money(p.price_cents, p.currency)}`] as [string, string])} />
       </Field>
-      <Field label="Name (optional)" hint="Erscheint auf der Kaufseite statt der Standard-Beschreibung, z. B. „Bequem in 3 Raten“.">
+      <Field label="Name (optional)" hint="Shown on the checkout page instead of the default description, e.g. “Pay in 3 easy instalments”.">
         <Input value={f.name} onChange={(v) => set({ name: v })} maxLength={120} />
       </Field>
       <div className="cr-form-row">
-        <Field label="Anzahl Raten *">
+        <Field label="Number of instalments *">
           <Input type="number" min={2} max={60} value={f.installments} onChange={(v) => set({ installments: v })} />
         </Field>
-        <Field label="Betrag je Rate (brutto) *">
-          <Input inputMode="decimal" value={f.amount} onChange={(v) => set({ amount: v })} placeholder="99,00" />
+        <Field label="Amount per instalment (gross) *">
+          <Input inputMode="decimal" value={f.amount} onChange={(v) => set({ amount: v })} placeholder="99.00" />
         </Field>
       </div>
       <div className="cr-form-row">
-        <Field label="Spacer">
+        <Field label="Interval">
           <Input type="number" min={1} max={f.interval === 'week' ? 52 : 12} value={f.interval_count} onChange={(v) => set({ interval_count: v })} />
         </Field>
         <Field label="Unit">
-          <Select value={f.interval} onChange={(v) => set({ interval: v })} options={[['month', 'Monat(e)'], ['week', 'Woche(n)']]} />
+          <Select value={f.interval} onChange={(v) => set({ interval: v })} options={[['month', 'Month(s)'], ['week', 'Week(s)']]} />
         </Field>
       </div>
       <Field label="Different first instalment (optional)" hint="e.g. a higher deposit. Empty = equal instalments.">
-        <Input inputMode="decimal" value={f.first} onChange={(v) => set({ first: v })} placeholder="150,00" />
+        <Input inputMode="decimal" value={f.first} onChange={(v) => set({ first: v })} placeholder="150.00" />
       </Field>
-      <Field label="Wenn eine Rate nicht eingezogen werden kann">
+      <Field label="If an instalment cannot be collected">
         <Select value={f.on_default} onChange={(v) => set({ on_default: v })} options={ON_DEFAULT} />
       </Field>
-      <Check checked={f.active} onChange={(v) => set({ active: v })} label="Auf der Kaufseite anbieten" />
+      <Check checked={f.active} onChange={(v) => set({ active: v })} label="Offer on checkout page" />
       {problem ? (
         <p className="cr-err">{problem}</p>
       ) : (
@@ -116,8 +116,8 @@ function PlanDialog({ plan, products, productId, onClose, onSaved }: { plan?: an
           <strong>
             {first && first !== amount ? `${money(first)} + ${n - 1} × ${money(amount!)}` : `${n} × ${money(amount!)}`} {every(f.interval, count)}
           </strong>{' '}
-          · insgesamt {money(total!)}
-          {price !== null && total !== null && total < price && <p className="small">Achtung: Die Summe liegt unter dem Preis des Produkts ({money(price)}).</p>}
+          · total {money(total!)}
+          {price !== null && total !== null && total < price && <p className="small">Warning: the total is below the product price ({money(price)}).</p>}
           {price !== null && total !== null && total > price && <p className="small">The total is above the one-off price ({money(price)}) – an instalment surcharge. That is allowed, but must be clear on the purchase page.</p>}
         </Callout>
       )}
@@ -129,7 +129,7 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
   const { data, reload } = useLoad(() => api.get(`/api/payment-plans/subscriptions/${id}`), [id]);
   if (!data)
     return (
-      <Modal title="Ratenkauf" onClose={onClose}>
+      <Modal title="Instalment purchase" onClose={onClose}>
         <Spinner />
       </Modal>
     );
@@ -141,8 +141,8 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
     }
   };
   const cancel = async () => {
-    if (!confirmAsk(`Den Payment plan beenden? Stripe bucht dann keine weiteren Raten ab (bisher bezahlt: ${s.paid_count} von ${s.installments}).`)) return;
-    if (await act(() => api.post(`/api/payment-plans/subscriptions/${id}/cancel`), 'Payment plan beendet')) {
+    if (!confirmAsk(`End the payment plan? Stripe will then collect no further instalments (paid so far: ${s.paid_count} of ${s.installments}).`)) return;
+    if (await act(() => api.post(`/api/payment-plans/subscriptions/${id}/cancel`), 'Payment plan ended')) {
       reload();
       onChanged();
     }
@@ -150,7 +150,7 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
   const ended = s.status === 'completed' || s.status === 'canceled';
   return (
     <Modal
-      title="Ratenkauf"
+      title="Instalment purchase"
       wide
       onClose={onClose}
       footer={
@@ -167,7 +167,7 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
           )}
           {!ended && (
             <button className="btn danger" onClick={cancel}>
-              Plan beenden
+              End plan
             </button>
           )}
         </>
@@ -175,29 +175,29 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
     >
       <Facts
         rows={[
-          ['Contact', s.contact_id ? <Link to={`contacts/${s.contact_id}`}>{s.contact?.name || 'Open Contact'}</Link> : 'noch nicht zugeordnet'],
+          ['Contact', s.contact_id ? <Link to={`contacts/${s.contact_id}`}>{s.contact?.name || 'Open Contact'}</Link> : 'not assigned yet'],
           ['Product', s.product_name],
           ['Plan', s.label],
           ['Status', <StatusBadge key="s" status={s.status} />],
           ['Access', ACCESS_LABEL[s.access] ?? s.access],
-          ['Paid', `${s.paid_count} von ${s.installments} Raten · ${money(s.paid_cents, s.currency)} von ${money(s.total_cents, s.currency)}`],
+          ['Paid', `${s.paid_count} of ${s.installments} instalments · ${money(s.paid_cents, s.currency)} of ${money(s.total_cents, s.currency)}`],
           ['Open', money(s.open_cents, s.currency)],
           ['Started', d(s.started_at)],
           ['Completed', s.completed_at ? d(s.completed_at) : ''],
-          ['Fehlversuche', s.failed_count ? `${s.failed_count} (zuletzt ${dt(s.last_failed_at)})` : ''],
+          ['Failed attempts', s.failed_count ? `${s.failed_count} (last ${dt(s.last_failed_at)})` : ''],
           ['Reason', s.default_reason],
         ]}
       />
-      <Progress value={s.paid_count} max={s.installments} label="Bezahlte Raten" />
-      <h4 style={{ margin: '18px 0 8px' }}>Bezahlte Raten</h4>
+      <Progress value={s.paid_count} max={s.installments} label="Paid instalments" />
+      <h4 style={{ margin: '18px 0 8px' }}>Paid instalments</h4>
       {s.payments.length ? (
         <div className="table-wrap">
           <table className="t">
             <thead>
               <tr>
-                <th>Rate</th>
-                <th>Betrag</th>
-                <th>Bezahlt am</th>
+                <th>Instalment</th>
+                <th>Amount</th>
+                <th>Paid on</th>
                 <th>Invoice</th>
               </tr>
             </thead>
@@ -214,11 +214,11 @@ function PurchaseDialog({ id, onClose, onChanged }: { id: string; onClose: () =>
           </table>
         </div>
       ) : (
-        <p className="muted">Noch keine Rate bezahlt.</p>
+        <p className="muted">No instalments paid yet.</p>
       )}
       {s.jobs.some((j: any) => j.status !== 'done') && (
         <Callout tone="warn">
-          <strong>Offene Aufgaben im Hintergrund</strong>
+          <strong>Pending background tasks</strong>
           <ul>
             {s.jobs
               .filter((j: any) => j.status !== 'done')
@@ -275,7 +275,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
         <Stat label="Active purchases" value={count('active')} />
         <Stat label="Defaulted" value={count('defaulted')} sub={count('defaulted') ? 'resolve payment' : undefined} />
         <Stat label="Completed" value={count('completed')} />
-        <Stat label="Noch offen (laufend + ausgefallen)" value={money(openCents)} />
+        <Stat label="Outstanding (active + defaulted)" value={money(openCents)} />
       </SortableGrid>
       <Tabs
         tabs={[
@@ -286,7 +286,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
         onChange={setTab}
       />
       {tab === 'purchases' && (
-        <Panel title="Installment purchases" sub="Who has paid how far? One click shows the paid instalments." wide tour="plans-purchases" actions={<Select value={status} onChange={setStatus} aria="Status" options={FILTERS} />}>
+        <Panel title="Instalment purchases" sub="Who has paid how far? One click shows the paid instalments." wide tour="plans-purchases" actions={<Select value={status} onChange={setStatus} aria="Status" options={FILTERS} />}>
           {subs.loading && !subs.data ? (
             <Spinner />
           ) : subs.data?.length ? (
@@ -303,11 +303,11 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
                     </>
                   }
                 >
-                  <strong>{s.contact?.name || 'Kontakt noch offen'}</strong> · {s.product_name}
+                  <strong>{s.contact?.name || 'Contact pending'}</strong> · {s.product_name}
                   <div className="cr-sub">
-                    {s.label} · {s.paid_count} von {s.installments} Raten bezahlt ({money(s.paid_cents, s.currency)}) · seit {d(s.started_at)}
+                    {s.label} · {s.paid_count} of {s.installments} instalments paid ({money(s.paid_cents, s.currency)}) · since {d(s.started_at)}
                   </div>
-                  <Progress value={s.paid_count} max={s.installments} label="Bezahlte Raten" />
+                  <Progress value={s.paid_count} max={s.installments} label="Paid instalments" />
                 </Item>
               ))}
             </div>
@@ -319,7 +319,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
       {tab === 'plans' && (
         <div className="cr-panels" data-tour="plans-list">
           {!oneTime.length && !products.loading && (
-            <Panel title="Noch kein Einmal-Produkt" wide>
+            <Panel title="No one-off product yet" wide>
               <Empty action={<Link to="products" className="btn">Go to products</Link>}>Instalments are available for products with a one-off price. Create one first.</Empty>
             </Panel>
           )}
@@ -327,7 +327,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
             <Panel
               key={product.id}
               title={product.name}
-              sub={`Einmalpreis ${money(product.price_cents, product.currency)}${product.tax_rate ? ` + ${String(product.tax_rate).replace('.', ',')} % USt.` : ''}`}
+              sub={`One-off price ${money(product.price_cents, product.currency)}${product.tax_rate ? ` + ${product.tax_rate}% VAT` : ''}`}
               actions={
                 <button className="btn small secondary" onClick={() => setEditing({ productId: product.id })}>
                   + Plan
@@ -342,7 +342,7 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
                       onClick={() => setEditing({ plan: p })}
                       side={
                         <>
-                          {!p.active && <span className="badge gray">aus</span>}
+                          {!p.active && <span className="badge gray">off</span>}
                           <button
                             className="btn small ghost danger-text"
                             onClick={(e) => {
@@ -350,20 +350,20 @@ export function PaymentPlans({ tab: tabParam }: { tab?: string }) {
                               void remove(p);
                             }}
                           >
-                            Löschen
+                            Delete
                           </button>
                         </>
                       }
                     >
                       <strong>{p.name || p.label}</strong>
                       <div className="cr-sub">
-                        {p.name ? `${p.label} · ` : ''}insgesamt {money(p.total_cents, p.currency)} · {p.running} laufend · {p.completed} abgeschlossen · {p.defaulted} ausgefallen
+                        {p.name ? `${p.label} · ` : ''}total {money(p.total_cents, p.currency)} · {p.running} active · {p.completed} completed · {p.defaulted} defaulted
                       </div>
                     </Item>
                   ))}
                 </div>
               ) : (
-                <p className="muted">Noch kein Plan – Kunden zahlen einmalig.</p>
+                <p className="muted">No plan yet – customers pay one-off.</p>
               )}
             </Panel>
           ))}

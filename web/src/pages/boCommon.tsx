@@ -28,12 +28,12 @@ export function parseEuro(v: string | number | null | undefined): number | null 
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
 
-/** Cents → "12,50" for an input field. */
-export const euroText = (cents: number | null | undefined) => (cents === null || cents === undefined ? '' : (cents / 100).toFixed(2).replace('.', ','));
+/** Cents → "12.50" for an input field. */
+export const euroText = (cents: number | null | undefined) => (cents === null || cents === undefined ? '' : (cents / 100).toFixed(2));
 
-/** A money field: the user types euros, the form holds text. */
+/** A money field: the user types pounds/euros, the form holds text. */
 export function EuroInput({ value, onChange, ...rest }: { value: string; onChange: (v: string) => void } & Omit<React.InputHTMLAttributes<HTMLInputElement>, 'value' | 'onChange'>) {
-  return <Input {...rest} inputMode="decimal" placeholder={rest.placeholder ?? '0,00'} value={value} onChange={onChange} />;
+  return <Input {...rest} inputMode="decimal" placeholder={rest.placeholder ?? '0.00'} value={value} onChange={onChange} />;
 }
 
 export const signedMoney = (cents: number) => <span className={cents < 0 ? 'bo-neg' : undefined}>{money(cents)}</span>;
@@ -85,7 +85,7 @@ export function FileButton({ label, accept, multiple, onFile, tour, icon = 'uplo
 }
 
 export const ymdLocal = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-export const germanDate = (ymd?: string | null) => (ymd ? `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.${ymd.slice(0, 4)}` : '–');
+export const germanDate = (ymd?: string | null) => (ymd ? `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}` : '–');
 
 /** Cents of a stock quantity with up to three decimals ("1,5"). */
 export const qty = (n: number | null | undefined) => (n === null || n === undefined ? '–' : new Intl.NumberFormat('de-DE', { maximumFractionDigits: 3 }).format(n));

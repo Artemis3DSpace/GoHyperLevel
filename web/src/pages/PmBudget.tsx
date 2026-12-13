@@ -332,7 +332,7 @@ export function CostsPanel({ projectId, projects, onChanged }: { projectId?: str
           />
         </Field>
         <Field label={t('Amount (€ net)')}>
-          <Input inputMode="decimal" value={f.amount} onChange={(v) => setF({ ...f, amount: v })} placeholder={f.receipt_id ? t('Empty = net amount of the receipt') : '0,00'} />
+          <Input inputMode="decimal" value={f.amount} onChange={(v) => setF({ ...f, amount: v })} placeholder={f.receipt_id ? t('Empty = net amount of the receipt') : '0.00'} />
         </Field>
         <Field label={t('Date')}>
           <Input type="date" value={f.day} onChange={(v) => setF({ ...f, day: v })} />

@@ -12,12 +12,12 @@ import { q3, usersWithArea } from './bo-common.js';
 
 export type MovementType = 'receipt' | 'issue' | 'transfer_out' | 'transfer_in' | 'correction' | 'count';
 export const MOVEMENT_LABELS: Record<MovementType, string> = {
-  receipt: 'Wareneingang',
-  issue: 'Warenausgang',
-  transfer_out: 'Umlagerung (ab)',
-  transfer_in: 'Umlagerung (an)',
-  correction: 'Korrektur',
-  count: 'Inventur-Differenz',
+  receipt: 'Goods receipt',
+  issue: 'Goods issue',
+  transfer_out: 'Transfer (out)',
+  transfer_in: 'Transfer (in)',
+  correction: 'Correction',
+  count: 'Stocktake variance',
 };
 
 export interface ArticleRow {
@@ -93,7 +93,7 @@ export function defaultPlace(app: App, locationId: string): string {
   const p = app.db.get<{ id: string }>('SELECT id FROM inv_places WHERE location_id = ? AND active = 1 ORDER BY is_default DESC, created_at LIMIT 1', locationId);
   if (p) return p.id;
   const pid = id();
-  app.db.run(`INSERT INTO inv_places (id, location_id, name, code, is_default, active, created_at) VALUES (?, ?, 'Hauptlager', 'HL', 1, 1, ?)`, pid, locationId, now());
+  app.db.run(`INSERT INTO inv_places (id, location_id, name, code, is_default, active, created_at) VALUES (?, ?, 'Main warehouse', 'MW', 1, 1, ?)`, pid, locationId, now());
   return pid;
 }
 
@@ -166,7 +166,7 @@ function announceLow(app: App, locationId: string, a: ArticleRow, qty: number) {
   try {
     const users = usersWithArea(app, locationId, 'inventory');
     if (users.length) {
-      void Promise.resolve(app.services.pushNotify?.({ userIds: users, kind: 'stock', title: `Mindestbestand unterschritten: ${a.name}`, body: `${a.sku}: ${qty} ${a.unit} (Minimum ${a.min_stock})`, url: '/app/inventory', tag: `stock-${a.id}` })).catch(() => undefined);
+      void Promise.resolve(app.services.pushNotify?.({ userIds: users, kind: 'stock', title: `Low stock: ${a.name}`, body: `${a.sku}: ${qty} ${a.unit} (minimum ${a.min_stock})`, url: '/app/inventory', tag: `stock-${a.id}` })).catch(() => undefined);
     }
   } catch (e) {
     console.error('[inventory] notify', (e as Error).message);
@@ -230,7 +230,7 @@ export function valuation(app: App, locationId: string, asof?: string) {
     const qty = q3(list.reduce((n, p) => n + p.qty, 0));
     rows.push({ article_id: a.id, sku: a.sku, name: a.name, unit: a.unit, qty, avg_cost_cents: cost, value_cents: plc.reduce((n, p) => n + p.value_cents, 0), places: plc });
   }
-  return { asof: asof ?? null, method: 'Gleitender Durchschnittspreis', rows, total_cents: rows.reduce((n, r) => n + r.value_cents, 0), articles: rows.length };
+  return { asof: asof ?? null, method: 'Moving average cost', rows, total_cents: rows.reduce((n, r) => n + r.value_cents, 0), articles: rows.length };
 }
 
 // --- low stock ------------------------------------------------------------------------------------------------------
@@ -305,7 +305,7 @@ export function issueForInvoice(app: App, locationId: string, inv: { id: string;
   for (const [articleId, qty] of sums) {
     if (app.db.get('SELECT 1 FROM inv_movements WHERE location_id = ? AND ref_type = ? AND ref_id = ? AND article_id = ?', locationId, 'invoice', inv.id, articleId)) continue;
     const a = arts.find((x) => x.id === articleId)!;
-    applyMovement(app, locationId, { article_id: articleId, place_id: a.default_place_id, type: 'issue', qty, ref_type: 'invoice', ref_id: inv.id, note: `Rechnung ${inv.number}`, allowNegative: true });
+    applyMovement(app, locationId, { article_id: articleId, place_id: a.default_place_id, type: 'issue', qty, ref_type: 'invoice', ref_id: inv.id, note: `Invoice ${inv.number}`, allowNegative: true });
     issued.push({ article_id: articleId, sku: a.sku, qty });
   }
   return { issued, unmatched };
@@ -370,7 +370,7 @@ export function closeCount(app: App, locationId: string, countId: string, user: 
       const now0 = placeQty(app, l.article_id, l.place_id);
       const diff = q3(l.counted - now0);
       if (diff === 0) continue;
-      applyMovement(app, locationId, { article_id: l.article_id, place_id: l.place_id, type: 'count', qty: diff, ref_type: 'count', ref_id: countId, note: `Inventur ${c.name}`, user_id: user, allowNegative: true });
+      applyMovement(app, locationId, { article_id: l.article_id, place_id: l.place_id, type: 'count', qty: diff, ref_type: 'count', ref_id: countId, note: `Stocktake ${c.name}`, user_id: user, allowNegative: true });
       booked++;
     }
     app.db.run(`UPDATE inv_counts SET status = 'closed', closed_at = ? WHERE id = ?`, now(), countId);

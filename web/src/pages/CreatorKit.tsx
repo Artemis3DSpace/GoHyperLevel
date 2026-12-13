@@ -22,8 +22,8 @@ export function parseEuro(input: string): number | null {
   return Number.isFinite(n) ? Math.round(n * 100) : null;
 }
 
-/** Cents as the text of an input ("99,50"). */
-export const euroText = (cents: number | null | undefined) => (cents === null || cents === undefined ? '' : (cents / 100).toFixed(2).replace('.', ','));
+/** Cents as the text of an input ("99.50"). */
+export const euroText = (cents: number | null | undefined) => (cents === null || cents === undefined ? '' : (cents / 100).toFixed(2));
 
 export function Panel({ title, sub, actions, children, tour, wide }: { title: string; sub?: ReactNode; actions?: ReactNode; children: ReactNode; tour?: string; wide?: boolean }) {
   return (
@@ -128,7 +128,7 @@ export const ACCESS_LABEL: Record<string, string> = { active: 'Access active', p
 export async function openAuthed(path: string, saveAs?: string) {
   try {
     const r = await fetch(path, { headers: { 'x-pghl': '1', 'x-location-id': currentLocation() } });
-    if (!r.ok) throw new Error(((await r.json().catch(() => null)) as any)?.error ?? `Fehler ${r.status}`);
+    if (!r.ok) throw new Error(((await r.json().catch(() => null)) as any)?.error ?? `Error ${r.status}`);
     const url = URL.createObjectURL(await r.blob());
     if (saveAs) {
       const a = document.createElement('a');

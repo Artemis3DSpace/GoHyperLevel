@@ -435,7 +435,7 @@ export const inventoryModule: Module = {
       const v = valuation(app, ctx.locationId, asof);
       if (ctx.query.get('format') === 'csv') {
         app.services.audit?.({ ctx, action: 'export:inventory/valuation', route: 'GET /api/inventory/valuation', summary: asof ?? 'aktuell' });
-        return { __raw: true, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="Lagerbewertung_${asof ?? today(app, ctx.locationId)}.csv"`, 'cache-control': 'no-store' }, body: semicolonCsv([['Artikelnummer', 'Bezeichnung', 'Einheit', 'Bestand', 'Ø Einkaufspreis', 'Wert'], ...v.rows.map((r) => [r.sku, r.name, r.unit, String(r.qty).replace('.', ','), moneyDe(r.avg_cost_cents), moneyDe(r.value_cents)]), ['', 'Summe', '', '', '', moneyDe(v.total_cents)]]) };
+        return { __raw: true, status: 200, headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="Inventory_valuation_${asof ?? today(app, ctx.locationId)}.csv"`, 'cache-control': 'no-store' }, body: semicolonCsv([['SKU', 'Name', 'Unit', 'Stock', 'Avg purchase price', 'Value'], ...v.rows.map((r) => [r.sku, r.name, r.unit, String(r.qty).replace('.', ','), moneyDe(r.avg_cost_cents), moneyDe(r.value_cents)]), ['', 'Total', '', '', '', moneyDe(v.total_cents)]]) };
       }
       return v;
     });
@@ -449,7 +449,7 @@ export const inventoryModule: Module = {
       ),
     );
     router.post('/api/inventory/counts', 'location', (ctx) => {
-      const name = str(ctx.body?.name, 'Name', { max: 120 }) || `Inventur ${today(app, ctx.locationId)}`;
+      const name = str(ctx.body?.name, 'Name', { max: 120 }) || `Stocktake ${today(app, ctx.locationId)}`;
       const cid = startCount(app, ctx.locationId, { name, place_id: ctx.body?.place_id ? String(ctx.body.place_id) : null, user_id: userId(ctx), note: str(ctx.body?.note, 'Notiz', { max: 300 }) });
       return countReport(app, ctx.locationId, cid);
     });
@@ -559,8 +559,8 @@ export const inventoryModule: Module = {
       if (o.status === 'cancelled' || o.status === 'received') throw bad('Diese Bestellung ist abgeschlossen');
       const loc = app.location(ctx.locationId)!;
       const list = o.lines.map((l: any, i: number) => `${i + 1}. ${l.sku} – ${l.name}: ${q3(l.qty)} ${l.unit}${l.unit_cost_cents ? ` à ${centsToMoney(l.unit_cost_cents, 'EUR')}` : ''}`).join('\n');
-      const body = str(ctx.body?.body, 'Text', { max: 5000 }) || `Guten Tag,\n\nwir bestellen bei Ihnen (Bestellung ${o.number}):\n\n${list}\n${o.expected_at ? `\nGewünschter Liefertermin: ${o.expected_at}\n` : ''}${o.notes ? `\n${o.notes}\n` : ''}\nBitte bestätigen Sie die Bestellung kurz.\n\nViele Grüße\n${loc.name}`;
-      const m = await sendToContact(app, ctx.locationId, { contactId: o.contact_id, channel: 'email', subject: str(ctx.body?.subject, 'Betreff', { max: 200 }) || `Bestellung ${o.number} von ${loc.name}`, body, source: 'Bestellung', ignoreDnd: true, userId: userId(ctx) ?? undefined });
+      const body = str(ctx.body?.body, 'Text', { max: 5000 }) || `Hello,\n\nWe would like to place the following purchase order (${o.number}):\n\n${list}\n${o.expected_at ? `\nRequested delivery date: ${o.expected_at}\n` : ''}${o.notes ? `\n${o.notes}\n` : ''}\nPlease confirm this order at your earliest convenience.\n\nKind regards\n${loc.name}`;
+      const m = await sendToContact(app, ctx.locationId, { contactId: o.contact_id, channel: 'email', subject: str(ctx.body?.subject, 'Betreff', { max: 200 }) || `Purchase order ${o.number} from ${loc.name}`, body, source: 'Purchase order', ignoreDnd: true, userId: userId(ctx) ?? undefined });
       if (m.status === 'failed') throw bad(m.error);
       if (o.status === 'draft') db.run(`UPDATE inv_orders SET status = 'ordered', ordered_at = ?, updated_at = ? WHERE id = ?`, now(), now(), o.id);
       return orderOut(ctx.locationId, o.id);

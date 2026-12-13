@@ -12,25 +12,34 @@ import './sales.css';
  */
 
 const TABS: [string, string][] = [
-  ['sequenzen', 'Sequences'],
-  ['angebote', 'Quotes'],
-  ['quoten', 'Quotas & leaderboard'],
-  ['dubletten', 'Duplicates'],
-  ['zugriff', 'Access & teams'],
+  ['sequences', 'Sequences'],
+  ['quotes', 'Quotes'],
+  ['quotas', 'Quotas & leaderboard'],
+  ['duplicates', 'Duplicates'],
+  ['access', 'Access & teams'],
 ];
 
+const TAB_ALIASES: Record<string, string> = {
+  sequenzen: 'sequences',
+  angebote: 'quotes',
+  quoten: 'quotas',
+  dubletten: 'duplicates',
+  zugriff: 'access',
+};
+
 export function Sales({ tab }: { tab?: string }) {
-  const cur = TABS.some(([k]) => k === tab) ? tab! : 'sequenzen';
+  const mapped = tab ? (TAB_ALIASES[tab] ?? tab) : 'sequences';
+  const cur = TABS.some(([k]) => k === mapped) ? mapped : 'sequences';
   return (
     <div className="sales" data-tour="sales-page">
       <PageHead title="Sales" sub="Sequences, quotes, quotas, duplicates, and who can see which records" />
       <Tabs tabs={TABS} value={cur} onChange={(v) => navigate(`sales/${v}`)} />
       <div style={{ marginTop: 14 }}>
-        {cur === 'sequenzen' && <SalesSequences />}
-        {cur === 'angebote' && <SalesQuotes />}
-        {cur === 'quoten' && <SalesQuotas />}
-        {cur === 'dubletten' && <SalesDupes />}
-        {cur === 'zugriff' && <SalesAccess />}
+        {cur === 'sequences' && <SalesSequences />}
+        {cur === 'quotes' && <SalesQuotes />}
+        {cur === 'quotas' && <SalesQuotas />}
+        {cur === 'duplicates' && <SalesDupes />}
+        {cur === 'access' && <SalesAccess />}
       </div>
     </div>
   );

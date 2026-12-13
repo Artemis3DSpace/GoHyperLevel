@@ -400,7 +400,7 @@ export const recordAccessModule: Module = {
     app.services.reportBlocked = (p: Principal, sourceKey: string, locations: string[]) => {
       if (sourceKey !== 'opportunities' && sourceKey !== 'companies') return undefined;
       const hidden = locations.some((l) => resolve(app, { locationId: l, user: p.user, via: p.via })?.hidden.deals.has('value'));
-      return hidden ? 'Der Betrag von Deals ist für dich ausgeblendet – dieser Bericht ist nicht verfügbar' : undefined;
+      return hidden ? 'Deal amounts are hidden for you – this report is unavailable' : undefined;
     };
 
     // --- configuration ----------------------------------------------------------------------------------------------------------
@@ -414,7 +414,7 @@ export const recordAccessModule: Module = {
         ...t,
         members: members
           .filter((m) => m.team_id === t.id)
-          .map((m) => ({ user_id: m.user_id, role: m.role, name: people.get(m.user_id)?.name ?? '(entfernt)', email: people.get(m.user_id)?.email ?? '' })),
+          .map((m) => ({ user_id: m.user_id, role: m.role, name: people.get(m.user_id)?.name ?? '(removed)', email: people.get(m.user_id)?.email ?? '' })),
       }));
     };
 

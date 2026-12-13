@@ -4775,6 +4775,9 @@ export const ERRORS_EN: Record<string, string> = {
   "Team-Chat": "Team chat",
   "Office (Dokumente, Tabellen, Präsentationen, PDF)": "Office (documents, spreadsheets, presentations, PDF)",
   "Einstellungen des Sub-Accounts": "Sub-account settings",
+  // Batch 1 nested cancellation remainder patterns
+  "Schreibe stattdessen den Rest per Gutschrift gut: „Restbetrag gutschreiben“ ({v0}).": "Credit the remainder with a credit note instead: “Credit remaining balance” ({v0}).",
+  "Es ist nichts mehr gutzuschreiben.": "There is nothing left to credit.",
 };
 
 /** The English text of a German error message; unknown messages stay as they are. */

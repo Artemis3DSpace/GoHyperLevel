@@ -540,14 +540,14 @@ export function stornoInvoice(app: App, loc: string, invoiceId: string, o: { rea
       );
     }
     if (!orig.finalised_at) orig = ensureFinal(app, loc, orig.id, { actor, adopt: true });
-    const cn = insertCreditNote(app, loc, orig, { type: 'storno', items: negateItems(orig.items), title: `Storno zu ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `Grund der Stornierung: ${reason}` : '' });
+    const cn = insertCreditNote(app, loc, orig, { type: 'storno', items: negateItems(orig.items), title: `Cancellation of ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `Reason for cancellation: ${reason}` : '' });
     const fin = finaliseInvoice(app, loc, cn.id, { actor });
     const t = now();
     app.db.run(`UPDATE invoices SET status = 'void', cancelled_at = ?, storno_id = ?, updated_at = ? WHERE id = ? AND status != 'void'`, t, fin.invoice.id, t, orig.id);
-    invAudit(app, loc, orig.id, 'invoice.cancelled', `Stornorechnung ${fin.invoice.number}${reason ? ` · Grund: ${reason}` : ''}`, actor);
+    invAudit(app, loc, orig.id, 'invoice.cancelled', `Cancellation invoice ${fin.invoice.number}${reason ? ` · Reason: ${reason}` : ''}`, actor);
     return { storno: fin.invoice, original: mustInvoice(app, loc, orig.id), warnings: fin.warnings };
   });
-  if (res.original.contact_id) logActivity(app, loc, res.original.contact_id, 'invoice.cancelled', `Rechnung ${res.original.number} storniert (Stornorechnung ${res.storno.number})`);
+  if (res.original.contact_id) logActivity(app, loc, res.original.contact_id, 'invoice.cancelled', `Invoice ${res.original.number} cancelled (cancellation invoice ${res.storno.number})`);
   app.events.emit(loc, 'invoice.cancelled', { contactId: res.original.contact_id, invoice: stripSnapshot(res.original), storno: stripSnapshot(res.storno) });
   return res;
 }
@@ -566,7 +566,7 @@ const remainderLeft = (inv: Inv): number => inv.total_cents - (inv.inv_type === 
  */
 function remainderCredit(app: App, loc: string, orig: Inv, mode: TaxMode): { items: LineItem[]; left: number; total: number } {
   const left = remainderLeft(orig);
-  if (left <= 0) throw new HttpError(409, 'Für diese Rechnung ist nichts mehr gutzuschreiben');
+  if (left <= 0) throw new HttpError(409, 'Nothing left to credit on this invoice');
   const net = new Map<number, number>();
   const add = (rate: number, cents: number) => {
     const r = mode === 'standard' ? Number(rate) || 0 : 0;
@@ -578,10 +578,10 @@ function remainderCredit(app: App, loc: string, orig: Inv, mode: TaxMode): { ite
   for (const row of app.db.all<{ items: string; calc: string }>(`SELECT items, calc FROM invoices WHERE location_id = ? AND ref_id = ? AND kind = 'credit_note' AND credit_type = 'credit' AND finalised_at IS NOT NULL`, loc, orig.id))
     for (const g of calcTotals(JSON.parse(row.items || '[]'), mode, row.calc === 'line' ? 'line' : 'group').groups) add(g.rate, g.net_cents);
   const rates = [...net.entries()].filter(([, n]) => n !== 0).sort((a, b) => b[0] - a[0]);
-  if (!rates.length || rates.some(([, n]) => n < 0)) throw new HttpError(409, 'Die bisherigen Gutschriften verteilen sich anders auf die Steuersätze als die Rechnung – bitte den Rest von Hand gutschreiben');
+  if (!rates.length || rates.some(([, n]) => n < 0)) throw new HttpError(409, 'Previous credit notes differ in tax rate breakdown from the invoice – please credit the remainder manually');
   const items: LineItem[] = rates.map(([rate, n]) => ({
-    name: `Restbetrag zu ${orig.number}`,
-    description: rates.length > 1 ? `Anteil mit ${String(rate).replace('.', ',')} % USt.` : '',
+    name: `Remaining balance for ${orig.number}`,
+    description: rates.length > 1 ? `Share at ${rate}% VAT` : '',
     qty: 1,
     price_cents: n,
     tax_rate: rate,
@@ -617,9 +617,9 @@ function remainderCredit(app: App, loc: string, orig: Inv, mode: TaxMode): { ite
  */
 export function createCreditNote(app: App, loc: string, invoiceId: string, input: { items?: unknown; reason?: unknown; copy?: unknown; remainder?: unknown }, actor: Actor = SYSTEM): Inv {
   const orig = mustInvoice(app, loc, invoiceId);
-  if (orig.kind !== 'invoice') throw new HttpError(409, 'Eine Gutschrift gibt es nur zu Rechnungen');
-  if (!orig.finalised_at) throw new HttpError(409, 'Die Rechnung ist noch ein Entwurf – ändere sie einfach direkt');
-  if (orig.status === 'void') throw new HttpError(409, creditClosed(orig) ? 'Die Rechnung ist schon vollständig gutgeschrieben – es ist nichts mehr offen' : 'Die Rechnung ist storniert – eine Gutschrift dazu ist nicht mehr möglich');
+  if (orig.kind !== 'invoice') throw new HttpError(409, 'Credit notes can only be issued for invoices');
+  if (!orig.finalised_at) throw new HttpError(409, 'This invoice is still a draft – simply edit it directly');
+  if (orig.status === 'void') throw new HttpError(409, creditClosed(orig) ? 'This invoice is already fully credited – nothing remains open' : 'This invoice has been cancelled – a credit note can no longer be created');
   const mode: TaxMode = isTaxMode(orig.tax_mode) ? orig.tax_mode : 'standard';
   const warnings: string[] = [];
   const rest = input.remainder === true || input.remainder === 'true' || input.remainder === 1;
@@ -627,22 +627,22 @@ export function createCreditNote(app: App, loc: string, invoiceId: string, input
   if (rest) {
     const r = remainderCredit(app, loc, orig, mode);
     items = r.items;
-    if (r.total < r.left) warnings.push(`Wegen der Rundung der Umsatzsteuer schreibt die Gutschrift ${centsToMoney(r.total, orig.currency)} gut – ${centsToMoney(r.left - r.total, orig.currency)} bleiben offen (bitte von Hand ausgleichen)`);
+    if (r.total < r.left) warnings.push(`Due to VAT rounding, the credit note covers ${centsToMoney(r.total, orig.currency)} – ${centsToMoney(r.left - r.total, orig.currency)} remain open (please adjust manually)`);
   } else {
     const source = input.items !== undefined ? input.items : input.copy ? orig.items : undefined;
-    if (!Array.isArray(source) || !source.length) throw bad('Bitte die gutzuschreibenden Positionen angeben');
+    if (!Array.isArray(source) || !source.length) throw bad('Please specify the line items to credit');
     items = cleanItems(source, orig.items[0]?.tax_rate ?? 19, mode).map((it, i) => {
-      if (it.qty <= 0) throw bad(`Position ${i + 1}: die Menge muss größer als 0 sein`);
-      if (it.price_cents < 0) throw bad(`Position ${i + 1}: der Preis darf nicht negativ sein (die Gutschrift macht daraus den Abzug)`);
+      if (it.qty <= 0) throw bad(`Line item ${i + 1}: quantity must be greater than 0`);
+      if (it.price_cents < 0) throw bad(`Line item ${i + 1}: price cannot be negative (the credit note turns it into a deduction)`);
       return it;
     });
   }
   const total = calcTotals(items, mode).total_cents;
-  if ((orig.credited_cents ?? 0) + total > orig.total_cents) throw new HttpError(409, `Die Gutschriften würden die Rechnung übersteigen (Rechnung ${centsToMoney(orig.total_cents, orig.currency)}, schon gutgeschrieben ${centsToMoney(orig.credited_cents ?? 0, orig.currency)})`);
+  if ((orig.credited_cents ?? 0) + total > orig.total_cents) throw new HttpError(409, `The credit notes would exceed the invoice (invoice ${centsToMoney(orig.total_cents, orig.currency)}, already credited ${centsToMoney(orig.credited_cents ?? 0, orig.currency)})`);
   const reason = clip(input.reason, 300);
   const cn = app.db.tx(() => {
-    const row = insertCreditNote(app, loc, orig, { type: 'credit', items: negateItems(items), title: `Gutschrift zu ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `Grund: ${reason}` : '' });
-    invAudit(app, loc, orig.id, 'credit_note.created', `Entwurf einer Gutschrift über ${centsToMoney(Math.abs(row.total_cents), orig.currency)}${rest ? ' (Restbetrag)' : ''}`, actor);
+    const row = insertCreditNote(app, loc, orig, { type: 'credit', items: negateItems(items), title: `Credit note for ${orig.number}${orig.title ? ` – ${orig.title}` : ''}`.slice(0, 300), notes: reason ? `Reason: ${reason}` : '' });
+    invAudit(app, loc, orig.id, 'credit_note.created', `Draft credit note for ${centsToMoney(Math.abs(row.total_cents), orig.currency)}${rest ? ' (remaining balance)' : ''}`, actor);
     return row;
   });
   return warnings.length ? Object.assign(cn, { warnings }) : cn;

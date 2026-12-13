@@ -23,7 +23,7 @@ export interface LineItem {
 }
 
 /** Unit codes offered in the editor: UN/ECE code → label on the document. */
-export const UNITS: Record<string, string> = { C62: 'Stk.', HUR: 'Std.', DAY: 'Tag', WEE: 'Woche', MON: 'Monat', KGM: 'kg', MTR: 'm', MTK: 'm²', KMT: 'km', LTR: 'l', SET: 'Set', LS: 'pauschal' };
+export const UNITS: Record<string, string> = { C62: 'pcs', HUR: 'hrs', DAY: 'day', WEE: 'wk', MON: 'mo', KGM: 'kg', MTR: 'm', MTK: 'm²', KMT: 'km', LTR: 'l', SET: 'set', LS: 'lump sum' };
 export const unitCode = (u: unknown): string => (typeof u === 'string' && Object.hasOwn(UNITS, u) ? u : 'C62');
 
 /** Half away from zero – symmetric, so a credit note of an invoice is its exact negative. */
@@ -188,7 +188,7 @@ export const overdueBefore = (tz: string, at: Date = new Date(), days = 1): stri
 
 export type RangeKey = 'invoice' | 'credit' | 'storno' | 'estimate';
 export const RANGE_KEYS: RangeKey[] = ['invoice', 'credit', 'storno', 'estimate'];
-export const RANGE_LABELS: Record<RangeKey, string> = { invoice: 'Rechnungen', credit: 'Gutschriften / Rechnungskorrekturen', storno: 'Stornorechnungen', estimate: 'Angebote' };
+export const RANGE_LABELS: Record<RangeKey, string> = { invoice: 'Invoices', credit: 'Credit notes / Invoice corrections', storno: 'Cancellation invoices', estimate: 'Quotes' };
 
 export interface RangeCfg {
   prefix: string;
@@ -270,7 +270,7 @@ export const DRAFT_PREFIX = 'Entwurf-';
 export const isDraftNumber = (n: unknown): boolean => typeof n === 'string' && n.startsWith(DRAFT_PREFIX);
 
 /** How other screens name a document that has no number yet. */
-export const invoiceLabel = (n: unknown): string => (isDraftNumber(n) ? 'Entwurf' : String(n ?? ''));
+export const invoiceLabel = (n: unknown): string => (isDraftNumber(n) ? 'Draft' : String(n ?? ''));
 
 // --- state machine ------------------------------------------------------------------------------------------------------------
 
@@ -281,14 +281,14 @@ export type Status = 'draft' | 'sent' | 'paid' | 'void' | 'accepted';
 export type DocState = 'draft' | 'open' | 'partially_paid' | 'paid' | 'cancelled' | 'credited' | 'discarded' | 'accepted';
 
 export const DOC_STATE_LABELS: Record<DocState, string> = {
-  draft: 'Entwurf',
-  open: 'Festgeschrieben, offen',
-  partially_paid: 'Teilweise bezahlt',
-  paid: 'Bezahlt',
-  cancelled: 'Storniert',
-  credited: 'Gutgeschrieben',
-  discarded: 'Verworfen',
-  accepted: 'Angenommen',
+  draft: 'Draft',
+  open: 'Finalised, open',
+  partially_paid: 'Partly paid',
+  paid: 'Paid',
+  cancelled: 'Cancelled',
+  credited: 'Credited',
+  discarded: 'Discarded',
+  accepted: 'Accepted',
 };
 
 export interface StateInput {
@@ -365,22 +365,22 @@ export function actionFor(inv: StateInput, to: string): Action {
 // --- document fields --------------------------------------------------------------------------------------------------------------
 
 export type InvType = 'standard' | 'partial' | 'final';
-export const INV_TYPES: Record<InvType, string> = { standard: 'Rechnung', partial: 'Abschlagsrechnung', final: 'Schlussrechnung' };
+export const INV_TYPES: Record<InvType, string> = { standard: 'Invoice', partial: 'Deposit invoice', final: 'Final invoice' };
 export type CreditType = 'storno' | 'credit';
-export const CREDIT_TYPES: Record<CreditType, string> = { storno: 'Stornorechnung', credit: 'Rechnungskorrektur / Gutschrift' };
+export const CREDIT_TYPES: Record<CreditType, string> = { storno: 'Cancellation invoice', credit: 'Credit note' };
 
 /** The title of a document, as printed. */
 export function docTitle(inv: { kind: string; inv_type?: string | null; credit_type?: string | null }): string {
-  if (inv.kind === 'estimate') return 'Angebot';
-  if (inv.kind === 'credit_note') return inv.credit_type === 'storno' ? 'Stornorechnung' : 'Gutschrift / Rechnungskorrektur';
-  return INV_TYPES[(inv.inv_type as InvType) ?? 'standard'] ?? 'Rechnung';
+  if (inv.kind === 'estimate') return 'Quote';
+  if (inv.kind === 'credit_note') return inv.credit_type === 'storno' ? 'Cancellation invoice' : 'Credit note';
+  return INV_TYPES[(inv.inv_type as InvType) ?? 'standard'] ?? 'Invoice';
 }
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 export function cleanYmd(v: unknown, label: string): string {
   const s = String(v ?? '').trim().slice(0, 10);
   if (!s) return '';
-  if (!DATE_RE.test(s) || new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) !== s) throw new Error(`${label}: bitte als Datum (JJJJ-MM-TT) angeben`);
+  if (!DATE_RE.test(s) || new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) !== s) throw new Error(`${label}: please enter a valid date (YYYY-MM-DD)`);
   return s;
 }
 
@@ -444,12 +444,12 @@ export interface VatIdCheck {
 /** Format check of an EU VAT ID (country prefix, length, characters; the German checksum too). No lookup – see VIES in the module. */
 export function checkVatId(raw: unknown): VatIdCheck {
   const n = normalizeVatId(raw);
-  if (!n) return { valid: false, normalized: '', country: '', reason: 'Keine USt-IdNr. angegeben' };
+  if (!n) return { valid: false, normalized: '', country: '', reason: 'No VAT ID provided' };
   const cc = n.slice(0, 2);
   const re = VAT_PATTERNS[cc];
-  if (!re) return { valid: false, normalized: n, country: cc, reason: `Länderkennung „${cc}“ ist keine EU-USt-IdNr. (z. B. DE, AT, FR, NL)` };
-  if (!re.test(n)) return { valid: false, normalized: n, country: cc, reason: `Das Format passt nicht zu einer USt-IdNr. aus ${cc}` };
-  if (cc === 'DE' && !germanVatChecksumOk(n.slice(2))) return { valid: false, normalized: n, country: cc, reason: 'Die Prüfziffer der deutschen USt-IdNr. stimmt nicht' };
+  if (!re) return { valid: false, normalized: n, country: cc, reason: `Country code "${cc}" is not an EU VAT ID (e.g. DE, AT, FR, NL)` };
+  if (!re.test(n)) return { valid: false, normalized: n, country: cc, reason: `The format does not match a VAT ID from ${cc}` };
+  if (cc === 'DE' && !germanVatChecksumOk(n.slice(2))) return { valid: false, normalized: n, country: cc, reason: 'The check digit of the German VAT ID is incorrect' };
   return { valid: true, normalized: n, country: cc === 'EL' ? 'GR' : cc };
 }
 
@@ -480,9 +480,9 @@ export const checkBic = (raw: unknown): boolean => /^[A-Z]{4}[A-Z]{2}[A-Z0-9]{2}
 export function checkLeitwegId(raw: unknown): { valid: boolean; checksum: boolean; reason?: string } {
   const s = String(raw ?? '').trim();
   const m = /^(\d{2,12})(?:-([A-Za-z0-9]{1,30}))?-(\d{2})$/.exec(s);
-  if (!m) return { valid: false, checksum: false, reason: 'Format: Grobadressierung (2–12 Ziffern), optional -Feinadressierung, -Prüfziffer (z. B. 04011000-1234512345-35)' };
+  if (!m) return { valid: false, checksum: false, reason: 'Format: coarse addressing (2–12 digits), optional -fine addressing, -check digit (e.g. 04011000-1234512345-35)' };
   const expected = 98 - mod97((m[1] + (m[2] ?? '')).toUpperCase());
-  if (expected !== Number(m[3])) return { valid: true, checksum: false, reason: `Die Prüfziffer passt nicht (erwartet ${String(expected).padStart(2, '0')})` };
+  if (expected !== Number(m[3])) return { valid: true, checksum: false, reason: `The check digit does not match (expected ${String(expected).padStart(2, '0')})` };
   return { valid: true, checksum: true };
 }
 
@@ -553,38 +553,38 @@ export function checkCompliance(i: ComplianceInput): Compliance {
   const errors: string[] = [];
   const warnings: string[] = [];
   const mode = TAX_MODES[i.tax_mode];
-  if (!i.items.length) errors.push('Mindestens eine Position');
-  if (i.items.some((it) => !String(it.name ?? '').trim())) errors.push('Jede Position braucht eine Bezeichnung');
-  if (i.tax_mode !== 'standard' && i.items.some((it) => Number(it.tax_rate) !== 0)) errors.push(`Bei „${mode.label}“ dürfen die Positionen keine Umsatzsteuer enthalten (0 %)`);
+  if (!i.items.length) errors.push('At least one line item is required');
+  if (i.items.some((it) => !String(it.name ?? '').trim())) errors.push('Every line item needs a description');
+  if (i.tax_mode !== 'standard' && i.items.some((it) => Number(it.tax_rate) !== 0)) errors.push(`With "${mode.label}", line items must not include VAT (0%)`);
   if (i.tax_mode !== 'standard') {
     const note = String(i.tax_note ?? '').trim();
-    if (note.length < 10) errors.push(`Bei „${mode.label}“ ist der Hinweistext Pflicht (z. B. „${mode.note}“)`);
-    else if (note.includes('…')) errors.push('Der Hinweistext enthält noch den Platzhalter „…“ – bitte die Vorschrift (z. B. Nr. 21b) eintragen');
+    if (note.length < 10) errors.push(`With "${mode.label}", the mandatory tax note is required (e.g. "${mode.note}")`);
+    else if (note.includes('…')) errors.push('The tax note still contains the "…" placeholder – please enter the legal reference (e.g. No. 21b)');
   }
-  if (mode.needsSellerVat && !checkVatId(i.seller.vat_id).valid) errors.push(`Bei „${mode.label}“ muss deine USt-IdNr. in den Rechnungs-Einstellungen stehen`);
+  if (mode.needsSellerVat && !checkVatId(i.seller.vat_id).valid) errors.push(`With "${mode.label}", your VAT ID must be set in Invoice settings`);
   if (mode.needsBuyerVat) {
-    if (!String(i.buyer.vat_id ?? '').trim()) errors.push(`Bei „${mode.label}“ ist die USt-IdNr. des Kunden Pflicht`);
+    if (!String(i.buyer.vat_id ?? '').trim()) errors.push(`With "${mode.label}", the customer’s VAT ID is mandatory`);
   }
   if (String(i.buyer.vat_id ?? '').trim()) {
     const c = checkVatId(i.buyer.vat_id);
-    if (!c.valid) errors.push(`USt-IdNr. des Kunden: ${c.reason}`);
-    else if ((i.tax_mode === 'reverse_charge' || i.tax_mode === 'ig_supply') && c.country === 'DE' && i.seller.vat_id && checkVatId(i.seller.vat_id).country === 'DE') warnings.push('Beide USt-IdNr. sind deutsch – Reverse Charge / innergemeinschaftliche Lieferung passt nur bei Kunden in einem anderen Land');
+    if (!c.valid) errors.push(`Customer VAT ID: ${c.reason}`);
+    else if ((i.tax_mode === 'reverse_charge' || i.tax_mode === 'ig_supply') && c.country === 'DE' && i.seller.vat_id && checkVatId(i.seller.vat_id).country === 'DE') warnings.push('Both VAT IDs are German – reverse charge / intra-community supply only applies to customers in another country');
   }
   if (String(i.buyer.leitweg_id ?? '').trim()) {
     const l = checkLeitwegId(i.buyer.leitweg_id);
-    if (!l.valid) errors.push(`Leitweg-ID: ${l.reason}`);
-    else if (!l.checksum) warnings.push(`Leitweg-ID: ${l.reason} – bitte beim Auftraggeber nachfragen`);
+    if (!l.valid) errors.push(`Routing ID: ${l.reason}`);
+    else if (!l.checksum) warnings.push(`Routing ID: ${l.reason} – please verify with the contracting authority`);
   }
-  if (i.supply_from && i.supply_to && i.supply_to < i.supply_from) errors.push('Leistungszeitraum: das Ende liegt vor dem Beginn');
-  if (i.inv_type === 'final' && !(i.deductions ?? []).length) warnings.push('Schlussrechnung ohne abgezogene Abschlagsrechnungen');
+  if (i.supply_from && i.supply_to && i.supply_to < i.supply_from) errors.push('Supply period: end date is before start date');
+  if (i.inv_type === 'final' && !(i.deductions ?? []).length) warnings.push('Final invoice without deducted partial invoices');
   // Mandatory content of § 14 (4) UStG – name and address of both sides, tax number or USt-IdNr. of the seller.
-  if (!String(i.seller.name ?? '').trim()) warnings.push('Absender: Name fehlt (Einstellungen → Sub-Account)');
-  if (!String(i.seller.address ?? '').trim() || !String(i.seller.city ?? '').trim() || !String(i.seller.postal_code ?? '').trim()) warnings.push('Absender: vollständige Anschrift (Straße, PLZ, Ort) fehlt');
-  if (!String(i.seller.vat_id ?? '').trim() && !String(i.seller.tax_number ?? '').trim()) warnings.push('Absender: Steuernummer oder USt-IdNr. fehlt (Pflichtangabe nach § 14 UStG)');
+  if (!String(i.seller.name ?? '').trim()) warnings.push('Sender: name missing (Settings → Sub-account)');
+  if (!String(i.seller.address ?? '').trim() || !String(i.seller.city ?? '').trim() || !String(i.seller.postal_code ?? '').trim()) warnings.push('Sender: full address (street, postcode, city) missing');
+  if (!String(i.seller.vat_id ?? '').trim() && !String(i.seller.tax_number ?? '').trim()) warnings.push('Sender: tax number or VAT ID missing (mandatory under § 14 UStG)');
   const smallAmount = Math.abs(i.total_cents) <= SMALL_AMOUNT_CENTS;
   if (!smallAmount || i.kind === 'credit_note') {
-    if (!String(i.buyer.name ?? '').trim()) warnings.push('Empfänger: Name fehlt');
-    else if (!String(i.buyer.address ?? '').trim() || !String(i.buyer.city ?? '').trim()) warnings.push('Empfänger: Anschrift (Straße, PLZ, Ort) fehlt – ab 250 € Pflicht');
+    if (!String(i.buyer.name ?? '').trim()) warnings.push('Recipient: name missing');
+    else if (!String(i.buyer.address ?? '').trim() || !String(i.buyer.city ?? '').trim()) warnings.push('Recipient: address (street, postcode, city) missing – mandatory above €250');
   }
   return { errors, warnings };
 }
@@ -693,10 +693,10 @@ export const deAmount = (cents: number): string => new Intl.NumberFormat('de-DE'
 /** The line the customer reads about payment: due date, Skonto. */
 export function paymentTermsText(i: { due_ymd?: string; skonto?: Skonto | null; issued_ymd: string; total_cents: number; currency?: string }): string {
   const parts: string[] = [];
-  if (i.due_ymd) parts.push(`Zahlbar ohne Abzug bis ${deYmd(i.due_ymd)}.`);
+  if (i.due_ymd) parts.push(`Payable without deduction by ${deYmd(i.due_ymd)}.`);
   if (i.skonto) {
     const s = skontoCents(i.total_cents, i.skonto.percent);
-    parts.push(`Bei Zahlung bis ${deYmd(skontoDeadline(i.issued_ymd, i.skonto.days))} (${i.skonto.days} Tage) ${String(i.skonto.percent).replace('.', ',')} % Skonto (${deAmount(s)} ${i.currency ?? 'EUR'}).`);
+    parts.push(`If paid by ${deYmd(skontoDeadline(i.issued_ymd, i.skonto.days))} (${i.skonto.days} days): ${i.skonto.percent}% early payment discount (${deAmount(s)} ${i.currency ?? 'EUR'}).`);
   }
   return parts.join(' ');
 }

@@ -482,7 +482,7 @@ export function profitability(app: App, loc: string, f: ProfitFilter, retainers:
     const k = projectId ?? '-';
     if (clientCache.has(k)) return clientCache.get(k)!;
     const p = projectId ? projects.get(projectId) : undefined;
-    let out = { key: '-', label: 'Ohne Kunde' };
+    let out = { key: '-', label: 'No client' };
     const cid = p ? projectContact(app, loc, p) : null;
     if (cid) out = { key: `c:${cid}`, label: nameOfContact(cid) };
     else if (p?.company_id) {
@@ -507,7 +507,7 @@ export function profitability(app: App, loc: string, f: ProfitFilter, retainers:
       return rowOf(c.key, c.label);
     }
     const p = projectId ? projects.get(projectId) : undefined;
-    return rowOf(projectId ?? '-', p?.name ?? 'Ohne Projekt', { color: p?.color, project_id: projectId });
+    return rowOf(projectId ?? '-', p?.name ?? 'No project', { color: p?.color, project_id: projectId });
   };
 
   for (const e of entries) {
@@ -535,7 +535,7 @@ export function profitability(app: App, loc: string, f: ProfitFilter, retainers:
     if (!i || i.void) continue;
     let r: ProfitRow;
     if (p.project_id && projects.has(p.project_id)) r = projectRow(p.project_id);
-    else if (group === 'client') r = p.contact_id ? rowOf(`c:${p.contact_id}`, nameOfContact(p.contact_id)) : rowOf('-', 'Ohne Kunde');
+    else if (group === 'client') r = p.contact_id ? rowOf(`c:${p.contact_id}`, nameOfContact(p.contact_id)) : rowOf('-', 'No client');
     else r = rowOf(`r:${p.retainer_id}`, `Retainer „${p.name}“`);
     r.revenue_invoiced_cents += i.subtotal_cents;
   }
@@ -579,9 +579,9 @@ const money = (c: number) => (c / 100).toFixed(2).replace('.', ',');
 const dec = (n: number) => n.toFixed(2).replace('.', ',');
 
 export function profitCsv(report: ReturnType<typeof profitability>): string[][] {
-  const head = [report.group === 'client' ? 'Kunde' : 'Projekt', 'Stunden', 'davon abrechenbar', 'Umsatz abgerechnet (EUR)', 'Umsatz offen (EUR)', 'Umsatz gesamt (EUR)', 'Kosten Zeit (EUR)', 'Fremdkosten (EUR)', 'Kosten gesamt (EUR)', 'Marge (EUR)', 'Marge (%)'];
+  const head = [report.group === 'client' ? 'Client' : 'Project', 'Hours', 'Billable hours', 'Invoiced revenue (EUR)', 'Unbilled revenue (EUR)', 'Total revenue (EUR)', 'Time cost (EUR)', 'External cost (EUR)', 'Total cost (EUR)', 'Margin (EUR)', 'Margin (%)'];
   const line = (label: string, r: Omit<ProfitRow, 'key' | 'label'> | typeof report.totals) => [label, dec(r.hours), dec(r.billable_hours), money(r.revenue_invoiced_cents), money(r.revenue_unbilled_cents), money(r.revenue_cents), money(r.time_cost_cents), money(r.external_cost_cents), money(r.cost_cents), money(r.margin_cents), r.margin_percent === null ? '' : dec(r.margin_percent)];
-  return [head, ...report.rows.map((r) => line(r.label, r)), line('Summe', report.totals)];
+  return [head, ...report.rows.map((r) => line(r.label, r)), line('Total', report.totals)];
 }
 
 /** Remaining budget over time (hours and/or money) from the project's start (or first entry) until today. */

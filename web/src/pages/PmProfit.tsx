@@ -16,11 +16,12 @@ import { SortableGrid } from '../sortable/Sortable';
  * margins and cost rates only for the Leitung.
  */
 
-const TABS = ['', 'budgets', 'retainer', 'kosten'];
+const TABS = ['', 'budgets', 'retainer', 'costs'];
 
 export function PmProfit({ tab = '' }: { tab?: string }) {
   const t = useT('pm');
-  const cur = TABS.includes(tab) ? tab : '';
+  const mapped = tab === 'kosten' ? 'costs' : tab;
+  const cur = TABS.includes(mapped) ? mapped : '';
   const on = (k: string) => (cur === k ? 'on' : '');
   return (
     <div className="jc">
@@ -39,7 +40,7 @@ export function PmProfit({ tab = '' }: { tab?: string }) {
         <Link to="profit/retainer" className={on('retainer')} tour="jc-tab-retainer">
           {t('Retainer')}
         </Link>
-        <Link to="profit/kosten" className={on('kosten')} tour="jc-tab-costs">
+        <Link to="profit/costs" className={on('costs')} tour="jc-tab-costs">
           {t('Costs')}
         </Link>
       </nav>
@@ -134,7 +135,7 @@ function Overview() {
           </SortableGrid>
           {tot.missing_cost_rate && (
             <p className="note-box warn">
-              {t('Some people have no internal cost rate – their time counts with €0 costs.')} <Link to="profit/kosten">{t('Set cost rates')}</Link>
+              {t('Some people have no internal cost rate – their time counts with €0 costs.')} <Link to="profit/costs">{t('Set cost rates')}</Link>
             </p>
           )}
           {r.data.rows.length === 0 ? (

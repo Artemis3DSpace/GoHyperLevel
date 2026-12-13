@@ -91,8 +91,8 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
         <div className={`line${l.optional ? ' opt' : ''}`} key={l.id ?? `n${i}`}>
           <div className="line-main">
             {products.length > 0 && (
-              <select aria-label="Produkt aus dem Katalog" value={l.product_id ?? ''} onChange={(e) => pick(i, e.target.value)} className="line-product">
-                <option value="">Freie {label}</option>
+              <select aria-label="Product from catalogue" value={l.product_id ?? ''} onChange={(e) => pick(i, e.target.value)} className="line-product">
+                <option value="">Custom {label.toLowerCase()}</option>
                 {products.map((p) => (
                   <option key={p.id} value={p.id}>
                     {p.name} · {eur(p.price_cents, p.currency || currency)}
@@ -108,13 +108,13 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
               <input inputMode="decimal" value={l.qty} onChange={(e) => set(i, { qty: e.target.value })} />
             </label>
             <label>
-              <span>Preis ({currency})</span>
+              <span>Price ({currency})</span>
               <input inputMode="decimal" value={l.price} onChange={(e) => set(i, { price: e.target.value })} />
             </label>
             <label>
-              <span>Rabatt</span>
+              <span>Discount</span>
               <span className="line-disc">
-                <select aria-label="Rabattart" value={l.discount_type} onChange={(e) => set(i, { discount_type: e.target.value as LineDraft['discount_type'], discount_value: '0' })}>
+                <select aria-label="Discount type" value={l.discount_type} onChange={(e) => set(i, { discount_type: e.target.value as LineDraft['discount_type'], discount_value: '0' })}>
                   <option value="none">–</option>
                   <option value="percent">%</option>
                   <option value="amount">{currency}</option>
@@ -123,11 +123,11 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
               </span>
             </label>
             <label>
-              <span>USt %</span>
+              <span>VAT %</span>
               <input inputMode="decimal" value={l.tax_rate} onChange={(e) => set(i, { tax_rate: e.target.value })} />
             </label>
-            <div className="line-net" title="Netto nach Rabatt">
-              <span>Netto</span>
+            <div className="line-net" title="Net after discount">
+              <span>Net</span>
               <b>{eur(rowNet(l), currency)}</b>
             </div>
           </div>
@@ -135,7 +135,7 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
             {optional && (
               <>
                 <Check checked={!!l.optional} onChange={(v) => set(i, { optional: v })} label="Optional (customer chooses)" />
-                {l.optional && <Check checked={l.selected !== false} onChange={(v) => set(i, { selected: v })} label="Vorangekreuzt" />}
+                {l.optional && <Check checked={l.selected !== false} onChange={(v) => set(i, { selected: v })} label="Pre-selected" />}
               </>
             )}
             <input className="line-desc" aria-label="Description" placeholder="Description (optional)" value={l.description} onChange={(e) => set(i, { description: e.target.value })} />
@@ -146,7 +146,7 @@ export function LinesEditor({ lines, onChange, products, currency = 'EUR', defau
               <button type="button" className="icon-btn" disabled={i === lines.length - 1} onClick={() => move(i, 1)} aria-label="Move down">
                 ↓
               </button>
-              <button type="button" className="icon-btn" onClick={() => onChange(lines.filter((_, j) => j !== i))} aria-label={`${label} entfernen`}>
+              <button type="button" className="icon-btn" onClick={() => onChange(lines.filter((_, j) => j !== i))} aria-label={`Remove ${label}`}>
                 ✕
               </button>
             </span>
@@ -170,7 +170,7 @@ export const StatusBadge = ({ status, label }: { status: string; label: string }
 export function Bar({ pct, tone }: { pct: number | null; tone?: string }) {
   const p = Math.max(0, Math.min(100, pct ?? 0));
   return (
-    <span className={`bar ${tone ?? ''}`} role="img" aria-label={pct === null ? 'keine Quote' : `${pct} %`}>
+    <span className={`bar ${tone ?? ''}`} role="img" aria-label={pct === null ? 'no quota' : `${pct}%`}>
       <i style={{ width: `${p}%` }} />
     </span>
   );

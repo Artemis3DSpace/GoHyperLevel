@@ -13,17 +13,17 @@ export type { Scheme, SeqType };
 export type MandateKind = 'RCUR' | 'OOFF';
 export type MandateStatus = 'pending' | 'active' | 'suspended' | 'revoked' | 'expired' | 'used' | 'final';
 
-export const SCHEME_LABELS: Record<Scheme, string> = { CORE: 'Basislastschrift (CORE)', B2B: 'Firmenlastschrift (B2B)' };
-export const KIND_LABELS: Record<MandateKind, string> = { RCUR: 'Wiederkehrend', OOFF: 'Einmalig' };
-export const SEQ_LABELS: Record<SeqType, string> = { FRST: 'Erstlastschrift', RCUR: 'Folgelastschrift', OOFF: 'Einmallastschrift', FNAL: 'Letzte Lastschrift' };
+export const SCHEME_LABELS: Record<Scheme, string> = { CORE: 'Core Direct Debit (CORE)', B2B: 'Business-to-Business (B2B)' };
+export const KIND_LABELS: Record<MandateKind, string> = { RCUR: 'Recurring', OOFF: 'One-off' };
+export const SEQ_LABELS: Record<SeqType, string> = { FRST: 'First direct debit', RCUR: 'Recurring direct debit', OOFF: 'One-off direct debit', FNAL: 'Final direct debit' };
 export const STATUS_LABELS: Record<MandateStatus, string> = {
-  pending: 'Wartet auf Unterschrift',
-  active: 'Aktiv',
-  suspended: 'Gesperrt',
-  revoked: 'Widerrufen',
-  expired: 'Abgelaufen',
-  used: 'Verbraucht (einmalig)',
-  final: 'Beendet (letzte Lastschrift)',
+  pending: 'Awaiting signature',
+  active: 'Active',
+  suspended: 'Suspended',
+  revoked: 'Revoked',
+  expired: 'Expired',
+  used: 'Used (one-off)',
+  final: 'Ended (final direct debit)',
 };
 export const isScheme = (v: unknown): v is Scheme => v === 'CORE' || v === 'B2B';
 export const isKind = (v: unknown): v is MandateKind => v === 'RCUR' || v === 'OOFF';
@@ -50,9 +50,9 @@ export interface IbanInfo {
 export function ibanInfo(raw: unknown): IbanInfo {
   const iban = normalizeIban(raw);
   const country = iban.slice(0, 2);
-  if (!iban) return { ok: false, iban, country, bicRequired: false, reason: 'IBAN fehlt' };
-  if (!checkIban(iban)) return { ok: false, iban, country, bicRequired: false, reason: 'Die IBAN ist ungültig (Prüfziffer oder Länge stimmt nicht)' };
-  if (!SEPA_COUNTRIES.has(country)) return { ok: false, iban, country, bicRequired: false, reason: `Konten aus ${country} nehmen nicht am SEPA-Lastschriftverfahren teil` };
+  if (!iban) return { ok: false, iban, country, bicRequired: false, reason: 'IBAN is missing' };
+  if (!checkIban(iban)) return { ok: false, iban, country, bicRequired: false, reason: 'The IBAN is invalid (incorrect check digit or length)' };
+  if (!SEPA_COUNTRIES.has(country)) return { ok: false, iban, country, bicRequired: false, reason: `Accounts from ${country} do not participate in SEPA direct debit` };
   return { ok: true, iban, country, bicRequired: NON_EEA.includes(country) };
 }
 
@@ -80,13 +80,13 @@ function mod97(s: string): number {
  */
 export function creditorIdCheck(raw: unknown): { valid: boolean; normalized: string; reason?: string } {
   const n = String(raw ?? '').replace(/\s+/g, '').toUpperCase();
-  if (!n) return { valid: false, normalized: n, reason: 'Die Gläubiger-ID fehlt' };
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Z0-9]{1,28}$/.test(n)) return { valid: false, normalized: n, reason: 'Format: Länderkennung, 2 Prüfziffern, 3 Zeichen Geschäftsbereich, Kennung (z. B. DE98ZZZ09999999999)' };
+  if (!n) return { valid: false, normalized: n, reason: 'The creditor ID is missing' };
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{3}[A-Z0-9]{1,28}$/.test(n)) return { valid: false, normalized: n, reason: 'Format: country code, 2 check digits, 3-character business code, identifier (e.g. DE98ZZZ09999999999)' };
   const cc = n.slice(0, 2);
-  if (!SEPA_COUNTRIES.has(cc)) return { valid: false, normalized: n, reason: `${cc} nimmt nicht am SEPA-Verfahren teil` };
-  if (cc === 'DE' && !/^DE\d{2}[A-Z0-9]{3}\d{11}$/.test(n)) return { valid: false, normalized: n, reason: 'Deutsche Gläubiger-IDs haben 18 Stellen: DE, 2 Prüfziffern, 3 Zeichen, 11 Ziffern' };
+  if (!SEPA_COUNTRIES.has(cc)) return { valid: false, normalized: n, reason: `${cc} does not participate in the SEPA scheme` };
+  if (cc === 'DE' && !/^DE\d{2}[A-Z0-9]{3}\d{11}$/.test(n)) return { valid: false, normalized: n, reason: 'German creditor IDs have 18 characters: DE, 2 check digits, 3 characters, 11 digits' };
   const expected = 98 - mod97(n.slice(7) + cc + '00');
-  if (expected !== Number(n.slice(2, 4))) return { valid: false, normalized: n, reason: `Die Prüfziffern der Gläubiger-ID stimmen nicht (erwartet ${String(expected).padStart(2, '0')})` };
+  if (expected !== Number(n.slice(2, 4))) return { valid: false, normalized: n, reason: `The check digits of the creditor ID are incorrect (expected ${String(expected).padStart(2, '0')})` };
   return { valid: true, normalized: n };
 }
 
@@ -95,10 +95,10 @@ export function creditorIdCheck(raw: unknown): { valid: boolean; normalized: str
 /** Mandatsreferenz: up to 35 characters of A–Z a–z 0–9 + ? / - : ( ) . , ' – no spaces, no leading "/", no "//". */
 export function refCheck(raw: unknown): { valid: boolean; ref: string; reason?: string } {
   const ref = String(raw ?? '').trim();
-  if (!ref) return { valid: false, ref, reason: 'Die Mandatsreferenz fehlt' };
-  if (ref.length > 35) return { valid: false, ref, reason: 'Die Mandatsreferenz hat höchstens 35 Zeichen' };
-  if (!/^[A-Za-z0-9+?/\-:().,']+$/.test(ref)) return { valid: false, ref, reason: "Mandatsreferenz: nur Buchstaben ohne Umlaute, Ziffern und + ? / - : ( ) . , ' – keine Leerzeichen" };
-  if (ref.startsWith('/') || ref.includes('//')) return { valid: false, ref, reason: 'Die Mandatsreferenz darf nicht mit „/“ beginnen und kein „//“ enthalten' };
+  if (!ref) return { valid: false, ref, reason: 'The mandate reference is missing' };
+  if (ref.length > 35) return { valid: false, ref, reason: 'The mandate reference may have at most 35 characters' };
+  if (!/^[A-Za-z0-9+?/\-:().,']+$/.test(ref)) return { valid: false, ref, reason: "Mandate reference: only letters without umlauts, digits and + ? / - : ( ) . , ' – no spaces" };
+  if (ref.startsWith('/') || ref.includes('//')) return { valid: false, ref, reason: 'The mandate reference must not start with "/" or contain "//"' };
   return { valid: true, ref };
 }
 
@@ -200,31 +200,31 @@ export const isYmd = (v: unknown): v is string => typeof v === 'string' && /^\d{
 
 /** ISO reason codes of returns and rejects; `mandate` says what happens to the mandate (suspend = blocked until checked). */
 export const RETURN_CODES: Record<string, { label: string; mandate?: 'suspend' | 'revoke' }> = {
-  AM04: { label: 'Keine ausreichende Deckung' },
-  MD06: { label: 'Erstattung auf Wunsch des Zahlers (Widerspruch)' },
-  MS02: { label: 'Zahler hat widersprochen (ohne Angabe von Gründen)' },
-  MS03: { label: 'Grund nicht angegeben (Bank)' },
-  AC01: { label: 'IBAN fehlerhaft', mandate: 'suspend' },
-  AC04: { label: 'Konto erloschen', mandate: 'revoke' },
-  AC06: { label: 'Konto gesperrt', mandate: 'suspend' },
-  AC13: { label: 'Zahler ist Verbraucher (Firmenlastschrift nicht möglich)', mandate: 'suspend' },
-  AG01: { label: 'Lastschrift auf diesem Konto nicht erlaubt', mandate: 'suspend' },
-  AG02: { label: 'Ungültiger Zahlungsvorgang' },
-  AM05: { label: 'Doppelte Einreichung' },
-  BE05: { label: 'Gläubiger unbekannt (Gläubiger-ID prüfen)' },
-  MD01: { label: 'Kein gültiges Mandat', mandate: 'revoke' },
-  MD02: { label: 'Mandatsdaten fehlen oder sind fehlerhaft', mandate: 'suspend' },
-  MD07: { label: 'Zahler verstorben', mandate: 'revoke' },
-  RC01: { label: 'BIC fehlerhaft', mandate: 'suspend' },
-  RR01: { label: 'Regulatorische Gründe (Konto des Zahlers)' },
-  RR02: { label: 'Regulatorische Gründe (Name/Anschrift des Zahlers)' },
-  RR03: { label: 'Regulatorische Gründe (Name/Anschrift des Gläubigers)' },
-  RR04: { label: 'Regulatorische Gründe' },
-  SL01: { label: 'Besondere Dienstleistung der Bank (z. B. Lastschriftsperre)', mandate: 'suspend' },
-  CNOR: { label: 'Bank des Gläubigers nicht erreichbar' },
-  DNOR: { label: 'Bank des Zahlers nicht erreichbar' },
-  FF01: { label: 'Datei ungültig' },
-  FOCR: { label: 'Rückruf nach Stornoanfrage' },
+  AM04: { label: 'Insufficient funds' },
+  MD06: { label: 'Refund requested by debtor (dispute)' },
+  MS02: { label: 'Refused by debtor (no reason given)' },
+  MS03: { label: 'Reason not specified (bank)' },
+  AC01: { label: 'Invalid IBAN', mandate: 'suspend' },
+  AC04: { label: 'Account closed', mandate: 'revoke' },
+  AC06: { label: 'Account blocked', mandate: 'suspend' },
+  AC13: { label: 'Debtor is a consumer (B2B direct debit not possible)', mandate: 'suspend' },
+  AG01: { label: 'Direct debit not permitted on this account', mandate: 'suspend' },
+  AG02: { label: 'Invalid bank operation' },
+  AM05: { label: 'Duplicate submission' },
+  BE05: { label: 'Creditor unknown (check Creditor ID)' },
+  MD01: { label: 'No valid mandate', mandate: 'revoke' },
+  MD02: { label: 'Mandate data missing or incorrect', mandate: 'suspend' },
+  MD07: { label: 'Debtor deceased', mandate: 'revoke' },
+  RC01: { label: 'Invalid BIC', mandate: 'suspend' },
+  RR01: { label: 'Regulatory reasons (debtor account)' },
+  RR02: { label: 'Regulatory reasons (debtor name/address)' },
+  RR03: { label: 'Regulatory reasons (creditor name/address)' },
+  RR04: { label: 'Regulatory reasons' },
+  SL01: { label: 'Specific bank service (e.g. direct debit block)', mandate: 'suspend' },
+  CNOR: { label: 'Creditor bank not reachable' },
+  DNOR: { label: 'Debtor bank not reachable' },
+  FF01: { label: 'Invalid file' },
+  FOCR: { label: 'Recall following cancellation request' },
 };
 
 // --- mandate text -----------------------------------------------------------------------------------------------------------------
@@ -244,25 +244,25 @@ export interface MandateTextInput {
  * with the agreed lead time of the pre-notification – shorter than 14 days only because it says so here.
  */
 export function mandateText(i: MandateTextInput): string {
-  const c = i.creditor_name.trim() || 'der Zahlungsempfänger';
+  const c = i.creditor_name.trim() || 'the payee';
   const b2b = i.scheme === 'B2B';
-  const pay = i.kind === 'OOFF' ? 'eine Zahlung' : 'Zahlungen';
+  const pay = i.kind === 'OOFF' ? 'a payment' : 'payments';
   const out: string[] = [
-    b2b ? 'SEPA-Firmenlastschrift-Mandat' : 'SEPA-Lastschriftmandat',
-    `Zahlungsempfänger: ${c}${i.creditor_address ? `, ${i.creditor_address}` : ''}\nGläubiger-Identifikationsnummer: ${i.creditor_id}\nMandatsreferenz: ${i.reference}\nZahlungsart: ${i.kind === 'OOFF' ? 'Einmalige Zahlung' : 'Wiederkehrende Zahlungen'}`,
+    b2b ? 'SEPA Business-to-Business Direct Debit Mandate' : 'SEPA Direct Debit Mandate',
+    `Payee: ${c}${i.creditor_address ? `, ${i.creditor_address}` : ''}\nCreditor identifier: ${i.creditor_id}\nMandate reference: ${i.reference}\nPayment type: ${i.kind === 'OOFF' ? 'One-off payment' : 'Recurring payments'}`,
   ];
   if (b2b) {
-    out.push(`Ich ermächtige / Wir ermächtigen ${c}, ${pay} von meinem / unserem Konto mittels Lastschrift einzuziehen. Zugleich weise ich mein / weisen wir unser Kreditinstitut an, die von ${c} auf mein / unser Konto gezogenen Lastschriften einzulösen.`);
-    out.push('Hinweis: Dieses Lastschriftmandat dient nur dem Einzug von Lastschriften, die auf Konten von Unternehmen gezogen sind. Ich bin / Wir sind nicht berechtigt, nach der erfolgten Einlösung eine Erstattung des belasteten Betrages zu verlangen. Ich bin / Wir sind berechtigt, mein / unser Kreditinstitut bis zum Fälligkeitstag anzuweisen, Lastschriften nicht einzulösen.');
+    out.push(`I / We authorise ${c} to collect ${pay} from my / our account by direct debit. At the same time, I / we instruct my / our bank to honour the direct debits drawn by ${c} on my / our account.`);
+    out.push('Note: This direct debit mandate is only for collecting direct debits drawn on business accounts. I am / We are not entitled to request a refund of the debited amount after settlement. I am / We are entitled to instruct my / our bank up to the due date not to honour direct debits.');
   } else {
-    out.push(`Ich ermächtige ${c}, ${pay} von meinem Konto mittels Lastschrift einzuziehen. Zugleich weise ich mein Kreditinstitut an, die von ${c} auf mein Konto gezogenen Lastschriften einzulösen.`);
-    out.push('Hinweis: Ich kann innerhalb von acht Wochen, beginnend mit dem Belastungsdatum, die Erstattung des belasteten Betrages verlangen. Es gelten dabei die mit meinem Kreditinstitut vereinbarten Bedingungen.');
+    out.push(`I authorise ${c} to collect ${pay} from my account by direct debit. At the same time, I instruct my bank to honour the direct debits drawn by ${c} on my account.`);
+    out.push('Note: Within eight weeks, starting from the debit date, I can demand a refund of the debited amount. The terms and conditions agreed with my bank apply.');
   }
   const d = Math.max(1, Math.round(i.prenotify_days));
   out.push(
     d < 14
-      ? `Vorabankündigung: Betrag und Fälligkeit jeder Lastschrift werden mindestens ${d} ${d === 1 ? 'Tag' : 'Tage'} vor dem Einzug mitgeteilt; die Frist für die Vorabankündigung wird hiermit auf ${d} ${d === 1 ? 'Tag' : 'Tage'} verkürzt.`
-      : `Vorabankündigung: Betrag und Fälligkeit jeder Lastschrift werden mindestens ${d} Tage vor dem Einzug mitgeteilt.`,
+      ? `Advance notice: The amount and due date of each direct debit will be notified at least ${d} ${d === 1 ? 'day' : 'days'} before collection; the period for advance notice is hereby shortened to ${d} ${d === 1 ? 'day' : 'days'}.`
+      : `Advance notice: The amount and due date of each direct debit will be notified at least ${d} days before collection.`,
   );
   return out.join('\n\n');
 }
@@ -273,19 +273,19 @@ export const textHash = (text: string) => createHash('sha256').update(normText(t
 
 // --- settings ------------------------------------------------------------------------------------------------------------------------
 
-export const DEFAULT_PRENOTIFY_SUBJECT = 'Vorabankündigung: SEPA-Lastschrift am {{due_date}}';
-export const DEFAULT_PRENOTIFY_BODY = `Hallo {{contact.first_name|}},
+export const DEFAULT_PRENOTIFY_SUBJECT = 'Advance notice: SEPA direct debit on {{due_date}}';
+export const DEFAULT_PRENOTIFY_BODY = `Hello {{contact.first_name|}},
 
-am {{due_date}} ziehen wir {{total}} per SEPA-Lastschrift von deinem Konto {{iban}} ein:
+On {{due_date}} we will collect {{total}} by SEPA direct debit from your account {{iban}}:
 
 {{items}}
 
-Mandatsreferenz: {{mandate_reference}}
-Gläubiger-ID: {{creditor_id}}
+Mandate reference: {{mandate_reference}}
+Creditor ID: {{creditor_id}}
 
-Bitte sorge zum Fälligkeitstag für ausreichende Deckung. Bei Fragen antworte einfach auf diese E-Mail.
+Please ensure sufficient funds are available on the due date. If you have any questions, simply reply to this email.
 
-Viele Grüße
+Kind regards,
 {{location.name}}`;
 
 export interface SepaSettings {
@@ -328,13 +328,13 @@ export const DEFAULT_SETTINGS: SepaSettings = {
 
 const int = (v: unknown, min: number, max: number, field: string): number => {
   const n = Number(v);
-  if (!Number.isFinite(n) || Math.round(n) !== n) throw new Error(`${field}: bitte eine ganze Zahl`);
-  if (n < min || n > max) throw new Error(`${field}: zwischen ${min} und ${max}`);
+  if (!Number.isFinite(n) || Math.round(n) !== n) throw new Error(`${field}: please enter a whole number`);
+  if (n < min || n > max) throw new Error(`${field}: must be between ${min} and ${max}`);
   return n;
 };
 const text = (v: unknown, max: number, field: string): string => {
   const s = String(v ?? '').trim();
-  if (s.length > max) throw new Error(`${field} ist zu lang (höchstens ${max} Zeichen)`);
+  if (s.length > max) throw new Error(`${field} is too long (at most ${max} characters)`);
   return s;
 };
 
@@ -350,31 +350,31 @@ export function cleanSettings(patch: Record<string, any>, base: SepaSettings = D
       s.creditor_id = c.normalized;
     } else s.creditor_id = '';
   }
-  if (p.creditor_name !== undefined) s.creditor_name = text(p.creditor_name, 70, 'Name des Zahlungsempfängers');
+  if (p.creditor_name !== undefined) s.creditor_name = text(p.creditor_name, 70, 'Payee name');
   if (p.iban !== undefined) {
     const raw = String(p.iban ?? '').trim();
     if (raw) {
       const i = ibanInfo(raw);
-      if (!i.ok) throw new Error(`Empfänger-Konto: ${i.reason}`);
+      if (!i.ok) throw new Error(`Recipient account: ${i.reason}`);
       s.iban = i.iban;
     } else s.iban = '';
   }
   if (p.bic !== undefined) {
     const raw = normalizeBic(p.bic);
-    if (raw && !checkBic(raw)) throw new Error('Die BIC ist ungültig (8 oder 11 Zeichen)');
+    if (raw && !checkBic(raw)) throw new Error('The BIC is invalid (8 or 11 characters)');
     s.bic = raw;
   }
-  if (p.prenotify_days !== undefined) s.prenotify_days = int(p.prenotify_days, 1, 60, 'Vorlauf der Vorabankündigung (Tage)');
+  if (p.prenotify_days !== undefined) s.prenotify_days = int(p.prenotify_days, 1, 60, 'Advance notice lead time (days)');
   if (p.prenotify_email !== undefined) s.prenotify_email = !!p.prenotify_email;
-  if (p.prenotify_subject !== undefined) s.prenotify_subject = text(p.prenotify_subject, 200, 'Betreff der Vorabankündigung') || DEFAULT_PRENOTIFY_SUBJECT;
-  if (p.prenotify_body !== undefined) s.prenotify_body = text(p.prenotify_body, 5000, 'Text der Vorabankündigung') || DEFAULT_PRENOTIFY_BODY;
+  if (p.prenotify_subject !== undefined) s.prenotify_subject = text(p.prenotify_subject, 200, 'Advance notice subject') || DEFAULT_PRENOTIFY_SUBJECT;
+  if (p.prenotify_body !== undefined) s.prenotify_body = text(p.prenotify_body, 5000, 'Advance notice text') || DEFAULT_PRENOTIFY_BODY;
   if (p.mandate_prefix !== undefined) s.mandate_prefix = cleanPrefix(p.mandate_prefix);
   if (p.batch_booking !== undefined) s.batch_booking = !!p.batch_booking;
-  if (p.capture_days !== undefined) s.capture_days = int(p.capture_days, 1, 365, 'Gültigkeit des Mandats-Links (Tage)');
+  if (p.capture_days !== undefined) s.capture_days = int(p.capture_days, 1, 365, 'Mandate link validity (days)');
   if (p.default_scheme !== undefined) {
-    if (!isScheme(p.default_scheme)) throw new Error('Lastschriftart: CORE oder B2B');
+    if (!isScheme(p.default_scheme)) throw new Error('Direct debit scheme: CORE or B2B');
     s.default_scheme = p.default_scheme;
   }
-  if (p.return_fee_cents !== undefined) s.return_fee_cents = int(p.return_fee_cents, 0, 10_000, 'Rücklastschrift-Gebühr (Cent)');
+  if (p.return_fee_cents !== undefined) s.return_fee_cents = int(p.return_fee_cents, 0, 10_000, 'Return direct debit fee (cents)');
   return s;
 }

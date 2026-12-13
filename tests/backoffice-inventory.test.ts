@@ -60,7 +60,7 @@ describe('articles and places', () => {
   it('creates articles with variants, SKU and EAN, rejects duplicates and bad EANs, and books the opening stock', async () => {
     const places = (await t.api.get('/api/inventory/places')).data;
     expect(places).toHaveLength(1);
-    expect(places[0]).toMatchObject({ name: 'Hauptlager', is_default: 1 });
+    expect(places[0]).toMatchObject({ name: 'Main warehouse', is_default: 1 });
     const shirt = await art({ sku: 'SHIRT', name: 'T-Shirt', unit: 'Stk' });
     const l = await art({ sku: 'SHIRT-L', name: 'T-Shirt', variant: 'Größe L', parent_id: shirt.id, ean: '4006381333931', min_stock: 3, initial_qty: 12, initial_cost_cents: 800 });
     expect(l).toMatchObject({ qty: 12, avg_cost_cents: 800, value_cents: 9600, variant: 'Größe L', parent_id: shirt.id, ean: '4006381333931' });
@@ -153,7 +153,7 @@ describe('stock movements, moving-average cost and valuation', () => {
     const row = (v: any) => v.rows.find((r: any) => r.sku === 'VAL-1');
     const now = (await t.api.get('/api/inventory/valuation')).data;
     expect(row(now)).toMatchObject({ qty: 15, avg_cost_cents: 1500, value_cents: 22500 });
-    expect(now.method).toMatch(/Durchschnitt/);
+    expect(now.method).toMatch(/Moving average/);
     expect(now.total_cents).toBe(now.rows.reduce((n: number, r: any) => n + r.value_cents, 0));
     expect(row((await t.api.get('/api/inventory/valuation?asof=2025-01-31')).data)).toMatchObject({ qty: 10, avg_cost_cents: 1000, value_cents: 10000 });
     expect(row((await t.api.get('/api/inventory/valuation?asof=2025-02-28')).data)).toMatchObject({ qty: 20, avg_cost_cents: 1500, value_cents: 30000 });
@@ -195,7 +195,7 @@ describe('minimum stock', () => {
     expect(low).toMatchObject({ qty: 4, min_stock: 5, missing: 1, reorder_qty: 20, supplier: 'Zulieferer GmbH' });
     expect((await t.api.get('/api/inventory/stock?low=1')).data.some((x: any) => x.sku === 'LOW-1' && x.low)).toBe(true);
     // The admin is notified (push log), the push kind is not one of the user-configurable ones.
-    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM push_log WHERE kind = 'stock' AND title LIKE '%Mindestbestand%'`)!.n).toBeGreaterThan(0);
+    expect(t.app.db.get<any>(`SELECT COUNT(*) AS n FROM push_log WHERE kind = 'stock' AND title LIKE '%Low stock%'`)!.n).toBeGreaterThan(0);
     // Back above the minimum, then below again: a new alert.
     await move({ article_id: a.id, type: 'receipt', qty: 20 });
     await move({ article_id: a.id, type: 'issue', qty: 20 });
@@ -325,7 +325,7 @@ describe('purchase orders', () => {
     // Without an e-mail provider the message is only logged – still handed over, the order counts as placed.
     expect(res.status, JSON.stringify(res.data)).toBe(200);
     expect(res.data.status).toBe('ordered');
-    const msg = t.app.db.get<any>(`SELECT subject, body, status FROM messages WHERE location_id = ? AND source = 'Bestellung' ORDER BY created_at DESC`, loc)!;
+    const msg = t.app.db.get<any>(`SELECT subject, body, status FROM messages WHERE location_id = ? AND source = 'Purchase order' ORDER BY created_at DESC`, loc)!;
     expect(msg.subject).toContain(o.number);
     expect(msg.body).toContain('PO-MAIL – Mailartikel: 3 Stk');
     expect(msg.body).toContain('12,50');

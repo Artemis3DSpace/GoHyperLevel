@@ -80,24 +80,57 @@ export const contactDuplicatesModule: Module = {
       });
     }
 
-    // --- finding ----------------------------------------------------------------------------------------------------------------
+    const isEn = (ctx: Ctx) => String(ctx.req.headers['x-pghl-lang'] ?? '') === 'en';
+    const FIELD_EN: Record<string, string> = {
+      Vorname: 'First name',
+      Nachname: 'Last name',
+      'E-Mail': 'Email',
+      Telefon: 'Phone',
+      Firma: 'Company',
+      Adresse: 'Address',
+      PLZ: 'Postcode',
+      Ort: 'City',
+      Land: 'Country',
+      Website: 'Website',
+      Quelle: 'Source',
+      Geburtstag: 'Date of birth',
+      Zuständig: 'Assigned to',
+    };
+    const TABLE_EN: Record<string, string> = {
+      Deals: 'Deals',
+      Aufgaben: 'Tasks',
+      Notizen: 'Notes',
+      Nachrichten: 'Messages',
+      Aktivitäten: 'Activities',
+      Termine: 'Appointments',
+      Rechnungen: 'Invoices',
+      Verträge: 'Contracts',
+      Tickets: 'Tickets',
+      Angebote: 'Quotes',
+      Anrufe: 'Calls',
+      'Formular-Antworten': 'Form submissions',
+      'Einwilligungs-Nachweise': 'Consent records',
+      Sequenzen: 'Sequences',
+    };
     const COLS = 'c.id, c.first_name, c.last_name, c.email, c.phone, c.company, c.address, c.city, c.postal_code, c.created_at, c.last_activity_at, c.assigned_to';
     const ignored = (loc: string) => new Set(db.all<{ pair: string }>('SELECT pair FROM contact_dupe_ignores WHERE location_id = ?', loc).map((r) => r.pair));
 
     const labelled = () => linkTables(app).move.filter((t) => TABLE_LABEL[t.table]);
-    const brief = (loc: string, id: string, access: ReturnType<typeof resolve>) => {
+    const brief = (loc: string, id: string, access: ReturnType<typeof resolve>, en = false) => {
       const c = getContact(app, loc, id);
       if (!c) return undefined;
       const counts: Record<string, number> = {};
       for (const t of labelled()) {
         const n = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM "${t.table}" WHERE contact_id = ?`, id)?.n ?? 0);
-        if (n) counts[TABLE_LABEL[t.table]] = (counts[TABLE_LABEL[t.table]] ?? 0) + n;
+        const key = en ? (TABLE_EN[TABLE_LABEL[t.table]] ?? TABLE_LABEL[t.table]) : TABLE_LABEL[t.table];
+        if (n) counts[key] = (counts[key] ?? 0) + n;
       }
       const owner = c.assigned_to ? (db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', c.assigned_to)?.name ?? null) : null;
       return maskRow(access, 'contacts', { id: c.id, first_name: c.first_name, last_name: c.last_name, name: contactName(c), email: c.email, phone: c.phone, company: c.company, city: c.city, tags: c.tags, assigned_to: c.assigned_to, owner_name: owner, created_at: c.created_at, last_activity_at: (c as any).last_activity_at ?? null, counts });
     };
 
     router.get('/api/contact-duplicates', 'location', (ctx) => {
+      const en = isEn(ctx);
       const access = resolve(app, ctx);
       const scope = scopeClause(access, 'contacts', 'c');
       const rows = db.all<DupRow>(`SELECT ${COLS} FROM contacts c WHERE c.location_id = ?${scope ? ` AND ${scope.sql}` : ''} LIMIT ${SCAN_MAX + 1}`, ctx.locationId, ...(scope?.params ?? []));
@@ -110,12 +143,13 @@ export const contactDuplicatesModule: Module = {
         capped,
         total: groups.length,
         reasons: REASON_LABEL,
-        groups: groups.slice(0, limit).map((g) => ({ key: g.key, confidence: g.confidence, reasons: g.reasons, keep: g.keep, contacts: g.ids.map((id) => brief(ctx.locationId, id, access)).filter(Boolean) })),
+        groups: groups.slice(0, limit).map((g) => ({ key: g.key, confidence: g.confidence, reasons: g.reasons, keep: g.keep, contacts: g.ids.map((id) => brief(ctx.locationId, id, access, en)).filter(Boolean) })),
       };
     });
 
     /** The duplicates of one contact (the banner on its page): cheap candidates by e-mail, number, company and last name. */
     router.get('/api/contact-duplicates/for', 'location', (ctx) => {
+      const en = isEn(ctx);
       const cid = str(ctx.query.get('contact_id'), 'Kontakt', { required: true, max: 64 });
       const c = getContact(app, ctx.locationId, cid);
       if (!c) throw notFound('Kontakt nicht gefunden');
@@ -135,7 +169,7 @@ export const contactDuplicatesModule: Module = {
       return pool
         .map((o) => ({ o, reasons: skip.has(ignoreKey(o.id, c.id)) ? [] : pairReasons(me, o) }))
         .filter((x) => x.reasons.length)
-        .map((x) => ({ ...brief(ctx.locationId, x.o.id, access), reasons: x.reasons, reason_labels: x.reasons.map((r) => REASON_LABEL[r]) }));
+        .map((x) => ({ ...brief(ctx.locationId, x.o.id, access, en), reasons: x.reasons, reason_labels: x.reasons.map((r) => REASON_LABEL[r]) }));
     });
 
     // --- merge preview ---------------------------------------------------------------------------------------------------------
@@ -150,6 +184,7 @@ export const contactDuplicatesModule: Module = {
     };
 
     router.get('/api/contact-duplicates/preview', 'location', (ctx) => {
+      const en = isEn(ctx);
       const { keep, from, access } = both(ctx, str(ctx.query.get('keep_id'), 'Behalten', { required: true, max: 64 }), str(ctx.query.get('from_id'), 'Zusammenführen', { required: true, max: 64 }));
       const cmp = compareFields(keep, from);
       const hidden = (key: string) => hiddenFieldsIn(access, 'contacts', { [key]: 1 }).length > 0;
@@ -159,24 +194,30 @@ export const contactDuplicatesModule: Module = {
       const k = countsFor(app, keep.id);
       const f = countsFor(app, from.id);
       return {
-        keep: brief(ctx.locationId, keep.id, access),
-        from: brief(ctx.locationId, from.id, access),
-        fields: mask(cmp.fields).map((r) => (r.key === 'assigned_to' ? { ...r, keep_label: owner(r.keep), from_label: owner(r.from) } : r)),
+        keep: brief(ctx.locationId, keep.id, access, en),
+        from: brief(ctx.locationId, from.id, access, en),
+        fields: mask(cmp.fields).map((r) => ({ ...r, label: en ? (FIELD_EN[r.label] ?? r.label) : r.label, ...(r.key === 'assigned_to' ? { keep_label: owner(r.keep), from_label: owner(r.from) } : {}) })),
         custom: mask(cmp.custom),
         tags: cmp.tags,
         reasons: pairReasons(
           db.get<DupRow>(`SELECT ${COLS} FROM contacts c WHERE c.id = ?`, keep.id)!,
           db.get<DupRow>(`SELECT ${COLS} FROM contacts c WHERE c.id = ?`, from.id)!,
         ).map((r) => ({ key: r, label: REASON_LABEL[r] })),
-        moves: Object.entries(f.labelled).map(([label, n]) => ({ label, from: n, keep: k.labelled[label] ?? 0 })),
+        moves: Object.entries(f.labelled).map(([label, n]) => ({ label: en ? (TABLE_EN[label] ?? label) : label, from: n, keep: k.labelled[label] ?? 0 })),
         other_links: f.other,
         dropped: f.dropped,
         frozen_invoices: frozen,
-        notes: [
-          ...(from.dnd && !keep.dnd ? ['„Nicht stören“ des zweiten Kontakts gilt für den zusammengeführten.'] : []),
-          ...(f.dropped ? [`${f.dropped} Einträge, die nur zum zweiten Kontakt gehören (z. B. Mitgliedschaften, Kurszugänge, Scores), fallen weg – „Rückgängig“ holt sie zurück.`] : []),
-          ...(frozen ? [`${frozen} festgeschriebene ${frozen === 1 ? 'Rechnung verliert' : 'Rechnungen verlieren'} die Verknüpfung (Rollen tauschen behält sie).`] : []),
-        ],
+        notes: en
+          ? [
+              ...(from.dnd && !keep.dnd ? ['“Do not disturb” from the second contact applies to the merged contact.'] : []),
+              ...(f.dropped ? [`${f.dropped} ${f.dropped === 1 ? 'record' : 'records'} belonging solely to the second contact (e.g. memberships, course access, scores) will be removed – “Undo” restores them.`] : []),
+              ...(frozen ? [`${frozen} finalised ${frozen === 1 ? 'invoice will lose its' : 'invoices will lose their'} link (swapping roles keeps it).`] : []),
+            ]
+          : [
+              ...(from.dnd && !keep.dnd ? ['„Nicht stören“ des zweiten Kontakts gilt für den zusammengeführten.'] : []),
+              ...(f.dropped ? [`${f.dropped} Einträge, die nur zum zweiten Kontakt gehören (z. B. Mitgliedschaften, Kurszugänge, Scores), fallen weg – „Rückgängig“ holt sie zurück.`] : []),
+              ...(frozen ? [`${frozen} festgeschriebene ${frozen === 1 ? 'Rechnung verliert' : 'Rechnungen verlieren'} die Verknüpfung (Rollen tauschen behält sie).`] : []),
+            ],
       };
     });
 

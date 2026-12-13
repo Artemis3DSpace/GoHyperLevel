@@ -7,10 +7,10 @@ import { act, Badge, Check, CodeBox, confirmAsk, Empty, Field, Input, Link, Moda
 import { MoreFields } from '../areas/fields';
 import { ProductBuyLink, StripeInvoiceBox, StripePaidBadge, StripeStatusBadge, useProductLinks, useStripePayments } from './Stripe';
 import { fmtNumber, useT } from '../i18n';
-import { AuditBox, CreditNoteModal, DocsBox, FinaliseModal, LegalFields, LockBar, PaymentModal, PaymentsBox, StateBadge, StornoModal, TYPE_LABEL, fromCents, numberLabel, toCents, useInvoiceSettings } from './InvoiceLegal';
+import { AuditBox, CreditNoteModal, DocsBox, FinaliseModal, LegalFields, LockBar, PaymentModal, PaymentsBox, StateBadge, StornoModal, TYPE_LABEL, docTitleText, fromCents, numberLabel, toCents, useInvoiceSettings } from './InvoiceLegal';
 
 /** The persisted status of a row that only carries it (children of a subscription template). */
-const STATUS: Record<string, [string, any]> = { draft: ['Draft', 'gray'], sent: ['open', 'yellow'], paid: ['paid', 'green'], void: ['cancelled', 'red'], accepted: ['accepted', 'green'] };
+const STATUS: Record<string, [string, any]> = { draft: ['Draft', 'gray'], sent: ['Open', 'yellow'], paid: ['Paid', 'green'], void: ['Cancelled', 'red'], accepted: ['Accepted', 'green'] };
 /** The server's document titles (Rechnung, Gutschrift …) are German message ids of the invoices catalog too. */
 
 const isOpen = (i: any) => i.state === 'open' || i.state === 'partially_paid';
@@ -42,7 +42,7 @@ export function Invoices() {
               if (r) navigate(`invoices/${r.id}`);
             }}
           >
-            + {kind === 'estimate' ? t('Offer') : t('Invoice')}
+            + {kind === 'estimate' ? t('Quote') : t('Invoice')}
           </button>
         )}
       </PageHead>
@@ -70,7 +70,7 @@ export function Invoices() {
                   <td>
                     <strong>{numberLabel(i)}</strong>
                     <div className="muted small">
-                      {i.doc_title !== 'Invoice' && i.doc_title !== 'Offer' ? `${t(i.doc_title)}${i.title ? ' · ' : ''}` : ''}
+                      {docTitleText(i.doc_title) !== 'Invoice' && docTitleText(i.doc_title) !== 'Offer' && docTitleText(i.doc_title) !== 'Quote' ? `${t(docTitleText(i.doc_title))}${i.title ? ' · ' : ''}` : ''}
                       {i.title}
                     </div>
                     {linkOf[i.id] && (
@@ -89,7 +89,7 @@ export function Invoices() {
                   <td>
                     <StateBadge i={i} />
                     {/* calendar days in the sub-account's zone (server): the due day itself is not overdue yet */}
-                    {i.days_overdue > 0 && <Badge tone="red">{t('overdue')}</Badge>}
+                    {i.days_overdue > 0 && <Badge tone="red">{t('Overdue')}</Badge>}
                     {i.recurring?.active && <Badge tone="purple">{t('Subscription')}</Badge>}
                     <StripePaidBadge p={stripePaid[i.id]} />
                   </td>
@@ -206,7 +206,7 @@ function InvoiceEditorFor({ id }: { id: string }) {
 
   return (
     <>
-      <PageHead title={`${t(i.doc_title)} ${i.number}`.trim()} sub={<StateBadge i={i} />}>
+      <PageHead title={`${t(docTitleText(i.doc_title))} ${i.number}`.trim()} sub={<StateBadge i={i} />}>
         <Link to="invoices" className="btn secondary">
           ← {t('Overview')}
         </Link>
@@ -220,7 +220,7 @@ function InvoiceEditorFor({ id }: { id: string }) {
             {t('View')} ↗
           </a>
         )}
-        {!draft && i.url && <ShareButton url={i.url} title={`${isQuote ? t('Offer') : t('Invoice')} ${i.number}`} />}
+        {!draft && i.url && <ShareButton url={i.url} title={`${isQuote ? t('Quote') : t('Invoice')} ${i.number}`} />}
         {draft && !isQuote && (
           <button className="btn secondary" data-tour="invoice-finalise" onClick={async () => (await save()) && setModal('finalise')}>
             <Icon name="lock" /> {t('Finalise')}
@@ -276,7 +276,7 @@ function InvoiceEditorFor({ id }: { id: string }) {
       <LockBar inv={i} />
       {draft && i.ref && (
         <div className="card notice-card">
-          {t('{title} for', { title: t(i.doc_title) })} <Link to={`invoices/${i.ref.id}`}>{i.ref.number}</Link> – {t('Amounts are booked as a deduction (negative).')}
+          {t('{title} for', { title: t(docTitleText(i.doc_title)) })} <Link to={`invoices/${i.ref.id}`}>{i.ref.number}</Link> – {t('Amounts are booked as a deduction (negative).')}
         </div>
       )}
 

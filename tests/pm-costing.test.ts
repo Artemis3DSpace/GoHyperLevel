@@ -229,7 +229,7 @@ describe('profitability', () => {
     expect(csv.status).toBe(200);
     const text = await csv.text();
     expect(text).toContain('Marge-Projekt,"5,00","5,00","300,00","200,00","500,00","200,00","50,00","250,00","250,00","50,00"');
-    expect(text.split('\r\n')[0]).toContain('Marge (%)');
+    expect(text.split('\r\n')[0]).toContain('Margin (%)');
   });
 });
 
