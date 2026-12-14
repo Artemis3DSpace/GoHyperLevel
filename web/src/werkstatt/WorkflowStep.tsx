@@ -22,7 +22,7 @@ export function PluginActionStep({ step, set }: { step: any; set: (p: any) => vo
       {l.data && !actions.length && (
         <p className="muted small">
           
-          No plugin with an automation step is currently active for the entire sub-account. You can find some in <Link to="workshop">{NAMES.werkstatt}</Link> or in <Link to="marktplatz">{NAMES.marktplatz}</Link>.
+          No plugin with an automation step is currently active for the entire sub-account. You can find some in <Link to="workshop">{NAMES.werkstatt}</Link> or in <Link to="marketplace">{NAMES.marktplatz}</Link>.
         </p>
       )}
       <Field label="Plugin action" hint="Only plugins enabled for the entire sub-account are listed – never private ones.">

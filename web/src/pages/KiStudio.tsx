@@ -10,42 +10,44 @@ import { ACTIVE, ByokNotice, ResultPreview, STATUS_LABEL, STATUS_TONE, connsFor,
  * Stability, ElevenLabs, Runway, Luma, or any other service via an HTTP template ("Eigene Anbieter").
  */
 
-type Tab = 'bild' | 'video' | 'audio' | 'sprache' | 'anbieter';
-const TAB_CAP: Record<Exclude<Tab, 'anbieter' | 'sprache'>, Capability> = { bild: 'image', video: 'video', audio: 'audio_music' };
+type Tab = 'image' | 'video' | 'audio' | 'speech' | 'providers';
+const LEGACY_TAB: Record<string, Tab> = { bild: 'image', sprache: 'speech', anbieter: 'providers' };
+const TAB_CAP: Record<Exclude<Tab, 'providers' | 'speech'>, Capability> = { image: 'image', video: 'video', audio: 'audio_music' };
 const PLACEHOLDER: Record<Capability, string> = {
-  image: 'z. B. Produktfoto a Kaffeetasse on Holztisch, Morgenlicht, geringe Schärfentiefe',
-  video: 'z. B. Langsame Kamerafahrt over a Café am Morgen, Dampf steigt from the Tasse, warmes Licht',
-  audio_music: 'z. B. Fröhliche Akustik-Gitarre, 100 BPM, for a Werbevideo, without Gesang',
-  audio_tts: 'Der Text, der gesprochen werden soll …',
-  stt: 'Optional: Fachbegriffe or Namen, the vorkommen',
+  image: 'e.g. Product photo of a coffee cup on a wooden table, morning light, shallow depth of field',
+  video: 'e.g. Slow camera pan over a café in the morning, steam rising from the cup, warm light',
+  audio_music: 'e.g. Upbeat acoustic guitar, 100 BPM, for a promotional video, no vocals',
+  audio_tts: 'The text to be spoken …',
+  stt: 'Optional: technical terms or names that appear',
 };
 
 export function KiStudio({ tab: initial }: { tab?: string }) {
-  const [tab, setTab] = useState<Tab>((['bild', 'video', 'audio', 'sprache', 'anbieter'].includes(initial ?? '') ? initial : 'bild') as Tab);
+  const mapped = initial ? (LEGACY_TAB[initial] ?? initial) : 'image';
+  const [tab, setTab] = useState<Tab>((['image', 'video', 'audio', 'speech', 'providers'].includes(mapped) ? mapped : 'image') as Tab);
   const [speech, setSpeech] = useState<'audio_tts' | 'stt'>('audio_tts');
   const meta = useLoad(() => api.get<GenMeta>('/api/genmedia/meta'), []);
-  const cap: Capability | null = tab === 'anbieter' ? null : tab === 'sprache' ? speech : TAB_CAP[tab];
+  const cap: Capability | null = tab === 'providers' ? null : tab === 'speech' ? speech : TAB_CAP[tab];
   const go = (t: string) => {
     setTab(t as Tab);
-    navigate(`ki-studio/${t}`);
+    navigate(`media-studio/${t}`);
   };
   return (
     <div className="gm-page">
-      <PageHead title="AI studio" sub="Bilder, Videos, Musik and Sprache – with your eigenen KI-Anbieter and jedem Modell, the er anbietet." />
+      <PageHead title="Media studio" sub="Images, videos, music and speech – with your own AI providers and any model they offer." />
       <Tabs
         value={tab}
         onChange={go}
         tabs={[
-          ['bild', 'Image'],
+          ['image', 'Image'],
           ['video', 'Video'],
           ['audio', 'Audio'],
-          ['sprache', 'Language'],
-          ['anbieter', 'Custom providers'],
+          ['speech', 'Speech'],
+          ['providers', 'Custom providers'],
         ]}
       />
       {meta.loading && !meta.data ? (
         <Spinner />
-      ) : tab === 'anbieter' ? (
+      ) : tab === 'providers' ? (
         <Templates meta={meta.data} onChange={meta.reload} />
       ) : (
         <>

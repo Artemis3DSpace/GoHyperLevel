@@ -104,7 +104,7 @@ function Shortcuts() {
 }
 
 /** Pages with their own gestures or scroll areas: no pull-to-refresh there. */
-const PTR_OFF = /^\/app\/(canvas|workspace|boards|wiki|team-chat|werkstatt|video-studio|ki-studio|funnels\/|forms\/|workflows\/|campaigns\/.|courses\/.)/;
+const PTR_OFF = /^\/app\/(canvas|workspace|boards|wiki|team-chat|workshop|werkstatt|marketplace|marktplatz|video-studio|media-studio|ki-studio|funnels\/|forms\/|workflows\/|campaigns\/.|courses\/.)/;
 const PTR_SKIP = '.modal-bg, textarea, input, select, canvas, iframe, [contenteditable="true"], [data-no-ptr], .kanban, .agent-panel, .tour-layer';
 const TRIGGER = 64;
 

@@ -140,7 +140,7 @@ function MarktList() {
 
 function MarktCard({ p }: { p: Card }) {
   return (
-    <Link to={`marktplatz/${p.id}`} className="card mk-card" tour="mk-card">
+    <Link to={`marketplace/${p.id}`} className="card mk-card" tour="mk-card">
       {p.screenshots[0] && <img className="mk-shot" src={p.screenshots[0]} alt="" loading="lazy" />}
       <div className="row" style={{ flexWrap: 'nowrap', gap: 10 }}>
         <span className="wk-ico">
@@ -179,7 +179,7 @@ function MarktDetail({ id }: { id: string }) {
   const [tab, setTab] = useState('');
   const p = r.data;
   if (r.loading && !p) return <Spinner />;
-  if (!p) return <Empty action={<Link to="marktplatz">To {NAMES.marktplatz}</Link>}>{r.error || 'Plugin not found.'}</Empty>;
+  if (!p) return <Empty action={<Link to="marketplace">To {NAMES.marktplatz}</Link>}>{r.error || 'Plugin not found.'}</Empty>;
   const admin = !!me.data?.admin;
   const manage = !!mgmt.data?.can_manage || admin;
   const entries = [
@@ -196,7 +196,7 @@ function MarktDetail({ id }: { id: string }) {
   return (
     <div className="mk-detail">
       <p>
-        <Link to="marktplatz">← {NAMES.marktplatz}</Link>
+        <Link to="marketplace">← {NAMES.marktplatz}</Link>
       </p>
       <div className="mk-head">
         <span className="wk-ico big">
@@ -606,7 +606,7 @@ function AdminCard({ p, onChange }: { p: Detail; onChange: () => void }) {
       )}
       {l.data?.[0] ? <ReviewView r={l.data[0]} /> : <p className="muted">No security review saved.</p>}
       <div className="actions">
-        <button className="btn danger small" onClick={() => confirmAsk(`Remove “${p.name}” from ${NAMES.marktplatz}? Existing installations will continue to run.`) && act(() => api.post(`/api/marktplatz/${p.id}/unpublish`), 'Removed from the marketplace').then((x) => x && (onChange(), navigate('marktplatz')))}>
+        <button className="btn danger small" onClick={() => confirmAsk(`Remove “${p.name}” from ${NAMES.marktplatz}? Existing installations will continue to run.`) && act(() => api.post(`/api/marktplatz/${p.id}/unpublish`), 'Removed from the marketplace').then((x) => x && (onChange(), navigate('marketplace')))}>
           
           From the {NAMES.marktplatz} nehmen
         </button>

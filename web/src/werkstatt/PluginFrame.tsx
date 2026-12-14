@@ -59,7 +59,7 @@ export function PluginPage() {
     return () => clearTimeout(t);
   }, []);
   const p = plugins.find((x) => x.id === id);
-  if (!p) return waited ? <Empty action={<Link to="marktplatz">To the market square</Link>}>This plugin is not active here.</Empty> : <Spinner />;
+  if (!p) return waited ? <Empty action={<Link to="marketplace">To the Marketplace</Link>}>This plugin is not active here.</Empty> : <Spinner />;
   return (
     <>
       <PageHead title={p.page?.title ?? p.name} sub={<>Plugin “{p.name}“ · Version {p.version}</>}>

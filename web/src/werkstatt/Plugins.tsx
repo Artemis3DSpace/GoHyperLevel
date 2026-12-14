@@ -451,7 +451,7 @@ export function PluginDetail({ id }: { id: string }) {
               </button>
             )}
             {p.scope === 'marketplace' && (
-              <Link to={`marktplatz/${p.id}`} className="btn secondary small">
+              <Link to={`marketplace/${p.id}`} className="btn secondary small">
                 Im {NAMES.marktplatz} ansehen
               </Link>
             )}

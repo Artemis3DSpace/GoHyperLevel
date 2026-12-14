@@ -20,7 +20,7 @@ export const NAMES = {
 export const CARD_TOOLS = ['ghl_build_from_wish', 'ghl_change_plugin', 'ghl_plugin_status'] as const;
 
 /** App routes (/app/<route>) of the two pages. */
-export const ROUTES = { werkstatt: 'workshop', marktplatz: 'marktplatz', plugin: 'plugin' } as const;
+export const ROUTES = { werkstatt: 'workshop', marktplatz: 'marketplace', plugin: 'plugin' } as const;
 
 /** Where a plugin is active: only for its author → the sub-account → the whole agency → listed in the Marktplatz. */
 export const PLUGIN_SCOPES = ['private', 'location', 'agency', 'marketplace'] as const;

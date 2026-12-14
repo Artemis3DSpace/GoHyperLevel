@@ -410,6 +410,6 @@ describe('the names live in one constant', () => {
   it('the menu entries (literals in main.tsx, parsed by the menu tests) match NAMES', () => {
     const main = readFileSync('web/src/main.tsx', 'utf8');
     expect(main).toContain(`['workshop', 'hammer', '${NAMES.werkstatt}', '*']`);
-    expect(main).toContain(`['marktplatz', 'store', '${NAMES.marktplatz}', '*']`);
+    expect(main).toContain(`['marketplace', 'store', '${NAMES.marktplatz}', '*']`);
   });
 });

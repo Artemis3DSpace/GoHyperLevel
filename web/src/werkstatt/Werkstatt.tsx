@@ -32,7 +32,7 @@ export function WerkstattPage() {
   return (
     <>
       <PageHead title={NAMES.werkstatt} sub="Wishes are built here – only for you at first, later for everyone.">
-        <Link to="marktplatz" className="btn secondary">
+        <Link to="marketplace" className="btn secondary">
           <Icon name="store" size={14} /> {NAMES.marktplatz}
         </Link>
         <button className="btn" data-tour="wk-new" onClick={() => openBuild()}>
