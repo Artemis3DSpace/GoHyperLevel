@@ -7,7 +7,7 @@ import { ABS_STATUS, ABS_TYPES, AbsenceModal, BalanceBlock, DecideModal, absLabe
 
 /** HR staff screens: employees (with the sealed sensitive block), absences, working-time overview, checklists. */
 
-const EMPLOYMENT: [string, string][] = [['full', 'Vollzeit'], ['part', 'Teilzeit'], ['mini', 'Minijob'], ['intern', 'Praktikum / Ausbildung'], ['freelance', 'Freie Mitarbeit']];
+const EMPLOYMENT: [string, string][] = [['full', 'Full-time'], ['part', 'Part-time'], ['mini', 'Minijob'], ['intern', 'Internship / Apprenticeship'], ['freelance', 'Freelance']];
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
 // --- employees --------------------------------------------------------------------------------------------------------------
@@ -23,17 +23,17 @@ export function HrEmployees({ canSensitive, defaultState, states }: { canSensiti
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 240 }}>
           <Field label="Search">
-            <Input value={q} onChange={setQ} placeholder="Name, Position, Abteilung …" />
+            <Input value={q} onChange={setQ} placeholder="Name, role, department …" />
           </Field>
         </div>
         <div style={{ width: 170 }}>
           <Field label="Status">
-            <Select value={status} onChange={setStatus} options={[['active', 'Active'], ['inactive', 'Ausgeschieden'], ['all', 'All']]} />
+            <Select value={status} onChange={setStatus} options={[['active', 'Active'], ['inactive', 'Left'], ['all', 'All']]} />
           </Field>
         </div>
         <div style={{ marginLeft: 'auto', marginBottom: 12 }}>
           <button className="btn" data-tour="hr-new-employee" onClick={() => setOpen({})}>
-            Mitarbeiter anlegen
+            Add employee
           </button>
         </div>
       </div>
@@ -44,11 +44,11 @@ export function HrEmployees({ canSensitive, defaultState, states }: { canSensiti
           <table className="t">
             <thead>
               <tr>
-                <th>Nr.</th>
+                <th>No.</th>
                 <th>Name</th>
-                <th>Beschäftigung</th>
-                <th>Eintritt</th>
-                <th className="num">Urlaub (frei / Anspruch)</th>
+                <th>Employment</th>
+                <th>Start date</th>
+                <th className="num">Leave (left / entitlement)</th>
                 <th>Login</th>
               </tr>
             </thead>
@@ -61,18 +61,18 @@ export function HrEmployees({ canSensitive, defaultState, states }: { canSensiti
                     <div className="muted small">{[e.position, e.department].filter(Boolean).join(' · ')}</div>
                   </td>
                   <td>
-                    {EMPLOYMENT.find(([k]) => k === e.employment_type)?.[1]} <span className="muted small">{qty(e.weekly_hours)} Std.</span>
+                    {EMPLOYMENT.find(([k]) => k === e.employment_type)?.[1]} <span className="muted small">{qty(e.weekly_hours)} hrs</span>
                   </td>
                   <td>{germanDate(e.start_date)}</td>
                   <td className="num">{e.vacation ? `${qty(e.vacation.available)} / ${qty(e.vacation.entitlement + e.vacation.carryover)}` : '–'}</td>
-                  <td>{e.user_id ? <Badge tone="green">verknüpft</Badge> : <span className="muted small">ohne Login</span>}</td>
+                  <td>{e.user_id ? <Badge tone="green">linked</Badge> : <span className="muted small">no login</span>}</td>
                 </tr>
               ))}
             </tbody>
           </table>
         </div>
       ) : (
-        <Empty action={<button className="btn" onClick={() => setOpen({})}>Ersten Mitarbeiter anlegen</button>}>Keine Mitarbeiter.</Empty>
+        <Empty action={<button className="btn" onClick={() => setOpen({})}>Add first employee</button>}>No employees.</Empty>
       )}
       {open && <EmployeeModal employee={open.id ? open : undefined} canSensitive={canSensitive} defaultState={defaultState} states={states} onClose={() => (setOpen(undefined), void list.reload())} />}
     </>
@@ -83,9 +83,9 @@ function EmployeeModal({ employee, canSensitive, defaultState, states, onClose }
   const [tab, setTab] = useState('data');
   const [created, setCreated] = useState<any>();
   const emp = created ?? employee;
-  const tabs: [string, string][] = emp ? [['data', 'Stammdaten'], ['vacation', 'Holiday'], ['docs', 'Unterlagen'], ['sensitive', 'Gehalt & sensible Daten'], ['lists', 'Checklists']] : [['data', 'Stammdaten']];
+  const tabs: [string, string][] = emp ? [['data', 'Master data'], ['vacation', 'Leave'], ['docs', 'Documents'], ['sensitive', 'Salary & sensitive data'], ['lists', 'Checklists']] : [['data', 'Master data']];
   return (
-    <Modal wide title={emp ? emp.name : 'Neuer Mitarbeiter'} onClose={onClose}>
+    <Modal wide title={emp ? emp.name : 'New employee'} onClose={onClose}>
       <Tabs tabs={tabs} value={tab} onChange={setTab} />
       {tab === 'data' && <EmployeeData employee={emp} defaultState={defaultState} states={states} onSaved={(e) => (e && !emp ? setCreated(e) : onClose())} />}
       {tab === 'vacation' && emp && <EmployeeVacation employee={emp} />}
@@ -118,7 +118,7 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
     status: e.status ?? 'active',
     user_id: e.user_id ?? '',
     manager_user_id: e.manager_user_id ?? '',
-    contact: e.contact_id ? { id: e.contact_id, name: 'Verknüpfter Kontakt' } : null,
+    contact: e.contact_id ? { id: e.contact_id, name: 'Linked contact' } : null,
     notes: e.notes ?? '',
   });
   const set = (k: string) => (v: any) => setF((s: any) => ({ ...s, [k]: v }));
@@ -128,23 +128,23 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
       <div className="grid3">
         <Field label="First name"><Input value={f.first_name} onChange={set('first_name')} /></Field>
         <Field label="Last name"><Input value={f.last_name} onChange={set('last_name')} /></Field>
-        <Field label="Status"><Select value={f.status} onChange={set('status')} options={[['active', 'Active'], ['inactive', 'Ausgeschieden']]} /></Field>
+        <Field label="Status"><Select value={f.status} onChange={set('status')} options={[['active', 'Active'], ['inactive', 'Left']]} /></Field>
         <Field label="Email"><Input type="email" value={f.email} onChange={set('email')} /></Field>
         <Field label="Phone"><Input value={f.phone} onChange={set('phone')} /></Field>
         <Field label="Employment"><Select value={f.employment_type} onChange={set('employment_type')} options={EMPLOYMENT} /></Field>
-        <Field label="Item"><Input value={f.position} onChange={set('position')} /></Field>
-        <Field label="Abteilung"><Input value={f.department} onChange={set('department')} /></Field>
-        <Field label="Kündigungsfrist"><Input value={f.notice_period} onChange={set('notice_period')} placeholder="z. B. 4 Wochen zum Monatsende" /></Field>
-        <Field label="Eintritt"><Input type="date" value={f.start_date} onChange={set('start_date')} /></Field>
-        <Field label="Ende der Probezeit"><Input type="date" value={f.probation_end} onChange={set('probation_end')} /></Field>
-        <Field label="Austritt"><Input type="date" value={f.end_date} onChange={set('end_date')} /></Field>
-        <Field label="Wochenstunden"><Input value={f.weekly_hours} onChange={set('weekly_hours')} inputMode="decimal" /></Field>
-        <Field label="Urlaubstage pro Jahr"><Input value={f.vacation_days} onChange={set('vacation_days')} inputMode="decimal" /></Field>
-        <Field label="Feiertage in" hint={`Leer = Standard (${states[defaultState] ?? defaultState})`}>
+        <Field label="Role"><Input value={f.position} onChange={set('position')} /></Field>
+        <Field label="Department"><Input value={f.department} onChange={set('department')} /></Field>
+        <Field label="Notice period"><Input value={f.notice_period} onChange={set('notice_period')} placeholder="e.g. 4 weeks to the end of the month" /></Field>
+        <Field label="Start date"><Input type="date" value={f.start_date} onChange={set('start_date')} /></Field>
+        <Field label="End of probation"><Input type="date" value={f.probation_end} onChange={set('probation_end')} /></Field>
+        <Field label="End date"><Input type="date" value={f.end_date} onChange={set('end_date')} /></Field>
+        <Field label="Weekly hours"><Input value={f.weekly_hours} onChange={set('weekly_hours')} inputMode="decimal" /></Field>
+        <Field label="Annual leave days"><Input value={f.vacation_days} onChange={set('vacation_days')} inputMode="decimal" /></Field>
+        <Field label="Public holidays in" hint={`Empty = default (${states[defaultState] ?? defaultState})`}>
           <Select value={f.state} onChange={set('state')} placeholder="Default" options={Object.entries(states)} />
         </Field>
       </div>
-      <Field label="Arbeitstage">
+      <Field label="Working days">
         <div className="row">
           {WEEKDAYS.map((w, i) => (
             <Check key={w} checked={f.work_days.includes(i + 1)} onChange={(v) => set('work_days')(v ? [...f.work_days, i + 1].sort() : f.work_days.filter((x: number) => x !== i + 1))} label={w} />
@@ -152,17 +152,17 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
         </div>
       </Field>
       <div className="grid3">
-        <Field label="HyperLevel-Login" hint="Damit can the Person Urlaub beantragen and ihre Unterlagen sehen">
-          <Select value={f.user_id} onChange={set('user_id')} placeholder="– ohne Login –" options={userOpts} />
+        <Field label="HyperLevel login" hint="Allows the person to request leave and view their documents">
+          <Select value={f.user_id} onChange={set('user_id')} placeholder="– no login –" options={userOpts} />
         </Field>
-        <Field label="Vorgesetzte/r (genehmigt Anträge)">
-          <Select value={f.manager_user_id} onChange={set('manager_user_id')} placeholder="– keine/r –" options={userOpts} />
+        <Field label="Line manager (approves requests)">
+          <Select value={f.manager_user_id} onChange={set('manager_user_id')} placeholder="– none –" options={userOpts} />
         </Field>
-        <Field label="CRM-Kontakt" hint="Damit Workflows die Person erreichen">
+        <Field label="CRM contact" hint="So workflows can reach the person">
           <ContactPick value={f.contact} onChange={set('contact')} />
         </Field>
       </div>
-      <Field label="Interne Notizen (nur Personal)">
+      <Field label="Internal notes (HR only)">
         <Textarea value={f.notes} onChange={set('notes')} rows={2} />
       </Field>
       <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
@@ -176,7 +176,7 @@ function EmployeeData({ employee, defaultState, states, onSaved }: { employee?: 
             if (r) onSaved(employee ? undefined : r);
           }}
         >
-          Speichern
+          Save
         </button>
       </div>
     </>
@@ -198,33 +198,33 @@ function EmployeeVacation({ employee }: { employee: any }) {
   return (
     <>
       <div className="row" style={{ alignItems: 'center', marginBottom: 8 }}>
-        <strong>Urlaubskonto {year}</strong>
-        <button className="btn small secondary" aria-label="Vorjahr" onClick={() => (setYear(year - 1), setCarry(undefined), setAdj(undefined))}>‹</button>
-        <button className="btn small secondary" aria-label="Folgejahr" onClick={() => (setYear(year + 1), setCarry(undefined), setAdj(undefined))}>›</button>
-        <button className="btn small" style={{ marginLeft: 'auto' }} onClick={() => setModal(true)}>Abwesenheit eintragen</button>
+        <strong>Leave balance {year}</strong>
+        <button className="btn small secondary" aria-label="Previous year" onClick={() => (setYear(year - 1), setCarry(undefined), setAdj(undefined))}>‹</button>
+        <button className="btn small secondary" aria-label="Next year" onClick={() => (setYear(year + 1), setCarry(undefined), setAdj(undefined))}>›</button>
+        <button className="btn small" style={{ marginLeft: 'auto' }} onClick={() => setModal(true)}>Record absence</button>
       </div>
       <div className="row">
         <div className="card grow">
           <BalanceBlock b={x.balance} />
         </div>
         <div className="card grow">
-          <h3>Resturlaub und Korrektur {year}</h3>
+          <h3>Carry-over and adjustment {year}</h3>
           <div className="grid2" style={{ marginTop: 10 }}>
-            <Field label="Resturlaub aus dem Vorjahr (Tage)" hint={x.suggested_carryover === null ? 'in Eintrittsjahr gibt es keinen Übertrag.' : `Vorschlag: ${qty(x.suggested_carryover)} Tage`}>
+            <Field label="Carry-over from previous year (days)" hint={x.suggested_carryover === null ? 'There is no carry-over in the joining year.' : `Suggestion: ${qty(x.suggested_carryover)} days`}>
               <Input value={carryVal} onChange={setCarry} inputMode="decimal" />
             </Field>
-            <Field label="Korrektur (+/− Tage)">
+            <Field label="Adjustment (+/− days)">
               <Input value={adjVal} onChange={setAdj} inputMode="decimal" />
             </Field>
           </div>
           <div style={{ display: 'flex', gap: 8 }}>
             {x.suggested_carryover !== null && (
               <button className="btn small secondary" onClick={() => setCarry(String(x.suggested_carryover).replace('.', ','))}>
-                Vorschlag übernehmen
+                Apply suggestion
               </button>
             )}
             <button className="btn small" onClick={async () => (await act(() => api.put(`/api/hr/employees/${employee.id}/leave-years/${year}`, { carryover_days: Number(carryVal.replace(',', '.')), adjustment_days: Number(adjVal.replace(',', '.')) }), 'Saved')) && (setCarry(undefined), setAdj(undefined), refresh())}>
-              Speichern
+              Save
             </button>
           </div>
         </div>
@@ -245,7 +245,7 @@ function EmployeeVacation({ employee }: { employee: any }) {
           </tbody>
         </table>
       ) : (
-        <p className="muted">Keine Abwesenheiten in {year}.</p>
+        <p className="muted">No absences in {year}.</p>
       )}
       {modal && <AbsenceModal mode="hr" employeeId={employee.id} onClose={() => setModal(false)} onDone={() => (setModal(false), refresh())} />}
     </>
@@ -268,20 +268,21 @@ function EmployeeDocs({ employee, canSensitive }: { employee: any; canSensitive:
           rd.onerror = () => rej(new Error('The file could not be read'));
           rd.readAsDataURL(file);
         });
-        await act(() => api.post(`/api/hr/employees/${employee.id}/documents`, { name: file.name, data, category: cat, visibility: vis }), 'Hochgeladen');
+        await act(() => api.post(`/api/hr/employees/${employee.id}/documents`, { name: file.name, data, category: cat, visibility: vis }), 'Uploaded');
       }
       void list.reload();
     } finally {
       setBusy(false);
     }
   };
-  const VIS: Record<string, string> = { hr: 'Staff Only', employee: 'Mitarbeiter sieht es', sensitive: 'vertraulich' };
+  const VIS: Record<string, string> = { hr: 'HR only', employee: 'Visible to employee', sensitive: 'Confidential' };
+  const DOC_CAT: Record<string, string> = { vertrag: 'Contract', zeugnis: 'Reference', bescheinigung: 'Certificate', abrechnung: 'Payslip', sonstiges: 'Other' };
   return (
     <>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 170 }}>
           <Field label="Type">
-            <Select value={cat} onChange={setCat} options={[['vertrag', 'Vertrag'], ['zeugnis', 'Zeugnis'], ['bescheinigung', 'Bescheinigung'], ['abrechnung', 'Charged'], ['sonstiges', 'Other']]} />
+            <Select value={cat} onChange={setCat} options={[['vertrag', 'Contract'], ['zeugnis', 'Reference'], ['bescheinigung', 'Certificate'], ['abrechnung', 'Payslip'], ['sonstiges', 'Other']]} />
           </Field>
         </div>
         <div style={{ width: 210 }}>
@@ -305,14 +306,14 @@ function EmployeeDocs({ employee, canSensitive }: { employee: any; canSensitive:
                   </a>
                   <div className="mono muted small" title="SHA-256">{x.sha256.slice(0, 16)}…</div>
                 </td>
-                <td>{x.category}</td>
+                <td>{DOC_CAT[x.category] ?? x.category}</td>
                 <td>
                   <Badge tone={x.visibility === 'sensitive' ? 'red' : x.visibility === 'employee' ? 'green' : 'gray'}>{VIS[x.visibility]}</Badge>
                 </td>
                 <td className="muted small">{d(x.created_at)}</td>
                 <td style={{ textAlign: 'right' }}>
-                  <button className="btn small ghost danger-text" onClick={async () => confirmAsk(`${x.name} löschen?`) && (await act(() => api.del(`/api/hr/documents/${x.id}`), 'Deleted')) && void list.reload()}>
-                    Löschen
+                  <button className="btn small ghost danger-text" onClick={async () => confirmAsk(`Delete ${x.name}?`) && (await act(() => api.del(`/api/hr/documents/${x.id}`), 'Deleted')) && void list.reload()}>
+                    Delete
                   </button>
                 </td>
               </tr>
@@ -320,9 +321,9 @@ function EmployeeDocs({ employee, canSensitive }: { employee: any; canSensitive:
           </tbody>
         </table>
       ) : (
-        <Empty>Noch keine Unterlagen.</Empty>
+        <Empty>No documents yet.</Empty>
       )}
-      <p className="muted small">Verträge, Zeugnisse und Abrechnungen unterliegen Aufbewahrungsfristen (meist 6 bis 10 Jahre) – lösche nur, was du nicht mehr aufbewahren musst.</p>
+      <p className="muted small">Contracts, references and payslips are subject to statutory retention periods (usually 6 to 10 years) – only delete what you no longer need to retain.</p>
     </>
   );
 }
@@ -339,7 +340,7 @@ function EmployeeSensitive({ employee, canSensitive, onDeleted }: { employee: an
     return (
       <div className="bo-note" role="note">
         <Icon name="lock" size={16} />
-        <span>Diese Daten sehen nur Administratoren und die in Personal → Einstellungen freigegebenen Personen.</span>
+        <span>This data can only be viewed by administrators and people granted access under People → Settings.</span>
       </div>
     );
   if (!f) return r.error ? <p style={{ color: 'var(--red)' }}>{r.error}</p> : <Spinner />;
@@ -348,51 +349,51 @@ function EmployeeSensitive({ employee, canSensitive, onDeleted }: { employee: an
     <>
       <div className="bo-note compact" role="note">
         <Icon name="lock" size={16} />
-        <span>Verschlüsselt gespeichert. Das Ansehen und jede Änderung steht im Protokoll (ohne die Werte).</span>
+        <span>Stored encrypted. Viewing and every change is recorded in the log (without the values).</span>
       </div>
       <div className="grid3">
-        <Field label="Gehalt (€)">
+        <Field label="Salary (€)">
           <EuroInput value={f.salary} onChange={set('salary')} />
         </Field>
-        <Field label="je">
-          <Select value={f.salary_period} onChange={set('salary_period')} options={[['month', 'Month'], ['year', 'Year'], ['hour', 'Stunde']]} />
+        <Field label="per">
+          <Select value={f.salary_period} onChange={set('salary_period')} options={[['month', 'Month'], ['year', 'Year'], ['hour', 'Hour']]} />
         </Field>
-        <Field label="Geburtsdatum">
+        <Field label="Date of birth">
           <Input type="date" value={f.birth_date} onChange={set('birth_date')} />
         </Field>
         <Field label="IBAN">
           <Input value={f.iban} onChange={set('iban')} />
         </Field>
-        <Field label="Steuer-ID (11 Ziffern)">
+        <Field label="Tax ID (11 digits)">
           <Input value={f.tax_id} onChange={set('tax_id')} />
         </Field>
-        <Field label="Sozialversicherungsnummer">
+        <Field label="Social security number">
           <Input value={f.social_security_no} onChange={set('social_security_no')} />
         </Field>
-        <Field label="Steuerklasse">
+        <Field label="Tax class">
           <Input value={f.tax_class} onChange={set('tax_class')} />
         </Field>
-        <Field label="Krankenkasse">
+        <Field label="Health insurer">
           <Input value={f.health_insurance} onChange={set('health_insurance')} />
         </Field>
       </div>
       <div style={{ display: 'flex', justifyContent: 'space-between' }}>
         {employee.status === 'inactive' ? (
-          <button className="btn ghost danger-text" onClick={async () => confirmAsk(`${employee.name} mit allen Unterlagen endgültig löschen? Aufbewahrungsfristen beachten.`) && (await act(() => api.del(`/api/hr/employees/${employee.id}`), 'Deleted')) && onDeleted()}>
-            Mitarbeiter löschen
+          <button className="btn ghost danger-text" onClick={async () => confirmAsk(`Permanently delete ${employee.name} and all documents? Observe retention periods.`) && (await act(() => api.del(`/api/hr/employees/${employee.id}`), 'Deleted')) && onDeleted()}>
+            Delete employee
           </button>
         ) : (
-          <span className="muted small">Löschen ist erst nach „Ausgeschieden“ möglich.</span>
+          <span className="muted small">Deletion is only possible once status is “Left”.</span>
         )}
         <button
           className="btn"
           data-tour="hr-save-sensitive"
           onClick={async () => {
             const body = { salary_cents: f.salary === '' ? '' : parseEuro(f.salary), salary_period: f.salary_period, iban: f.iban, tax_id: f.tax_id, social_security_no: f.social_security_no, tax_class: f.tax_class, health_insurance: f.health_insurance, birth_date: f.birth_date };
-            if (await act(() => api.put(`/api/hr/employees/${employee.id}/sensitive`, body), 'Saved')) toast('Gespeichert and protokolliert');
+            if (await act(() => api.put(`/api/hr/employees/${employee.id}/sensitive`, body), 'Saved')) toast('Saved and logged');
           }}
         >
-          Speichern
+          Save
         </button>
       </div>
     </>
@@ -407,15 +408,15 @@ function EmployeeLists({ employee }: { employee: any }) {
     <>
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 280 }}>
-          <Field label="Checkliste starten">
+          <Field label="Start checklist">
             <Select value={t} onChange={setT} placeholder="Choose template" options={(tpl.data?.templates ?? []).map((x: any) => [x.id, `${x.kind === 'onboarding' ? 'Onboarding' : 'Offboarding'}: ${x.name}`] as [string, string])} />
           </Field>
         </div>
         <button className="btn" style={{ marginBottom: 12 }} disabled={!t} onClick={async () => (await act(() => api.post('/api/hr/checklists', { employee_id: employee.id, template_id: t }), 'Started')) && (setT(''), void lists.reload())}>
-          Starten
+          Start
         </button>
       </div>
-      {(lists.data ?? []).length ? (lists.data as any[]).map((c) => <ChecklistCard key={c.id} c={c} onChange={() => void lists.reload()} />) : <Empty>Keine Checklisten.</Empty>}
+      {(lists.data ?? []).length ? (lists.data as any[]).map((c) => <ChecklistCard key={c.id} c={c} onChange={() => void lists.reload()} />) : <Empty>No checklists.</Empty>}
     </>
   );
 }
@@ -439,11 +440,11 @@ export function HrAbsences() {
       <div className="row" style={{ alignItems: 'flex-end' }}>
         <div style={{ width: 170 }}>
           <Field label="Status">
-            <Select value={status} onChange={setStatus} options={[['requested', 'Beantragt'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['cancelled', 'Withdrawn'], ['all', 'All']]} />
+            <Select value={status} onChange={setStatus} options={[['requested', 'Requested'], ['approved', 'Approved'], ['rejected', 'Rejected'], ['cancelled', 'Withdrawn'], ['all', 'All']]} />
           </Field>
         </div>
         <div style={{ width: 220 }}>
-          <Field label="Member">
+          <Field label="Employee">
             <Select value={emp} onChange={setEmp} placeholder="All" options={(emps.data ?? []).map((e: any) => [e.id, e.name] as [string, string])} />
           </Field>
         </div>
@@ -454,7 +455,7 @@ export function HrAbsences() {
         </div>
         <div style={{ marginLeft: 'auto', marginBottom: 12 }}>
           <button className="btn" data-tour="hr-new-absence" onClick={() => setModal(true)}>
-            Abwesenheit eintragen
+            Record absence
           </button>
         </div>
       </div>
@@ -465,10 +466,10 @@ export function HrAbsences() {
           <table className="t">
             <thead>
               <tr>
-                <th>Mitarbeiter</th>
-                <th>Art</th>
-                <th>Zeitraum</th>
-                <th className="num">Tage</th>
+                <th>Employee</th>
+                <th>Type</th>
+                <th>Period</th>
+                <th className="num">Days</th>
                 <th>Status</th>
                 <th />
               </tr>
@@ -481,7 +482,7 @@ export function HrAbsences() {
                     {a.reason && <div className="muted small">{a.reason}</div>}
                   </td>
                   <td>
-                    {absLabel(a)} {a.certificate ? <Badge tone="blue">Attest</Badge> : null}
+                    {absLabel(a)} {a.certificate ? <Badge tone="blue">Doctor’s note</Badge> : null}
                   </td>
                   <td>{period(a)}</td>
                   <td className="num">{days(a.days)}</td>
@@ -493,17 +494,17 @@ export function HrAbsences() {
                     {a.status === 'requested' &&
                       (a.can_decide ? (
                         <>
-                          <button className="btn small" onClick={() => setDecide({ a, decision: 'approved' })}>Genehmigen</button>{' '}
-                          <button className="btn small secondary" onClick={() => setDecide({ a, decision: 'rejected' })}>Ablehnen</button>{' '}
+                          <button className="btn small" onClick={() => setDecide({ a, decision: 'approved' })}>Approve</button>{' '}
+                          <button className="btn small secondary" onClick={() => setDecide({ a, decision: 'rejected' })}>Reject</button>{' '}
                         </>
                       ) : (
-                        <span className="muted small">eigener Antrag{' '}</span>
+                        <span className="muted small">own request{' '}</span>
                       ))}
                     {['requested', 'approved'].includes(a.status) && (
                       <>
-                        <button className="btn small ghost" onClick={() => setEdit(a)}>Ändern</button>{' '}
-                        <button className="btn small ghost danger-text" onClick={async () => confirmAsk('Abwesenheit zurückziehen?') && (await act(() => api.post(`/api/hr/absences/${a.id}/cancel`, {}), 'Withdrawn')) && refresh()}>
-                          Zurückziehen
+                        <button className="btn small ghost" onClick={() => setEdit(a)}>Edit</button>{' '}
+                        <button className="btn small ghost danger-text" onClick={async () => confirmAsk('Withdraw absence?') && (await act(() => api.post(`/api/hr/absences/${a.id}/cancel`, {}), 'Withdrawn')) && refresh()}>
+                          Withdraw
                         </button>
                       </>
                     )}
@@ -514,7 +515,7 @@ export function HrAbsences() {
           </table>
         </div>
       ) : (
-        <Empty>Keine Abwesenheiten für diese Auswahl.</Empty>
+        <Empty>No absences for this selection.</Empty>
       )}
       {modal && <AbsenceModal mode="hr" employees={emps.data ?? []} onClose={() => setModal(false)} onDone={() => (setModal(false), refresh())} />}
       {decide && <DecideModal a={decide.a} decision={decide.decision} url={`/api/hr/absences/${decide.a.id}/${decide.decision === 'approved' ? 'approve' : 'reject'}`} onClose={() => setDecide(undefined)} onDone={() => (setDecide(undefined), refresh())} />}
@@ -528,28 +529,28 @@ function EditAbsence({ a, onClose, onDone }: { a: any; onClose: () => void; onDo
   const set = (k: string) => (v: any) => setF((s) => ({ ...s, [k]: v }));
   return (
     <Modal
-      title={`${a.employee_name}: Abwesenheit ändern`}
+      title={`${a.employee_name}: Edit absence`}
       onClose={onClose}
       footer={
         <>
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
-          <button className="btn" onClick={async () => (await act(() => api.patch(`/api/hr/absences/${a.id}`, f), 'Saved')) && onDone()}>Speichern</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
+          <button className="btn" onClick={async () => (await act(() => api.patch(`/api/hr/absences/${a.id}`, f), 'Saved')) && onDone()}>Save</button>
         </>
       }
     >
       <div className="grid2">
         <Field label="Type"><Select value={f.type} onChange={set('type')} options={ABS_TYPES} /></Field>
-        {f.type === 'other' && <Field label="Name"><Input value={f.label} onChange={set('label')} /></Field>}
+        {f.type === 'other' && <Field label="Label"><Input value={f.label} onChange={set('label')} /></Field>}
         <Field label="From"><Input type="date" value={f.start_date} onChange={set('start_date')} /></Field>
         <Field label="To"><Input type="date" value={f.end_date} onChange={set('end_date')} /></Field>
       </div>
       <div className="row">
-        <Check checked={f.half_start} onChange={set('half_start')} label="erster Tag halb" />
-        <Check checked={f.half_end} onChange={set('half_end')} label="letzter Tag halb" />
-        <Check checked={f.force} onChange={set('force')} label="also over the Anspruch hinaus" />
+        <Check checked={f.half_start} onChange={set('half_start')} label="First day half" />
+        <Check checked={f.half_end} onChange={set('half_end')} label="Last day half" />
+        <Check checked={f.force} onChange={set('force')} label="allow even if allowance is exceeded" />
       </div>
       {f.type !== 'sick' && (
-        <Field label="Anmerkung">
+        <Field label="Note">
           <Textarea value={f.reason} onChange={set('reason')} rows={2} />
         </Field>
       )}
@@ -587,21 +588,21 @@ export function HrWorkingTime() {
           <table className="t">
             <thead>
               <tr>
-                <th>Mitarbeiter</th>
-                <th className="num">Soll (Std.)</th>
-                <th className="num">Erfasst (Std.)</th>
-                <th className="num">Saldo</th>
-                <th className="num">Urlaub</th>
-                <th className="num">Krank</th>
-                <th className="num">Sonstiges</th>
-                <th className="num">Feiertage</th>
+                <th>Employee</th>
+                <th className="num">Target (hrs)</th>
+                <th className="num">Recorded (hrs)</th>
+                <th className="num">Balance</th>
+                <th className="num">Leave</th>
+                <th className="num">Sick</th>
+                <th className="num">Other</th>
+                <th className="num">Public holidays</th>
               </tr>
             </thead>
             <tbody>
               {x.employees.map((e: any) => (
                 <tr key={e.employee_id}>
                   <td>
-                    <strong>{e.name}</strong> <span className="muted small">{qty(e.weekly_hours)} Std./Woche</span>
+                    <strong>{e.name}</strong> <span className="muted small">{qty(e.weekly_hours)} hrs/week</span>
                   </td>
                   <td className="num">{qty(e.target_hours)}</td>
                   <td className="num">{e.tracked_hours === null ? '–' : qty(e.tracked_hours)}</td>
@@ -616,10 +617,10 @@ export function HrWorkingTime() {
           </table>
         </div>
       ) : (
-        <Empty>Keine aktiven Mitarbeiter.</Empty>
+        <Empty>No active employees.</Empty>
       )}
       <p className="muted small">
-        Soll = Wochenstunden verteilt auf die Arbeitstage, ohne Feiertage und genehmigte Abwesenheiten. {x && !x.tracking_connected ? 'Die Zeiterfassung ist nicht verbunden – erfasste Stunden erscheinen hier, sobald ein Zeiterfassungs-Modul sie liefert (siehe docs/backoffice.md).' : 'Die erfassten Stunden kommen aus der Zeiterfassung.'}
+        Target = weekly hours distributed across working days, excluding public holidays and approved absences. {x && !x.tracking_connected ? 'Time tracking is not connected – recorded hours appear here once a time-tracking module provides them (see docs/backoffice.md).' : 'Recorded hours come from Time tracking.'}
       </p>
     </>
   );
@@ -636,20 +637,20 @@ function ChecklistCard({ c, onChange }: { c: any; onChange: () => void }) {
           {c.name} <Badge tone={c.status === 'done' ? 'green' : 'blue'}>{done} / {c.items.length}</Badge>
         </h3>
         <button className="btn small ghost danger-text" onClick={async () => confirmAsk('Delete the checklist?') && (await act(() => api.del(`/api/hr/checklists/${c.id}`))) && onChange()}>
-          Löschen
+          Delete
         </button>
       </div>
       {c.items.map((i: any) => (
         <label key={i.id} className="check">
           <input type="checkbox" checked={i.done} onChange={async (ev) => (await act(() => api.post(`/api/hr/checklists/${c.id}/items/${i.id}`, { done: ev.target.checked }))) && onChange()} /> {i.title}
-          <span className="muted small"> · {ASSIGNEE[i.assignee] ?? i.assignee}{i.due ? `, bis ${germanDate(i.due)}` : ''}{i.done && i.done_by ? `, erledigt von ${i.done_by}` : ''}</span>
+          <span className="muted small"> · {ASSIGNEE[i.assignee] ?? i.assignee}{i.due ? `, due ${germanDate(i.due)}` : ''}{i.done && i.done_by ? `, completed by ${i.done_by}` : ''}</span>
         </label>
       ))}
     </div>
   );
 }
 
-const ASSIGNEE: Record<string, string> = { hr: 'HR Office', employee: 'Mitarbeiter/in', manager: 'Vorgesetzte/r', it: 'IT / Technik' };
+const ASSIGNEE: Record<string, string> = { hr: 'HR Office', employee: 'Employee', manager: 'Line manager', it: 'IT / Tech' };
 
 export function HrChecklists() {
   const tpl = useLoad(() => api.get('/api/hr/checklist-templates'), []);
@@ -660,10 +661,10 @@ export function HrChecklists() {
     <>
       <div className="card" style={{ marginBottom: 14 }} data-tour="hr-templates">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ margin: 0 }}>Vorlagen</h2>
-          <button className="btn small" onClick={() => setEdit({ kind: 'onboarding', name: '', items: [{ title: '', assignee: 'hr', due_days: 0 }] })}>Vorlage anlegen</button>
+          <h2 style={{ margin: 0 }}>Templates</h2>
+          <button className="btn small" onClick={() => setEdit({ kind: 'onboarding', name: '', items: [{ title: '', assignee: 'hr', due_days: 0 }] })}>Create template</button>
         </div>
-        <p className="muted small">Starte eine Checkliste im Mitarbeiter-Dialog unter „Checklisten“. Die Fristen zählen ab Eintritt (Onboarding) bzw. Austritt (Offboarding).</p>
+        <p className="muted small">Start a checklist in an employee’s modal under “Checklists”. Deadlines count from the start date (onboarding) or end date (offboarding).</p>
         <div className="bo-scroll"><table className="t">
           <tbody>
             {templates.map((t) => (
@@ -674,17 +675,17 @@ export function HrChecklists() {
                 <td>
                   <Badge tone={t.kind === 'onboarding' ? 'green' : 'purple'}>{t.kind === 'onboarding' ? 'Onboarding' : 'Offboarding'}</Badge>
                 </td>
-                <td className="muted small">{t.items.length} Punkte</td>
+                <td className="muted small">{t.items.length} items</td>
                 <td style={{ textAlign: 'right' }}>
-                  <button className="btn small secondary" onClick={() => setEdit(t)}>Bearbeiten</button>
+                  <button className="btn small secondary" onClick={() => setEdit(t)}>Edit</button>
                 </td>
               </tr>
             ))}
           </tbody>
         </table></div>
       </div>
-      <h2>Laufende Checklisten</h2>
-      {(lists.data ?? []).length ? (lists.data as any[]).map((c) => <ChecklistCard key={c.id} c={c} onChange={() => void lists.reload()} />) : <Empty>Keine offenen Checklisten.</Empty>}
+      <h2>Active checklists</h2>
+      {(lists.data ?? []).length ? (lists.data as any[]).map((c) => <ChecklistCard key={c.id} c={c} onChange={() => void lists.reload()} />) : <Empty>No active checklists.</Empty>}
       {edit && <TemplateModal t={edit} onClose={() => setEdit(undefined)} onDone={() => (setEdit(undefined), void tpl.reload())} />}
     </>
   );
@@ -701,12 +702,12 @@ function TemplateModal({ t, onClose, onDone }: { t: any; onClose: () => void; on
       footer={
         <>
           {t.id && (
-            <button className="btn ghost danger-text" onClick={async () => confirmAsk('Vorlage delete? Laufende Checklisten bleiben.') && (await act(() => api.del(`/api/hr/checklist-templates/${t.id}`), 'Deleted')) && onDone()}>
-              Löschen
+            <button className="btn ghost danger-text" onClick={async () => confirmAsk('Delete template? Active checklists will remain.') && (await act(() => api.del(`/api/hr/checklist-templates/${t.id}`), 'Deleted')) && onDone()}>
+              Delete
             </button>
           )}
           <span style={{ flex: 1 }} />
-          <button className="btn secondary" onClick={onClose}>Abbrechen</button>
+          <button className="btn secondary" onClick={onClose}>Cancel</button>
           <button
             className="btn"
             onClick={async () => {
@@ -714,21 +715,21 @@ function TemplateModal({ t, onClose, onDone }: { t: any; onClose: () => void; on
               if (await act(() => (t.id ? api.patch(`/api/hr/checklist-templates/${t.id}`, body) : api.post('/api/hr/checklist-templates', body)), 'Saved')) onDone();
             }}
           >
-            Speichern
+            Save
           </button>
         </>
       }
     >
       <div className="grid2">
         <Field label="Name"><Input value={f.name} onChange={(v) => setF({ ...f, name: v })} /></Field>
-        <Field label="Type"><Select value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={[['onboarding', 'Onboarding (ab Eintritt)'], ['offboarding', 'Offboarding (ab Austritt)']]} /></Field>
+        <Field label="Type"><Select value={f.kind} onChange={(v) => setF({ ...f, kind: v })} options={[['onboarding', 'Onboarding (from start date)'], ['offboarding', 'Offboarding (from end date)']]} /></Field>
       </div>
       <table className="t">
         <thead>
           <tr>
-            <th>Punkt</th>
-            <th style={{ width: 170 }}>Zuständig</th>
-            <th style={{ width: 120 }}>Frist (Tage)</th>
+            <th>Item</th>
+            <th style={{ width: 170 }}>Assignee</th>
+            <th style={{ width: 120 }}>Deadline (days)</th>
             <th />
           </tr>
         </thead>
@@ -747,8 +748,8 @@ function TemplateModal({ t, onClose, onDone }: { t: any; onClose: () => void; on
           ))}
         </tbody>
       </table>
-      <button className="btn small secondary" style={{ marginTop: 8 }} onClick={() => setF((s) => ({ ...s, items: [...s.items, { title: '', assignee: 'hr', due_days: '0' }] }))}>+ Punkt</button>
-      <p className="muted small">Frist in Tagen relativ zum Eintritts- bzw. Austrittsdatum; negativ = davor (−7: eine Woche vorher).</p>
+      <button className="btn small secondary" style={{ marginTop: 8 }} onClick={() => setF((s) => ({ ...s, items: [...s.items, { title: '', assignee: 'hr', due_days: '0' }] }))}>+ Item</button>
+      <p className="muted small">Deadline in days relative to the start or end date; negative = before (−7: one week earlier).</p>
     </Modal>
   );
 }

@@ -45,7 +45,7 @@ export interface Snapshot {
 
 export class TooBig extends Error {
   constructor() {
-    super('Zu viele verknüpfte Datensätze für den Papierkorb');
+    super('Too many linked records for Trash');
   }
 }
 
@@ -278,20 +278,20 @@ export function kidCounts(kids: Record<string, Row[]> | undefined): Record<strin
 }
 
 export const KID_NOUNS: Record<string, [string, string]> = {
-  notes: ['Notiz', 'Notizen'],
-  tasks: ['Aufgabe', 'Aufgaben'],
-  opportunities: ['Deal', 'Deals'],
-  appointments: ['Termin', 'Termine'],
-  conversations: ['Konversation', 'Konversationen'],
-  messages: ['Nachricht', 'Nachrichten'],
-  activities: ['Aktivität', 'Aktivitäten'],
-  form_submissions: ['Formular-Einsendung', 'Formular-Einsendungen'],
-  funnel_pages: ['Seite', 'Seiten'],
-  workflow_versions: ['Version', 'Versionen'],
-  workflow_runs: ['Workflow-Lauf', 'Workflow-Läufe'],
-  canvas_elements: ['Element', 'Elemente'],
-  invoices: ['Rechnung', 'Rechnungen'],
-  tickets: ['Ticket', 'Tickets'],
+  notes: ['note', 'notes'],
+  tasks: ['task', 'tasks'],
+  opportunities: ['deal', 'deals'],
+  appointments: ['appointment', 'appointments'],
+  conversations: ['conversation', 'conversations'],
+  messages: ['message', 'messages'],
+  activities: ['activity', 'activities'],
+  form_submissions: ['form submission', 'form submissions'],
+  funnel_pages: ['page', 'pages'],
+  workflow_versions: ['version', 'versions'],
+  workflow_runs: ['workflow run', 'workflow runs'],
+  canvas_elements: ['element', 'elements'],
+  invoices: ['invoice', 'invoices'],
+  tickets: ['ticket', 'tickets'],
 };
 
 export function kidsText(counts: Record<string, number>, max = 4): string {
@@ -305,6 +305,6 @@ export function kidsText(counts: Record<string, number>, max = 4): string {
     .filter(Boolean) as string[];
   const rest = Object.entries(counts).filter(([t, n]) => n > 0 && !KID_NOUNS[t]).reduce((s, [, n]) => s + n, 0);
   const shown = parts.slice(0, max);
-  if (rest || parts.length > max) shown.push('weitere Einträge');
+  if (rest || parts.length > max) shown.push('further entries');
   return shown.join(', ');
 }

@@ -11,7 +11,7 @@ import { MoreFields } from '../areas/fields';
 
 // German labels (message ids of the helpdesk catalog), shown through t()
 const DAYS: [string, string][] = [['mon', 'Monday'], ['tue', 'Tuesday'], ['wed', 'Wednesday'], ['thu', 'Thursday'], ['fri', 'Friday'], ['sat', 'Saturday'], ['sun', 'Sunday']];
-const PRIOS: [string, string][] = [['dringend', 'Urgent'], ['hoch', 'Up'], ['normal', 'Normal'], ['niedrig', 'Low']];
+const PRIOS: [string, string][] = [['dringend', 'Urgent'], ['hoch', 'High'], ['normal', 'Normal'], ['niedrig', 'Low']];
 const KINDS: [string, string][] = [['new', 'New'], ['open', 'Open / in progress'], ['waiting', 'Waiting'], ['resolved', 'Resolved'], ['closed', 'Closed']];
 const SIGNALS: [string, string][] = [
   ['open_tickets', 'Open tickets'],

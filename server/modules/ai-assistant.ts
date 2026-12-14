@@ -215,7 +215,7 @@ export const aiAssistantModule: Module = {
     /** One AI call: enabled + key + budget checks, the request, and a log row whatever happens. */
     const runAi = async (input: RunInput) => {
       const { settings } = load(input.locationId);
-      if (!settings.enabled) throw new HttpError(409, 'Der KI-Assistent ist aus (Einstellungen → KI-Assistent).');
+      if (!settings.enabled) throw new HttpError(409, 'The AI assistant is off (Settings → AI assistant).');
       const alt = altProvider(input.locationId, input.purpose, input.userId);
       const apiKey = alt ? alt.apiKey : keyFor(input.locationId);
       if (!apiKey) throw new HttpError(409, `Kein ${alt ? alt.label : 'Anthropic'}-API-Schlüssel hinterlegt (Einstellungen → KI-Assistent).`);
@@ -266,7 +266,7 @@ export const aiAssistantModule: Module = {
     /** Why no AI call would go through right now (off, no key, budget used up), or null – checked before taking a phone call. */
     app.services.aiReady = (locId: string): string | null => {
       const { settings } = load(locId);
-      if (!settings.enabled) return 'Der KI-Assistent ist aus.';
+      if (!settings.enabled) return 'The AI assistant is off.';
       if (!hasKey(locId)) return `Kein ${altProvider(locId)?.label ?? 'Anthropic'}-API-Schlüssel hinterlegt.`;
       const used = usageSince(locId, monthStart(tzOf(locId)));
       return budgetProblem(settings, { cost_micros: used.cost, tokens: used.tokens });

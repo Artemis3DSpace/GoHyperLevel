@@ -11,7 +11,7 @@ import { SortableGrid } from '../sortable/Sortable';
 /** Google reviews: panel on the Bewertungen page and the connection settings. */
 
 const stars = (n: number) => '★'.repeat(Math.round(n)) + '☆'.repeat(5 - Math.round(n));
-const de = (n: number, digits = 1) => n.toLocaleString('de-DE', { minimumFractionDigits: digits, maximumFractionDigits: digits });
+const de = (n: number, digits = 1) => n.toLocaleString('en-GB', { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 /** Small trend line: history in the muted ink, the latest value in the accent; every point has a hover title. */
 function Sparkline({ points, label, format }: { points: { day: string; v: number }[]; label: string; format: (v: number) => string }) {
@@ -26,7 +26,7 @@ function Sparkline({ points, label, format }: { points: { day: string; v: number
   const y = (v: number) => (max === min ? h / 2 : h - pad - ((v - min) / (max - min)) * (h - pad * 2));
   const last = points[points.length - 1];
   return (
-    <svg className="spark" viewBox={`0 0 ${w} ${h}`} width="100%" height={h} role="img" aria-label={`${label}: ${format(points[0].v)} am ${day(points[0].day)} bis ${format(last.v)} am ${day(last.day)}`}>
+    <svg className="spark" viewBox={`0 0 ${w} ${h}`} width="100%" height={h} role="img" aria-label={`${label}: ${format(points[0].v)} on ${day(points[0].day)} to ${format(last.v)} on ${day(last.day)}`}>
       <polyline points={points.map((p, i) => `${x(i)},${y(p.v)}`).join(' ')} fill="none" stroke="var(--muted)" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
       <circle cx={x(points.length - 1)} cy={y(last.v)} r="4" fill="var(--brand)" stroke="var(--panel)" strokeWidth="2" />
       {points.map((p, i) => (
@@ -45,7 +45,7 @@ function Delta({ value, unit, since, digits = 0 }: { value: number | undefined; 
   return (
     <span className={`delta ${flat ? '' : up ? 'up' : 'down'}`}>
       {!flat && <Icon name={up ? 'trendUp' : 'trendDown'} size={13} />} {up ? '+' : ''}
-      {de(value, digits)} {unit} seit {day(since)}
+      {de(value, digits)} {unit} since {day(since)}
     </span>
   );
 }
@@ -77,7 +77,7 @@ export function GoogleReviewsPanel() {
           </h2>
           <div className="muted small">
             {g.place?.address}
-            {g.last_sync_at ? ` · zuletzt abgerufen ${dt(g.last_sync_at)}` : ''}
+            {g.last_sync_at ? ` · last fetched ${dt(g.last_sync_at)}` : ''}
             {g.last_error ? <span style={{ color: 'var(--red)' }}> · {g.last_error}</span> : null}
           </div>
         </div>
@@ -109,12 +109,12 @@ export function GoogleReviewsPanel() {
       </div>
       <SortableGrid id="google-reviews.stats" className="stats" style={{ marginTop: 12 }}>
         <Stat
-          label="Google review"
+          label="Google rating"
           value={g.rating != null ? `${de(g.rating)} ★` : '–'}
           sub={
             <>
               <Delta value={g.change?.rating} unit="★" since={g.change?.since} digits={1} />
-              <Sparkline points={trend.map((t) => ({ day: t.day, v: t.rating }))} label="Durchschnitt" format={(v) => `${de(v)} ★`} />
+              <Sparkline points={trend.map((t) => ({ day: t.day, v: t.rating }))} label="Average" format={(v) => `${de(v)} ★`} />
             </>
           }
         />
@@ -136,7 +136,7 @@ export function GoogleReviewsPanel() {
             <div key={r.id} className={`g-review${r.rating <= 3 ? ' low' : ''}`}>
               <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                 <span>
-                  <span className="g-stars" aria-label={`${r.rating} von 5 Sternen`}>
+                  <span className="g-stars" aria-label={`${r.rating} out of 5 stars`}>
                     {stars(r.rating)}
                   </span>{' '}
                   {r.author_url ? (
@@ -150,20 +150,20 @@ export function GoogleReviewsPanel() {
                 </span>
                 <span className="actions">
                   <Badge>Google</Badge>
-                  {r.contact_id && <Link to={`contacts/${r.contact_id}`}>Kontakt</Link>}
+                  {r.contact_id && <Link to={`contacts/${r.contact_id}`}>Contact</Link>}
                   {!(business && String(r.review_key).startsWith('accounts/')) && (
                     <a className="btn small secondary" href={r.link} target="_blank" rel="noopener noreferrer" title="Opens the review on Google – as the profile owner you can reply there">
-                      Auf Google antworten
+                      Reply on Google
                     </a>
                   )}
                 </span>
               </div>
-              {r.text ? <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{r.text}</p> : <p className="muted small" style={{ margin: '6px 0 0' }}>(ohne Text)</p>}
+              {r.text ? <p style={{ margin: '6px 0 0', whiteSpace: 'pre-wrap' }}>{r.text}</p> : <p className="muted small" style={{ margin: '6px 0 0' }}>(no text)</p>}
               {business && String(r.review_key).startsWith('accounts/') ? (
                 <GoogleReply review={r} onSaved={replaced} cfg={replyCfg.data} />
               ) : r.reply_text ? (
                 <div className="g-reply">
-                  <div className="muted small">Antwort des Inhabers</div>
+                  <div className="muted small">Owner’s reply</div>
                   <p style={{ margin: '2px 0 0', whiteSpace: 'pre-wrap' }}>{r.reply_text}</p>
                 </div>
               ) : (
@@ -173,7 +173,7 @@ export function GoogleReviewsPanel() {
           ))}
         </div>
       ) : (
-        <p className="muted">Noch keine Rezensionen abgerufen.</p>
+        <p className="muted">No reviews fetched yet.</p>
       )}
       <p className="muted small" style={{ marginBottom: 0 }}>
         {business
@@ -207,7 +207,7 @@ export function GoogleReviewSettings() {
     setBusy('');
     if (!r) return;
     data.setData(r);
-    if (r.sync?.error) toast(`Gespeichert, aber der Abruf klappte nicht: ${r.sync.error}`);
+    if (r.sync?.error) toast(`Saved, but could not fetch reviews: ${r.sync.error}`);
     else if (r.sync) toast(`Connected: ${String(r.sync.rating ?? '–')} ★ from ${r.sync.total ?? 0} reviews`);
     else toast('Saved');
   };
@@ -223,12 +223,12 @@ export function GoogleReviewSettings() {
       <Field label="Google Places API key" hint={<>Google Cloud Console → APIs & Services → enable “Places API (New)” → Credentials → create an API key and restrict it to the Places API. Stored encrypted. <SignupLink id="google_cloud" /></>}>
         <Input type="password" value={key} onChange={setKey} placeholder="AIza…" autoComplete="new-password" />
       </Field>
-      <Field label="Place ID" hint={s.place_name ? `${s.place_name}${s.place_address ? ` · ${s.place_address}` : ''}` : 'with „Place ID finden“ suchen or direkt eintragen (beginnt meist with ChIJ).'}>
+      <Field label="Place ID" hint={s.place_name ? `${s.place_name}${s.place_address ? ` · ${s.place_address}` : ''}` : 'Search with “Find Place ID” or enter directly (usually starts with ChIJ).'}>
         <Input value={placeId} onChange={setPlaceId} placeholder="ChIJ…" />
       </Field>
       <div className="row" style={{ alignItems: 'center' }}>
         <div className="grow">
-          <Input value={query} onChange={setQuery} placeholder="Firmenname and Ort, z. B. Malerei Muster Berlin" onKeyDown={(e) => e.key === 'Enter' && query && document.getElementById('g-find')?.click()} />
+          <Input value={query} onChange={setQuery} placeholder="Business name and city, e.g. Sample Decorators London" onKeyDown={(e) => e.key === 'Enter' && query && document.getElementById('g-find')?.click()} />
         </div>
         <button
           id="g-find"
@@ -241,7 +241,7 @@ export function GoogleReviewSettings() {
             if (r) setFound(r);
           }}
         >
-          Place ID finden
+          Find Place ID
         </button>
       </div>
       {found && (
@@ -265,7 +265,7 @@ export function GoogleReviewSettings() {
                   void save({ place_id: p.place_id, place_name: p.name, place_address: p.address });
                 }}
               >
-                Übernehmen
+                Apply
               </button>
             </div>
           ))}
@@ -274,19 +274,19 @@ export function GoogleReviewSettings() {
       )}
       <div className="actions" style={{ marginTop: 12 }}>
         <button className="btn" disabled={busy === 'save'} onClick={() => save()}>
-          Speichern
+          Save
         </button>
         {s.api_key_set && s.place_id && (
           <button
             className="btn danger"
             onClick={async () => confirmAsk('Disconnect Google reviews? Saved Google reviews and the history will be deleted.') && (await act(() => api.del('/api/google-reviews/settings'), 'Disconnected')) && data.reload()}
           >
-            Trennen
+            Disconnect
           </button>
         )}
         {s.last_sync_at && (
           <span className="muted small">
-            Zuletzt abgerufen {dt(s.last_sync_at)}
+            Last fetched {dt(s.last_sync_at)}
             {s.last_error ? <span style={{ color: 'var(--red)' }}> – {s.last_error}</span> : ' ✓'}
           </span>
         )}

@@ -76,7 +76,7 @@ export interface TableSpec {
   contactCol?: string | null;
 }
 
-const FOREIGN = 'Der Datensatz gehört zu einem anderen Sub-Account';
+const FOREIGN = 'The record belongs to a different sub-account';
 
 /** A journal entity for a table with an `id` primary key: row, parts, and (for deletes) everything the foreign keys take along. */
 export function tableEntity(app: App, spec: TableSpec): UndoEntity {

@@ -229,7 +229,7 @@ describe('course with AI', () => {
     const o = await t.api.post('/api/course-ai/outline', { topic: 'Social Media für Handwerker', modules: 2, lessons_per_module: 2 });
     expect(o.status).toBe(200);
     expect(o.data.modules).toHaveLength(2);
-    expect(JSON.stringify(calls.at(-1).system)).toContain('Kurs-Designer');
+    expect(JSON.stringify(calls.at(-1).system)).toContain('course designer');
     const c = (await t.api.post('/api/course-ai/create', { outline: o.data })).data;
     expect(c).toMatchObject({ title: 'Social Media für Handwerker', modules: 2, lessons: 3 });
     const course = (await t.api.get(`/api/courses/${c.id}`)).data;

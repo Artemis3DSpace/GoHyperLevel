@@ -81,7 +81,7 @@ export function PmTime({ tab = '' }: { tab?: string }) {
         </Link>
         {payments && (
           <Link to="time/billing" className={on('billing')} tour="pm-time-tab-billing">
-            {t('Charged')}
+            {t('Billing')}
           </Link>
         )}
         {manager && (
@@ -930,7 +930,7 @@ function SettingsTab({ meta, payments }: { meta: Meta; payments: boolean }) {
         </label>
         {payments && (
           <>
-            <h3 className="pm-h3">{t('Charged')}</h3>
+            <h3 className="pm-h3">{t('Billing')}</h3>
             <div className="grid3">
               <Field label={t('Default hourly rate (€)')} hint={t('When neither the project nor the person has a rate')}>
                 <input value={s.default_rate} inputMode="decimal" onChange={(e) => setS({ ...s, default_rate: e.target.value })} />

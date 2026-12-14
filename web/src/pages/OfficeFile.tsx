@@ -75,7 +75,13 @@ function Versions({ file, onChange }: { file: OfficeDetail; onChange: () => void
           <div className="small">
             {authorText(v, t)} · {sizeLabel(v.size)}
           </div>
-          {v.message && <div className="muted small">{v.message}</div>}
+          {v.message && (
+            <div className="muted small">
+              {v.message === 'Neu angelegt'
+                ? t('Newly created')
+                : v.message.replace(/^Version (\d+) wiederhergestellt$/, 'Restored version $1')}
+            </div>
+          )}
           <div className="of-v-actions">
             <a className="btn small secondary" href={`/api/office/files/${file.id}/download?version=${v.version}&locationId=${encodeURIComponent(currentLocation())}`} download>
               <Download size={14} aria-hidden="true" /> {t('Download')}
@@ -188,7 +194,7 @@ function LinksPanel({ file, onChange }: { file: OfficeDetail; onChange: () => vo
             <>
               <Link to={`contacts/${file.contact_id}`}>{file.contact_name || t('Contact')}</Link>{' '}
               <button className="btn small secondary" onClick={() => link({ contact_id: null })}>
-                {t('Unpin')}
+                {t('Unlink')}
               </button>
             </>
           ) : (
@@ -201,7 +207,7 @@ function LinksPanel({ file, onChange }: { file: OfficeDetail; onChange: () => vo
             <>
               <Link to={`opportunities/${file.deal_id}`}>{file.deal_name || t('Deal')}</Link>{' '}
               <button className="btn small secondary" onClick={() => link({ deal_id: null })}>
-                {t('Unpin')}
+                {t('Unlink')}
               </button>
             </>
           ) : (

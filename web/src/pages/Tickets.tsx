@@ -14,7 +14,7 @@ import { SortableGrid } from '../sortable/Sortable';
 
 type Tone = 'gray' | 'green' | 'red' | 'blue' | 'yellow' | 'purple';
 // German labels (message ids of the helpdesk catalog), shown through t()
-export const PRIORITY: Record<string, [string, Tone]> = { niedrig: ['Low', 'gray'], normal: ['Normal', 'blue'], hoch: ['Up', 'yellow'], dringend: ['Urgent', 'red'] };
+export const PRIORITY: Record<string, [string, Tone]> = { niedrig: ['Low', 'gray'], low: ['Low', 'gray'], normal: ['Normal', 'blue'], hoch: ['High', 'yellow'], high: ['High', 'yellow'], dringend: ['Urgent', 'red'], urgent: ['Urgent', 'red'] };
 const KIND_TONE: Record<string, Tone> = { new: 'blue', open: 'purple', waiting: 'yellow', resolved: 'green', closed: 'gray' };
 // German labels (message ids of the helpdesk catalog), shown through t()
 const CHANNELS: [string, string][] = [['email', 'Email'], ['sms', 'SMS'], ['chat', 'Live chat'], ['whatsapp', 'WhatsApp']];

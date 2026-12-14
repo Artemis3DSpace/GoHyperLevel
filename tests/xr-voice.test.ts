@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 const rec = { stop: vi.fn(), cancel: vi.fn(), elapsed: () => 0 };
 const start = vi.fn();
 const transcribe = vi.fn();
-vi.mock('../web/src/agent/voice', () => ({ canRecord: () => true, micError: (e: any) => `Mikrofon: ${e?.message ?? e}`, startRecording: (...a: unknown[]) => start(...a), transcribe: (...a: unknown[]) => transcribe(...a) }));
+vi.mock('../web/src/agent/voice', () => ({ canRecord: () => true, micError: (e: any) => `Microphone: ${e?.message ?? e}`, startRecording: (...a: unknown[]) => start(...a), transcribe: (...a: unknown[]) => transcribe(...a) }));
 vi.stubGlobal('localStorage', { getItem: () => null, setItem: () => undefined, removeItem: () => undefined });
 
 const { PushToTalk } = await import('../web/src/xr/engine/voice');
@@ -56,21 +56,21 @@ describe('push-to-talk in XR', () => {
     start.mockRejectedValueOnce(Object.assign(new Error('weg'), { name: 'NotFoundError' }));
     const a = make();
     await a.down();
-    expect(errors).toEqual(['Mikrofon: weg']);
+    expect(errors).toEqual(['Microphone: weg']);
     expect(a.state).toBe('idle');
     transcribe.mockResolvedValueOnce({ text: '   ' });
     const b = make();
     await b.down();
     t = 2000;
     await b.up();
-    expect(errors[1]).toMatch(/nichts verstanden/);
+    expect(errors[1]).toMatch(/did not catch/);
     expect(b.state).toBe('idle');
-    transcribe.mockRejectedValueOnce(new Error('Keine Spracherkennung eingerichtet'));
+    transcribe.mockRejectedValueOnce(new Error('No speech recognition configured'));
     const c = make();
     await c.down();
     t = 4000;
     await c.up();
-    expect(errors[2]).toMatch(/Spracherkennung/);
+    expect(errors[2]).toMatch(/speech recognition/i);
     expect(words).toEqual([]);
     expect(c.state).toBe('idle');
     // a recording that came out empty is dropped quietly

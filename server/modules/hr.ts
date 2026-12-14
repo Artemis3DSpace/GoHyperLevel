@@ -94,31 +94,31 @@ export function cleanSensitive(b: any): Sensitive {
   const out: Sensitive = {};
   if (b.salary_cents !== undefined && b.salary_cents !== null && b.salary_cents !== '') {
     const n = Math.round(num(b.salary_cents, NaN));
-    if (!Number.isFinite(n) || n < 0 || n > 99_999_999_99) throw bad('Gehalt ungültig (in Cent)');
+    if (!Number.isFinite(n) || n < 0 || n > 99_999_999_99) throw bad('Invalid salary (in cents)');
     out.salary_cents = n;
   }
   if (b.salary_period !== undefined && b.salary_period !== '') {
-    if (!['month', 'year', 'hour'].includes(b.salary_period)) throw bad('Gehalt je: month, year oder hour');
+    if (!['month', 'year', 'hour'].includes(b.salary_period)) throw bad('Salary period: month, year or hour');
     out.salary_period = b.salary_period;
   }
   if (b.iban !== undefined && b.iban !== '') {
     const iban = String(b.iban).replace(/\s+/g, '').toUpperCase();
-    if (!IBAN_RE.test(iban) || !ibanChecksumOk(iban)) throw bad('IBAN ungültig');
+    if (!IBAN_RE.test(iban) || !ibanChecksumOk(iban)) throw bad('Invalid IBAN');
     out.iban = iban;
   }
   if (b.tax_id !== undefined && b.tax_id !== '') {
     const v = String(b.tax_id).replace(/\s+/g, '');
-    if (!/^\d{11}$/.test(v)) throw bad('Steuer-ID: 11 Ziffern');
+    if (!/^\d{11}$/.test(v)) throw bad('Tax ID: 11 digits');
     out.tax_id = v;
   }
   if (b.social_security_no !== undefined && b.social_security_no !== '') {
     const v = String(b.social_security_no).replace(/\s+/g, '').toUpperCase();
-    if (!/^\d{8}[A-Z]\d{3}$/.test(v)) throw bad('Sozialversicherungsnummer: 12 Zeichen (z. B. 12 010190 M 123)');
+    if (!/^\d{8}[A-Z]\d{3}$/.test(v)) throw bad('Social security number: 12 characters (e.g. 12 010190 M 123)');
     out.social_security_no = v;
   }
   for (const [k, max] of [['tax_class', 3], ['health_insurance', 120]] as const) if (b[k] !== undefined && b[k] !== '') out[k] = str(b[k], k, { max });
   if (b.birth_date !== undefined && b.birth_date !== '') {
-    if (!isYmd(b.birth_date)) throw bad('Geburtsdatum als JJJJ-MM-TT');
+    if (!isYmd(b.birth_date)) throw bad('Date of birth must be formatted as YYYY-MM-DD');
     out.birth_date = b.birth_date;
   }
   return out;
@@ -218,7 +218,7 @@ export function employeeOut(e: EmployeeRow, settings?: HrSettings) {
 
 export const getEmployee = (app: App, locationId: string, employeeId: string): EmployeeRow => {
   const e = app.db.get<EmployeeRow>('SELECT * FROM hr_employees WHERE id = ? AND location_id = ?', employeeId, locationId);
-  if (!e) throw notFound('Mitarbeiter nicht gefunden');
+  if (!e) throw notFound('Employee not found');
   return e;
 };
 
@@ -236,7 +236,7 @@ const docDir = (app: App) => join(app.config.dataDir, 'hr-docs');
 export const hrDocPath = (app: App, d: { id: string; mime: string }) => join(docDir(app), d.id + extFor(d.mime));
 const CATEGORIES = ['vertrag', 'zeugnis', 'bescheinigung', 'abrechnung', 'sonstiges'];
 
-export const ABSENCE_TYPES: Record<string, string> = { vacation: 'Urlaub', sick: 'Krankmeldung', other: 'Sonstige Abwesenheit' };
+export const ABSENCE_TYPES: Record<string, string> = { vacation: 'Leave', sick: 'Sick leave', other: 'Other absence' };
 export const HR_TRIGGERS = ['absence.requested', 'absence.approved', 'absence.rejected'];
 
 export interface AbsenceRow {
@@ -271,22 +271,22 @@ interface TemplateItem {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_create_absence_request',
-    title: 'Abwesenheit beantragen',
+    title: 'Request absence',
     description:
-      'Legt einen Abwesenheitsantrag an (vacation = Urlaub, sick = Krankmeldung, other = sonstige). Ohne employee_id/email wird der Antrag für den eigenen Mitarbeiterdatensatz der angemeldeten Person gestellt. Urlaub bleibt "requested" bis das Personalbüro oder die Führungskraft genehmigt; Resturlaub und Überschneidungen werden geprüft. Bei Krankmeldungen wird nie ein Grund gespeichert.',
+      'Creates an absence request (vacation = holiday/leave, sick = sick leave, other = other). Without employee_id/email, the request is submitted for the signed-in user’s own employee record. Leave stays "requested" until HR or the line manager approves; remaining leave balance and overlaps are checked. No reason is ever stored for sick leave.',
     inputSchema: {
       type: 'object',
       properties: {
         location_id: { type: 'string' },
         employee_id: { type: 'string' },
-        email: { type: 'string', description: 'E-Mail-Adresse des Mitarbeiters (statt employee_id)' },
+        email: { type: 'string', description: 'Employee email address (instead of employee_id)' },
         type: { type: 'string', enum: ['vacation', 'sick', 'other'] },
-        start_date: { type: 'string', description: 'JJJJ-MM-TT' },
-        end_date: { type: 'string', description: 'JJJJ-MM-TT (Standard: wie start_date)' },
-        half_start: { type: 'boolean', description: 'erster Tag nur halber Tag' },
-        half_end: { type: 'boolean', description: 'letzter Tag nur halber Tag' },
-        label: { type: 'string', description: 'Bezeichnung bei type=other (z. B. Sonderurlaub)' },
-        reason: { type: 'string', description: 'Anmerkung (bei Krankmeldungen ignoriert)' },
+        start_date: { type: 'string', description: 'YYYY-MM-DD' },
+        end_date: { type: 'string', description: 'YYYY-MM-DD (default: same as start_date)' },
+        half_start: { type: 'boolean', description: 'First day half day only' },
+        half_end: { type: 'boolean', description: 'Last day half day only' },
+        label: { type: 'string', description: 'Label when type=other (e.g. Special leave)' },
+        reason: { type: 'string', description: 'Note (ignored for sick leave)' },
       },
       required: ['type', 'start_date'],
       additionalProperties: false,
@@ -297,7 +297,7 @@ const TOOLS: Tool[] = [
       if (!employeeId && a.email) {
         const list: any[] = await call.api('GET', `/api/hr/employees?q=${encodeURIComponent(a.email)}`, { location: a.location_id });
         employeeId = list.find((x) => String(x.email).toLowerCase() === String(a.email).toLowerCase())?.id;
-        if (!employeeId) throw new Error('Kein Mitarbeiter mit dieser E-Mail-Adresse gefunden');
+        if (!employeeId) throw new Error('No employee found with that email address');
       }
       const body = { type: a.type, start_date: a.start_date, end_date: a.end_date, half_start: a.half_start, half_end: a.half_end, label: a.label, reason: a.reason };
       if (employeeId) return call.api('POST', '/api/hr/absences', { location: a.location_id, body: { ...body, employee_id: employeeId } });
@@ -315,7 +315,7 @@ export const hrModule: Module = {
     // The area has to be granted explicitly: "all areas" (permissions null) is the default of client logins and must not open HR.
     app.guards.push((ctx) => {
       if (ctx.path !== '/api/hr' && !ctx.path.startsWith('/api/hr/')) return;
-      if (ctx.user && ctx.user.role !== 'admin' && ctx.user.permissions === null) throw new HttpError(403, 'Kein Zugriff auf „Personal (Mitarbeiter, Abwesenheiten)“ – der Bereich muss für diesen Login ausdrücklich freigegeben sein');
+      if (ctx.user && ctx.user.role !== 'admin' && ctx.user.permissions === null) throw new HttpError(403, 'No access to "People (employees, absences)" – this area must be explicitly enabled for this login');
     });
 
     app.services.privacyErase = [
@@ -342,34 +342,34 @@ export const hrModule: Module = {
       const b = ctx.body ?? {};
       const next = { ...cur };
       if (b.default_state !== undefined) {
-        if (!isState(b.default_state)) throw bad('Bundesland ungültig');
+        if (!isState(b.default_state)) throw bad('Invalid state');
         next.default_state = b.default_state;
       }
       if (b.default_vacation_days !== undefined) {
         const n = num(b.default_vacation_days, NaN);
-        if (!Number.isFinite(n) || n < 0 || n > 60) throw bad('Urlaubstage: 0 bis 60');
+        if (!Number.isFinite(n) || n < 0 || n > 60) throw bad('Leave days: 0 to 60');
         next.default_vacation_days = q3(n);
       }
       if (b.carryover_expiry !== undefined) {
-        if (b.carryover_expiry !== '' && !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(b.carryover_expiry)) throw bad('Verfall des Resturlaubs als MM-TT (z. B. 03-31) oder leer');
+        if (b.carryover_expiry !== '' && !/^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/.test(b.carryover_expiry)) throw bad('Carryover expiry must be MM-DD (e.g. 03-31) or empty');
         next.carryover_expiry = b.carryover_expiry;
       }
       if (b.carryover_max_days !== undefined) {
         const n = b.carryover_max_days === null || b.carryover_max_days === '' ? null : num(b.carryover_max_days, NaN);
-        if (n !== null && (!Number.isFinite(n) || n < 0 || n > 60)) throw bad('Höchstens übertragbare Tage: 0 bis 60');
+        if (n !== null && (!Number.isFinite(n) || n < 0 || n > 60)) throw bad('Maximum carryover days: 0 to 60');
         next.carryover_max_days = n;
       }
       if (b.sick_auto_approve !== undefined) next.sick_auto_approve = !!b.sick_auto_approve;
       if (b.sensitive_user_ids !== undefined) {
         // Who sees salaries is decided by those who see them already.
-        if (!canSeeSensitive(app, ctx)) throw new HttpError(403, 'Die Liste der Personen mit Zugriff auf sensible Daten dürfen nur Administratoren und bereits Berechtigte ändern');
-        if (!Array.isArray(b.sensitive_user_ids)) throw bad('Personen als Liste');
+        if (!canSeeSensitive(app, ctx)) throw new HttpError(403, 'The list of people with access to sensitive data may only be changed by administrators and users who already have access');
+        if (!Array.isArray(b.sensitive_user_ids)) throw bad('Users must be a list');
         const ids = [...new Set<string>(b.sensitive_user_ids.map(String))];
-        for (const uid of ids) if (!usersOf(ctx.locationId).some((u) => u.id === uid)) throw bad('Eine der Personen hat keinen Zugriff auf diesen Sub-Account');
+        for (const uid of ids) if (!usersOf(ctx.locationId).some((u) => u.id === uid)) throw bad('One of the selected users does not have access to this sub-account');
         next.sensitive_user_ids = ids;
       }
       db.run(`INSERT INTO hr_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, ctx.locationId, JSON.stringify(next), now());
-      if (b.sensitive_user_ids !== undefined) audit(ctx, 'hr.sensitive.access.update', ctx.locationId, `Zugriff auf sensible Daten: ${next.sensitive_user_ids.length} Person(en)`);
+      if (b.sensitive_user_ids !== undefined) audit(ctx, 'hr.sensitive.access.update', ctx.locationId, `Access to sensitive data: ${next.sensitive_user_ids.length} person(s)`);
       return settingsOut(ctx);
     });
 
@@ -391,66 +391,66 @@ export const hrModule: Module = {
     };
     const checkUser = (loc: string, uid: unknown, selfId?: string): string | null => {
       if (!uid) return null;
-      if (!usersOf(loc).some((u) => u.id === String(uid))) throw bad('Dieser Login hat keinen Zugriff auf den Sub-Account');
-      if (db.get('SELECT 1 FROM hr_employees WHERE location_id = ? AND user_id = ? AND id != ?', loc, String(uid), selfId ?? '')) throw bad('Dieser Login gehört schon zu einem anderen Mitarbeiter');
+      if (!usersOf(loc).some((u) => u.id === String(uid))) throw bad('This login does not have access to the sub-account');
+      if (db.get('SELECT 1 FROM hr_employees WHERE location_id = ? AND user_id = ? AND id != ?', loc, String(uid), selfId ?? '')) throw bad('This login already belongs to another employee');
       return String(uid);
     };
     const checkContact = (loc: string, cid: unknown): string | null => {
       if (!cid) return null;
-      if (!db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', String(cid), loc)) throw bad('Kontakt nicht gefunden');
+      if (!db.get('SELECT 1 FROM contacts WHERE id = ? AND location_id = ?', String(cid), loc)) throw bad('Contact not found');
       return String(cid);
     };
 
     const cleanEmployee = (loc: string, b: any, cur?: EmployeeRow) => {
       const out: Record<string, any> = {};
-      if (b.first_name !== undefined) out.first_name = str(b.first_name, 'Vorname', { max: 80 });
-      if (b.last_name !== undefined || !cur) out.last_name = str(b.last_name, 'Nachname', { required: true, max: 80 });
+      if (b.first_name !== undefined) out.first_name = str(b.first_name, 'First name', { max: 80 });
+      if (b.last_name !== undefined || !cur) out.last_name = str(b.last_name, 'Last name', { required: true, max: 80 });
       for (const [k, max] of [['email', 200], ['phone', 50], ['position', 120], ['department', 120], ['notice_period', 80], ['notes', 3000]] as const) if (b[k] !== undefined) out[k] = str(b[k], k, { max });
-      if (out.email && !/^[^\s@]+@[^\s@]+$/.test(out.email)) throw bad('E-Mail-Adresse ungültig');
+      if (out.email && !/^[^\s@]+@[^\s@]+$/.test(out.email)) throw bad('Invalid email address');
       if (b.employment_type !== undefined) {
-        if (!(b.employment_type in EMPLOYMENT_TYPES)) throw bad(`Beschäftigungsart: ${Object.keys(EMPLOYMENT_TYPES).join(', ')}`);
+        if (!(b.employment_type in EMPLOYMENT_TYPES)) throw bad(`Employment type: ${Object.keys(EMPLOYMENT_TYPES).join(', ')}`);
         out.employment_type = b.employment_type;
       }
       for (const k of ['start_date', 'end_date', 'probation_end'] as const)
         if (b[k] !== undefined) {
-          if (b[k] && !isYmd(b[k])) throw bad(`${k === 'start_date' ? 'Eintrittsdatum' : k === 'end_date' ? 'Austrittsdatum' : 'Ende der Probezeit'}: bitte als JJJJ-MM-TT angeben`);
+          if (b[k] && !isYmd(b[k])) throw bad(`${k === 'start_date' ? 'Start date' : k === 'end_date' ? 'End date' : 'Probation end'}: please enter as YYYY-MM-DD`);
           out[k] = b[k] || null;
         }
       const start = out.start_date !== undefined ? out.start_date : cur?.start_date;
       const end = out.end_date !== undefined ? out.end_date : cur?.end_date;
-      if (start && end && end < start) throw bad('Das Austrittsdatum liegt vor dem Eintrittsdatum');
+      if (start && end && end < start) throw bad('End date is before start date');
       if (b.weekly_hours !== undefined) {
         const n = num(b.weekly_hours, NaN);
-        if (!Number.isFinite(n) || n < 0 || n > 80) throw bad('Wochenstunden: 0 bis 80');
+        if (!Number.isFinite(n) || n < 0 || n > 80) throw bad('Weekly hours: 0 to 80');
         out.weekly_hours = q3(n);
       }
       if (b.vacation_days !== undefined) {
         const n = num(b.vacation_days, NaN);
-        if (!Number.isFinite(n) || n < 0 || n > 60) throw bad('Urlaubstage: 0 bis 60');
+        if (!Number.isFinite(n) || n < 0 || n > 60) throw bad('Annual leave days: 0 to 60');
         out.vacation_days = q3(n);
       }
       if (b.work_days !== undefined) {
-        if (!Array.isArray(b.work_days) || !b.work_days.length || b.work_days.some((d: unknown) => !Number.isInteger(d) || (d as number) < 1 || (d as number) > 7)) throw bad('Arbeitstage als Liste von 1 (Montag) bis 7 (Sonntag)');
+        if (!Array.isArray(b.work_days) || !b.work_days.length || b.work_days.some((d: unknown) => !Number.isInteger(d) || (d as number) < 1 || (d as number) > 7)) throw bad('Working days must be a list from 1 (Monday) to 7 (Sunday)');
         out.work_days = JSON.stringify([...new Set(b.work_days as number[])].sort());
       }
       if (b.state !== undefined) {
-        if (b.state && !isState(b.state)) throw bad('Bundesland ungültig (z. B. BE, BY, NW)');
+        if (b.state && !isState(b.state)) throw bad('Invalid state (e.g. BE, BY, NW)');
         out.state = b.state || '';
       }
       if (b.status !== undefined) {
-        if (!['active', 'inactive'].includes(b.status)) throw bad('Status: active oder inactive');
+        if (!['active', 'inactive'].includes(b.status)) throw bad('Status: active or inactive');
         out.status = b.status;
       }
       if (b.user_id !== undefined) out.user_id = checkUser(loc, b.user_id, cur?.id);
       if (b.contact_id !== undefined) out.contact_id = checkContact(loc, b.contact_id);
       if (b.manager_user_id !== undefined) {
-        if (b.manager_user_id && !usersOf(loc).some((u) => u.id === String(b.manager_user_id))) throw bad('Vorgesetzte/r hat keinen Zugriff auf den Sub-Account');
+        if (b.manager_user_id && !usersOf(loc).some((u) => u.id === String(b.manager_user_id))) throw bad('Manager does not have access to the sub-account');
         out.manager_user_id = b.manager_user_id ? String(b.manager_user_id) : null;
       }
       return out;
     };
 
-    const SENSITIVE_DENIED = 'Sensible Daten (Gehalt, Bankverbindung, Steuer-ID, Sozialversicherungsnummer, Geburtsdatum) dürfen nur Administratoren und die in den Personal-Einstellungen freigegebenen Personen sehen und ändern – nur in der Oberfläche';
+    const SENSITIVE_DENIED = 'Sensitive data (salary, bank details, tax ID, social security number, date of birth) may only be viewed and edited by administrators and people granted access in HR Settings – in the UI only';
     const saveSensitive = (e: EmployeeRow, patch: Sensitive, replace = false) => {
       const cur = readSensitive(e);
       const next: Sensitive = replace ? patch : { ...cur, ...patch };
@@ -532,7 +532,7 @@ export const hrModule: Module = {
     router.patch('/api/hr/employees/:id', 'location', (ctx) => {
       const e = getEmployee(app, ctx.locationId, ctx.params.id);
       const b = ctx.body ?? {};
-      if (b.sensitive !== undefined) throw bad('Sensible Felder bitte über PUT /api/hr/employees/:id/sensitive ändern');
+      if (b.sensitive !== undefined) throw bad('Please edit sensitive fields via PUT /api/hr/employees/:id/sensitive');
       const f = cleanEmployee(ctx.locationId, b, e);
       db.update('hr_employees', e.id, { ...f, updated_at: now() }, ctx.locationId);
       return employeeOut(getEmployee(app, ctx.locationId, e.id), getHrSettings(app, ctx.locationId));
@@ -543,7 +543,7 @@ export const hrModule: Module = {
       const e = getEmployee(app, ctx.locationId, ctx.params.id);
       if (!canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
       // Every look at personal data of this kind is logged: who, which person – never the values.
-      audit(ctx, 'hr.sensitive.read', e.id, `Sensible Daten von ${fullName(e)} angesehen`);
+      audit(ctx, 'hr.sensitive.read', e.id, `Sensitive data viewed for ${fullName(e)}`);
       return { employee_id: e.id, ...readSensitive(e) };
     });
     router.put('/api/hr/employees/:id/sensitive', 'location', (ctx) => {
@@ -569,16 +569,16 @@ export const hrModule: Module = {
       const e = getEmployee(app, ctx.locationId, ctx.params.id);
       const b = ctx.body ?? {};
       const m = String(b.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/s);
-      if (!m) throw bad('Erwarte eine data:-URL (Base64)');
+      if (!m) throw bad('Expected a data: URL (Base64)');
       const mime = m[1].toLowerCase();
-      if (!DOC_MIMES.test(mime)) throw bad('Nur PDF, Bilder (PNG, JPG, WebP), Textdateien und Office-Dokumente');
+      if (!DOC_MIMES.test(mime)) throw bad('Only PDF, images (PNG, JPG, WebP), text files and Office documents are allowed');
       const buf = Buffer.from(m[2], 'base64');
-      if (!buf.length) throw bad('Die Datei ist leer');
-      if (buf.length > 8 * 1024 * 1024) throw bad('Datei größer als 8 MB');
-      if (!contentMatches(mime, buf)) throw bad('Dateiinhalt passt nicht zum Dateityp');
+      if (!buf.length) throw bad('The file is empty');
+      if (buf.length > 8 * 1024 * 1024) throw bad('File larger than 8 MB');
+      if (!contentMatches(mime, buf)) throw bad('File content does not match the file type');
       const visibility = ['hr', 'sensitive', 'employee'].includes(b.visibility) ? b.visibility : 'hr';
       if (visibility === 'sensitive' && !canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
-      const row = { id: id(20), location_id: ctx.locationId, employee_id: e.id, name: str(b.name, 'Dateiname', { required: true, max: 150 }).replace(/[\\/\r\n"<>:|?*]/g, '_'), mime, size: buf.length, sha256: createHash('sha256').update(buf).digest('hex'), category: CATEGORIES.includes(b.category) ? b.category : 'sonstiges', visibility, uploaded_by: userId(ctx), created_at: now() };
+      const row = { id: id(20), location_id: ctx.locationId, employee_id: e.id, name: str(b.name, 'File name', { required: true, max: 150 }).replace(/[\\/\r\n"<>:|?*]/g, '_'), mime, size: buf.length, sha256: createHash('sha256').update(buf).digest('hex'), category: CATEGORIES.includes(b.category) ? b.category : 'sonstiges', visibility, uploaded_by: userId(ctx), created_at: now() };
       mkdirSync(docDir(app), { recursive: true });
       writeFileSync(hrDocPath(app, row), buf);
       db.insert('hr_documents', row);
@@ -586,7 +586,7 @@ export const hrModule: Module = {
     });
     const fileOf = (d: any) => {
       const path = hrDocPath(app, d);
-      if (!existsSync(path)) throw notFound('Datei fehlt auf dem Server');
+      if (!existsSync(path)) throw notFound('File is missing on the server');
       const inline = d.mime === 'application/pdf' || /^image\//.test(d.mime);
       return {
         __raw: true as const,
@@ -603,14 +603,14 @@ export const hrModule: Module = {
     };
     router.get('/api/hr/documents/:id', 'location', (ctx) => {
       const d = db.get<any>('SELECT * FROM hr_documents WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!d) throw notFound('Dokument nicht gefunden');
+      if (!d) throw notFound('Document not found');
       if (d.visibility === 'sensitive' && !canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
-      audit(ctx, 'hr.document.read', d.employee_id, `${d.name} (${d.category}) geöffnet`);
+      audit(ctx, 'hr.document.read', d.employee_id, `${d.name} (${d.category}) opened`);
       return fileOf(d);
     });
     router.delete('/api/hr/documents/:id', 'location', (ctx) => {
       const d = db.get<any>('SELECT * FROM hr_documents WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!d) throw notFound('Dokument nicht gefunden');
+      if (!d) throw notFound('Document not found');
       if (d.visibility === 'sensitive' && !canSeeSensitive(app, ctx)) throw new HttpError(403, SENSITIVE_DENIED);
       db.run('DELETE FROM hr_documents WHERE id = ?', d.id);
       return { ok: true, name: d.name };
@@ -626,8 +626,8 @@ export const hrModule: Module = {
     router.get('/api/me/hr/documents/:id', 'location', (ctx) => {
       const e = selfEmployee(app, ctx);
       const d = e && db.get<any>(`SELECT * FROM hr_documents WHERE id = ? AND employee_id = ? AND location_id = ? AND visibility = 'employee'`, ctx.params.id, e.id, ctx.locationId);
-      if (!d) throw notFound('Dokument nicht gefunden');
-      audit(ctx, 'hr.document.read', d.employee_id, `${d.name} geöffnet (eigene Unterlagen)`);
+      if (!d) throw notFound('Document not found');
+      audit(ctx, 'hr.document.read', d.employee_id, `${d.name} opened (own documents)`);
       return fileOf(d);
     });
     router.get('/api/me/hr/holidays', 'location', (ctx) => {
@@ -685,10 +685,10 @@ export const hrModule: Module = {
     const absenceOut = (a: AbsenceRow, e?: EmployeeRow) => ({ ...a, half_start: !!a.half_start, half_end: !!a.half_end, certificate: !!a.certificate, ...(e ? { employee_name: fullName(e) } : {}) });
     const getAbsence = (loc: string, absenceId: string): AbsenceRow => {
       const a = db.get<AbsenceRow>('SELECT * FROM hr_absences WHERE id = ? AND location_id = ?', absenceId, loc);
-      if (!a) throw notFound('Antrag nicht gefunden');
+      if (!a) throw notFound('Request not found');
       return a;
     };
-    const fmtDay = (ymd: string) => `${ymd.slice(8, 10)}.${ymd.slice(5, 7)}.`;
+    const fmtDay = (ymd: string) => `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}`;
     const range = (a: { start_date: string; end_date: string }) => (a.start_date === a.end_date ? fmtDay(a.start_date) : `${fmtDay(a.start_date)}–${fmtDay(a.end_date)}`);
 
     /** May this caller approve or reject requests of `e`? HR and the employee's manager – never their own (agency admins excepted, they have nobody above them). */
@@ -716,48 +716,48 @@ export const hrModule: Module = {
     function planAbsence(e: EmployeeRow, b: any, o: { hr: boolean; force?: boolean; excludeId?: string }): Plan {
       const settings = getHrSettings(app, e.location_id);
       const type = String(b.type ?? '');
-      if (!(type in ABSENCE_TYPES)) throw bad(`Art der Abwesenheit: ${Object.keys(ABSENCE_TYPES).join(', ')}`);
+      if (!(type in ABSENCE_TYPES)) throw bad(`Absence type: ${Object.keys(ABSENCE_TYPES).join(', ')}`);
       const start = b.start_date;
       const end = b.end_date || b.start_date;
-      if (!isYmd(start) || !isYmd(end)) throw bad('Zeitraum bitte als JJJJ-MM-TT angeben');
-      if (end < start) throw bad('Das Ende liegt vor dem Beginn');
-      if (addDays(start, 366) < end) throw bad('Ein Antrag kann höchstens ein Jahr umfassen');
-      if (e.status !== 'active') throw bad('Der Mitarbeiter ist nicht aktiv');
-      if (e.start_date && start < e.start_date) throw bad(`Der Zeitraum beginnt vor dem Eintritt (${e.start_date})`);
-      if (e.end_date && end > e.end_date) throw bad(`Der Zeitraum endet nach dem Austritt (${e.end_date})`);
-      if (!o.hr && type === 'vacation' && start < today(app, e.location_id)) throw bad('Urlaub in der Vergangenheit kann nur das Personalbüro eintragen');
+      if (!isYmd(start) || !isYmd(end)) throw bad('Please enter the period as YYYY-MM-DD');
+      if (end < start) throw bad('End date is before start date');
+      if (addDays(start, 366) < end) throw bad('A request can cover at most one year');
+      if (e.status !== 'active') throw bad('The employee is not active');
+      if (e.start_date && start < e.start_date) throw bad(`Period starts before the start date (${e.start_date})`);
+      if (e.end_date && end > e.end_date) throw bad(`Period ends after the end date (${e.end_date})`);
+      if (!o.hr && type === 'vacation' && start < today(app, e.location_id)) throw bad('Only HR can enter leave in the past');
       const half_start = b.half_start ? 1 : 0;
       const half_end = b.half_end ? 1 : 0;
       const profile = profileOf(e, settings);
       const list = absenceDays({ start_date: start, end_date: end, half_start, half_end }, profile);
       const days = sumDays(list);
-      if (!days) throw bad('Im Zeitraum liegt kein Arbeitstag (Wochenende, Feiertag oder arbeitsfreier Tag)');
+      if (!days) throw bad('No working days fall in this period (weekend, public holiday or non-working day)');
 
       // Every day can be used once: a morning of vacation and an afternoon of other leave fit, two full days do not.
       const used = new Map<string, number>();
       for (const other of db.all<AbsenceRow>(`SELECT * FROM hr_absences WHERE employee_id = ? AND status IN ('requested', 'approved') AND id != ? AND end_date >= ? AND start_date <= ?`, e.id, o.excludeId ?? '', start, end))
         for (const d of absenceDays(other, profile)) used.set(d.date, (used.get(d.date) ?? 0) + d.value);
-      for (const d of list) if ((used.get(d.date) ?? 0) + d.value > 1) throw bad(`Am ${d.date.split('-').reverse().join('.')} gibt es schon eine Abwesenheit`);
+      for (const d of list) if ((used.get(d.date) ?? 0) + d.value > 1) throw bad(`An absence is already booked on ${d.date.split('-').reverse().join('/')}`);
 
       if (type === 'vacation' && !(o.hr && o.force)) {
         const perYear = new Map<number, number>();
         for (const d of list) perYear.set(Number(d.date.slice(0, 4)), (perYear.get(Number(d.date.slice(0, 4))) ?? 0) + d.value);
         for (const [year, n] of perYear) {
           const bal = balanceOf(e, year, { excludeId: o.excludeId });
-          if (n > bal.available + 1e-9) throw bad(`Nicht genug Urlaub ${year}: ${q3(bal.available)} Tage frei, ${q3(n)} beantragt`);
+          if (n > bal.available + 1e-9) throw bad(`Not enough leave for ${year}: ${q3(bal.available)} days remaining, ${q3(n)} requested`);
         }
       }
       const certificate = type === 'sick' && b.certificate ? 1 : 0;
       return {
         type,
-        label: type === 'other' ? str(b.label, 'Bezeichnung', { max: 80 }) : '',
+        label: type === 'other' ? str(b.label, 'Label', { max: 80 }) : '',
         start_date: start,
         end_date: end,
         half_start,
         half_end,
         days,
         // A sick note records that someone is away, never why (health data, Art. 9 GDPR): no reason is stored.
-        reason: type === 'sick' ? '' : str(b.reason, 'Anmerkung', { max: 500 }),
+        reason: type === 'sick' ? '' : str(b.reason, 'Note', { max: 500 }),
         certificate,
       };
     }
@@ -777,7 +777,7 @@ export const hrModule: Module = {
       const ids = new Set(usersWithArea(app, e.location_id, 'personal', { explicit: true }));
       if (e.manager_user_id) ids.add(e.manager_user_id);
       for (const skip of [actorId, e.user_id]) if (skip) ids.delete(skip);
-      push([...ids], `${ABSENCE_TYPES[a.type]} beantragt: ${fullName(e)}`, `${range(a)} (${a.days} ${a.days === 1 ? 'Tag' : 'Tage'})`, `absence-${a.id}`);
+      push([...ids], `${ABSENCE_TYPES[a.type]} requested: ${fullName(e)}`, `${range(a)} (${a.days} ${a.days === 1 ? 'day' : 'days'})`, `absence-${a.id}`);
     };
 
     /** Files an absence for `e`; sick notes are approved at once when the setting says so, HR may enter one already approved. */
@@ -786,35 +786,35 @@ export const hrModule: Module = {
       const settings = getHrSettings(app, e.location_id);
       const actor = userId(ctx);
       const approvedNow = (plan.type === 'sick' && settings.sick_auto_approve) || (o.hr && b.approved === true && canDecide(ctx, e));
-      const row: AbsenceRow = { id: id(), location_id: e.location_id, employee_id: e.id, ...plan, status: approvedNow ? 'approved' : 'requested', requested_by: actor, decided_by: approvedNow && !(plan.type === 'sick' && settings.sick_auto_approve) ? actor : null, decided_at: approvedNow ? now() : null, decision_note: approvedNow && plan.type === 'sick' && settings.sick_auto_approve ? 'automatisch bestätigt' : '', created_at: now(), updated_at: now() };
+      const row: AbsenceRow = { id: id(), location_id: e.location_id, employee_id: e.id, ...plan, status: approvedNow ? 'approved' : 'requested', requested_by: actor, decided_by: approvedNow && !(plan.type === 'sick' && settings.sick_auto_approve) ? actor : null, decided_at: approvedNow ? now() : null, decision_note: approvedNow && plan.type === 'sick' && settings.sick_auto_approve ? 'automatically confirmed' : '', created_at: now(), updated_at: now() };
       db.insert('hr_absences', row);
       absenceEvent('absence.requested', e, row);
       if (row.status === 'approved') absenceEvent('absence.approved', e, row);
       // A request by the employee is announced to the approvers; HR entering something for someone else is not news to HR.
       if (row.status === 'requested') notifyApprovers(e, row, actor);
-      else if (e.user_id && e.user_id !== actor) push([e.user_id], `${ABSENCE_TYPES[row.type]} eingetragen`, range(row), `absence-${row.id}`);
+      else if (e.user_id && e.user_id !== actor) push([e.user_id], `${ABSENCE_TYPES[row.type]} recorded`, range(row), `absence-${row.id}`);
       return row;
     }
 
     function decide(ctx: Ctx, a: AbsenceRow, decision: 'approved' | 'rejected', note: unknown, force = false) {
       const e = getEmployee(app, ctx.locationId, a.employee_id);
-      if (a.status !== 'requested') throw bad('Dieser Antrag ist schon entschieden');
-      if (!canDecide(ctx, e)) throw new HttpError(403, e.user_id && e.user_id === ctx.user?.id ? 'Eigene Anträge kann man nicht selbst genehmigen' : 'Nur das Personalbüro und die Vorgesetzten dürfen Anträge entscheiden');
+      if (a.status !== 'requested') throw bad('This request has already been decided');
+      if (!canDecide(ctx, e)) throw new HttpError(403, e.user_id && e.user_id === ctx.user?.id ? 'You cannot approve your own requests' : 'Only HR and line managers can decide requests');
       if (decision === 'approved') planAbsence(e, a, { hr: true, force, excludeId: a.id });
-      const patch = { status: decision, decided_by: userId(ctx), decided_at: now(), decision_note: str(note, 'Notiz', { max: 500 }), updated_at: now() };
+      const patch = { status: decision, decided_by: userId(ctx), decided_at: now(), decision_note: str(note, 'Note', { max: 500 }), updated_at: now() };
       db.update('hr_absences', a.id, patch, ctx.locationId);
       const fresh = getAbsence(ctx.locationId, a.id);
       absenceEvent(decision === 'approved' ? 'absence.approved' : 'absence.rejected', e, fresh);
-      if (e.user_id && e.user_id !== ctx.user?.id) push([e.user_id], `${ABSENCE_TYPES[a.type]} ${decision === 'approved' ? 'genehmigt' : 'abgelehnt'}`, `${range(a)}${patch.decision_note ? ` – ${patch.decision_note}` : ''}`, `absence-${a.id}`);
+      if (e.user_id && e.user_id !== ctx.user?.id) push([e.user_id], `${ABSENCE_TYPES[a.type]} ${decision === 'approved' ? 'approved' : 'rejected'}`, `${range(a)}${patch.decision_note ? ` – ${patch.decision_note}` : ''}`, `absence-${a.id}`);
       return fresh;
     }
 
     function cancel(ctx: Ctx, a: AbsenceRow, hr: boolean) {
       const e = getEmployee(app, ctx.locationId, a.employee_id);
-      if (!['requested', 'approved'].includes(a.status)) throw bad('Dieser Antrag ist nicht mehr aktiv');
+      if (!['requested', 'approved'].includes(a.status)) throw bad('This request is no longer active');
       const own = !!ctx.user && e.user_id === ctx.user.id;
-      if (!hr && !own) throw new HttpError(403, 'Nur eigene Anträge können zurückgezogen werden');
-      if (!hr && a.status === 'approved' && a.start_date <= today(app, ctx.locationId)) throw bad('Bereits begonnene oder vergangene Abwesenheiten kann nur das Personalbüro ändern');
+      if (!hr && !own) throw new HttpError(403, 'You can only withdraw your own requests');
+      if (!hr && a.status === 'approved' && a.start_date <= today(app, ctx.locationId)) throw bad('Only HR can change absences that have already started or are in the past');
       db.update('hr_absences', a.id, { status: 'cancelled', updated_at: now(), decided_by: a.decided_by, decision_note: a.decision_note }, ctx.locationId);
       return getAbsence(ctx.locationId, a.id);
     }
@@ -844,9 +844,9 @@ export const hrModule: Module = {
     });
     router.patch('/api/hr/absences/:id', 'location', (ctx) => {
       const a = getAbsence(ctx.locationId, ctx.params.id);
-      if (!['requested', 'approved'].includes(a.status)) throw bad('Nur offene oder genehmigte Anträge lassen sich ändern');
+      if (!['requested', 'approved'].includes(a.status)) throw bad('Only open or approved requests can be changed');
       const e = getEmployee(app, ctx.locationId, a.employee_id);
-      if (a.status === 'approved' && !canDecide(ctx, e)) throw new HttpError(403, 'Eigene genehmigte Abwesenheiten kann man nicht selbst ändern');
+      if (a.status === 'approved' && !canDecide(ctx, e)) throw new HttpError(403, 'You cannot edit your own approved absences');
       const b = ctx.body ?? {};
       const plan = planAbsence(e, { ...a, ...b }, { hr: true, force: b.force === true, excludeId: a.id });
       db.update('hr_absences', a.id, { ...plan, updated_at: now() }, ctx.locationId);
@@ -859,7 +859,7 @@ export const hrModule: Module = {
     // --- balances ---------------------------------------------------------------------------------------------------------------------------------------
     const yearOf = (ctx: Ctx) => {
       const y = Number(ctx.query.get('year')) || thisYear(ctx.locationId);
-      if (!Number.isInteger(y) || y < 2000 || y > 2100) throw bad('Jahr ungültig');
+      if (!Number.isInteger(y) || y < 2000 || y > 2100) throw bad('Invalid year');
       return y;
     };
     router.get('/api/hr/employees/:id/balance', 'location', (ctx) => {
@@ -871,13 +871,13 @@ export const hrModule: Module = {
     router.put('/api/hr/employees/:id/leave-years/:year', 'location', (ctx) => {
       const e = getEmployee(app, ctx.locationId, ctx.params.id);
       const year = Number(ctx.params.year);
-      if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('Jahr ungültig');
+      if (!Number.isInteger(year) || year < 2000 || year > 2100) throw bad('Invalid year');
       const b = ctx.body ?? {};
       const cur = db.get<{ carryover_days: number; adjustment_days: number; note: string }>('SELECT * FROM hr_leave_years WHERE employee_id = ? AND year = ?', e.id, year) ?? { carryover_days: 0, adjustment_days: 0, note: '' };
       const carry = b.carryover_days === undefined ? cur.carryover_days : num(b.carryover_days, NaN);
       const adj = b.adjustment_days === undefined ? cur.adjustment_days : num(b.adjustment_days, NaN);
-      if (!Number.isFinite(carry) || carry < 0 || carry > 120) throw bad('Resturlaub: 0 bis 120 Tage');
-      if (!Number.isFinite(adj) || adj < -120 || adj > 120) throw bad('Korrektur: -120 bis 120 Tage');
+      if (!Number.isFinite(carry) || carry < 0 || carry > 120) throw bad('Carryover leave: 0 to 120 days');
+      if (!Number.isFinite(adj) || adj < -120 || adj > 120) throw bad('Adjustment: -120 to 120 days');
       db.run(
         `INSERT INTO hr_leave_years (employee_id, location_id, year, carryover_days, adjustment_days, note) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(employee_id, year) DO UPDATE SET carryover_days = excluded.carryover_days, adjustment_days = excluded.adjustment_days, note = excluded.note`,
@@ -886,7 +886,7 @@ export const hrModule: Module = {
         year,
         q3(carry),
         q3(adj),
-        b.note === undefined ? cur.note : str(b.note, 'Notiz', { max: 300 }),
+        b.note === undefined ? cur.note : str(b.note, 'Note', { max: 300 }),
       );
       return { year, balance: balanceOf(e, year) };
     });
@@ -894,15 +894,15 @@ export const hrModule: Module = {
     // --- calendar, holidays, overview --------------------------------------------------------------------------------------------------------------------
     router.get('/api/hr/holidays', 'location', (ctx) => {
       const state = ctx.query.get('state') || getHrSettings(app, ctx.locationId).default_state;
-      if (!isState(state)) throw bad('Bundesland ungültig');
+      if (!isState(state)) throw bad('Invalid state');
       return { state, year: yearOf(ctx), holidays: holidays(yearOf(ctx), state) };
     });
 
     const rangeOf = (ctx: Ctx) => {
       const from = ctx.query.get('from') || today(app, ctx.locationId).slice(0, 8) + '01';
       const to = ctx.query.get('to') || addDays(from, 41);
-      if (!isYmd(from) || !isYmd(to) || to < from) throw bad('Zeitraum ungültig (from/to als JJJJ-MM-TT)');
-      if (addDays(from, 366) < to) throw bad('Höchstens ein Jahr auf einmal');
+      if (!isYmd(from) || !isYmd(to) || to < from) throw bad('Invalid period (from/to must be YYYY-MM-DD)');
+      if (addDays(from, 366) < to) throw bad('At most one year at a time');
       return { from, to };
     };
 
@@ -1018,33 +1018,33 @@ export const hrModule: Module = {
     });
 
     // --- onboarding / offboarding checklists ---------------------------------------------------------------------------------------------------------------
-    const ASSIGNEES: Record<string, string> = { hr: 'Personalbüro', employee: 'Mitarbeiter/in', manager: 'Vorgesetzte/r', it: 'IT / Technik' };
+    const ASSIGNEES: Record<string, string> = { hr: 'HR Office', employee: 'Employee', manager: 'Line manager', it: 'IT / Tech' };
     const SEED: { kind: string; name: string; items: TemplateItem[] }[] = [
       {
         kind: 'onboarding',
         name: 'Onboarding Standard',
         items: [
-          { title: 'Arbeitsvertrag unterschrieben und abgelegt', assignee: 'hr', due_days: -7 },
-          { title: 'Personalfragebogen, Steuer-ID und Sozialversicherungsnummer erhalten', assignee: 'employee', due_days: -7 },
-          { title: 'Anmeldung zur Sozialversicherung', assignee: 'hr', due_days: 0 },
-          { title: 'Zugänge einrichten (E-Mail, HyperLevel-Login, Tools)', assignee: 'it', due_days: -1 },
-          { title: 'Arbeitsgeräte und Schlüssel übergeben', assignee: 'it', due_days: 0 },
-          { title: 'Datenschutz- und Verschwiegenheitsverpflichtung unterschrieben', assignee: 'employee', due_days: 0 },
-          { title: 'Einarbeitungsplan und Ansprechperson festgelegt', assignee: 'manager', due_days: 0 },
-          { title: 'Feedbackgespräch zum Ende der Probezeit', assignee: 'manager', due_days: 150 },
+          { title: 'Employment contract signed and filed', assignee: 'hr', due_days: -7 },
+          { title: 'Personal questionnaire, tax ID and social security number received', assignee: 'employee', due_days: -7 },
+          { title: 'Register for social security / payroll', assignee: 'hr', due_days: 0 },
+          { title: 'Set up access (email, HyperLevel login, tools)', assignee: 'it', due_days: -1 },
+          { title: 'Hand over equipment and keys', assignee: 'it', due_days: 0 },
+          { title: 'Data protection and confidentiality undertaking signed', assignee: 'employee', due_days: 0 },
+          { title: 'Induction plan and point of contact agreed', assignee: 'manager', due_days: 0 },
+          { title: 'Probation review meeting', assignee: 'manager', due_days: 150 },
         ],
       },
       {
         kind: 'offboarding',
         name: 'Offboarding Standard',
         items: [
-          { title: 'Kündigung oder Aufhebungsvertrag schriftlich bestätigt', assignee: 'hr', due_days: -30 },
-          { title: 'Resturlaub und Überstunden geklärt', assignee: 'hr', due_days: -14 },
-          { title: 'Aufgaben und Zugangsdaten übergeben', assignee: 'employee', due_days: -7 },
-          { title: 'Arbeitsgeräte, Schlüssel und Unterlagen zurückgegeben', assignee: 'employee', due_days: 0 },
-          { title: 'Zugänge gesperrt, E-Mail-Weiterleitung eingerichtet', assignee: 'it', due_days: 0 },
-          { title: 'Abmeldung bei der Sozialversicherung', assignee: 'hr', due_days: 0 },
-          { title: 'Arbeitszeugnis erstellt und übergeben', assignee: 'hr', due_days: 14 },
+          { title: 'Notice or termination agreement confirmed in writing', assignee: 'hr', due_days: -30 },
+          { title: 'Remaining leave and overtime clarified', assignee: 'hr', due_days: -14 },
+          { title: 'Hand over tasks and access credentials', assignee: 'employee', due_days: -7 },
+          { title: 'Equipment, keys and documents returned', assignee: 'employee', due_days: 0 },
+          { title: 'Access revoked and email forwarding configured', assignee: 'it', due_days: 0 },
+          { title: 'Deregister from social security / payroll', assignee: 'hr', due_days: 0 },
+          { title: 'Employment reference prepared and issued', assignee: 'hr', due_days: 14 },
         ],
       },
     ];
@@ -1057,13 +1057,13 @@ export const hrModule: Module = {
       });
     };
     const cleanItems = (v: unknown): TemplateItem[] => {
-      if (!Array.isArray(v) || !v.length) throw bad('Mindestens ein Punkt nötig');
-      if (v.length > 60) throw bad('Höchstens 60 Punkte');
+      if (!Array.isArray(v) || !v.length) throw bad('At least one item is required');
+      if (v.length > 60) throw bad('Maximum of 60 items');
       return v.map((x: any) => {
         const assignee = x?.assignee in ASSIGNEES ? x.assignee : 'hr';
         const due = x?.due_days === undefined || x.due_days === '' ? 0 : Math.round(num(x.due_days, NaN));
-        if (!Number.isFinite(due) || Math.abs(due) > 730) throw bad('Fälligkeit: -730 bis 730 Tage');
-        return { title: str(x?.title, 'Punkt', { required: true, max: 200 }), assignee, due_days: due };
+        if (!Number.isFinite(due) || Math.abs(due) > 730) throw bad('Due days: -730 to 730 days');
+        return { title: str(x?.title, 'Item', { required: true, max: 200 }), assignee, due_days: due };
       });
     };
     const templateOut = (t: any) => ({ id: t.id, kind: t.kind, name: t.name, items: JSON.parse(t.items), updated_at: t.updated_at });
@@ -1075,21 +1075,21 @@ export const hrModule: Module = {
     });
     router.post('/api/hr/checklist-templates', 'location', (ctx) => {
       const b = ctx.body ?? {};
-      if (!KINDS.includes(b.kind)) throw bad('Art: onboarding oder offboarding');
+      if (!KINDS.includes(b.kind)) throw bad('Kind: onboarding or offboarding');
       const row = { id: id(), location_id: ctx.locationId, kind: b.kind, name: str(b.name, 'Name', { required: true, max: 120 }), items: JSON.stringify(cleanItems(b.items)), created_at: now(), updated_at: now() };
       db.insert('hr_checklist_templates', row);
       return templateOut(row);
     });
     router.patch('/api/hr/checklist-templates/:id', 'location', (ctx) => {
       const t = db.get<any>('SELECT * FROM hr_checklist_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!t) throw notFound('Vorlage nicht gefunden');
+      if (!t) throw notFound('Template not found');
       const b = ctx.body ?? {};
       db.update('hr_checklist_templates', t.id, { name: b.name === undefined ? undefined : str(b.name, 'Name', { required: true, max: 120 }), items: b.items === undefined ? undefined : JSON.stringify(cleanItems(b.items)), updated_at: now() }, ctx.locationId);
       return templateOut(db.get('SELECT * FROM hr_checklist_templates WHERE id = ?', t.id));
     });
     router.delete('/api/hr/checklist-templates/:id', 'location', (ctx) => {
       const n = db.run('DELETE FROM hr_checklist_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes;
-      if (!n) throw notFound('Vorlage nicht gefunden');
+      if (!n) throw notFound('Template not found');
       return { ok: true };
     });
 
@@ -1118,7 +1118,7 @@ export const hrModule: Module = {
       const e = getEmployee(app, ctx.locationId, String(b.employee_id ?? ''));
       seedTemplates(ctx.locationId);
       const t = db.get<any>('SELECT * FROM hr_checklist_templates WHERE id = ? AND location_id = ?', String(b.template_id ?? ''), ctx.locationId);
-      if (!t) throw bad('Bitte eine Vorlage wählen');
+      if (!t) throw bad('Please choose a template');
       const base = (t.kind === 'offboarding' ? e.end_date : e.start_date) ?? today(app, ctx.locationId);
       const items: ChecklistItem[] = (JSON.parse(t.items) as TemplateItem[]).map((it) => ({ id: id(8), title: it.title, assignee: it.assignee, due: addDays(base, it.due_days), done: false, done_at: null, done_by: '' }));
       const row = { id: id(), location_id: ctx.locationId, employee_id: e.id, template_id: t.id, kind: t.kind, name: `${t.name}: ${fullName(e)}`.slice(0, 160), items: JSON.stringify(items), status: 'open', created_at: now(), completed_at: null };
@@ -1128,7 +1128,7 @@ export const hrModule: Module = {
     const tick = (ctx: Ctx, c: any, itemId: string, done: boolean, who: string) => {
       const items = JSON.parse(c.items) as ChecklistItem[];
       const it = items.find((x) => x.id === itemId);
-      if (!it) throw notFound('Punkt nicht gefunden');
+      if (!it) throw notFound('Item not found');
       it.done = done;
       it.done_at = done ? now() : null;
       it.done_by = done ? who : '';
@@ -1138,18 +1138,18 @@ export const hrModule: Module = {
     };
     router.post('/api/hr/checklists/:id/items/:itemId', 'location', (ctx) => {
       const c = db.get<any>('SELECT * FROM hr_checklists WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!c) throw notFound('Checkliste nicht gefunden');
+      if (!c) throw notFound('Checklist not found');
       return tick(ctx, c, ctx.params.itemId, ctx.body?.done !== false, ctx.user?.name ?? 'API');
     });
     router.delete('/api/hr/checklists/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM hr_checklists WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Checkliste nicht gefunden');
+      if (!db.run('DELETE FROM hr_checklists WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Checklist not found');
       return { ok: true };
     });
 
     router.delete('/api/hr/employees/:id', 'location', (ctx) => {
       const e = getEmployee(app, ctx.locationId, ctx.params.id);
-      if (!canSeeSensitive(app, ctx)) throw new HttpError(403, 'Mitarbeiterdaten löschen dürfen nur Administratoren und die für sensible Daten freigegebenen Personen');
-      if (e.status !== 'inactive') throw bad('Bitte den Mitarbeiter zuerst auf „ausgeschieden“ setzen – Aufbewahrungsfristen (Lohnunterlagen: 6 bis 10 Jahre) beachten');
+      if (!canSeeSensitive(app, ctx)) throw new HttpError(403, 'Employee records can only be deleted by administrators and users granted access to sensitive data');
+      if (e.status !== 'inactive') throw bad('Please mark the employee as “Left” first – observe statutory retention periods (payroll records: 6 to 10 years)');
       const docs = db.all<any>('SELECT * FROM hr_documents WHERE employee_id = ?', e.id);
       db.run('DELETE FROM hr_employees WHERE id = ?', e.id);
       for (const d of docs) {
@@ -1159,7 +1159,7 @@ export const hrModule: Module = {
           /* already gone */
         }
       }
-      audit(ctx, 'hr.employee.delete', e.id, `${fullName(e)} gelöscht (${docs.length} Dokument(e))`);
+      audit(ctx, 'hr.employee.delete', e.id, `${fullName(e)} deleted (${docs.length} document(s))`);
       return { ok: true };
     });
 
@@ -1190,7 +1190,7 @@ export const hrModule: Module = {
     });
     router.get('/api/me/hr/balance', 'location', (ctx) => {
       const e = selfEmployee(app, ctx);
-      if (!e) throw notFound('Dein Login ist noch keinem Mitarbeiter zugeordnet');
+      if (!e) throw notFound('Your login is not yet linked to an employee');
       const year = yearOf(ctx);
       return { year, balance: balanceOf(e, year) };
     });
@@ -1203,7 +1203,7 @@ export const hrModule: Module = {
     });
     router.post('/api/me/hr/absences', 'location', (ctx) => {
       const e = selfEmployee(app, ctx);
-      if (!e) throw new HttpError(404, 'Dein Login ist noch keinem Mitarbeiter zugeordnet – bitte im Personalbüro melden');
+      if (!e) throw new HttpError(404, 'Your login is not yet linked to an employee – please contact HR');
       // Whatever the body says, an employee only files for themselves, never pre-approved and never past the balance.
       const { employee_id, approved, force, ...b } = ctx.body ?? {};
       void employee_id, approved, force;
@@ -1212,7 +1212,7 @@ export const hrModule: Module = {
     router.post('/api/me/hr/absences/:id/cancel', 'location', (ctx) => {
       const a = getAbsence(ctx.locationId, ctx.params.id);
       const own = selfEmployee(app, ctx);
-      if (!own || own.id !== a.employee_id) throw notFound('Antrag nicht gefunden');
+      if (!own || own.id !== a.employee_id) throw notFound('Request not found');
       return absenceOut(cancel(ctx, a, false));
     });
     router.get('/api/me/hr/approvals', 'location', (ctx) => {
@@ -1228,9 +1228,9 @@ export const hrModule: Module = {
       const a = getAbsence(ctx.locationId, ctx.params.id);
       const e = getEmployee(app, ctx.locationId, a.employee_id);
       // Through this door only the manager of the employee may decide – HR uses /api/hr/absences/:id/approve.
-      if (!ctx.user || e.manager_user_id !== ctx.user.id) throw notFound('Antrag nicht gefunden');
+      if (!ctx.user || e.manager_user_id !== ctx.user.id) throw notFound('Request not found');
       const decision = ctx.body?.decision;
-      if (decision !== 'approved' && decision !== 'rejected') throw bad('decision: approved oder rejected');
+      if (decision !== 'approved' && decision !== 'rejected') throw bad('decision: approved or rejected');
       return absenceOut(decide(ctx, a, decision, ctx.body?.note));
     });
     router.get('/api/me/hr/calendar', 'location', (ctx) => {
@@ -1248,10 +1248,10 @@ export const hrModule: Module = {
     router.post('/api/me/hr/checklists/:id/items/:itemId', 'location', (ctx) => {
       const e = selfEmployee(app, ctx);
       const c = e && db.get<any>('SELECT * FROM hr_checklists WHERE id = ? AND employee_id = ? AND location_id = ?', ctx.params.id, e.id, ctx.locationId);
-      if (!c) throw notFound('Checkliste nicht gefunden');
+      if (!c) throw notFound('Checklist not found');
       const it = (JSON.parse(c.items) as ChecklistItem[]).find((x) => x.id === ctx.params.itemId);
-      if (!it) throw notFound('Punkt nicht gefunden');
-      if (it.assignee !== 'employee') throw new HttpError(403, 'Dieser Punkt liegt nicht bei dir');
+      if (!it) throw notFound('Item not found');
+      if (it.assignee !== 'employee') throw new HttpError(403, 'This item is not assigned to you');
       return tick(ctx, c, it.id, ctx.body?.done !== false, ctx.user?.name ?? '');
     });
 

@@ -132,7 +132,7 @@ export function buildReport(app: App, locationId: string, opts: { days?: number 
   const campaigns = new Map<string, { name: string; sent_at: string | null; c: Counts }>();
   for (const r of db.all(`SELECT r.campaign_id id, k.name name, k.sent_at sent_at, ${cols} ${base} GROUP BY r.campaign_id`, locationId, since)) campaigns.set(r.id, { name: r.name, sent_at: r.sent_at, c: counts(r) });
   const domains = new Map<string, Counts>();
-  for (const r of db.all(`SELECT lower(substr(c.email, instr(c.email, '@') + 1)) d, ${cols} ${base} GROUP BY d`, locationId, since)) domains.set(String(r.d || '(ohne)'), counts(r));
+  for (const r of db.all(`SELECT lower(substr(c.email, instr(c.email, '@') + 1)) d, ${cols} ${base} GROUP BY d`, locationId, since)) domains.set(String(r.d || '(none)'), counts(r));
   const weeks = new Map<string, { from: string; c: Counts }>();
   for (const r of db.all(`SELECT strftime('%Y-%W', m.created_at) w, MIN(substr(m.created_at, 1, 10)) f, ${cols} ${base} GROUP BY w`, locationId, since)) weeks.set(String(r.w), { from: String(r.f), c: counts(r) });
 

@@ -22,43 +22,43 @@ export interface EmbedCard extends CardData {
 }
 export type EmbedRef = { kind: string; id: string };
 
-const dt = (iso: string | null | undefined, tz: string) => (iso ? new Date(iso).toLocaleString('de-DE', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
+const dt = (iso: string | null | undefined, tz: string) => (iso ? new Date(iso).toLocaleString('en-GB', { timeZone: tz, day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '–');
 
 type Resolver = (app: App, ctx: Ctx, id: string, tz: string) => EmbedCard | Promise<EmbedCard>;
 
 const RESOLVERS: Partial<Record<CardKind, Resolver>> = {
   canvas: (app, ctx, id, tz) => {
-    if (!areaAllowed(app, ctx, '/api/canvas')) return { ok: false, kind: 'canvas', error: 'Kein Zugriff auf Canvas' };
+    if (!areaAllowed(app, ctx, '/api/canvas')) return { ok: false, kind: 'canvas', error: 'No access to Canvas' };
     const b = app.db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', id, ctx.locationId);
-    if (!b || !accessOf(app, ctx, b)) return { ok: false, kind: 'canvas', error: 'Board nicht gefunden (gelöscht, privat oder in einem anderen Sub-Account)' };
+    if (!b || !accessOf(app, ctx, b)) return { ok: false, kind: 'canvas', error: 'Board not found (deleted, private or in another sub-account)' };
     return {
       ok: true,
       kind: 'canvas',
       title: b.name,
-      subtitle: b.description || `${b.element_count} Elemente`,
+      subtitle: b.description || `${b.element_count} elements`,
       badge: { text: 'Canvas', tone: 'purple' },
       fields: [
-        ['Elemente', String(b.element_count)],
-        ['Zuletzt geändert', dt(b.updated_at, tz)],
-        ['Von', b.updated_by || '–'],
+        ['Elements', String(b.element_count)],
+        ['Last modified', dt(b.updated_at, tz)],
+        ['By', b.updated_by || '–'],
       ],
       url: `/app/canvas/${b.id}`,
       thumb: `/api/canvas/${b.id}/svg?thumb=1`,
     };
   },
   doc: (app, ctx, id, tz) => {
-    if (!areaAllowed(app, ctx, '/api/docs')) return { ok: false, kind: 'doc', error: 'Kein Zugriff auf Dokumente' };
+    if (!areaAllowed(app, ctx, '/api/docs')) return { ok: false, kind: 'doc', error: 'No access to Documents' };
     const d = app.db.get<any>('SELECT * FROM docs WHERE id = ? AND location_id = ?', id, ctx.locationId);
-    if (!d) return { ok: false, kind: 'doc', error: 'Dokument nicht gefunden (gelöscht oder in einem anderen Projekt)' };
+    if (!d) return { ok: false, kind: 'doc', error: 'Document not found (deleted or in another project)' };
     return {
       ok: true,
       kind: 'doc',
       title: d.title,
       subtitle: [d.source, d.kind].filter(Boolean).join(' · '),
-      badge: { text: d.kind === 'artifact' ? 'Artefakt' : 'Dokument', tone: 'blue' },
+      badge: { text: d.kind === 'artifact' ? 'Artefact' : 'Document', tone: 'blue' },
       fields: [
-        ['Quelle', d.source || '–'],
-        ['Aktualisiert', dt(d.updated_at, tz)],
+        ['Source', d.source || '–'],
+        ['Updated', dt(d.updated_at, tz)],
       ],
       url: String(d.url),
       external: true,
@@ -90,7 +90,7 @@ export async function resolveEmbeds(app: App, ctx: Ctx, refs: EmbedRef[]): Promi
     try {
       out[key] = { ...(await own(app, ctx, r.id, tz)), updatedAt: new Date().toISOString() };
     } catch (e) {
-      out[key] = { ok: false, kind: r.kind, error: e instanceof HttpError ? (e.status === 404 ? 'Nicht gefunden' : e.status === 403 ? 'Kein Zugriff' : e.message) : 'Konnte nicht geladen werden' };
+      out[key] = { ok: false, kind: r.kind, error: e instanceof HttpError ? (e.status === 404 ? 'Not found' : e.status === 403 ? 'No access' : e.message) : 'Could not be loaded' };
     }
   }
   if (crm.length) {

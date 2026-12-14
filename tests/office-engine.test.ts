@@ -96,7 +96,7 @@ describe('with the (fake) engines', () => {
     const out: any = await t.app.services.agent.runTool({ user: me, locationId: A, name: 'ghl_office_edit', args: { file_id: f.id, commands: [{ command: 'select.text', params: { text: 'Angebot' } }, { command: 'format.bold' }], message: 'Titel fett' }, allow: 'write' });
     expect(out).toMatchObject({ saved: true, version: 2 });
     const v = (await admin('GET', `/api/office/files/${f.id}/versions`)).data[0];
-    expect(v).toMatchObject({ version: 2, author_kind: 'agent', author_name: 'KI-Agent (im Auftrag von Chef)', message: 'Titel fett' });
+    expect(v).toMatchObject({ version: 2, author_kind: 'agent', author_name: 'AI agent (on behalf of Chef)', message: 'Titel fett' });
     expect(zipComment(current(f.id))).toBe('fake-edit select.text,format.bold');
     const call = fakes.calls().filter((c) => c.name === 'wordcraft-cli' && c.args[0] === 'run').at(-1)!;
     expect(call.args).toEqual(['run', '--file', `${call.cwd}/in.docx`, '--cmd', 'select.text={"text":"Angebot"}', '--cmd', 'format.bold={}', '--save', `${call.cwd}/out.docx`]);
@@ -119,7 +119,7 @@ describe('with the (fake) engines', () => {
     expect((await admin('POST', `/api/office/files/${pdf.data.id}/export-pdf`, {})).status).toBe(400);
     expect((await admin('POST', `/api/office/files/${x.id}/edit`, { writes: 'x' })).status).toBe(400);
     const doc = (await admin('POST', '/api/office/files', { kind: 'docx', name: 'Kein Blatt' })).data;
-    expect((await admin('POST', `/api/office/files/${doc.id}/edit`, { writes: [{ range: 'A1', values: [[1]] }] })).data.error).toContain('nur bei Tabellen');
+    expect((await admin('POST', `/api/office/files/${doc.id}/edit`, { writes: [{ range: 'A1', values: [[1]] }] })).data.error).toContain('only available for spreadsheets');
   });
 
   it('edits a PDF through a script confined to its folder', async () => {
@@ -160,10 +160,10 @@ describe('with the (fake) engines', () => {
     await maria('POST', `/api/office/files/${f.id}/lock`);
     const r = await admin('POST', `/api/office/files/${f.id}/edit`, { commands: [{ command: 'format.bold' }] });
     expect(r.status).toBe(423);
-    expect(r.data.error).toMatch(/^Maria Muster bearbeitet die Datei gerade/);
+    expect(r.data.error).toMatch(/^Maria Muster is currently editing this file/);
     const viaMcp = await mcp('ghl_office_edit', { location_id: A, file_id: f.id, commands: [{ command: 'format.bold' }] });
     expect(viaMcp.ok).toBe(false);
-    expect(viaMcp.text).toContain('Maria Muster bearbeitet die Datei gerade');
+    expect(viaMcp.text).toContain('Maria Muster is currently editing this file');
     // Maria's own agent may edit her checked-out file
     const ok = await maria('POST', `/api/office/files/${f.id}/edit`, { commands: [{ command: 'format.bold' }] });
     expect(ok.status).toBe(200);
@@ -196,7 +196,7 @@ describe('with the (fake) engines', () => {
     expect(edit.data).toMatchObject({ saved: true, version: 3 });
     const stale = await mcp('ghl_office_edit', { location_id: A, file_id: created.data.id, writes: [{ range: 'C1', values: [['x']] }], base_version: 2 });
     expect(stale.ok).toBe(false);
-    expect(stale.text).toContain('neuere Version');
+    expect(stale.text).toContain('newer version');
     const pdf = await mcp('ghl_office_export_pdf', { location_id: A, file_id: created.data.id, name: 'Budget als PDF' });
     expect(pdf.data).toMatchObject({ kind: 'pdf', name: 'Budget als PDF.pdf' });
     const versions = (await admin('GET', `/api/office/files/${created.data.id}/versions`)).data;

@@ -99,7 +99,7 @@ function OfficeList() {
             <KindIcon kind="docx" size={16} /> {t('Document')}
           </button>
           <button className="btn secondary" onClick={() => setNewKind('xlsx')}>
-            <KindIcon kind="xlsx" size={16} /> {t('Table')}
+            <KindIcon kind="xlsx" size={16} /> {t('Spreadsheet')}
           </button>
           <button className="btn secondary" onClick={() => setNewKind('pptx')}>
             <KindIcon kind="pptx" size={16} /> {t('Presentation')}
@@ -151,7 +151,7 @@ function OfficeList() {
                       {ago(f.updated_at)} <span className="muted small">{f.updated_by_name}</span>
                     </td>
                     <td>
-                      {f.lock && <Badge tone="yellow">{t('{name} is editing', { name: f.lock.user_name })}</Badge>} {!!f.open_comments && <Badge tone="blue">{t.plural(f.open_comments, { one: '{n} Kommentar', other: '{n} comments' })}</Badge>}{' '}
+                      {f.lock && <Badge tone="yellow">{t('{name} is editing', { name: f.lock.user_name })}</Badge>} {!!f.open_comments && <Badge tone="blue">{t.plural(f.open_comments, { one: '{n} comment', other: '{n} comments' })}</Badge>}{' '}
                       <Faces list={here} label={t('Open right now by {names}', { names: here.map((p) => p.name).join(', ') })} />
                     </td>
                   </tr>

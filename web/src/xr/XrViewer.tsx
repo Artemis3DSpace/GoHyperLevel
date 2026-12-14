@@ -110,14 +110,14 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
       await runtime.current?.start(mode);
       setInSession(true);
     } catch (e) {
-      setError((e as Error).message || 'Die XR-Sitzung konnte nicht gestartet werden.');
+      setError((e as Error).message || 'Could not start the XR session.');
     }
   };
 
   const canXr = support.vr || support.ar;
   return createPortal(
-    <div className="xr-layer" role="dialog" aria-modal="true" aria-label={`3D-View: ${name}`} data-tour="xr-viewer">
-      <canvas ref={canvas} className="xr-canvas" tabIndex={0} aria-label="3D-Szene. Maus ziehen dreht, Mausrad zoomt, Panels lassen sich ziehen." />
+    <div className="xr-layer" role="dialog" aria-modal="true" aria-label={`3D view: ${name}`} data-tour="xr-viewer">
+      <canvas ref={canvas} className="xr-canvas" tabIndex={0} aria-label="3D scene. Drag the mouse to rotate, scroll wheel to zoom, and drag panels to move them." />
       <header className="xr-bar">
         <div className="xr-title">
           <Icon name="glasses" size={20} />
@@ -129,12 +129,12 @@ export default function XrViewer({ kind, id, name, onClose }: { kind: 'board' | 
         <div className="xr-actions">
           {support.vr && (
             <button type="button" className="btn" onClick={() => void start('immersive-vr')} disabled={inSession} data-tour="xr-start">
-              <Icon name="glasses" size={16} /> In XR starten
+              <Icon name="glasses" size={16} /> Start in XR
             </button>
           )}
           {support.ar && (
             <button type="button" className="btn secondary" onClick={() => void start('immersive-ar')} disabled={inSession}>
-              Mit Durchblick (AR)
+              Passthrough (AR)
             </button>
           )}
           {kind === 'board' && canRecord() && (

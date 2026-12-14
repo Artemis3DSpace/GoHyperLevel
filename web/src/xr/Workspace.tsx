@@ -101,9 +101,9 @@ function EmbeddedAgent() {
         <AgentPanel />
       </div>
       <div className="ws-agent-closed">
-        <p className="muted">Der KI-Agent ist geschlossen.</p>
+        <p className="muted">The AI agent is closed.</p>
         <button type="button" className="btn" onClick={() => window.dispatchEvent(new CustomEvent('pghl:agent', { detail: {} }))}>
-          <Icon name="bot" size={16} /> KI-Agent öffnen
+          <Icon name="bot" size={16} /> Open AI agent
         </button>
       </div>
     </>
@@ -119,7 +119,7 @@ const PanelBody = memo(function PanelBody({ route, render }: { route: string; re
       </PageSuspense>
     );
   // A panel cannot hold the Arbeitsfläche itself.
-  if (parts[0] === 'workspace') return <p className="muted">Diese Seite lässt sich nicht in einem Panel zeigen.</p>;
+  if (parts[0] === 'workspace') return <p className="muted">This page cannot be displayed in a panel.</p>;
   return (
     <RouteScope.Provider value={parts}>
       <PageSuspense>{render(parts)}</PageSuspense>
@@ -131,13 +131,13 @@ const PanelBody = memo(function PanelBody({ route, render }: { route: string; re
 function PagePicker({ current, onPick, onClose }: { current: string; onPick: (route: string) => void; onClose: () => void }) {
   const head = current.split('/')[0];
   return (
-    <Modal title="Seite for dieses Panel" onClose={onClose}>
+    <Modal title="Page for this panel" onClose={onClose}>
       <div className="ws-pages" role="list">
         {PAGES.map(([route, label]) => (
           <button key={route} type="button" role="listitem" className={`ws-page${route === head ? ' on' : ''}`} onClick={() => (onPick(route), onClose())}>
             <Icon name={(route === 'agent' ? 'bot' : route === 'conversations' ? 'conversations' : route === 'opportunities' ? 'opportunities' : route === 'pm' ? 'gantt' : route === 'dashboard' ? 'dashboard' : route === 'contacts' ? 'contacts' : route === 'boards' ? 'boards' : route === 'calendars' ? 'calendars' : route === 'tasks' ? 'tasks' : route === 'canvas' ? 'canvas' : 'columns3') as any} size={18} />
             <span>{label}</span>
-            {route === head && <span className="small muted">aktuell</span>}
+            {route === head && <span className="small muted">current</span>}
           </button>
         ))}
       </div>
@@ -170,13 +170,13 @@ function Splitter({ index, sizes, onSizes, rootRef, labels }: { index: number; s
       className="ws-split"
       role="separator"
       aria-orientation="vertical"
-      aria-label={`Breite: ${labels[0]} und ${labels[1]}`}
+      aria-label={`Width: ${labels[0]} and ${labels[1]}`}
       aria-valuenow={pct}
       aria-valuemin={Math.round(XR_LIMITS.minShare * 100)}
       aria-valuemax={Math.round((sizes[index] + sizes[index + 1] - XR_LIMITS.minShare) * 100)}
       tabIndex={0}
       data-tour="ws-splitter"
-      title="Ziehen or with the Pfeiltasten verschieben (Umschalt: größere Schritte, Doppelklick: gleich breit)"
+      title="Drag or move with the arrow keys (Shift: larger steps, double-click: equal width)"
       onPointerDown={down}
       onPointerMove={move}
       onPointerUp={up}
@@ -346,21 +346,21 @@ export function Workspace({ renderPage }: { renderPage: (route: string[]) => Rea
           <div key={p.id} className="ws-slot" style={{ display: 'contents' }}>
             <section className="ws-panel" style={style(p)} data-ws-panel={i} aria-label={labels[i]}>
               <header className="ws-head">
-                <button type="button" className="ws-title" onClick={() => setPicker(i)} aria-label={`${labels[i]}: Seite wählen`} data-tour="ws-title">
+                <button type="button" className="ws-title" onClick={() => setPicker(i)} aria-label={`${labels[i]}: Select page`} data-tour="ws-title">
                   <span>{labels[i]}</span>
                   <ChevronDown size={15} />
                 </button>
                 <span className="ws-head-gap" />
-                <button type="button" className="icon-btn" disabled={i === 0} onClick={() => setState((s) => movePanel(s, i, -1))} aria-label={`${labels[i]} nach links`} title="Nach links">
+                <button type="button" className="icon-btn" disabled={i === 0} onClick={() => setState((s) => movePanel(s, i, -1))} aria-label={`Move ${labels[i]} left`} title="Move left">
                   <ChevronLeft size={16} />
                 </button>
-                <button type="button" className="icon-btn" disabled={i === state.panels.length - 1} onClick={() => setState((s) => movePanel(s, i, 1))} aria-label={`${labels[i]} nach rechts`} title="Nach rechts">
+                <button type="button" className="icon-btn" disabled={i === state.panels.length - 1} onClick={() => setState((s) => movePanel(s, i, 1))} aria-label={`Move ${labels[i]} right`} title="Move right">
                   <ChevronRight size={16} />
                 </button>
-                <button type="button" className="icon-btn" onClick={() => p.route !== 'agent' && navigate(p.route)} disabled={p.route === 'agent'} aria-label={`${labels[i]} im Hauptfenster öffnen`} title="in Hauptfenster öffnen">
+                <button type="button" className="icon-btn" onClick={() => p.route !== 'agent' && navigate(p.route)} disabled={p.route === 'agent'} aria-label={`Open ${labels[i]} in main window`} title="Open in main window">
                   <Icon name="external" size={16} />
                 </button>
-                <button type="button" className="icon-btn" disabled={state.panels.length <= 1} onClick={() => setState((s) => removePanel(s, i))} aria-label={`${labels[i]} schließen`} title="Panel schließen">
+                <button type="button" className="icon-btn" disabled={state.panels.length <= 1} onClick={() => setState((s) => removePanel(s, i))} aria-label={`Close ${labels[i]}`} title="Close panel">
                   ✕
                 </button>
               </header>

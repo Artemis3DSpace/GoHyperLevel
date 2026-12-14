@@ -44,17 +44,17 @@ export function SpatialSuggest() {
     setDismissed(true);
   };
   return (
-    <div className="xr-suggest" role="dialog" aria-label="Raum-Modus vorschlagen" data-tour="xr-suggest">
+    <div className="xr-suggest" role="dialog" aria-label="Suggest space mode" data-tour="xr-suggest">
       <Icon name="glasses" size={22} />
       <div className="xr-suggest-text">
-        <strong>Mit Brille oder Headset?</strong>
-        <span className="muted small">Dein Browser bietet WebXR. Der Raum-Modus macht alles groß genug für Blick und Pinch – du kannst ihn jederzeit unter Einstellungen → Darstellung ändern.</span>
+        <strong>Using glasses or a headset?</strong>
+        <span className="muted small">Your browser supports WebXR. Space mode makes everything large enough for gaze and pinch – you can change it at any time under Settings → Appearance.</span>
       </div>
       <button type="button" className="btn small" onClick={() => void update({ spatial: 'on' }).then(close)}>
-        Raum-Modus einschalten
+        Turn on space mode
       </button>
       <button type="button" className="btn secondary small" onClick={close}>
-        Nein danke
+        No, thanks
       </button>
       <button type="button" className="icon-btn" onClick={close} aria-label="Close">
         ✕

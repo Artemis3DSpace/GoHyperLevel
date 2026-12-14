@@ -20,7 +20,7 @@ export const INSTALL_HINTS: InstallHint[] = [
   {
     id: 'quest',
     title: 'Meta Quest (Meta Horizon Browser)',
-    steps: ['HyperLevel in Browser öffnen and anmelden.', 'Browser-Menü (⋮) → „App installieren“.', 'the App startet danach from the Bibliothek in einem eigenen Fenster. „In XR öffnen“ on einem Board startet the immersive Ansicht.'],
+    steps: ['Open HyperLevel in your browser and sign in.', 'Browser menu (⋮) → “Install app”.', 'The app then opens from your library in its own window. “Open in XR” on a board launches the immersive view.'],
   },
   {
     id: 'android-xr',
@@ -29,7 +29,7 @@ export const INSTALL_HINTS: InstallHint[] = [
   },
   {
     id: 'glasses',
-    title: 'Display-Brillen (Xreal, Viture …)',
+    title: 'Display glasses (Xreal, Viture …)',
     steps: ['The headset behaves like a large external display: HyperLevel runs as usual on phone, Mac or PC.', 'For 21:9 and 32:9 open the workspace: inbox, contact, board and agent side by side.', 'Turn on space mode under Settings → Appearance when working from a distance with a phone touchpad or mouse.'],
   },
 ];

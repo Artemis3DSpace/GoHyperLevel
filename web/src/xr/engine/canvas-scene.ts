@@ -30,7 +30,7 @@ export interface CanvasXrOptions {
 export const EXPORT_SCALES = [1.5, 0.8, 0.4];
 
 export async function fetchCanvasImage(canvasId: string, dark: boolean, fetcher: typeof fetch = fetch): Promise<{ bitmap: ImageBitmap; w: number; h: number }> {
-  let last = 'the Canvas lässt sich not as Bild laden.';
+  let last = 'The canvas could not be loaded as an image.';
   for (const scale of EXPORT_SCALES) {
     const r = await fetcher(`/api/canvas/${canvasId}/export?format=png&scale=${scale}&theme=${dark ? 'dark' : 'light'}`, { credentials: 'same-origin', headers: { 'x-pghl': '1', ...(currentLocation() ? { 'x-location-id': currentLocation() } : {}) } });
     if (r.ok) {
@@ -64,7 +64,7 @@ export async function openCanvasXr(o: CanvasXrOptions): Promise<CanvasXr> {
   };
 
   const hud = () =>
-    scene.setHud({ title: o.name, live: 'Live', mic: 'off', message: message || 'Ziehen verschiebt the Canvas. Daumenstick: näher, ferner, größer, kleiner.', messageTone: tone, buttons: ['refresh', 'theme', 'exit'] }, HUD_POSE);
+    scene.setHud({ title: o.name, live: 'Live', mic: 'off', message: message || 'Drag to move the canvas. Thumbstick: closer, further, larger, smaller.', messageTone: tone, buttons: ['refresh', 'theme', 'exit'] }, HUD_POSE);
   const say = (text: string, t: HudState['messageTone'] = 'normal') => {
     message = text;
     tone = t;

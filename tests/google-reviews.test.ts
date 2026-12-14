@@ -133,8 +133,8 @@ describe('Google reviews', () => {
   it('shows the Google rating in the review widget', async () => {
     const r = await t.api.raw(`/r/widget/${loc}`);
     const html = await r.text();
-    expect(html).toContain('4,3');
-    expect(html).toContain('14 Bewertungen auf Google');
+    expect(html).toContain('4.3');
+    expect(html).toContain('14 reviews on Google');
     expect(html).toContain('Top!');
     expect(html).not.toContain('Leider unzufrieden');
   });

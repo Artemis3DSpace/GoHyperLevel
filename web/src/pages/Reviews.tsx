@@ -32,7 +32,7 @@ export function Reviews() {
       </PageHead>
       <SortableGrid id="reviews-stats" className="stats" data-tour="reviews-stats">
         <Stat label="Average" value={stats.average ? `${stats.average} ★` : '–'} />
-        <Stat label="Reply" value={stats.responses} sub={`of ${stats.sent} requests`} />
+        <Stat label="Replies" value={stats.responses} sub={`of ${stats.sent} requests`} />
         <div className="card">
           {[5, 4, 3, 2, 1].map((n) => (
             <div key={n} className="row" style={{ alignItems: 'center', gap: 6 }}>
@@ -58,18 +58,18 @@ export function Reviews() {
         <table className="t">
           <thead>
             <tr>
-              <th>Kontakt</th>
+              <th>Contact</th>
               <th>Rating</th>
-              <th>Kommentar</th>
+              <th>Comment</th>
               <th>Public</th>
-              <th>Datum</th>
+              <th>Date</th>
             </tr>
           </thead>
           <tbody>
             {requests.map((r: any) => (
               <tr key={r.id}>
                 <td>{r.contact_id ? <Link to={`contacts/${r.contact_id}`}>{name(r)}</Link> : '–'}</td>
-                <td>{r.rating ? <span className="g-stars" aria-label={`${r.rating} von 5 Sternen`}>{'★'.repeat(r.rating) + '☆'.repeat(5 - r.rating)}</span> : <span className="muted">ausstehend</span>}</td>
+                <td>{r.rating ? <span className="g-stars" aria-label={`${r.rating} out of 5 stars`}>{'★'.repeat(r.rating) + '☆'.repeat(5 - r.rating)}</span> : <span className="muted">pending</span>}</td>
                 <td>{r.comment}</td>
                 <td>{r.rating ? <Check checked={!!r.public} onChange={(v) => act(() => api.patch(`/api/reviews/${r.id}`, { public: v })).then(data.reload)} label="" aria="Show publicly" /> : null}</td>
                 <td className="muted">{dt(r.responded_at || r.created_at)}</td>
@@ -85,7 +85,7 @@ export function Reviews() {
             <Select value={channel} onChange={setChannel} options={[['email', 'Email'], ['sms', 'SMS']]} />
           </Field>
           <Field label="Contact">
-            <Input value={q} onChange={setQ} placeholder="Name or E-Mail…" autoFocus />
+            <Input value={q} onChange={setQ} placeholder="Name or email…" autoFocus />
           </Field>
           {found.map((c) => (
             <div key={c.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
@@ -93,7 +93,7 @@ export function Reviews() {
                 {name(c)} <span className="muted">{c.email}</span>
               </span>
               <button className="btn small" onClick={() => act(() => api.post('/api/reviews/request', { contact_id: c.id, channel }), 'Request sent').then(() => (setModal(false), data.reload()))}>
-                Senden
+                Send
               </button>
             </div>
           ))}

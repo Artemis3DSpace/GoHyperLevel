@@ -13,7 +13,7 @@ import type { Tool } from './mcp.js';
  */
 
 const obj = (props: Record<string, any>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' } };
 const q = (params: Record<string, unknown>) => {
   const s = new URLSearchParams();
   for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') s.set(k, String(v));
@@ -24,16 +24,16 @@ const q = (params: Record<string, unknown>) => {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_undo_list',
-    title: 'Letzte Änderungen (Rückgängig)',
+    title: 'Recent changes (Undo)',
     description:
-      'Die letzten Änderungen eines Projekts, die sich rückgängig machen lassen – mit Wer (Person, API-Schlüssel, MCP, HyperLevel Agent), Was, Wann und vorher → nachher. actor: me (Standard: meine eigenen / die dieses Schlüssels), agent (HyperLevel Agent), api_key, mcp, agency_key, user (Personen), all (nur Admins/Agentur-Schlüssel sehen die Änderungen anderer). Gelöschtes mit Papierkorb: trash=true. Jeder Eintrag hat eine id für ghl_undo.',
+      'The most recent changes in a project that can be undone – showing Who (person, API key, MCP, HyperLevel Agent), What, When and before → after. actor: me (default: my own / those of this key), agent (HyperLevel Agent), api_key, mcp, agency_key, user (individuals), all (only admins/agency keys see others’ changes). Deleted items in Trash: trash=true. Each entry has an id for ghl_undo.',
     inputSchema: obj(
       {
         ...LOC,
         actor: { type: 'string', enum: ['me', 'agent', 'api_key', 'mcp', 'agency_key', 'user', 'app', 'all'] },
-        entity: { type: 'string', description: 'Art, z. B. task, contact, deal, company, appointment, workflow' },
-        query: { type: 'string', description: 'Suchtext im Eintrag' },
-        trash: { type: 'boolean', description: 'Nur gelöschte Datensätze (Papierkorb)' },
+        entity: { type: 'string', description: 'Type, e.g. task, contact, deal, company, appointment, workflow' },
+        query: { type: 'string', description: 'Search text in the entry' },
+        trash: { type: 'boolean', description: 'Deleted records only (Trash)' },
         include_undone: { type: 'boolean' },
         limit: { type: 'integer', minimum: 1, maximum: 100 },
       },
@@ -67,16 +67,16 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_undo',
-    title: 'Änderung rückgängig machen',
+    title: 'Undo change',
     description:
-      'Stellt den Zustand vor einer Änderung wieder her (id aus ghl_undo_list). Ein Bulk-Eintrag wird als Ganzes zurückgenommen. Wurde der Datensatz seitdem erneut geändert, passiert nichts und die Antwort enthält conflict:true mit der Differenz – erst mit force:true überschreiben. Bereits Gesendetes (E-Mail, SMS, Zahlungen, Anzeigen) lässt sich nicht zurückholen: nur die Daten werden zurückgesetzt, notices sagt was.',
-    inputSchema: obj({ ...LOC, entry_id: { type: 'string' }, force: { type: 'boolean', description: 'Trotz späterer Änderung überschreiben' }, single: { type: 'boolean', description: 'Nur diesen Eintrag, nicht die ganze Gruppe' } }, ['location_id', 'entry_id']),
+      'Restores the state prior to a change (id from ghl_undo_list). A bulk entry is undone as a whole. If the record has changed since then, nothing happens and the response contains conflict:true with the diff – only overwrite with force:true. Items already sent (email, SMS, payments, adverts) cannot be recalled: only the data is reset; notices explains why.',
+    inputSchema: obj({ ...LOC, entry_id: { type: 'string' }, force: { type: 'boolean', description: 'Overwrite despite subsequent change' }, single: { type: 'boolean', description: 'Only this entry, not the whole group' } }, ['location_id', 'entry_id']),
     annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
     run: async (call, a) => {
       const id = encodeURIComponent(a.entry_id);
       if (!a.force) {
         const p = await call.api('GET', `/api/undo/${id}/preview${q({ single: a.single ? '1' : '' })}`, { location: a.location_id });
-        if (p.conflict) return { restored: false, conflict: true, message: `„${p.label}“ wurde seit dieser Änderung erneut geändert – mit force:true trotzdem wiederherstellen.`, diff: p.conflicts.flatMap((c: any) => c.diff), notice: p.notice || undefined };
+        if (p.conflict) return { restored: false, conflict: true, message: `“${p.label}” was changed again after this change – pass force:true to restore anyway.`, diff: p.conflicts.flatMap((c: any) => c.diff), notice: p.notice || undefined };
       }
       const r = await call.api('POST', `/api/undo/${id}`, { location: a.location_id, body: { force: a.force === true, single: a.single === true } });
       return { restored: true, label: r.label, notices: r.notices, redo_id: r.redo_id };
@@ -115,9 +115,9 @@ export const undoToolsModule: Module = {
     router.post('/api/mobile/undo/:id', 'user', async (ctx) => {
       relay(ctx);
       const id = String(ctx.params.id);
-      const loc = ownLocation(app, ctx, 'undo_entries', id, 'Eintrag nicht gefunden');
+      const loc = ownLocation(app, ctx, 'undo_entries', id, 'Entry not found');
       const b = ctx.body ?? {};
-      if (b.force !== undefined && typeof b.force !== 'boolean') throw bad('force: true oder false');
+      if (b.force !== undefined && typeof b.force !== 'boolean') throw bad('force: true or false');
       return callRoute(app, ctx, 'POST', `/api/undo/${encodeURIComponent(id)}`, { locationId: loc.id, body: { force: b.force === true, single: b.single === true } });
     });
   },

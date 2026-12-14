@@ -41,10 +41,10 @@ describe('Arbeitsfläche: routes', () => {
     expect(toRoute(['boards', 'b1'])).toBe('boards/b1');
   });
 
-  it('names panels in German, with a fallback', () => {
-    expect(routeLabel('conversations')).toBe('Posteingang');
-    expect(routeLabel('contacts/abc')).toBe('Kontakte');
-    expect(routeLabel('agent')).toBe('KI-Agent');
+  it('names panels in English, with a fallback', () => {
+    expect(routeLabel('conversations')).toBe('Inbox');
+    expect(routeLabel('contacts/abc')).toBe('Contacts');
+    expect(routeLabel('agent')).toBe('AI agent');
     expect(routeLabel('help-center')).toBe('Help center');
   });
 

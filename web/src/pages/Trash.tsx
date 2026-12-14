@@ -24,7 +24,7 @@ function Confirm({ ask, onClose, onDone }: { ask: NonNullable<Ask>; onClose: () 
       footer={
         <>
           <button className="btn secondary undo-big" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button
             className="btn danger undo-big"

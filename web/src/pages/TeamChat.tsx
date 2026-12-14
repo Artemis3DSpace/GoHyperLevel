@@ -603,7 +603,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
             ]}
           />
         )}
-        <button className="btn secondary small" onClick={onSettings} title={direct ? t('Students') : t('Members and settings')} aria-label={t('Members and settings')} data-tour="chat-settings">
+        <button className="btn secondary small" onClick={onSettings} title={direct ? t('Participants') : t('Members and settings')} aria-label={t('Members and settings')} data-tour="chat-settings">
           <Users size={15} /> {ch.member_count}
         </button>
       </header>
@@ -636,7 +636,7 @@ function Conversation({ ch, me, people, online, store, bus, typing, markRead, pa
             <div className="tc-empty" style={{ padding: '24px 10px' }}>
               {msgs.length ? t('Beginning of {name}.', { name: ch.label }) : direct ? t('Write the first message to {name}.', { name: ch.label }) : t('Nothing here yet. Write the first message in {name}.', { name: ch.label })}
               <br />
-              <span className="small">{t('Tip: “/aufgabe …” creates a task, “/kontakt …” shares a contact, “/agent …” asks the AI agent.')}</span>
+              <span className="small">{t('Tip: “/task …” creates a task, “/contact …” shares a contact, “/agent …” asks the AI agent.')}</span>
             </div>
           )}
           {msgs.map((m, i) => {

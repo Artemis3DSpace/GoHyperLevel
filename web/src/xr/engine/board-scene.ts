@@ -140,11 +140,11 @@ export async function openBoardXr(o: BoardXrOptions): Promise<BoardXr> {
       build();
       const changed = spec.widgets.filter((w) => before.get(w.id) !== JSON.stringify([w.type, w.config])).map((w) => w.id);
       void refreshData(changed.length && changed.length < spec.widgets.length ? changed : undefined);
-      if (d.client_id !== cid) live = `${d.actor}${d.via === 'agent' ? ' (KI)' : ''}: ${d.summary}`.slice(0, 80);
+      if (d.client_id !== cid) live = `${d.actor}${d.via === 'agent' ? ' (AI)' : ''}: ${d.summary}`.slice(0, 80);
       hud();
       later(() => ((live = ''), hud()), 8000);
     });
-    es.addEventListener('deleted', () => say('Dieses Board wurde deleted.', 'error'));
+    es.addEventListener('deleted', () => say('This board has been deleted.', 'error'));
     // the server ended the stream for good (signed out, no access any more): no reconnect loop
     es.addEventListener('bye', () => es?.close());
   }
@@ -152,7 +152,7 @@ export async function openBoardXr(o: BoardXrOptions): Promise<BoardXr> {
 
   // --- the wish: voice → compose → proposal ---------------------------------------------------------------------------
   const compose = async (prompt: string) => {
-    say(`„${prompt}“ – ich überlege …`);
+    say(`"${prompt}" – thinking …`);
     mic = 'working';
     hud();
     try {
@@ -160,8 +160,8 @@ export async function openBoardXr(o: BoardXrOptions): Promise<BoardXr> {
       if (r.applied) say(r.proposal?.summary || r.message || 'Adopted', 'good');
       else if (r.proposal) {
         proposal = r.proposal;
-        say(r.message || r.proposal.summary || 'Vorschlag bereit', 'normal');
-      } else say(r.message || 'Dafür gibt es still kein passendes Widget.', 'normal');
+        say(r.message || r.proposal.summary || 'Proposal ready', 'normal');
+      } else say(r.message || 'There is no matching widget for that yet.', 'normal');
     } catch (e) {
       say((e as Error).message, 'error');
     } finally {
@@ -182,7 +182,7 @@ export async function openBoardXr(o: BoardXrOptions): Promise<BoardXr> {
     const p = proposal;
     if (!p) return;
     proposal = null;
-    say(apply ? 'Ich übernehme …' : 'Verworfen.');
+    say(apply ? 'Applying …' : 'Discarded.');
     try {
       if (apply) {
         const r = await api.post<{ summary: string }>(`/api/boards/${boardId}/proposals/${p.id}/apply`, { client_id: cid });

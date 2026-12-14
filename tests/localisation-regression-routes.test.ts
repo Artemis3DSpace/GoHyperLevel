@@ -2012,4 +2012,55 @@ describe('localisation regression routes (Batch 1 Sales, Products, Inventory, In
     const pmBudget = read('web/src/pages/PmBudget.tsx');
     expect(pmBudget).not.toContain("'0,00'");
   });
+
+  it('Batch 2 workspace, operations and service routes use UK English chrome at source', () => {
+    const office = read('web/src/pages/Office.tsx');
+    expect(office).toContain("t('Office')");
+    expect(office).toContain("t('New spreadsheet')");
+    expect(office).toContain("t('Spreadsheet')");
+    expect(office).not.toMatch(/Neue Tabelle|Neues Dokument|t\('Table'\)/);
+    const officeFile = read('web/src/pages/OfficeFile.tsx');
+    expect(officeFile).toContain("t('Newly created')");
+
+    const hr = read('web/src/pages/Hr.tsx');
+    expect(hr).toContain("['employees', 'Members']");
+    expect(hr).toContain("['holidays', 'Public holidays']");
+    expect(hr).not.toMatch(/Mitarbeiter:innen|Feiertage|Abwesenheiten/);
+
+    const pmTime = read('web/src/pages/PmTime.tsx');
+    expect(pmTime).toContain("t('Time tracking')");
+    expect(pmTime).toContain("t('Bill {name}'");
+    expect(pmTime).not.toMatch(/Zeiterfassung|Stundenzettel/);
+
+    const trash = read('web/src/pages/Trash.tsx');
+    expect(trash).toContain('title="Trash"');
+    expect(trash).not.toMatch(/title="Papierkorb"|endgültig löschen/);
+
+    const tickets = read('web/src/pages/Tickets.tsx');
+    expect(tickets).toContain("hoch: ['High', 'yellow']");
+    expect(tickets).toContain("['auslastung', t('Workload')]");
+    expect(tickets).not.toMatch(/hoch: \['Up'|Neues Ticket|Erledigt|Wartet auf Kunde/);
+    const hdSettings = read('web/src/pages/HelpdeskSettings.tsx');
+    expect(hdSettings).toContain("['hoch', 'High']");
+    expect(hdSettings).not.toContain("['hoch', 'Up']");
+
+    const reviews = read('web/src/pages/Reviews.tsx');
+    expect(reviews).toContain('title="Reviews"');
+    expect(reviews).toContain('label="Replies"');
+    expect(reviews).toContain('title="Request a review"');
+    expect(reviews).not.toMatch(/Bewertungen|Bewertung anfragen/);
+    const googleReviews = read('web/src/pages/GoogleReviews.tsx');
+    expect(googleReviews).toContain('label="Google rating"');
+    expect(read('web/src/i18n/overlay-map.json')).not.toContain('"Reply": "Replying"');
+    expect(read('web/src/i18n/overlay-supplement.json')).not.toContain('"Reply": "Replying"');
+
+    const chat = read('web/src/pages/TeamChat.tsx');
+    expect(chat).toContain("t('New channel')");
+    expect(chat).toContain("t('Participants')");
+    expect(chat).not.toMatch(/Neuer Kanal|Studierende|Students/);
+
+    const textures = read('web/src/xr/engine/textures.ts');
+    expect(textures).toContain("'No data.'");
+    expect(textures).not.toContain("'Keine Daten.'");
+  });
 });

@@ -6,7 +6,7 @@ import { OFFICE_KINDS, type OfficeKind, type OfficeStatus } from './office-kit';
 /** Small pieces shared by the Office list and the file view: labels, icons, who has a file open, the setup note. */
 
 export const kindLabels = (t: TFn): Record<OfficeKind, string> => ({ docx: t('Documents'), xlsx: t('Spreadsheets'), pptx: t('Presentations'), pdf: t('PDF') });
-export const kindOne = (t: TFn): Record<OfficeKind, string> => ({ docx: t('Document'), xlsx: t('Table'), pptx: t('Presentation'), pdf: t('PDF') });
+export const kindOne = (t: TFn): Record<OfficeKind, string> => ({ docx: t('Document'), xlsx: t('Spreadsheet'), pptx: t('Presentation'), pdf: t('PDF') });
 
 export function KindIcon({ kind, size = 18 }: { kind: OfficeKind; size?: number }) {
   const Ico = { docx: FileText, xlsx: FileSpreadsheet, pptx: Presentation, pdf: FileType }[kind] ?? FileText;

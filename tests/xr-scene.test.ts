@@ -75,11 +75,11 @@ describe('widgets as pictures: every kind of view is drawn, simplified', () => {
     agenda: [{ kind: 'agenda', days: [{ date: '2026-10-05', label: 'Mo 5.10.', items: [{ id: 'a', time: '09:00', title: 'Strategie-Call' }] }] }, /Strategie-Call/],
     markdown: [{ kind: 'markdown', text: '# Wochenplan\n- Retreat-Anfragen' }, /Wochenplan/],
     message: [{ kind: 'message', text: 'Alles ruhig.' }, /Alles ruhig/],
-    locked: [{ kind: 'locked', reason: 'Dir fehlt das Recht Kontakte' }, /Gesperrt/],
-    embed: [{ kind: 'embed', url: 'https://example.com' }, /nicht darstellbar/],
-    frame: [{ kind: 'frame', plugin_id: 'p', entry: 'e' }, /nicht darstellbar/],
-    actions: [{ kind: 'actions', actions: [] }, /Schnellaktionen/],
-    report: [{ kind: 'report', viz: 'bar', result: { measures: [{ key: 'n', label: 'Umsatz', format: 'money' }], rows: [{ k: ['a'], l: ['Okt'], v: [100] }, { k: ['b'], l: ['Nov'], v: [250] }] } }, /höchster Wert 250/],
+    locked: [{ kind: 'locked', reason: 'Dir fehlt das Recht Kontakte' }, /Locked/],
+    embed: [{ kind: 'embed', url: 'https://example.com' }, /cannot be displayed/],
+    frame: [{ kind: 'frame', plugin_id: 'p', entry: 'e' }, /cannot be displayed/],
+    actions: [{ kind: 'actions', actions: [] }, /Quick actions/],
+    report: [{ kind: 'report', viz: 'bar', result: { measures: [{ key: 'n', label: 'Umsatz', format: 'money' }], rows: [{ k: ['a'], l: ['Okt'], v: [100] }, { k: ['b'], l: ['Nov'], v: [250] }] } }, /highest value 250/],
   };
   for (const [name, [view, text]] of Object.entries(views))
     it(name, () => {
@@ -92,13 +92,13 @@ describe('widgets as pictures: every kind of view is drawn, simplified', () => {
 
   it('shows a skeleton while loading, a quiet line without data, and says so for a kind it does not know', () => {
     expect(draw(undefined, true).calls.some((c) => c[0] === 'fill')).toBe(true);
-    expect(draw(undefined, false).texts().join(' ')).toMatch(/Keine Daten/);
+    expect(draw(undefined, false).texts().join(' ')).toMatch(/No data/);
     const unknown = fakeCtx();
     drawView(unknown.ctx, { x: 0, y: 0, w: 400, h: 300 }, { kind: 'future' } as any, false, LIGHT_THEME);
-    expect(unknown.texts().join(' ')).toMatch(/lässt sich hier nicht darstellen/);
+    expect(unknown.texts().join(' ')).toMatch(/cannot be displayed here/);
     // empty lists and tables say so
     expect(draw({ kind: 'list', rows: [], empty: 'Keine Deals.' }).texts().join(' ')).toMatch(/Keine Deals/);
-    expect(draw({ kind: 'table', columns: [], rows: [] }).texts().join(' ')).toMatch(/Nichts zu zeigen/);
+    expect(draw({ kind: 'table', columns: [], rows: [] }).texts().join(' ')).toMatch(/Nothing to show/);
   });
 
   it('draws charts from the first measure, keeps the shape of long series and draws lines and areas', () => {
@@ -113,7 +113,7 @@ describe('widgets as pictures: every kind of view is drawn, simplified', () => {
       expect(f.calls.some((c) => c[0] === 'stroke' || c[0] === 'fill')).toBe(true);
     }
     expect(draw({ kind: 'report', viz: 'kpi', result: { measures: [{ label: 'Umsatz', format: 'money' }], totals: { v: [1200] }, rows: [] } }).texts().join(' ')).toMatch(/1\.200 €/);
-    expect(draw({ kind: 'report', viz: 'bar', result: { measures: [], rows: [] } }).texts().join(' ')).toMatch(/Keine Daten/);
+    expect(draw({ kind: 'report', viz: 'bar', result: { measures: [], rows: [] } }).texts().join(' ')).toMatch(/No data/);
   });
 
   it('knows the title bar: the part of a panel you grab', () => {
@@ -132,7 +132,7 @@ describe('the control panel', () => {
   it('has the microphone, reset and exit, and finds them by where you point', () => {
     const h = hud(state());
     expect(h.regions.map((r) => r.id)).toEqual(['mic', 'reset', 'exit']);
-    expect(h.texts().join(' ')).toMatch(/Sprechen/);
+    expect(h.texts().join(' ')).toMatch(/Speak/);
     for (const r of h.regions) expect(hudButtonAt(h.regions, (r.x + r.w / 2) / 960, (r.y + r.h / 2) / 320, 960, 320)).toBe(r.id);
     expect(hudButtonAt(h.regions, 0.01, 0.01, 960, 320)).toBeNull();
     // every button is on the panel and big enough to hit with a controller (at least 60 px of a 1.5 m wide texture ≈ 9 cm)
@@ -144,14 +144,14 @@ describe('the control panel', () => {
   });
 
   it('shows what is being heard, a proposal with Übernehmen / Verwerfen, and hides the microphone where there is none', () => {
-    expect(hud(state({ mic: 'recording' })).texts().join(' ')).toMatch(/Ich höre zu/);
-    expect(hud(state({ mic: 'working' })).texts().join(' ')).toMatch(/Ich schreibe mit/);
+    expect(hud(state({ mic: 'recording' })).texts().join(' ')).toMatch(/Listening/);
+    expect(hud(state({ mic: 'working' })).texts().join(' ')).toMatch(/Transcribing/);
     const p = hud(state({ proposal: { summary: 'Kalender neben der Pipeline', risk: 'low' } }));
     expect(p.regions.map((r) => r.id)).toEqual(['apply', 'reject', 'mic', 'exit']);
-    expect(p.texts().join(' ')).toMatch(/Vorschlag: Kalender/);
+    expect(p.texts().join(' ')).toMatch(/Proposal: Kalender/);
     expect(hud(state({ mic: 'off' })).regions.map((r) => r.id)).toEqual(['reset', 'exit']);
-    expect(hud(state({ mic: 'off' })).texts().join(' ')).toMatch(/Stimme einrichten/);
-    expect(hud(state({ readOnly: true })).texts().join(' ')).toMatch(/Nur Ansicht/);
+    expect(hud(state({ mic: 'off' })).texts().join(' ')).toMatch(/Voice control/);
+    expect(hud(state({ readOnly: true })).texts().join(' ')).toMatch(/View only/);
     expect(hud(state({ buttons: ['refresh', 'theme', 'exit'], mic: 'off' })).regions.map((r) => r.id)).toEqual(['refresh', 'theme', 'exit']);
     expect(hud(state({ message: 'Fehler', messageTone: 'error' }), DARK_THEME).texts()).toContain('Fehler');
   });
