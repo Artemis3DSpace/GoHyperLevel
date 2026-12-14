@@ -117,11 +117,11 @@ export const quizCertificatesModule: Module = {
     registerTriggers(app, [
       {
         type: 'certificate.issued',
-        label: 'Zertifikat ausgestellt',
+        label: 'Certificate issued',
         category: 'content',
-        summary: 'Für eine Person wurde ein Kurs-Zertifikat ausgestellt.',
-        doc: '{{event.certificate.url}} ist die öffentliche Prüfseite, {{event.certificate.pdf_url}} das PDF, {{event.certificate.number}} die Nummer. Passend für eine Glückwunsch-Mail, einen LinkedIn-Hinweis oder ein Tag „absolvent“.',
-        fields: [{ key: 'course_id', label: 'Nur für Kurs', type: 'text' }],
+        summary: 'A course certificate was issued to one person.',
+        doc: '{{event.certificate.url}} is the public verification page, {{event.certificate.pdf_url}} is the PDF, and {{event.certificate.number}} is the certificate number. Suitable for a congratulatory email, a LinkedIn post or a ‘graduate’ tag.',
+        fields: [{ key: 'course_id', label: 'For course purposes only', type: 'text' }],
         sample: { certificateId: 'z1', courseId: 'k1', course: { id: 'k1', title: 'Online-Kurs' }, certificate: { id: 'z1', number: 'ZERT-2026-0001', url: 'https://example.com/zertifikat/z1', pdf_url: 'https://example.com/zertifikat/z1/pdf' }, percent: 90, source: 'completion' },
         keywords: 'zertifikat urkunde abschluss kurs absolvent',
       },
@@ -400,14 +400,14 @@ ${c.config.show_score && c.score_percent !== null ? `<tr><td class="muted">Ergeb
       {
         meta: {
           type: 'certificate_issue',
-          label: 'Zertifikat ausstellen',
+          label: 'Issue a certificate',
           category: 'content',
           icon: 'courses',
-          summary: 'Stellt dem Kontakt das Zertifikat eines Kurses aus und erzeugt das PDF.',
-          doc: 'Gibt es schon ein gültiges Zertifikat für Kurs und Person, passiert nichts Neues. Ohne gewählte Vorlage gilt die Vorlage des Kurses (oder die Standardvorlage). Danach stehen {{var.certificate_url}} (Prüfseite), {{var.certificate_pdf_url}} und {{var.certificate_number}} bereit; der Auslöser „Zertifikat ausgestellt“ startet außerdem.',
+          summary: 'Issues a course certificate to the contact and generates the PDF.',
+          doc: 'If a valid certificate already exists for the course and the individual, nothing new happens. If no template has been selected, the course template (or the default template) applies. After that, {{var.certificate_url}} (verification page), {{var.certificate_pdf_url}} and {{var.certificate_number}} will be available; the ‘Certificate issued’ trigger will also be activated.',
           fields: [
-            { key: 'course_id', label: 'Kurs (ID, leer = aus dem Ereignis)', type: 'text', placeholder: '{{event.courseId}}' },
-            { key: 'template_id', label: 'Vorlage (ID, optional)', type: 'text' },
+            { key: 'course_id', label: 'Course (ID, blank = from the event)', type: 'text', placeholder: '{{event.courseId}}' },
+            { key: 'template_id', label: 'Template (ID, optional)', type: 'text' },
           ],
           provides: ['var.certificate_url', 'var.certificate_pdf_url', 'var.certificate_number'],
           sample: { course_id: '{{event.courseId}}' },

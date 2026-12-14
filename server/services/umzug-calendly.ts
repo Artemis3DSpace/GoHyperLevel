@@ -48,7 +48,7 @@ const me = async (h: VendorHttp) => (await h.get('/users/me'))?.resource ?? {};
 
 // --- calendars --------------------------------------------------------------------------------------------------
 
-const LOCATION: Record<string, string> = { zoom_conference: 'Zoom', google_conference: 'Google Meet', microsoft_teams_conference: 'Microsoft Teams', webex_conference: 'Webex', gotomeeting_conference: 'GoTo Meeting', physical: 'Vor Ort', outbound_call: 'Wir rufen an', inbound_call: 'Du rufst an', ask_invitee: 'Wird bei der Buchung angegeben', custom: 'Eigener Ort' };
+const LOCATION: Record<string, string> = { zoom_conference: 'Zoom', google_conference: 'Google Meet', microsoft_teams_conference: 'Microsoft Teams', webex_conference: 'Webex', gotomeeting_conference: 'GoTo Meeting', physical: 'In person', outbound_call: 'Wir rufen an', inbound_call: 'Du rufst an', ask_invitee: 'To be specified at the time of booking', custom: 'Eigener Ort' };
 
 export function locationText(l: Json | undefined | null): string {
   if (!l) return '';
@@ -91,11 +91,11 @@ async function hoursOf(h: VendorHttp, eventTypeUri: string, userUri: string): Pr
 
 export function calendarOf(et: Json, hours: Awaited<ReturnType<typeof hoursOf>>, userTz?: string): RCalendar {
   const loc = locationText(Array.isArray(et.locations) ? et.locations[0] : undefined);
-  const where = [typeof et.scheduling_url === 'string' ? `Buchungsseite bei Calendly: ${et.scheduling_url}` : '', et.pooling_type ? `Art: ${et.pooling_type === 'round_robin' ? 'Round Robin' : et.pooling_type === 'collective' ? 'Gemeinsam (Team)' : et.pooling_type}` : '', et.secret ? 'bei Calendly versteckt' : '', et.active === false ? 'bei Calendly deaktiviert' : ''].filter(Boolean).join(' · ');
+  const where = [typeof et.scheduling_url === 'string' ? `Calendly booking page: ${et.scheduling_url}` : '', et.pooling_type ? `Type: ${et.pooling_type === 'round_robin' ? 'Round Robin' : et.pooling_type === 'collective' ? 'Collective (team)' : et.pooling_type}` : '', et.secret ? 'hidden in Calendly' : '', et.active === false ? 'disabled in Calendly' : ''].filter(Boolean).join(' · ');
   return {
     kind: 'calendar',
     ext: `et:${uuidOf(et.uri)}`,
-    name: String(et.name ?? 'Termin'),
+    name: String(et.name ?? 'Appointment'),
     description: [String(et.description_plain ?? '').trim(), where].filter(Boolean).join('\n\n'),
     duration: Number(et.duration) || 30,
     color: typeof et.color === 'string' ? et.color : undefined,
@@ -112,18 +112,18 @@ export function appointmentOf(ev: Json, inv: Json | undefined, calendar: string)
   const cancelled = ev.status === 'canceled' || inv?.status === 'canceled';
   const notes: string[] = [];
   const loc = locationText(ev.location);
-  if (loc) notes.push(`Ort: ${loc}`);
+  if (loc) notes.push(`Location: ${loc}`);
   for (const qa of Array.isArray(inv?.questions_and_answers) ? [...inv.questions_and_answers].sort((a: Json, b: Json) => Number(a.position ?? 0) - Number(b.position ?? 0)) : []) if (qa?.question && qa?.answer) notes.push(`${String(qa.question).trim()}: ${String(qa.answer).trim()}`);
-  if (inv?.text_reminder_number) notes.push(`Telefon für SMS-Erinnerung: ${inv.text_reminder_number}`);
-  if (Array.isArray(ev.event_guests) && ev.event_guests.length) notes.push(`Weitere Gäste: ${ev.event_guests.map((g: Json) => g.email).filter(Boolean).join(', ')}`);
+  if (inv?.text_reminder_number) notes.push(`Mobile number for SMS reminders: ${inv.text_reminder_number}`);
+  if (Array.isArray(ev.event_guests) && ev.event_guests.length) notes.push(`Other guests: ${ev.event_guests.map((g: Json) => g.email).filter(Boolean).join(', ')}`);
   const reason = inv?.cancellation?.reason ?? ev.cancellation?.reason;
   const by = inv?.cancellation?.canceled_by ?? ev.cancellation?.canceled_by;
-  if (cancelled && (reason || by)) notes.push(`Abgesagt${by ? ` von ${by}` : ''}${reason ? `: ${reason}` : ''}`);
-  if (inv?.rescheduled) notes.push('Wurde verschoben (der neue Termin steht separat)');
-  if (ev.meeting_notes_plain) notes.push(`Notizen: ${String(ev.meeting_notes_plain).trim()}`);
+  if (cancelled && (reason || by)) notes.push(`Cancelled${by ? ` by ${by}` : ''}${reason ? `: ${reason}` : ''}`);
+  if (inv?.rescheduled) notes.push('This has been postponed (the new date is listed separately)');
+  if (ev.meeting_notes_plain) notes.push(`Notes: ${String(ev.meeting_notes_plain).trim()}`);
   const host = (Array.isArray(ev.event_memberships) ? ev.event_memberships : []).map((m: Json) => m.user_name).filter(Boolean).join(', ');
-  if (host) notes.push(`Gastgeber: ${host}`);
-  const name = String(ev.name ?? 'Termin');
+  if (host) notes.push(`Host: ${host}`);
+  const name = String(ev.name ?? 'Appointment');
   return {
     kind: 'appointment',
     ext: inv ? `${uuidOf(ev.uri)}:${uuidOf(inv.uri)}` : uuidOf(ev.uri),
@@ -148,7 +148,7 @@ export function contactOf(inv: Json): RContact | undefined {
     values: { email: inv.email, first_name: inv.first_name || n.first, last_name: inv.last_name || n.last, phone: inv.text_reminder_number ?? undefined },
     consent: 'unknown',
     created_at: toIso(inv.created_at),
-    proof: [{ basis: 'none', method: 'Terminbuchung über Calendly (Calendly kennt keine Werbeeinwilligung)', channel: 'email', at: toIso(inv.created_at) }],
+    proof: [{ basis: 'none', method: 'Booking appointments via Calendly (Calendly does not require consent to receive marketing communications)', channel: 'email', at: toIso(inv.created_at) }],
   };
 }
 
@@ -159,7 +159,7 @@ const steps = (parts: PartKey[]): StepDef[] => {
   if (parts.includes('calendars'))
     out.push({
       id: 'calendars',
-      label: 'Termintypen → Kalender',
+      label: 'Event types → Calendars',
       part: 'calendars',
       async *run(ctx): AsyncGenerator<Batch> {
         const user = await me(ctx.http);
@@ -173,7 +173,7 @@ const steps = (parts: PartKey[]): StepDef[] => {
   if (parts.includes('appointments'))
     out.push({
       id: 'events',
-      label: 'Termine',
+      label: 'Appointments',
       part: 'appointments',
       async *run(ctx): AsyncGenerator<Batch> {
         const user = await me(ctx.http);
@@ -185,7 +185,7 @@ const steps = (parts: PartKey[]): StepDef[] => {
         for await (const pg of pages(ctx.http, '/event_types', { user: user.uri }, ctx))
           for (const et of pg.items) {
             known.add(uuidOf(et.uri));
-            typeNames.set(uuidOf(et.uri), String(et.name ?? 'Termin'));
+            typeNames.set(uuidOf(et.uri), String(et.name ?? 'Appointment'));
           }
         // Without the calendars part the calendars the appointments need are made here (a calendar that exists is left as it is).
         const makeAll = !ctx.parts.includes('calendars');
@@ -201,8 +201,8 @@ const steps = (parts: PartKey[]): StepDef[] => {
               records.push({
                 kind: 'calendar',
                 ext: calendar,
-                name: gone ? `Termine „${clip(ev.name ?? 'ohne Termintyp', 80)}“` : (typeNames.get(type) ?? 'Termin'),
-                description: gone ? 'Der Termintyp existiert bei Calendly nicht mehr; die Termine liegen hier.' : undefined,
+                name: gone ? `Appointments “${clip(ev.name ?? 'without event type', 80)}”` : (typeNames.get(type) ?? 'Appointment'),
+                description: gone ? 'This appointment type no longer exists on Calendly; the appointments can be found here.' : undefined,
                 duration: Math.max(5, Math.round((Date.parse(ev.end_time) - Date.parse(ev.start_time)) / 60_000) || 30),
               });
             }
@@ -232,10 +232,10 @@ const steps = (parts: PartKey[]): StepDef[] => {
 // --- describe ---------------------------------------------------------------------------------------------------
 
 const CONTACT_FIELDS: SourceField[] = [
-  { ref: 'email', label: 'E-Mail', type: 'email', std: 'email', group: 'standard' },
-  { ref: 'first_name', label: 'Vorname', type: 'text', std: 'first_name', group: 'standard' },
-  { ref: 'last_name', label: 'Nachname', type: 'text', std: 'last_name', group: 'standard' },
-  { ref: 'phone', label: 'Telefon (für SMS-Erinnerung)', type: 'phone', std: 'phone', group: 'standard' },
+  { ref: 'email', label: 'Email', type: 'email', std: 'email', group: 'standard' },
+  { ref: 'first_name', label: 'First name', type: 'text', std: 'first_name', group: 'standard' },
+  { ref: 'last_name', label: 'Surname', type: 'text', std: 'last_name', group: 'standard' },
+  { ref: 'phone', label: 'Telephone number (for text message reminders)', type: 'phone', std: 'phone', group: 'standard' },
 ];
 
 async function describe(h: VendorHttp, parts: PartKey[]) {
@@ -253,11 +253,11 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
     }
     return { n, capped: false };
   };
-  if (parts.includes('calendars')) await count('calendars', 'event_types', 'Termintypen', () => total('/event_types', { user: user.uri }));
+  if (parts.includes('calendars')) await count('calendars', 'event_types', 'Event types', () => total('/event_types', { user: user.uri }));
   if (parts.includes('appointments')) {
-    await count('appointments', 'events', 'Termine (vergangene und kommende, auch abgesagte)', () => total('/scheduled_events', { user: user.uri }));
-    warnings.push('Zu jedem Termin liest HyperLevel die Teilnehmer in einem eigenen Aufruf – bei vielen Terminen dauert das. Der Probelauf liest nur die ersten.');
-    warnings.push('Es werden die Termintypen und Termine des Token-Inhabers gelesen. Für andere Teammitglieder den Umzug mit deren Token wiederholen.');
+    await count('appointments', 'events', 'Appointments (past and future, including cancelled)', () => total('/scheduled_events', { user: user.uri }));
+    warnings.push('For each session, HyperLevel reads in the participants in a separate call – with a large number of sessions, this takes time. The test run only reads in the first few.');
+    warnings.push('The appointment types and dates for the token holder are retrieved. Repeat the process for other team members using their tokens.');
   }
   return { counts, fields: parts.includes('contacts') ? CONTACT_FIELDS : [], warnings };
 }
@@ -266,29 +266,29 @@ export const CALENDLY: SourceDef = {
   key: 'calendly',
   label: 'Calendly',
   tagline: 'Event types as calendars, all appointments with participants and answers',
-  credentials: [{ key: 'token', label: 'Persönlicher Zugangs-Token', secret: true, placeholder: 'eyJraWQi…', hint: 'Calendly → Integrationen → „API & Webhooks“ → „Persönliche Zugangs-Tokens“ → „Token erzeugen“' }],
+  credentials: [{ key: 'token', label: 'Personal access token', secret: true, placeholder: 'eyJraWQi…', hint: 'Calendly → Integrations → ‘API & Webhooks’ → ‘Personal access tokens’ → ‘Generate token’' }],
   howto: [
-    'Bei Calendly unter „Integrationen“ → „API & Webhooks“ → „Persönliche Zugangs-Tokens“ einen Token erzeugen und kopieren.',
-    'Den Token hier einfügen. HyperLevel liest nur und ändert bei Calendly nichts.',
-    'Die Kalender kommen inaktiv an, ohne E-Mails und Erinnerungen: prüfe Zeiten und Texte, aktiviere sie und schalte danach die Calendly-Links um. Nach dem Umzug den Token bei Calendly löschen.',
+    'In Calendly, go to ‘Integrations’ → ‘API & Webhooks’ → ‘Personal access tokens’, generate a token and copy it.',
+    'Paste the token here. HyperLevel is read-only and does not make any changes to Calendly.',
+    'The calendars will arrive inactive, without any emails or reminders: check the times and text, activate them, and then update the Calendly links. Once the migration is complete, delete the token from Calendly.',
   ],
   limits: [
-    'Die Termine anderer Teammitglieder (jedes Mitglied hat eigene Termine – mit deren Token wiederholen) und Team-Zuweisungen',
-    'Routing-Formulare, Workflows, E-Mail-Texte und Erinnerungen, Umfragen (Polls), Zahlungen über Calendly und eingebettete Buchungsseiten',
-    'Kalender-Verbindungen (Google, Outlook) – in HyperLevel neu verbinden; das Design der Buchungsseite',
-    'Calendly kennt keine Werbeeinwilligung: wer gebucht hat, ist im Einwilligungs-Nachweis „ohne Werbeeinwilligung“ vermerkt',
+    'Other team members’ appointments (each member has their own appointments – repeat using their tokens) and team assignments',
+    'Routing forms, workflows, email templates and reminders, surveys (polls), payments via Calendly and embedded booking pages',
+    'Calendar synchronisation (Google, Outlook) – resynchronise in HyperLevel; the design of the booking page',
+    'Calendly does not recognise consent to receive marketing communications: anyone who has made a booking is marked as ‘without consent to receive marketing communications’ in the record of consent',
   ],
   parts: [
-    { key: 'calendars', label: 'Termintypen → Kalender (inaktiv)', on: true, note: 'Dauer, Beschreibung, Ort, Wochenzeiten und Sonderzeiten einzelner Tage kommen mit. Die Kalender sind inaktiv, ohne Bestätigungs-Mail und ohne Erinnerung – nichts geht von selbst live.' },
-    { key: 'appointments', label: 'Termine → Termine', on: true, note: 'Vergangene, kommende und abgesagte Termine, je Teilnehmer einer; die Antworten auf die Buchungsfragen stehen in den Notizen. Es wird nichts verschickt.' },
-    { key: 'contacts', label: 'Teilnehmer → Kontakte', on: true, note: 'Wer gebucht hat, wird Kontakt (oder dem vorhandenen Kontakt mit gleicher E-Mail zugeordnet) – ohne Werbeeinwilligung: Newsletter erst nach einer neuen Einwilligung.' },
+    { key: 'calendars', label: 'Event types → Calendars (inactive)', on: true, note: 'Duration, description, location, times of the week and special times for individual days are included. The calendars are inactive, with no confirmation email and no reminders – nothing goes live automatically.' },
+    { key: 'appointments', label: 'Events → Appointments', on: true, note: 'Past, upcoming and cancelled events – one per participant; the answers to the booking questions can be found in the notes. Nothing will be sent out.' },
+    { key: 'contacts', label: 'Participants → Contacts', on: true, note: 'Anyone who has made a booking will be added to our contact list (or linked to an existing contact with the same email address) – without consent to receive marketing communications: newsletters will only be sent once new consent has been given.' },
   ],
   exports: [],
   http,
   async connect(creds, deps): Promise<Account> {
     const h = http(creds, {}, deps);
     const u = await me(h);
-    if (!u?.uri) throw new UmzugError(401, 'Calendly: Zugangsdaten ungültig oder abgelaufen');
+    if (!u?.uri) throw new UmzugError(401, 'Calendly: Login details are invalid or have expired');
     return { account: `cal-${uuidOf(u.current_organization) || uuidOf(u.uri)}`, label: `${u.name ?? 'Calendly'} (${u.email ?? ''})`, meta: {} };
   },
   describe: (h, parts) => describe(h, parts),

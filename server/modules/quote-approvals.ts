@@ -122,17 +122,17 @@ export const quoteApprovalsModule: Module = {
       app,
       (
         [
-          ['quote.approval_requested', 'Angebot: Genehmigung angefragt', 'Für ein Angebot über der Betrags- oder Rabattgrenze wird die interne Genehmigung angefragt.'],
-          ['quote.approval_decided', 'Angebot: Genehmigung entschieden', 'Ein Angebot wurde intern genehmigt oder abgelehnt ({{event.approval.status}}: approved / rejected).'],
+          ['quote.approval_requested', 'Tender: Approval requested', 'Internal approval is sought for any quotation exceeding the amount or discount limit.'],
+          ['quote.approval_decided', 'Tender: Approval granted', 'A quote has been approved or rejected internally ({{event.approval.status}}: approved / rejected).'],
         ] as const
       ).map(([type, label, summary]) => ({
         type,
         label,
         category: 'sales',
         summary,
-        doc: '{{event.quote.title}}, {{event.quote.deal_id}}, {{event.approval.reasons}} bzw. {{event.approval.status}} und {{event.approval.comment}}. Startet für den Kontakt des Angebots.',
+        doc: '{{event.quote.title}}, {{event.quote.deal_id}}, {{event.approval.reasons}} or {{event.approval.status}} and {{event.approval.comment}}. Creates a contact for the quote.',
         fields: [],
-        sample: { contactId: 'c1', quote: { id: 'q1', title: 'Webseite', deal_id: 'd1' }, approval: { id: 'a1', status: 'approved', reasons: ['Rabatt 20 % über 15 %'], comment: 'Passt' } },
+        sample: { contactId: 'c1', quote: { id: 'q1', title: 'Webseite', deal_id: 'd1' }, approval: { id: 'a1', status: 'approved', reasons: ['20 per cent discount on top of 15 per cent'], comment: 'Passt' } },
         keywords: 'angebot genehmigung freigabe rabatt intern vier augen',
       })),
     );

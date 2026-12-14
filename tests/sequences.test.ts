@@ -494,7 +494,7 @@ describe('consent gate and Einzelkorrespondenz', () => {
       // individual: refused without the explicit confirmation …
       const bad = await t.api.post('/api/sequences', { name: 'Persönlich', mode: 'individual', steps: [mail()] });
       expect(bad.status).toBe(400);
-      expect(bad.data.error).toMatch(/Einzelkorrespondenz/);
+      expect(bad.data.error).toMatch(/one-to-one correspondence/);
       // … and with it the sequence records who confirmed and when
       const personal = await t.api.post('/api/sequences', { name: 'Persönlich', mode: 'individual', legal_ack: true, steps: [mail()] });
       expect(personal.status).toBe(200);
@@ -605,13 +605,13 @@ describe('enrolling', () => {
     const cat = await t.api.get('/api/workflow-catalog');
     expect(JSON.stringify(cat.data)).toContain('sequence_enroll');
     const r = await runWorkflow(t, [{ type: 'sequence_enroll', sequence: 'Workflow-Folge' }]);
-    expect(results(r.log)).toEqual(['In „Workflow-Folge“ aufgenommen']);
+    expect(results(r.log)).toEqual(['Enrolled in “Workflow-Folge”']);
     expect(enrollment(sid, r.contact.id)).toMatchObject({ source: 'Workflow', user_id: adminId, status: 'active' });
     // an unknown sequence is a step error, a person already in it is named
     const bad = await runWorkflow(t, [{ type: 'sequence_enroll', sequence: 'Gibt es nicht' }]);
-    expect(JSON.stringify(bad.log)).toContain('nicht gefunden');
+    expect(JSON.stringify(bad.log)).toContain('not found');
     const noMail = await runWorkflow(t, [{ type: 'sequence_enroll', sequence: 'Workflow-Folge' }], { contact: { email: '' } });
-    expect(results(noMail.log)[0]).toMatch(/Nicht aufgenommen: No email address/);
+    expect(results(noMail.log)[0]).toMatch(/Not enrolled: No email address/);
   });
 
   it('through the API key, with the sender named (a key is nobody)', async () => {

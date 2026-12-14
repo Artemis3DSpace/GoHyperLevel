@@ -33,12 +33,12 @@ const out = (r: FollowUp | undefined) => (r ? { contact_id: r.contact_id, due_at
 
 const TRIGGER: TriggerMeta = {
   type: 'contact.follow_up_due',
-  label: 'Wiedervorlage fällig',
+  label: 'Follow-up due',
   category: 'contact',
-  summary: 'Ein zurückgestellter Kontakt ist wieder da: sein Wiedervorlage-Datum ist erreicht oder er hat geantwortet.',
-  doc: 'Feuert einmal je Wiedervorlage, sobald das Datum erreicht ist (oder der Kontakt vorher schreibt). {{event.note}} ist der Grund der Wiedervorlage, {{event.due_at}} der Zeitpunkt.',
+  summary: 'A deferred contact has been reinstated: either its follow-up date has been reached or the contact has replied.',
+  doc: 'Send a reminder once for each follow-up, as soon as the date is reached (or if the contact writes beforehand). {{event.note}} is the reason for the follow-up, {{event.due_at}} is the time.',
   fields: [],
-  sample: { note: 'Angebot nachfassen', due_at: '2026-11-20T08:00:00.000Z' },
+  sample: { note: 'Follow up on the quote', due_at: '2026-11-20T08:00:00.000Z' },
 };
 
 const TOOLS: Tool[] = [

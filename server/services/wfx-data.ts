@@ -14,7 +14,7 @@ import { assign, describeTarget, preview, readPath, requireText, resolve, rowsOf
  * anything: results go to run variables (`{{var.name}}`) or contact fields.
  */
 
-const TARGET: FieldDef = { key: 'save_to', label: 'Ergebnis speichern in', type: 'target', default: 'var.result', help: 'Variable (z. B. var.summe → {{var.summe}} in späteren Schritten) oder ein Kontaktfeld.' };
+const TARGET: FieldDef = { key: 'save_to', label: 'Save result to', type: 'target', default: 'var.result', help: 'A variable (e.g. var.summe → {{var.summe}} in later steps) or a contact field.' };
 const opts = (o: Record<string, string>): [string, string][] => Object.entries(o);
 
 function fail(e: unknown): never {
@@ -53,9 +53,9 @@ export function dataActions(app: App): ActionDef[] {
       label: 'Variablen setzen',
       category: 'data',
       icon: 'braces',
-      summary: 'Merkt sich Werte für den Rest dieses Durchlaufs ({{var.name}}).',
-      doc: 'Variablen gelten nur für diesen Durchlauf des Kontakts und bleiben über Wartezeiten erhalten. Der Wert darf Platzhalter enthalten (z. B. {{contact.custom.budget}}). Mit „Zahl“ oder „Liste/JSON“ wird der Wert umgewandelt. Spätere Schritte lesen die Variable als {{var.name}}, Bedingungen als Feld „var.name“.',
-      keywords: 'variable merken speichern',
+      summary: 'Saves values for the remainder of this run ({{var.name}}).',
+      doc: 'Variables apply only to this iteration of the contact and are retained across waiting periods. The value may contain placeholders (e.g. {{contact.custom.budget}}). Using ‘Number’ or ‘List/JSON’ converts the value. Subsequent steps read the variable as {{var.name}}; conditions read it as the ‘var.name’ field.',
+      keywords: 'Save variable',
       pure: true,
       fields: [
         {
@@ -66,7 +66,7 @@ export function dataActions(app: App): ActionDef[] {
           rows: [
             { key: 'name', label: 'Name', type: 'text', placeholder: 'summe' },
             { key: 'value', label: 'Wert', type: 'text', placeholder: '{{contact.custom.budget}}' },
-            { key: 'type', label: 'Typ', type: 'select', options: [['text', 'Text'], ['number', 'Zahl'], ['bool', 'Ja/Nein'], ['json', 'Liste/JSON']], default: 'text' },
+            { key: 'type', label: 'Typ', type: 'select', options: [['text', 'Text'], ['number', 'Zahl'], ['bool', 'Ja/Nein'], ['json', 'List/JSON']], default: 'text' },
           ],
         },
       ],
@@ -74,25 +74,25 @@ export function dataActions(app: App): ActionDef[] {
     },
     run: (_run, step, vars) => {
       const rows = rowsOf<{ name: string; value: string; type?: string }>(step.rows, ['name']);
-      if (!rows.length) throw new Error('Keine Variable angegeben');
+      if (!rows.length) throw new Error('No variable given');
       const out: ActionOutcome = { result: '' };
       for (const r of rows) {
         const name = String(r.name).trim().replace(/^var\./, '');
         let v: unknown = resolve(r.value, vars, { json: r.type === 'json' });
         if (r.type === 'number') {
           v = parseNumber(v);
-          if (Number.isNaN(v as number)) throw new Error(`„${name}“: „${preview(r.value, 30)}“ ist keine Zahl`);
+          if (Number.isNaN(v as number)) throw new Error(`“${name}”: “${preview(r.value, 30)}” is not a number`);
         } else if (r.type === 'bool') v = typeof v === 'boolean' ? v : /^(1|true|ja|yes|an|on)$/i.test(toText(v).trim());
         else if (r.type === 'json' && typeof v === 'string') {
           try {
             v = JSON.parse(v);
           } catch {
-            throw new Error(`„${name}“: kein gültiges JSON`);
+            throw new Error(`“${name}”: not valid JSON`);
           }
         } else if (r.type !== 'json' && typeof v !== 'string' && v !== null && typeof v === 'object') v = toText(v);
         assign(out, `var.${name}`, v);
       }
-      out.result = `Variablen gesetzt: ${Object.keys(out.vars ?? {}).join(', ')}`;
+      out.result = `Variables set: ${Object.keys(out.vars ?? {}).join(', ')}`;
       out.output = out.vars;
       return out;
     },
@@ -102,18 +102,18 @@ export function dataActions(app: App): ActionDef[] {
   add({
     meta: {
       type: 'format_text',
-      label: 'Text formatieren',
+      label: 'Format text',
       category: 'data',
       icon: 'text',
-      summary: 'Groß/klein, ersetzen, teilen, extrahieren, kürzen, Telefonnummer vereinheitlichen …',
-      doc: 'Wendet eine Text-Aktion auf einen Wert an und speichert das Ergebnis. „Teilen“ liefert eine Liste (oder – mit Position im zweiten Feld – ein Stück). „Extrahieren“ nimmt einen regulären Ausdruck (Gruppe 1, wenn vorhanden); gefährliche Muster mit verschachtelten Wiederholungen werden abgelehnt. Beispiel: Eingabe {{contact.phone}}, Aktion „Telefonnummer vereinheitlichen“ → +49…',
+      summary: 'Uppercase/lowercase, replace, split, extract, truncate, standardise telephone numbers …',
+      doc: 'Applies a text action to a value and saves the result. ‘Split’ returns a list (or – if a position is specified in the second field – a single item). ‘Extract’ takes a regular expression (group 1, if present); dangerous patterns with nested repetitions are rejected. Example: Input {{contact.phone}}, action ‘Standardise telephone number’ → +49…',
       keywords: 'formatter upper lower trim replace split extract regex',
       pure: true,
       fields: [
-        { key: 'op', label: 'Aktion', type: 'select', options: opts(TEXT_OPS), default: 'trim', required: true },
-        { key: 'input', label: 'Text', type: 'text', default: '{{contact.first_name}}', help: 'Platzhalter erlaubt.' },
-        { key: 'arg1', label: 'Wert 1', type: 'text', help: 'Je nach Aktion: Suchtext, Muster, Trenner, Anzahl, Länge, Text zum Anfügen …', showIf: { field: 'op', in: ['replace', 'regex_replace', 'split', 'extract', 'substring', 'left', 'right', 'truncate', 'pad_left', 'pad_right', 'prepend', 'append', 'default', 'phone', 'repeat'] } },
-        { key: 'arg2', label: 'Wert 2', type: 'text', help: 'Ersetzen durch / Position (split) / Gruppe (extract) / Länge (substring) / Füllzeichen / Endung', showIf: { field: 'op', in: ['replace', 'regex_replace', 'split', 'extract', 'substring', 'truncate', 'pad_left', 'pad_right'] } },
+        { key: 'op', label: 'Action', type: 'select', options: opts(TEXT_OPS), default: 'trim', required: true },
+        { key: 'input', label: 'Text', type: 'text', default: '{{contact.first_name}}', help: 'Placeholders allowed.' },
+        { key: 'arg1', label: 'Value 1', type: 'text', help: 'Depending on the action: search text, pattern, separator, number, length, text to append …', showIf: { field: 'op', in: ['replace', 'regex_replace', 'split', 'extract', 'substring', 'left', 'right', 'truncate', 'pad_left', 'pad_right', 'prepend', 'append', 'default', 'phone', 'repeat'] } },
+        { key: 'arg2', label: 'Value 2', type: 'text', help: 'Replace with / Position (split) / Group (extract) / Length (substring) / Pad with / Suffix', showIf: { field: 'op', in: ['replace', 'regex_replace', 'split', 'extract', 'substring', 'truncate', 'pad_left', 'pad_right'] } },
         TARGET,
       ],
       sample: { op: 'phone', input: '{{contact.phone}}', save_to: 'phone' },
@@ -135,22 +135,22 @@ export function dataActions(app: App): ActionDef[] {
   add({
     meta: {
       type: 'format_number',
-      label: 'Zahl formatieren',
+      label: 'Format number',
       category: 'data',
       icon: 'hash',
-      summary: 'Runden, 1.234,56 schreiben, als Währung oder Prozent, Text in Zahl umwandeln.',
-      doc: 'Liest Zahlen auch im deutschen Format („1.234,56“) und gibt sie formatiert zurück. „Als Währung“ gibt z. B. „1.234,56 €“ aus (Währung wählbar). Kaufmännisches Runden, Auf-/Abrunden mit Nachkommastellen.',
-      keywords: 'rundung währung euro currency round prozent',
+      summary: 'Round 1,234.56, either as a currency or a percentage; convert text to a number.',
+      doc: 'Also reads numbers in the German format (‘1.234,56’) and returns them in the selected locale. For example, it outputs “1,234.56 €” as the currency (currency selectable). Commercial rounding, rounding up or down to the nearest decimal place.',
+      keywords: 'rounding, euro currency, round, per cent',
       pure: true,
       fields: [
-        { key: 'op', label: 'Aktion', type: 'select', options: opts(NUMBER_OPS), default: 'round', required: true },
-        { key: 'input', label: 'Zahl', type: 'text', default: '{{contact.custom.betrag}}' },
-        { key: 'digits', label: 'Nachkommastellen', type: 'number', default: 2, showIf: { field: 'op', in: ['round', 'floor', 'ceil', 'format', 'percent', 'fixed'] } },
-        { key: 'locale', label: 'Schreibweise', type: 'select', options: [['de-DE', '1.234,56 (Deutsch)'], ['en-US', '1,234.56 (US)'], ['de-CH', '1’234.56 (Schweiz)'], ['fr-FR', '1 234,56 (Französisch)']], default: 'de-DE', showIf: { field: 'op', in: ['format', 'currency', 'percent'] } },
-        { key: 'currency', label: 'Währung', type: 'text', default: 'EUR', placeholder: 'EUR', showIf: { field: 'op', in: ['currency'] } },
+        { key: 'op', label: 'Action', type: 'select', options: opts(NUMBER_OPS), default: 'round', required: true },
+        { key: 'input', label: 'Number', type: 'text', default: '{{contact.custom.betrag}}' },
+        { key: 'digits', label: 'Decimal places', type: 'number', default: 2, showIf: { field: 'op', in: ['round', 'floor', 'ceil', 'format', 'percent', 'fixed'] } },
+        { key: 'locale', label: 'Format', type: 'select', options: [['de-DE', '1.234,56 (German)'], ['en-US', '1,234.56 (US)'], ['de-CH', '1’234.56 (Swiss)'], ['fr-FR', '1 234,56 (French)']], default: 'de-DE', showIf: { field: 'op', in: ['format', 'currency', 'percent'] } },
+        { key: 'currency', label: 'Currency', type: 'text', default: 'EUR', placeholder: 'EUR', showIf: { field: 'op', in: ['currency'] } },
         { key: 'min', label: 'Minimum', type: 'number', showIf: { field: 'op', in: ['clamp'] } },
         { key: 'max', label: 'Maximum', type: 'number', showIf: { field: 'op', in: ['clamp'] } },
-        { key: 'width', label: 'Stellen', type: 'number', default: 3, showIf: { field: 'op', in: ['pad'] } },
+        { key: 'width', label: 'Digits', type: 'number', default: 3, showIf: { field: 'op', in: ['pad'] } },
         TARGET,
       ],
       sample: { op: 'currency', input: '{{contact.custom.betrag}}', currency: 'EUR', save_to: 'var.betrag_text' },
@@ -173,25 +173,25 @@ export function dataActions(app: App): ActionDef[] {
   add({
     meta: {
       type: 'format_date',
-      label: 'Datum / Zeit',
+      label: 'Date / time',
       category: 'data',
       icon: 'schedule',
       summary: 'Addieren, abziehen, formatieren, Werktage, Zeitzonen, Differenz, Alter.',
-      doc: 'Rechnet mit Datum und Uhrzeit in der Zeitzone des Sub-Accounts (oder einer gewählten). Tage, Wochen, Monate, Jahre und Werktage verschieben die Uhrzeit auf der Wanduhr – „+1 Tag“ um 12:00 bleibt 12:00, auch über die Sommerzeitumstellung. Minuten und Stunden sind verstrichene Zeit. Monatsende wird begrenzt (31. Jan + 1 Monat = 28./29. Feb). Eingaben: ISO, TT.MM.JJJJ (auch mit Uhrzeit), „now“, „today“. Muster zum Formatieren: DD.MM.YYYY HH:mm, dddd, D. MMMM YYYY, oder „date“, „datetime“, „time“, „long“, „iso“. Feiertage (für Werktage): ein Datum JJJJ-MM-TT je Zeile.',
-      keywords: 'datum zeit date time zeitzone timezone werktage business days format add subtract',
+      doc: 'Calculates dates and times in the sub-account’s time zone (or a selected one). Days, weeks, months, years and working days shift the time on the clock – ‘+1 day’ at 12:00 remains 12:00, even after the summer time change. Minutes and hours represent elapsed time. The end of the month is capped (31 Jan + 1 month = 28/29 Feb). Inputs: ISO, DD.MM.YYYY (including time), ‘now’, ‘today’. Formatting patterns: DD.MM.YYYY HH:mm, dddd, D. MMMM YYYY, or ‘date’, ‘datetime’, ‘time’, ‘long’, ‘iso’. Public holidays (for working days): one date YYYY-MM-DD per line.',
+      keywords: 'date, time, time zone, business days, format, add, subtract',
       pure: true,
       fields: [
-        { key: 'op', label: 'Aktion', type: 'select', options: opts(DATE_OPS), default: 'add', required: true },
-        { key: 'input', label: 'Datum', type: 'text', default: 'now', help: '„now“, „today“, ein Datum, oder ein Platzhalter wie {{contact.date_of_birth}}.' },
-        { key: 'amount', label: 'Menge', type: 'number', default: 1, showIf: { field: 'op', in: ['add', 'subtract'] } },
-        { key: 'unit', label: 'Einheit', type: 'select', options: opts(DATE_UNITS), default: 'days', showIf: { field: 'op', in: ['add', 'subtract', 'diff'] } },
-        { key: 'unit_b', label: 'Bezug', type: 'select', options: [['day', 'Tag'], ['hour', 'Stunde'], ['week', 'Woche (ab Montag)'], ['month', 'Monat'], ['year', 'Jahr']], default: 'day', showIf: { field: 'op', in: ['start_of', 'end_of'] } },
+        { key: 'op', label: 'Action', type: 'select', options: opts(DATE_OPS), default: 'add', required: true },
+        { key: 'input', label: 'Date', type: 'text', default: 'now', help: '‘now’, ‘today’, a date, or a placeholder such as {{contact.date_of_birth}}.' },
+        { key: 'amount', label: 'Qty', type: 'number', default: 1, showIf: { field: 'op', in: ['add', 'subtract'] } },
+        { key: 'unit', label: 'Unit', type: 'select', options: opts(DATE_UNITS), default: 'days', showIf: { field: 'op', in: ['add', 'subtract', 'diff'] } },
+        { key: 'unit_b', label: 'Bezug', type: 'select', options: [['day', 'Tag'], ['hour', 'Hour'], ['week', 'Week (starting Monday)'], ['month', 'Month'], ['year', 'Year']], default: 'day', showIf: { field: 'op', in: ['start_of', 'end_of'] } },
         { key: 'pattern', label: 'Muster', type: 'text', default: 'DD.MM.YYYY HH:mm', help: 'z. B. DD.MM.YYYY, HH:mm, dddd, "long", "iso"', showIf: { field: 'op', in: ['format', 'convert_tz', 'weekday'] } },
         { key: 'other', label: 'Vergleichsdatum', type: 'text', default: 'now', showIf: { field: 'op', in: ['diff', 'age'] } },
-        { key: 'time', label: 'Uhrzeit (HH:mm)', type: 'time', showIf: { field: 'op', in: ['set_time'] } },
-        { key: 'tz', label: 'Zeitzone', type: 'tz', help: 'Leer = Zeitzone des Sub-Accounts.' },
+        { key: 'time', label: 'Time (HH:mm)', type: 'time', showIf: { field: 'op', in: ['set_time'] } },
+        { key: 'tz', label: 'Zeitzone', type: 'tz', help: 'Blank = sub-account time zone.' },
         { key: 'to_tz', label: 'In Zeitzone', type: 'tz', default: 'UTC', showIf: { field: 'op', in: ['convert_tz'] } },
-        { key: 'holidays', label: 'Feiertage (JJJJ-MM-TT je Zeile)', type: 'textarea', showIf: { field: 'op', in: ['add', 'subtract', 'is_business_day', 'next_business_day'] } },
+        { key: 'holidays', label: 'Public holidays (YYYY-MM-DD per line)', type: 'textarea', showIf: { field: 'op', in: ['add', 'subtract', 'is_business_day', 'next_business_day'] } },
         TARGET,
       ],
       sample: { op: 'add', input: 'now', amount: 3, unit: 'business_days', save_to: 'var.faellig' },
@@ -228,12 +228,12 @@ export function dataActions(app: App): ActionDef[] {
     ['divide', 'A ÷ B'],
     ['modulo', 'A mod B (Rest)'],
     ['power', 'A hoch B'],
-    ['min', 'Kleiner von A und B'],
-    ['max', 'Größer von A und B'],
-    ['average', 'Durchschnitt von A und B'],
-    ['percent_of', 'B Prozent von A'],
-    ['percent_change', 'Veränderung von A zu B in Prozent'],
-    ['formula', 'Eigene Formel (Ausdruck)'],
+    ['min', 'The smaller of A and B'],
+    ['max', 'Larger than A and B'],
+    ['average', 'Average of A and B'],
+    ['percent_of', 'B per cent of A'],
+    ['percent_change', 'Change from A to B as a percentage'],
+    ['formula', 'Own formula (expression)'],
   ];
   add({
     meta: {
@@ -241,16 +241,16 @@ export function dataActions(app: App): ActionDef[] {
       label: 'Rechnen',
       category: 'data',
       icon: 'gauge',
-      summary: 'Zahlenfelder verrechnen: plus, minus, mal, geteilt, Prozent, eigene Formel.',
-      doc: 'A und B dürfen Platzhalter sein ({{contact.custom.menge}}); Zahlen im deutschen Format („1.234,50“) werden verstanden, leere Werte zählen als 0 (ein Zähler, der noch nie gesetzt wurde, startet bei 0). Mit „Eigene Formel“ steht der Ausdruck-Editor zur Verfügung, z. B. round(number(contact.custom.preis) * 1.19, 2). Division durch 0 ist ein Fehler. Das Ergebnis geht in eine Variable oder ein Kontaktfeld.',
+      summary: 'Performing calculations on number fields: addition, subtraction, multiplication, division, percentages, custom formulae.',
+      doc: 'A and B may be placeholders ({{contact.custom.menge}}); numbers in German format (“1,234.50”) are recognised, and empty values are treated as 0 (a counter that has never been set starts at 0). ‘Custom formula’ provides access to the expression editor, e.g. round(number(contact.custom.preis) * 1.19, 2). Division by 0 results in an error. The result is assigned to a variable or a contact field.',
       keywords: 'math rechnen calc berechnen summe prozent',
       pure: true,
       fields: [
         { key: 'operation', label: 'Rechenart', type: 'select', options: MATH_OPS, default: 'add', required: true },
         { key: 'a', label: 'A', type: 'text', default: '{{contact.custom.preis}}', showIf: { field: 'operation', in: MATH_OPS.map((o) => o[0]).filter((k) => k !== 'formula') } },
         { key: 'b', label: 'B', type: 'text', default: '1', showIf: { field: 'operation', in: MATH_OPS.map((o) => o[0]).filter((k) => k !== 'formula') } },
-        { key: 'formula', label: 'Formel', type: 'code', placeholder: 'round(number(contact.custom.preis) * 1.19, 2)', showIf: { field: 'operation', in: ['formula'] } },
-        { key: 'digits', label: 'Runden auf Nachkommastellen (leer = nicht runden)', type: 'number' },
+        { key: 'formula', label: 'Formel', type: 'code', placeholder: 'round(number(contact.custom.price) * 1.19, 2)', showIf: { field: 'operation', in: ['formula'] } },
+        { key: 'digits', label: 'Round to decimal places (blank = do not round)', type: 'number' },
         TARGET,
       ],
       sample: { operation: 'multiply', a: '{{contact.custom.menge}}', b: '{{contact.custom.preis}}', digits: 2, save_to: 'var.summe' },
@@ -260,25 +260,25 @@ export function dataActions(app: App): ActionDef[] {
       let value: number;
       try {
         if (op === 'formula') {
-          const r = evaluate(requireText(step.formula, 'Formel'), { contact: vars.contact, event: vars.event, var: vars.var, location: { name: vars.location?.name } }, { tz: tzOf(app, run.location_id) });
+          const r = evaluate(requireText(step.formula, 'Formula'), { contact: vars.contact, event: vars.event, var: vars.var, location: { name: vars.location?.name } }, { tz: tzOf(app, run.location_id) });
           value = parseNumber(r.value);
         } else {
           // an empty value counts as 0 (a counter that was never set starts at 0)
           const n = (v: unknown) => (text(v, vars).trim() === '' ? 0 : parseNumber(text(v, vars)));
           const a = n(step.a);
           const b = n(step.b);
-          if (Number.isNaN(a)) throw new Error(`A („${preview(text(step.a, vars), 30)}“) ist keine Zahl`);
-          if (Number.isNaN(b) && op !== 'average') throw new Error(`B („${preview(text(step.b, vars), 30)}“) ist keine Zahl`);
+          if (Number.isNaN(a)) throw new Error(`A (“${preview(text(step.a, vars), 30)}”) is not a number`);
+          if (Number.isNaN(b) && op !== 'average') throw new Error(`B (“${preview(text(step.b, vars), 30)}”) is not a number`);
           switch (op) {
             case 'add': value = a + b; break;
             case 'subtract': value = a - b; break;
             case 'multiply': value = a * b; break;
             case 'divide':
-              if (b === 0) throw new Error('Division durch 0');
+              if (b === 0) throw new Error('Division by zero');
               value = a / b;
               break;
             case 'modulo':
-              if (b === 0) throw new Error('Division durch 0');
+              if (b === 0) throw new Error('Division by zero');
               value = a % b;
               break;
             case 'power': value = a ** b; break;
@@ -287,16 +287,16 @@ export function dataActions(app: App): ActionDef[] {
             case 'average': value = (a + b) / 2; break;
             case 'percent_of': value = (a * b) / 100; break;
             case 'percent_change':
-              if (a === 0) throw new Error('Veränderung gegenüber 0 ist nicht definiert');
+              if (a === 0) throw new Error('A change relative to 0 is not defined');
               value = ((b - a) / Math.abs(a)) * 100;
               break;
-            default: throw new Error(`Unbekannte Rechenart ${op}`);
+            default: throw new Error(`Unknown operation ${op}`);
           }
         }
       } catch (e) {
         return fail(e);
       }
-      if (!Number.isFinite(value)) throw new Error('Das Ergebnis ist keine Zahl');
+      if (!Number.isFinite(value)) throw new Error('The result is not a number');
       const digits = step.digits === '' || step.digits === undefined || step.digits === null ? undefined : Number(step.digits);
       const result = digits === undefined || Number.isNaN(digits) ? value : (numberOp('round', value, { digits }) as number);
       const out = assign({ result: '' }, step.save_to, result);
@@ -310,35 +310,35 @@ export function dataActions(app: App): ActionDef[] {
   add({
     meta: {
       type: 'copy_field',
-      label: 'Feld kopieren',
+      label: 'Copy field',
       category: 'data',
       icon: 'copy',
-      summary: 'Kopiert einen Wert in ein anderes Feld oder eine Variable – optional umgewandelt.',
-      doc: 'Quelle: ein Kontaktfeld (first_name, custom.telefon2), ein Wert aus dem Ereignis (event.order.id) oder eine Variable (var.name). Optional umwandeln (klein, groß, trimmen, Telefonnummer, Zahl) und nur schreiben, wenn das Ziel noch leer ist.',
-      keywords: 'copy kopieren übernehmen mapping',
+      summary: 'Copies a value into another field or variable – optionally converted.',
+      doc: 'Source: a contact field (first_name, custom.telefon2), a value from the event (event.order.id) or a variable (var.name). Optionally convert (lower case, upper case, trim, telephone number, number) and only write if the target is still empty.',
+      keywords: 'copy copy apply mapping',
       pure: true,
       fields: [
-        { key: 'from', label: 'Quelle', type: 'text', placeholder: 'custom.telefon2  ·  event.order.id  ·  var.name', required: true },
-        { key: 'to', label: 'Ziel', type: 'target', default: 'custom.', required: true },
-        { key: 'transform', label: 'Umwandeln', type: 'select', options: [['', 'nicht'], ['trim', 'Leerzeichen entfernen'], ['lower', 'klein schreiben'], ['upper', 'GROSS schreiben'], ['title', 'Jedes Wort Groß'], ['phone', 'Telefonnummer vereinheitlichen'], ['number', 'In Zahl umwandeln']] },
-        { key: 'only_if_empty', label: 'Nur schreiben, wenn das Ziel leer ist', type: 'bool' },
+        { key: 'from', label: 'Source', type: 'text', placeholder: 'custom.phone2  ·  event.order.id  ·  var.name', required: true },
+        { key: 'to', label: 'Target', type: 'target', default: 'custom.', required: true },
+        { key: 'transform', label: 'Transform', type: 'select', options: [['', 'None'], ['trim', 'Remove spaces'], ['lower', 'lowercase'], ['upper', 'UPPERCASE'], ['title', 'Title case'], ['phone', 'Standardise phone number'], ['number', 'Convert to number']] },
+        { key: 'only_if_empty', label: 'Only write if the target is empty', type: 'bool' },
       ],
-      sample: { from: 'event.answers.Telefon', to: 'phone', transform: 'phone' },
+      sample: { from: 'event.answers.Phone', to: 'phone', transform: 'phone' },
     },
     run: (_run, step, vars) => {
-      const from = requireText(step.from, 'Quelle');
+      const from = requireText(step.from, 'Source');
       let v = readPath(vars, from);
-      if (v === undefined || v === null || v === '') return { result: `Quelle ${from} ist leer – nichts kopiert` };
+      if (v === undefined || v === null || v === '') return { result: `Source ${from} is empty – nothing copied` };
       const tr = String(step.transform ?? '');
       if (tr === 'number') {
         const n = parseNumber(v);
-        if (Number.isNaN(n)) throw new Error(`„${preview(toText(v), 30)}“ ist keine Zahl`);
+        if (Number.isNaN(n)) throw new Error(`“${preview(toText(v), 30)}” is not a number`);
         v = n;
       } else if (tr) v = textOp(tr === 'lower' ? 'lower' : tr === 'upper' ? 'upper' : tr, toText(v));
-      const to = requireText(step.to, 'Ziel');
+      const to = requireText(step.to, 'Target');
       if (step.only_if_empty) {
         const cur = readPath(vars, to.startsWith('var.') ? to : to);
-        if (cur !== undefined && cur !== null && cur !== '') return { result: `${to} ist schon gefüllt – nicht überschrieben` };
+        if (cur !== undefined && cur !== null && cur !== '') return { result: `${to} is already filled – not overwritten` };
       }
       const out = assign({ result: '' }, to, v);
       out.result = `${from} → ${to}: ${preview(v)}`;
@@ -352,8 +352,8 @@ export function dataActions(app: App): ActionDef[] {
       label: 'Mehrere Felder setzen',
       category: 'data',
       icon: 'edit',
-      summary: 'Setzt mehrere Kontaktfelder (oder Variablen) auf einmal.',
-      doc: 'Pro Zeile ein Ziel und ein Wert mit Platzhaltern. Ziele: Standardfelder (city, company …), eigene Felder (custom.budget) oder Variablen (var.name). Ändert sich ein Feld wirklich, wird „Feld geändert“ ausgelöst.',
+      summary: 'Sets multiple contact fields (or variables) at once.',
+      doc: 'One target and one value per line, with placeholders. Targets: standard fields (city, company, etc.), custom fields (custom.budget) or variables (var.name). If a field actually changes, the ‘Field changed’ event is triggered.',
       keywords: 'bulk felder setzen update',
       pure: true,
       fields: [
@@ -372,7 +372,7 @@ export function dataActions(app: App): ActionDef[] {
     },
     run: (_run, step, vars) => {
       const rows = rowsOf<{ field: string; value: string }>(step.rows, ['field']);
-      if (!rows.length) throw new Error('Keine Felder angegeben');
+      if (!rows.length) throw new Error('No fields given');
       const out: ActionOutcome = { result: '' };
       for (const r of rows) assign(out, String(r.field).trim(), resolve(r.value, vars, { json: false }));
       const names = [...Object.keys(out.fields ?? {}), ...Object.keys(out.vars ?? {}).map((k) => `var.${k}`)];
@@ -387,22 +387,22 @@ export function dataActions(app: App): ActionDef[] {
       label: 'Felder leeren',
       category: 'data',
       icon: 'trash',
-      summary: 'Leert Kontaktfelder oder Variablen.',
-      doc: 'Eigene Felder werden entfernt, Standardfelder auf leer gesetzt, Variablen gelöscht. E-Mail und Telefon lassen sich nicht leeren, wenn der Kontakt sonst nicht mehr erreichbar wäre – dann kommt ein Fehler.',
-      keywords: 'clear löschen leeren reset',
+      summary: 'Clears contact fields or variables.',
+      doc: 'Custom fields are removed, standard fields are set to blank, and variables are deleted. The email and telephone fields cannot be left blank if the contact would otherwise be unreachable – in which case an error occurs.',
+      keywords: 'clear delete empty reset',
       pure: true,
       fields: [{ key: 'rows', label: 'Felder', type: 'rows', addLabel: '+ Feld', rows: [{ key: 'field', label: 'Feld', type: 'target', default: 'custom.' }] }],
       sample: { rows: [{ field: 'custom.zwischenstand' }, { field: 'var.tmp' }] },
     },
     run: (_run, step, vars) => {
       const rows = rowsOf<{ field: string }>(step.rows, ['field']);
-      if (!rows.length) throw new Error('Keine Felder angegeben');
+      if (!rows.length) throw new Error('No fields given');
       const out: ActionOutcome = { result: '' };
       for (const r of rows) {
         const f = String(r.field).trim();
         if (f.startsWith('var.')) out.vars = { ...(out.vars ?? {}), [f.slice(4)]: null };
         else {
-          if ((f === 'email' || f === 'phone') && !(f === 'email' ? vars.contact?.phone : vars.contact?.email)) throw new Error('E-Mail und Telefon dürfen nicht beide leer werden');
+          if ((f === 'email' || f === 'phone') && !(f === 'email' ? vars.contact?.phone : vars.contact?.email)) throw new Error('Email and phone must not both become empty');
           out.fields = { ...(out.fields ?? {}), [f]: null };
         }
       }
@@ -414,38 +414,38 @@ export function dataActions(app: App): ActionDef[] {
   // --- lists --------------------------------------------------------------------------------------
   const ARRAY_OPS: [string, string][] = [
     ['split', 'Text teilen (Trenner)'],
-    ['from_tags', 'Tags des Kontakts als Liste'],
-    ['json', 'JSON-Text in Liste'],
-    ['join', 'Liste zu Text verbinden'],
+    ['from_tags', 'Contact tags as a list'],
+    ['json', 'JSON text in a list'],
+    ['join', 'Merge list into text'],
     ['count', 'Anzahl'],
     ['first', 'Erstes Element'],
     ['last', 'Letztes Element'],
     ['at', 'Element an Position'],
-    ['unique', 'Doppelte entfernen'],
+    ['unique', 'Remove duplicates'],
     ['sort', 'Sortieren'],
     ['reverse', 'Umkehren'],
-    ['slice', 'Ausschnitt (von, Anzahl)'],
-    ['contains', 'Enthält Wert? (ja/nein)'],
-    ['filter_text', 'Nur Einträge, die Text enthalten'],
+    ['slice', 'Excerpt (from, number)'],
+    ['contains', 'Does this contain a value? (yes/no)'],
+    ['filter_text', 'Only entries containing text'],
     ['sum', 'Summe'],
-    ['pluck', 'Feld aus Objekten ziehen'],
+    ['pluck', 'Drag a field from objects'],
   ];
   add({
     meta: {
       type: 'array_op',
-      label: 'Liste bearbeiten',
+      label: 'Edit list',
       category: 'data',
       icon: 'list',
-      summary: 'Listen bauen und umwandeln: teilen, verbinden, zählen, sortieren, filtern, Summe.',
-      doc: 'Die Eingabe kann eine Liste ({{var.items}}), JSON-Text oder Text mit einem Eintrag je Zeile (oder durch Komma getrennt) sein. Das Ergebnis (Liste, Text oder Zahl) geht in eine Variable – z. B. als Eingabe für die Schleife.',
-      keywords: 'array liste list split join count sort unique',
+      summary: 'Building and transforming lists: splitting, joining, counting, sorting, filtering, totalling.',
+      doc: 'The input can be a list ({{var.items}}), JSON text or text with one entry per line (or comma-separated). The result (list, text or number) is stored in a variable – e.g. as input for the loop.',
+      keywords: 'array list split join count sort unique',
       pure: true,
       fields: [
-        { key: 'op', label: 'Aktion', type: 'select', options: ARRAY_OPS, default: 'split', required: true },
-        { key: 'input', label: 'Liste / Text', type: 'text', placeholder: '{{var.items}}', showIf: { field: 'op', in: ARRAY_OPS.map((o) => o[0]).filter((k) => k !== 'from_tags') } },
-        { key: 'arg', label: 'Wert', type: 'text', help: 'Trenner, Position, Suchtext, Feldname … je nach Aktion', showIf: { field: 'op', in: ['split', 'join', 'at', 'slice', 'contains', 'filter_text', 'pluck'] } },
-        { key: 'arg2', label: 'Anzahl', type: 'text', showIf: { field: 'op', in: ['slice'] } },
-        { key: 'save_to', label: 'Ergebnis speichern in', type: 'target', default: 'var.liste' },
+        { key: 'op', label: 'Action', type: 'select', options: ARRAY_OPS, default: 'split', required: true },
+        { key: 'input', label: 'List / Text', type: 'text', placeholder: '{{var.items}}', showIf: { field: 'op', in: ARRAY_OPS.map((o) => o[0]).filter((k) => k !== 'from_tags') } },
+        { key: 'arg', label: 'Value', type: 'text', help: 'Separator, Position, Search text, Field name … depending on the action', showIf: { field: 'op', in: ['split', 'join', 'at', 'slice', 'contains', 'filter_text', 'pluck'] } },
+        { key: 'arg2', label: 'Count', type: 'text', showIf: { field: 'op', in: ['slice'] } },
+        { key: 'save_to', label: 'Save result to', type: 'target', default: 'var.liste' },
       ],
       sample: { op: 'split', input: '{{contact.custom.interessen}}', arg: ',', save_to: 'var.interessen' },
     },
@@ -472,10 +472,10 @@ export function dataActions(app: App): ActionDef[] {
         case 'filter_text': v = list.filter((x) => toText(x).toLowerCase().includes(arg.toLowerCase())); break;
         case 'sum': v = list.map((x) => parseNumber(x)).filter((n) => !Number.isNaN(n)).reduce((a, b) => a + b, 0); break;
         case 'pluck': v = list.map((x) => lookup(x, arg)).filter((x) => x !== undefined && x !== null); break;
-        default: throw new Error(`Unbekannte Aktion ${op}`);
+        default: throw new Error(`Unknown action ${op}`);
       }
       const out = assign({ result: '' }, step.save_to, v, 'var.liste');
-      out.result = `${describeTarget(step.save_to, 'var.liste')} = ${Array.isArray(v) ? `Liste mit ${v.length} Einträgen` : preview(v)}`;
+      out.result = `${describeTarget(step.save_to, 'var.liste')} = ${Array.isArray(v) ? `List with ${v.length} items` : preview(v)}`;
       out.output = v;
       return out;
     },
@@ -484,16 +484,16 @@ export function dataActions(app: App): ActionDef[] {
   add({
     meta: {
       type: 'json_extract',
-      label: 'JSON auslesen',
+      label: 'Read JSON',
       category: 'data',
       icon: 'braces',
-      summary: 'Zieht Werte aus JSON (z. B. einer API-Antwort) in Variablen oder Felder.',
-      doc: 'Quelle: JSON-Text oder ein Objekt aus den Daten, z. B. {{var.response}} oder {{event.payload}}. Pfade mit Punkten, Listenpositionen als Zahl: data.items.0.id. Jede Zeile legt einen Wert in eine Variable oder ein Kontaktfeld ab; fehlt ein Pfad, bleibt das Ziel unverändert.',
-      keywords: 'json path api antwort response parse',
+      summary: 'Parses values from JSON (e.g. an API response) into variables or fields.',
+      doc: 'Source: JSON text or an object derived from the data, e.g. {{var.response}} or {{event.payload}}. Paths containing full stops, list items as numbers: data.items.0.id. Each line assigns a value to a variable or a contact field; if a path is missing, the target remains unchanged.',
+      keywords: 'json path api response parse antwort',
       pure: true,
       fields: [
-        { key: 'input', label: 'JSON / Objekt', type: 'text', default: '{{var.response}}', required: true },
-        { key: 'rows', label: 'Werte', type: 'rows', addLabel: '+ Wert', rows: [{ key: 'path', label: 'Pfad', type: 'text', placeholder: 'data.items.0.id' }, { key: 'to', label: 'Speichern in', type: 'target', default: 'var.' }] },
+        { key: 'input', label: 'JSON / Object', type: 'text', default: '{{var.response}}', required: true },
+        { key: 'rows', label: 'Values', type: 'rows', addLabel: '+ Value', rows: [{ key: 'path', label: 'Path', type: 'text', placeholder: 'data.items.0.id' }, { key: 'to', label: 'Save to', type: 'target', default: 'var.' }] },
       ],
       sample: { input: '{{var.response}}', rows: [{ path: 'data.id', to: 'custom.crm_id' }] },
     },
@@ -503,11 +503,11 @@ export function dataActions(app: App): ActionDef[] {
         try {
           data = JSON.parse(data);
         } catch {
-          throw new Error('Die Quelle ist kein gültiges JSON');
+          throw new Error('The source is not valid JSON');
         }
       }
       const rows = rowsOf<{ path: string; to: string }>(step.rows, ['path']);
-      if (!rows.length) throw new Error('Keine Pfade angegeben');
+      if (!rows.length) throw new Error('No paths given');
       const out: ActionOutcome = { result: '' };
       const missing: string[] = [];
       for (const r of rows) {
@@ -516,7 +516,7 @@ export function dataActions(app: App): ActionDef[] {
         else assign(out, r.to, v);
       }
       const set = [...Object.keys(out.fields ?? {}), ...Object.keys(out.vars ?? {}).map((k) => `var.${k}`)];
-      out.result = `${set.length} Wert${set.length === 1 ? '' : 'e'} übernommen${missing.length ? ` · nicht gefunden: ${missing.join(', ')}` : ''}`;
+      out.result = `${set.length} value${set.length === 1 ? '' : 's'} applied${missing.length ? ` · not found: ${missing.join(', ')}` : ''}`;
       return out;
     },
   });
@@ -527,17 +527,17 @@ export function dataActions(app: App): ActionDef[] {
       label: 'Wert zuordnen',
       category: 'data',
       icon: 'sort',
-      summary: 'Übersetzt einen Wert über eine Tabelle (z. B. Stadt → Region).',
-      doc: 'Die erste Zeile, deren „Wenn“ zum Eingabewert passt, liefert den „Dann“-Wert; sonst der Ersatzwert. Vergleich ohne Groß/Klein. Praktisch für Kampagnen-Codes, Länder, Preisstufen.',
-      keywords: 'map lookup tabelle zuordnung switch',
+      summary: 'Maps a value via a table (e.g. town → region).',
+      doc: 'The first line whose ‘If’ condition matches the input value returns the ‘Then’ value; otherwise, the fallback value is returned. The comparison is case-insensitive. Useful for campaign codes, countries and price tiers.',
+      keywords: 'map lookup table mapping switch',
       pure: true,
       fields: [
         { key: 'input', label: 'Wert', type: 'text', default: '{{contact.city}}', required: true },
-        { key: 'rows', label: 'Tabelle', type: 'rows', addLabel: '+ Zeile', rows: [{ key: 'from', label: 'Wenn', type: 'text' }, { key: 'to', label: 'Dann', type: 'text' }] },
-        { key: 'default', label: 'Ersatzwert', type: 'text', help: 'Wenn nichts passt (leer = Eingabe unverändert).' },
+        { key: 'rows', label: 'Table', type: 'rows', addLabel: '+ Row', rows: [{ key: 'from', label: 'If', type: 'text' }, { key: 'to', label: 'Then', type: 'text' }] },
+        { key: 'default', label: 'Ersatzwert', type: 'text', help: 'If none apply (blank = no change to the input).' },
         TARGET,
       ],
-      sample: { input: '{{contact.city}}', rows: [{ from: 'Köln', to: 'West' }, { from: 'Berlin', to: 'Ost' }], default: 'Sonstige', save_to: 'custom.region' },
+      sample: { input: '{{contact.city}}', rows: [{ from: 'Cologne', to: 'West' }, { from: 'Berlin', to: 'Ost' }], default: 'Other', save_to: 'custom.region' },
     },
     run: (_run, step, vars) => {
       const v = text(step.input, vars);
@@ -545,7 +545,7 @@ export function dataActions(app: App): ActionDef[] {
       const hit = rows.find((r) => text(r.from, vars).trim().toLowerCase() === v.trim().toLowerCase());
       const res = hit ? text(hit.to, vars) : step.default !== undefined && step.default !== '' ? text(step.default, vars) : v;
       const out = assign({ result: '' }, step.save_to, res);
-      out.result = `${preview(v, 30)} → ${preview(res, 30)}${hit ? '' : ' (kein Treffer)'}`;
+      out.result = `${preview(v, 30)} → ${preview(res, 30)}${hit ? '' : ' (no results)'}`;
       return out;
     },
   });
@@ -556,17 +556,17 @@ export function dataActions(app: App): ActionDef[] {
       label: 'Zufall',
       category: 'data',
       icon: 'shapes',
-      summary: 'Wählt einen zufälligen Eintrag, eine Zufallszahl oder eine eindeutige ID.',
-      doc: 'Liste: ein Wert je Zeile, einer wird gewählt. Zahl: zwischen Minimum und Maximum. ID: eine zufällige eindeutige Kennung (z. B. für Gutscheincodes mit Präfix).',
-      keywords: 'random zufällig auslosen id code',
+      summary: 'Select a random entry, a random number or a unique ID.',
+      doc: 'List: one value per line; one is selected. Number: between a minimum and a maximum. ID: a random, unique identifier (e.g. for voucher codes with a prefix).',
+      keywords: 'randomly generate an ID code',
       pure: true,
       fields: [
-        { key: 'mode', label: 'Art', type: 'select', options: [['list', 'Eintrag aus Liste'], ['number', 'Zufallszahl'], ['code', 'Zufälliger Code']], default: 'list' },
-        { key: 'options', label: 'Einträge (einer je Zeile)', type: 'textarea', showIf: { field: 'mode', in: ['list'] } },
+        { key: 'mode', label: 'Art', type: 'select', options: [['list', 'Entry from list'], ['number', 'Zufallszahl'], ['code', 'Random code']], default: 'list' },
+        { key: 'options', label: 'Entries (one per line)', type: 'textarea', showIf: { field: 'mode', in: ['list'] } },
         { key: 'min', label: 'Minimum', type: 'number', default: 1, showIf: { field: 'mode', in: ['number'] } },
         { key: 'max', label: 'Maximum', type: 'number', default: 100, showIf: { field: 'mode', in: ['number'] } },
-        { key: 'prefix', label: 'Präfix', type: 'text', default: 'GH-', showIf: { field: 'mode', in: ['code'] } },
-        { key: 'length', label: 'Länge', type: 'number', default: 8, showIf: { field: 'mode', in: ['code'] } },
+        { key: 'prefix', label: 'Prefix', type: 'text', default: 'GH-', showIf: { field: 'mode', in: ['code'] } },
+        { key: 'length', label: 'Length', type: 'number', default: 8, showIf: { field: 'mode', in: ['code'] } },
         TARGET,
       ],
       sample: { mode: 'code', prefix: 'WILLKOMMEN-', length: 6, save_to: 'var.gutschein' },
@@ -585,7 +585,7 @@ export function dataActions(app: App): ActionDef[] {
         v = text(step.prefix, vars) + Array.from({ length: n }, () => chars[Math.floor(rnd() * chars.length)]).join('');
       } else {
         const list = String(step.options ?? '').split(/\r?\n/).map((x) => text(x, vars).trim()).filter(Boolean);
-        if (!list.length) throw new Error('Keine Einträge angegeben');
+        if (!list.length) throw new Error('No entries given');
         v = list[Math.floor(rnd() * list.length)];
       }
       const out = assign({ result: '' }, step.save_to, v);
@@ -598,11 +598,11 @@ export function dataActions(app: App): ActionDef[] {
   add({
     meta: {
       type: 'code',
-      label: 'Code (Ausdruck)',
+      label: 'Code (Expression)',
       category: 'data',
       icon: 'code',
-      summary: 'Kleine Berechnungen in einer sicheren Mini-Sprache – ohne JavaScript, ohne Zugriff auf den Server.',
-      doc: 'Ein Ausdruck oder kurzes Programm: Rechnen, Vergleiche, Text-Funktionen, Listen (map, filter, sum …), Datum-Funktionen, a ? b : c, let/if/for/while, return. Verfügbar: contact, event, var, location. Mit var.name = … änderst du Variablen; der Rückgabewert geht in „Ergebnis speichern in“. Grenzen: 8 000 Zeichen, 20 000 Rechenschritte, 150 ms, kein Netzwerk, keine Dateien, kein eval. Beispiel: contact.custom.budget > 1000 ? "vip" : "standard".',
+      summary: 'Simple calculations in a secure mini-language – without JavaScript and without access to the server.',
+      doc: 'An expression or short programme: calculations, comparisons, text functions, lists (map, filter, sum …), date functions, a ? b : c, let/if/for/while, return. Available: contact, event, var, location. Use `var.name = …` to change variables; the return value goes into ‘Save result to’. Limitations: 8,000 characters, 20,000 calculation steps, 150 ms, no network, no files, no eval. Example: contact.custom.budget > 1000 ? "vip" : "standard".',
       keywords: 'code javascript script ausdruck expression formel',
       pure: true,
       fields: [
@@ -621,7 +621,7 @@ export function dataActions(app: App): ActionDef[] {
       }
       const out: ActionOutcome = { result: '', vars: { ...r.vars } };
       if (r.value !== null || step.save_to) assign(out, step.save_to, r.value);
-      out.result = `${describeTarget(step.save_to)} = ${preview(r.value)} (${r.steps} Schritte)`;
+      out.result = `${describeTarget(step.save_to)} = ${preview(r.value)} (${r.steps} steps)`;
       out.output = { value: r.value, vars: r.vars };
       return out;
     },
@@ -637,33 +637,33 @@ export function dataActions(app: App): ActionDef[] {
     else if (by === 'name') row = db.get(`SELECT * FROM contacts WHERE location_id = ? AND lower(trim(first_name || ' ' || last_name)) = ? ORDER BY created_at LIMIT 1`, loc, v.toLowerCase().replace(/\s+/g, ' '));
     else if (by === 'company') row = db.get('SELECT * FROM contacts WHERE location_id = ? AND lower(company) = ? ORDER BY created_at LIMIT 1', loc, v.toLowerCase());
     else if (by === 'custom') {
-      if (!/^[\w-]{1,60}$/.test(key)) throw new Error('Ungültiger Feldschlüssel');
+      if (!/^[\w-]{1,60}$/.test(key)) throw new Error('Invalid field key');
       row = db.get(`SELECT * FROM contacts WHERE location_id = ? AND json_extract(custom, ?) = ? ORDER BY created_at LIMIT 1`, loc, `$.${key}`, v);
     } else if (by === 'id') row = db.get('SELECT * FROM contacts WHERE location_id = ? AND id = ?', loc, v);
-    else throw new Error(`Unbekannte Suche ${by}`);
+    else throw new Error(`Unknown search ${by}`);
     return row ? parseJson(row, ['tags', 'custom']) : undefined;
   };
-  const FIND_BY: [string, string][] = [['email', 'E-Mail'], ['phone', 'Telefon'], ['name', 'Vor- und Nachname'], ['company', 'Firma'], ['custom', 'Eigenes Feld'], ['id', 'Kontakt-ID']];
+  const FIND_BY: [string, string][] = [['email', 'Email'], ['phone', 'Phone'], ['name', 'First name and surname'], ['company', 'Company'], ['custom', 'Custom field'], ['id', 'Contact ID']];
   const findFields = (extra: FieldDef[] = []): FieldDef[] => [
-    { key: 'by', label: 'Suchen nach', type: 'select', options: FIND_BY, default: 'email', required: true },
-    { key: 'custom_key', label: 'Schlüssel des eigenen Felds', type: 'text', placeholder: 'kundennummer', showIf: { field: 'by', in: ['custom'] } },
-    { key: 'value', label: 'Wert', type: 'text', default: '{{event.answers.E-Mail}}', required: true, help: 'Platzhalter erlaubt, z. B. {{event.payload.email}}.' },
+    { key: 'by', label: 'Search by', type: 'select', options: FIND_BY, default: 'email', required: true },
+    { key: 'custom_key', label: 'Custom field key', type: 'text', placeholder: 'customer_number', showIf: { field: 'by', in: ['custom'] } },
+    { key: 'value', label: 'Value', type: 'text', default: '{{event.answers.Email}}', required: true, help: 'Placeholders allowed, e.g. {{event.payload.email}}.' },
     ...extra,
   ];
 
   add({
     meta: {
       type: 'find_contact',
-      label: 'Kontakt suchen',
+      label: 'Find contact',
       category: 'crm',
       icon: 'contact',
-      summary: 'Sucht einen Kontakt (E-Mail, Telefon, Name, eigenes Feld) und merkt sich das Ergebnis.',
-      doc: 'Setzt {{var.contact_found}} (ja/nein) und {{var.found_contact.*}} (id, first_name, email, tags, custom …). Mit „Mit diesem Kontakt weitermachen“ laufen die folgenden Schritte für den gefundenen Kontakt (praktisch bei Ereignissen von Firmen oder Webhooks). Findet sich keiner, kann der Ablauf enden oder weitergehen.',
-      keywords: 'suchen find lookup kontakt contact',
+      summary: 'Searches for a contact (email, telephone, name, custom field) and records the result.',
+      doc: 'Sets {{var.contact_found}} (yes/no) and {{var.found_contact.*}} (id, first_name, email, tags, custom …). Selecting ‘Continue with this contact’ runs the following steps for the contact found (useful for company events or webhooks). If none is found, the process can end or continue.',
+      keywords: 'search find lookup contact',
       pure: true,
       fields: findFields([
-        { key: 'switch_contact', label: 'Mit dem gefundenen Kontakt weitermachen', type: 'bool' },
-        { key: 'on_missing', label: 'Wenn keiner gefunden wird', type: 'select', options: [['continue', 'Weiter (contact_found = nein)'], ['end', 'Ablauf beenden']], default: 'continue' },
+        { key: 'switch_contact', label: 'Continue with the contact found', type: 'bool' },
+        { key: 'on_missing', label: 'If none are found', type: 'select', options: [['continue', 'Continue (contact_found = no)'], ['end', 'Cancel process']], default: 'continue' },
       ]),
       provides: ['var.contact_found', 'var.found_contact'],
       sample: { by: 'email', value: '{{event.payload.email}}', switch_contact: true },
@@ -671,34 +671,34 @@ export function dataActions(app: App): ActionDef[] {
     run: (run, step, vars) => {
       const c = lookupContact(run.location_id, String(step.by ?? 'email'), text(step.value, vars), text(step.custom_key, vars));
       if (!c) {
-        if (step.on_missing === 'end') return { result: 'Kein Kontakt gefunden – Ablauf beendet', end: true, vars: { contact_found: false, found_contact: null } };
-        return { result: 'Kein Kontakt gefunden', vars: { contact_found: false, found_contact: null } };
+        if (step.on_missing === 'end') return { result: 'No contact found – process terminated', end: true, vars: { contact_found: false, found_contact: null } };
+        return { result: 'No contact found', vars: { contact_found: false, found_contact: null } };
       }
       const row = contactRow(c);
-      return { result: `Gefunden: ${row.name || row.email || row.id}`, vars: { contact_found: true, found_contact: row }, output: row, ...(step.switch_contact ? { contact_id: c.id } : {}) };
+      return { result: `Found: ${row.name || row.email || row.id}`, vars: { contact_found: true, found_contact: row }, output: row, ...(step.switch_contact ? { contact_id: c.id } : {}) };
     },
   });
 
   add({
     meta: {
       type: 'find_or_create_contact',
-      label: 'Kontakt suchen oder anlegen',
+      label: 'Find or create contact',
       category: 'crm',
       icon: 'contact',
-      summary: 'Findet einen Kontakt oder legt ihn mit den angegebenen Feldern neu an.',
-      doc: 'Wie „Kontakt suchen“, aber ohne Treffer wird ein neuer Kontakt angelegt (mit Quelle „Workflow“ und den Tags). Gefundene Kontakte können mit den Feldern aktualisiert werden. {{var.contact_created}} sagt, ob neu angelegt wurde.',
-      keywords: 'find or create upsert kontakt anlegen',
+      summary: 'Finds a contact or creates a new one using the specified fields.',
+      doc: 'Similar to ‘Search for contact’, but if no matches are found, a new contact is created (with the source ‘Workflow’ and the tags). Contacts found can be updated using the fields. {{var.contact_created}} indicates whether a new contact has been created.',
+      keywords: 'find or create upsert create contact',
       fields: findFields([
         {
           key: 'rows',
-          label: 'Felder für einen neuen Kontakt',
+          label: 'Fields for a new contact',
           type: 'rows',
           addLabel: '+ Feld',
           rows: [{ key: 'field', label: 'Feld', type: 'contact_field' }, { key: 'value', label: 'Wert', type: 'text' }],
         },
-        { key: 'tags', label: 'Tags für neue Kontakte', type: 'tags' },
-        { key: 'update_existing', label: 'Gefundene Kontakte mit den Feldern aktualisieren', type: 'bool' },
-        { key: 'switch_contact', label: 'Mit diesem Kontakt weitermachen', type: 'bool', default: true },
+        { key: 'tags', label: 'Tags for new contacts', type: 'tags' },
+        { key: 'update_existing', label: 'Update found contacts with the fields', type: 'bool' },
+        { key: 'switch_contact', label: 'Continue with this contact', type: 'bool', default: true },
       ]),
       provides: ['var.contact_found', 'var.contact_created', 'var.found_contact'],
       sample: { by: 'email', value: '{{event.payload.email}}', rows: [{ field: 'first_name', value: '{{event.payload.name}}' }], tags: ['webhook'] },
@@ -724,29 +724,29 @@ export function dataActions(app: App): ActionDef[] {
         let c = found;
         if (step.update_existing && Object.keys(input).length) c = upsertContact(app, loc, { ...input, id: found.id }, { source: 'Workflow' }).contact;
         const row = contactRow(c);
-        return { result: `Gefunden: ${row.name || row.email}`, vars: { contact_found: true, contact_created: false, found_contact: row }, output: row, ...(step.switch_contact !== false ? { contact_id: c.id } : {}) };
+        return { result: `Found: ${row.name || row.email}`, vars: { contact_found: true, contact_created: false, found_contact: row }, output: row, ...(step.switch_contact !== false ? { contact_id: c.id } : {}) };
       }
-      if (!input.email && !input.phone && !input.first_name && !input.last_name && !input.company) throw new Error('Zum Anlegen fehlen Angaben (E-Mail, Telefon oder Name)');
+      if (!input.email && !input.phone && !input.first_name && !input.last_name && !input.company) throw new Error('Details are missing to create it (email, phone or name)');
       const { contact } = upsertContact(app, loc, input, { source: 'Workflow', tags });
       const row = contactRow(contact);
-      return { result: `Angelegt: ${row.name || row.email}`, vars: { contact_found: false, contact_created: true, found_contact: row }, output: row, ...(step.switch_contact !== false ? { contact_id: contact.id } : {}) };
+      return { result: `Created: ${row.name || row.email}`, vars: { contact_found: false, contact_created: true, found_contact: row }, output: row, ...(step.switch_contact !== false ? { contact_id: contact.id } : {}) };
     },
   });
 
   add({
     meta: {
       type: 'find_opportunity',
-      label: 'Deal suchen',
+      label: 'Find deal',
       category: 'sales',
       icon: 'deal',
-      summary: 'Sucht einen Deal des Kontakts (Pipeline, Status) und merkt sich ihn als {{var.deal.*}}.',
-      doc: 'Setzt {{var.deal_found}} (ja/nein) und {{var.deal.*}} (id, name, value, status, stage_id, pipeline_id, stage_name). Typisch gefolgt von einer Bedingung („Deal-Wert größer als …“) oder „Deal ändern“.',
-      keywords: 'deal opportunity suchen find',
+      summary: 'Searches for a deal associated with the contact (pipeline, status) and saves it as {{var.deal.*}}.',
+      doc: 'Sets {{var.deal_found}} (yes/no) and {{var.deal.*}} (id, name, value, status, stage_id, pipeline_id, stage_name). Typically followed by a condition (“Deal value greater than …”) or “Amend deal”.',
+      keywords: 'search for a deal opportunity',
       pure: true,
       fields: [
-        { key: 'pipeline_id', label: 'Pipeline', type: 'pipeline', help: 'Leer = jede.' },
-        { key: 'status', label: 'Status', type: 'select', options: [['open', 'Offen'], ['won', 'Gewonnen'], ['lost', 'Verloren'], ['abandoned', 'Aufgegeben'], ['any', 'Beliebig']], default: 'open' },
-        { key: 'which', label: 'Welcher', type: 'select', options: [['newest', 'Neuester'], ['oldest', 'Ältester'], ['highest', 'Höchster Wert']], default: 'newest' },
+        { key: 'pipeline_id', label: 'Pipeline', type: 'pipeline', help: 'Blank = any.' },
+        { key: 'status', label: 'Status', type: 'select', options: [['open', 'Open'], ['won', 'Gewonnen'], ['lost', 'Verloren'], ['abandoned', 'Aufgegeben'], ['any', 'Beliebig']], default: 'open' },
+        { key: 'which', label: 'Welcher', type: 'select', options: [['newest', 'Neuester'], ['oldest', 'Oldest'], ['highest', 'Highest value']], default: 'newest' },
       ],
       provides: ['var.deal_found', 'var.deal'],
       sample: { status: 'open', which: 'newest' },
@@ -758,11 +758,11 @@ export function dataActions(app: App): ActionDef[] {
       if (step.status && step.status !== 'any') (where.push('status = ?'), params.push(step.status));
       const order = step.which === 'oldest' ? 'created_at ASC' : step.which === 'highest' ? 'value DESC, created_at DESC' : 'created_at DESC';
       const o = db.get<any>(`SELECT * FROM opportunities WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 1`, ...params);
-      if (!o) return { result: 'Kein Deal gefunden', vars: { deal_found: false, deal: null } };
+      if (!o) return { result: 'No deal found', vars: { deal_found: false, deal: null } };
       const pipe = parseJson(db.get<any>('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', o.pipeline_id, run.location_id), ['stages']);
       const stage = pipe?.stages?.find((s: any) => s.id === o.stage_id);
       const deal = { id: o.id, name: o.name, value: o.value, status: o.status, pipeline_id: o.pipeline_id, pipeline_name: pipe?.name ?? '', stage_id: o.stage_id, stage_name: stage?.name ?? '', created_at: o.created_at };
-      return { result: `Deal „${o.name}“ (${o.value} €, ${stage?.name ?? o.status})`, vars: { deal_found: true, deal }, output: deal };
+      return { result: `Deal “${o.name}” (${o.value} €, ${stage?.name ?? o.status})`, vars: { deal_found: true, deal }, output: deal };
     },
   });
 

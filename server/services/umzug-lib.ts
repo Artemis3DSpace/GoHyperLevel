@@ -19,7 +19,7 @@ export function counter(counts: CountRow[]) {
     try {
       const r = await fn();
       const n = typeof r === 'number' ? r : r.n;
-      counts.push({ part, key, label: typeof r === 'object' && r.capped ? `${label} (mindestens)` : label, total: n });
+      counts.push({ part, key, label: typeof r === 'object' && r.capped ? `${label} (at least)` : label, total: n });
     } catch (e) {
       counts.push({ part, key, label, total: null, error: (e as Error).message });
       if (e instanceof UmzugError && e.fatal) throw e;

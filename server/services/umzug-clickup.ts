@@ -143,8 +143,8 @@ async function project(h: VendorHttp, c: Ctxs): Promise<{ rec: RProject; fields:
   });
   const fields = await fieldDefs(h, String(c.list.id));
   const statuses = (Array.isArray(l?.statuses) ? l.statuses : []).sort((a: Json, b: Json) => Number(a.orderindex ?? 0) - Number(b.orderindex ?? 0)).map((s: Json) => ({ name: String(s.status), category: category(s.type), color: typeof s.color === 'string' ? s.color : undefined }));
-  const where = [c.space.name ? `Space „${c.space.name}“` : '', c.folder?.name ? `Ordner „${c.folder.name}“` : ''].filter(Boolean).join(' · ');
-  return { rec: { kind: 'project', ext: `l:${c.list.id}`, name: projectName(c), description: [l?.content ? String(l.content) : '', where ? `Aus ClickUp: ${where}` : ''].filter(Boolean).join('\n\n') || undefined, statuses, fields: fields.map((f) => f.field) }, fields };
+  const where = [c.space.name ? `Space “${c.space.name}”` : '', c.folder?.name ? `Folder “${c.folder.name}”` : ''].filter(Boolean).join(' · ');
+  return { rec: { kind: 'project', ext: `l:${c.list.id}`, name: projectName(c), description: [l?.content ? String(l.content) : '', where ? `From ClickUp: ${where}` : ''].filter(Boolean).join('\n\n') || undefined, statuses, fields: fields.map((f) => f.field) }, fields };
 }
 
 // --- tasks ------------------------------------------------------------------------------------------------------
@@ -170,7 +170,7 @@ export function clickupTask(t: Json, listId: string, fields: CField[]): RPmTask 
     ext: `t:${t.id}`,
     project: `l:${listId}`,
     parent: t.parent ? `t:${t.parent}` : undefined,
-    title: String(t.name ?? `Aufgabe ${t.id}`),
+    title: String(t.name ?? `Exercise ${t.id}`),
     description: String(t.markdown_description ?? t.text_content ?? t.description ?? '').trim() || undefined,
     status,
     done: closed,
@@ -249,7 +249,7 @@ export function clickupDocPages(doc: Json, pages: Json[]): RDoc[] {
   const flat = (list: Json[], parent: string): void => {
     for (const p of list) {
       const ext = `p:${doc.id}:${p.id}`;
-      out.push({ kind: 'doc', ext, title: String(p.name || 'Ohne Titel'), body: md(p.content), parent });
+      out.push({ kind: 'doc', ext, title: String(p.name || 'Untitled'), body: md(p.content), parent });
       if (Array.isArray(p.pages)) flat(p.pages, ext);
     }
   };
@@ -259,7 +259,7 @@ export function clickupDocPages(doc: Json, pages: Json[]): RDoc[] {
     const same = !p.name || String(p.name).trim().toLowerCase() === title.trim().toLowerCase();
     return [{ kind: 'doc', ext: root, title, body: same ? md(p.content) : `# ${p.name}\n\n${md(p.content)}` }];
   }
-  out.push({ kind: 'doc', ext: root, title, body: pages.length ? 'Dieses Dokument aus ClickUp besteht aus mehreren Seiten – sie stehen darunter.' : '' });
+  out.push({ kind: 'doc', ext: root, title, body: pages.length ? 'This document from ClickUp consists of several pages – they are listed below.' : '' });
   flat(pages, root);
   return out;
 }
@@ -269,7 +269,7 @@ export function clickupDocPages(doc: Json, pages: Json[]): RDoc[] {
 const steps = (): StepDef[] => [
   {
     id: 'lists',
-    label: 'Listen → Projekte',
+    label: 'Lists → Projects',
     part: 'projects',
     async *run(ctx): AsyncGenerator<Batch> {
       const after = typeof ctx.cursor === 'string' ? ctx.cursor : undefined;
@@ -290,7 +290,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'tasks',
-    label: 'Aufgaben und Unteraufgaben',
+    label: 'Tasks and subtasks',
     part: 'projects',
     async *run(ctx): AsyncGenerator<Batch> {
       const withComments = ctx.parts.includes('comments');
@@ -349,7 +349,7 @@ const steps = (): StepDef[] => [
               const pages = await ctx.http.get(`${V3}/workspaces/${seg(team.id)}/docs/${seg(d.id)}/pages`, { max_page_depth: -1, content_format: 'text/md' });
               records.push(...clickupDocPages(d, Array.isArray(pages) ? pages : Array.isArray(pages?.pages) ? pages.pages : []));
             } catch (e) {
-              if (e instanceof UmzugError && e.skippable) ctx.warn(`Dokument „${clip(d.name, 50)}“ nicht lesbar: ${e.message}`);
+              if (e instanceof UmzugError && e.skippable) ctx.warn(`Document “${clip(d.name, 50)}” is illegible: ${e.message}`);
               else throw e;
             }
           }
@@ -371,7 +371,7 @@ async function describe(h: VendorHttp, parts: PartKey[], creds: Record<string, s
   const s = { ...stubCtx(h, parts), creds };
   if (parts.includes('projects')) {
     let tasks = 0;
-    await count('projects', 'lists', 'Listen', async () => {
+    await count('projects', 'lists', 'Lists', async () => {
       let n = 0;
       for await (const c of lists(h, s)) {
         n++;
@@ -379,8 +379,8 @@ async function describe(h: VendorHttp, parts: PartKey[], creds: Record<string, s
       }
       return n;
     });
-    await count('projects', 'tasks', 'Aufgaben (laut Listen, ohne Unteraufgaben)', async () => tasks);
-    warnings.push('ClickUp erlaubt je nach Tarif 100 Anfragen pro Minute. HyperLevel bremst von selbst und wartet bei Bedarf – bei vielen Aufgaben (und besonders mit Kommentaren, eine Anfrage je Aufgabe) dauert der Umzug entsprechend. Er lässt sich jederzeit pausieren und fortsetzen.');
+    await count('projects', 'tasks', 'Tasks (as per the lists, excluding subtasks)', async () => tasks);
+    warnings.push('Depending on the plan, ClickUp allows 100 requests per minute. HyperLevel automatically throttles the process and pauses when necessary – if there are a lot of tasks (and particularly if there are comments, as each task counts as one request), the migration will take a correspondingly long time. It can be paused and resumed at any time.');
   }
   if (parts.includes('docs')) {
     await count('docs', 'docs', 'Docs', async () => {
@@ -405,25 +405,25 @@ export const CLICKUP: SourceDef = {
   label: 'ClickUp',
   tagline: 'Lists as projects with tasks, subtasks, checklists, comments and docs as wiki',
   credentials: [
-    { key: 'token', label: 'Persönlicher API-Token', secret: true, placeholder: 'pk_12345678_…', hint: 'ClickUp → Avatar → Einstellungen → Apps → „API-Token“ → Generieren' },
-    { key: 'workspace', label: 'Workspace-ID (optional)', optional: true, placeholder: '9012345', hint: 'Nur nötig, wenn du nur einen von mehreren Workspaces mitnehmen willst – die Zahl in der Adresse (app.clickup.com/<Zahl>/…)' },
+    { key: 'token', label: 'Personal API token', secret: true, placeholder: 'pk_12345678_…', hint: 'ClickUp → Avatar → Settings → Apps → ‘API token’ → Generate' },
+    { key: 'workspace', label: 'Workspace-ID (optional)', optional: true, placeholder: '9012345', hint: 'Only necessary if you want to take just one of several workspaces with you – the number in the address (app.clickup.com/<number>/…)' },
   ],
   howto: [
-    'In ClickUp unten links auf deinen Avatar → „Einstellungen“ → „Apps“ → unter „API-Token“ auf „Generieren“ klicken und den Token (beginnt mit pk_) kopieren.',
-    'Den Token hier einfügen. Er sieht alles, was du in ClickUp siehst – HyperLevel liest nur und ändert dort nichts.',
-    'Nach dem Umzug den Token in ClickUp neu generieren (damit wird der alte ungültig).',
+    'In ClickUp, click on your avatar in the bottom left-hand corner → ‘Settings’ → ‘Apps’ → under ‘API Token’, click ‘Generate’ and copy the token (which begins with pk_).',
+    'Paste the token here. It sees everything you see in ClickUp – HyperLevel is read-only and doesn’t make any changes there.',
+    'After the migration, regenerate the token in ClickUp (this will invalidate the old one).',
   ],
   limits: [
-    'Dateien und Anhänge an Aufgaben und Kommentaren (bleiben bei ClickUp), Bilder in Docs verweisen noch dorthin',
-    'Automationen, Ansichten (Board, Gantt, Kalender), Dashboards, Ziele, Formulare und Zeiterfassungs-Einträge',
-    'Abhängigkeiten und verknüpfte Aufgaben, Aufgabentypen und Meilensteine, Sprints und Story Points',
-    'Zuständige: nur Personen, deren E-Mail in HyperLevel ein Teammitglied hat, werden zugewiesen – alle anderen stehen mit Namen in der Beschreibung',
-    'Archivierte Spaces, Ordner, Listen und Docs sowie der Papierkorb',
+    'Files and attachments to tasks and comments (remain in ClickUp); images in Docs still link to them',
+    'Automations, views (Board, Gantt, Calendar), dashboards, goals, forms and time-tracking entries',
+    'Dependencies and linked tasks, task types and milestones, sprints and story points',
+    'Responsible persons: only those whose email address is listed as a team member in HyperLevel are assigned – all others are listed by name in the description',
+    'Archived Spaces, folders, lists and Docs, as well as the Bin',
   ],
   parts: [
-    { key: 'projects', label: 'Listen → Projekte, Aufgaben → Aufgaben, Unteraufgaben → Unteraufgaben', on: true, note: 'Die Status der Liste werden die Status des Projekts, Priorität, Termine, Tags, Checklisten und Zeitschätzung kommen mit, benutzerdefinierte Felder werden Projektfelder.' },
-    { key: 'comments', label: 'Kommentare zu den Aufgaben', on: false, note: 'Eine Anfrage je Aufgabe – bei 100 Anfragen pro Minute dauert das bei großen Listen. Mit Autor und Zeitpunkt, ohne Benachrichtigung ans Team.' },
-    { key: 'docs', label: 'Docs → Wiki-Seiten', on: true, note: 'Im Wiki-Bereich „ClickUp“, ein Doc mit mehreren Seiten wird eine Seite mit Unterseiten.' },
+    { key: 'projects', label: 'Lists → Projects, Tasks → Tasks, Sub-tasks → Sub-tasks', on: true, note: 'The list’s statuses will be carried over to the project’s statuses; priorities, deadlines, tags, checklists and time estimates will be carried over, whilst custom fields will become project fields.' },
+    { key: 'comments', label: 'Comments on the exercises', on: false, note: 'One request per task – with 100 requests per minute, this takes a while for large lists. Includes the author and the time, but no notification is sent to the team.' },
+    { key: 'docs', label: 'Docs → Wiki-Seiten', on: true, note: 'In the ‘ClickUp’ section of the wiki, a multi-page document becomes a page with subpages.' },
   ],
   exports: [],
   http,
@@ -431,9 +431,9 @@ export const CLICKUP: SourceDef = {
     const h = http(creds, {}, deps);
     const j = await h.get('/user');
     const u = j?.user;
-    if (!u?.id) throw new UmzugError(401, 'ClickUp: Zugangsdaten ungültig oder abgelaufen');
+    if (!u?.id) throw new UmzugError(401, 'ClickUp: Login details are invalid or have expired');
     const teams = await workspaces(h, creds);
-    if (!teams.length) throw new UmzugError(400, creds.workspace ? 'ClickUp: Diese Workspace-ID gehört nicht zu deinem Zugang' : 'ClickUp: Dein Zugang gehört zu keinem Workspace');
+    if (!teams.length) throw new UmzugError(400, creds.workspace ? 'ClickUp: This workspace ID does not belong to your account' : 'ClickUp: Your account is not linked to any workspace');
     return { account: `u-${u.id}`, label: `${u.username ?? u.email ?? 'ClickUp'} (${teams.map((t) => t.name).slice(0, 3).join(', ')}${teams.length > 3 ? ' …' : ''})`, meta: {} };
   },
   describe: (h, parts, ctx) => describe(h, parts, ctx.creds),

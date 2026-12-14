@@ -65,7 +65,7 @@ export class PmWriter {
     if (!list.some((s) => s.category === 'done')) list.push({ name: seen.has('erledigt') ? 'Abgeschlossen' : 'Erledigt', category: 'done', color: '#10b981' });
     const sorted = list.map((s, i) => ({ s, i })).sort((a, b) => RANK[a.s.category] - RANK[b.s.category] || a.i - b.i).map((x) => x.s);
     if (sorted.length > MAX_STATUSES) {
-      this.env.warn(`Projekt „${clip(rec.name, 60)}“: mehr als ${MAX_STATUSES} Status – die übrigen sind zusammengelegt`);
+      this.env.warn(`Project “${clip(rec.name, 60)}”: more than ${MAX_STATUSES} status – the rest have been merged`);
       // Keep every todo and done status, trim the active ones.
       const must = sorted.filter((s) => s.category !== 'active');
       const room = Math.max(0, MAX_STATUSES - must.length);
@@ -85,7 +85,7 @@ export class PmWriter {
     }
     if (!this.available()) {
       this.host.stat('projects', 'skipped');
-      return void this.env.warn(`Projekt „${clip(rec.name, 60)}“ nicht angelegt: die Projektverwaltung ist in dieser Installation nicht verfügbar`);
+      return void this.env.warn(`Project “${clip(rec.name, 60)}” has not been created: project management is not available in this installation`);
     }
     const existing = known ? this.db.get<{ id: string }>('SELECT id FROM pm_projects WHERE id = ? AND location_id = ?', known.local, this.loc) : undefined;
     let pid: string;
@@ -125,7 +125,7 @@ export class PmWriter {
         const sec = addSection(this.app, this.loc, pid, { name });
         this.host.setId('pm_section', sext, sec.id);
       } catch (e) {
-        this.env.warn(`Gruppe „${name.slice(0, 40)}“ in „${clip(rec.name, 40)}“ nicht angelegt: ${(e as Error).message}`);
+        this.env.warn(`Group ‘${name.slice(0, 40)}’ not created in ‘${clip(rec.name, 40)}’: ${(e as Error).message}`);
       }
     }
     const haveKeys = new Set(this.db.all<{ key: string }>('SELECT key FROM pm_custom_fields WHERE location_id = ? AND project_id = ?', this.loc, pid).map((f) => f.key));
@@ -140,7 +140,7 @@ export class PmWriter {
       this.host.stat('project_fields', 'created');
     } catch (e) {
       this.host.stat('project_fields', 'failed');
-      this.env.warn(`Feld „${clip(f.label, 40)}“ nicht angelegt: ${(e as Error).message}`);
+      this.env.warn(`Field ‘${clip(f.label, 40)}’ not created: ${(e as Error).message}`);
     }
   }
 
@@ -158,7 +158,7 @@ export class PmWriter {
       this.host.stat('project_tasks', 'skipped');
       if (!this.missingProject.has(rec.project)) {
         this.missingProject.add(rec.project);
-        this.env.warn(`Aufgaben übersprungen: das Projekt „${clip(rec.project, 40)}“ ist nicht angelegt`);
+        this.env.warn(`Tasks skipped: the “${clip(rec.project, 40)}” project has not been created`);
       }
       return;
     }
@@ -166,7 +166,7 @@ export class PmWriter {
     const parent = rec.parent ? this.host.getId('pm_task', rec.parent) : undefined;
     if (rec.parent && (!parent || parent.local.startsWith('dry:'))) {
       this.host.stat('project_tasks', 'skipped');
-      return void this.env.warn(`Unteraufgabe „${clip(rec.title, 40)}“ übersprungen: die übergeordnete Aufgabe fehlt`);
+      return void this.env.warn(`Sub-task “${clip(rec.title, 40)}” skipped: the parent task is missing`);
     }
     const statuses = statusesOf(this.app, project);
     const named = rec.status ? statuses.find((s) => s.name.toLowerCase() === rec.status!.trim().toLowerCase()) : undefined;
@@ -185,7 +185,7 @@ export class PmWriter {
     const custom = this.custom(project, rec);
     const body = {
       project_id: project,
-      title: clip(rec.title, 300).trim() || 'Aufgabe',
+      title: clip(rec.title, 300).trim() || 'Task',
       description,
       ...(status ? { status_id: status.id } : {}),
       ...(rec.done && !status ? { done: true } : {}),
@@ -266,7 +266,7 @@ export class PmWriter {
   }
 
   private describe(rec: RPmTask, unmatched: string[]): string {
-    const foot = [`Aus ${this.env.label} übernommen`, rec.url ? rec.url : '', unmatched.length ? `Zuständig dort: ${unmatched.slice(0, 5).join(', ')}` : ''].filter(Boolean).join(' · ');
+    const foot = [`Taken from ${this.env.label}`, rec.url ? rec.url : '', unmatched.length ? `Person in charge there: ${unmatched.slice(0, 5).join(', ')}` : ''].filter(Boolean).join(' · ');
     const text = clip(rec.description, 9000).trim();
     return clip(text ? `${text}\n\n${foot}` : foot, 10_000);
   }
@@ -340,13 +340,13 @@ export function undoPm(app: App, loc: string, items: Item[], h: UndoHelpers) {
     }
     if (keep.size) {
       h.keep('project_tasks', keep.size);
-      h.notes.push('Aufgaben bleiben, weil seit dem Umzug daran gearbeitet wurde (Zeit, Kommentare, Anhänge, Abhängigkeiten oder eigene Unteraufgaben).');
+      h.notes.push('Tasks remain because work has been carried out on them since the move (time, comments, attachments, dependencies or sub-tasks).');
     }
   }
   for (const it of items.filter((i) => i.kind === 'pm_project' && i.created)) {
     if (db.get('SELECT 1 FROM tasks WHERE project_id = ? LIMIT 1', it.local_id)) {
       h.keep('projects');
-      h.notes.push('Ein Projekt bleibt, weil darin noch Aufgaben liegen, die nicht aus dem Umzug stammen.');
+      h.notes.push('A project remains open because it still contains tasks that are not related to the move.');
       continue;
     }
     // Sections, statuses and fields go with it.

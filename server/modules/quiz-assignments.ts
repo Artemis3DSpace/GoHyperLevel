@@ -114,23 +114,23 @@ export const quizAssignmentsModule: Module = {
     registerTriggers(app, [
       {
         type: 'assignment.submitted',
-        label: 'Aufgabe abgegeben',
+        label: 'Assignment submitted',
         category: 'content',
-        summary: 'Jemand gibt eine Kurs-Aufgabe ab.',
-        doc: '{{event.assignment.title}} nennt die Aufgabe, {{event.attempt}} die Nummer der Abgabe. Passend für eine Benachrichtigung an die Kursleitung oder eine Aufgabe im Team.',
-        fields: [{ key: 'course_id', label: 'Nur für Kurs', type: 'text' }],
+        summary: 'Someone hands in a coursework assignment.',
+        doc: '{{event.assignment.title}} refers to the assignment, and {{event.attempt}} to the submission number. Suitable for a notification to the course tutor or a team assignment.',
+        fields: [{ key: 'course_id', label: 'For course purposes only', type: 'text' }],
         sample: { assignmentId: 'a1', courseId: 'k1', assignment: { id: 'a1', title: 'Konzept abgeben' }, course: { id: 'k1', title: 'Online-Kurs' }, attempt: 1 },
         keywords: 'aufgabe abgabe kurs einreichen hausaufgabe',
       },
       {
         type: 'assignment.reviewed',
-        label: 'Aufgabe geprüft',
+        label: 'Assignment marked',
         category: 'content',
-        summary: 'Die Kursleitung hat eine Abgabe bewertet (bestanden, nicht bestanden, bitte überarbeiten).',
-        doc: '{{event.status}} ist passed, failed oder revision; {{event.feedback}} die Rückmeldung.',
-        fields: [{ key: 'course_id', label: 'Nur für Kurs', type: 'text' }, { key: 'status', label: 'Nur Ergebnis', type: 'select', options: [['passed', 'bestanden'], ['failed', 'nicht bestanden'], ['revision', 'überarbeiten']] }],
+        summary: 'The course tutor has marked an assignment (pass, fail, please revise).',
+        doc: '{{event.status}} is ‘passed’, ‘failed’ or ‘revision’; {{event.feedback}} is the feedback.',
+        fields: [{ key: 'course_id', label: 'For course purposes only', type: 'text' }, { key: 'status', label: 'Result only', type: 'select', options: [['passed', 'bestanden'], ['failed', 'nicht bestanden'], ['revision', 'revise']] }],
         sample: { assignmentId: 'a1', courseId: 'k1', assignment: { id: 'a1', title: 'Konzept abgeben' }, course: { id: 'k1', title: 'Online-Kurs' }, status: 'passed', feedback: 'Sehr gut!' },
-        keywords: 'aufgabe geprüft feedback bestanden überarbeiten',
+        keywords: 'assignment checked feedback passed revise',
       },
     ]);
     app.services.workflowTriggerFilters = {

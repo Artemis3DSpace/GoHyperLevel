@@ -8,8 +8,8 @@ import type { Consent, ConsentProof, RActivity, RPipeline, RStage } from './umzu
 
 export function crmConsent(label: string, optOut: unknown, extra: { channel?: 'email' } = {}): { consent: Consent; native?: string; proof: ConsentProof[] } {
   const out = optOut === true || /^(true|1|yes|ja)$/i.test(String(optOut ?? ''));
-  if (out) return { consent: 'unsubscribed', native: 'Opt-out', proof: [{ basis: 'revoked', reason: `${label}: Opt-out für E-Mails gesetzt`, ...extra }] };
-  return { consent: 'unknown', proof: [{ basis: 'none', method: `${label}-Kontakt (das CRM kennt nur ein Opt-out, keine Werbeeinwilligung)`, ...extra }] };
+  if (out) return { consent: 'unsubscribed', native: 'Opt-out', proof: [{ basis: 'revoked', reason: `${label}: Opt-out for emails set`, ...extra }] };
+  return { consent: 'unknown', proof: [{ basis: 'none', method: `${label} contact (the CRM system only recognises an opt-out; there is no consent to receive marketing communications)`, ...extra }] };
 }
 
 /** Won / lost / open from the CRM's flags, else from the stage's name ("Closed Won", "Gewonnen" …). */
@@ -37,14 +37,14 @@ export function pipelineOf(ext: string, name: string, stages: RStage[], seen: It
  */
 export function documentActivity(o: { vendor: string; ext: string; contact: string; label: string; number?: string; date?: string; due?: string; status?: string; total?: number; open?: number; currency?: string; link?: string; contactName?: string }): RActivity {
   const money = (n: number) => new Intl.NumberFormat('de-DE', { style: 'currency', currency: /^[A-Z]{3}$/.test(o.currency ?? '') ? o.currency! : 'EUR' }).format(n);
-  const parts = [`${o.label}${o.number ? ` ${o.number}` : ''}`, o.total !== undefined && Number.isFinite(o.total) ? money(o.total) : '', o.status ?? '', `aus ${o.vendor}`].filter(Boolean);
+  const parts = [`${o.label}${o.number ? ` ${o.number}` : ''}`, o.total !== undefined && Number.isFinite(o.total) ? money(o.total) : '', o.status ?? '', `from ${o.vendor}`].filter(Boolean);
   return {
     kind: 'activity',
     ext: o.ext,
     contact: o.contact,
     type: 'document.imported',
     summary: parts.join(' · ').slice(0, 300),
-    data: { source: o.vendor, document: o.label, number: o.number ?? '', date: o.date ?? '', due: o.due ?? '', status: o.status ?? '', total: o.total ?? null, open: o.open ?? null, currency: o.currency ?? 'EUR', link: o.link ?? '', note: 'Nur zur Ansicht übernommen – das Original liegt beim alten Anbieter; keine Rechnung dieses Systems' },
+    data: { source: o.vendor, document: o.label, number: o.number ?? '', date: o.date ?? '', due: o.due ?? '', status: o.status ?? '', total: o.total ?? null, open: o.open ?? null, currency: o.currency ?? 'EUR', link: o.link ?? '', note: 'Included for reference only – the original is held by the previous provider; no invoice has been issued by this system' },
     at: o.date,
   };
 }

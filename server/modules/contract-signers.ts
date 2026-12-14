@@ -48,7 +48,7 @@ const TRIGGER: TriggerMeta = {
   label: 'Contract: a signer has signed',
   category: 'payments',
   summary: 'For contracts with several signers: one person has signed their part.',
-  doc: 'Feuert je Unterschrift eines Signaturlaufs mit mehreren Unterzeichnern (Rolle, Name, E-Mail, Position, verbleibende Unterschriften). Ist es die letzte, folgt zusätzlich „Vertrag unterschrieben“. {{event.signer.role}}, {{event.signer.name}}, {{event.remaining}} und {{event.contract.title}} stehen im Ereignis.',
+  doc: 'Generates an event for each signature in a signature round involving multiple signatories (role, name, email, position, remaining signatures). If it is the final signature, the message “Contract signed” is also included. {{event.signer.role}}, {{event.signer.name}}, {{event.remaining}} and {{event.contract.title}} are included in the event.',
   fields: [],
   sample: { contract: { id: 'c1', title: 'Framework agreement' }, signer: { role: 'Management', name: 'Erika Muster', email: 'erika@example.com', position: 1 }, remaining: 1 },
   keywords: 'vertrag unterschrift unterzeichner signatur reihenfolge rolle esign',

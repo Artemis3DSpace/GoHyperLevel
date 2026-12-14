@@ -7,30 +7,30 @@ export function AgentStep({ step, set, customFields }: { step: any; set: (p: any
   const target = step.target ?? 'log';
   return (
     <>
-      <Field label="Agent" hint="Läuft with the Rechten the Person, the ihn angelegt has – nur in diesem Sub-Account.">
-        <Select value={step.agent_id} onChange={(v) => set({ agent_id: v })} placeholder="choose…" options={(agents.data ?? []).map((a) => [a.id, `${a.emoji} ${a.name}`] as [string, string])} />
+      <Field label="Agent" hint="Runs with the permissions of the person who created it – within this sub-account only.">
+        <Select value={step.agent_id} onChange={(v) => set({ agent_id: v })} placeholder="Choose…" options={(agents.data ?? []).map((a) => [a.id, `${a.emoji} ${a.name}`] as [string, string])} />
       </Field>
-      <Field label="Auftrag" hint="Kontakt and Auslöser bekommt the Agent automatisch dazu.">
-        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={5} placeholder="z. B. Recherchiere the Firma von {{contact.first_name}} and lege a Aufgabe for the Vertrieb to." />
+      <Field label="Task" hint="The agent automatically receives the contact and trigger details.">
+        <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={5} placeholder="e.g. Research {{contact.first_name}}’s company and create a task for the sales team." />
       </Field>
       <MergeHint />
-      <Field label="Antwort des Agenten">
+      <Field label="Agent reply">
         <Select
           value={target}
           onChange={(v) => set({ target: v })}
           options={[
-            ['log', 'Nur im Protokoll des Workflows'],
-            ['note', 'Als Notiz am Kontakt'],
-            ['field', 'In ein eigenes Feld schreiben'],
+            ['log', 'Only in the workflow log'],
+            ['note', 'As a note on the contact'],
+            ['field', 'Write to a custom field'],
           ]}
         />
       </Field>
       {target === 'field' && (
         <Field label="Field">
-          <Select value={step.field} onChange={(v) => set({ field: v })} placeholder="choose…" options={customFields.map((f: any) => [`custom.${f.key}`, f.label] as [string, string])} />
+          <Select value={step.field} onChange={(v) => set({ field: v })} placeholder="Choose…" options={customFields.map((f: any) => [`custom.${f.key}`, f.label] as [string, string])} />
         </Field>
       )}
-      <p className="muted small">Aktionen, die eine Bestätigung brauchen (z. B. Nachrichten senden im Modus „Vor Änderungen fragen“), führt der Agent hier nicht aus – sie landen unter KI-Agenten → Freigaben. Kosten zählen aufs Monatslimit.</p>
+      <p className="muted small">Actions that require confirmation (such as sending messages in “Ask before making changes” mode) are not run automatically here – they appear under AI agents → Approvals. Costs count towards the monthly limit.</p>
     </>
   );
 }

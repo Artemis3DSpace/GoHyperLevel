@@ -48,17 +48,17 @@ import type { Tool } from './mcp.js';
  * Legal pages, the cookie banner and the checkout rules are their own modules (legal-pages, consent-banner, checkout-law).
  */
 
-const CHANNEL_FIELD: FieldDef = { key: 'channel', label: 'Kanal', type: 'select', options: [['', 'Jeder'], ...CHANNELS.map((c) => [c, CHANNEL_LABEL[c]] as [string, string])] };
+const CHANNEL_FIELD: FieldDef = { key: 'channel', label: 'Channel', type: 'select', options: [['', 'Jeder'], ...CHANNELS.map((c) => [c, CHANNEL_LABEL[c]] as [string, string])] };
 const PURPOSE_FIELD: FieldDef = { key: 'purpose', label: 'Zweck', type: 'select', options: [['', 'Jeder'], ...PURPOSES.filter((p) => p !== 'transactional').map((p) => [p, PURPOSE_LABEL[p]] as [string, string])] };
 const sample = { channel: 'email', purposes: ['newsletter'], source: 'form', doi: true };
 
 export const CONSENT_TRIGGERS: TriggerMeta[] = [
   {
     type: 'consent.confirmed',
-    label: 'Einwilligung bestätigt',
+    label: 'Consent confirmed',
     category: 'contact',
-    summary: 'Ein Kontakt hat eingewilligt – bei Double-Opt-in erst nach dem Klick auf den Bestätigungslink.',
-    doc: 'Startet, sobald eine Einwilligung gültig ist: sofort bei einem Formular ohne Double-Opt-in, sonst erst nach der Bestätigung. {{event.channel}}, {{event.purposes}} (Liste), {{event.source}} (form, funnel, webinar, community, doi, preferences, manual …) und {{event.doi}} (true bei Double-Opt-in) stehen zur Verfügung. Typisch: Willkommens-E-Mail-Serie erst jetzt starten, Tag „newsletter“ setzen, Lead-Magnet ausliefern.',
+    summary: 'A contact has given their consent – in the case of double opt-in, only after clicking on the confirmation link.',
+    doc: 'Starts as soon as consent is valid: immediately for a form without double opt-in, otherwise only after confirmation. {{event.channel}}, {{event.purposes}} (list), {{event.source}} (form, funnel, webinar, community, doi, preferences, manual …) and {{event.doi}} (true for double opt-in) are available. Typically: start the welcome email series now, set the ‘newsletter’ tag, and deliver the lead magnet.',
     fields: [CHANNEL_FIELD, PURPOSE_FIELD],
     sample,
     keywords: 'einwilligung double opt-in doi bestätigt newsletter dsgvo',
@@ -67,8 +67,8 @@ export const CONSENT_TRIGGERS: TriggerMeta[] = [
     type: 'consent.revoked',
     label: 'Einwilligung widerrufen',
     category: 'contact',
-    summary: 'Ein Kontakt widerruft – über den Abmeldelink, die Einstellungsseite oder das Team.',
-    doc: 'Startet bei jedem Widerruf. {{event.channel}} ist ein Kanal oder „all“, {{event.purposes}} die Zwecke (leer = alle), {{event.source}} sagt wie (unsubscribe, preferences, manual …). Typisch: Team informieren, Tag „abgemeldet“ setzen. Weitere Werbe-Nachrichten werden ohnehin nicht mehr zugestellt.',
+    summary: 'A contact unsubscribes – via the unsubscribe link, the settings page or the team.',
+    doc: 'Triggers on every unsubscription. {{event.channel}} is a channel or ‘all’, {{event.purposes}} are the purposes (empty = all), {{event.source}} indicates the method (unsubscribe, preferences, manual, etc.). Typical actions: inform the team, set the ‘unsubscribed’ tag. Further promotional messages will no longer be sent anyway.',
     fields: [CHANNEL_FIELD],
     sample: { channel: 'all', purposes: [], source: 'unsubscribe' },
     keywords: 'widerruf abmeldung unsubscribe dsgvo einwilligung',

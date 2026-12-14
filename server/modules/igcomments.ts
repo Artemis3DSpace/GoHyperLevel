@@ -467,10 +467,10 @@ export const igCommentsModule: Module = {
           category: 'messaging',
           icon: 'chat',
           summary: 'Sends a message with reply buttons, a link button or quick replies.',
-          doc: 'Only within 24 hours of the contact’s last message. Instagram/Messenger: up to 3 buttons (link or reply) – replies also work as quick replies (up to 13). WhatsApp: up to 3 reply buttons or one link button. When someone taps a button, its title comes back as a message (“Message received” with a filter on the text).',
+          doc: 'Only within 24 hours of the contact’s last message. Instagram/Messenger: up to 3 buttons (link or reply) – replies also function as quick replies (up to 13). WhatsApp: up to 3 reply buttons or one link button. When someone taps a button, its title appears as a message (“Message received” with a filter applied to the text).',
           needs: 'Settings → Channels (Meta)',
           fields: [
-            { key: 'channel', label: 'Kanal', type: 'select', options: [['instagram', 'Instagram'], ['messenger', 'Messenger'], ['whatsapp', 'WhatsApp']], default: 'instagram' },
+            { key: 'channel', label: 'Channel', type: 'select', options: [['instagram', 'Instagram'], ['messenger', 'Messenger'], ['whatsapp', 'WhatsApp']], default: 'instagram' },
             { key: 'text', label: 'Text', type: 'textarea', required: true, default: 'How would you like to continue?' },
             { key: 'buttons', label: 'Buttons', type: 'rows', addLabel: '+ Button', rows: [{ key: 'type', label: 'Type', type: 'select', options: [['reply', 'Reply'], ['url', 'Link']] }, { key: 'title', label: 'Label (max. 20)', type: 'text' }, { key: 'value', label: 'Link or reply text', type: 'text' }] },
             { key: 'style', label: 'Instagram/Messenger: Darstellung', type: 'select', options: [['auto', 'Automatisch'], ['buttons', 'Buttons'], ['quick', 'Quick-Replies']], default: 'auto' },

@@ -200,7 +200,7 @@ const NAV: (['group', string] | NavItem)[] = [
   ['group', ''],
   ['agents', 'bot', 'AI agents', '*'],
   // The labels are literals (the menu tests parse this list); tests/werkstatt.test.ts keeps them equal to NAMES.
-  ['werkstatt', 'hammer', 'Workshop', '*'],
+  ['workshop', 'hammer', 'Workshop', '*'],
   ['marktplatz', 'store', 'Marketplace', '*'],
   ['apps', 'apps', 'Apps', 'settings'],
   ['switch-over', 'umzug', 'Switch over', 'settings'],
@@ -211,7 +211,7 @@ const NAV: (['group', string] | NavItem)[] = [
 const NAV_ITEMS = NAV.filter((n): n is NavItem => n[0] !== 'group');
 registerNav(NAV);
 /** Entries shown below a menu item (e.g. the custom objects under "Objects"). */
-const NAV_CHILDREN: Record<string, ComponentType<{ cur: string[] }>> = { objects: ObjectNav, marktplatz: PluginNav, werkstatt: WerkstattNav, boards: BoardsNav };
+const NAV_CHILDREN: Record<string, ComponentType<{ cur: string[] }>> = { objects: ObjectNav, marktplatz: PluginNav, workshop: WerkstattNav, werkstatt: WerkstattNav, boards: BoardsNav };
 
 /** Route → its page, to load the chunk ahead of the click (hover, idle). Page() below renders them. */
 const ROUTE_PAGES: Record<string, unknown[]> = {
@@ -221,7 +221,7 @@ const ROUTE_PAGES: Record<string, unknown[]> = {
   'ki-studio': [KiStudio], 'ai-studio': [AiStudio], attribution: [Attribution], ads: [AdsManager], 'lead-scoring': [LeadScoring], funnels: [Funnels], forms: [Forms], courses: [Courses],
   community: [Community], invoices: [Invoices], contracts: [Contracts], products: [Products], affiliates: [Affiliates], calc: [Calc], webinars: [Webinars], reviews: [Reviews], 'payment-plans': [PaymentPlans], collections: [Collections], dunning: [Collections], sepa: [Sepa], shop: [Shop], 'gift-cards': [GiftCards], quizzes: [Quizzes], 'comment-dm': [CommentDm],
   accounting: [Accounting], inventory: [Inventory], personal: [Hr], focus: [FocusPage],
-  agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], 'switch-over': [UmzugAssistent], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
+  agents: [AgentsPage], trash: [Trash], canvas: [CanvasPage], workshop: [WerkstattPage], werkstatt: [WerkstattPage], marktplatz: [MarktplatzPage], wiki: [Wiki], office: [Office], 'team-chat': [TeamChat], apps: [AppsHub], 'switch-over': [UmzugAssistent], umzug: [UmzugAssistent], academy: [Academy], settings: [Settings], feedback: [FeedbackPage], wishes: [WishesPage], properties: [Properties],
 };
 const preloadRoute = (route: string) => preload(...(ROUTE_PAGES[route] ?? []));
 
@@ -419,6 +419,7 @@ function Page({ route, session }: { route: string[]; session: Session }) {
       return <FeedbackPage />;
     case 'wishes':
       return <WishesPage />;
+    case 'workshop':
     case 'werkstatt':
       return <WerkstattPage />;
     case 'marktplatz':

@@ -17,7 +17,7 @@ import { addNote, getConv, setAssignee, setPriority, setStatus, settingsOf, type
 
 const sample = {
   conversationId: 'v1',
-  conversation: { id: 'v1', contact_name: 'Erika Muster', channel: 'email', status: 'open', priority: 'normal', assignee_id: 'u1', assignee_name: 'Anna', last_message: 'Haben Sie morgen Zeit?', url: 'https://example.com/app/conversations/v1' },
+  conversation: { id: 'v1', contact_name: 'Erika Muster', channel: 'email', status: 'open', priority: 'normal', assignee_id: 'u1', assignee_name: 'Anna', last_message: 'Are you free tomorrow?', url: 'https://example.com/app/conversations/v1' },
 };
 
 const USER: FieldDef = { key: 'assignee_id', label: 'Assigned to', type: 'user', help: 'Empty = any person' };
@@ -28,7 +28,7 @@ export const INBOX_TRIGGERS: TriggerMeta[] = [
     label: 'Conversation assigned',
     category: 'messages',
     summary: 'A conversation in the inbox gets an owner – by hand, by rule or round robin.',
-    doc: 'Läuft bei jeder neuen Zuweisung (auch beim Aufheben: dann ist {{event.assigneeId}} leer). {{event.conversation.assignee_name}}, {{event.by}} (wer es getan hat) und {{event.via}} (user, rule, workflow …) stehen zur Verfügung. Der Kontakt der Konversation ist der Kontakt des Ablaufs.',
+    doc: 'Runs on every new assignment (including when unassigning: {{event.assigneeId}} is then empty). {{event.conversation.assignee_name}}, {{event.by}} (who performed the action) and {{event.via}} (user, rule, workflow …) are available. The conversation’s contact is the workflow contact.',
     fields: [USER],
     sample: { ...sample, assigneeId: 'u1', previousAssigneeId: null, teamId: null, by: 'Anna', via: 'user' },
     keywords: 'posteingang inbox zuweisen zugewiesen bearbeiter team konversation round robin',
@@ -38,20 +38,20 @@ export const INBOX_TRIGGERS: TriggerMeta[] = [
     label: 'Conversation: status changed',
     category: 'messages',
     summary: 'A conversation is marked done, waiting for the contact, or reopened – including snooze.',
-    doc: 'Läuft, wenn sich Status oder Zurückstellung ändern. {{event.status}} ist open, waiting oder closed, {{event.previous}} der alte Status, {{event.snoozedUntil}} die Zeit, bis zu der zurückgestellt wurde. Beispiel: Bei „Erledigt“ nach zwei Tagen eine Zufriedenheitsumfrage schicken. Nur nach Status filtern, um nicht bei jeder Änderung zu starten.',
+    doc: 'Runs when the status or snooze state changes. {{event.status}} is open, waiting or closed, {{event.previous}} is the previous status, {{event.snoozedUntil}} is the time until which it was snoozed. Example: send a satisfaction survey two days after a conversation is marked done. Filter by status to avoid triggering on every change.',
     fields: [{ key: 'status', label: 'New status', type: 'select', options: [['', 'Any'], ...(Object.entries(STATUS_LABEL) as [string, string][])] }],
     sample: { ...sample, status: 'closed', previous: 'open', snoozedUntil: null, by: 'Anna', via: 'user', reason: '' },
-    keywords: 'posteingang inbox status erledigt geschlossen wartet zurückgestellt snooze konversation',
+    keywords: 'inbox status: completed, closed, pending, snoozed, conversation',
   },
   {
     type: 'conversation.sla_breached',
     label: 'Inbox reply deadline missed',
     category: 'messages',
     summary: 'The reply to a message is overdue (first reply or next reply, in business hours).',
-    doc: 'Läuft einmal je überfälligem Zeitgeber. {{event.slaKind}} ist first (erste Antwort) oder next (weitere Antwort), {{event.dueAt}} die verpasste Frist. Typisch: der Chefin Bescheid geben, die Priorität anheben oder die Konversation einer anderen Person geben. Braucht eingeschaltete Antwortfristen unter Einstellungen → Team-Posteingang.',
+    doc: 'Runs once per overdue timer. {{event.slaKind}} is first (first response) or next (subsequent response), {{event.dueAt}} is the missed deadline. Typical use: notify the manager, raise priority or reassign the conversation to someone else. Requires response targets enabled under Settings → Team Inbox.',
     fields: [{ key: 'sla_kind', label: 'Deadline type', type: 'select', options: [['', 'Both'], ['first', 'First reply'], ['next', 'Next reply']] }],
     sample: { ...sample, slaKind: 'first', dueAt: '2026-11-05T15:00:00.000Z', assigneeId: 'u1' },
-    keywords: 'posteingang inbox sla antwortfrist überfällig überschritten antwortzeit',
+    keywords: 'inbox, SLA, response time, overdue, exceeded, response time',
   },
 ];
 
@@ -111,10 +111,10 @@ const RESPONSES: ReportSource = {
   fields: [
     date('responded_at', 'Replied on', 'r.responded_at'),
     date('inbound_at', 'Message received on', 'r.inbound_at'),
-    { key: 'kind', label: 'Art', type: 'enum', sql: 'r.kind', options: { first: 'First reply', next: 'Next reply' } },
+    { key: 'kind', label: 'Type', type: 'enum', sql: 'r.kind', options: { first: 'First reply', next: 'Next reply' } },
     { key: 'responder', label: 'Replied by', type: 'string', sql: 'r.responder_id', lookup: userLookup, empty: 'Unknown' },
     { key: 'assignee', label: 'Owner', type: 'string', sql: 'r.assignee_id', lookup: userLookup, empty: 'Unassigned' },
-    { key: 'outcome', label: 'Ergebnis', type: 'enum', sql: 'r.outcome', options: { replied: 'Replied', closed: 'Closed without reply', auto_closed: 'Auto-closed' } },
+    { key: 'outcome', label: 'Outcome', type: 'enum', sql: 'r.outcome', options: { replied: 'Replied', closed: 'Closed without reply', auto_closed: 'Auto-closed' } },
     flag('breached', 'Deadline missed', 'r.due_at IS NOT NULL AND r.breached = 1', 'Missed', 'Met'),
     { key: 'response_min', label: 'Reply time (minutes)', type: 'number', sql: RESPONSE_MIN, format: 'minutes' },
     ...respContact.fields,
@@ -163,7 +163,7 @@ export const teamInboxAutomationModule: Module = {
         category: 'messaging',
         icon: 'user',
         summary: 'Assigns the contact’s conversation to a person, round robin by inbox rules – or clears the assignment.',
-        doc: 'Bestimmte Person: genau diese Person. Reihum: wie bei einer neuen Nachricht (Zuständige am Kontakt, Regeln, Reihum oder geringste Auslastung – Abwesende werden übersprungen); braucht eine automatische Zuweisung unter Einstellungen → Team-Posteingang. Die Person wird nicht extra benachrichtigt, das kann ein Schritt „Interne Benachrichtigung“ tun. Danach steht {{var.inbox_assignee}} (Name) zur Verfügung.',
+        doc: 'Specific person: exactly this person. Round-robin: as with a new message (person responsible for the contact, rules, round-robin or lowest workload – absent staff are skipped); requires automatic assignment under Settings → Team Inbox. The person is not notified separately; this can be done via an ‘Internal notification’ step. Afterwards, {{var.inbox_assignee}} (Name) is available.',
         fields: [
           { key: 'mode', label: 'Wie', type: 'select', options: [['user', 'Specific person'], ['auto', 'Round robin by inbox rules'], ['none', 'Clear assignment']], default: 'user' },
           { ...USER, label: 'Person', help: undefined, showIf: { field: 'mode', in: ['user'] } },
@@ -203,13 +203,13 @@ export const teamInboxAutomationModule: Module = {
         category: 'messaging',
         icon: 'flag',
         summary: 'Sets the contact’s conversation to open, waiting for contact or done – or snoozes it.',
-        doc: 'Beim Zurückstellen verschwindet die Konversation aus den Listen und kommt nach der gewählten Zeit wieder (eine neue Nachricht des Kontakts holt sie sofort zurück). „Erledigt“ beendet auch die laufende Antwortfrist. Zusätzlich kann die Priorität geändert werden.',
+        doc: 'When you snooze a conversation, it disappears from the lists and reappears after the selected time (a new message from the contact will bring it back immediately). Marking it as ‘Done’ also ends the current reply deadline. You can also change the priority.',
         fields: [
           { key: 'status', label: 'Status', type: 'select', options: [...(Object.entries(STATUS_LABEL) as [string, string][]), ['snooze', 'Snooze']], default: 'closed' },
           { key: 'snooze_hours', label: 'Snooze for (hours)', type: 'number', default: 24, showIf: { field: 'status', in: ['snooze'] } },
           { key: 'priority', label: 'Set priority', type: 'select', options: [['', 'Do not change'], ...PRIORITY_OPTIONS], default: '' },
         ],
-        keywords: 'posteingang inbox status erledigt schließen warten zurückstellen snooze priorität konversation',
+        keywords: 'inbox status: completed, close, pending, snooze, priority, conversation',
         sample: { status: 'closed' },
       },
       run: (run, step) => {
@@ -236,9 +236,9 @@ export const teamInboxAutomationModule: Module = {
         category: 'messaging',
         icon: 'note',
         summary: 'Writes an internal note on the contact’s conversation – visible to the team only, never sent to the contact.',
-        doc: 'Der Text darf Platzhalter enthalten. Mit @Vorname oder @Vor- und Nachname erwähnst du Kolleginnen und Kollegen: Sie werden in der App, per Push und – wenn eingeschaltet – per E-Mail benachrichtigt. Die Notiz steht im Posteingang farbig abgesetzt als „Interne Notiz“.',
+        doc: 'The text may contain placeholders. Use @FirstName or @FirstName and @Surname to mention colleagues: they will be notified in the app, via push notifications and – if enabled – by email. The note appears in the inbox highlighted in colour as an ‘Internal Note’.',
         fields: [{ key: 'body', label: 'Note', type: 'textarea', required: true, placeholder: '@Anna please follow up: {{contact.first_name}} asked about the quote' }],
-        keywords: 'posteingang inbox interne notiz erwähnung mention team kommentar konversation',
+        keywords: 'inbox internal note mention team comment conversation',
         sample: { body: '@Anna please follow up' },
       },
       run: (run, step, vars) => {

@@ -68,7 +68,7 @@ describe('MCP tools', () => {
     expect(SOURCE_KEYS.slice(0, 7)).toEqual(['mailchimp', 'activecampaign', 'kit', 'kajabi', 'teachable', 'keap', 'pipedrive']);
     const mc = ok.data.sources.find((s: any) => s.key === 'mailchimp');
     expect(mc.connected).toBe(true);
-    expect(mc.does_not_move.join(' ')).toContain('Automationen');
+    expect(mc.does_not_move.join(' ')).toContain('Automations');
     expect(ok.text).not.toContain(MC_KEY);
     // a key bound to one sub-account needs no location_id but may not name another one
     expect((await mcp('ghl_umzug_sources', {}, keyA)).data.sources.find((s: any) => s.key === 'mailchimp').connected).toBe(true);
@@ -78,12 +78,12 @@ describe('MCP tools', () => {
   it('preview, dry run, import and status through the tools', async () => {
     const p = await mcp('ghl_umzug_preview', { source: 'mailchimp', parts: ['contacts', 'templates'] }, keyA);
     expect(p.isError, p.text).toBe(false);
-    expect(p.data.counts.join(' ')).toContain('Audiences (Listen): 2');
-    expect(p.data.field_mapping.join('\n')).toContain('E-Mail → email');
+    expect(p.data.counts.join(' ')).toContain('Audiences (Lists): 2');
+    expect(p.data.field_mapping.join('\n')).toContain('Email → email');
     expect(p.data.new_custom_fields).toBeGreaterThan(0);
 
     const dry = await mcp('ghl_umzug_start', { source: 'mailchimp', parts: ['contacts'], dry_run: true }, keyA);
-    expect(dry.data.started.kind).toBe('Probelauf');
+    expect(dry.data.started.kind).toBe('Dry run');
     await t.app.services.umzug.idle();
     expect(t.app.db.get<any>('SELECT COUNT(*) n FROM contacts WHERE location_id = ?', loc)!.n).toBe(0);
 
@@ -92,7 +92,7 @@ describe('MCP tools', () => {
     await t.app.services.umzug.idle();
     const st = await mcp('ghl_umzug_status', { job_id: run.data.started.id }, keyA);
     expect(st.data).toMatchObject({ status: 'done', kind: 'Import', percent: 100 });
-    expect(st.data.report.join(' ')).toContain('Kontakte: 5 neu');
+    expect(st.data.report.join(' ')).toContain('Contacts: 5 new');
     expect(st.data.steps.every((s: string) => s.startsWith('✓'))).toBe(true);
     const latest = await mcp('ghl_umzug_status', {}, keyA);
     expect(latest.data.id).toBe(run.data.started.id);
@@ -111,7 +111,7 @@ describe('MCP tools', () => {
     // the connection of this sub-account is not usable from the other one
     const pv = await mcp('ghl_umzug_preview', { location_id: other, source: 'mailchimp' }, agencyKey);
     expect(pv.isError).toBe(true);
-    expect(pv.text).toContain('verbinden');
+    expect(pv.text).toContain('connect');
   });
 
   it('tools never take credentials: connecting is a UI-only route', async () => {

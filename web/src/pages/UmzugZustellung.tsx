@@ -5,8 +5,8 @@ import { DOMAIN_STATUS } from './umzug-format';
 import './umzug.css';
 
 /**
- * Check email delivery: Domain eintragen → SPF, DKIM, DMARC und MX werden per DNS geprüft → die fehlenden Einträge zum Kopieren
- * (mit Anleitung auf Deutsch) → erneut prüfen. Dasselbe Ergebnis liest die Warning im Versand-Dialog der Kampagnen.
+ * Check email delivery: enter domain → SPF, DKIM, DMARC and MX are checked via DNS → missing records to copy
+ * (with step-by-step instructions) → check again. The same result is read by the warning in the campaigns send dialog.
  */
 
 interface DnsRec {
@@ -69,7 +69,7 @@ function Records({ records }: { records: DnsRec[] }) {
             <CodeBox text={r.host} />
           </div>
           <div className="um-rec-f wide">
-            <span className="muted small">Wert</span>
+            <span className="muted small">Value</span>
             <CodeBox text={r.value} />
           </div>
           <div className="muted small um-rec-note">
@@ -88,7 +88,7 @@ function CheckView({ c }: { c: CheckFull }) {
     <div className={`um-check ${c.status}`}>
       <div className="um-check-head">
         <strong>{c.label}</strong> {statusBadge(c.status)}
-        {c.optional && <span className="muted small">Empfehlung</span>}
+        {c.optional && <span className="muted small">Recommendation</span>}
       </div>
       <p>{c.summary}</p>
       {c.problems.filter((p) => p !== c.summary).length > 0 && (
@@ -100,7 +100,7 @@ function CheckView({ c }: { c: CheckFull }) {
       )}
       {todo && c.steps.length > 0 && (
         <>
-          <h4>So behebst du es</h4>
+          <h4>How to fix this</h4>
           <ol className="um-steps-list">
             {c.steps.map((s) => (
               <li key={s}>{s}</li>
@@ -111,7 +111,7 @@ function CheckView({ c }: { c: CheckFull }) {
       {c.records.length > 0 && (todo ? <Records records={c.records} /> : <details><summary>Show records</summary><Records records={c.records} /></details>)}
       {c.found.length > 0 && (
         <details className="um-found">
-          <summary>Das habe ich im DNS gefunden</summary>
+          <summary>What I found in DNS</summary>
           <ul>
             {c.found.map((f) => (
               <li key={f}>
@@ -153,11 +153,11 @@ function SetupModal({ d, providers, onClose, onSaved }: { d: DomainBrief; provid
         </>
       }
     >
-      <p className="muted small">Der Anbieter bestimmt, welchen DKIM-Eintrag und welchen SPF-Teil ich suche. „Automatisch“ nimmt den Anbieter aus Settings → E-Mail & SMS.</p>
-      <Field label="Versand-Anbieter">
-        <Select value={provider} onChange={setProvider} placeholder="Automatic" options={providers.map((p) => [p.key, p.configured ? `${p.label} (eingerichtet)` : p.label] as [string, string])} />
+      <p className="muted small">The provider determines which DKIM record and which SPF part I look for. “Automatic” uses the provider from Settings → Email &amp; SMS.</p>
+      <Field label="Sending provider">
+        <Select value={provider} onChange={setProvider} placeholder="Automatic" options={providers.map((p) => [p.key, p.configured ? `${p.label} (configured)` : p.label] as [string, string])} />
       </Field>
-      <Field label="DKIM-Selektor (optional)" hint="Nur nötig, wenn dein Anbieter einen eigenen Selektor vergeben has, e.g. „s1“ or „mail“. Er steht in the DKIM-Anleitung deines Anbieters vor „._domainkey“.">
+      <Field label="DKIM selector (optional)" hint="Only needed if your provider assigns its own selector, e.g. “s1” or “mail”. It appears in your provider’s DKIM instructions before “._domainkey”.">
         <Input value={selector} onChange={setSelector} maxLength={80} placeholder="e.g. s1" />
       </Field>
     </Modal>
@@ -199,9 +199,9 @@ function DomainCard({ d, providers, onChanged }: { d: DomainBrief; providers: Ov
             {d.domain} {statusBadge(d.status)}
           </h3>
           <div className="muted small">
-            {d.provider_label || 'Anbieter automatisch'}
-            {d.selector ? ` · Selektor ${d.selector}` : ''}
-            {d.checked_at ? ` · geprüft ${dt(d.checked_at)}` : ''}
+            {d.provider_label || 'Automatic provider'}
+            {d.selector ? ` · selector ${d.selector}` : ''}
+            {d.checked_at ? ` · checked ${dt(d.checked_at)}` : ''}
           </div>
         </div>
         <div className="um-actions">
@@ -209,10 +209,10 @@ function DomainCard({ d, providers, onChanged }: { d: DomainBrief; providers: Ov
             {busy === 'check' ? 'Checking …' : d.checked_at ? 'Check again' : 'Check now'}
           </button>
           <button className="btn secondary" onClick={() => setSetup(true)}>
-            Anbieter
+            Provider
           </button>
           <button className="btn ghost" onClick={() => void remove()}>
-            Entfernen
+            Remove
           </button>
         </div>
       </div>
@@ -228,7 +228,7 @@ function DomainCard({ d, providers, onChanged }: { d: DomainBrief; providers: Ov
       <p className="um-summary">{d.summary}</p>
       {d.checked_at && (
         <button className="btn small ghost um-toggle" onClick={() => setOpen(!open)} aria-expanded={open}>
-          {open ? 'Details ausblenden' : 'Details and Anleitung zeigen'}
+          {open ? 'Hide details' : 'Show details and instructions'}
         </button>
       )}
       {open && detail.loading && !shown && <Spinner />}
@@ -292,19 +292,19 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
     <div className="um-page" data-tour="dl-page">
       {!embedded && <h1>Check email delivery</h1>}
       <p className="muted um-intro">
-        Gmail, Yahoo und Co. sortieren Mails aus, deren Absender-Domain nicht sauber eingerichtet ist. Hier prüfe ich SPF, DKIM, DMARC und MX deiner Domain und zeige dir die fehlenden Einträge zum Kopieren.
+        Gmail, Yahoo and others filter out emails whose sender domain is not properly configured. Here I check SPF, DKIM, DMARC and MX for your domain and show you the missing records to copy.
       </p>
 
       <div className="card" data-tour="dl-sender">
-        <h3>Dein Absender</h3>
+        <h3>Your sender</h3>
         {s.domain ? (
           <p>
-            Mails gehen von <strong>{s.from_email}</strong> über <strong>{s.provider_label}</strong>.
-            {!s.active && <span className="muted"> Der Versand steht auf „Testmodus“ – es wird not yets verschickt.</span>}
+            Emails go out from <strong>{s.from_email}</strong> via <strong>{s.provider_label}</strong>.
+            {!s.active && <span className="muted"> Sending is set to “Test mode” – nothing is being sent yet.</span>}
           </p>
         ) : (
           <p>
-            Es ist noch keine Absender-Adresse eingestellt.{' '}
+            No sender address has been configured yet.{' '}
             <a
               href="#"
               onClick={(e) => {
@@ -312,24 +312,24 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
                 navigate('settings/messaging');
               }}
             >
-              Settings → E-Mail & SMS
+              Settings → Email &amp; SMS
             </a>
           </p>
         )}
         {s.domain && !s.added && (
           <button className="btn" disabled={busy} onClick={() => void add(s.domain!, '', '')} data-tour="dl-check-sender">
-            {busy ? 'Checking …' : `${s.domain} jetzt prüfen`}
+            {busy ? 'Checking …' : `Check ${s.domain} now`}
           </button>
         )}
       </div>
 
-      {o.domains.length === 0 && !s.domain && <Empty>Noe Domain in der Liste. Trag unten die Domain ein, von der du Mails verschickst.</Empty>}
+      {o.domains.length === 0 && !s.domain && <Empty>No domain in the list. Enter the domain you send emails from below.</Empty>}
       {o.domains.map((d) => (
         <DomainCard key={d.id} d={d} providers={o.providers} onChanged={() => void ov.reload()} />
       ))}
 
       <div className="card" data-tour="dl-add">
-        <h3>Weitere Domain prüfen</h3>
+        <h3>Check another domain</h3>
         <form
           onSubmit={(e) => {
             e.preventDefault();
@@ -337,14 +337,14 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
           }}
         >
           <div className="grid2">
-            <Field label="Domain" hint="Nur der Teil hinter dem @, e.g. meinefirma.de">
-              <Input value={domain} onChange={setDomain} placeholder="meinefirma.de" autoComplete="off" spellCheck={false} />
+            <Field label="Domain" hint="Only the part after @, e.g. mycompany.co.uk">
+              <Input value={domain} onChange={setDomain} placeholder="mycompany.co.uk" autoComplete="off" spellCheck={false} />
             </Field>
-            <Field label="Versand-Anbieter">
-              <Select value={provider} onChange={setProvider} placeholder="Automatic" options={o.providers.map((p) => [p.key, p.configured ? `${p.label} (eingerichtet)` : p.label] as [string, string])} />
+            <Field label="Sending provider">
+              <Select value={provider} onChange={setProvider} placeholder="Automatic" options={o.providers.map((p) => [p.key, p.configured ? `${p.label} (configured)` : p.label] as [string, string])} />
             </Field>
           </div>
-          <Field label="DKIM-Selektor (optional)" hint="Nur wenn dein Anbieter einen eigenen vergeben hat.">
+          <Field label="DKIM selector (optional)" hint="Only if your provider has assigned a custom one.">
             <Input value={selector} onChange={setSelector} maxLength={80} placeholder="e.g. s1" />
           </Field>
           <button className="btn" type="submit" disabled={!domain.trim() || busy}>
@@ -354,13 +354,13 @@ export function UmzugZustellung({ embedded }: { embedded?: boolean }) {
       </div>
 
       <div className="card" data-tour="dl-rules">
-        <h3>Was die großen Postfach-Anbieter verlangen</h3>
+        <h3>What the major mailbox providers require</h3>
         <ul className="um-rules">
           {o.rules.map((r) => (
             <li key={r.key}>{r.label}</li>
           ))}
         </ul>
-        {o.smtp_hint && <p className="muted small">Dein SMTP-Server sieht nach {o.smtp_hint} aus – die Anleitung nimmt darauf Rücksicht.</p>}
+        {o.smtp_hint && <p className="muted small">Your SMTP server looks like {o.smtp_hint} – the instructions take this into account.</p>}
       </div>
     </div>
   );

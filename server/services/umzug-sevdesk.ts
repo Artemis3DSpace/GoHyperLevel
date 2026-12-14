@@ -92,27 +92,27 @@ export function sevdeskContact(c: Json, ways: Ways | undefined): { company?: RCo
     kind: 'contact',
     ext: `c:${c.id}`,
     values,
-    tags: cat === PROSPECT ? ['Interessent'] : undefined,
+    tags: cat === PROSPECT ? ['Prospect'] : undefined,
     consent: 'unknown',
     created_at: toIso(c.create),
     org: orgName ? `co:${c.id}` : parent ? `co:${parent}` : undefined,
     org_name: orgName || undefined,
-    proof: [{ basis: 'none', method: 'Kontakt in sevDesk (sevDesk kennt keine Werbeeinwilligung)', channel: 'email' }],
+    proof: [{ basis: 'none', method: 'Contact in sevDesk (sevDesk does not recognise consent to receive advertising)', channel: 'email' }],
   };
   return { company: orgName ? { kind: 'company', ext: `co:${c.id}`, name: orgName, address: addr.street, city: addr.city, postal_code: addr.zip, phone: ways?.phones[0], website: undefined } : undefined, contact: rec };
 }
 
 // --- documents --------------------------------------------------------------------------------------------------
 
-const INVOICE_TYPE: Record<string, string> = { RE: 'Rechnung', WKR: 'Wiederkehrende Rechnung', SR: 'Stornorechnung', MA: 'Mahnung', TR: 'Teilrechnung', AR: 'Abschlagsrechnung', ER: 'Schlussrechnung' };
-const ORDER_TYPE: Record<string, string> = { AN: 'Angebot', AB: 'Auftragsbestätigung', LI: 'Lieferschein' };
-const PAY_STATUS: Record<string, string> = { '200': 'offen', '750': 'teilweise bezahlt', '1000': 'bezahlt' };
-const ORDER_STATUS: Record<string, string> = { '200': 'versendet', '300': 'abgelehnt', '500': 'angenommen', '750': 'teilweise abgerechnet', '1000': 'abgerechnet' };
+const INVOICE_TYPE: Record<string, string> = { RE: 'Invoice', WKR: 'Recurring invoice', SR: 'Cancellation invoice', MA: 'Payment reminder', TR: 'Partial invoice', AR: 'Interim invoice', ER: 'Final invoice' };
+const ORDER_TYPE: Record<string, string> = { AN: 'Quote', AB: 'Order Confirmation', LI: 'Delivery note' };
+const PAY_STATUS: Record<string, string> = { '200': 'open', '750': 'partially paid', '1000': 'paid' };
+const ORDER_STATUS: Record<string, string> = { '200': 'sent', '300': 'declined', '500': 'accepted', '750': 'partially invoiced', '1000': 'invoiced' };
 
 export const SEVDESK_KINDS = [
-  { id: 'inv', path: '/Invoice', numberKey: 'invoiceNumber', dateKey: 'invoiceDate', label: (o: Json) => INVOICE_TYPE[String(o.invoiceType)] ?? 'Rechnung', status: (o: Json) => PAY_STATUS[String(o.status)] },
-  { id: 'cn', path: '/CreditNote', numberKey: 'creditNoteNumber', dateKey: 'creditNoteDate', label: () => 'Gutschrift', status: (o: Json) => PAY_STATUS[String(o.status)] },
-  { id: 'ord', path: '/Order', numberKey: 'orderNumber', dateKey: 'orderDate', label: (o: Json) => ORDER_TYPE[String(o.orderType)] ?? 'Auftrag', status: (o: Json) => ORDER_STATUS[String(o.status)] },
+  { id: 'inv', path: '/Invoice', numberKey: 'invoiceNumber', dateKey: 'invoiceDate', label: (o: Json) => INVOICE_TYPE[String(o.invoiceType)] ?? 'Invoice', status: (o: Json) => PAY_STATUS[String(o.status)] },
+  { id: 'cn', path: '/CreditNote', numberKey: 'creditNoteNumber', dateKey: 'creditNoteDate', label: () => 'Credit note', status: (o: Json) => PAY_STATUS[String(o.status)] },
+  { id: 'ord', path: '/Order', numberKey: 'orderNumber', dateKey: 'orderDate', label: (o: Json) => ORDER_TYPE[String(o.orderType)] ?? 'Order', status: (o: Json) => ORDER_STATUS[String(o.status)] },
 ] as const;
 
 const day = (v: unknown) => toIso(v)?.slice(0, 10);
@@ -144,7 +144,7 @@ export function sevdeskDocument(kind: (typeof SEVDESK_KINDS)[number], o: Json): 
 const steps = (): StepDef[] => [
   {
     id: 'contacts',
-    label: 'Kunden und Interessenten → Kontakte und Firmen',
+    label: 'Customers and prospective clients → Contacts and companies',
     part: 'contacts',
     async *run(ctx): AsyncGenerator<Batch> {
       const ways = await waysOf(ctx.http, ctx);
@@ -171,7 +171,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'documents',
-    label: 'Belege → Verlauf der Kontakte',
+    label: 'Documents → Contact history',
     part: 'documents',
     async *run(ctx): AsyncGenerator<Batch> {
       const resume = ctx.cursor as { kind?: string; offset?: number } | undefined;
@@ -198,18 +198,18 @@ const steps = (): StepDef[] => [
 // --- describe ---------------------------------------------------------------------------------------------------
 
 const FIELDS: SourceField[] = [
-  { ref: 'email', label: 'E-Mail', type: 'email', std: 'email', group: 'standard' },
-  { ref: 'first_name', label: 'Vorname', type: 'text', std: 'first_name', group: 'standard' },
-  { ref: 'last_name', label: 'Nachname (bei Organisationen: Name)', type: 'text', std: 'last_name', group: 'standard' },
-  { ref: 'phone', label: 'Telefon', type: 'phone', std: 'phone', group: 'standard' },
-  { ref: 'company', label: 'Firma', type: 'text', std: 'company', group: 'standard' },
-  { ref: 'address', label: 'Straße', type: 'text', std: 'address', group: 'standard' },
-  { ref: 'city', label: 'Ort', type: 'text', std: 'city', group: 'standard' },
-  { ref: 'postal_code', label: 'PLZ', type: 'text', std: 'postal_code', group: 'standard' },
-  { ref: 'customer_number', label: 'Kundennummer', type: 'text', group: 'custom' },
-  { ref: 'tax_number', label: 'Steuernummer', type: 'text', group: 'custom' },
-  { ref: 'vat_id', label: 'USt-IdNr.', type: 'text', group: 'custom' },
-  { ref: 'note', label: 'Beschreibung', type: 'textarea', preset: 'note', group: 'custom' },
+  { ref: 'email', label: 'Email', type: 'email', std: 'email', group: 'standard' },
+  { ref: 'first_name', label: 'First name', type: 'text', std: 'first_name', group: 'standard' },
+  { ref: 'last_name', label: 'Surname (for organisations: name)', type: 'text', std: 'last_name', group: 'standard' },
+  { ref: 'phone', label: 'Phone', type: 'phone', std: 'phone', group: 'standard' },
+  { ref: 'company', label: 'Company', type: 'text', std: 'company', group: 'standard' },
+  { ref: 'address', label: 'Street', type: 'text', std: 'address', group: 'standard' },
+  { ref: 'city', label: 'Town / city', type: 'text', std: 'city', group: 'standard' },
+  { ref: 'postal_code', label: 'Postcode', type: 'text', std: 'postal_code', group: 'standard' },
+  { ref: 'customer_number', label: 'Customer number', type: 'text', group: 'custom' },
+  { ref: 'tax_number', label: 'Tax number', type: 'text', group: 'custom' },
+  { ref: 'vat_id', label: 'VAT ID', type: 'text', group: 'custom' },
+  { ref: 'note', label: 'Description', type: 'textarea', preset: 'note', group: 'custom' },
 ];
 
 async function describe(h: VendorHttp, parts: PartKey[]) {
@@ -220,12 +220,12 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
     const j = await h.get(path, { ...query, limit: 1, countAll: true });
     return Number.isFinite(Number(j?.total)) ? Number(j.total) : Array.isArray(j?.objects) ? j.objects.length : 0;
   };
-  if (parts.includes('contacts')) await count('contacts', 'contacts', 'Kontakte (Organisationen und Personen; Lieferanten werden nicht übernommen)', () => totalOf('/Contact', { depth: 1 }));
+  if (parts.includes('contacts')) await count('contacts', 'contacts', 'Contacts (organisations and individuals; suppliers are not included)', () => totalOf('/Contact', { depth: 1 }));
   if (parts.includes('documents')) {
-    await count('documents', 'invoices', 'Rechnungen (mit Entwürfen)', () => totalOf('/Invoice'));
-    await count('documents', 'credit_notes', 'Gutschriften (mit Entwürfen)', () => totalOf('/CreditNote'));
-    await count('documents', 'orders', 'Angebote, Auftragsbestätigungen und Lieferscheine (mit Entwürfen)', () => totalOf('/Order'));
-    warnings.push('Die Belege kommen nur als Eintrag im Verlauf des Kontakts (Nummer, Datum, Betrag, Status) – nicht als Rechnungen in HyperLevel: Sie vergeben keine Rechnungsnummer, werden nicht festgeschrieben und ändern die Buchhaltung nicht. Die Originale mit PDF bleiben bei sevDesk – vor dem Kündigen alles exportieren (Aufbewahrungspflicht: 8 bzw. 10 Jahre). Entwürfe werden nicht übernommen.');
+    await count('documents', 'invoices', 'Invoices (including drafts)', () => totalOf('/Invoice'));
+    await count('documents', 'credit_notes', 'Credit notes (including drafts)', () => totalOf('/CreditNote'));
+    await count('documents', 'orders', 'Quotations, order confirmations and delivery notes (including drafts)', () => totalOf('/Order'));
+    warnings.push('The documents appear only as entries in the contact history (number, date, amount, status) – not as invoices in HyperLevel: they are not assigned an invoice number, are not recorded permanently and do not affect the accounts. The original PDF files remain with sevDesk – export everything before cancelling your account (retention period: 8 or 10 years). Drafts are not transferred.');
   }
   return { counts, fields: parts.includes('contacts') ? FIELDS : [], warnings };
 }
@@ -234,22 +234,22 @@ export const SEVDESK: SourceDef = {
   key: 'sevdesk',
   label: 'sevDesk',
   tagline: 'Customers as contacts and companies, documents as contact history',
-  credentials: [{ key: 'token', label: 'API-Token', secret: true, placeholder: '32 Zeichen', hint: 'sevDesk → Einstellungen → Benutzer → dein Benutzer → „API-Token“ (nur Administratoren sehen ihn)' }],
+  credentials: [{ key: 'token', label: 'API-Token', secret: true, placeholder: '32 Zeichen', hint: 'sevDesk → Settings → Users → your user → ‘API token’ (only visible to administrators)' }],
   howto: [
-    'In sevDesk unter Einstellungen → Benutzer deinen Benutzer öffnen: dort steht der API-Token (32 Zeichen, nur für Administratoren sichtbar).',
-    'Den Token hier einfügen. HyperLevel liest nur und ändert bei sevDesk nichts.',
-    'Nach dem Umzug den Token bei sevDesk neu erzeugen. Wichtig: Rechnungen und Belege müssen gesetzlich 8 bzw. 10 Jahre aufbewahrt werden – exportiere sie (PDFs, DATEV-Export) und behalte den Zugang zur Buchhaltung, bevor du kündigst.',
+    'In sevDesk, go to Settings → Users and open your user profile: the API token is displayed there (32 characters, visible to administrators only).',
+    'Paste the token here. HyperLevel is read-only and does not make any changes to sevDesk.',
+    'After moving, generate a new token in sevDesk. Important: By law, invoices and supporting documents must be kept for 8 or 10 years – export them (as PDFs or via DATEV export) and ensure you retain access to the accounts before cancelling your subscription.',
   ],
   limits: [
-    'Rechnungen, Gutschriften und alle anderen Belege kommen NICHT als Rechnungen in HyperLevel, sondern nur als Verlaufseintrag am Kontakt (Nummer, Datum, Betrag, Status) – ohne PDF, ohne Positionen, ohne Rechnungsnummer im Nummernkreis von HyperLevel',
-    'Die Buchhaltung selbst: Belege der Lieferanten, Buchungen, Bankkonten und Transaktionen, Umsatzsteuer, Kassenbuch und Mahnwesen',
-    'Produkte und Artikel, Vorlagen, wiederkehrende Rechnungen, Tags und eigene Kategorien; Entwürfe von Belegen',
-    'Lieferanten (nur Kunden und Interessenten werden übernommen)',
-    'sevDesk kennt keine Werbeeinwilligung: Kunden sind im Einwilligungs-Nachweis „ohne Werbeeinwilligung“ vermerkt – Rechnungen und Service gehen, Newsletter erst nach einer neuen Einwilligung',
+    'Invoices, credit notes and all other documents are NOT recorded as invoices in HyperLevel, but only as a history entry for the contact (number, date, amount, status) – without a PDF, without line items, and without an invoice number from the HyperLevel numbering range',
+    'The bookkeeping itself: supplier invoices, journal entries, bank accounts and transactions, VAT, cash book and dunning procedures',
+    'Products and items, templates, recurring invoices, tags and custom categories; draft documents',
+    'Suppliers (only customers and prospective customers are included)',
+    'sevDesk does not recognise consent to receive marketing: customers are marked as ‘without consent to receive marketing’ in the consent record – invoices and services are sent as normal, but newsletters are only sent once new consent has been given',
   ],
   parts: [
-    { key: 'contacts', label: 'Kunden und Interessenten → Kontakte und Firmen', on: true, note: 'Eine Organisation wird Firma und Kontakt, ihre Personen werden Kontakte der Firma; Interessenten bekommen den Tag „Interessent“. Kundennummer, Steuernummer und USt-IdNr. kommen als Felder mit.' },
-    { key: 'documents', label: 'Belege → Verlauf der Kontakte (nur zur Ansicht)', on: true, note: 'Rechnungen, Gutschriften, Angebote, Auftragsbestätigungen und Lieferscheine als Eintrag im Verlauf. Dazu gehört der Teil „Kunden“ (jetzt oder aus einem früheren Umzug).' },
+    { key: 'contacts', label: 'Customers and prospective clients → Contacts and companies', on: true, note: 'An organisation becomes a company and a contact; its staff become contacts of the company; prospective customers are assigned the status ‘Prospective customer’. Customer number, tax number and VAT number are included as fields.' },
+    { key: 'documents', label: 'Documents → Contact history (view only)', on: true, note: 'Invoices, credit notes, quotations, order confirmations and delivery notes are recorded in the history. This includes the ‘Customers’ section (current or from a previous move).' },
   ],
   exports: [],
   http,

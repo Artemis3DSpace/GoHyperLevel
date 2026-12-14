@@ -577,7 +577,7 @@ function StepConfig({ step, set, ctx }: { step: Step; set: (p: any) => void; ctx
     case 'goal':
       return (
         <>
-          {step.type === 'goal' && <p className="muted">{t('When the condition is met (e.g. the tag “termin-gebucht”), the workflow ends here for the contact.')}</p>}
+          {step.type === 'goal' && <p className="muted">{t('When the condition is met (e.g. the tag “appointment-booked”), the workflow ends here for the contact.')}</p>}
           <ConditionsEditor conditions={step.conditions ?? []} match={step.match} onChange={set} customFields={ctx.customFields} />
         </>
       );

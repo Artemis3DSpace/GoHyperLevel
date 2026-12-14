@@ -12,7 +12,7 @@ const PAGE = 500;
 export function pipedriveBase(company?: string): string {
   const c = String(company ?? '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\.pipedrive\.com.*$/, '');
   if (!c) return 'https://api.pipedrive.com/v1';
-  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(c)) throw new UmzugError(400, 'Die Pipedrive-Domain sieht ungültig aus – nur der Teil vor „.pipedrive.com“, z. B. meinefirma');
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(c)) throw new UmzugError(400, 'The Pipedrive domain looks invalid – just the part before ‘.pipedrive.com’, e.g. mycompany');
   return `https://${c}.pipedrive.com/api/v1`;
 }
 
@@ -63,7 +63,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
   };
   if (parts.includes('contacts')) {
     await add('contacts', 'persons', 'Personen', '/persons');
-    fields.push({ ref: 'email', label: 'E-Mail', type: 'email', std: 'email', group: 'standard' }, { ref: 'phone', label: 'Telefon', type: 'phone', std: 'phone', group: 'standard' }, { ref: 'first_name', label: 'Vorname', type: 'text', std: 'first_name', group: 'standard' }, { ref: 'last_name', label: 'Nachname', type: 'text', std: 'last_name', group: 'standard' }, { ref: 'org', label: 'Organisation', type: 'text', std: 'company', group: 'standard' }, { ref: 'label', label: 'Label', type: 'text', preset: 'tag', group: 'custom' });
+    fields.push({ ref: 'email', label: 'Email', type: 'email', std: 'email', group: 'standard' }, { ref: 'phone', label: 'Phone', type: 'phone', std: 'phone', group: 'standard' }, { ref: 'first_name', label: 'First name', type: 'text', std: 'first_name', group: 'standard' }, { ref: 'last_name', label: 'Surname', type: 'text', std: 'last_name', group: 'standard' }, { ref: 'org', label: 'Organisation', type: 'text', std: 'company', group: 'standard' }, { ref: 'label', label: 'Label', type: 'text', preset: 'tag', group: 'custom' });
     try {
       for (const f of await everything(h, '/personFields', s)) {
         // Standard fields are covered above; only the account's own fields (edit_flag) become custom fields.
@@ -72,7 +72,7 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
       }
     } catch (e) {
       if (!(e instanceof UmzugError && e.skippable)) throw e;
-      warnings.push(`Eigene Felder nicht lesbar: ${e.message}`);
+      warnings.push(`Custom fields cannot be read: ${e.message}`);
     }
   }
   if (parts.includes('companies')) await add('companies', 'organizations', 'Organisationen', '/organizations');
@@ -80,8 +80,8 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
     await add('deals', 'pipelines', 'Pipelines', '/pipelines');
     await add('deals', 'deals', 'Deals', '/deals', { status: 'all_not_deleted' });
   }
-  if (parts.includes('tasks')) await add('tasks', 'activities', 'Aktivitäten', '/activities');
-  if (parts.includes('notes')) await add('notes', 'notes', 'Notizen', '/notes');
+  if (parts.includes('tasks')) await add('tasks', 'activities', 'Activities', '/activities');
+  if (parts.includes('notes')) await add('notes', 'notes', 'Notes', '/notes');
   return { counts, fields, warnings };
 }
 
@@ -135,7 +135,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'deals',
-    label: 'Pipelines und Deals',
+    label: 'Pipelines and deals',
     part: 'deals',
     async *run(ctx): AsyncGenerator<Batch> {
       const cur = (ctx.cursor ?? { phase: 'pipes' }) as { phase: 'pipes' | 'deals'; at?: number };
@@ -166,7 +166,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'activities',
-    label: 'Aktivitäten → Aufgaben',
+    label: 'Activities → Tasks',
     part: 'tasks',
     async *run(ctx): AsyncGenerator<Batch> {
       for await (const pg of pages(ctx.http, '/activities', {}, ctx, Number(ctx.cursor ?? 0))) {
@@ -175,7 +175,7 @@ const steps = (): StepDef[] => [
           ext: `a:${a.id}`,
           contact: refId(a.person_id) ? `p:${refId(a.person_id)}` : undefined,
           deal: refId(a.deal_id) ? `d:${refId(a.deal_id)}` : undefined,
-          title: String(a.subject ?? a.type ?? 'Aufgabe'),
+          title: String(a.subject ?? a.type ?? 'Task'),
           description: stripHtml(a.note ?? ''),
           due_at: a.due_date ? toIso(`${a.due_date} ${a.due_time || '00:00'}`) : undefined,
           done: a.done === true || a.done === 1 || a.done === '1',
@@ -188,7 +188,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'notes',
-    label: 'Notizen',
+    label: 'Notes',
     part: 'notes',
     async *run(ctx): AsyncGenerator<Batch> {
       for await (const pg of pages(ctx.http, '/notes', {}, ctx, Number(ctx.cursor ?? 0))) {
@@ -204,21 +204,21 @@ export const PIPEDRIVE: SourceDef = {
   label: 'Pipedrive',
   tagline: 'People with custom fields, organizations, pipelines, deals, activities, notes',
   credentials: [
-    { key: 'api_token', label: 'API-Token', secret: true, hint: 'Pipedrive → Persönliche Einstellungen → „API“' },
-    { key: 'company', label: 'Firmen-Domain (optional)', optional: true, placeholder: 'meinefirma', hint: 'Der Teil vor .pipedrive.com – nötig, wenn dein Konto eine eigene Domain hat.' },
+    { key: 'api_token', label: 'API-Token', secret: true, hint: 'Pipedrive → Personal settings → ‘API’' },
+    { key: 'company', label: 'Company domain (optional)', optional: true, placeholder: 'meinefirma', hint: 'The part before .pipedrive.com – required if your account has its own domain.' },
   ],
-  howto: ['In Pipedrive oben rechts auf dein Profil → „Persönliche Einstellungen“ → Reiter „API“.', 'Den persönlichen API-Token kopieren und hier einfügen. Er sieht alles, was du siehst – nutze am besten das Konto eines Admins.', 'Nach dem Umzug kannst du den Token dort neu erzeugen; der alte ist dann ungültig.'],
-  limits: ['E-Mails (Mail-Sync) und Anhänge','Automationen, Leads-Inbox und Projekte','Eigene Deal-Felder und Produkte'],
+  howto: ['In Pipedrive, click on your profile in the top right-hand corner → ‘Personal settings’ → the ‘API’ tab.', 'Copy your personal API token and paste it here. It can see everything you can see – it’s best to use an admin’s account.', 'Once you’ve moved, you can generate a new token there; the old one will then be invalid.'],
+  limits: ['Emails (Mail Sync) and attachments','Automations, Leads Inbox and Projects','Custom deal fields and products'],
   parts: [
-    { key: 'contacts', label: 'Personen und eigene Felder', on: true, note: 'Pipedrive-Labels werden zu Tags; „unsubscribed“ im Marketing-Status wird zu „Nicht stören“.' },
-    { key: 'companies', label: 'Organisationen → Firmen', on: true },
-    { key: 'deals', label: 'Pipelines und Deals', on: true },
-    { key: 'tasks', label: 'Aktivitäten → Aufgaben', on: true, note: 'Die Art (Anruf, Meeting …) steht vor dem Titel.' },
-    { key: 'notes', label: 'Notizen', on: true },
+    { key: 'contacts', label: 'People and custom fields', on: true, note: 'Pipedrive labels will become tags; ‘unsubscribed’ in the marketing status will become ‘Do Not Disturb’.' },
+    { key: 'companies', label: 'Organisations → Companies', on: true },
+    { key: 'deals', label: 'Pipelines and deals', on: true },
+    { key: 'tasks', label: 'Activities → Tasks', on: true, note: 'The type (call, meeting, etc.) appears before the title.' },
+    { key: 'notes', label: 'Notes', on: true },
   ],
   exports: [
-    { key: 'contacts', label: 'Personen-Export (CSV)', accept: ['.csv'], describe: 'Kontakte → Personen → Exportieren (CSV).', part: 'contacts' },
-    { key: 'deals', label: 'Deals-Export (CSV)', accept: ['.csv'], describe: 'Deals → Exportieren (Titel, Wert, Phase, Pipeline, Person).', part: 'deals' },
+    { key: 'contacts', label: 'Personen-Export (CSV)', accept: ['.csv'], describe: 'Contacts → People → Export (CSV).', part: 'contacts' },
+    { key: 'deals', label: 'Deals-Export (CSV)', accept: ['.csv'], describe: 'Deals → Export (Title, Value, Stage, Pipeline, Person).', part: 'deals' },
   ],
   http,
   async connect(creds, deps): Promise<Account> {

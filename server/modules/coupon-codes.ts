@@ -140,17 +140,17 @@ export const couponCodesModule: Module = {
     const step: ActionDef = {
       meta: {
         type: 'coupon_create',
-        label: 'Einmal-Rabattcode erstellen',
+        label: 'Create a one-off discount code',
         category: 'payments',
         icon: 'tag',
-        summary: 'Erzeugt für den Kontakt einen persönlichen Code, der einmal auf der Kaufseite eines Produkts gilt – {{var.coupon_code}} in den nächsten Schritten.',
-        doc: 'Der Code (z. B. GEBURTSTAG-7KQ2M9XA) gilt genau einmal für das gewählte Einmal-Produkt, als Prozent- oder Betragsrabatt, bis zum Ablauf. Danach z. B. „E-Mail senden“ mit {{var.coupon_code}} und {{var.coupon_expires}}. Die Codes stehen unter Produkt → Kaufseite → Rabattcodes und unter /api/coupon-codes.',
+        summary: 'Generates a personalised code for the contact, which is valid once on a product’s checkout page – {{var.coupon_code}} in the next steps.',
+        doc: 'The code (e.g. BIRTHDAY-7KQ2M9XA) is valid exactly once for the selected one-off product, as a percentage or fixed-amount discount, until it expires. After that, for example, ‘Send email’ with {{var.coupon_code}} and {{var.coupon_expires}}. The codes can be found under Product → Checkout → Discount codes and at /api/coupon-codes.',
         fields: [
           { key: 'product_id', label: 'Produkt', type: 'product', required: true },
           { key: 'kind', label: 'Art', type: 'select', options: [['percent', 'Prozent'], ['amount', 'Betrag (Cent, brutto)']], default: 'percent' },
-          { key: 'value', label: 'Rabatt', type: 'number', required: true, default: 10 },
-          { key: 'valid_days', label: 'Gültig (Tage, 0 = unbegrenzt)', type: 'number', default: 30 },
-          { key: 'prefix', label: 'Präfix (optional)', type: 'text', placeholder: 'GEBURTSTAG' },
+          { key: 'value', label: 'Discount', type: 'number', required: true, default: 10 },
+          { key: 'valid_days', label: 'Valid (days, 0 = unlimited)', type: 'number', default: 30 },
+          { key: 'prefix', label: 'Prefix (optional)', type: 'text', placeholder: 'GEBURTSTAG' },
         ],
         provides: ['var.coupon_code', 'var.coupon_expires'],
         keywords: 'gutschein rabatt code coupon einmalig persönlich geburtstag rückgewinnung',

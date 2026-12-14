@@ -74,7 +74,7 @@ export function parseDelimited(input: string): string[][] {
       push();
       if (row.some((f) => f !== '')) rows.push(row);
       row = [];
-      if (rows.length > MAX_ROWS) throw new Error(`Mehr als ${MAX_ROWS.toLocaleString('de-DE')} Zeilen – bitte die Datei teilen`);
+      if (rows.length > MAX_ROWS) throw new Error(`More than ${MAX_ROWS.toLocaleString('de-DE')} lines – please split the file`);
     } else field += ch;
   }
   push();
@@ -100,7 +100,7 @@ function jsonTable(name: string, text: string): Table {
   try {
     doc = JSON.parse(text.replace(/^﻿/, ''));
   } catch {
-    throw new Error(`„${name}“ ist kein gültiges JSON`);
+    throw new Error(`“${name}” is not valid JSON`);
   }
   const list: any[] = Array.isArray(doc) ? doc : (Object.values(doc ?? {}).find((v) => Array.isArray(v)) as any[]) ?? [];
   const objs = list.filter((x) => x && typeof x === 'object' && !Array.isArray(x)).slice(0, MAX_ROWS);
@@ -120,18 +120,18 @@ export function decodeText(buf: Buffer): string {
 export function parseUpload(name: string, buf: Buffer, depth = 0): Table[] {
   const lower = name.toLowerCase();
   if (looksLikeZip(buf) || lower.endsWith('.zip')) {
-    if (depth > 0) throw new Error('Verschachtelte ZIP-Archive werden nicht unterstützt');
+    if (depth > 0) throw new Error('Nested ZIP archives are not supported');
     const tables = readZip(buf).flatMap((e) => (/\.(csv|tsv|txt|json|html?)$/i.test(e.name) ? parseUpload(e.name, e.data, depth + 1) : []));
-    if (!tables.length) throw new Error('Im Archiv liegt keine CSV-, JSON- oder HTML-Datei');
+    if (!tables.length) throw new Error('There are no CSV, JSON or HTML files in the archive');
     return tables;
   }
-  if (/\.xlsx?$/i.test(lower)) throw new Error('Excel-Dateien kann ich nicht lesen – bitte in Excel „Speichern unter → CSV UTF-8“ wählen');
+  if (/\.xlsx?$/i.test(lower)) throw new Error('I cannot open Excel files – please select ‘Save As → CSV UTF-8’ in Excel');
   if (/\.html?$/i.test(lower)) return [{ name, header: ['name', 'html'], rows: [[name.replace(/\.[^.]+$/, ''), decodeText(buf)]] }];
   const text = decodeText(buf);
   if (lower.endsWith('.json') || /^\s*[[{]/.test(text.slice(0, 50))) return [jsonTable(name, text)];
-  if (text.includes('\u0000')) throw new Error('Das sieht nach einer Binärdatei aus – erwartet wird CSV, JSON, HTML oder ZIP');
+  if (text.includes('\u0000')) throw new Error('That looks like a binary file – CSV, JSON, HTML or ZIP is expected');
   const rows = parseDelimited(text);
-  if (rows.length < 1) throw new Error(`„${name}“ ist leer`);
+  if (rows.length < 1) throw new Error(`“${name}” is empty`);
   const header = rows[0].map((h) => h.trim());
   return [{ name, header, rows: rows.slice(1).filter((r) => r.some((c) => c.trim() !== '')) }];
 }
@@ -230,7 +230,7 @@ export function contactCols(header: string[], rows: string[][]): ContactCols {
   const refs: string[] = [];
   const seen = new Map<string, number>();
   for (const h of header) {
-    const base = h || 'Spalte';
+    const base = h || 'Column';
     const n = (seen.get(base) ?? 0) + 1;
     seen.set(base, n);
     refs.push(n > 1 ? `${base} #${n}` : base);
@@ -248,15 +248,15 @@ export function contactCols(header: string[], rows: string[][]): ContactCols {
   const sample = (i: number) => rows.map((r) => r[i]?.trim()).filter(Boolean).slice(0, 3) as string[];
   const fields: SourceField[] = header.map((h, i) => {
     const std = guessStd(headHead(h));
-    const f: SourceField = { ref: refs[i], label: h || `Spalte ${i + 1}`, type: typeOf(h), sample: sample(i), group: std ? 'standard' : 'custom' };
+    const f: SourceField = { ref: refs[i], label: h || `Column ${i + 1}`, type: typeOf(h), sample: sample(i), group: std ? 'standard' : 'custom' };
     if (std && i !== name) f.std = std;
     if (tags.includes(i)) f.preset = 'tag';
     else if (i === name || RE.status.test(headHead(h)) || RE.created.test(headHead(h)) || RE.id.test(headHead(h)) || RE.skip.test(headHead(h))) f.preset = '';
     return f;
   });
   if (name >= 0) {
-    fields.push({ ref: '__first', label: `Vorname (aus „${header[name]}“)`, type: 'text', std: 'first_name', sample: sample(name).map((v) => v.split(/\s+/)[0]), group: 'standard' });
-    fields.push({ ref: '__last', label: `Nachname (aus „${header[name]}“)`, type: 'text', std: 'last_name', sample: sample(name).map((v) => v.split(/\s+/).slice(1).join(' ')).filter(Boolean), group: 'standard' });
+    fields.push({ ref: '__first', label: `First name (from “${header[name]}”)`, type: 'text', std: 'first_name', sample: sample(name).map((v) => v.split(/\s+/)[0]), group: 'standard' });
+    fields.push({ ref: '__last', label: `Surname (from “${header[name]}”)`, type: 'text', std: 'last_name', sample: sample(name).map((v) => v.split(/\s+/).slice(1).join(' ')).filter(Boolean), group: 'standard' });
   }
   return { header, email, id, tags, status, created, name, first, last, fields, refs, splitName: name >= 0 };
 }
@@ -311,12 +311,12 @@ export function contactRecord(cols: ContactCols, row: string[], tableName: strin
       if (consent && consent !== 'ok' && consent !== 'pending' && consent !== 'unknown') proofs.push({ basis: 'revoked', at: undefined });
       else if (consent === 'pending' || consent === 'unknown') {
         /* nothing to say */
-      } else if (optMail === true) proofs.push({ basis: 'confirmed', method: 'Opt-in-Spalte der Export-Datei', at: rec.created_at });
-      else if (optMail === false) proofs.push({ basis: 'none', method: 'Opt-in-Spalte der Export-Datei: nein' });
-      else proofs.push({ basis: 'legacy', method: 'Export-Datei', at: rec.created_at });
+      } else if (optMail === true) proofs.push({ basis: 'confirmed', method: 'Opt-in column in the export file', at: rec.created_at });
+      else if (optMail === false) proofs.push({ basis: 'none', method: 'Opt-in column in the export file: no' });
+      else proofs.push({ basis: 'legacy', method: 'Export file', at: rec.created_at });
     }
-    if (optSms === true) proofs.push({ channel: 'sms', basis: 'confirmed', method: 'Opt-in-Spalte der Export-Datei', at: rec.created_at });
-    else if (optSms === false) proofs.push({ channel: 'sms', basis: 'none', method: 'Opt-in-Spalte der Export-Datei: nein' });
+    if (optSms === true) proofs.push({ channel: 'sms', basis: 'confirmed', method: 'Opt-in column in the export file', at: rec.created_at });
+    else if (optSms === false) proofs.push({ channel: 'sms', basis: 'none', method: 'Opt-in column in the export file: no' });
     if (proofs.length) rec.proof = proofs;
   }
   if (!emailOk(email) && !Object.keys(values).length) return undefined;
@@ -457,7 +457,7 @@ export function templateRecords(tables: Table[]): RTemplate[] {
     for (const row of t.rows) {
       const html = cleanHtml(row[hi] ?? '');
       const subject = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(html)?.[1];
-      out.push({ kind: 'template', ext: slugify(row[ni] || 'vorlage'), name: row[ni] || 'Vorlage', subject: subject ? stripHtml(subject).slice(0, 300) : undefined, html });
+      out.push({ kind: 'template', ext: slugify(row[ni] || 'template'), name: row[ni] || 'Template', subject: subject ? stripHtml(subject).slice(0, 300) : undefined, html });
     }
   }
   return out;
@@ -471,7 +471,7 @@ const tablesOf = (files: LoadedFile[], kind: FileKind) => files.filter((f) => f.
 export function fileCounts(files: LoadedFile[]): CountRow[] {
   const out: CountRow[] = [];
   const contacts = tablesOf(files, 'contacts');
-  if (contacts.length) out.push({ part: 'contacts', key: 'contacts', label: 'Kontakte', total: contacts.reduce((n, t) => n + t.rows.length, 0) });
+  if (contacts.length) out.push({ part: 'contacts', key: 'contacts', label: 'Contacts', total: contacts.reduce((n, t) => n + t.rows.length, 0) });
   const deals = tablesOf(files, 'deals');
   if (deals.length) {
     const { pipelines, deals: d } = dealRecords(deals);
@@ -483,9 +483,9 @@ export function fileCounts(files: LoadedFile[]): CountRow[] {
     out.push({ part: 'courses', key: 'courses', label: 'Kurse', total: cs.length }, { part: 'courses', key: 'lessons', label: 'Lektionen', total: cs.reduce((n, c) => n + c.modules.reduce((m, x) => m + x.lessons.length, 0), 0) });
   }
   const students = tablesOf(files, 'students');
-  if (students.length) out.push({ part: 'students', key: 'students', label: 'Zugänge', total: studentRecords(students).length });
+  if (students.length) out.push({ part: 'students', key: 'students', label: 'Logins', total: studentRecords(students).length });
   const templates = tablesOf(files, 'templates');
-  if (templates.length) out.push({ part: 'templates', key: 'templates', label: 'E-Mail-Vorlagen', total: templateRecords(templates).length });
+  if (templates.length) out.push({ part: 'templates', key: 'templates', label: 'Email templates', total: templateRecords(templates).length });
   return out;
 }
 
@@ -500,7 +500,7 @@ export function fileSteps(source: SourceKey, files: LoadedFile[], parts: PartKey
   if (parts.includes('contacts') && contactTables.length) {
     steps.push({
       id: 'contacts',
-      label: 'Kontakte',
+      label: 'Contacts',
       part: 'contacts',
       async *run(ctx) {
         const all = contactTables.flatMap((t) => {
@@ -519,7 +519,7 @@ export function fileSteps(source: SourceKey, files: LoadedFile[], parts: PartKey
   if (parts.includes('deals') && dealTables.length) {
     steps.push({
       id: 'deals',
-      label: 'Pipelines und Deals',
+      label: 'Pipelines and deals',
       part: 'deals',
       async *run(ctx) {
         const { pipelines, deals } = dealRecords(dealTables);
@@ -533,7 +533,7 @@ export function fileSteps(source: SourceKey, files: LoadedFile[], parts: PartKey
   if (parts.includes('courses') && courseTables.length) {
     steps.push({
       id: 'courses',
-      label: 'Kurse und Lektionen',
+      label: 'Courses and lessons',
       part: 'courses',
       async *run() {
         const courses = courseRecords(courseTables);
@@ -545,7 +545,7 @@ export function fileSteps(source: SourceKey, files: LoadedFile[], parts: PartKey
   if (parts.includes('students') && studentTables.length) {
     steps.push({
       id: 'students',
-      label: 'Teilnehmer und Zugänge',
+      label: 'Participants and new entrants',
       part: 'students',
       async *run(ctx) {
         const list = studentRecords(studentTables);
@@ -557,7 +557,7 @@ export function fileSteps(source: SourceKey, files: LoadedFile[], parts: PartKey
   if (parts.includes('templates') && templateTables.length) {
     steps.push({
       id: 'templates',
-      label: 'E-Mail-Vorlagen',
+      label: 'Email templates',
       part: 'templates',
       async *run() {
         yield { records: templateRecords(templateTables), cursor: undefined };
@@ -570,7 +570,7 @@ export function fileSteps(source: SourceKey, files: LoadedFile[], parts: PartKey
 /** One line for the wizard: what we think the file is. */
 export function detectLabel(source: SourceKey, tables: Table[], kind: FileKind): string {
   const h = tables.flatMap((t) => t.header).join('|');
-  if (source === 'mailchimp' && kind === 'contacts' && /LEID|OPTIN_TIME|MEMBER_RATING/i.test(h)) return 'Mailchimp-Audience-Export erkannt';
-  if (source === 'pipedrive' && /(person|deal) - /i.test(h)) return 'Pipedrive-Export erkannt';
+  if (source === 'mailchimp' && kind === 'contacts' && /LEID|OPTIN_TIME|MEMBER_RATING/i.test(h)) return 'Mailchimp audience export detected';
+  if (source === 'pipedrive' && /(person|deal) - /i.test(h)) return 'Pipedrive export detected';
   return `${SOURCE_LABELS[source]}: ${FILE_KINDS.find((k) => k.key === kind)!.label}`;
 }

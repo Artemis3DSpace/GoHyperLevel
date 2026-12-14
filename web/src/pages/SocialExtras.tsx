@@ -233,7 +233,7 @@ function QueueModal({ q, channels, onClose, onChanged }: { q: any; channels: any
       {q.items.map((it: any) => (
         <div key={it.id} className="row" style={{ justifyContent: 'space-between', alignItems: 'flex-start', padding: '4px 0', borderBottom: '1px solid var(--line)' }}>
           <div style={{ whiteSpace: 'pre-wrap', flex: 1 }}>
-            {it.content} <span className="muted small">· {t.plural(it.used_count, { zero: 'noch nie gepostet', one: 'posted {n}×', other: 'posted {n}×' })}</span>
+            {it.content} <span className="muted small">· {t.plural(it.used_count, { zero: 'never posted yet', one: 'posted {n}×', other: 'posted {n}×' })}</span>
           </div>
           <button className="btn small secondary" aria-label={t('Remove post')} onClick={async () => confirmAsk(t('Remove this post from the category?')) && (await act(() => api.del(`/api/social-queues/${q.id}/items/${it.id}`))) && onChanged()}>
             ✕

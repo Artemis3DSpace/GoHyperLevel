@@ -8,27 +8,27 @@ export const NAMES = {
   marktplatz: 'Marketplace',
   plugin: 'Plugin',
   plugins: 'Plugins',
-  build: 'Bauen lassen',
-  change: 'Ändern lassen',
-  stage1: 'Einrichtung',
+  build: 'Build from wish',
+  change: 'Request change',
+  stage1: 'Setup',
   stage2: 'Mini-App',
-  stage3: 'Kernfeature',
-  inCore: 'im Kern enthalten',
+  stage3: 'Core feature',
+  inCore: 'included in core',
 } as const;
 
 /** Agent tools whose results the chat shows as cards (web/src/werkstatt/ChatCards.tsx); the others only get their normal tool card. */
 export const CARD_TOOLS = ['ghl_build_from_wish', 'ghl_change_plugin', 'ghl_plugin_status'] as const;
 
 /** App routes (/app/<route>) of the two pages. */
-export const ROUTES = { werkstatt: 'werkstatt', marktplatz: 'marktplatz', plugin: 'plugin' } as const;
+export const ROUTES = { werkstatt: 'workshop', marktplatz: 'marktplatz', plugin: 'plugin' } as const;
 
 /** Where a plugin is active: only for its author → the sub-account → the whole agency → listed in the Marktplatz. */
 export const PLUGIN_SCOPES = ['private', 'location', 'agency', 'marketplace'] as const;
 export type PluginScope = (typeof PLUGIN_SCOPES)[number];
 export const SCOPE_LABELS: Record<PluginScope, string> = {
-  private: 'Privat (nur du)',
+  private: 'Private (only you)',
   location: 'Sub-Account',
-  agency: 'Agentur-weit',
+  agency: 'Agency-wide',
   marketplace: NAMES.marktplatz,
 };
 

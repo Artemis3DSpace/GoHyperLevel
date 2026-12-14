@@ -24,7 +24,7 @@ describe('Zoho CRM: region', () => {
     expect(zohoRegion('EU')).toBe('eu');
     expect(zohoRegion('zoho.eu')).toBe('eu');
     expect(zohoRegion('https://accounts.zoho.com.au')).toBe('com.au');
-    expect(() => zohoRegion('evil.example.com')).toThrow(/Region/);
+    expect(() => zohoRegion('evil.example.com')).toThrow(/region/);
     // only an allowed region name ever reaches a host name
     expect(zohoRegion('eu/../x')).toBe('eu');
     expect(() => zohoRegion('eu.evil.example.com')).toThrow();
@@ -53,7 +53,7 @@ describe('Zoho CRM: connect', () => {
     await h.fresh('Zoho zweiter Versuch');
     const r = await h.t.api.put('/api/umzug/connections/zoho', creds);
     expect(r.status).toBe(400);
-    expect(r.data.error).toContain('Code');
+    expect(r.data.error).toContain('code');
   });
 });
 
@@ -107,7 +107,7 @@ describe('Zoho CRM: preview and import', () => {
   it('records no advertising consent', () => {
     expect(h.email('ben@example.com').dnd).toBe(1);
     expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'revoked' }]);
-    expect(h.ledger('anna@example.com')).toMatchObject([{ action: 'declined', source_label: 'Umzug aus Zoho CRM' }]);
+    expect(h.ledger('anna@example.com')).toMatchObject([{ action: 'declined', source_label: 'Moving from Zoho CRM' }]);
   });
   it('a re-run changes nothing; undo removes it all', async () => {
     const before = { c: h.count('contacts'), o: h.count('opportunities'), n: h.count('notes'), e: h.count('consent_events') };

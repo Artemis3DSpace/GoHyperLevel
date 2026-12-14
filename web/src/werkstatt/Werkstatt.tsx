@@ -26,8 +26,8 @@ export function WerkstattPage() {
   const tab = !a ? 'builds' : TABS.includes(a) ? a : 'build';
   const tabs: [string, string][] = [
     ['builds', 'Jobs'],
-    ['plugins', 'Meine Plugins'],
-    ...(admin ? ([['approvals', me.data?.pending_approvals ? `Freigaben (${me.data.pending_approvals})` : 'Approvals'], ['agency', 'Alle Plugins'], ['policy', 'Richtlinien'], ['flags', 'Funktionen'], ['core', 'Kernfeatures']] as [string, string][]) : []),
+    ['plugins', 'My plugins'],
+    ...(admin ? ([['approvals', me.data?.pending_approvals ? `Approvals (${me.data.pending_approvals})` : 'Approvals'], ['agency', 'All plugins'], ['policy', 'Policies'], ['flags', 'Features'], ['core', 'Core features']] as [string, string][]) : []),
   ];
   return (
     <>
@@ -42,7 +42,7 @@ export function WerkstattPage() {
       {me.data && <MeBar me={me.data} />}
       {me.data?.can_build && !me.data.ai_problem && me.data.model_gate && !me.data.model_gate.ok && <ModelGateNotice gate={me.data.model_gate} />}
       <NoticesStrip />
-      {tab !== 'build' && !(tab === 'plugins' && b) && <Tabs tabs={tabs} value={tab} onChange={(k) => navigate(`werkstatt/${k === 'builds' ? '' : k}`.replace(/\/$/, ''))} />}
+      {tab !== 'build' && !(tab === 'plugins' && b) && <Tabs tabs={tabs} value={tab} onChange={(k) => navigate(`workshop/${k === 'builds' ? '' : k}`.replace(/\/$/, ''))} />}
       {tab === 'builds' && <BuildsTab me={me.data} />}
       {tab === 'build' && a && <BuildPage id={a} me={me.data} />}
       {tab === 'plugins' && (b ? <PluginDetail id={b} /> : <PluginsTab me={me.data} />)}
@@ -61,13 +61,13 @@ function MeBar({ me }: { me: WerkstattMe }) {
   return (
     <div className="wk-me card" data-tour="wk-budget">
       <div className="grow">
-        <strong>KI-Budget dieses Monats</strong>
+        <strong>This month’s AI budget</strong>
         <div className="wk-meter" role="progressbar" aria-label="Progress" aria-valuenow={pct} aria-valuemin={0} aria-valuemax={100}>
           <span style={{ width: `${pct}%` }} className={pct >= 90 ? 'hot' : ''} />
         </div>
         <span className="muted small">
-          {usd(me.budget.used_usd)} von {usd(me.budget.limit_usd)} verbraucht · Bauen darf: {{ admins: 'nur Admins', team: 'das Team', everyone: 'anyone' }[me.who as 'admins']}
-          {me.approval ? ' · mit Freigabe durch einen Admin' : ''}
+          {usd(me.budget.used_usd)}  of {usd(me.budget.limit_usd)}  consumed · May build: {{ admins: 'admins only', team: 'the team', everyone: 'anyone' }[me.who as 'admins']}
+          {me.approval ? ' · subject to approval by an admin' : ''}
         </span>
       </div>
       {!me.can_build && <p className="muted small">{me.reason}</p>}
@@ -78,7 +78,7 @@ function MeBar({ me }: { me: WerkstattMe }) {
       )}
       {me.can_build && !me.ai_problem && <p className="muted small">KI: {me.ai.label} · {me.ai.model}</p>}
       {me.can_build && !me.ai_problem && me.model_gate?.ok && <ModelGateNotice gate={me.model_gate} />}
-      {me.server_logic !== 'script' && <p className="muted small">Server-Logik: {me.server_logic === 'declarative' ? 'nur deklarative Schritte (ohne Skripte)' : 'ausgeschaltet'}.</p>}
+      {me.server_logic !== 'script' && <p className="muted small">Server-Logik: {me.server_logic === 'declarative' ? 'declarative steps only (without scripts)' : 'switched off'}.</p>}
     </div>
   );
 }
@@ -112,7 +112,8 @@ function NoticesStrip() {
       <div className="row" style={{ alignItems: 'center' }}>
         <strong className="grow">New for you</strong>
         <button className="btn ghost small" onClick={async () => (await api.post('/api/werkstatt/notices/read', {}).catch(() => {}), reload())}>
-          Alle gelesen
+          
+          All read
         </button>
       </div>
       <ul>
@@ -146,18 +147,18 @@ function BuildRow({ b, admin }: { b: Build; admin?: boolean }) {
   const foreign = !!b.location_id && b.location_id !== currentLocation();
   return (
     <a
-      href={`/app/werkstatt/${b.id}`}
+      href={`/app/workshop/${b.id}`}
       className="wk-row card"
       onClick={(e) => {
         if (e.metaKey || e.ctrlKey || e.button !== 0) return;
         e.preventDefault();
-        open(foreign ? `/app/werkstatt/${b.id}?loc=${b.location_id}` : `/app/werkstatt/${b.id}`);
+        open(foreign ? `/app/workshop/${b.id}?loc=${b.location_id}` : `/app/workshop/${b.id}`);
       }}
     >
       <div className="grow">
         <strong>{b.title}</strong>
         <div className="muted small">
-          {b.kind === 'change' ? 'Change' : b.stage_label ? `Stufe ${b.stage} · ${b.stage_label}` : 'wird analysiert'} · {ago(b.created_at)}
+          {b.kind === 'change' ? 'Change' : b.stage_label ? `Stufe ${b.stage} · ${b.stage_label}` : 'is being analysed'} · {ago(b.created_at)}
           {admin && b.user ? ` · ${b.user}${b.location ? ` (${b.location})` : ''}` : ''}
         </div>
       </div>
@@ -207,7 +208,7 @@ function BuildPage({ id, me }: { id: string; me?: WerkstattMe }) {
   return (
     <div className="wk-build">
       <p>
-        <Link to="werkstatt">← All jobs</Link>
+        <Link to="workshop">← All jobs</Link>
       </p>
       <h2 style={{ marginTop: 0 }}>{b.title}</h2>
       <p className="muted small">
@@ -216,12 +217,12 @@ function BuildPage({ id, me }: { id: string; me?: WerkstattMe }) {
         {b.wish_id && (
           <>
             {' · '}
-            <Link to={`wishes/${b.wish_id}`}>Wunsch ansehen</Link>
+            <Link to={`wishes/${b.wish_id}`}>View wish</Link>
           </>
         )}
       </p>
       <details className="wk-text">
-        <summary>Wunsch im Wortlaut</summary>
+        <summary>The exact wording of the request</summary>
         <p style={{ whiteSpace: 'pre-wrap' }}>{b.text}</p>
       </details>
       <div className="card">
@@ -229,14 +230,15 @@ function BuildPage({ id, me }: { id: string; me?: WerkstattMe }) {
       </div>
       {canDecide && (
         <div className="card wk-approve" data-tour="wk-approve">
-          <h3 style={{ marginTop: 0 }}>Freigabe</h3>
-          <p className="muted small">Gebaut wird mit den Rechten der Auftraggeberin bzw. des Auftraggebers, nur in {b.location || 'ihrem Sub-Account'}. Plan, Berechtigungen und Kosten siehst du oben.</p>
+          <h3 style={{ marginTop: 0 }}>Approval</h3>
+          <p className="muted small">Construction is carried out with the client’s authorisation, only in {b.location || 'ihrem Sub-Account'}. You can see the plan, authorisations and costs above.</p>
           <div className="actions">
             <button className="btn danger" onClick={() => setDeciding('reject')}>
-              Ablehnen
+              
+              Decline
             </button>
             <button className="btn" onClick={() => setDeciding('approve')}>
-              <Icon name="ok" size={14} /> Freigeben und bauen
+              <Icon name="ok" size={14} />  Share and build
             </button>
           </div>
         </div>
@@ -249,8 +251,8 @@ function BuildPage({ id, me }: { id: string; me?: WerkstattMe }) {
 
 function DecideInfo({ b, onClose }: { b: Build; onClose: () => void }) {
   return (
-    <Modal title="Schon entschieden" onClose={onClose} footer={<button className="btn" onClick={onClose}>OK</button>}>
-      <p>Dieser Auftrag wartet nicht mehr auf eine Freigabe: {b.status_label}.</p>
+    <Modal title="Already decided" onClose={onClose} footer={<button className="btn" onClick={onClose}>OK</button>}>
+      <p>This order is no longer awaiting approval: {b.status_label}.</p>
     </Modal>
   );
 }
@@ -261,29 +263,30 @@ function DecideModal({ b, what, onClose, onDone }: { b: Build; what: 'approve' |
   const [busy, setBusy] = useState(false);
   const go = async () => {
     setBusy(true);
-    const r = await act(() => api.post(`/api/werkstatt/builds/${b.id}/${what}`, { note }), what === 'approve' ? 'Freigegeben – der Bau startet' : 'Rejected');
+    const r = await act(() => api.post(`/api/werkstatt/builds/${b.id}/${what}`, { note }), what === 'approve' ? 'Approved – the build is starting' : 'Rejected');
     setBusy(false);
     if (r) onDone();
   };
   const est = b.plan?.estimate?.typical_usd;
   return (
     <Modal
-      title={what === 'approve' ? `„${b.title}“ freigeben?` : `„${b.title}“ ablehnen?`}
+      title={what === 'approve' ? `Approve “${b.title}”?` : `Reject “${b.title}”?`}
       onClose={onClose}
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            
+            Cancel
           </button>
           <button className={`btn${what === 'reject' ? ' danger' : ''}`} disabled={busy} onClick={go}>
-            {what === 'approve' ? 'Freigeben and bauen' : 'Reject'}
+            {what === 'approve' ? 'Share and build' : 'Reject'}
           </button>
         </>
       }
     >
       <p>
         {b.user}
-        {b.location ? ` (${b.location})` : ''} wants “{b.title}” built{est ? ` – estimated AI cost ${usd(est)}` : ''}.
+        {b.location ? ` (${b.location})` : ''}  wants “{b.title}” built{est ? ` – estimated AI cost ${usd(est)}` : ''}.
       </p>
       {what === 'approve' ? <p className="muted small">Builds run with the requester’s permissions, only in their sub-account. They confirmed the scopes in the plan.</p> : <p className="muted small">The person will be notified – feel free to say why briefly.</p>}
       <Field label={what === 'approve' ? 'Note (optional)' : 'Reason'}>
@@ -309,17 +312,17 @@ function ApprovalsTab() {
   const rest = d.builds.filter((b) => b.status !== 'awaiting_approval');
   return (
     <>
-      <h3>Warten auf Freigabe</h3>
-      {waiting.length ? waiting.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">Nichts offen.</p>}
+      <h3>Awaiting approval</h3>
+      {waiting.length ? waiting.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">Nothing pending.</p>}
       <h3>Recent agency jobs</h3>
       {rest.length ? rest.map((b) => <BuildRow key={b.id} b={b} admin />) : <p className="muted">No builds yet.</p>}
-      <h3>KI-Budget je Sub-Account</h3>
+      <h3>AI budget per sub-account</h3>
       <div className="table-wrap">
         <table>
           <thead>
             <tr>
               <th>Sub-Account</th>
-              <th>Verbraucht</th>
+              <th>Used</th>
               <th>Budget</th>
             </tr>
           </thead>
@@ -329,7 +332,7 @@ function ApprovalsTab() {
                 <td>{s.location}</td>
                 <td>{usd(s.spent_usd)}</td>
                 <td>
-                  {usd(s.limit_usd)} {s.spent_usd >= s.limit_usd && <Badge tone="red">aufgebraucht</Badge>}
+                  {usd(s.limit_usd)} {s.spent_usd >= s.limit_usd && <Badge tone="red">exhausted</Badge>}
                 </td>
               </tr>
             ))}

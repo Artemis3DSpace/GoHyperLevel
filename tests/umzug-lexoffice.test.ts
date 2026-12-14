@@ -36,11 +36,11 @@ describe('Lexware Office: pure parts', () => {
   it('turns a voucher into a history entry – no invoice', () => {
     const a = lexofficeDocument(fake.vouchers[0])!;
     expect(a).toMatchObject({ kind: 'activity', ext: `v:${fake.vouchers[0].id}`, contact: `c:${fake.contacts[0].id}`, type: 'document.imported' });
-    expect(a.summary.replace(/\u00a0/g, ' ')).toBe('Rechnung RE0001 · 1.190,00 € · offen · aus Lexware Office');
-    expect(a.data).toMatchObject({ number: 'RE0001', date: '2024-02-29', status: 'offen', total: 1190, open: 1190 });
-    expect(a.data?.note).toContain('keine Rechnung dieses Systems');
+    expect(a.summary.replace(/\u00a0/g, ' ')).toBe('Invoice RE0001 · 1.190,00 € · open · from Lexware Office');
+    expect(a.data).toMatchObject({ number: 'RE0001', date: '2024-02-29', status: 'open', total: 1190, open: 1190 });
+    expect(a.data?.note).toContain('no invoice has been issued by this system');
     expect(lexofficeDocument(fake.vouchers[5])).toBeUndefined();
-    expect(lexofficeDocument(fake.vouchers[2])!.summary).toContain('Gutschrift GS0001');
+    expect(lexofficeDocument(fake.vouchers[2])!.summary).toContain('Credit note GS0001');
   });
 });
 
@@ -59,10 +59,10 @@ describe('Lexware Office: connect and preview', () => {
     const total = (k: string) => r.data.counts.find((c: any) => c.key === k)?.total;
     expect(total('contacts')).toBe(4);
     expect(total('documents')).toBe(6);
-    expect(r.data.warnings.join(' ')).toContain('nicht als Rechnungen in HyperLevel');
-    expect(r.data.warnings.join(' ')).toContain('Aufbewahrungspflicht');
+    expect(r.data.warnings.join(' ')).toContain('not as invoices in HyperLevel');
+    expect(r.data.warnings.join(' ')).toContain('retention period');
     expect(r.data.fields.map((f: any) => f.ref)).toContain('customer_number');
-    expect(r.data.mapping).toMatchObject({ email: 'email', company: 'company', customer_number: 'new:text:Kundennummer', note: 'note' });
+    expect(r.data.mapping).toMatchObject({ email: 'email', company: 'company', customer_number: 'new:text:Customer number', note: 'note' });
   });
 });
 
@@ -83,14 +83,14 @@ describe('Lexware Office: import', () => {
     expect(h.email('buero@ohne.example.com')).toMatchObject({ last_name: 'Ohne Person AG' });
     expect(h.count('contacts')).toBe(4);
     expect(h.q('SELECT name FROM companies WHERE location_id = ? ORDER BY name').map((c: any) => c.name)).toEqual(['Muster GmbH', 'Ohne Person AG']);
-    expect(JSON.parse(h.email('anna@muster.example.com').custom)).toMatchObject({ kundennummer: '10001', steuernummer: '12/345/67890', ust_idnr: 'DE123456789' });
-    expect(h.ledger('anna@muster.example.com')).toMatchObject([{ action: 'declined', channel: 'email', source_label: 'Umzug aus Lexware Office (lexoffice)' }]);
+    expect(JSON.parse(h.email('anna@muster.example.com').custom)).toMatchObject({ customer_number: '10001', tax_number: '12/345/67890', vat_id: 'DE123456789' });
+    expect(h.ledger('anna@muster.example.com')).toMatchObject([{ action: 'declined', channel: 'email', source_label: 'Moving from Lexware Office (lexoffice)' }]);
   });
 
   it('files the documents in the history of the contact – as read-only entries, not as invoices', () => {
     expect(h.lines(imported).activities.created).toBe(4);
     const anna = docs('anna@muster.example.com');
-    expect(anna.map((a: any) => a.summary.replace(/\u00a0/g, ' '))).toEqual(['Rechnung RE0001 · 1.190,00 € · offen · aus Lexware Office', 'Gutschrift GS0001 · 100,00 € · offen · aus Lexware Office']);
+    expect(anna.map((a: any) => a.summary.replace(/\u00a0/g, ' '))).toEqual(['Invoice RE0001 · 1.190,00 € · open · from Lexware Office', 'Credit note GS0001 · 100,00 € · open · from Lexware Office']);
     expect(docs('cleo@example.com').map((a: any) => a.data.number)).toEqual(['RE0002', 'AN0001']);
     // nothing of this became a HyperLevel invoice, no number was given out, nothing frozen
     expect(h.count('invoices')).toBe(0);

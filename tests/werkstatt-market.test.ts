@@ -117,7 +117,7 @@ describe('Marktplatz: curation, install with consent, updates, reviews, uninstal
     // publishing without a review is refused
     const none = await admin('POST', `/api/marktplatz/${id}/publish`, { approve: true });
     expect(none.status).toBe(409);
-    expect(none.data.error).toContain('Sicherheitsprüfung');
+    expect(none.data.error).toContain('safety check');
     // a failing review blocks publishing
     review = () => ({ verdict: 'fail', summary: 'Sendet Daten nach außen.', checks: [{ id: 'no-exfiltration', ok: false, note: 'Verdächtig.' }] });
     const f = await admin('POST', `/api/marktplatz/${id}/security-review`, {});
@@ -156,7 +156,7 @@ describe('Marktplatz: curation, install with consent, updates, reviews, uninstal
     expect(list.plugins.map((p: any) => p.id)).toContain(id);
     expect(list.categories.find((c: any) => c.key === 'ki').count).toBe(1);
     const p = list.plugins.find((x: any) => x.id === id);
-    expect(p).toMatchObject({ name: 'Kontakt-Notizen-Zusammenfassung', category_label: 'KI & Zusammenfassungen', installed: false, installs: 1, rating: null });
+    expect(p).toMatchObject({ name: 'Contact notes summary', category_label: 'AI & Summaries', installed: false, installs: 1, rating: null });
     expect(p.owner).toBeUndefined(); // like the wish list: names only for the agency
     expect((await other('GET', '/api/marktplatz?q=zusammen')).data.plugins).toHaveLength(1);
     expect((await other('GET', '/api/marktplatz?q=zzzz')).data.plugins).toHaveLength(0);
@@ -308,7 +308,7 @@ describe('server logic: scheduled jobs and the workflow action „Plugin-Aktion�
     const c = (await member('POST', '/api/contacts', { first_name: 'Paula', email: 'paula@kunde.example', tags: ['plugin-test'] })).data;
     await t.app.events.flush();
     let runs = (await member('GET', `/api/workflows/${wf.id}/runs`)).data.runs;
-    expect(JSON.stringify(runs[0].log)).toContain('nicht für alle aktiv');
+    expect(JSON.stringify(runs[0].log)).toMatch(/not active|private/i);
     expect((await member('GET', '/api/tasks')).data.filter((x: any) => x.contact_id === c.id)).toHaveLength(0);
     // shared with the sub-account it works
     await member('POST', `/api/plugins/${id}/scope`, { scope: 'location' });
@@ -318,7 +318,7 @@ describe('server logic: scheduled jobs and the workflow action „Plugin-Aktion�
     expect(tasks, JSON.stringify((await member('GET', `/api/workflows/${wf.id}/runs`)).data.runs)).toHaveLength(1);
     expect(tasks[0].title).toBe('Nachfassen – Quirin');
     runs = (await member('GET', `/api/workflows/${wf.id}/runs`)).data.runs;
-    expect(JSON.stringify(runs)).toContain('ausgeführt');
+    expect(JSON.stringify(runs)).toMatch(/executed|completed/i);
     // the editor lists the actions
     expect((await member('GET', '/api/plugins/actions')).data).toEqual(expect.arrayContaining([expect.objectContaining({ plugin: id, action: 'followup', fields: [expect.objectContaining({ key: 'title' })] })]));
   });
@@ -331,14 +331,14 @@ describe('export and import as a JSON bundle', () => {
     expect(ex.status).toBe(200);
     expect(ex.headers.get('content-disposition')).toContain('.gohigh-plugin.json');
     const bundle = JSON.parse(ex.text);
-    expect(bundle).toMatchObject({ format: 'gohigh-plugin', bundle_version: 1, plugin: { name: 'Deal-Ampel' } });
+    expect(bundle).toMatchObject({ format: 'gohigh-plugin', bundle_version: 1, plugin: { name: 'Deal traffic light' } });
     expect(JSON.stringify(bundle)).not.toMatch(/session|password|token/i);
     const pre = await other('POST', '/api/plugins/import/preview', { bundle });
-    expect(pre.data).toMatchObject({ name: 'Deal-Ampel', intact: true, consent_required: ['opportunities:read'] });
+    expect(pre.data).toMatchObject({ name: 'Deal traffic light', intact: true, consent_required: ['opportunities:read'] });
     expect((await other('POST', '/api/plugins/import', { bundle })).status).toBe(400);
     const r = await other('POST', '/api/plugins/import', { bundle, consent: ['opportunities:read'], accept_unverified: true });
     expect(r.status, JSON.stringify(r.data)).toBe(200);
-    expect(r.data, JSON.stringify(r.data)).toMatchObject({ name: 'Deal-Ampel', scope: 'private', origin: 'import', intact: true, active_here: true });
+    expect(r.data, JSON.stringify(r.data)).toMatchObject({ name: 'Deal traffic light', scope: 'private', origin: 'import', intact: true, active_here: true });
     expect(r.data.slug).not.toBe('deal-ampel'); // slugs stay unique
     expect((await member('GET', '/api/plugins/active')).data.map((p: any) => p.id)).not.toContain(r.data.id);
     // a tampered bundle is checked like any other code

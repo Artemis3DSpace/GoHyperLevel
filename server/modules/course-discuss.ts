@@ -85,7 +85,7 @@ export const courseDiscussModule: Module = {
         label: 'Course reviewed',
         category: 'content',
         summary: 'A student rates a course (stars and optional text).',
-        doc: '{{event.rating}} is the stars (1–5), {{event.status}} is pending or published. Useful for “ask for a Google review at 5 stars”.',
+        doc: '{{event.rating}} is the number of stars (1–5), {{event.status}} is ‘pending’ or ‘published’. Useful for “asking for a 5-star Google review”.',
         fields: [{ key: 'course_id', label: 'Only for course', type: 'text' }, { key: 'min_rating', label: 'Minimum stars', type: 'number' }],
         sample: { contactId: 'c1', courseId: 'k1', rating: 5, status: 'published', course: { id: 'k1', title: 'Online course' } },
         keywords: 'kurs bewertung sterne rezension feedback',

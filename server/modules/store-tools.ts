@@ -6,14 +6,14 @@ import type { Tool } from './mcp.js';
  * sub-account scope and the audit log are the same as in the app.
  */
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account / project ID (from ghl_list_projects)' } };
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_store_orders',
-    title: 'Shop-Bestellungen auflisten',
+    title: 'List store orders',
     description:
-      'Bestellungen des Online-Shops, neueste zuerst: Nummer, Käufer, Positionen, Summe, Zahlungsstatus (pending, paid, cancelled, refunded), Versandstatus (unfulfilled, processing, shipped, delivered, cancelled), Sendungsnummer, Rechnung. Filter: status, fulfilment ("open" = bezahlt und noch nicht versendet), q (Nummer, E-Mail, Name, Sendungsnummer), limit.',
+      'Online store orders, newest first: number, buyer, items, total, payment status (pending, paid, cancelled, refunded), fulfilment status (unfulfilled, processing, shipped, delivered, cancelled), tracking number, invoice. Filters: status, fulfilment ("open" = paid and not yet shipped), q (number, email, name, tracking number), limit.',
     inputSchema: {
       type: 'object',
       properties: {
@@ -34,14 +34,14 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_store_order_status',
-    title: 'Shop-Bestellung: Status ansehen oder setzen',
+    title: 'Store order: view or update status',
     description:
-      'Ohne Änderungsfelder: eine Bestellung mit Zahlung, Rechnung, Versand und verkauften Gutscheinen. Mit fulfilment (processing, shipped, delivered, cancelled), carrier (dhl, dpd, hermes, gls, ups, post_at, other) und/oder tracking_number: setzt den Versandstatus – „shipped“ schickt dem Käufer die Versand-Mail mit Sendungsverfolgung (notify=false: ohne Mail) und startet den Auslöser „Shop: Bestellung versendet“.',
+      'Without edit fields: an order with payment, invoice, shipping and sold gift cards. With fulfilment (processing, shipped, delivered, cancelled), carrier (dhl, dpd, hermes, gls, ups, post_at, other) and/or tracking_number: sets fulfilment status – “shipped” sends the buyer the shipping email with tracking (notify=false: without email) and triggers “Store: order shipped”.',
     inputSchema: {
       type: 'object',
       properties: {
         ...LOC,
-        order_id: { type: 'string', description: 'ID der Bestellung (aus ghl_store_orders)' },
+        order_id: { type: 'string', description: 'Order ID (from ghl_store_orders)' },
         fulfilment: { type: 'string', enum: ['processing', 'shipped', 'delivered', 'cancelled'] },
         carrier: { type: 'string', enum: ['dhl', 'dpd', 'hermes', 'gls', 'ups', 'post_at', 'other'] },
         tracking_number: { type: 'string' },
@@ -68,7 +68,7 @@ const TOOLS: Tool[] = [
       properties: {
         ...LOC,
         amount_cents: { type: 'integer', minimum: 100 },
-        expires_at: { type: 'string', description: 'YYYY-MM-DD, leer = ohne Ablauf' },
+        expires_at: { type: 'string', description: 'YYYY-MM-DD, blank = no expiry' },
         contact_id: { type: 'string' },
         recipient_name: { type: 'string' },
         recipient_email: { type: 'string' },

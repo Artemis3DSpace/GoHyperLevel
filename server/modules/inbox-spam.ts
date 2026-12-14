@@ -18,7 +18,7 @@ import { syncMessage, type CallRouteInput } from './telephony.js';
  */
 
 export const BLOCK_REASONS = ['spam', 'harassment', 'other'] as const;
-const REASON_TEXT: Record<string, string> = { spam: 'Spam', harassment: 'Belästigung', other: 'Sonstiges' };
+const REASON_TEXT: Record<string, string> = { spam: 'Spam', harassment: 'Harassment', other: 'Other' };
 
 export const inboxSpamModule: Module = {
   name: 'inbox-spam',
@@ -57,7 +57,7 @@ export const inboxSpamModule: Module = {
     /** Blocks a contact (or updates the reason of an existing block) and archives its conversations. */
     const block = (locationId: string, contactId: string, o: { reason?: unknown; note?: unknown; source: string; by?: string | null }) => {
       const contact = getContact(app, locationId, contactId);
-      if (!contact) throw notFound('Kontakt nicht gefunden');
+      if (!contact) throw notFound('Contact not found');
       const reason = BLOCK_REASONS.includes(o.reason as (typeof BLOCK_REASONS)[number]) ? String(o.reason) : 'spam';
       const note = String(o.note ?? '').trim().slice(0, 500);
       const cur = blockOf(locationId, contactId);
@@ -66,12 +66,12 @@ export const inboxSpamModule: Module = {
         else db.insert('blocked_contacts', { id: id(), location_id: locationId, contact_id: contactId, reason, note, source: o.source, blocked_by: o.by ?? null, created_at: now() });
         for (const c of db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? AND contact_id = ?', locationId, contactId)) archiveConversation(c.id);
       });
-      if (!cur) logActivity(app, locationId, contactId, 'contact.blocked', `Als ${REASON_TEXT[reason]} markiert und blockiert`);
+      if (!cur) logActivity(app, locationId, contactId, 'contact.blocked', `Marked as ${REASON_TEXT[reason]} and blocked`);
       return { ...blockOf(locationId, contactId), blocked: true };
     };
     const unblock = (locationId: string, contactId: string) => {
       const n = db.run('DELETE FROM blocked_contacts WHERE location_id = ? AND contact_id = ?', locationId, contactId).changes;
-      if (n) logActivity(app, locationId, contactId, 'contact.unblocked', 'Blockierung aufgehoben');
+      if (n) logActivity(app, locationId, contactId, 'contact.unblocked', 'Unblocked');
       return n > 0;
     };
 
@@ -85,17 +85,17 @@ export const inboxSpamModule: Module = {
       ),
     );
     router.get('/api/blocked-contacts/:contactId', 'location', (ctx) => {
-      if (!getContact(app, ctx.locationId, ctx.params.contactId)) throw notFound('Kontakt nicht gefunden');
+      if (!getContact(app, ctx.locationId, ctx.params.contactId)) throw notFound('Contact not found');
       const b = blockOf(ctx.locationId, ctx.params.contactId);
       return b ? { ...b, blocked: true } : { blocked: false, contact_id: ctx.params.contactId };
     });
     router.post('/api/blocked-contacts', 'location', (ctx) => {
       const contactId = str(ctx.body?.contact_id, 'contact_id', { required: true, max: 64 });
-      if (ctx.body?.reason !== undefined && !BLOCK_REASONS.includes(ctx.body.reason)) throw bad('Grund: spam, harassment oder other');
+      if (ctx.body?.reason !== undefined && !BLOCK_REASONS.includes(ctx.body.reason)) throw bad('Reason: spam, harassment or other');
       return block(ctx.locationId, contactId, { reason: ctx.body?.reason, note: ctx.body?.note, source: ctx.viaApiKey ? 'api' : 'inbox', by: ctx.user?.id ?? null });
     });
     router.delete('/api/blocked-contacts/:contactId', 'location', (ctx) => {
-      if (!unblock(ctx.locationId, ctx.params.contactId)) throw notFound('Dieser Kontakt ist nicht blockiert');
+      if (!unblock(ctx.locationId, ctx.params.contactId)) throw notFound('This contact is not blocked');
       return { ok: true, blocked: false };
     });
 
@@ -145,36 +145,36 @@ export const inboxSpamModule: Module = {
       {
         meta: {
           type: 'block_contact',
-          label: 'Als Spam markieren & blockieren',
+          label: 'Mark as spam & block',
           category: 'crm',
           icon: 'shield',
-          summary: 'Blockiert den Kontakt: neue Nachrichten werden still archiviert, Anrufe abgewiesen.',
-          doc: 'Der Kontakt landet in der Liste der blockierten Absender. Was er danach schreibt (E-Mail, SMS, WhatsApp, Messenger, Instagram, Telegram, Discord, Slack, synchronisierte Postfächer), wird gespeichert, aber still archiviert – kein Ungelesen-Zähler, keine Benachrichtigung, kein Workflow. Anrufe werden abgewiesen. Seine Konversationen verschwinden aus dem Posteingang (Filter „Spam“). Aufheben mit „Blockierung aufheben“ oder im Posteingang.',
-          keywords: 'spam blockieren sperren absender belästigung block',
+          summary: 'Blocks the contact: new messages are silently archived, calls are rejected.',
+          doc: 'The contact is added to the blocked senders list. Anything they send afterwards (email, SMS, WhatsApp, Messenger, Instagram, Telegram, Discord, Slack, synced mailboxes) is stored but silently archived – no unread badge, no notification, no workflow. Calls are rejected. Their conversations disappear from the inbox (“Spam” filter). Unblock with “Unblock contact” or in the inbox.',
+          keywords: 'spam block sender harassment',
           fields: [
-            { key: 'reason', label: 'Grund', type: 'select', options: [['spam', 'Spam'], ['harassment', 'Belästigung'], ['other', 'Sonstiges']], default: 'spam' },
-            { key: 'note', label: 'Notiz (optional)', type: 'text', placeholder: 'z. B. Werbe-Mails trotz Abmeldung' },
+            { key: 'reason', label: 'Reason', type: 'select', options: [['spam', 'Spam'], ['harassment', 'Harassment'], ['other', 'Other']], default: 'spam' },
+            { key: 'note', label: 'Note (optional)', type: 'text', placeholder: 'e.g. Promotional emails despite unsubscribe' },
           ],
-          sample: { reason: 'spam', note: 'Werbung' },
+          sample: { reason: 'spam', note: 'Advertising' },
         },
         run: (run, step, vars) => {
           block(run.location_id, run.contact_id, { reason: step.reason, note: text(step.note, vars), source: 'workflow' });
-          return { result: `Blockiert (${REASON_TEXT[BLOCK_REASONS.includes(step.reason) ? step.reason : 'spam']})` };
+          return { result: `Blocked (${REASON_TEXT[BLOCK_REASONS.includes(step.reason) ? step.reason : 'spam']})` };
         },
       },
       {
         meta: {
           type: 'unblock_contact',
-          label: 'Blockierung aufheben',
+          label: 'Unblock contact',
           category: 'crm',
           icon: 'unlock',
-          summary: 'Hebt die Blockierung des Kontakts auf – seine Nachrichten und Anrufe kommen wieder an.',
-          doc: 'Gegenstück zu „Als Spam markieren & blockieren“. Schon archivierte Nachrichten bleiben archiviert; neue landen wieder im Posteingang.',
-          keywords: 'spam entsperren freigeben unblock',
+          summary: 'Removes the block on the contact – their messages and calls are delivered again.',
+          doc: 'Counterpart to “Mark as spam & block”. Already archived messages remain archived; new ones arrive in the inbox again.',
+          keywords: 'spam unblock release',
           fields: [],
           sample: {},
         },
-        run: (run) => ({ result: unblock(run.location_id, run.contact_id) ? 'Blockierung aufgehoben' : 'War nicht blockiert' }),
+        run: (run) => ({ result: unblock(run.location_id, run.contact_id) ? 'Block removed' : 'Was not blocked' }),
       },
     ];
     registerActions(app, steps);
@@ -185,15 +185,15 @@ export const inboxSpamModule: Module = {
       undo.register(
         'blocked_contact',
         tableEntity(app, {
-          noun: 'Blockierung',
-          plural: 'Blockierungen',
+          noun: 'Block',
+          plural: 'Blocks',
           area: 'conversations',
           table: 'blocked_contacts',
           title: (r) => {
             const c = db.get<{ first_name: string; last_name: string; email: string; phone: string }>('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ?', r.contact_id as string);
-            return c ? [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Kontakt' : 'Kontakt';
+            return c ? [c.first_name, c.last_name].filter(Boolean).join(' ') || c.email || c.phone || 'Contact' : 'Contact';
           },
-          fields: { reason: { label: 'Grund' }, note: { label: 'Notiz' } },
+          fields: { reason: { label: 'Reason' }, note: { label: 'Note' } },
         }),
       );
       undo.track({

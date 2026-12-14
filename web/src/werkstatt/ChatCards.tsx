@@ -96,8 +96,9 @@ function BuildCard({ buildId, cardId, onNavigate }: { buildId: string; cardId: s
       <div className="wk-chat compact" data-tour="agent-wk-card">
         <div className="head">
           <strong>{b.plan?.title ?? b.title}</strong> <StatusBadge b={b} />
-          <button className="btn ghost small" onClick={() => onNavigate(`werkstatt/${b.id}`)}>
-            Öffnen
+          <button className="btn ghost small" onClick={() => onNavigate(`workshop/${b.id}`)}>
+            
+            Open
           </button>
         </div>
       </div>
@@ -115,9 +116,9 @@ function CardBody({ b, me, reload, onNavigate, onNested }: { b: Build; me?: Werk
     return (
       <>
         <div className="head">
-          <Icon name="hammer" size={15} /> <strong>{NAMES.werkstatt}: Plan wird erstellt</strong>
+          <Icon name="hammer" size={15} /> <strong>{NAMES.werkstatt}: Plan is being drawn up</strong>
         </div>
-        {b.progress?.label ? <Progress b={b} /> : <Progress b={{ ...b, progress: { label: 'Die KI analysiert den Wunsch …' } }} />}
+        {b.progress?.label ? <Progress b={b} /> : <Progress b={{ ...b, progress: { label: 'The AI analyses the request …' } }} />}
         <Steps b={b} />
       </>
     );
@@ -128,7 +129,7 @@ function CardBody({ b, me, reload, onNavigate, onNested }: { b: Build; me?: Werk
         <div className="head">
           <strong>{b.plan?.title ?? b.title}</strong> <StatusBadge b={b} />
         </div>
-        <p className="small">Ein Admin muss den Bau noch freigeben. Du bekommst Bescheid – diese Karte aktualisiert sich von selbst.</p>
+        <p className="small">An admin still needs to approve the build. You’ll be notified – this map updates automatically.</p>
         <AiLine ai={b.ai} />
       </>
     );
@@ -137,7 +138,7 @@ function CardBody({ b, me, reload, onNavigate, onNested }: { b: Build; me?: Werk
       <>
         <div className="head">
           <strong>{b.plan?.title ?? b.title}</strong> <StatusBadge b={b} />
-          <span className="muted small">KI-Kosten bisher {usd(b.cost_usd)}</span>
+          <span className="muted small">AI costs to date {usd(b.cost_usd)}</span>
         </div>
         <Progress b={b} />
         <Steps b={b} />
@@ -153,8 +154,9 @@ function CardBody({ b, me, reload, onNavigate, onNested }: { b: Build; me?: Werk
       {b.error && <p className="small" style={{ whiteSpace: 'pre-wrap' }}>{b.error}</p>}
       {b.status === 'failed' && (
         <div className="actions">
-          <button className="btn secondary small" onClick={() => onNavigate(`werkstatt/${b.id}`)}>
-            Protokoll ansehen
+          <button className="btn secondary small" onClick={() => onNavigate(`workshop/${b.id}`)}>
+            
+            View the minutes
           </button>
         </div>
       )}
@@ -193,9 +195,9 @@ function Done({ b, reload, onNavigate, onNested }: { b: Build; reload: () => voi
       <AiLine ai={b.ai} />
       {diff && (
         <>
-          <h4>Das hat sich geändert (Version {diff.from} → {diff.to})</h4>
+          <h4>That has changed (version {diff.from} → {diff.to})</h4>
           <DiffList d={diff} />
-          {added.length > 0 && <p className="small">Die neue Version fragt zusätzliche Berechtigungen an – bitte beim Plugin bestätigen und aktivieren.</p>}
+          {added.length > 0 && <p className="small">The new version is requesting additional permissions – please confirm and activate them in the plugin.</p>}
         </>
       )}
       {b.plugin_id ? (
@@ -204,7 +206,7 @@ function Done({ b, reload, onNavigate, onNested }: { b: Build; reload: () => voi
         <>
           {(b.created ?? []).length > 0 && (
             <>
-              <h4>Angelegt</h4>
+              <h4>Created</h4>
               <ul>
                 {b.created!.map((c, i) => (
                   <li key={i} style={c.undone ? { textDecoration: 'line-through' } : undefined}>
@@ -215,12 +217,13 @@ function Done({ b, reload, onNavigate, onNested }: { b: Build; reload: () => voi
             </>
           )}
           <div className="actions">
-            <button className="btn secondary small" onClick={() => onNavigate(`werkstatt/${b.id}`)}>
-              Öffnen
+            <button className="btn secondary small" onClick={() => onNavigate(`workshop/${b.id}`)}>
+              
+              Open
             </button>
             {b.undoable && (
               <button className="btn ghost small" onClick={async () => (await act(() => api.post(`/api/werkstatt/builds/${b.id}/undo`), 'Undone')) && reload()}>
-                <Icon name="undo" size={14} /> Alles rückgängig machen
+                <Icon name="undo" size={14} />  Undo everything
               </button>
             )}
           </div>
@@ -254,13 +257,13 @@ function PluginPreview({ pluginId, onNavigate, onNested, onChanged, showBadges }
   useEffect(() => {
     window.dispatchEvent(new Event('pghl:agent-grew'));
   }, [p?.version, change, gone]);
-  if (gone) return <p className="muted small">Verworfen – das Plugin ist gelöscht.</p>;
+  if (gone) return <p className="muted small">Rejected – the plugin has been deleted.</p>;
   if (r.loading && !p) return <Spinner />;
-  if (!p) return <p className="muted small">{r.error || 'Das Plugin gibt es nicht mehr.'}</p>;
+  if (!p) return <p className="muted small">{r.error || 'The plugin is no longer available.'}</p>;
   const e = p.entries;
   const entry = e?.page ? { entry: 'page', title: e.page.title } : e?.widgets[0] ? { entry: `widget:${e.widgets[0].id}`, title: e.widgets[0].title } : e?.panels[0] ? { entry: `panel:${e.panels[0].id}`, title: e.panels[0].title, demo: true } : null;
   const active = p.versions.find((v) => v.active);
-  const open = () => onNavigate(e?.page ? `plugin/${p.id}` : `werkstatt/plugins/${p.id}`);
+  const open = () => onNavigate(e?.page ? `plugin/${p.id}` : `workshop/plugins/${p.id}`);
   const send = async () => {
     setBusy(true);
     const x = await act(() => api.post<{ id: string }>(`/api/werkstatt/plugins/${p.id}/change`, { feedback: text.trim() }));
@@ -272,7 +275,7 @@ function PluginPreview({ pluginId, onNavigate, onNested, onChanged, showBadges }
     }
   };
   const discard = async () => {
-    if (!confirmAsk(`„${p.name}“ mit allen Versionen endgültig löschen?`)) return;
+    if (!confirmAsk(`Permanently delete “${p.name}” along with all its versions?`)) return;
     if (await act(() => api.del(`/api/plugins/${p.id}`), 'Verworfen')) {
       void refreshPlugins();
       setGone(true);
@@ -282,7 +285,7 @@ function PluginPreview({ pluginId, onNavigate, onNested, onChanged, showBadges }
   const rollback = async () => {
     const x = await act(() => api.post<{ to: string }>(`/api/plugins/${p.id}/rollback`, {}));
     if (x) {
-      toast(`Zurückgerollt auf Version ${x.to}`);
+      toast(`Rolled back to version ${x.to}`);
       void refreshPlugins();
       void r.reload();
     }
@@ -291,7 +294,7 @@ function PluginPreview({ pluginId, onNavigate, onNested, onChanged, showBadges }
     <>
       <p className="small" style={{ margin: '6px 0 0' }}>
         {p.name} · Version {p.version}
-        {p.status !== 'active' && <> · <Badge tone="red">{p.status === 'killed' ? 'abgeschaltet' : p.status}</Badge></>}
+        {p.status !== 'active' && <> · <Badge tone="red">{p.status === 'killed' ? 'switched off' : p.status}</Badge></>}
       </p>
       {showBadges && <VersionBadges b={active?.badges} />}
       {entry && p.active_here && p.status === 'active' ? (
@@ -300,12 +303,12 @@ function PluginPreview({ pluginId, onNavigate, onNested, onChanged, showBadges }
         </div>
       ) : (
         <p className="muted small">
-          {entry ? 'Das Plugin ist gerade nicht aktiv.' : `Dieses Plugin hat keine Oberfläche – es läuft als ${[...(e?.actions ?? []).map((a) => `Automations-Schritt „${a.label}“`), ...(e?.jobs ?? []).map((j) => `Job „${j.label}“`)].join(', ') || 'Hintergrund-Logik'}.`}
+          {entry ? 'The plugin is currently not active.' : `This plugin has no user interface – it runs as ${[...(e?.actions ?? []).map((a) => `Automation step “${a.label}”`), ...(e?.jobs ?? []).map((j) => `Job “${j.label}”`)].join(', ') || 'Hintergrund-Logik'}.`}
         </p>
       )}
       <div className="actions" data-tour="agent-wk-actions">
         <button className="btn small" onClick={open}>
-          <Icon name="play" size={14} /> Öffnen
+          <Icon name="play" size={14} />  Open
         </button>
         {p.can_manage && p.status === 'active' && (
           <button className="btn secondary small" aria-expanded={change} onClick={() => setChange(!change)}>
@@ -314,25 +317,26 @@ function PluginPreview({ pluginId, onNavigate, onNested, onChanged, showBadges }
         )}
         {p.can_manage && p.versions.filter((v) => v.status === 'checked').length > 1 && (
           <button className="btn ghost small" onClick={rollback}>
-            <Icon name="undo" size={14} /> Version zurück
+            <Icon name="undo" size={14} />  Previous version
           </button>
         )}
         {p.can_manage && (
           <button className="btn ghost small" onClick={discard}>
-            Verwerfen
+            Discard
           </button>
         )}
       </div>
       {change && (
         <div style={{ marginTop: 8 }}>
-          <Textarea value={text} onChange={setText} rows={3} placeholder="what soll anders sein? z. B. Zeige the Karten dunkler and füge the Firma hinzu." />
-          {est.data && <p className="muted small">Geschätzte KI-Kosten: etwa {usd(est.data.typical_usd)}, höchstens {usd(est.data.max_usd)}. Die bisherige Version bleibt erhalten.</p>}
+          <Textarea value={text} onChange={setText} rows={3} placeholder="What should be different? For example, make the maps darker and add the company name." />
+          {est.data && <p className="muted small">Estimated AI costs: approximately {usd(est.data.typical_usd)}, at most {usd(est.data.max_usd)}. The previous version is preserved.</p>}
           <div className="actions">
             <button className="btn small" disabled={busy || text.trim().length < 5} onClick={send}>
-              <Icon name="hammer" size={14} /> Neue Version bauen
+              <Icon name="hammer" size={14} />  Build a new version
             </button>
             <button className="btn ghost small" onClick={() => setChange(false)}>
-              Abbrechen
+              
+              Cancel
             </button>
           </div>
         </div>

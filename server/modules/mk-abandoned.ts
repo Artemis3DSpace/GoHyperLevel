@@ -12,17 +12,17 @@ import { registerTriggers, type TriggerMeta } from '../services/wfx-kit.js';
  * It listens through the Stripe module's tap (app.services.stripeTaps) and never changes how Stripe events are processed.
  */
 
-export const ABANDONED_TAG = 'warenkorbabbruch';
+export const ABANDONED_TAG = 'abandoned-cart';
 
 const TRIGGER: TriggerMeta = {
   type: 'checkout.abandoned',
-  label: 'Checkout abgebrochen (Warenkorbabbruch)',
+  label: 'Checkout abandoned (abandoned cart)',
   category: 'payments',
-  summary: 'Jemand hat die Stripe-Bezahlseite eines Produkts geöffnet, aber nicht bezahlt – die Sitzung ist abgelaufen.',
-  doc: 'Stripe schließt eine unbezahlte Bezahlseite nach 24 Stunden und meldet „checkout.session.expired“ (das Ereignis muss im Stripe-Webhook aktiviert sein). Der Kontakt wird an seiner E-Mail-Adresse erkannt – bekannt ist sie, wenn er sie auf der Bezahlseite eingegeben hat oder der Kauf-Link zu einem Kontakt gehört. Unbekannte Adressen legen nur dann einen Kontakt an, wenn das unter Kampagnen → Zustellbarkeit → Einstellungen erlaubt ist. Der Kontakt bekommt den Tag „warenkorbabbruch“ (er wird beim Kauf wieder entfernt). Werbe-Mails brauchen auch hier eine gültige Einwilligung. {{event.product_name}}, {{event.recovery_url}} (Link zur Kaufseite), {{event.amount_cents}} und {{event.currency}} stehen im Ereignis.',
-  fields: [{ key: 'product_id', label: 'Produkt', type: 'text', help: 'Produkt-ID, leer = jedes' }],
-  sample: { productId: 'p1', product_name: 'Online-Kurs', amount_cents: 19700, currency: 'EUR', recovery_url: 'https://example.com/buy/online-kurs', checkoutId: 'cs_test_1' },
-  keywords: 'warenkorbabbruch abandoned cart checkout abgebrochen stripe kauf',
+  summary: 'Someone opened the Stripe payment page for a product but did not pay – the session expired.',
+  doc: 'Stripe closes an unpaid payment page after 24 hours and reports “checkout.session.expired” (the event must be enabled in the Stripe webhook). The contact is matched by email address – known if they entered it on the payment page or the buy link belongs to a contact. Unknown addresses only create a contact if permitted under Campaigns → Deliverability → Settings. The contact receives the tag “abandoned-cart” (removed on purchase). Marketing emails still require valid consent. {{event.product_name}}, {{event.recovery_url}} (link to the buy page), {{event.amount_cents}} and {{event.currency}} are available in the event.',
+  fields: [{ key: 'product_id', label: 'Product', type: 'text', help: 'Product ID, blank = any' }],
+  sample: { productId: 'p1', product_name: 'Online course', amount_cents: 19700, currency: 'EUR', recovery_url: 'https://example.com/buy/online-course', checkoutId: 'cs_test_1' },
+  keywords: 'abandoned cart checkout stripe purchase warenkorbabbruch',
 };
 
 const PAID = new Set(['paid', 'no_payment_required']);
@@ -36,7 +36,7 @@ export const mkAbandonedModule: Module = {
     app.services.workflowRecipes = {
       ...(app.services.workflowRecipes ?? {}),
       abandoned_checkout: {
-        name: 'Warenkorbabbruch-Serie',
+        name: 'Abandoned cart series',
         trigger: { type: 'checkout.abandoned', config: {} },
         settings: { allow_reentry: true },
         steps: ABANDONED_STEPS(),
@@ -60,18 +60,18 @@ export const mkAbandonedModule: Module = {
       if (!contactId && email) {
         const known = db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', locationId, email);
         contactId = known?.id ?? null;
-        if (!contactId && getSettings(app, locationId).abandoned.create_contacts) contactId = upsertContact(app, locationId, { email, name: session.customer_details?.name }, { source: 'Stripe: Checkout abgebrochen' }).contact.id;
+        if (!contactId && getSettings(app, locationId).abandoned.create_contacts) contactId = upsertContact(app, locationId, { email, name: session.customer_details?.name }, { source: 'Stripe: checkout abandoned' }).contact.id;
       }
       if (!contactId) return;
       // Bought in the meantime (another session, a payment link): nothing to remind.
       const bought = db.get('SELECT 1 FROM stripe_checkouts WHERE location_id = ? AND contact_id = ? AND product_id = ? AND status = ? AND paid_at >= ? LIMIT 1', locationId, contactId, md.product_id, 'paid', row?.created_at ?? '');
       if (bought) return;
       const product = db.get<{ name: string }>('SELECT name FROM products WHERE id = ? AND location_id = ?', md.product_id, locationId);
-      const name = String(product?.name ?? md.product_name ?? 'Produkt');
+      const name = String(product?.name ?? md.product_name ?? 'Product');
       const amount = Number(session.amount_total ?? row?.amount_cents ?? 0);
       const currency = String(session.currency ?? row?.currency ?? 'eur').toUpperCase();
       addTags(app, locationId, contactId, [ABANDONED_TAG]);
-      logActivity(app, locationId, contactId, 'checkout.abandoned', `Checkout abgebrochen: ${name}`);
+      logActivity(app, locationId, contactId, 'checkout.abandoned', `Checkout abandoned: ${name}`);
       app.events.emit(locationId, 'checkout.abandoned', {
         contactId,
         productId: md.product_id,

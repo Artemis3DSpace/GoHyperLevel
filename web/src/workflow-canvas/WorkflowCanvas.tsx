@@ -358,7 +358,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
       label: t('Insert here'),
       items: [
         { key: 'add', label: t('Add action …'), icon: 'plus', onSelect: () => setPicker(slot) },
-        { key: 'paste', label: t.plural(countSteps(ops.clip.steps), { one: 'Kopierten Schritt einfügen', other: 'Paste {n} copied steps' }), icon: 'copy', onSelect: () => void ops.paste(slot) },
+        { key: 'paste', label: t.plural(countSteps(ops.clip.steps), { one: 'Paste copied step', other: 'Paste {n} copied steps' }), icon: 'copy', onSelect: () => void ops.paste(slot) },
       ],
     });
   };
@@ -477,7 +477,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
         <span className="wfc-tile" style={{ '--tile': TILE[categoryOf(s.type)] ?? '#64748b' } as CSSProperties}>
           <Icon name={icon} size={18} />
         </span>
-        <button type="button" className="wfc-main" data-key={n.key} onFocus={() => setFocusKey(n.key)} aria-label={`${label}${s.name ? ` – ${s.name}` : ''}${s.disabled ? ` (${t('paused')})` : ''}${bad ? ` – ${t.plural(bad.length, { one: 'eine Angabe fehlt', other: '{n} settings missing' })}` : ''}`}>
+        <button type="button" className="wfc-main" data-key={n.key} onFocus={() => setFocusKey(n.key)} aria-label={`${label}${s.name ? ` – ${s.name}` : ''}${s.disabled ? ` (${t('paused')})` : ''}${bad ? ` – ${t.plural(bad.length, { one: '1 setting missing', other: '{n} settings missing' })}` : ''}`}>
           <span className="wfc-title">{label}</span>
           <span className="wfc-sub">{sub}</span>
         </button>
@@ -618,7 +618,7 @@ export function WorkflowCanvas(p: WorkflowCanvasProps) {
         <button type="button" className="btn small ghost" onClick={() => setHelp(true)} aria-label={t('Keyboard shortcuts')} title={t('Keyboard shortcuts (?)')}>
           ⌨
         </button>
-        {showStats && <span className="wfc-hint">{t.plural(p.runs?.runs?.length ?? 0, { one: 'Zahlen aus dem letzten Lauf', other: 'Numbers from the latest {n} runs' })}</span>}
+        {showStats && <span className="wfc-hint">{t.plural(p.runs?.runs?.length ?? 0, { one: 'Numbers from the latest run', other: 'Numbers from the latest {n} runs' })}</span>}
       </div>
 
       <div className="wfc-corner wfc-ui">

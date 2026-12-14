@@ -91,8 +91,8 @@ describe('a domain that is set up correctly', () => {
     const r = await run(good());
     expect(r.status).toBe('ok');
     expect(r.checks.map((c) => [c.key, c.status])).toEqual([['spf', 'ok'], ['dkim', 'ok'], ['dmarc', 'ok'], ['mx', 'ok']]);
-    expect(by(r, 'dkim').summary).toContain('Alle 2');
-    expect(r.summary).toContain('Alles in Ordnung');
+    expect(by(r, 'dkim').summary).toContain('All 2');
+    expect(r.summary).toContain('Everything’s fine');
   });
 });
 
@@ -100,19 +100,19 @@ describe('what is missing, in German, with records to copy', () => {
   it('an empty domain fails with a record for every check', async () => {
     const r = await run(new Zone());
     expect(r.status).toBe('fail');
-    expect(by(r, 'spf')).toMatchObject({ status: 'fail', summary: 'Kein SPF-Eintrag gefunden' });
+    expect(by(r, 'spf')).toMatchObject({ status: 'fail', summary: 'No SPF entry found' });
     expect(by(r, 'spf').records[0]).toMatchObject({ type: 'TXT', host: '@', value: 'v=spf1 include:spf.brevo.com ~all' });
     expect(by(r, 'dkim').status).toBe('fail');
     expect(by(r, 'dkim').records.map((x) => x.host)).toEqual(['brevo1._domainkey', 'brevo2._domainkey']);
     expect(by(r, 'dmarc').records[0]).toMatchObject({ host: '_dmarc', value: 'v=DMARC1; p=none; rua=mailto:dmarc@kunde.de; fo=1' });
     expect(by(r, 'mx').status).toBe('fail');
     for (const c of r.checks) expect(c.steps.length, c.key).toBeGreaterThanOrEqual(2);
-    expect(r.summary).toContain('SPF, DKIM, DMARC, MX (Empfang) müssen repariert werden');
+    expect(r.summary).toContain('SPF, DKIM, DMARC, MX (Receiving) must be repaired');
   });
   it('SPF: two records, +all, too many lookups, missing provider include, no ending', async () => {
     let z = good();
     z.txt['kunde.de'] = ['v=spf1 include:spf.brevo.com ~all', 'v=spf1 mx -all'];
-    expect(by(await run(z), 'spf')).toMatchObject({ status: 'fail', summary: '2 SPF-Einträge – erlaubt ist genau einer' });
+    expect(by(await run(z), 'spf')).toMatchObject({ status: 'fail', summary: '2 SPF entries – exactly one is permitted' });
     z = good();
     z.txt['kunde.de'] = ['v=spf1 include:spf.brevo.com +all'];
     expect(by(await run(z), 'spf').status).toBe('fail');
@@ -121,7 +121,7 @@ describe('what is missing, in German, with records to copy', () => {
     z.txt['a.example'] = ['v=spf1 ' + Array.from({ length: 10 }, (_, i) => `include:i${i}.example`).join(' ') + ' ~all'];
     const many = by(await run(z), 'spf');
     expect(many.status).toBe('fail');
-    expect(many.problems[0]).toContain('DNS-Abfragen');
+    expect(many.problems[0]).toContain('DNS queries');
     z = good();
     z.txt['kunde.de'] = ['v=spf1 include:_spf.google.com ~all'];
     z.txt['_spf.google.com'] = ['v=spf1 ip4:1.1.1.0/24 ~all'];
@@ -136,17 +136,17 @@ describe('what is missing, in German, with records to copy', () => {
     const z = good();
     z.txt['kunde.de'] = ['v=spf1 mx ~all'];
     expect(by(await run(z, 'ses'), 'spf').status).toBe('ok');
-    expect(by(await run(z, 'resend'), 'spf').summary).toContain('Unterdomain');
+    expect(by(await run(z, 'resend'), 'spf').summary).toContain('subdomain');
   });
   it('DKIM: partial, revoked, weak and strong keys', async () => {
     let z = good();
     delete z.txt['brevo2._domainkey.kunde.de'];
     delete z.cname['brevo2._domainkey.kunde.de'];
-    expect(by(await run(z), 'dkim')).toMatchObject({ status: 'warn', summary: '1 von 2 DKIM-Einträgen vorhanden' });
+    expect(by(await run(z), 'dkim')).toMatchObject({ status: 'warn', summary: '1 of 2 DKIM records present' });
     z = good();
     z.txt['brevo1._domainkey.kunde.de'] = ['v=DKIM1; k=rsa; p='];
     z.txt['brevo2._domainkey.kunde.de'] = ['v=DKIM1; k=rsa; p='];
-    expect(by(await run(z), 'dkim')).toMatchObject({ status: 'fail', summary: 'DKIM-Schlüssel wurde zurückgezogen' });
+    expect(by(await run(z), 'dkim')).toMatchObject({ status: 'fail', summary: 'DKIM key has been revoked' });
     z = good();
     z.txt['brevo1._domainkey.kunde.de'] = [`v=DKIM1; k=rsa; p=${KEY1024}`];
     const weak = by(await run(z), 'dkim');
@@ -157,7 +157,7 @@ describe('what is missing, in German, with records to copy', () => {
     const z = good();
     z.txt['resend._domainkey.kunde.de'] = [`p=${KEY2048}`];
     expect(by(await run(z, 'resend'), 'dkim').status).toBe('ok');
-    expect(by(await run(good(), 'postmark'), 'dkim')).toMatchObject({ status: 'unknown', summary: 'Selektor fehlt – bitte aus Postmark eintragen' });
+    expect(by(await run(good(), 'postmark'), 'dkim')).toMatchObject({ status: 'unknown', summary: 'Selector missing – please enter from Postmark' });
     z.txt['20240101120000pm._domainkey.kunde.de'] = [`k=rsa; p=${KEY2048}`];
     expect(by(await run(z, 'postmark', { selector: '20240101120000pm' }), 'dkim').status).toBe('ok');
     const s = good();
@@ -173,14 +173,14 @@ describe('what is missing, in German, with records to copy', () => {
     z.txt['t1._domainkey.kunde.de'] = [`p=${KEY2048}`];
     z.cname['t1._domainkey.kunde.de'] = ['t1.dkim.amazonses.com'];
     const r = by(await run(z, 'ses', { facts }), 'dkim');
-    expect(r).toMatchObject({ status: 'warn', summary: '1 von 3 DKIM-Einträgen vorhanden' });
+    expect(r).toMatchObject({ status: 'warn', summary: '1 of 3 DKIM records present' });
     expect(r.records).toHaveLength(3);
     expect(r.records[1]).toMatchObject({ type: 'CNAME', host: 't2._domainkey', value: 't2.dkim.amazonses.com' });
   });
   it('DMARC: monitoring only, no reports, inherited from the parent, duplicates', async () => {
     let z = good();
     z.txt['_dmarc.kunde.de'] = ['v=DMARC1; p=none; rua=mailto:x@kunde.de'];
-    expect(by(await run(z), 'dmarc')).toMatchObject({ status: 'warn', summary: 'DMARC im Beobachtungsmodus (p=none)' });
+    expect(by(await run(z), 'dmarc')).toMatchObject({ status: 'warn', summary: 'DMARC in observation mode (p=none)' });
     z = good();
     z.txt['_dmarc.kunde.de'] = ['v=DMARC1; p=quarantine'];
     const norua = by(await run(z), 'dmarc');
@@ -193,7 +193,7 @@ describe('what is missing, in German, with records to copy', () => {
     z.txt['kunde.de'] = z.txt['kunde.de'];
     z.txt['_dmarc.kunde.de'] = ['v=DMARC1; p=reject; rua=mailto:a@kunde.de'];
     const sub = await checkDomain(z, { domain: 'mail.kunde.de', provider: 'brevo' });
-    expect(by(sub, 'dmarc')).toMatchObject({ status: 'ok', summary: 'DMARC aktiv: p=reject (geerbt von kunde.de)' });
+    expect(by(sub, 'dmarc')).toMatchObject({ status: 'ok', summary: 'DMARC active: p=reject (inherited from kunde.de)' });
     z = good();
     z.txt['_dmarc.kunde.de'] = ['v=DMARC1; p=none', 'v=DMARC1; p=reject'];
     expect(by(await run(z), 'dmarc').status).toBe('fail');
@@ -214,7 +214,7 @@ describe('what is missing, in German, with records to copy', () => {
     const z = good();
     z.failing.add('_dmarc.kunde.de');
     const r = await run(z);
-    expect(by(r, 'dmarc')).toMatchObject({ status: 'unknown', summary: 'DNS-Abfrage fehlgeschlagen' });
+    expect(by(r, 'dmarc')).toMatchObject({ status: 'unknown', summary: 'DNS query failed' });
     expect(by(r, 'spf').status).toBe('ok');
     expect(r.status).toBe('unknown');
   });
@@ -301,7 +301,7 @@ describe('API: domains, status, check, send dialog', () => {
     expect((await t.api.post('/api/mail-domains', { domain: 'kunde.de', selector: 'a b' })).status).toBe(400);
     const add = await t.api.post('/api/mail-domains', { domain: 'Kunde.de' });
     expect(add.status).toBe(200);
-    expect(add.data).toMatchObject({ domain: 'kunde.de', status: 'new', summary: 'Noch nicht geprüft' });
+    expect(add.data).toMatchObject({ domain: 'kunde.de', status: 'new', summary: 'Not yet checked' });
     expect((await t.api.post('/api/mail-domains', { domain: 'kunde.de' })).status).toBe(400);
   });
 

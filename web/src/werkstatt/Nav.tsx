@@ -53,12 +53,12 @@ export function WerkstattNav() {
   return (
     <div className="nav-sub" data-tour="wk-nav-notes">
       {pending > 0 && (
-        <Link to="werkstatt/approvals">
-          <Icon name="ok" size={15} /> {pending} zur Freigabe
+        <Link to="workshop/approvals">
+          <Icon name="ok" size={15} /> {pending}  for approval
         </Link>
       )}
       {unread > 0 && (
-        <Link to="werkstatt">
+        <Link to="workshop">
           <Icon name="notify" size={15} /> {unread} neu
         </Link>
       )}

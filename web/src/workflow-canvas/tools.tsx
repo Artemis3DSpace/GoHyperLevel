@@ -89,14 +89,14 @@ export function IssueNote({ issues }: { issues?: Issue[] }) {
 /** After a save: how many settings are still missing (the steps show them in red). */
 export function announceIssues(n: number) {
   const t = tr('wfcanvas');
-  if (n) toast(t.plural(n, { one: 'Eine Angabe fehlt noch – rot markiert', other: '{n} settings are still missing – marked in red' }));
+  if (n) toast(t.plural(n, { one: '1 setting is still missing – marked in red', other: '{n} settings are still missing – marked in red' }));
 }
 
 /** Activating with incomplete steps asks first (saving a draft never does). */
 export function confirmActivate(stepsWithIssues: number): boolean {
   if (!stepsWithIssues) return true;
   const t = tr('wfcanvas');
-  return confirmAsk(t.plural(stepsWithIssues, { one: 'a Schritt is unvollständig and würde beim Ausführen fehlschlagen. Trotzdem aktivieren?', other: '{n} steps are incomplete and would fail when they run. Activate anyway?' }));
+  return confirmAsk(t.plural(stepsWithIssues, { one: '1 step is incomplete and would fail when it runs. Activate anyway?', other: '{n} steps are incomplete and would fail when they run. Activate anyway?' }));
 }
 
 // --- operations ----------------------------------------------------------------------------------------
@@ -144,7 +144,7 @@ export function useStepOps({ workflowId, steps, onSteps, onSelect }: { workflowI
       const step = findStep(steps, id);
       if (!step) return;
       const n = await act(() => copySteps(workflowId, [step]));
-      if (n) toast(t.plural(n, { one: 'Schritt kopiert – in diesem or einem anderen Workflow einfügen', other: '{n} steps copied – paste them in this or another workflow' }));
+      if (n) toast(t.plural(n, { one: 'Step copied – paste it in this or another workflow', other: '{n} steps copied – paste them in this or another workflow' }));
     },
     duplicate: (id) => {
       const r = duplicateStep(steps, id);
@@ -173,7 +173,7 @@ export function useStepOps({ workflowId, steps, onSteps, onSelect }: { workflowI
       onSteps(insertAt(steps, slot, r.steps));
       if (r.steps[0]) onSelect?.(r.steps[0].id);
       if (r.warnings.length) setWarnings(r.warnings);
-      else toast(t.plural(countSteps(r.steps), { one: 'Schritt eingefügt – Speichern not vergessen', other: '{n} steps pasted – don’t forget to save' }));
+      else toast(t.plural(countSteps(r.steps), { one: 'Step pasted – don’t forget to save', other: '{n} steps pasted – don’t forget to save' }));
     },
     warnings,
     clearWarnings: () => setWarnings([]),

@@ -63,7 +63,7 @@ export function RetryAll({ workflowId, count, onDone }: { workflowId: string; co
   if (!count) return null;
   return (
     <div className="qw-box" style={{ marginBottom: 10 }}>
-      <strong>{t.plural(count, { one: '1 Lauf ist fehlgeschlagen.', other: '{n} runs have failed.' })}</strong>{' '}
+      <strong>{t.plural(count, { one: '1 run has failed.', other: '{n} runs have failed.' })}</strong>{' '}
       <button
         className="btn small"
         onClick={async () => {

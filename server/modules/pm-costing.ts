@@ -158,17 +158,17 @@ export const pmCostingModule: Module = {
     registerTriggers(app, [
       {
         type: 'project.budget_threshold',
-        label: 'Projekt-Budget: Schwelle erreicht',
+        label: 'Project budget: threshold reached',
         category: 'sales',
-        summary: 'Ein Projekt hat eine Budget-Schwelle erreicht (z. B. 80 % oder 100 % der Stunden oder des Geld-Budgets).',
-        doc: '{{event.project.name}}, {{event.kind}} (hours oder amount), {{event.threshold}} (Schwelle in %), {{event.percent}}, {{event.used}} und {{event.budget}} (Stunden bzw. Cent). Startet für den Kunden des Projekts – Projekte ohne Kunde starten keinen Workflow.',
+        summary: 'A project has reached a budget threshold (e.g. 80 per cent or 100 per cent of the hours or the monetary budget).',
+        doc: '{{event.project.name}}, {{event.kind}} (hours or amount), {{event.threshold}} (threshold in %), {{event.percent}}, {{event.used}} and {{event.budget}} (hours or pence). Triggers for the project’s client – projects without a client do not trigger a workflow.',
         fields: [
-          { key: 'project_id', label: 'Nur für Projekt (ID)', type: 'text' },
+          { key: 'project_id', label: 'For project (ID) only', type: 'text' },
           { key: 'kind', label: 'Budget', type: 'select', options: [['', 'Stunden oder Geld'], ['hours', 'Stunden'], ['amount', 'Geld']] },
-          { key: 'threshold', label: 'Nur bei Schwelle (%)', type: 'number', placeholder: 'z. B. 100' },
+          { key: 'threshold', label: 'Only at the threshold (%)', type: 'number', placeholder: 'z. B. 100' },
         ],
         sample: { contactId: 'c1', projectId: 'p1', project: { id: 'p1', name: 'Website-Relaunch' }, kind: 'hours', threshold: 80, percent: 82.5, used: 33, budget: 40, unit: 'hours' },
-        keywords: 'budget projekt stunden kontingent schwelle überschritten warnung kosten',
+        keywords: 'budget project hours quota threshold exceeded warning costs',
       },
     ]);
     app.services.workflowTriggerFilters = {

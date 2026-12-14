@@ -181,7 +181,7 @@ describe('assignment, status, snooze, priority', () => {
     expect(r.data.timeline.at(-1)).toMatchObject({ type: 'assigned' });
     await settle();
     expect(events.at(-1)).toMatchObject({ conversationId: id, assigneeId: ids.anna, via: 'user' });
-    expect(pushes.some((p) => p.userIds?.includes(ids.anna) && /zugewiesen/.test(p.title))).toBe(true);
+    expect(pushes.some((p) => p.userIds?.includes(ids.anna) && /assigned/.test(p.title))).toBe(true);
     expect(audit('inbox.assign%').length).toBeGreaterThanOrEqual(0);
     expect(audit('conversations.%').length + audit('inbox.%').length).toBeGreaterThan(0);
     const mine = (await anna('GET', '/api/conversations?view=mine')).data as any[];
@@ -195,7 +195,7 @@ describe('assignment, status, snooze, priority', () => {
     expect((await ben('POST', `/api/inbox/conversations/${id}/assign`, { user_id: null })).data.assignee_id).toBeNull();
     const refused = await t.api.post(`/api/inbox/conversations/${id}/assign`, { user_id: ids.cleo });
     expect(refused.status).toBe(400);
-    expect(refused.data.error).toMatch(/Zugriff/);
+    expect(refused.data.error).toMatch(/access/);
     expect((await t.api.post(`/api/inbox/conversations/${id}/assign`, {})).status).toBe(400);
   });
 
@@ -238,7 +238,7 @@ describe('assignment, status, snooze, priority', () => {
     await tick(new Date(Date.now() + 3601_000));
     expect(conv(id).snoozed_until).toBeNull();
     expect(((await t.api.get('/api/conversations?view=open')).data as any[]).map((c) => c.id)).toContain(id);
-    expect(pushes.some((p) => /Wieder da/.test(p.title) && p.userIds?.includes(ids.anna))).toBe(true);
+    expect(pushes.some((p) => /Back again/.test(p.title) && p.userIds?.includes(ids.anna))).toBe(true);
     // a message of the contact wakes it right away
     await t.api.post(`/api/inbox/conversations/${id}/snooze`, { until });
     await inbound(email, 'Hallo? Bitte antworten');
@@ -262,7 +262,7 @@ describe('assignment, status, snooze, priority', () => {
     const b = await inbound();
     const r = await t.api.post('/api/inbox/bulk', { ids: [a, b, 'gibtsnicht'], action: 'assign', user_id: ids.ben });
     expect(r.data.updated).toBe(2);
-    expect(r.data.skipped).toEqual([{ id: 'gibtsnicht', error: 'Konversation nicht gefunden' }]);
+    expect(r.data.skipped).toEqual([{ id: 'gibtsnicht', error: 'Conversation not found' }]);
     expect(conv(a).assignee_id).toBe(ids.ben);
     expect((await t.api.post('/api/inbox/bulk', { ids: [a, b], action: 'close' })).data.updated).toBe(2);
     expect(conv(b).inbox_status).toBe('closed');
@@ -282,7 +282,7 @@ describe('internal notes', () => {
     expect(r.data.mentioned).toEqual([ids.ben]);
     expect(r.data.body).toContain(`[@Ben Weber](user:${ids.ben})`);
     await settle();
-    expect(pushes.some((p) => p.userIds?.includes(ids.ben) && /erwähnt/.test(p.title))).toBe(true);
+    expect(pushes.some((p) => p.userIds?.includes(ids.ben) && /mentioned/.test(p.title))).toBe(true);
     // never in the conversation's messages, never sent to the contact
     const msgs = (await t.api.get(`/api/conversations/${id}/messages`)).data;
     expect(JSON.stringify(msgs.messages)).not.toContain('Angebot prüfen');
@@ -356,7 +356,7 @@ describe('automatic assignment', () => {
     });
     const sms = await inbound(undefined, 'Hallo per SMS', 'sms');
     expect(conv(sms)).toMatchObject({ assignee_id: ids.ben, priority: 'high' });
-    expect(t.app.db.get<any>(`SELECT body FROM inbox_timeline WHERE conversation_id = ? AND type = 'assigned'`, sms)?.body).toContain('Regel „SMS an Ben“');
+    expect(t.app.db.get<any>(`SELECT body FROM inbox_timeline WHERE conversation_id = ? AND type = 'assigned'`, sms)?.body).toContain('Rule “SMS an Ben”');
     // tagged contact
     const vip = (await t.api.post('/api/contacts', { email: `vip${++n}@example.com`, first_name: 'Vera', tags: ['vip'] })).data;
     await inbound(vip.email);
@@ -431,7 +431,7 @@ describe('answer timers', () => {
     await tick(new Date(Date.now() + 40 * 60_000));
     expect(conv(id).sla_state).toBe('warning');
     expect(((await t.api.get('/api/conversations?view=sla')).data as any[]).map((c) => c.id)).toContain(id);
-    expect(pushes.some((p) => /läuft bald ab/.test(p.title) && p.userIds?.includes(ids.anna))).toBe(true);
+    expect(pushes.some((p) => /Reply due soon/.test(p.title) && p.userIds?.includes(ids.anna))).toBe(true);
     // 70 minutes: breached – once
     pushes.length = 0;
     await tick(new Date(Date.now() + 70 * 60_000));
@@ -439,7 +439,7 @@ describe('answer timers', () => {
     expect(conv(id).sla_state).toBe('breached');
     expect(breaches.filter((b) => b.conversationId === id)).toHaveLength(1);
     expect(breaches.find((b) => b.conversationId === id)).toMatchObject({ slaKind: 'first', assigneeId: ids.anna });
-    expect(pushes.filter((p) => /überfällig/.test(p.title))).toHaveLength(1);
+    expect(pushes.filter((p) => /overdue/i.test(p.title))).toHaveLength(1);
     expect(audit('inbox.sla_breached').length).toBeGreaterThan(0);
     const viewRow = ((await t.api.get('/api/conversations?view=sla')).data as any[]).find((c) => c.id === id);
     expect(viewRow.sla).toMatchObject({ state: 'breached', kind: 'first' });

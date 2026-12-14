@@ -21,10 +21,11 @@ export function PluginActionStep({ step, set }: { step: any; set: (p: any) => vo
     <>
       {l.data && !actions.length && (
         <p className="muted small">
-          Noch kein Plugin mit Automations-Schritt ist für den ganzen Sub-Account aktiv. In der <Link to="werkstatt">{NAMES.werkstatt}</Link> oder im <Link to="marktplatz">{NAMES.marktplatz}</Link> findest du welche.
+          
+          No plugin with an automation step is currently active for the entire sub-account. You can find some in <Link to="workshop">{NAMES.werkstatt}</Link> or in <Link to="marktplatz">{NAMES.marktplatz}</Link>.
         </p>
       )}
-      <Field label="Plugin-Aktion" hint="Es laufen nur Plugins, the for the ganzen Sub-Account set up are – never private.">
+      <Field label="Plugin action" hint="Only plugins enabled for the entire sub-account are listed – never private ones.">
         <Select
           value={key}
           onChange={(v) => {
@@ -32,7 +33,7 @@ export function PluginActionStep({ step, set }: { step: any; set: (p: any) => vo
             set({ plugin, action, input: {} });
           }}
           options={actions.map((a) => [`${a.plugin}::${a.action}`, `${a.plugin_name}: ${a.label}`] as [string, string])}
-          placeholder="Aktion wählen"
+          placeholder="Select a promotion"
         />
       </Field>
       {cur?.fields.map((f) => (

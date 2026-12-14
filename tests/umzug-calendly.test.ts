@@ -22,7 +22,7 @@ describe('Calendly: pure parts', () => {
   it('reads uuids and locations', () => {
     expect(uuidOf('https://api.calendly.com/event_types/ABC-1')).toBe('ABC-1');
     expect(locationText({ type: 'zoom_conference' })).toBe('Zoom');
-    expect(locationText({ type: 'physical', location: 'Musterstr. 1' })).toBe('Vor Ort: Musterstr. 1');
+    expect(locationText({ type: 'physical', location: 'Musterstr. 1' })).toBe('In person: Musterstr. 1');
     expect(locationText(undefined)).toBe('');
   });
   it('turns rules into weekly hours and date-specific hours', () => {
@@ -33,20 +33,20 @@ describe('Calendly: pure parts', () => {
   });
   it('builds a calendar from an event type', () => {
     const c = calendarOf(fake.eventTypes[1], undefined, 'Europe/Berlin');
-    expect(c).toMatchObject({ ext: 'et:ET2', name: 'Beratung vor Ort', duration: 60, timezone: 'Europe/Berlin', location: 'Vor Ort: Musterstr. 1, 10115 Berlin' });
+    expect(c).toMatchObject({ ext: 'et:ET2', name: 'Beratung vor Ort', duration: 60, timezone: 'Europe/Berlin', location: 'In person: Musterstr. 1, 10115 Berlin' });
     expect(c.description).toContain('Round Robin');
-    expect(c.description).toContain('bei Calendly deaktiviert');
+    expect(c.description).toContain('disabled in Calendly');
   });
   it('builds an appointment per invitee with answers, location and cancellation in the notes', () => {
     const a = appointmentOf(fake.events[0], fake.invitees.E1[0], 'et:ET1');
     expect(a).toMatchObject({ ext: 'E1:I1', calendar: 'et:ET1', title: 'Erstgespräch – Anna Alt', status: 'confirmed', contact: 'i:anna@example.com' });
-    expect(a.notes).toContain('Ort: Zoom: https://zoom.us/j/123');
+    expect(a.notes).toContain('Location: Zoom: https://zoom.us/j/123');
     expect(a.notes).toContain('Worum geht es?: Preise');
-    expect(a.notes).toContain('Notizen: Preise besprochen');
-    expect(a.notes).toContain('Gastgeber: Chef');
+    expect(a.notes).toContain('Notes: Preise besprochen');
+    expect(a.notes).toContain('Host: Chef');
     const c = appointmentOf(fake.events[1], fake.invitees.E2[0], 'et:ET1');
     expect(c.status).toBe('cancelled');
-    expect(c.notes).toContain('Abgesagt von Anna Alt: Krank');
+    expect(c.notes).toContain('Cancelled by Anna Alt: Krank');
     expect(appointmentOf(fake.events[3], undefined, 'et:ET9')).toMatchObject({ ext: 'E4', title: 'Altes Format', contact: undefined });
   });
   it('builds a contact that has given no advertising consent', () => {
@@ -103,13 +103,13 @@ describe('Calendly: import', () => {
     expect(b.color).toBe('#2563eb');
     expect(cal('Gelöscht')).toBeUndefined();
     // an event type that is gone still has events: a stand-in calendar
-    expect(cal('Termine „Altes Format“')).toBeTruthy();
+    expect(cal('Appointments “Altes Format”')).toBeTruthy();
   });
 
   it('imports one appointment per invitee, cancelled ones marked, without reminders', () => {
     const list = appts();
     expect(list.map((a: any) => [a.title, a.status, a.cal])).toEqual([
-      ['Altes Format', 'confirmed', 'Termine „Altes Format“'],
+      ['Altes Format', 'confirmed', 'Appointments “Altes Format”'],
       ['Erstgespräch – Anna Alt', 'confirmed', 'Erstgespräch'],
       ['Erstgespräch – Anna Alt', 'cancelled', 'Erstgespräch'],
       ['Beratung vor Ort – Ben Bau', 'confirmed', 'Beratung vor Ort'],
@@ -119,7 +119,7 @@ describe('Calendly: import', () => {
     expect(a).toMatchObject({ start_at: '2024-05-02T09:00:00.000Z', end_at: '2024-05-02T09:30:00.000Z', reminder_sent: 1, source: 'Import: Calendly', created_at: '2024-04-20T10:05:00.000Z' });
     expect(a.manage_token.length).toBeGreaterThan(10);
     expect(a.notes).toContain('Worum geht es?: Preise');
-    expect(list[2].notes).toContain('Abgesagt von Anna Alt: Krank');
+    expect(list[2].notes).toContain('Cancelled by Anna Alt: Krank');
     expect(list[0].contact_id).toBeNull();
     expect(h.lines(imported).appointments.created).toBe(5);
   });
@@ -128,7 +128,7 @@ describe('Calendly: import', () => {
     const anna = h.email('anna@example.com');
     expect(anna).toMatchObject({ first_name: 'Anna', last_name: 'Alt', phone: '+49301234567' });
     expect(appts().filter((a: any) => a.contact_id === anna.id)).toHaveLength(2);
-    expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'declined', source_label: 'Umzug aus Calendly' }]);
+    expect(h.ledger('ben@example.com')).toMatchObject([{ action: 'declined', source_label: 'Moving from Calendly' }]);
     expect(h.count('messages')).toBe(0);
     expect(h.lines(imported).contacts.created).toBe(3);
   });
@@ -174,7 +174,7 @@ describe('Calendly: undo', () => {
     const job = await h.undo(imported.id);
     expect(job.undo.deleted).toMatchObject({ appointments: 5, calendars: 2, contacts: 3 });
     expect(job.undo.kept).toMatchObject({ calendars: 1 });
-    expect(job.undo.notes.join(' ')).toContain('Ein Kalender bleibt');
+    expect(job.undo.notes.join(' ')).toContain('A calendar is kept');
     expect(cal('Beratung vor Ort')).toBeTruthy();
     expect(h.count('appointments')).toBe(1);
     expect(h.email('ben@example.com')).toBeUndefined();

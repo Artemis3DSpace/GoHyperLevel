@@ -13,9 +13,9 @@ import { walk, type Step } from '../services/workflow-engine.js';
 
 const FIELD = {
   key: 'auto_winner',
-  label: 'Gewinner automatisch übernehmen',
+  label: 'Automatically adopt winner',
   type: 'bool' as const,
-  help: 'Ab 100 Kontakten je Pfad und einem signifikanten Vorsprung bei den erreichten Zielen bekommt der beste Pfad 100 %.',
+  help: 'From 100 contacts per path and a significant lead in goals reached, the best path receives 100%.',
 };
 const EVERY_MS = 10 * 60_000;
 
@@ -54,7 +54,7 @@ export const splitWinnerModule: Module = {
     const counts = (workflowId: string, stepId: string): PathCount[] =>
       db.all<PathCount>(
         `SELECT s.variant AS "index", s.name AS name, COUNT(*) AS assigned,
-                SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(r.log) j WHERE json_extract(j.value, '$.type') IN ('goal','goal_jump') AND json_extract(j.value, '$.result') LIKE 'erreicht%') THEN 1 ELSE 0 END) AS goals
+                SUM(CASE WHEN EXISTS (SELECT 1 FROM json_each(r.log) j WHERE json_extract(j.value, '$.type') IN ('goal','goal_jump') AND (json_extract(j.value, '$.result') LIKE 'reached%' OR json_extract(j.value, '$.result') LIKE 'erreicht%')) THEN 1 ELSE 0 END) AS goals
          FROM wfx_split s JOIN workflow_runs r ON r.id = s.run_id
          WHERE s.workflow_id = ? AND s.step_id = ? GROUP BY s.variant, s.name ORDER BY s.variant`,
         workflowId,

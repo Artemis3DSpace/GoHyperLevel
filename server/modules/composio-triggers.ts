@@ -318,11 +318,11 @@ function workflowRecipes(app: App) {
   app.services.workflowRecipes = {
     ...(app.services.workflowRecipes ?? {}),
     composio_event: {
-      name: 'App-Ereignis: Kontakt taggen + Aufgabe',
+      name: 'App event: tag contact + task',
       trigger: { type: APP_EVENT, config: {} },
       steps: [
-        { type: 'add_tag', tags: ['app-ereignis'] },
-        { type: 'create_task', title: 'Neues Ereignis aus {{event.app}} für {{contact.name}} prüfen', due_in_days: 0 },
+        { type: 'add_tag', tags: ['app-event'] },
+        { type: 'create_task', title: 'Check new event from {{event.app}} for {{contact.name}}', due_in_days: 0 },
       ],
     },
   };

@@ -63,7 +63,7 @@ describe('ClickUp: connect and preview', () => {
     expect(total('lists')).toBe(3);
     expect(total('tasks')).toBe(4);
     expect(total('docs')).toBe(2);
-    expect(r.data.warnings.join(' ')).toContain('100 Anfragen pro Minute');
+    expect(r.data.warnings.join(' ')).toContain('100 requests per minute');
   });
 });
 
@@ -81,7 +81,7 @@ describe('ClickUp: import', () => {
     expect(imported.status, imported.error).toBe('done');
     const p = project('Marketing › Backlog')!;
     expect(p.description).toContain('Alles Offene');
-    expect(p.description).toContain('Space „Marketing“');
+    expect(p.description).toContain('From ClickUp: Space “Marketing”');
     const st = h.q('SELECT name, category, color FROM pm_statuses WHERE location_id = ? AND project_id = ? ORDER BY position', p.id);
     expect(st.map((s: any) => [s.name, s.category])).toEqual([['to do', 'todo'], ['in progress', 'active'], ['review', 'active'], ['complete', 'done'], ['closed', 'done']]);
     expect(h.q('SELECT label, type FROM pm_custom_fields WHERE location_id = ? AND project_id = ? ORDER BY position', p.id).map((f: any) => [f.label, f.type])).toHaveLength(6);
@@ -102,7 +102,7 @@ describe('ClickUp: import', () => {
     expect(JSON.parse(t1.checklists)[0].items.map((i: any) => [i.text, i.done])).toEqual([['Briefing', true], ['Budget', false], ['Budget › Freigabe', false]]);
     expect(t1.description).toContain('**Ziel**: Reichweite');
     expect(t1.description).toContain('https://app.clickup.com/t/t1');
-    expect(t1.description).toContain('Zuständig dort: Ben Fremd');
+    expect(t1.description).toContain('Person in charge there: Ben Fremd');
     expect(h.t.app.db.all('SELECT user_id FROM pm_assignees WHERE task_id = ?', t1.id)).toHaveLength(1);
     const sub = list[1];
     expect(sub).toMatchObject({ parent_id: t1.id, done: 1, status_name: 'complete' });

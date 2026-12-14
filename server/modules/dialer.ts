@@ -69,13 +69,13 @@ const LOCK_MS = 10 * 60_000;
 const TRIGGERS: TriggerMeta[] = [
   {
     type: 'dialer.disposition',
-    label: 'Power-Dialer: Anruf abgeschlossen',
+    label: 'Power Dialler: call completed',
     category: 'messages',
     summary: 'A call from a call list was closed with an outcome (interested, callback, no answer, do not call again…).',
     doc: 'Starts after every completed call in the power dialler. {{event.disposition}} is the outcome key, {{event.label}} its name, {{event.positive}} whether it was a good call, {{event.note}} the note. Typical: confirmation SMS for “Appointment booked”, a task or opportunity for “Interested”, a tag for “Wrong number”.',
     fields: [{ key: 'disposition', label: 'Outcome (key)', type: 'text', placeholder: 'e.g. booked – empty = any' }],
     sample: { disposition: 'booked', label: 'Appointment booked', positive: true, note: 'Appointment on Thursday', listId: 'l1' },
-    keywords: 'anruf power dialer ergebnis disposition rückruf vertrieb telefon',
+    keywords: 'call power dialer dialler outcome disposition callback sales phone',
   },
 ];
 

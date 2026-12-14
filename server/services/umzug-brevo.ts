@@ -83,12 +83,12 @@ export function brevoConsent(c: Json): { consent: Consent; native?: string; proo
   if (c.emailBlacklisted) {
     consent = 'blocked';
     native = 'blocklisted';
-    proof.push({ basis: 'revoked', at: toIso(c.modifiedAt), reason: 'steht bei Brevo auf der Sperrliste (abgemeldet, unzustellbar oder von Hand gesperrt)' });
+    proof.push({ basis: 'revoked', at: toIso(c.modifiedAt), reason: 'is on Brevo’s block list (deactivated, undeliverable or manually blocked)' });
   } else if (c.email) {
     const doi = yes(c.attributes?.['DOUBLE_OPT-IN']);
-    proof.push(doi ? { basis: 'confirmed', at, method: 'Double-Opt-in (Attribut DOUBLE_OPT-IN = Ja)', note: 'Datum = Anlage des Kontakts bei Brevo' } : { basis: 'legacy', at, method: 'Kontakt in einer Brevo-Liste' });
+    proof.push(doi ? { basis: 'confirmed', at, method: 'Double opt-in (attribute DOUBLE_OPT-IN = Yes)', note: 'Date = Date the contact was created in Brevo' } : { basis: 'legacy', at, method: 'A contact in a Brevo list' });
   } else consent = 'unknown';
-  if (c.smsBlacklisted) proof.push({ channel: 'sms', basis: 'revoked', at: toIso(c.modifiedAt), reason: 'steht bei Brevo auf der SMS-Sperrliste' });
+  if (c.smsBlacklisted) proof.push({ channel: 'sms', basis: 'revoked', at: toIso(c.modifiedAt), reason: 'is on Brevo’s text message block list' });
   return { consent, native, proof };
 }
 
@@ -98,9 +98,9 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
   const warnings: string[] = [];
   const count = counter(counts);
   if (parts.includes('contacts')) {
-    await count('contacts', 'contacts', 'Kontakte', () => total(h, '/contacts', 'contacts'));
-    await count('contacts', 'lists', 'Listen (werden zu Tags „Liste: …“)', () => total(h, '/contacts/lists', 'lists'));
-    fields.push({ ref: 'email', label: 'E-Mail', type: 'email', std: 'email', group: 'standard' });
+    await count('contacts', 'contacts', 'Contacts', () => total(h, '/contacts', 'contacts'));
+    await count('contacts', 'lists', 'Lists (become tags ‘List: …’)', () => total(h, '/contacts/lists', 'lists'));
+    fields.push({ ref: 'email', label: 'Email', type: 'email', std: 'email', group: 'standard' });
     try {
       for (const a of await attributes(h)) {
         const std = stdOf(a.name);
@@ -108,27 +108,27 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
       }
     } catch (e) {
       if (!(e instanceof UmzugError && e.skippable)) throw e;
-      warnings.push(`Kontaktattribute nicht lesbar: ${e.message}`);
+      warnings.push(`Contact attributes cannot be read: ${e.message}`);
     }
   }
   if (parts.includes('segments')) await count('segments', 'segments', 'Segmente', () => total(h, '/contacts/segments', 'segments'));
-  if (parts.includes('templates')) await count('templates', 'templates', 'E-Mail-Vorlagen', () => total(h, '/smtp/templates', 'templates'));
+  if (parts.includes('templates')) await count('templates', 'templates', 'Email templates', () => total(h, '/smtp/templates', 'templates'));
   return { counts, fields, warnings };
 }
 
 const steps = (): StepDef[] => [
   {
     id: 'tags',
-    label: 'Listen → Tags',
+    label: 'Lists → Tags',
     part: 'contacts',
     async *run(ctx): AsyncGenerator<Batch> {
       const lists = await everything(ctx.http, '/contacts/lists', 'lists', ctx);
-      yield { records: lists.map((l): RTagRec => ({ kind: 'tag', name: `Liste: ${l.name ?? l.id}` })), cursor: undefined };
+      yield { records: lists.map((l): RTagRec => ({ kind: 'tag', name: `List: ${l.name ?? l.id}` })), cursor: undefined };
     },
   },
   {
     id: 'contacts',
-    label: 'Kontakte',
+    label: 'Contacts',
     part: 'contacts',
     async *run(ctx): AsyncGenerator<Batch> {
       const names = new Map<string, string>((await everything(ctx.http, '/contacts/lists', 'lists', ctx)).map((l) => [String(l.id), String(l.name ?? l.id)]));
@@ -143,8 +143,8 @@ const steps = (): StepDef[] => [
           }
           const gone = new Set<string>((Array.isArray(c.listUnsubscribed) ? c.listUnsubscribed : []).map(String));
           const tags = [
-            ...(Array.isArray(c.listIds) ? c.listIds : []).filter((id: unknown) => !gone.has(String(id))).map((id: unknown) => `Liste: ${names.get(String(id)) ?? id}`),
-            ...[...gone].map((id) => `Abgemeldet von Liste: ${names.get(id) ?? id}`),
+            ...(Array.isArray(c.listIds) ? c.listIds : []).filter((id: unknown) => !gone.has(String(id))).map((id: unknown) => `List: ${names.get(String(id)) ?? id}`),
+            ...[...gone].map((id) => `Removed from the list: ${names.get(id) ?? id}`),
           ];
           const x = brevoConsent(c);
           return { kind: 'contact', ext: `c:${c.id}`, values, tags, consent: x.consent, native_status: x.native, created_at: toIso(c.createdAt), proof: x.proof.length ? x.proof : undefined };
@@ -155,7 +155,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'segments',
-    label: 'Segmente → Tags und Smart Lists',
+    label: 'Segments → Tags and Smart Lists',
     part: 'segments',
     async *run(ctx): AsyncGenerator<Batch> {
       const segs = await everything(ctx.http, '/contacts/segments', 'segments', ctx);
@@ -165,7 +165,7 @@ const steps = (): StepDef[] => [
         const name = String(sg.segmentName ?? sg.name ?? sg.id);
         const tag = `Segment: ${name}`;
         if (si !== cur.si || cur.off === 0) {
-          ctx.warn(`Segment „${name}“ ist bei Brevo eine Regel: übernommen als feste Liste der aktuellen Mitglieder (Tag „${tag}“), nicht als dynamische Regel`);
+          ctx.warn(`The “${name}” segment is a rule in Brevo: it is taken as a fixed list of current members (tag “${tag}”), not as a dynamic rule`);
           yield { records: [{ kind: 'tag', name: tag } satisfies RTagRec, { kind: 'smart_list', ext: `s:${sg.id}`, name, tag } satisfies RSmartList], cursor: { si, off: 0 } };
         }
         for await (const pg of pages(ctx.http, '/contacts', 'contacts', ctx, { segmentId: sg.id, sort: 'asc' }, PAGE, si === cur.si ? cur.off : 0)) {
@@ -177,12 +177,12 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'templates',
-    label: 'E-Mail-Vorlagen',
+    label: 'Email templates',
     part: 'templates',
     async *run(ctx): AsyncGenerator<Batch> {
       for await (const pg of pages(ctx.http, '/smtp/templates', 'templates', ctx, { sort: 'asc' }, PAGE, Number(ctx.cursor ?? 0))) {
-        const records: RTemplate[] = pg.items.map((t) => ({ kind: 'template', ext: `t:${t.id}`, name: String(t.name ?? `Vorlage ${t.id}`), subject: String(t.subject ?? ''), html: String(t.htmlContent ?? '') }));
-        for (const t of pg.items) if (!t.htmlContent) ctx.warn(`Vorlage „${String(t.name ?? t.id).slice(0, 60)}“ hat bei Brevo keinen HTML-Inhalt – bitte neu aufbauen`);
+        const records: RTemplate[] = pg.items.map((t) => ({ kind: 'template', ext: `t:${t.id}`, name: String(t.name ?? `Template ${t.id}`), subject: String(t.subject ?? ''), html: String(t.htmlContent ?? '') }));
+        for (const t of pg.items) if (!t.htmlContent) ctx.warn(`The ‘${String(t.name ?? t.id).slice(0, 60)}’ template has no HTML content in Brevo – please rebuild it`);
         yield { records, cursor: pg.next, total: pg.total };
       }
     },
@@ -193,31 +193,31 @@ export const BREVO: SourceDef = {
   key: 'brevo',
   label: 'Brevo',
   tagline: 'Contacts with attributes, lists, blocklist and double opt-in, segments, templates',
-  credentials: [{ key: 'api_key', label: 'API-Schlüssel (v3)', secret: true, placeholder: 'xkeysib-…', hint: 'Brevo → Konto (oben rechts) → „SMTP & API“ → „API-Schlüssel“ → „Neuen API-Schlüssel erstellen“' }],
+  credentials: [{ key: 'api_key', label: 'API key (v3)', secret: true, placeholder: 'xkeysib-…', hint: 'Brevo → Account (top right) → ‘SMTP & API’ → ‘API keys’ → ‘Create a new API key’' }],
   howto: [
-    'In Brevo oben rechts auf deinen Namen → „SMTP & API“ → Reiter „API-Schlüssel“.',
-    'Auf „Neuen API-Schlüssel erstellen“ klicken, einen Namen vergeben (z. B. „Umzug“) und den Schlüssel (beginnt mit xkeysib-) hier einfügen.',
-    'Nach dem Umzug löschst du den Schlüssel dort wieder. Gelesen wird nur – in deinem Brevo-Konto ändert HyperLevel nichts.',
+    'In Brevo, click on your name in the top right-hand corner → ‘SMTP & API’ → the ‘API Keys’ tab.',
+    'Click on ‘Create new API key’, give it a name (e.g. ‘Move’) and paste the key (starting with xkeysib-) here.',
+    'Once you’ve moved house, you’ll delete the key there. It’s read-only – HyperLevel doesn’t make any changes to your Brevo account.',
   ],
   limits: [
-    'Gesendete Kampagnen, Statistiken und Berichte',
-    'Automationen (Workflows) und Transaktionsmails – die API liefert sie nicht in einer nachbaubaren Form',
-    'Anmeldeformulare und Landing Pages, Chat- und CRM-Daten von Brevo (Deals, Aufgaben)',
-    'Segmente als Regel: sie werden zur festen Liste der aktuellen Mitglieder',
-    'Warum jemand auf der Sperrliste steht (abgemeldet, unzustellbar, von Hand): die API unterscheidet es nicht – alle werden zu „Nicht stören“',
+    'Sent campaigns, statistics and reports',
+    'Automations (workflows) and transactional emails – the API does not provide them in a format that can be replicated',
+    'Registration forms and landing pages, chat and CRM data from Brevo (deals, tasks)',
+    'Segments as a rule: they become a fixed list of current members',
+    'Reasons why someone is on the block list (unsubscribed, undeliverable, manually blocked): the API does not distinguish between them – they are all set to ‘Do Not Disturb’',
   ],
   parts: [
-    { key: 'contacts', label: 'Kontakte, Attribute und Listen', on: true, note: 'Gesperrte Kontakte werden zu „Nicht stören“ plus Tag. Jede Liste wird zum Tag „Liste: …“. Ein bestätigtes Double-Opt-in (Attribut DOUBLE_OPT-IN) kommt als bestätigte Einwilligung in den Nachweis, alle anderen als Altbestand.' },
-    { key: 'segments', label: 'Segmente → Tags und Smart Lists', on: true, note: 'Eine feste Liste der aktuellen Mitglieder, keine dynamische Regel.' },
-    { key: 'templates', label: 'E-Mail-Vorlagen (HTML)', on: true },
+    { key: 'contacts', label: 'Contacts, attributes and lists', on: true, note: 'Blocked contacts are categorised as ‘Do Not Disturb’ plus a tag. Each list is given the tag ‘List: …’. A confirmed double opt-in (attribute DOUBLE_OPT-IN) is recorded as confirmed consent in the evidence; all others are recorded as existing contacts.' },
+    { key: 'segments', label: 'Segments → Tags and Smart Lists', on: true, note: 'A fixed list of current members, not a dynamic rule.' },
+    { key: 'templates', label: 'Email templates (HTML)', on: true },
   ],
-  exports: [{ key: 'contacts', label: 'Kontakte-Export (CSV)', accept: ['.csv'], describe: 'Kontakte → „Exportieren“ (CSV). Die Spalte „EMAIL_BLACKLISTED“ bzw. „BLACKLISTED“ bestimmt, wer „Nicht stören“ bekommt.', part: 'contacts' }],
+  exports: [{ key: 'contacts', label: 'Export contacts (CSV)', accept: ['.csv'], describe: 'Contacts → ‘Export’ (CSV). The ‘EMAIL_BLACKLISTED’ or ‘BLACKLISTED’ column determines who is placed on the ‘Do Not Disturb’ list.', part: 'contacts' }],
   http,
   async connect(creds, deps): Promise<Account> {
     const h = http(creds, {}, deps);
     const j = await h.get('/account');
     const email = String(j?.email ?? j?.organization?.email ?? '').toLowerCase();
-    const label = String(j?.companyName ?? j?.organization?.name ?? j?.firstName ?? 'Brevo-Konto');
+    const label = String(j?.companyName ?? j?.organization?.name ?? j?.firstName ?? 'Brevo account');
     // No e-mail address in the id map: a short hash tells accounts apart.
     const account = email ? `acct-${createHash('sha256').update(email).digest('hex').slice(0, 12)}` : `key-${createHash('sha256').update(String(creds.api_key ?? '')).digest('hex').slice(0, 10)}`;
     return { account, label: label.slice(0, 120), meta: {} };

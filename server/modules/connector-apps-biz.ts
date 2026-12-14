@@ -15,7 +15,7 @@ import { registerActionMeta, requireText, rowsOf, text, tzOf, type ActionMeta, t
  */
 
 const needToken = (cfg: ConnectorConfig, what: string) => {
-  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token fehlt (Apps → Direct connections)`);
+  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token missing (Apps → Direct connections)`);
 };
 const bearer = (c: ConnectorConfig): Record<string, string> => (c.token ? { authorization: `Bearer ${c.token}` } : {});
 const stableId = (run: any, step: any, extra = '') => sha256(`${run.id}:${step.id ?? ''}:${extra}`).slice(0, 32);
@@ -29,7 +29,7 @@ export const mailchimpHash = (email: string) => createHash('md5').update(email.t
 /** The data center of a Mailchimp key ("…-us21" → "us21"), checked so it can never name another host. */
 export function mailchimpDc(key: string): string {
   const dc = String(key ?? '').split('-')[1] ?? '';
-  if (!/^[a-z]{2,4}\d{1,2}$/.test(dc)) throw new Error('Mailchimp: Der API-Key endet nicht auf ein Rechenzentrum wie -us21');
+  if (!/^[a-z]{2,4}\d{1,2}$/.test(dc)) throw new Error('Mailchimp: API key does not end with a data centre such as -us21');
   return dc;
 }
 
@@ -50,10 +50,10 @@ export function typeformAnswer(a: any): string {
     case 'file_url': return String(a.file_url ?? '');
     case 'date': return String(a.date ?? '');
     case 'number': return String(a.number ?? '');
-    case 'boolean': return a.boolean ? 'Ja' : 'Nein';
+    case 'boolean': return a.boolean ? 'Yes' : 'No';
     case 'choice': return String(a.choice?.label ?? a.choice?.other ?? '');
     case 'choices': return [...(a.choices?.labels ?? []), ...(a.choices?.other ? [a.choices.other] : [])].join(', ');
-    case 'payment': return [a.payment?.amount, a.payment?.success === false ? '(fehlgeschlagen)' : ''].filter(Boolean).join(' ');
+    case 'payment': return [a.payment?.amount, a.payment?.success === false ? '(failed)' : ''].filter(Boolean).join(' ');
     default: return '';
   }
 }
@@ -81,12 +81,12 @@ export const decimal = (n: number) => n.toFixed(2);
 /** Shopify order lookup: a GraphQL id for ids and long numbers, else a search on the order name (#1001). */
 export function shopifyOrderRef(input: string): { id?: string; query?: string } {
   const s = String(input ?? '').trim();
-  if (!s) throw new Error('Bestellung fehlt (Nummer wie #1001 oder ID)');
+  if (!s) throw new Error('Order missing (number such as #1001 or ID)');
   const gid = s.match(/^gid:\/\/shopify\/Order\/(\d{3,20})$/);
   if (gid) return { id: s };
   if (/^\d{10,20}$/.test(s)) return { id: `gid://shopify/Order/${s}` };
   const name = s.match(/^#?([\w-]{1,40})$/);
-  if (!name) throw new Error('Bestellnummer ungültig (z. B. #1001)');
+  if (!name) throw new Error('Invalid order number (e.g. #1001)');
   return { query: `name:#${name[1]}` };
 }
 
@@ -117,18 +117,18 @@ async function zoomToken(app: App, locationId: string, cfg: ConnectorConfig): Pr
     maxBytes: 64 * 1024,
   });
   const data = await readJson(r, 'Zoom');
-  if (!data?.access_token) throw new Error('Zoom: keine Zugangsdaten erhalten – Account-ID, Client-ID und Secret prüfen');
+  if (!data?.access_token) throw new Error('Zoom: no access credentials received – check Account ID, Client ID and Secret');
   zoomTokens.set(key, { token: String(data.access_token), exp: Date.now() + (Number(data.expires_in) || 3600) * 1000 });
   return String(data.access_token);
 }
 
 // --- field sets ------------------------------------------------------------------------------------------
 
-const propertyRows = (label: string, ph: string): FieldDef => ({ key: 'rows', label, type: 'rows', addLabel: '+ Eigenschaft', rows: [{ key: 'property', label: 'Interner Name', type: 'text', placeholder: ph }, { key: 'value', label: 'Wert', type: 'text' }] });
+const propertyRows = (label: string, ph: string): FieldDef => ({ key: 'rows', label, type: 'rows', addLabel: '+ Property', rows: [{ key: 'property', label: 'Internal name', type: 'text', placeholder: ph }, { key: 'value', label: 'Value', type: 'text' }] });
 const PERSON_FIELDS = (prefix = ''): FieldDef[] => [
-  { key: 'first_name', label: 'Vorname', type: 'text', default: '{{contact.first_name}}' },
-  { key: 'last_name', label: 'Nachname', type: 'text', default: '{{contact.last_name}}' },
-  { key: 'phone', label: 'Telefon', type: 'text', default: '{{contact.phone}}', help: prefix },
+  { key: 'first_name', label: 'First name', type: 'text', default: '{{contact.first_name}}' },
+  { key: 'last_name', label: 'Last name', type: 'text', default: '{{contact.last_name}}' },
+  { key: 'phone', label: 'Phone', type: 'text', default: '{{contact.phone}}', help: prefix },
 ];
 
 export const connectorAppsBizModule: Module = {
@@ -152,7 +152,7 @@ export const connectorAppsBizModule: Module = {
       set('company', text(step.company, vars));
       for (const r of rowsOf<{ property: string; value: string }>(step.rows, ['property'], 50)) {
         const k = String(r.property).trim();
-        if (!/^[a-z][a-z0-9_]{0,99}$/.test(k)) throw new Error(`HubSpot-Eigenschaft „${k.slice(0, 40)}“ ist ungültig (interner Name in Kleinbuchstaben, z. B. lifecyclestage)`);
+        if (!/^[a-z][a-z0-9_]{0,99}$/.test(k)) throw new Error(`HubSpot property “${k.slice(0, 40)}” is invalid (lowercase internal name, e.g. lifecyclestage)`);
         set(k, text(r.value, vars));
       }
       return p;
@@ -177,36 +177,36 @@ export const connectorAppsBizModule: Module = {
         hubspot_create_contact: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'HubSpot');
           const props = hubspotProps(step, vars, true);
-          if (!props.email) throw new Error('E-Mail fehlt');
+          if (!props.email) throw new Error('Email missing');
           const r = await appCall(a, loc(run), cfg, hubspotSpec, { method: 'POST', path: '/crm/v3/objects/contacts', body: { properties: props }, accept: [409] });
-          if (r.status !== 409) return saveResult(hubspotOut(r, true, `HubSpot: Kontakt ${r.data?.id ?? ''} angelegt`), step, r.data?.id);
+          if (r.status !== 409) return saveResult(hubspotOut(r, true, `HubSpot: contact ${r.data?.id ?? ''} created`), step, r.data?.id);
           const id = String(r.data?.message ?? '').match(/Existing ID:\s*(\d+)/i)?.[1];
-          if (!id) throw new Error('HubSpot: Kontakt existiert schon, die ID wurde nicht mitgeteilt');
-          if (step.update_existing === false) return saveResult(setVars({ result: `HubSpot: Kontakt ${id} existiert bereits (nicht geändert)` }, { hubspot_contact_id: id, hubspot_created: false }), step, id);
+          if (!id) throw new Error('HubSpot: contact already exists, ID was not returned');
+          if (step.update_existing === false) return saveResult(setVars({ result: `HubSpot: contact ${id} already exists (not updated)` }, { hubspot_contact_id: id, hubspot_created: false }), step, id);
           const u = await appCall(a, loc(run), cfg, hubspotSpec, { method: 'PATCH', path: `/crm/v3/objects/contacts/${id}`, body: { properties: props } });
-          return saveResult(hubspotOut({ data: { id, ...u.data } }, false, `HubSpot: vorhandenen Kontakt ${id} aktualisiert`), step, id);
+          return saveResult(hubspotOut({ data: { id, ...u.data } }, false, `HubSpot: updated existing contact ${id}`), step, id);
         },
         hubspot_update_contact: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'HubSpot');
           const id = text(step.contact_id, vars).trim();
           const email = text(step.email, vars).trim();
-          if (!id && !email) throw new Error('HubSpot-ID oder E-Mail zum Suchen fehlt');
-          if (id && !/^\d{1,20}$/.test(id)) throw new Error('HubSpot-ID ist ungültig (nur Ziffern)');
+          if (!id && !email) throw new Error('HubSpot ID or email missing for lookup');
+          if (id && !/^\d{1,20}$/.test(id)) throw new Error('HubSpot ID is invalid (digits only)');
           const props = hubspotProps(step, vars, false);
-          if (!Object.keys(props).length) throw new Error('Keine Eigenschaften zum Ändern angegeben');
+          if (!Object.keys(props).length) throw new Error('No properties specified to update');
           const r = await appCall(a, loc(run), cfg, hubspotSpec, { method: 'PATCH', path: `/crm/v3/objects/contacts/${id || encodeURIComponent(email)}`, query: id ? {} : { idProperty: 'email' }, body: { properties: props }, accept: [404] });
           if (r.status === 404) {
-            if (!step.create_if_missing || !email) return { result: `HubSpot: kein Kontakt gefunden (${id || email})`, vars: { hubspot_found: false } };
+            if (!step.create_if_missing || !email) return { result: `HubSpot: no contact found (${id || email})`, vars: { hubspot_found: false } };
             const c = await appCall(a, loc(run), cfg, hubspotSpec, { method: 'POST', path: '/crm/v3/objects/contacts', body: { properties: { ...props, email } } });
-            return saveResult(setVars(hubspotOut(c, true, `HubSpot: Kontakt ${c.data?.id ?? ''} neu angelegt`), { hubspot_found: false }), step, c.data?.id);
+            return saveResult(setVars(hubspotOut(c, true, `HubSpot: created new contact ${c.data?.id ?? ''}`), { hubspot_found: false }), step, c.data?.id);
           }
-          return saveResult(setVars(hubspotOut(r, false, `HubSpot: Kontakt ${r.data?.id ?? id} aktualisiert`), { hubspot_found: true }), step, r.data?.id);
+          return saveResult(setVars(hubspotOut(r, false, `HubSpot: updated contact ${r.data?.id ?? id}`), { hubspot_found: true }), step, r.data?.id);
         },
       },
     });
-    const HUBSPOT_PERSON: FieldDef[] = [...PERSON_FIELDS(), { key: 'company', label: 'Firma', type: 'text', default: '{{contact.company}}' }, propertyRows('Weitere Eigenschaften', 'lifecyclestage')];
-    meta(appMeta('HubSpot', { type: 'hubspot_create_contact', label: 'HubSpot: create contact', summary: 'Legt einen Kontakt in HubSpot an – ein vorhandener (gleiche E-Mail) wird aktualisiert.', doc: 'Die E-Mail ist Pflicht. Leere Felder werden nicht übertragen. Weitere Eigenschaften über ihren internen Namen (HubSpot → Einstellungen → Eigenschaften), z. B. lifecyclestage = lead. Existiert der Kontakt schon, wird er aktualisiert – oder bleibt unverändert, wenn du den Haken wegnimmst. Danach {{var.hubspot_contact_id}}.', icon: 'contacts', needs: 'Apps → Direct connections → HubSpot', keywords: 'hubspot crm kontakt contact anlegen', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...HUBSPOT_PERSON, { key: 'update_existing', label: 'Vorhandenen Kontakt aktualisieren', type: 'bool', default: true }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_created'], sample: { email: '{{contact.email}}', first_name: '{{contact.first_name}}', rows: [{ property: 'lifecyclestage', value: 'lead' }] } }));
-    meta(appMeta('HubSpot', { type: 'hubspot_update_contact', label: 'HubSpot: update contact', summary: 'Ändert Eigenschaften eines HubSpot-Kontakts – gefunden über die ID oder die E-Mail.', doc: 'Entweder die HubSpot-ID oder die E-Mail zum Suchen angeben. Nur ausgefüllte Eigenschaften werden geändert. „Anlegen, wenn nicht gefunden“ macht ein Upsert (braucht die E-Mail). {{var.hubspot_found}} sagt, ob er schon existierte.', icon: 'contacts', needs: 'Apps → Direct connections → HubSpot', keywords: 'hubspot crm kontakt contact ändern update upsert', fields: [{ key: 'contact_id', label: 'HubSpot-ID', type: 'text', placeholder: '{{var.hubspot_contact_id}}' }, { key: 'email', label: 'oder E-Mail zum Suchen', type: 'text', default: '{{contact.email}}' }, ...HUBSPOT_PERSON, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_found'], sample: { email: '{{contact.email}}', rows: [{ property: 'lifecyclestage', value: 'customer' }], create_if_missing: true } }));
+    const HUBSPOT_PERSON: FieldDef[] = [...PERSON_FIELDS(), { key: 'company', label: 'Company', type: 'text', default: '{{contact.company}}' }, propertyRows('Additional properties', 'lifecyclestage')];
+    meta(appMeta('HubSpot', { type: 'hubspot_create_contact', label: 'HubSpot: create contact', summary: 'Creates a contact in HubSpot – an existing contact (same email) is updated.', doc: 'Email is required. Empty fields are not sent. Additional properties by internal name (HubSpot → Settings → Properties), e.g. lifecyclestage = lead. If the contact already exists, it is updated – or left unchanged if you untick the box. Then {{var.hubspot_contact_id}}.', icon: 'contacts', needs: 'Apps → Direct connections → HubSpot', keywords: 'hubspot crm kontakt contact create', fields: [{ key: 'email', label: 'Email', type: 'text', default: '{{contact.email}}', required: true }, ...HUBSPOT_PERSON, { key: 'update_existing', label: 'Update existing contact', type: 'bool', default: true }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_created'], sample: { email: '{{contact.email}}', first_name: '{{contact.first_name}}', rows: [{ property: 'lifecyclestage', value: 'lead' }] } }));
+    meta(appMeta('HubSpot', { type: 'hubspot_update_contact', label: 'HubSpot: update contact', summary: 'Updates properties of a HubSpot contact – looked up by ID or email.', doc: 'Provide either the HubSpot ID or the email for lookup. Only filled properties are updated. “Create if not found” performs an upsert (requires email). {{var.hubspot_found}} indicates whether it already existed.', icon: 'contacts', needs: 'Apps → Direct connections → HubSpot', keywords: 'hubspot crm kontakt contact update upsert', fields: [{ key: 'contact_id', label: 'HubSpot ID', type: 'text', placeholder: '{{var.hubspot_contact_id}}' }, { key: 'email', label: 'or email to search', type: 'text', default: '{{contact.email}}' }, ...HUBSPOT_PERSON, { key: 'create_if_missing', label: 'Create if not found', type: 'bool' }, MAP_FIELD], provides: ['var.hubspot_contact_id', 'var.hubspot_found'], sample: { email: '{{contact.email}}', rows: [{ property: 'lifecyclestage', value: 'customer' }], create_if_missing: true } }));
 
     // ---- Mailchimp -----------------------------------------------------------------------------------
     registerConnector(app, {
@@ -220,17 +220,17 @@ export const connectorAppsBizModule: Module = {
       fields: [{ key: 'api_key', label: 'API key', secret: true, max: 100, pattern: /^[a-f0-9]{32}-[a-z]{2,4}\d{1,2}$/, patternHint: 'Key format is 32 characters-us21', placeholder: '…-us21' }, { key: 'default_list_id', label: 'Default audience (ID)', max: 20, pattern: /^[a-f0-9]{6,20}$/i, patternHint: 'Audience IDs use letters a–f and digits' }, NANGO_FIELD],
       steps: ['Mailchimp: add to audience'],
       test: async (a, cfg) => {
-        if (!usesNango(cfg) && !cfg.api_key) throw new Error('Mailchimp: API-Key fehlt');
+        if (!usesNango(cfg) && !cfg.api_key) throw new Error('Mailchimp: API key missing');
         const r = await appCall(a, '', cfg, mailchimpSpec, { path: '/ping' });
         return String(r.data?.health_status ?? 'Connected').slice(0, 80);
       },
       actions: {
         mailchimp_add_member: async (a, cfg, run, step, vars) => {
-          if (!usesNango(cfg) && !cfg.api_key) throw new Error('Mailchimp: API-Key fehlt (Apps → Direct connections)');
+          if (!usesNango(cfg) && !cfg.api_key) throw new Error('Mailchimp: API key missing (Apps → Direct connections)');
           const list = text(step.list_id, vars).trim() || cfg.default_list_id;
-          if (!list || !/^[a-zA-Z0-9]{4,30}$/.test(list)) throw new Error('Audience fehlt oder ist ungültig (im Schritt oder als Standard-Audience)');
-          const email = requireText(text(step.email, vars), 'E-Mail').toLowerCase();
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-Mail ist ungültig');
+          if (!list || !/^[a-zA-Z0-9]{4,30}$/.test(list)) throw new Error('Audience missing or invalid (in step or default audience)');
+          const email = requireText(text(step.email, vars), 'Email').toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('The email address is invalid');
           const status = ['subscribed', 'pending', 'unsubscribed'].includes(step.status) ? step.status : 'subscribed';
           const merge: Record<string, string> = {};
           const m = (k: string, v: string) => {
@@ -242,7 +242,7 @@ export const connectorAppsBizModule: Module = {
           if (phone) m('PHONE', phone);
           for (const r of rowsOf<{ tag: string; value: string }>(step.rows, ['tag'], 30)) {
             const k = String(r.tag).trim().toUpperCase();
-            if (!/^[A-Z][A-Z0-9_]{0,9}$/.test(k)) throw new Error(`Merge-Tag „${k.slice(0, 20)}“ ist ungültig (bis 10 Zeichen, z. B. COMPANY)`);
+            if (!/^[A-Z][A-Z0-9_]{0,9}$/.test(k)) throw new Error(`Merge tag “${k.slice(0, 20)}” is invalid (up to 10 characters, e.g. COMPANY)`);
             m(k, text(r.value, vars));
           }
           const hash = mailchimpHash(email);
@@ -254,7 +254,7 @@ export const connectorAppsBizModule: Module = {
         },
       },
     });
-    meta(appMeta('Mailchimp', { type: 'mailchimp_add_member', label: 'Mailchimp: add to audience', summary: 'Fügt eine E-Mail-Adresse einer Mailchimp-Audience hinzu (oder aktualisiert sie), optional mit Tags.', doc: 'Nur für Kontakte mit Einwilligung! „Bestätigung per E-Mail (Double-Opt-In)“ lässt Mailchimp erst eine Bestätigungsmail schicken. Bereits abgemeldete Mitglieder bleiben abgemeldet. Merge-Tags (FNAME, LNAME, PHONE, …) werden aus den Feldern gefüllt; weitere über die Zeilen. Tags komma-getrennt. Danach {{var.mailchimp_status}}.', icon: 'email', needs: 'Apps → Direct connections → Mailchimp', keywords: 'mailchimp newsletter audience liste list tag abonnent', fields: [{ key: 'list_id', label: 'Audience (ID)', type: 'text' }, { key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'status', label: 'Status für neue Mitglieder', type: 'select', options: [['subscribed', 'Angemeldet'], ['pending', 'Bestätigung per E-Mail (Double-Opt-In)'], ['unsubscribed', 'Abgemeldet']], default: 'subscribed' }, { key: 'tags', label: 'Tags (komma-getrennt)', type: 'text', placeholder: 'kunde, newsletter' }, { key: 'rows', label: 'Weitere Merge-Tags', type: 'rows', addLabel: '+ Merge-Tag', rows: [{ key: 'tag', label: 'Tag', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.mailchimp_status', 'var.mailchimp_member_id'], sample: { email: '{{contact.email}}', status: 'pending', tags: 'kunde' } }));
+    meta(appMeta('Mailchimp', { type: 'mailchimp_add_member', label: 'Mailchimp: add to audience', summary: 'Adds (or updates) an email address to a Mailchimp audience, with optional tags.', doc: 'For contacts who have given their consent only! “Confirmation by email (double opt-in)” means that Mailchimp first sends a confirmation email. Members who have already unsubscribed remain unsubscribed. Merge tags (FNAME, LNAME, PHONE, …) are populated from the fields; others via the rows. Tags are comma-separated. Followed by {{var.mailchimp_status}}.', icon: 'email', needs: 'Apps → Direct connections → Mailchimp', keywords: 'mailchimp newsletter audience list tag subscriber', fields: [{ key: 'list_id', label: 'Audience (ID)', type: 'text' }, { key: 'email', label: 'Email', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'status', label: 'Status for new members', type: 'select', options: [['subscribed', 'Subscribed'], ['pending', 'Confirmation by email (double opt-in)'], ['unsubscribed', 'Unsubscribed']], default: 'subscribed' }, { key: 'tags', label: 'Tags (comma-separated)', type: 'text', placeholder: 'customer, newsletter' }, { key: 'rows', label: 'Additional merge tags', type: 'rows', addLabel: '+ Merge tag', rows: [{ key: 'tag', label: 'Tag', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Value', type: 'text' }] }, MAP_FIELD], provides: ['var.mailchimp_status', 'var.mailchimp_member_id'], sample: { email: '{{contact.email}}', status: 'pending', tags: 'customer' } }));
 
     // ---- Brevo ---------------------------------------------------------------------------------------
     registerConnector(app, {
@@ -268,15 +268,15 @@ export const connectorAppsBizModule: Module = {
       fields: [{ key: 'api_key', label: 'API key', secret: true, max: 200, pattern: /^[\w-]{30,200}$/, patternHint: 'API key uses only letters, digits and hyphens' }, { key: 'default_list_ids', label: 'Default lists (IDs, comma-separated)', max: 60, pattern: /^\d+(\s*,\s*\d+)*$/, patternHint: 'List IDs are numbers, comma-separated' }],
       steps: ['Brevo: add contact'],
       test: async (a, cfg) => {
-        if (!cfg.api_key) throw new Error('Brevo: API-Key fehlt');
+        if (!cfg.api_key) throw new Error('Brevo: API key missing');
         const r = await appCall(a, '', cfg, brevoSpec, { path: '/account' });
         return `Connected to ${String(r.data?.companyName || r.data?.email || 'Brevo')}`;
       },
       actions: {
         brevo_add_contact: async (a, cfg, run, step, vars) => {
-          if (!cfg.api_key) throw new Error('Brevo: API-Key fehlt (Apps → Direct connections)');
-          const email = requireText(text(step.email, vars), 'E-Mail').toLowerCase();
-          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-Mail ist ungültig');
+          if (!cfg.api_key) throw new Error('Brevo: API key missing (Apps → Direct connections)');
+          const email = requireText(text(step.email, vars), 'Email').toLowerCase();
+          if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('The email address is invalid');
           const attrs: Record<string, string> = {};
           const set = (k: string, v: string) => {
             if (v.trim()) attrs[k] = v.trim().slice(0, 255);
@@ -287,23 +287,23 @@ export const connectorAppsBizModule: Module = {
           if (phone) set('SMS', phone);
           for (const r of rowsOf<{ attribute: string; value: string }>(step.rows, ['attribute'], 30)) {
             const k = String(r.attribute).trim().toUpperCase();
-            if (!/^[A-Z][A-Z0-9_]{0,59}$/.test(k)) throw new Error(`Brevo-Attribut „${k.slice(0, 30)}“ ist ungültig (Großbuchstaben, Ziffern, _)`);
+            if (!/^[A-Z][A-Z0-9_]{0,59}$/.test(k)) throw new Error(`Brevo attribute “${k.slice(0, 30)}” is invalid (uppercase letters, digits, _)`);
             set(k, text(r.value, vars));
           }
           const ids = (text(step.list_ids, vars).trim() || cfg.default_list_ids || '').split(',').map((x) => x.trim()).filter((x) => /^\d+$/.test(x)).map(Number).slice(0, 20);
           const r = await appCall(a, loc(run), cfg, brevoSpec, { method: 'POST', path: '/contacts', body: { email, ...(Object.keys(attrs).length ? { attributes: attrs } : {}), ...(ids.length ? { listIds: ids } : {}), updateEnabled: step.update_existing !== false } });
           const id = r.data?.id;
-          return saveResult(setVars({ result: `Brevo: ${email} ${r.status === 204 ? 'aktualisiert' : 'angelegt'}${ids.length ? ` (Liste ${ids.join(', ')})` : ''}`, output: { id } }, { brevo_contact_id: id ?? '' }), step, id);
+          return saveResult(setVars({ result: `Brevo: ${email} ${r.status === 204 ? 'updated' : 'created'}${ids.length ? ` (list ${ids.join(', ')})` : ''}`, output: { id } }, { brevo_contact_id: id ?? '' }), step, id);
         },
       },
     });
-    meta(appMeta('Brevo', { type: 'brevo_add_contact', label: 'Brevo: add contact', summary: 'Legt einen Kontakt in Brevo an oder aktualisiert ihn und trägt ihn in Listen ein.', doc: 'Nur für Kontakte mit Einwilligung! Listen-IDs komma-getrennt (leer = Standard-Listen der Verbindung). Die Telefonnummer wird ins internationale Format gebracht (SMS-Attribut). Weitere Attribute über ihren Namen in Großbuchstaben (z. B. COMPANY). Danach {{var.brevo_contact_id}}.', icon: 'email', needs: 'Apps → Direct connections → Brevo', keywords: 'brevo sendinblue newsletter liste kontakt', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'list_ids', label: 'Listen (IDs, komma-getrennt)', type: 'text', placeholder: '3, 7' }, { key: 'update_existing', label: 'Vorhandenen Kontakt aktualisieren', type: 'bool', default: true }, { key: 'rows', label: 'Weitere Attribute', type: 'rows', addLabel: '+ Attribut', rows: [{ key: 'attribute', label: 'Attribut', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.brevo_contact_id'], sample: { email: '{{contact.email}}', list_ids: '3' } }));
+    meta(appMeta('Brevo', { type: 'brevo_add_contact', label: 'Brevo: add contact', summary: 'Create or update a contact in Brevo and add it to lists.', doc: 'For contacts who have given their consent only! List IDs separated by commas (blank = the connection’s default lists). The telephone number is converted to international format (SMS attribute). Further attributes are specified using their names in capital letters (e.g. COMPANY). Followed by {{var.brevo_contact_id}}.', icon: 'email', needs: 'Apps → Direct connections → Brevo', keywords: 'brevo sendinblue newsletter list contact', fields: [{ key: 'email', label: 'Email', type: 'text', default: '{{contact.email}}', required: true }, ...PERSON_FIELDS(), { key: 'list_ids', label: 'Lists (IDs, comma-separated)', type: 'text', placeholder: '3, 7' }, { key: 'update_existing', label: 'Update existing contact', type: 'bool', default: true }, { key: 'rows', label: 'Additional attributes', type: 'rows', addLabel: '+ Attribute', rows: [{ key: 'attribute', label: 'Attribute', type: 'text', placeholder: 'COMPANY' }, { key: 'value', label: 'Value', type: 'text' }] }, MAP_FIELD], provides: ['var.brevo_contact_id'], sample: { email: '{{contact.email}}', list_ids: '3' } }));
 
     // ---- Shopify (Admin GraphQL) ---------------------------------------------------------------------
     const gql = async (a: App, locationId: string, cfg: ConnectorConfig, query: string, variables: Record<string, unknown>) => {
-      if (!usesNango(cfg) && !cfg.token) throw new Error('Shopify: Token fehlt (Apps → Direct connections)');
+      if (!usesNango(cfg) && !cfg.token) throw new Error('Shopify: Token missing (Apps → Direct connections)');
       const r = await appCall(a, locationId, cfg, shopifySpec(cfg), { method: 'POST', path: '/graphql.json', body: { query, variables } });
-      if (Array.isArray(r.data?.errors) && r.data.errors.length) throw new Error(`Shopify: ${String(r.data.errors[0]?.message ?? 'Fehler').slice(0, 200)}`);
+      if (Array.isArray(r.data?.errors) && r.data.errors.length) throw new Error(`Shopify: ${String(r.data.errors[0]?.message ?? 'Error').slice(0, 200)}`);
       return r.data?.data ?? {};
     };
     registerConnector(app, {
@@ -328,12 +328,12 @@ export const connectorAppsBizModule: Module = {
       actions: {
         shopify_create_discount: async (a, cfg, run, step, vars) => {
           const manual = text(step.code, vars).trim().toUpperCase();
-          if (manual && !/^[A-Z0-9][A-Z0-9_-]{2,40}$/.test(manual)) throw new Error('Rabattcode ungültig (3–41 Zeichen: A–Z, 0–9, _ und -)');
+          if (manual && !/^[A-Z0-9][A-Z0-9_-]{2,40}$/.test(manual)) throw new Error('Discount code invalid (3–41 characters: A–Z, 0–9, _ and -)');
           const code = manual || autoDiscountCode(`${run.id}:${step.id ?? ''}`);
           const kind = step.kind === 'fixed' ? 'fixed' : 'percent';
           const value = parseNumber(text(step.value, vars));
-          if (!(value > 0)) throw new Error('Rabattwert muss größer als 0 sein');
-          if (kind === 'percent' && value > 100) throw new Error('Prozent-Rabatt höchstens 100');
+          if (!(value > 0)) throw new Error('The discount amount must be greater than 0');
+          if (kind === 'percent' && value > 100) throw new Error('Percentage discount: maximum 100');
           const days = Number(text(step.valid_days, vars));
           const minimum = parseNumber(text(step.minimum, vars));
           const limit = Number(text(step.usage_limit, vars));
@@ -353,25 +353,25 @@ export const connectorAppsBizModule: Module = {
           const err = res?.userErrors?.[0];
           if (err) {
             // a retry of the same step: the generated code exists already
-            if (!manual && String(err.code) === 'TAKEN') return saveResult(setVars({ result: `Shopify: Rabattcode ${code} gab es schon (Wiederholung)`, output: { code } }, { discount_code: code }), step, code);
+            if (!manual && String(err.code) === 'TAKEN') return saveResult(setVars({ result: `Shopify: discount code ${code} already existed (retry)`, output: { code } }, { discount_code: code }), step, code);
             throw new Error(`Shopify: ${short(err.message, 200)}`);
           }
-          return saveResult(setVars({ result: `Shopify: Rabattcode ${code} erstellt (${kind === 'percent' ? `${value} %` : `${decimal(value)} €`})`, output: { code, id: res?.codeDiscountNode?.id } }, { discount_code: code, discount_id: res?.codeDiscountNode?.id ?? '' }), step, code);
+          return saveResult(setVars({ result: `Shopify: discount code ${code} created (${kind === 'percent' ? `${value}%` : `${decimal(value)} €`})`, output: { code, id: res?.codeDiscountNode?.id } }, { discount_code: code, discount_id: res?.codeDiscountNode?.id ?? '' }), step, code);
         },
         shopify_get_order: async (a, cfg, run, step, vars) => {
           const ref = shopifyOrderRef(text(step.order, vars));
           const fields = 'id name email createdAt cancelledAt displayFinancialStatus displayFulfillmentStatus totalPriceSet { shopMoney { amount currencyCode } } lineItems(first: 20) { nodes { title quantity } }';
           const d = ref.id ? await gql(a, loc(run), cfg, `query($id: ID!) { order(id: $id) { ${fields} } }`, { id: ref.id }) : await gql(a, loc(run), cfg, `query($q: String!) { orders(first: 1, query: $q) { nodes { ${fields} } } }`, { q: ref.query });
           const o = ref.id ? d.order : d.orders?.nodes?.[0];
-          if (!o) return { result: `Shopify: keine Bestellung gefunden (${short(text(step.order, vars), 40)})`, vars: { shopify_found: false } };
+          if (!o) return { result: `Shopify: no order found (${short(text(step.order, vars), 40)})`, vars: { shopify_found: false } };
           const items = (o.lineItems?.nodes ?? []).map((l: any) => `${l.quantity}× ${l.title}`).join(', ');
           const money = o.totalPriceSet?.shopMoney ?? {};
-          return saveResult(setVars({ result: `Shopify: Bestellung ${o.name} – ${o.displayFinancialStatus ?? ''}, ${o.displayFulfillmentStatus ?? ''}, ${money.amount ?? ''} ${money.currencyCode ?? ''}`.trim(), output: { id: o.id, name: o.name, status: o.displayFinancialStatus, total: money.amount } }, { shopify_found: true, shopify_order_id: o.id, shopify_order_name: o.name, shopify_order_status: String(o.displayFinancialStatus ?? '').toLowerCase(), shopify_fulfillment: String(o.displayFulfillmentStatus ?? '').toLowerCase(), shopify_order_total: money.amount ?? '', shopify_order_currency: money.currencyCode ?? '', shopify_order_email: o.email ?? '', shopify_order_items: items, shopify_order_cancelled: !!o.cancelledAt }), step, o.displayFinancialStatus);
+          return saveResult(setVars({ result: `Shopify: order ${o.name} – ${o.displayFinancialStatus ?? ''}, ${o.displayFulfillmentStatus ?? ''}, ${money.amount ?? ''} ${money.currencyCode ?? ''}`.trim(), output: { id: o.id, name: o.name, status: o.displayFinancialStatus, total: money.amount } }, { shopify_found: true, shopify_order_id: o.id, shopify_order_name: o.name, shopify_order_status: String(o.displayFinancialStatus ?? '').toLowerCase(), shopify_fulfillment: String(o.displayFulfillmentStatus ?? '').toLowerCase(), shopify_order_total: money.amount ?? '', shopify_order_currency: money.currencyCode ?? '', shopify_order_email: o.email ?? '', shopify_order_items: items, shopify_order_cancelled: !!o.cancelledAt }), step, o.displayFinancialStatus);
         },
       },
     });
-    meta(appMeta('Shopify', { type: 'shopify_create_discount', label: 'Shopify: create discount code', summary: 'Erzeugt einen Rabattcode im Shopify-Shop – prozentual oder als Betrag.', doc: 'Leerer Code = HyperLevel erzeugt einen (gleich bei Wiederholung, es entsteht kein zweiter). Prozent oder fester Betrag in der Währung des Shops, optional Mindestbestellwert, Gültigkeit in Tagen und Nutzungslimit. Standard: einmal pro Kunde. Danach {{var.discount_code}} z. B. in einer E-Mail.', icon: 'cart', needs: 'Apps → Direct connections → Shopify', keywords: 'shopify rabatt gutschein code discount coupon', fields: [{ key: 'code', label: 'Code (leer = automatisch)', type: 'text', placeholder: 'WILLKOMMEN10' }, { key: 'title', label: 'Titel im Shopify-Admin', type: 'text', placeholder: 'Willkommensrabatt {{contact.name}}' }, { key: 'kind', label: 'Art', type: 'select', options: [['percent', 'Prozent'], ['fixed', 'Fester Betrag']], default: 'percent' }, { key: 'value', label: 'Wert', type: 'text', default: '10', required: true }, { key: 'minimum', label: 'Mindestbestellwert', type: 'text' }, { key: 'valid_days', label: 'Gültig (Tage)', type: 'number', default: 14 }, { key: 'usage_limit', label: 'Nutzungslimit gesamt', type: 'number' }, { key: 'once_per_customer', label: 'Einmal pro Kunde', type: 'bool', default: true }, MAP_FIELD], provides: ['var.discount_code', 'var.discount_id'], sample: { kind: 'percent', value: '10', valid_days: 14 } }));
-    meta(appMeta('Shopify', { type: 'shopify_get_order', label: 'Shopify: fetch order', summary: 'Liest eine Shopify-Bestellung (Nummer oder ID): Status, Versand, Summe, Positionen.', doc: 'Bestellnummer wie #1001 oder die lange Bestell-ID. Ohne Treffer läuft der Workflow weiter und {{var.shopify_found}} ist falsch – prüfe das mit einer Bedingung. Danach: shopify_order_status (paid, pending, refunded …), shopify_fulfillment (fulfilled, unfulfilled …), shopify_order_total, shopify_order_items, shopify_order_email.', icon: 'cart', needs: 'Apps → Direct connections → Shopify', keywords: 'shopify bestellung order abrufen status versand', fields: [{ key: 'order', label: 'Bestellung (Nummer oder ID)', type: 'text', placeholder: '#1001  ·  {{event.order_number}}', required: true }, MAP_FIELD], provides: ['var.shopify_found', 'var.shopify_order_status', 'var.shopify_fulfillment', 'var.shopify_order_total', 'var.shopify_order_items', 'var.shopify_order_email'], sample: { order: '#1001' } }));
+    meta(appMeta('Shopify', { type: 'shopify_create_discount', label: 'Shopify: create discount code', summary: 'Generates a discount code in the Shopify shop – either as a percentage or a fixed amount.', doc: 'Empty code = HyperLevel generates one (even if repeated; no second one is created). Percentage or fixed amount in the shop’s currency, optional minimum order value, validity in days and usage limit. Default: once per customer. Then {{var.discount_code}}, e.g. in an email.', icon: 'cart', needs: 'Apps → Direct connections → Shopify', keywords: 'shopify rabatt voucher code discount coupon', fields: [{ key: 'code', label: 'Code (empty = automatic)', type: 'text', placeholder: 'WELCOME10' }, { key: 'title', label: 'Title in the Shopify admin', type: 'text', placeholder: 'Welcome discount {{contact.name}}' }, { key: 'kind', label: 'Type', type: 'select', options: [['percent', 'Percentage'], ['fixed', 'Fixed amount']], default: 'percent' }, { key: 'value', label: 'Value', type: 'text', default: '10', required: true }, { key: 'minimum', label: 'Minimum order value', type: 'text' }, { key: 'valid_days', label: 'Valid (days)', type: 'number', default: 14 }, { key: 'usage_limit', label: 'Total usage limit', type: 'number' }, { key: 'once_per_customer', label: 'Once per customer', type: 'bool', default: true }, MAP_FIELD], provides: ['var.discount_code', 'var.discount_id'], sample: { kind: 'percent', value: '10', valid_days: 14 } }));
+    meta(appMeta('Shopify', { type: 'shopify_get_order', label: 'Shopify: fetch order', summary: 'Retrieves details of a Shopify order (number or ID): status, dispatch, total, items.', doc: 'Order number such as #1001 or the long order ID. If no match is found, the workflow continues and {{var.shopify_found}} is false – check this using a condition. Next: shopify_order_status (paid, pending, refunded …), shopify_fulfilment (fulfilled, unfulfilled …), shopify_order_total, shopify_order_items, shopify_order_email.', icon: 'cart', needs: 'Apps → Direct connections → Shopify', keywords: 'shopify bestellung order abrufen status versand', fields: [{ key: 'order', label: 'Order (number or ID)', type: 'text', placeholder: '#1001  ·  {{event.order_number}}', required: true }, MAP_FIELD], provides: ['var.shopify_found', 'var.shopify_order_status', 'var.shopify_fulfillment', 'var.shopify_order_total', 'var.shopify_order_items', 'var.shopify_order_email'], sample: { order: '#1001' } }));
 
     // ---- WooCommerce ---------------------------------------------------------------------------------
     registerConnector(app, {
@@ -395,21 +395,21 @@ export const connectorAppsBizModule: Module = {
       actions: {
         woocommerce_get_order: async (a, cfg, run, step, vars) => {
           const id = text(step.order_id, vars).trim().replace(/^#/, '');
-          if (!/^\d{1,12}$/.test(id)) throw new Error('Bestellnummer ungültig (nur Ziffern, z. B. 1234)');
+          if (!/^\d{1,12}$/.test(id)) throw new Error('Invalid order number (numbers only, e.g. 1234)');
           const r = await appCall(a, loc(run), cfg, wooSpec, { path: `/orders/${id}`, accept: [404] });
-          if (r.status === 404) return { result: `WooCommerce: keine Bestellung ${id}`, vars: { woo_found: false } };
+          if (r.status === 404) return { result: `WooCommerce: order ${id} not found`, vars: { woo_found: false } };
           const o = r.data ?? {};
           const items = (Array.isArray(o.line_items) ? o.line_items : []).slice(0, 20).map((l: any) => `${l.quantity}× ${l.name}`).join(', ');
-          return saveResult(setVars({ result: `WooCommerce: Bestellung ${id} – ${o.status ?? ''}, ${o.total ?? ''} ${o.currency ?? ''}`.trim(), output: { id: o.id, status: o.status, total: o.total } }, { woo_found: true, woo_order_status: String(o.status ?? ''), woo_order_total: String(o.total ?? ''), woo_order_currency: String(o.currency ?? ''), woo_order_email: String(o.billing?.email ?? ''), woo_order_items: items, woo_payment_method: String(o.payment_method_title ?? o.payment_method ?? ''), woo_order_date: String(o.date_created_gmt ?? o.date_created ?? '') }), step, o.status);
+          return saveResult(setVars({ result: `WooCommerce: order ${id} – ${o.status ?? ''}, ${o.total ?? ''} ${o.currency ?? ''}`.trim(), output: { id: o.id, status: o.status, total: o.total } }, { woo_found: true, woo_order_status: String(o.status ?? ''), woo_order_total: String(o.total ?? ''), woo_order_currency: String(o.currency ?? ''), woo_order_email: String(o.billing?.email ?? ''), woo_order_items: items, woo_payment_method: String(o.payment_method_title ?? o.payment_method ?? ''), woo_order_date: String(o.date_created_gmt ?? o.date_created ?? '') }), step, o.status);
         },
       },
     });
-    meta(appMeta('WooCommerce', { type: 'woocommerce_get_order', label: 'WooCommerce: fetch order', summary: 'Liest eine WooCommerce-Bestellung: Status, Summe, Positionen, Zahlart.', doc: 'Die Bestellnummer ist in WooCommerce die ID der Bestellung. Ohne Treffer läuft der Workflow weiter und {{var.woo_found}} ist falsch. Danach: woo_order_status (pending, processing, completed, refunded …), woo_order_total, woo_order_items, woo_order_email, woo_payment_method.', icon: 'cart', needs: 'Apps → Direct connections → WooCommerce', keywords: 'woocommerce woo bestellung order wordpress shop', fields: [{ key: 'order_id', label: 'Bestellnummer', type: 'text', placeholder: '1234  ·  {{event.order_id}}', required: true }, MAP_FIELD], provides: ['var.woo_found', 'var.woo_order_status', 'var.woo_order_total', 'var.woo_order_items', 'var.woo_order_email'], sample: { order_id: '1234' } }));
+    meta(appMeta('WooCommerce', { type: 'woocommerce_get_order', label: 'WooCommerce: fetch order', summary: 'Reads a WooCommerce order: status, total, items, payment method.', doc: 'In WooCommerce, the order number is the order ID. If no match is found, the workflow continues and {{var.woo_found}} returns a false value. Next: woo_order_status (pending, processing, completed, refunded …), woo_order_total, woo_order_items, woo_order_email, woo_payment_method.', icon: 'cart', needs: 'Apps → Direct connections → WooCommerce', keywords: 'woocommerce woo bestellung order wordpress shop', fields: [{ key: 'order_id', label: 'Order number', type: 'text', placeholder: '1234  ·  {{event.order_id}}', required: true }, MAP_FIELD], provides: ['var.woo_found', 'var.woo_order_status', 'var.woo_order_total', 'var.woo_order_items', 'var.woo_order_email'], sample: { order_id: '1234' } }));
 
-    // ---- Stripe (the sub-account's own key from Einstellungen → Stripe) ------------------------------------
+    // ---- Stripe (the sub-account's own key from Settings → Stripe) ------------------------------------
     const stripeFor = (run: any): string => {
       const key = (app.services.stripeKey as ((loc: string) => string) | undefined)?.(run.location_id);
-      if (!key) throw new Error('Stripe ist in diesem Sub-Account nicht verbunden (Einstellungen → Stripe).');
+      if (!key) throw new Error('Stripe is not connected in this sub-account (Settings → Stripe).');
       return key;
     };
     const stripeCall = async <T>(fn: () => Promise<T>): Promise<T> => {
@@ -425,29 +425,29 @@ export const connectorAppsBizModule: Module = {
         const key = stripeFor(run);
         const email = text(step.email, vars).trim();
         const name = text(step.name, vars).trim();
-        if (!email && !name) throw new Error('E-Mail oder Name fehlt');
-        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('E-Mail ist ungültig');
+        if (!email && !name) throw new Error('Email or name missing');
+        if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new Error('The email address is invalid');
         if (step.reuse_existing !== false && email) {
           const found = await stripeCall(() => stripeRequest<any>(key, 'GET', '/v1/customers', { email, limit: 1 }));
           const c = found?.data?.[0];
-          if (c) return saveResult(setVars({ result: `Stripe: Kunde ${c.id} gab es schon`, output: { id: c.id, created: false } }, { stripe_customer_id: c.id, stripe_customer_created: false }), step, c.id);
+          if (c) return saveResult(setVars({ result: `Stripe: customer ${c.id} already existed`, output: { id: c.id, created: false } }, { stripe_customer_id: c.id, stripe_customer_created: false }), step, c.id);
         }
         const phone = normalizePhone(text(step.phone, vars));
         const c = await stripeCall(() => stripeRequest<any>(key, 'POST', '/v1/customers', { email: email || undefined, name: name || undefined, phone: phone || undefined, description: short(text(step.description, vars), 300) || undefined, metadata: { ghl_contact_id: run.contact_id ?? '', ghl_location: run.location_id } }, { idempotencyKey: `ghl-cus-${stableId(run, step)}` }));
-        return saveResult(setVars({ result: `Stripe: Kunde ${c.id} angelegt`, output: { id: c.id, created: true } }, { stripe_customer_id: c.id, stripe_customer_created: true }), step, c.id);
+        return saveResult(setVars({ result: `Stripe: customer ${c.id} created`, output: { id: c.id, created: true } }, { stripe_customer_id: c.id, stripe_customer_created: true }), step, c.id);
       },
       stripe_create_payment_link: async (run: any, step: any, vars: Record<string, any>) => {
         const key = stripeFor(run);
-        const name = short(requireText(text(step.name, vars), 'Produktname'), 250);
+        const name = short(requireText(text(step.name, vars), 'Product name'), 250);
         const amount = parseNumber(text(step.amount, vars));
         const cents = Math.round(amount * 100);
-        if (!(cents >= 50)) throw new Error('Betrag ungültig (mindestens 0,50)');
-        if (cents > 99_999_999) throw new Error('Betrag zu hoch');
+        if (!(cents >= 50)) throw new Error('Invalid amount (minimum 0.50)');
+        if (cents > 99_999_999) throw new Error('Amount too high');
         const currency = String(step.currency || 'eur').trim().toLowerCase();
-        if (!/^[a-z]{3}$/.test(currency)) throw new Error('Währung ungültig (z. B. eur)');
+        if (!/^[a-z]{3}$/.test(currency)) throw new Error('Invalid currency (e.g. eur)');
         const interval = ['month', 'year', 'week'].includes(step.interval) ? step.interval : '';
         const redirect = text(step.redirect_url, vars).trim();
-        if (redirect && !/^https:\/\/[^\s]{4,500}$/.test(redirect)) throw new Error('Weiterleitung muss mit https:// beginnen');
+        if (redirect && !/^https:\/\/[^\s]{4,500}$/.test(redirect)) throw new Error('Redirect URL must begin with https://');
         const id = stableId(run, step);
         const meta = { ghl_contact_id: run.contact_id ?? '', ghl_location: run.location_id };
         // Payment Links need a price: product → price → link, each with an idempotency key so a retried step creates no duplicates
@@ -457,12 +457,12 @@ export const connectorAppsBizModule: Module = {
         const link = await stripeCall(() =>
           stripeRequest<any>(key, 'POST', '/v1/payment_links', { line_items: [{ price: price.id, quantity: 1, ...(qty > 1 ? { adjustable_quantity: { enabled: true, minimum: 1, maximum: qty } } : {}) }], ...(redirect ? { after_completion: { type: 'redirect', redirect: { url: redirect } } } : {}), metadata: meta }, { idempotencyKey: `ghl-link-${id}` }),
         );
-        return saveResult(setVars({ result: `Stripe: Zahlungslink ${String(link.url ?? '').slice(0, 80)} (${(cents / 100).toFixed(2)} ${currency.toUpperCase()})`, output: { url: link.url, id: link.id, price: price.id } }, { stripe_payment_link: link.url, stripe_payment_link_id: link.id }), step, link.url);
+        return saveResult(setVars({ result: `Stripe: payment link ${String(link.url ?? '').slice(0, 80)} (${(cents / 100).toFixed(2)} ${currency.toUpperCase()})`, output: { url: link.url, id: link.id, price: price.id } }, { stripe_payment_link: link.url, stripe_payment_link_id: link.id }), step, link.url);
       },
     };
-    const stripeNeeds = 'Einstellungen → Stripe (Secret Key des Sub-Accounts)';
-    meta(appMeta('Stripe', { type: 'stripe_create_customer', label: 'Stripe: create customer', summary: 'Legt einen Kunden in Stripe an – einen vorhandenen mit gleicher E-Mail nimmt HyperLevel wieder.', doc: 'Nutzt den Stripe-Key des Sub-Accounts. Mit „Vorhandenen Kunden verwenden“ (Standard) entsteht kein Duplikat. Danach {{var.stripe_customer_id}}, z. B. in einem Kontaktfeld gespeichert. Mit einem Live-Key entstehen echte Kunden.', icon: 'card', needs: stripeNeeds, keywords: 'stripe kunde customer anlegen', fields: [{ key: 'email', label: 'E-Mail', type: 'text', default: '{{contact.email}}' }, { key: 'name', label: 'Name', type: 'text', default: '{{contact.name}}' }, { key: 'phone', label: 'Telefon', type: 'text', default: '{{contact.phone}}' }, { key: 'description', label: 'Beschreibung', type: 'text' }, { key: 'reuse_existing', label: 'Vorhandenen Kunden verwenden', type: 'bool', default: true }, MAP_FIELD], provides: ['var.stripe_customer_id', 'var.stripe_customer_created'], sample: { email: '{{contact.email}}', name: '{{contact.name}}' } }));
-    meta(appMeta('Stripe', { type: 'stripe_create_payment_link', label: 'Stripe: create payment link', summary: 'Creates a Stripe payment link for an amount, one-off or as a subscription.', doc: 'Legt Produkt, Preis und Zahlungslink an (bei Wiederholung des Schritts ohne Duplikate). Betrag mit Komma oder Punkt (z. B. 49,90). Optional als Abo (Woche/Monat/Jahr), mit wählbarer Menge und Weiterleitung nach der Zahlung. Danach {{var.stripe_payment_link}} z. B. in einer Nachricht. Die Zahlung erscheint in Stripe; HyperLevel bucht sie nicht als Rechnung – dafür gibt es „Rechnung erstellen / Zahlungslink“ im Bereich Zahlung. Mit einem Live-Key echte Links.', icon: 'card', needs: stripeNeeds, keywords: 'stripe zahlungslink payment link bezahlen checkout abo', fields: [{ key: 'name', label: 'Produktname', type: 'text', default: 'Beratung', required: true }, { key: 'amount', label: 'Betrag', type: 'text', default: '49,90', required: true }, { key: 'currency', label: 'Währung', type: 'text', default: 'eur' }, { key: 'interval', label: 'Wiederkehrend', type: 'select', options: [['', 'Einmalig'], ['week', 'Wöchentlich'], ['month', 'Monatlich'], ['year', 'Jährlich']], default: '' }, { key: 'max_quantity', label: 'Wählbare Menge bis (0 = fest 1)', type: 'number', default: 0 }, { key: 'redirect_url', label: 'Weiterleitung nach Zahlung (https)', type: 'text' }, MAP_FIELD], provides: ['var.stripe_payment_link', 'var.stripe_payment_link_id'], sample: { name: 'Beratung', amount: '49,90', currency: 'eur' } }));
+    const stripeNeeds = 'Settings → Stripe (sub-account secret key)';
+    meta(appMeta('Stripe', { type: 'stripe_create_customer', label: 'Stripe: create customer', summary: 'Creates a customer in Stripe – or reuses an existing one with the same email.', doc: 'Uses the sub-account’s Stripe key. With “Reuse existing customer” (default), no duplicate is created. Then {{var.stripe_customer_id}}, e.g. saved in a contact field. A live key creates real customers.', icon: 'card', needs: stripeNeeds, keywords: 'stripe kunde customer create', fields: [{ key: 'email', label: 'Email', type: 'text', default: '{{contact.email}}' }, { key: 'name', label: 'Name', type: 'text', default: '{{contact.name}}' }, { key: 'phone', label: 'Phone', type: 'text', default: '{{contact.phone}}' }, { key: 'description', label: 'Description', type: 'text' }, { key: 'reuse_existing', label: 'Reuse existing customer', type: 'bool', default: true }, MAP_FIELD], provides: ['var.stripe_customer_id', 'var.stripe_customer_created'], sample: { email: '{{contact.email}}', name: '{{contact.name}}' } }));
+    meta(appMeta('Stripe', { type: 'stripe_create_payment_link', label: 'Stripe: create payment link', summary: 'Creates a Stripe payment link for an amount, one-off or as a subscription.', doc: 'Creates product, price and payment link (without duplicates if the step is retried). Amount with decimal point or comma (e.g. 49.90). Optionally recurring (week/month/year), with selectable quantity and post-payment redirect. Then {{var.stripe_payment_link}}, e.g. in a message. Payment appears in Stripe; HyperLevel does not record it as an invoice – use “Create invoice / payment link” under Payments for that. A live key creates real links.', icon: 'card', needs: stripeNeeds, keywords: 'stripe payment link pay checkout subscription', fields: [{ key: 'name', label: 'Product name', type: 'text', default: 'Consultation', required: true }, { key: 'amount', label: 'Amount', type: 'text', default: '49.90', required: true }, { key: 'currency', label: 'Currency', type: 'text', default: 'eur' }, { key: 'interval', label: 'Recurring', type: 'select', options: [['', 'One-off'], ['week', 'Weekly'], ['month', 'Monthly'], ['year', 'Yearly']], default: '' }, { key: 'max_quantity', label: 'Selectable quantity up to (0 = fixed 1)', type: 'number', default: 0 }, { key: 'redirect_url', label: 'Redirect after payment (https)', type: 'text' }, MAP_FIELD], provides: ['var.stripe_payment_link', 'var.stripe_payment_link_id'], sample: { name: 'Consultation', amount: '49.90', currency: 'eur' } }));
 
     // ---- Calendly ---------------------------------------------------------------------------------------
     registerConnector(app, {
@@ -484,14 +484,14 @@ export const connectorAppsBizModule: Module = {
         calendly_cancel_event: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'Calendly');
           const id = calendlyEventId(text(step.event, vars));
-          if (!id) throw new Error('Termin-ID fehlt oder ist ungültig (die URI aus Calendly: …/scheduled_events/<id>)');
+          if (!id) throw new Error('Event ID missing or invalid (Calendly URI: …/scheduled_events/<id>)');
           const reason = short(text(step.reason, vars), 1000);
           await appCall(a, loc(run), cfg, calendlySpec, { method: 'POST', path: `/scheduled_events/${id}/cancellation`, body: reason ? { reason } : {} });
-          return setVars({ result: `Calendly: Termin ${id.slice(0, 8)}… abgesagt` }, { calendly_cancelled: true });
+          return setVars({ result: `Calendly: event ${id.slice(0, 8)}… cancelled` }, { calendly_cancelled: true });
         },
       },
     });
-    meta(appMeta('Calendly', { type: 'calendly_cancel_event', label: 'Calendly: cancel event', summary: 'Sagt einen Calendly-Termin ab und teilt dem Gast optional den Grund mit.', doc: 'Die Termin-ID oder -URI (…/scheduled_events/<id>), meist aus einem Calendly-Webhook über den Trigger „Eingehender Webhook“ (z. B. {{event.payload.event}}). Der Grund geht an den Gast. Das Absagen lässt sich nicht zurücknehmen.', icon: 'calendars', needs: 'Apps → Direct connections → Calendly', keywords: 'calendly termin absagen stornieren cancel', fields: [{ key: 'event', label: 'Termin (URI oder ID)', type: 'text', placeholder: '{{event.payload.event}}', required: true }, { key: 'reason', label: 'Grund (geht an den Gast)', type: 'textarea' }], provides: ['var.calendly_cancelled'], sample: { event: 'https://api.calendly.com/scheduled_events/00000000-0000-0000-0000-000000000000', reason: 'Der Termin muss leider ausfallen.' } }));
+    meta(appMeta('Calendly', { type: 'calendly_cancel_event', label: 'Calendly: cancel event', summary: 'Cancels a Calendly event and optionally informs the invitee of the reason.', doc: 'The event ID or URI (…/scheduled_events/<id>), usually from a Calendly webhook via the “Inbound webhook” trigger (e.g. {{event.payload.event}}). The reason is sent to the invitee. Cancellation cannot be undone.', icon: 'calendars', needs: 'Apps → Direct connections → Calendly', keywords: 'calendly event appointment cancel', fields: [{ key: 'event', label: 'Event (URI or ID)', type: 'text', placeholder: '{{event.payload.event}}', required: true }, { key: 'reason', label: 'Reason (sent to invitee)', type: 'textarea' }], provides: ['var.calendly_cancelled'], sample: { event: 'https://api.calendly.com/scheduled_events/00000000-0000-0000-0000-000000000000', reason: 'Unfortunately the appointment has to be cancelled.' } }));
 
     // ---- Typeform ---------------------------------------------------------------------------------------
     registerConnector(app, {
@@ -513,13 +513,13 @@ export const connectorAppsBizModule: Module = {
         typeform_get_response: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'Typeform');
           const form = text(step.form_id, vars).trim();
-          if (!/^[A-Za-z0-9]{4,30}$/.test(form)) throw new Error('Formular-ID fehlt oder ist ungültig (steht in der Typeform-URL …/to/<id>)');
+          if (!/^[A-Za-z0-9]{4,30}$/.test(form)) throw new Error('Form ID missing or invalid (found in Typeform URL …/to/<id>)');
           const rid = text(step.response_id, vars).trim();
           const q = text(step.query, vars).trim();
-          if (rid && !/^[\w-]{3,100}$/.test(rid)) throw new Error('Antwort-ID ungültig');
+          if (rid && !/^[\w-]{3,100}$/.test(rid)) throw new Error('Invalid response ID');
           const r = await appCall(a, loc(run), cfg, typeformSpec, { path: `/forms/${form}/responses`, query: { page_size: 1, ...(rid ? { included_response_ids: rid } : {}), ...(q && !rid ? { query: q.slice(0, 200) } : {}) } });
           const item = r.data?.items?.[0];
-          if (!item) return { result: `Typeform: keine Antwort gefunden${rid ? ` (${rid.slice(0, 20)})` : q ? ` für „${q.slice(0, 30)}“` : ''}`, vars: { typeform_found: false } };
+          if (!item) return { result: `Typeform: no response found${rid ? ` (${rid.slice(0, 20)})` : q ? ` for “${q.slice(0, 30)}”` : ''}`, vars: { typeform_found: false } };
           // titles of the questions from the form definition (best effort – needs forms:read)
           const titles: Record<string, string> = {};
           try {
@@ -529,11 +529,11 @@ export const connectorAppsBizModule: Module = {
             /* refs only */
           }
           const { byRef, lines } = typeformAnswers(item, titles);
-          return saveResult(setVars({ result: `Typeform: Antwort ${String(item.response_id).slice(0, 12)} (${Object.keys(byRef).length} Antworten)`, output: { response_id: item.response_id, submitted_at: item.submitted_at, answers: byRef } }, { typeform_found: true, typeform: byRef, typeform_text: lines, typeform_response_id: item.response_id, typeform_submitted_at: item.submitted_at, typeform_hidden: item.hidden ?? {}, typeform_score: item.calculated?.score ?? '' }), step, lines);
+          return saveResult(setVars({ result: `Typeform: response ${String(item.response_id).slice(0, 12)} (${Object.keys(byRef).length} answers)`, output: { response_id: item.response_id, submitted_at: item.submitted_at, answers: byRef } }, { typeform_found: true, typeform: byRef, typeform_text: lines, typeform_response_id: item.response_id, typeform_submitted_at: item.submitted_at, typeform_hidden: item.hidden ?? {}, typeform_score: item.calculated?.score ?? '' }), step, lines);
         },
       },
     });
-    meta(appMeta('Typeform', { type: 'typeform_get_response', label: 'Typeform: fetch response', summary: 'Holt eine Typeform-Antwort (per ID, über eine Suche oder die neueste) und stellt sie als Variablen bereit.', doc: 'Formular-ID aus der Typeform-URL. Mit Antwort-ID (z. B. aus dem Typeform-Webhook) genau diese Antwort, sonst – mit „Suche“ (z. B. die E-Mail des Kontakts) – die erste passende, ohne beides die neueste. Die Antworten stehen als {{var.typeform.<referenz>}} (Referenz je Frage in Typeform → Frage → Einstellungen) und gesammelt als {{var.typeform_text}} („Frage: Antwort“).', icon: 'survey', needs: 'Apps → Direct connections → Typeform', keywords: 'typeform antwort response formular umfrage', fields: [{ key: 'form_id', label: 'Formular-ID', type: 'text', required: true, placeholder: 'AbC123xY' }, { key: 'response_id', label: 'Antwort-ID', type: 'text', placeholder: '{{event.form_response.token}}' }, { key: 'query', label: 'oder Suche in den Antworten', type: 'text', placeholder: '{{contact.email}}' }, MAP_FIELD], provides: ['var.typeform_found', 'var.typeform', 'var.typeform_text', 'var.typeform_response_id', 'var.typeform_hidden'], sample: { form_id: 'AbC123xY', query: '{{contact.email}}' } }));
+    meta(appMeta('Typeform', { type: 'typeform_get_response', label: 'Typeform: fetch response', summary: 'Fetches a Typeform response (by ID, via a search, or the latest) and provides it as variables.', doc: 'Form ID from the Typeform URL. With a response ID (e.g. from the Typeform webhook), it fetches that exact response; otherwise with “Search” (e.g. contact email) the first match, or without either the latest response. Answers are available as {{var.typeform.<ref>}} (reference per question in Typeform → Question → Settings) and combined as {{var.typeform_text}} (“Question: Answer”).', icon: 'survey', needs: 'Apps → Direct connections → Typeform', keywords: 'typeform response form survey', fields: [{ key: 'form_id', label: 'Form ID', type: 'text', required: true, placeholder: 'AbC123xY' }, { key: 'response_id', label: 'Response ID', type: 'text', placeholder: '{{event.form_response.token}}' }, { key: 'query', label: 'or search in responses', type: 'text', placeholder: '{{contact.email}}' }, MAP_FIELD], provides: ['var.typeform_found', 'var.typeform', 'var.typeform_text', 'var.typeform_response_id', 'var.typeform_hidden'], sample: { form_id: 'AbC123xY', query: '{{contact.email}}' } }));
 
     // ---- Zoom (Server-to-Server OAuth) --------------------------------------------------------------------
     registerConnector(app, {
@@ -557,28 +557,28 @@ export const connectorAppsBizModule: Module = {
           const r = await appCall(a, '', cfg, zoomSpec, { path: '/users/me' });
           return `Connected as ${String(r.data?.email ?? 'Zoom')}`;
         }
-        if (!cfg.account_id || !cfg.client_id || !cfg.client_secret) throw new Error('Zoom: Account-ID, Client-ID und Client-Secret eintragen');
+        if (!cfg.account_id || !cfg.client_id || !cfg.client_secret) throw new Error('Zoom: enter Account ID, Client ID and Client Secret');
         await zoomToken(a, '', cfg);
         return 'Connected – credentials valid';
       },
       actions: {
         zoom_create_meeting: async (a, cfg, run, step, vars) => {
           const direct = !usesNango(cfg);
-          if (direct && !(cfg.account_id && cfg.client_id && cfg.client_secret)) throw new Error('Zoom: Zugangsdaten fehlen (Apps → Direct connections)');
-          const topic = short(requireText(text(step.topic, vars), 'Thema'), 200);
+          if (direct && !(cfg.account_id && cfg.client_id && cfg.client_secret)) throw new Error('Zoom: credentials missing (Apps → Direct connections)');
+          const topic = short(requireText(text(step.topic, vars), 'Topic'), 200);
           const { start, minutes } = whenOf(app, loc(run), step, vars);
           const host = text(step.host, vars).trim() || cfg.default_host || 'me';
-          if (host !== 'me' && !/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(host) && !/^[\w-]{10,40}$/.test(host)) throw new Error('Gastgeber ungültig (E-Mail oder Nutzer-ID)');
+          if (host !== 'me' && !/^[^\s@/]+@[^\s@/]+\.[^\s@/]+$/.test(host) && !/^[\w-]{10,40}$/.test(host)) throw new Error('Invalid host (email or user ID)');
           const body = { topic, type: 2, start_time: start.toISOString().replace(/\.\d{3}Z$/, 'Z'), duration: minutes, timezone: tzOf(app, loc(run)), agenda: short(text(step.agenda, vars), 2000), settings: { waiting_room: step.waiting_room !== false, join_before_host: false, host_video: true, participant_video: true } };
           const headers = direct ? { authorization: `Bearer ${await zoomToken(a, loc(run), cfg)}` } : undefined;
           const r = await appCall(a, loc(run), cfg, zoomSpec, { method: 'POST', path: `/users/${encodeURIComponent(host)}/meetings`, body, headers });
           const url = r.data?.join_url;
-          if (!url) throw new Error('Zoom: Antwort ohne Beitrittslink');
-          return saveResult(setVars({ result: `Zoom: Meeting ${r.data?.id} am ${start.toISOString()} angelegt`, output: { id: r.data?.id, join_url: url } }, { zoom_join_url: url, zoom_meeting_id: String(r.data?.id ?? ''), zoom_password: String(r.data?.password ?? '') }), step, url);
+          if (!url) throw new Error('Zoom: response missing join link');
+          return saveResult(setVars({ result: `Zoom: meeting ${r.data?.id} created for ${start.toISOString()}`, output: { id: r.data?.id, join_url: url } }, { zoom_join_url: url, zoom_meeting_id: String(r.data?.id ?? ''), zoom_password: String(r.data?.password ?? '') }), step, url);
         },
       },
     });
-    meta(appMeta('Zoom', { type: 'zoom_create_meeting', label: 'Zoom: create meeting', summary: 'Legt ein geplantes Zoom-Meeting an und liefert den Beitrittslink.', doc: 'Thema, Zeitpunkt (in X Stunden/Tagen oder zu einem Datum, dazu Uhrzeit) und Dauer. Gastgeber leer = der Gastgeber der Verbindung. Mit Warteraum (Standard) lässt der Gastgeber Teilnehmer einzeln hinein. Danach {{var.zoom_join_url}}, {{var.zoom_meeting_id}} und {{var.zoom_password}}. Bei Wiederholung des Schritts nach einem Fehler kann ein zweites Meeting entstehen – Zoom bietet keinen Schutz davor.', icon: 'video', needs: 'Apps → Direct connections → Zoom', keywords: 'zoom meeting videocall besprechung termin link', fields: [{ key: 'topic', label: 'Thema', type: 'text', default: 'Gespräch mit {{contact.name}}', required: true }, { key: 'agenda', label: 'Beschreibung', type: 'textarea' }, ...WHEN_FIELDS, { key: 'host', label: 'Gastgeber (E-Mail, leer = Standard)', type: 'text' }, { key: 'waiting_room', label: 'Warteraum', type: 'bool', default: true }, MAP_FIELD], provides: ['var.zoom_join_url', 'var.zoom_meeting_id', 'var.zoom_password'], sample: { topic: 'Gespräch mit {{contact.name}}', when: 'in', amount: 2, unit: 'days', time: '10:00', duration: 30 } }));
+    meta(appMeta('Zoom', { type: 'zoom_create_meeting', label: 'Zoom: create meeting', summary: 'Creates a scheduled Zoom meeting and provides the join link.', doc: 'Topic, time (in X hours/days or on a specific date, plus time) and duration. Blank host = the connection’s default host. With waiting room enabled (default), the host admits participants individually. Then {{var.zoom_join_url}}, {{var.zoom_meeting_id}} and {{var.zoom_password}}. Retrying this step after an error may create a second meeting – Zoom provides no idempotency protection.', icon: 'video', needs: 'Apps → Direct connections → Zoom', keywords: 'zoom meeting video call appointment link', fields: [{ key: 'topic', label: 'Topic', type: 'text', default: 'Call with {{contact.name}}', required: true }, { key: 'agenda', label: 'Description', type: 'textarea' }, ...WHEN_FIELDS, { key: 'host', label: 'Host (email, blank = default)', type: 'text' }, { key: 'waiting_room', label: 'Waiting room', type: 'bool', default: true }, MAP_FIELD], provides: ['var.zoom_join_url', 'var.zoom_meeting_id', 'var.zoom_password'], sample: { topic: 'Call with {{contact.name}}', when: 'in', amount: 2, unit: 'days', time: '10:00', duration: 30 } }));
 
     app.services.workflowActions = { ...(app.services.workflowActions ?? {}), ...stripeActions };
     registerActionMeta(app, metas);

@@ -19,7 +19,7 @@ const DRY_CONVERSATIONS = 40;
 export function intercomBase(region: unknown): string {
   const r = String(region ?? '').trim().toLowerCase() || 'us';
   const base = HOSTS[r];
-  if (!base) throw new UmzugError(400, 'Die Region ist „us“, „eu“ oder „au“ – so steht es im Intercom-Konto (Einstellungen → Workspace → Daten-Hosting)');
+  if (!base) throw new UmzugError(400, 'The region is ‘us’, ‘eu’ or ‘au’ – this is what it says in the Intercom account (Settings → Workspace → Data Hosting)');
   return base;
 }
 
@@ -73,10 +73,10 @@ const attrType = (t: string): FieldType => (t === 'integer' || t === 'float' ? '
 /** Which of Intercom's flags says what about e-mail: unsubscribed, hard bounce and spam complaint withdraw; everything else is "was mailable". */
 export function intercomConsent(c: Json): { consent: Consent; native?: string; proof: ConsentProof[] } {
   if (!c.email) return { consent: 'unknown', proof: [] };
-  if (c.marked_email_as_spam) return { consent: 'complained', native: 'marked_email_as_spam', proof: [{ basis: 'revoked', reason: 'Spam-Beschwerde', at: toIso(c.updated_at) }] };
-  if (c.has_hard_bounced) return { consent: 'bounced', native: 'has_hard_bounced', proof: [{ basis: 'revoked', reason: 'E-Mail unzustellbar (Hard Bounce)', at: toIso(c.updated_at) }] };
-  if (c.unsubscribed_from_emails) return { consent: 'unsubscribed', native: 'unsubscribed_from_emails', proof: [{ basis: 'revoked', reason: 'hat sich von E-Mails abgemeldet', at: toIso(c.updated_at) }] };
-  return { consent: 'ok', proof: [{ basis: 'legacy', at: toIso(c.signed_up_at ?? c.created_at), method: c.role === 'lead' ? 'Lead in Intercom' : 'Nutzer in Intercom' }] };
+  if (c.marked_email_as_spam) return { consent: 'complained', native: 'marked_email_as_spam', proof: [{ basis: 'revoked', reason: 'Spam complaint', at: toIso(c.updated_at) }] };
+  if (c.has_hard_bounced) return { consent: 'bounced', native: 'has_hard_bounced', proof: [{ basis: 'revoked', reason: 'Email undeliverable (hard bounce)', at: toIso(c.updated_at) }] };
+  if (c.unsubscribed_from_emails) return { consent: 'unsubscribed', native: 'unsubscribed_from_emails', proof: [{ basis: 'revoked', reason: 'has unsubscribed from emails', at: toIso(c.updated_at) }] };
+  return { consent: 'ok', proof: [{ basis: 'legacy', at: toIso(c.signed_up_at ?? c.created_at), method: c.role === 'lead' ? 'Lead in Intercom' : 'User in Intercom' }] };
 }
 
 async function describe(h: VendorHttp, parts: PartKey[]) {
@@ -85,34 +85,34 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
   const warnings: string[] = [];
   const count = counter(counts);
   if (parts.includes('contacts')) {
-    await count('contacts', 'contacts', 'Kontakte (Nutzer und Leads)', () => totalOf(h, '/contacts'));
+    await count('contacts', 'contacts', 'Contacts (users and leads)', () => totalOf(h, '/contacts'));
     await count('contacts', 'tags', 'Tags', async () => (((await h.get('/tags'))?.data ?? []) as unknown[]).length);
     fields.push(
-      { ref: 'email', label: 'E-Mail', type: 'email', std: 'email', group: 'standard' },
-      { ref: 'first_name', label: 'Vorname', type: 'text', std: 'first_name', group: 'standard' },
-      { ref: 'last_name', label: 'Nachname', type: 'text', std: 'last_name', group: 'standard' },
-      { ref: 'phone', label: 'Telefon', type: 'phone', std: 'phone', group: 'standard' },
-      { ref: 'city', label: 'Ort', type: 'text', std: 'city', group: 'standard' },
-      { ref: 'country', label: 'Land', type: 'text', std: 'country', group: 'standard' },
-      { ref: 'org_name', label: 'Unternehmen', type: 'text', std: 'company', group: 'standard' },
-      { ref: 'external_id', label: 'Externe ID (Nutzer-ID aus deiner App)', type: 'text', preset: '', group: 'custom' },
-      { ref: 'language', label: 'Sprache', type: 'text', preset: '', group: 'custom' },
-      { ref: 'signed_up_at', label: 'Angemeldet am', type: 'date', preset: '', group: 'custom' },
-      { ref: 'last_seen_at', label: 'Zuletzt gesehen', type: 'date', preset: '', group: 'custom' },
+      { ref: 'email', label: 'Email', type: 'email', std: 'email', group: 'standard' },
+      { ref: 'first_name', label: 'First name', type: 'text', std: 'first_name', group: 'standard' },
+      { ref: 'last_name', label: 'Surname', type: 'text', std: 'last_name', group: 'standard' },
+      { ref: 'phone', label: 'Phone', type: 'phone', std: 'phone', group: 'standard' },
+      { ref: 'city', label: 'Town / city', type: 'text', std: 'city', group: 'standard' },
+      { ref: 'country', label: 'Country', type: 'text', std: 'country', group: 'standard' },
+      { ref: 'org_name', label: 'Company', type: 'text', std: 'company', group: 'standard' },
+      { ref: 'external_id', label: 'External ID (user ID from your app)', type: 'text', preset: '', group: 'custom' },
+      { ref: 'language', label: 'Language', type: 'text', preset: '', group: 'custom' },
+      { ref: 'signed_up_at', label: 'Signed up at', type: 'date', preset: '', group: 'custom' },
+      { ref: 'last_seen_at', label: 'Last seen', type: 'date', preset: '', group: 'custom' },
     );
     try {
       for (const a of (await h.get('/data_attributes', { model: 'contact' }))?.data ?? []) if (a.custom && !a.archived) fields.push({ ref: `ca:${a.name}`, label: String(a.label ?? a.name), type: attrType(String(a.data_type)), group: 'custom', options: Array.isArray(a.options) && a.options.length ? a.options.map(String) : undefined });
     } catch (e) {
       if (!(e instanceof UmzugError && e.skippable)) throw e;
-      warnings.push(`Eigene Attribute nicht lesbar: ${e.message}`);
+      warnings.push(`Own attributes cannot be read: ${e.message}`);
     }
   }
-  if (parts.includes('companies')) await count('companies', 'companies', 'Unternehmen', () => totalOf(h, '/companies'));
+  if (parts.includes('companies')) await count('companies', 'companies', 'Companies', () => totalOf(h, '/companies'));
   if (parts.includes('conversations')) {
-    await count('conversations', 'conversations', 'Gespräche (mit allen Nachrichten)', () => totalOf(h, '/conversations'));
-    warnings.push('Zu jedem Gespräch liest HyperLevel die Nachrichten einzeln (eine Anfrage je Gespräch); Intercom erlaubt viele Anfragen pro Minute, bei Tausenden Gesprächen dauert es trotzdem. Der Probelauf liest nur die ersten.');
+    await count('conversations', 'conversations', 'Conversations (with all messages)', () => totalOf(h, '/conversations'));
+    warnings.push('For each call, HyperLevel reads the messages one by one (one request per call); Intercom allows for many requests per minute, but with thousands of calls, it still takes time. The test run only reads the first few.');
   }
-  if (parts.includes('articles')) await count('articles', 'articles', 'Hilfe-Artikel', () => totalOf(h, '/articles'));
+  if (parts.includes('articles')) await count('articles', 'articles', 'Help articles', () => totalOf(h, '/articles'));
   return { counts, fields, warnings };
 }
 
@@ -121,18 +121,18 @@ const text = (html: unknown) => stripHtml(String(html ?? '')).trim();
 const steps = (): StepDef[] => [
   {
     id: 'companies',
-    label: 'Unternehmen',
+    label: 'Companies',
     part: 'companies',
     async *run(ctx): AsyncGenerator<Batch> {
       for await (const pg of numberPages(ctx.http, '/companies', ctx, {}, Number(ctx.cursor ?? 1), 50)) {
-        const records: RCompany[] = pg.items.map((c) => ({ kind: 'company', ext: `co:${c.id}`, name: String(c.name ?? `Unternehmen ${c.company_id ?? c.id}`), website: c.website || undefined, industry: c.industry || undefined }));
+        const records: RCompany[] = pg.items.map((c) => ({ kind: 'company', ext: `co:${c.id}`, name: String(c.name ?? `Company ${c.company_id ?? c.id}`), website: c.website || undefined, industry: c.industry || undefined }));
         yield { records, cursor: pg.next, total: pg.total };
       }
     },
   },
   {
     id: 'contacts',
-    label: 'Kontakte',
+    label: 'Contacts',
     part: 'contacts',
     async *run(ctx): AsyncGenerator<Batch> {
       const tagNames = new Map<string, string>(((await ctx.http.get('/tags').catch(() => ({})))?.data ?? []).map((t: Json) => [String(t.id), String(t.name)]));
@@ -157,7 +157,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'conversations',
-    label: 'Gespräche → Postfach-Verlauf',
+    label: 'Conversations → Mailbox history',
     part: 'conversations',
     async *run(ctx): AsyncGenerator<Batch> {
       let budget = ctx.limit < Infinity ? DRY_CONVERSATIONS : Infinity;
@@ -191,7 +191,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'articles',
-    label: 'Hilfe-Artikel (Entwürfe)',
+    label: 'Help articles (drafts)',
     part: 'articles',
     async *run(ctx): AsyncGenerator<Batch> {
       const cur = (ctx.cursor ?? { phase: 'collections' }) as { phase: 'collections' | 'articles'; page?: number };
@@ -205,15 +205,15 @@ const steps = (): StepDef[] => [
       const byId = new Map(collections.map((c) => [String(c.id), c]));
       const nameOf = (c: Json): string => {
         const parent = c.parent_id ? byId.get(String(c.parent_id)) : undefined;
-        return parent ? `${nameOf(parent)} › ${c.name}` : String(c.name ?? `Sammlung ${c.id}`);
+        return parent ? `${nameOf(parent)} › ${c.name}` : String(c.name ?? `Collection ${c.id}`);
       };
       if (cur.phase === 'collections') {
         const records: RKbCategory[] = collections.map((c) => ({ kind: 'kb_category', ext: `col:${c.id}`, name: nameOf(c), description: text(c.description) }));
         yield { records, cursor: { phase: 'articles', page: 1 } };
       }
       for await (const pg of numberPages(ctx.http, '/articles', ctx, {}, cur.phase === 'articles' ? Number(cur.page ?? 1) : 1, 50)) {
-        const records: RArticle[] = pg.items.map((a) => ({ kind: 'article', ext: `a:${a.id}`, title: String(a.title ?? `Artikel ${a.id}`), html: String(a.body ?? ''), category: a.parent_id && byId.has(String(a.parent_id)) ? `col:${a.parent_id}` : undefined, created_at: toIso(a.created_at) }));
-        for (const a of pg.items) if (/(src|href)="https?:\/\/[^"]*intercom(cdn|-attachments|assets)/i.test(String(a.body ?? ''))) ctx.warn(`Artikel „${String(a.title).slice(0, 60)}“: Bilder oder Anhänge liegen noch bei Intercom – vor dem Kündigen herunterladen und neu einfügen`);
+        const records: RArticle[] = pg.items.map((a) => ({ kind: 'article', ext: `a:${a.id}`, title: String(a.title ?? `Article ${a.id}`), html: String(a.body ?? ''), category: a.parent_id && byId.has(String(a.parent_id)) ? `col:${a.parent_id}` : undefined, created_at: toIso(a.created_at) }));
+        for (const a of pg.items) if (/(src|href)="https?:\/\/[^"]*intercom(cdn|-attachments|assets)/i.test(String(a.body ?? ''))) ctx.warn(`Article “${String(a.title).slice(0, 60)}”: Images or attachments are still stored on Intercom – download them before cancelling your subscription and re-upload them`);
         yield { records, cursor: pg.next ? { phase: 'articles', page: pg.next } : undefined, total: pg.total };
       }
     },
@@ -225,28 +225,28 @@ export const INTERCOM: SourceDef = {
   label: 'Intercom',
   tagline: 'Contacts (users and leads), companies, conversations as inbox history, help articles',
   credentials: [
-    { key: 'access_token', label: 'Zugriffs-Token', secret: true, hint: 'Intercom → Einstellungen → Integrationen → Developer Hub → Apps → neue App → Authentifizierung → Zugriffs-Token' },
-    { key: 'region', label: 'Region (optional)', optional: true, placeholder: 'us, eu oder au', hint: 'Wo dein Workspace liegt: us (Standard), eu oder au – steht unter Einstellungen → Workspace → Daten-Hosting' },
+    { key: 'access_token', label: 'Access token', secret: true, hint: 'Intercom → Settings → Integrations → Developer Hub → Apps → New app → Authentication → Access token' },
+    { key: 'region', label: 'Region (optional)', optional: true, placeholder: 'us, eu or au', hint: 'The location of your workspace – us (default), eu or au – can be found under Settings → Workspace → Data Hosting' },
   ],
   howto: [
-    'In Intercom: Einstellungen (Zahnrad) → Integrationen → „Developer Hub“ → „Neue App“ (intern). Unter „Authentifizierung“ den Zugriffs-Token kopieren; die App braucht Leserechte für Kontakte, Unternehmen, Gespräche, Tags und Hilfe-Center.',
-    'Den Token hier einfügen. Liegt dein Workspace in der EU oder in Australien, trage „eu“ bzw. „au“ als Region ein (sonst „us“).',
-    'Nach dem Umzug löschst du die App im Developer Hub. Gelesen wird nur – in Intercom ändert HyperLevel nichts.',
+    'In Intercom: Settings (cog icon) → Integrations → ‘Developer Hub’ → ‘New App’ (internal). Under ‘Authentication’, copy the access token; the app requires read access to contacts, organisations, conversations, tags and the Help Centre.',
+    'Paste the token here. If your workspace is located in the EU or Australia, enter ‘eu’ or ‘au’ as the region (otherwise ‘us’).',
+    'Once you’ve moved, delete the app from the Developer Hub. It’s read-only – HyperLevel doesn’t make any changes in Intercom.',
   ],
   limits: [
-    'Anhänge und Bilder in Gesprächen und Artikeln (die Dateien bleiben bei Intercom)',
-    'Segmente, Kampagnen, Nachrichten-Serien, Produkt-Touren, Bots und Workflows (nachbauen in HyperLevel)',
-    'Notizen an Kontakten (nur Notizen aus Gesprächen kommen mit) und Ereignisse/Aktivitäten der App',
-    'Helpdesk-Funktionen wie Tickets und SLAs (Gespräche kommen als Verlauf ins Postfach, nicht als Tickets)',
-    'Übersetzungen von Artikeln und die Reihenfolge der Sammlungen',
+    'Attachments and images in conversations and articles (the files remain on Intercom)',
+    'Segments, campaigns, news series, product tours, bots and workflows (recreate in HyperLevel)',
+    'Notes on contacts (only notes from conversations are included) and events/activities from the app',
+    'Helpdesk features such as tickets and SLAs (conversations are saved as a history in the inbox, not as tickets)',
+    'Translations of articles and the order of the collections',
   ],
   parts: [
-    { key: 'contacts', label: 'Kontakte, Attribute und Tags', on: true, note: 'Abgemeldete, Hard-Bounces und Spam-Beschwerden werden zu „Nicht stören“ plus Tag; wer in Intercom erreichbar war, kommt als Altbestand in den Einwilligungs-Nachweis (kein eigener Beleg). Leads bekommen das Tag „Intercom: Lead“.' },
-    { key: 'companies', label: 'Unternehmen → Firmen', on: true },
-    { key: 'conversations', label: 'Gespräche → Verlauf im Postfach', on: true, note: 'Nachrichten werden nur gespeichert – nichts wird versendet oder als ungelesen markiert. Interne Notizen werden Notizen am Kontakt.' },
-    { key: 'articles', label: 'Hilfe-Artikel → Wissensdatenbank (als Entwurf)', on: true, note: 'Alle Artikel kommen als Entwurf – prüfe Bilder und Links vor dem Veröffentlichen.' },
+    { key: 'contacts', label: 'Contacts, attributes and tags', on: true, note: 'Unsubscribers, hard bounces and spam complaints are assigned the ‘Do Not Disturb’ tag; anyone who was reachable via Intercom is included as an existing contact in the record of consent (no separate record required). Leads are assigned the ‘Intercom: Lead’ tag.' },
+    { key: 'companies', label: 'Businesses → Companies', on: true },
+    { key: 'conversations', label: 'Conversations → History in the inbox', on: true, note: 'Messages are only saved – nothing is sent or marked as unread. Internal notes become notes attached to the contact.' },
+    { key: 'articles', label: 'Help articles → Knowledge base (as a draft)', on: true, note: 'All articles are published as drafts – please check the images and links before publishing.' },
   ],
-  exports: [{ key: 'contacts', label: 'Kontakte-Export (CSV)', accept: ['.csv'], describe: 'Kontakte → Daten exportieren (CSV). Ohne API kommen weder Gespräche noch Artikel mit.', part: 'contacts' }],
+  exports: [{ key: 'contacts', label: 'Export contacts (CSV)', accept: ['.csv'], describe: 'Contacts → Export data (CSV). Without the API, neither calls nor articles will be included.', part: 'contacts' }],
   http,
   async connect(creds, deps): Promise<Account> {
     const h = http(creds, {}, deps);

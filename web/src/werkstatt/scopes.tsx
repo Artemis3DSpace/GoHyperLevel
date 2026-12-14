@@ -20,7 +20,7 @@ export interface ScopeInfo {
 
 /** The consent list: what the plugin may do, with the risk of each permission. */
 export function ScopeList({ scopes }: { scopes: ScopeInfo[] }) {
-  if (!scopes.length) return <p className="muted">Das Plugin fragt keine Berechtigungen an – es kann keine Daten lesen oder ändern.</p>;
+  if (!scopes.length) return <p className="muted">The plugin does not request any permissions – it cannot read or modify any data.</p>;
   return (
     <ul className="wk-scopes" data-tour="wk-scopes">
       {scopes.map((s) => (
@@ -30,7 +30,7 @@ export function ScopeList({ scopes }: { scopes: ScopeInfo[] }) {
             <br />
             <span className="muted small">{s.hint}</span>
           </span>
-          <Badge tone={RISK[s.risk]?.tone ?? 'gray'}>{s.write ? 'ändert · ' : 'liest · '}Risiko {RISK[s.risk]?.label ?? s.risk}</Badge>
+          <Badge tone={RISK[s.risk]?.tone ?? 'gray'}>{s.write ? 'changes · ' : 'liest · '}Risiko {RISK[s.risk]?.label ?? s.risk}</Badge>
         </li>
       ))}
     </ul>
@@ -51,7 +51,8 @@ export function ConsentModal({ title, intro, scopes, confirm, busy, onConfirm, o
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            
+            Cancel
           </button>
           <button className="btn" data-tour="wk-consent-ok" disabled={!ok || busy} onClick={onConfirm}>
             {confirm}
@@ -60,13 +61,14 @@ export function ConsentModal({ title, intro, scopes, confirm, busy, onConfirm, o
       }
     >
       {intro && <p>{intro}</p>}
-      <h4>Das Plugin darf</h4>
+      <h4>The plugin must</h4>
       <ScopeList scopes={scopes} />
       <p className="muted small">
-        Alles läuft mit deinen eigenen Rechten und nur in diesem Sub-Account. Ein Plugin kann nichts versenden, löschen oder bezahlen, und es sieht nie deine Anmeldung.
+        
+        Everything runs under your own permissions and only within this sub-account. A plugin cannot send, delete or pay for anything, and it never sees your login details.
       </p>
       {children}
-      <Check checked={ok} onChange={setOk} label="Ich habe the Berechtigungen gelesen and stimme to." />
+      <Check checked={ok} onChange={setOk} label="I have read the terms and conditions and agree to them." />
     </Modal>
   );
 }

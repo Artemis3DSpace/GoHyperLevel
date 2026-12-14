@@ -15,9 +15,9 @@ import { HttpError } from '../../core/http.js';
  */
 
 export const PRO_FEATURES = {
-  marktplatz: 'Veröffentlichen und Installieren im Marktplatz',
-  signed: 'Installieren signierter Plugins von HyperLevel',
-  second_opinion: 'Zweitmeinung bei der Sicherheitsprüfung',
+  marktplatz: 'Publishing and installing on the Marketplace',
+  signed: 'Installing signed plugins from HyperLevel',
+  second_opinion: 'Second opinion on the safety assessment',
   rollout: 'Erweiterter Rollout (Prozent der Sub-Accounts)',
 } as const;
 export type ProFeature = keyof typeof PRO_FEATURES;
@@ -36,7 +36,7 @@ export function hasPro(app: App): boolean {
 
 /** A German message when the feature needs Pro and there is no license, else null. */
 export function proProblem(app: App, feature: ProFeature): string | null {
-  return hasPro(app) ? null : `${PRO_FEATURES[feature]} ist eine Pro-Funktion – dafür ist eine HyperLevel-Pro-Lizenz nötig (docs/werkstatt.md → Lizenz). Plugins bauen und nutzen funktioniert weiterhin ohne Lizenz.`;
+  return hasPro(app) ? null : `${PRO_FEATURES[feature]} is a Pro feature – a HyperLevel Pro licence is required for this (docs/werkstatt.md → Licence). You can still build and use plugins without a licence.`;
 }
 
 export function requirePro(app: App, feature: ProFeature): void {

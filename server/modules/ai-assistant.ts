@@ -62,7 +62,7 @@ export const PURPOSES: Record<string, string> = {
   chat_bot: 'Live-Chat-Bot',
   email_draft: 'E-Mail-Entwurf',
   workflow: 'Workflow',
-  workflow_builder: 'KI-Workflow-Builder',
+  workflow_builder: 'AI Workflow Builder',
   mcp: 'MCP',
   test: 'Verbindungstest',
   voice_agent: 'KI-Telefonagent',

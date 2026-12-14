@@ -111,7 +111,7 @@ const TRIGGERS: TriggerMeta[] = [
     label: 'Event tickets ordered',
     category: 'payments',
     summary: 'Fires when a ticket order for an event is confirmed (immediately if free, after payment if paid).',
-    doc: 'Starts when a ticket order is confirmed. {{event.count}} is the ticket count, {{event.amount_cents}} the amount in minor units, {{event.eventId}} the event. Typical: apply an “Attendee” tag, remind one day before.',
+    doc: 'Starts when a ticket order is confirmed. {{event.count}} is the number of tickets, {{event.amount_cents}} is the amount in cents, and {{event.eventId}} is the event ID. Typically: apply an “Attendee” tag and send a reminder one day beforehand.',
     fields: [],
     sample: { eventId: 'ev1', orderId: 'o1', count: 2, amount_cents: 5000, currency: 'EUR' },
     keywords: 'event ticket tickets order attendee purchase',

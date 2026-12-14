@@ -117,7 +117,7 @@ const TRIGGERS: TriggerMeta[] = [
     label: 'Conversation analysed',
     category: 'messages',
     summary: 'A recorded conversation was transcribed and analysed (summary, tasks, sentiment).',
-    doc: 'Fires when call intelligence finishes analysing a conversation. {{event.summary}} is the summary, {{event.next_step}} the next step, {{event.sentiment}} the sentiment (positiv, neutral, negativ, gemischt), {{event.action_items}} the task list. Typical: notify a manager on negative sentiment, or create a task when “price” is a topic.',
+    doc: 'Fires when call intelligence finishes analysing a conversation. {{event.summary}} is the summary, {{event.next_step}} the next step, {{event.sentiment}} the sentiment (positive, neutral, negative, mixed), {{event.action_items}} the task list. Typical: notify a manager on negative sentiment, or create a task when “price” is a topic.',
     fields: [{ key: 'sentiment', label: 'Sentiment', type: 'select', options: [['', 'Any'], ['positiv', 'Positive'], ['neutral', 'Neutral'], ['negativ', 'Negative'], ['gemischt', 'Mixed']] }],
     sample: { summary: 'Customer wants a quote for 20 licences.', next_step: 'Send quote by Friday', sentiment: 'positiv', topics: ['Quote', 'Price'], source: 'call' },
     keywords: 'conversation analysis transcript summary sentiment tasks call meeting',

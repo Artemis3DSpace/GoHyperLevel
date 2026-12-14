@@ -48,11 +48,11 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
   };
   if (parts.includes('contacts')) {
     await total('contacts', 'users', 'Teilnehmer', '/users', 'users');
-    fields.push({ ref: 'email', label: 'E-Mail', type: 'email', std: 'email', group: 'standard' }, { ref: 'first_name', label: 'Vorname', type: 'text', std: 'first_name', group: 'standard' }, { ref: 'last_name', label: 'Nachname', type: 'text', std: 'last_name', group: 'standard' }, { ref: 'role', label: 'Rolle', type: 'text', preset: '', group: 'custom' }, { ref: 'src', label: 'Anmelde-Quelle', type: 'text', std: 'source', group: 'standard' });
+    fields.push({ ref: 'email', label: 'Email', type: 'email', std: 'email', group: 'standard' }, { ref: 'first_name', label: 'First name', type: 'text', std: 'first_name', group: 'standard' }, { ref: 'last_name', label: 'Surname', type: 'text', std: 'last_name', group: 'standard' }, { ref: 'role', label: 'Role', type: 'text', preset: '', group: 'custom' }, { ref: 'src', label: 'Sign-up source', type: 'text', std: 'source', group: 'standard' });
   }
   if (parts.includes('courses')) await total('courses', 'courses', 'Kurse', '/courses', 'courses');
-  if (parts.includes('products')) await total('products', 'pricing_plans', 'Preispläne', '/pricing_plans', 'pricing_plans');
-  if (parts.includes('students')) counts.push({ part: 'students', key: 'enrollments', label: 'Einschreibungen (je Kurs gezählt)', total: null });
+  if (parts.includes('products')) await total('products', 'pricing_plans', 'Pricing plans', '/pricing_plans', 'pricing_plans');
+  if (parts.includes('students')) counts.push({ part: 'students', key: 'enrollments', label: 'Enrolments (counted per course)', total: null });
   return { counts, fields, warnings: [] as string[] };
 }
 
@@ -70,9 +70,9 @@ export function lectureLesson(l: any, attachments: any[]): RLesson {
     const url = a.url ?? a.file_url ?? a.embed_url;
     if (/video/.test(kind) && !video && typeof url === 'string' && /^https?:\/\//i.test(url)) video = url;
     else if (/text|rich|html/.test(kind)) parts.push(String(a.text ?? a.body ?? a.content ?? ''));
-    else if (/pdf|file|image|audio|download|code/.test(kind) && typeof url === 'string') parts.push(`[${a.name ?? 'Datei'}](${url})`);
-    else if (/quiz/.test(kind)) parts.push(`*Quiz „${a.name ?? 'Quiz'}“ – in Teachable angelegt, Fragen bitte neu erstellen.*`);
-    else if (/video/.test(kind)) parts.push(`*Video „${a.name ?? 'Video'}“ liegt bei Teachable – Link bitte ergänzen.*`);
+    else if (/pdf|file|image|audio|download|code/.test(kind) && typeof url === 'string') parts.push(`[${a.name ?? 'File'}](${url})`);
+    else if (/quiz/.test(kind)) parts.push(`*"${a.name ?? 'Quiz'}" quiz – created in Teachable; please create new questions.*`);
+    else if (/video/.test(kind)) parts.push(`*The video “${a.name ?? 'Video'}” is available on Teachable – please add the link.*`);
   }
   return { ext: `l:${l.id}`, title: String(l.name ?? `Lektion ${l.id}`), video_url: video, body: parts.filter(Boolean).join('\n\n'), published: l.is_published !== false };
 }
@@ -94,7 +94,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'courses',
-    label: 'Kurse und Lektionen',
+    label: 'Courses and lessons',
     part: 'courses',
     async *run(ctx): AsyncGenerator<Batch> {
       const list = await everything(ctx.http, '/courses', 'courses', ctx);
@@ -112,7 +112,7 @@ const steps = (): StepDef[] => [
               attachments = lecture.attachments ?? [];
             } catch (e) {
               if (!(e instanceof UmzugError && e.skippable)) throw e;
-              ctx.warn(`Lektion ${l.id} in „${c.name}“ nicht lesbar: ${e.message}`);
+              ctx.warn(`Lesson ${l.id} in “${c.name}” is illegible: ${e.message}`);
             }
             lessons.push(lectureLesson({ ...l, ...lecture }, attachments));
           }
@@ -125,22 +125,22 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'pricing',
-    label: 'Preispläne → Produkte',
+    label: 'Pricing plans → Products',
     part: 'products',
     async *run(ctx): AsyncGenerator<Batch> {
       const plans = await everything(ctx.http, '/pricing_plans', 'pricing_plans', ctx);
       const records: RProduct[] = plans.map((p) => {
         const type = String(p.billing_type ?? p.plan_type ?? p.type ?? '');
         const recurring = /subscription|recurring/i.test(type);
-        if (/payment_?plan|installment/i.test(type)) ctx.warn(`Preisplan „${p.name}“ ist ein Zahlungsplan – als Einmalpreis übernommen, Raten bitte prüfen`);
-        return { kind: 'product', ext: `pp:${p.id}`, name: String(p.name ?? `Preisplan ${p.id}`), price_cents: Math.round(Number(p.price ?? 0)), currency: p.currency ? String(p.currency).toUpperCase() : undefined, recurring: recurring ? { interval: /year|annual/i.test(String(p.interval ?? p.billing_interval ?? '')) ? 'year' : 'month' } : undefined, description: p.course_id ? `Gehört zu Teachable-Kurs ${p.course_id}` : '' };
+        if (/payment_?plan|installment/i.test(type)) ctx.warn(`The ‘${p.name}’ pricing plan is a payment plan – applied as a one-off payment; please check the instalments`);
+        return { kind: 'product', ext: `pp:${p.id}`, name: String(p.name ?? `Preisplan ${p.id}`), price_cents: Math.round(Number(p.price ?? 0)), currency: p.currency ? String(p.currency).toUpperCase() : undefined, recurring: recurring ? { interval: /year|annual/i.test(String(p.interval ?? p.billing_interval ?? '')) ? 'year' : 'month' } : undefined, description: p.course_id ? `Part of the Teachable course ${p.course_id}` : '' };
       });
       yield { records, cursor: undefined };
     },
   },
   {
     id: 'enrollments',
-    label: 'Einschreibungen und Fortschritt',
+    label: 'Enrolments and progress',
     part: 'students',
     async *run(ctx): AsyncGenerator<Batch> {
       const list = await everything(ctx.http, '/courses', 'courses', ctx);
@@ -161,7 +161,7 @@ const steps = (): StepDef[] => [
           yield { records, cursor: pg.next ? { ci, page: pg.next } : ci + 1 < list.length ? { ci: ci + 1, page: 1 } : undefined, total: pg.total };
         }
       }
-      if (approx) ctx.warn('Fortschritt: Teachable nennt den Fortschritt in Prozent – HyperLevel zählt erledigte Lektionen; es wurden die ersten n Lektionen als erledigt markiert (Näherung).');
+      if (approx) ctx.warn('Progress: Teachable shows progress as a percentage – HyperLevel counts completed lessons; the first n lessons have been marked as completed (approximation).');
     },
   },
 ];
@@ -171,21 +171,21 @@ export const TEACHABLE: SourceDef = {
   label: 'Teachable',
   tagline: 'Participants, courses with sections and lessons, price plans, enrollments with progress',
   credentials: [
-    { key: 'api_key', label: 'API-Schlüssel', secret: true, hint: 'Teachable → Einstellungen → „Public API“ (Pro-Tarif oder höher)' },
-    { key: 'school', label: 'Schul-Adresse (optional)', optional: true, placeholder: 'meineschule.teachable.com', hint: 'Damit bleibt die Zuordnung bestehen, falls du den Schlüssel später wechselst.' },
+    { key: 'api_key', label: 'API key', secret: true, hint: 'Teachable → Settings → ‘Public API’ (Pro plan or higher)' },
+    { key: 'school', label: 'School address (optional)', optional: true, placeholder: 'meineschule.teachable.com', hint: 'This means the assignment will remain in place even if you change the key later.' },
   ],
-  howto: ['In Teachable: Einstellungen → „Public API“ (steht im Pro-Tarif und höher zur Verfügung).', 'Den API-Schlüssel erzeugen und hier einfügen.', 'Videos selbst liegen bei Teachable und werden nicht kopiert – übernommen werden Texte, Links und Hinweise auf Dateien und Quiz.'],
-  limits: ['Videodateien (liegen bei Teachable – übernommen werden nur Links und Hinweise)','Quizze, Zertifikate und Kommentare','Kurs-Design und Seiten','Zahlungen und laufende Abos'],
+  howto: ['In Teachable: Settings → ‘Public API’ (available on the Pro plan and above).', 'Generate the API key and paste it here.', 'The videos themselves are hosted on Teachable and are not copied – only text, links and references to files and quizzes are imported.'],
+  limits: ['Video files (hosted on Teachable – only links and instructions are included)','Quizzes, certificates and comments','Course design and pages','Payments and ongoing subscriptions'],
   parts: [
-    { key: 'contacts', label: 'Teilnehmer → Kontakte', on: true },
-    { key: 'courses', label: 'Kurse mit Abschnitten und Lektionen (als Entwurf)', on: true, note: 'Texte und Videolinks, soweit die API sie liefert. Videodateien werden nicht kopiert.' },
-    { key: 'products', label: 'Preispläne → Produkte', on: true },
-    { key: 'students', label: 'Einschreibungen mit Fortschritt', on: true, note: 'Der Fortschritt kommt als Prozentwert – daraus werden die ersten Lektionen als erledigt markiert (Näherung).' },
+    { key: 'contacts', label: 'Participants → Contacts', on: true },
+    { key: 'courses', label: 'Courses with sections and lessons (draft)', on: true, note: 'Text and video links, where provided by the API. Video files are not copied.' },
+    { key: 'products', label: 'Pricing plans → Products', on: true },
+    { key: 'students', label: 'Enrolments with progress', on: true, note: 'Progress is shown as a percentage – based on this, the first lessons are marked as completed (approximation).' },
   ],
   exports: [
-    { key: 'contacts', label: 'Teilnehmer-Export (CSV)', accept: ['.csv'], describe: 'Users → Export.', part: 'contacts' },
-    { key: 'courses', label: 'Kursstruktur (CSV/JSON)', accept: ['.csv', '.json'], describe: 'Wenn du die API nicht nutzen kannst: Kursaufbau als Datei (course, module, lesson, video_url, text).', part: 'courses' },
-    { key: 'students', label: 'Einschreibungen (CSV)', accept: ['.csv'], describe: 'Pro Kurs: Students → Export (E-Mail, Datum, Fortschritt).', part: 'students' },
+    { key: 'contacts', label: 'Participant export (CSV)', accept: ['.csv'], describe: 'Users → Export.', part: 'contacts' },
+    { key: 'courses', label: 'Course structure (CSV/JSON)', accept: ['.csv', '.json'], describe: 'If you are unable to use the API: Course structure as a file (course, module, lesson, video_url, text).', part: 'courses' },
+    { key: 'students', label: 'Enrolments (CSV)', accept: ['.csv'], describe: 'Per course: Students → Export (email, date, progress).', part: 'students' },
   ],
   http,
   async connect(creds, deps): Promise<Account> {

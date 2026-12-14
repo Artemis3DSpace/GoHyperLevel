@@ -39,16 +39,16 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
   const count = counter(counts);
   if (parts.includes('contacts')) {
     await count('contacts', 'tags', 'Tags', async () => list(await call(h, '/fb/page/getTags')).length);
-    counts.push({ part: 'contacts', key: 'subscribers', label: 'Kontakte', total: null, error: 'Die ManyChat-Schnittstelle nennt keine Kontaktliste – die Kontakte kommen über die Export-Datei (Tab „Export-Datei hochladen“)' });
+    counts.push({ part: 'contacts', key: 'subscribers', label: 'Contacts', total: null, error: 'The ManyChat interface does not mention a contact list – the contacts are imported via the export file (the ‘Upload export file’ tab)' });
   }
   if (parts.includes('reference')) {
     await count('reference', 'flows', 'Flows', async () => list((await call(h, '/fb/page/getFlows'))?.flows).length);
-    await count('reference', 'fields', 'Eigene Felder', async () => list(await call(h, '/fb/page/getCustomFields')).length);
+    await count('reference', 'fields', 'Custom fields', async () => list(await call(h, '/fb/page/getCustomFields')).length);
   }
-  return { counts, fields, warnings: ['ManyChat kann Kontakte nicht über die Schnittstelle auflisten (nur einzeln nachschlagen). Exportiere sie in ManyChat als Datei und lade sie bei „Export-Datei hochladen“ hoch – dort bekommen sie Tags, Felder und die Einwilligung aus den Opt-in-Spalten.'] };
+  return { counts, fields, warnings: ['ManyChat cannot list contacts via the API (only look them up individually). Export them from ManyChat as a file and upload it via ‘Upload export file’ – there, they will be assigned tags, fields and consent status from the opt-in columns.'] };
 }
 
-const TYPE: Record<string, string> = { text: 'Text', number: 'Zahl', date: 'Datum', datetime: 'Datum und Uhrzeit', boolean: 'Ja/Nein', array: 'Liste' };
+const TYPE: Record<string, string> = { text: 'Text', number: 'Number', date: 'Date', datetime: 'Date and time', boolean: 'Yes/No', array: 'List' };
 
 const steps = (): StepDef[] => [
   {
@@ -62,7 +62,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'reference',
-    label: 'Flows, Tags und Felder → Referenzliste',
+    label: 'Flows, tags and fields → Reference list',
     part: 'reference',
     async *run(ctx): AsyncGenerator<Batch> {
       const flowsData: Json = (await call(ctx.http, '/fb/page/getFlows')) ?? {};
@@ -72,28 +72,30 @@ const steps = (): StepDef[] => [
       const fields = list(await call(ctx.http, '/fb/page/getCustomFields'));
       const bot = list(await call(ctx.http, '/fb/page/getBotFields').catch(() => []));
       const body = [
-        '# ManyChat-Konto: Flows, Tags und Felder',
+        '# ManyChat account: Flows, tags and fields',
         '',
-        `Stand: ${new Date().toISOString().slice(0, 10)}. Diese Liste ist eine **Gedächtnisstütze** zum Nachbauen: ManyChats Schnittstelle liefert die Namen der Flows, nicht ihren Inhalt (Nachrichten, Bedingungen, Schaltflächen). Bau jeden Flow, den du brauchst, in HyperLevel als Workflow oder Chat-Ablauf nach, und prüfe vor dem Kündigen, dass nichts fehlt.`,
+        `As at ${new Date().toISOString().slice(0, 10)}. This list is a **reminder** to help you recreate the flows: ManyChat’s interface provides the names of the flows, not their content (messages, conditions, buttons). Recreate every flow you need in HyperLevel as a workflow or chat sequence, and check that nothing is missing before cancelling.`,
         '',
         `## Flows (${flows.length})`,
         '',
-        ...(flows.length ? ['| Flow | Ordner | Kennung |', '| --- | --- | --- |', ...flows.map((f) => `| ${cell(f.name) || '–'} | ${cell(folders.get(String(f.folder_id))) || '–'} | ${cell(f.ns) || '–'} |`)] : ['_Keine Flows._']),
+        ...(flows.length ? ['| Flow | Folder | ID |', '| --- | --- | --- |', ...flows.map((f) => `| ${cell(f.name) || '–'} | ${cell(folders.get(String(f.folder_id))) || '–'} | ${cell(f.ns) || '–'} |`)] : ['_No flows._']),
         '',
         `## Tags (${tags.length})`,
         '',
-        tags.length ? tags.map((t) => `- ${cell(t.name)}`).join('\n') : '_Keine Tags._',
+        tags.length ? tags.map((t) => `- ${cell(t.name)}`).join('\n') : '_No tags._',
         '',
-        `## Eigene Felder (${fields.length})`,
+        `## Custom fields (${fields.length})`,
         '',
-        ...(fields.length ? ['| Feld | Typ | Beschreibung |', '| --- | --- | --- |', ...fields.map((f) => `| ${cell(f.name)} | ${cell(TYPE[String(f.type)] ?? f.type) || '–'} | ${cell(f.description) || '–'} |`)] : ['_Keine eigenen Felder._']),
+        ...(fields.length ? ['| Field | Type | Description |', '| --- | --- | --- |', ...fields.map((f) => `| ${cell(f.name)} | ${cell(TYPE[String(f.type)] ?? f.type) || '–'} | ${cell(f.description) || '–'} |`)] : ['_No custom fields._']),
         '',
-        `## Bot-Felder (${bot.length})`,
+        `## Bot fields (${bot.length})`,
         '',
-        bot.length ? `Nur die Namen – die Werte gehören nicht in eine Liste (sie enthalten oft Schlüssel oder Zugangsdaten):\n\n${bot.map((f) => `- ${cell(f.name)} (${cell(TYPE[String(f.type)] ?? f.type) || '–'})`).join('\n')}` : '_Keine Bot-Felder._',
+        bot.length ? `Just the names – the values do not belong on a list (they often contain keys or login details):
+
+${bot.map((f) => `- ${cell(f.name)} (${cell(TYPE[String(f.type)] ?? f.type) || '–'})`).join('\n')}` : '_No bot fields._',
       ].join('\n');
-      if (flows.length) ctx.warn(`Flows: ${flows.length} Flow${flows.length === 1 ? '' : 's'} als Referenzliste im Wiki (Bereich „Umzug“) – ihren Inhalt liefert ManyChat nicht, nachbauen musst du sie selbst.`);
-      yield { records: [{ kind: 'reference', ext: 'account', title: 'ManyChat-Konto: Flows, Tags und Felder', body } satisfies RReference], cursor: undefined };
+      if (flows.length) ctx.warn(`Flows: ${flows.length} Flow${flows.length === 1 ? '' : 's'} as a reference list in the wiki (under ‘Relocation’) – ManyChat does not provide the content; you’ll have to recreate it yourself.`);
+      yield { records: [{ kind: 'reference', ext: 'account', title: 'ManyChat account: Flows, tags and fields', body } satisfies RReference], cursor: undefined };
     },
   },
 ];
@@ -102,25 +104,25 @@ export const MANYCHAT: SourceDef = {
   key: 'manychat',
   label: 'ManyChat',
   tagline: 'Contacts from the export file with channels, tags and fields — plus tags and the flow list via the API',
-  credentials: [{ key: 'api_token', label: 'API-Schlüssel', secret: true, placeholder: '123456789:abcdef…', hint: 'ManyChat → Einstellungen → „API“ → „Generate Your API Key“ (Pro-Tarif)' }],
+  credentials: [{ key: 'api_token', label: 'API key', secret: true, placeholder: '123456789:abcdef…', hint: 'ManyChat → Settings → ‘API’ → ‘Generate Your API Key’ (Pro plan)' }],
   howto: [
-    'In ManyChat links unten auf „Settings“ → „API“ → „Generate Your API Key“ (die Schnittstelle gehört zum Pro-Tarif). Den Schlüssel – er beginnt mit der Seiten-Nummer, einem Doppelpunkt und dem Token – hier einfügen.',
-    'Die Schnittstelle kann Kontakte nicht auflisten. Exportiere sie deshalb in ManyChat als Datei (Contacts → „Export“ bzw. im Bulk-Menü) und lade die Datei bei „Export-Datei hochladen“ hoch: Namen, E-Mail, Telefon, Tags, eigene Felder und die Opt-in-Spalten kommen mit.',
-    'Mit dem Schlüssel legt HyperLevel die Tags an und schreibt eine Referenzliste deiner Flows ins Wiki. Gelesen wird nur – in ManyChat ändert sich nichts.',
+    'In ManyChat, click on ‘Settings’ → ‘API’ → ‘Generate Your API Key’ in the bottom-left corner (this feature is included in the Pro plan). Paste the key – which begins with the page number, a colon and the token – here.',
+    'The interface cannot list contacts. You should therefore export them from ManyChat as a file (Contacts → ‘Export’ or via the Bulk menu) and upload the file via ‘Upload export file’: names, email addresses, telephone numbers, tags, custom fields and the opt-in columns will be included.',
+    'HyperLevel uses the key to create the tags and writes a list of your flows to the wiki. This is read-only – nothing changes in ManyChat.',
   ],
   limits: [
-    'Kontakte über die Schnittstelle (ManyChat bietet keine Liste – nimm die Export-Datei)',
-    'Der Inhalt der Flows (Nachrichten, Bedingungen, Schaltflächen) – nur Namen und Ordner kommen als Referenzliste ins Wiki',
-    'Gesprächsverlauf, Live-Chat-Nachrichten und Broadcast-Statistiken',
-    'Kanal-Verbindungen (Instagram, WhatsApp, Messenger, Telegram) und Vorlagen – die richtest du in HyperLevel neu ein; die Kanal-Kennungen eines Kontakts (z. B. Instagram-ID) gelten nur bei ManyChat',
-    'Bot-Feld-Werte (sie stehen aus Sicherheitsgründen nicht in der Liste)',
+    'Contacts via the interface (ManyChat does not provide a list – use the export file)',
+    'The content of the flows (messages, conditions, buttons) – only names and folders are included in the wiki as a reference list',
+    'Conversation history, live chat messages and broadcast statistics',
+    'Channel connections (Instagram, WhatsApp, Messenger, Telegram) and templates – you set these up in HyperLevel; a contact’s channel identifiers (e.g. Instagram ID) are only valid in ManyChat',
+    'Bot field values (these are not included in the list for security reasons)',
   ],
   parts: [
-    { key: 'contacts', label: 'Tags des Kontos anlegen', on: true, note: 'Die Kontakte selbst kommen über die Export-Datei.' },
-    { key: 'reference', label: 'Flows, Tags und Felder → Referenzliste im Wiki', on: true, note: 'Namen, Ordner und Typen als Gedächtnisstütze zum Nachbauen.' },
+    { key: 'contacts', label: 'Create tags for the account', on: true, note: 'The contacts themselves are imported via the export file.' },
+    { key: 'reference', label: 'Flows, tags and fields → Reference list in the wiki', on: true, note: 'Names, folders and types as a reminder to help you recreate them.' },
   ],
   exports: [
-    { key: 'contacts', label: 'Kontakte-Export (CSV)', accept: ['.csv'], describe: 'ManyChat → Contacts → Export (CSV). Aus den Spalten „Opt-in E-Mail“ / „Opt-in Telefon“ wird die Einwilligung im Nachweis; „Subscribed“ = nein bekommt „Nicht stören“.', part: 'contacts' },
+    { key: 'contacts', label: 'Export contacts (CSV)', accept: ['.csv'], describe: 'ManyChat → Contacts → Export (CSV). Consent is recorded in the ‘Opt-in Email’ / ‘Opt-in Phone’ columns; ‘Subscribed’ = no is marked as ‘Do Not Disturb’.', part: 'contacts' },
   ],
   http,
   async connect(creds, deps): Promise<Account> {

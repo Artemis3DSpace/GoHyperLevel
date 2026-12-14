@@ -62,7 +62,7 @@ export interface WriterEnv {
   warn: (message: string) => void;
 }
 
-const CONSENT_LABEL: Record<string, string> = { unsubscribed: 'abgemeldet', bounced: 'unzustellbar', complained: 'Spam-Beschwerde', pending: 'unbestätigt', blocked: 'gesperrt' };
+const CONSENT_LABEL: Record<string, string> = { unsubscribed: 'unsubscribed', bounced: 'undeliverable', complained: 'spam complaint', pending: 'unconfirmed', blocked: 'blocked' };
 export const stageKey = (ext: string) => `um_${String(ext).replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 40) || id(6)}`;
 
 type Local = { local: string; extra: string | null };
@@ -219,7 +219,7 @@ export class Writer {
       case 'activity':
         return this.activity(rec);
       default:
-        if (!this.extra.apply(rec)) throw new Error(`Unbekannte Art von Datensatz: ${(rec as { kind: string }).kind}`);
+        if (!this.extra.apply(rec)) throw new Error(`Unknown record type: ${(rec as { kind: string }).kind}`);
     }
   }
 
@@ -276,7 +276,7 @@ export class Writer {
     const inp = this.contactInput(rec);
     if (!inp.fields.email && !inp.fields.phone && !inp.fields.first_name && !inp.fields.last_name) {
       this.stat('contacts', 'skipped');
-      return void this.env.warn(`Kontakt ${rec.ext} übersprungen: weder Name noch E-Mail noch Telefon`);
+      return void this.env.warn(`Contact ${rec.ext} skipped: no name, email address or telephone number`);
     }
     if (!inp.fields.source) inp.fields.source = `${this.label}-Import`;
     if (!inp.fields.company && rec.org_name) inp.fields.company = clip(rec.org_name, 200);
@@ -327,7 +327,7 @@ export class Writer {
     this.item('contact', contact.id, rec.ext, created, before);
     this.stat('contacts', created ? 'created' : 'updated');
     this.extra.ledger(contact.id, rec, created);
-    if (inp.dnd) logActivity(this.app, this.loc, contact.id, 'umzug.consent', `Einwilligung aus ${this.label} übernommen: ${CONSENT_LABEL[rec.consent!] ?? rec.consent}${rec.native_status ? ` (${rec.native_status})` : ''}`, { source: this.env.source, status: rec.native_status ?? rec.consent, at: rec.consent_at ?? null });
+    if (inp.dnd) logActivity(this.app, this.loc, contact.id, 'umzug.consent', `Consent taken from ${this.label}: ${CONSENT_LABEL[rec.consent!] ?? rec.consent}${rec.native_status ? ` (${rec.native_status})` : ''}`, { source: this.env.source, status: rec.native_status ?? rec.consent, at: rec.consent_at ?? null });
     for (const body of inp.notes) {
       const nid = id();
       this.db.insert('notes', { id: nid, location_id: this.loc, contact_id: contact.id, body: clip(body, 20_000), user_id: null, created_at: now() });
@@ -389,7 +389,7 @@ export class Writer {
 
   private company(rec: RCompany) {
     const svc = this.app.services.companies;
-    const name = clip(rec.name, 200).trim() || `Firma ${rec.ext}`;
+    const name = clip(rec.name, 200).trim() || `Company ${rec.ext}`;
     if (typeof svc?.upsert !== 'function') {
       // No companies module: the contact keeps the name in its "Firma" field (see contact.org_name).
       this.setId('company', rec.ext, '', name);
@@ -463,7 +463,7 @@ export class Writer {
 
   private deal(rec: RDeal) {
     const pipe = this.getId('pipeline', rec.pipeline);
-    if (!pipe) return void this.stat('deals', 'skipped'), void this.env.warn(`Deal „${clip(rec.name, 60)}“ übersprungen: Pipeline nicht übernommen`);
+    if (!pipe) return void this.stat('deals', 'skipped'), void this.env.warn(`Deal “${clip(rec.name, 60)}” skipped: Pipeline not applied`);
     let contact = this.contactLocal(rec.contact);
     if (!contact && rec.contact_hint?.email && !this.env.dry) {
       const { contact: c, created } = upsertContact(this.app, this.loc, { email: rec.contact_hint.email, name: rec.contact_hint.name, source: `${this.label}-Import` }, { source: `${this.label}-Import`, quiet: true });
@@ -520,7 +520,7 @@ export class Writer {
   private note(rec: RNote) {
     const contact = this.contactLocal(rec.contact) ?? this.contactOfDeal(rec.deal);
     if (!contact) return void this.stat('notes', 'skipped');
-    const body = clip(rec.body, 20_000).trim() || '(leer)';
+    const body = clip(rec.body, 20_000).trim() || '(empty)';
     const known = this.getId('note', rec.ext);
     if (this.env.dry) {
       this.stat('notes', known ? 'updated' : 'created');
@@ -544,7 +544,7 @@ export class Writer {
       this.stat('tasks', known ? 'updated' : 'created');
       return void this.virtual.add(`task:${rec.ext}`);
     }
-    const title = clip(`${rec.type && !/^task$/i.test(rec.type) ? `${rec.type[0].toUpperCase()}${rec.type.slice(1)}: ` : ''}${rec.title || 'Aufgabe'}`, 300);
+    const title = clip(`${rec.type && !/^task$/i.test(rec.type) ? `${rec.type[0].toUpperCase()}${rec.type.slice(1)}: ` : ''}${rec.title || 'Task'}`, 300);
     const row = {
       contact_id: contact && !contact.startsWith('dry:') ? contact : null,
       title,
@@ -597,10 +597,10 @@ export class Writer {
         else subject = out.text;
       }
     }
-    if (unknownTags.size) this.env.warn(`Vorlage „${clip(rec.name, 60)}“: Platzhalter ohne Entsprechung bleiben stehen: ${[...unknownTags].slice(0, 5).join(', ')}`);
+    if (unknownTags.size) this.env.warn(`Template “${clip(rec.name, 60)}”: Placeholders with no corresponding content remain: ${[...unknownTags].slice(0, 5).join(', ')}`);
     const isHtml = /<[a-z][\s\S]*>/i.test(html);
-    if (isHtml && !html.includes(UNSUB_TOKEN) && /<\/body>/i.test(html)) this.env.warn(`Vorlage „${clip(rec.name, 60)}“ enthält keinen Abmeldelink – HyperLevel fügt beim Versand eine Fußzeile hinzu`);
-    const row = { name: clip(rec.name, 200) || 'Vorlage', channel: 'email', subject: clip(subject, 300), body: html || clip(rec.text, 200_000), is_html: isHtml ? 1 : 0, body_text: clip(rec.text || (isHtml ? stripHtml(html) : ''), 100_000), updated_at: now() };
+    if (isHtml && !html.includes(UNSUB_TOKEN) && /<\/body>/i.test(html)) this.env.warn(`The ‘${clip(rec.name, 60)}’ template does not contain an unsubscribe link – HyperLevel adds a footer when the email is sent`);
+    const row = { name: clip(rec.name, 200) || 'Template', channel: 'email', subject: clip(subject, 300), body: html || clip(rec.text, 200_000), is_html: isHtml ? 1 : 0, body_text: clip(rec.text || (isHtml ? stripHtml(html) : ''), 100_000), updated_at: now() };
     if (this.env.dry) {
       this.stat('templates', known ? 'updated' : 'created');
       return void this.virtual.add(`template:${rec.ext}`);
@@ -630,7 +630,7 @@ export class Writer {
       recurring: rec.recurring?.interval === 'year' ? 'year' : rec.recurring ? 'month' : null,
       active: rec.active === false ? 0 : 1,
     };
-    if (rec.recurring && rec.recurring.interval === 'week') this.env.warn(`Produkt „${clip(rec.name, 60)}“ wird wöchentlich abgerechnet – HyperLevel kennt monatlich und jährlich; bitte prüfen`);
+    if (rec.recurring && rec.recurring.interval === 'week') this.env.warn(`The product “${clip(rec.name, 60)}” is invoiced weekly – HyperLevel recognises monthly and annual billing; please check`);
     if (known && this.db.get('SELECT 1 FROM products WHERE id = ? AND location_id = ?', known.local, this.loc)) {
       this.db.update('products', known.local, row, this.loc);
       return void this.stat('products', 'updated');
@@ -662,7 +662,7 @@ export class Writer {
     }));
     fields.push({ id: `f${fields.length + 1}`, type: 'consent', label: 'I agree to the processing of my data in line with the privacy notice.', name: 'consent', required: true, options: [], placeholder: '', value: '', show_if: null });
     const settings = { submit_text: 'Submit', thank_you: 'Thank you! We will get back to you shortly.', tags: [], notify_team: true, umzug: { source: this.env.source, note: rec.note ?? 'From migration – please review' } };
-    const name = clip(`${rec.name} (aus ${this.label}, bitte prüfen)`, 120);
+    const name = clip(`${rec.name} (from ${this.label}, please check)`, 120);
     if (known && this.exists('forms', known.local)) {
       this.db.update('forms', known.local, { name, fields, settings, updated_at: now() }, this.loc);
       return void this.stat('forms', 'updated');
@@ -773,15 +773,15 @@ export class Writer {
       this.stat('workflows', known ? 'updated' : 'created');
       return void this.virtual.add(`workflow:${rec.ext}`);
     }
-    const head = { type: 'add_note', body: `UMZUG – BITTE PRÜFEN: Entwurf aus ${this.label}. ${rec.warnings.length ? rec.warnings.join(' · ') : 'Alle Schritte wurden übernommen.'} Prüfe Auslöser, Texte und Verzweigungen, bevor du ihn aktivierst.` };
+    const head = { type: 'add_note', body: `MOVE – PLEASE CHECK: Draft from ${this.label}. ${rec.warnings.length ? rec.warnings.join(' · ') : 'All the steps have been carried out.'} Please check the triggers, text and branching before activating it.` };
     let trigger = rec.trigger;
     let steps: any[];
     try {
       steps = cleanSteps([head, ...rec.steps]);
     } catch (e) {
-      steps = cleanSteps([head, { type: 'add_note', body: `Schritte konnten nicht übernommen werden (${(e as Error).message}). Original: ${clip(JSON.stringify(rec.steps), 4000)}` }]);
+      steps = cleanSteps([head, { type: 'add_note', body: `Steps could not be imported (${(e as Error).message}). Original: ${clip(JSON.stringify(rec.steps), 4000)}` }]);
     }
-    const name = clip(`${rec.name} (aus ${this.label}, bitte prüfen)`, 200);
+    const name = clip(`${rec.name} (from ${this.label}, please check)`, 200);
     const settings = { allow_reentry: false, stop_on_error: false, umzug: { source: this.env.source, ext: rec.ext, warnings: rec.warnings.slice(0, 50) } };
     if (!trigger?.type) trigger = { type: 'manual', config: {} };
     if (known && this.exists('workflows', known.local)) {
@@ -795,7 +795,7 @@ export class Writer {
     this.setId('workflow', rec.ext, wid);
     this.item('workflow', wid, rec.ext, true);
     this.stat('workflows', 'created');
-    for (const w of rec.warnings) this.env.warn(`Automation „${clip(rec.name, 60)}“: ${w}`);
+    for (const w of rec.warnings) this.env.warn(`Automation “${clip(rec.name, 60)}”: ${w}`);
   }
 }
 

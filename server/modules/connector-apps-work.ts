@@ -20,7 +20,7 @@ function dueOf(app: App, run: any, step: any, vars: Record<string, any>): Date |
   const raw = text(step.due, vars).trim();
   if (raw) {
     const d = parseDate(raw, tz);
-    if (!d) throw new Error(`Fälligkeit „${raw.slice(0, 30)}“ ist kein Datum`);
+    if (!d) throw new Error(`Due date “${raw.slice(0, 30)}” is not a valid date`);
     return d;
   }
   if (step.due_in_days !== undefined && String(step.due_in_days).trim() !== '') return addToDate(new Date(), Number(step.due_in_days) || 0, 'days', tz);
@@ -28,8 +28,8 @@ function dueOf(app: App, run: any, step: any, vars: Record<string, any>): Date |
 }
 
 const DUE_FIELDS: FieldDef[] = [
-  { key: 'due', label: 'Due on', type: 'text', placeholder: '2026-12-01  ·  {{var.faellig}}', help: 'Datum oder Platzhalter; leer = keine Frist.' },
-  { key: 'due_in_days', label: 'oder in … Tagen', type: 'number' },
+  { key: 'due', label: 'Due on', type: 'text', placeholder: '2026-12-01  ·  {{var.due}}', help: 'Date or placeholder; blank = no due date.' },
+  { key: 'due_in_days', label: 'or in … days', type: 'number' },
 ];
 
 // --- Notion database items (pure) ------------------------------------------------------------------
@@ -47,7 +47,7 @@ export function notionValue(prop: NotionProp, raw: string, name: string): unknow
       return { rich_text: [{ text: { content: raw.slice(0, 2000) } }] };
     case 'number': {
       const n = parseNumber(v);
-      if (Number.isNaN(n)) throw new Error(`Notion-Eigenschaft „${name}“: „${v.slice(0, 30)}“ ist keine Zahl`);
+      if (Number.isNaN(n)) throw new Error(`Notion property “${name}”: “${v.slice(0, 30)}” is not a number`);
       return { number: n };
     }
     case 'select':
@@ -67,7 +67,7 @@ export function notionValue(prop: NotionProp, raw: string, name: string): unknow
     case 'url':
       return { url: v || null };
     default:
-      throw new Error(`Notion-Eigenschaft „${name}“ (Typ ${prop.type}) lässt sich hier nicht befüllen`);
+      throw new Error(`Notion property “${name}” (type ${prop.type}) cannot be populated here`);
   }
 }
 
@@ -77,12 +77,12 @@ export function notionProperties(schema: Record<string, NotionProp>, rows: { pro
   const out: Record<string, unknown> = {};
   if (title !== undefined && title !== '') {
     const t = Object.entries(schema).find(([, p]) => p.type === 'title');
-    if (!t) throw new Error('Die Datenbank hat keine Titel-Spalte');
+    if (!t) throw new Error('The database does not have a ‘Title’ column');
     out[t[0]] = notionValue(t[1], title, t[0]);
   }
   for (const r of rows) {
     const real = byLower.get(String(r.property).trim().toLowerCase());
-    if (!real) throw new Error(`Notion-Datenbank hat keine Spalte „${String(r.property).slice(0, 40)}“ (vorhanden: ${Object.keys(schema).slice(0, 8).join(', ')})`);
+    if (!real) throw new Error(`Notion database has no column “${String(r.property).slice(0, 40)}” (available: ${Object.keys(schema).slice(0, 8).join(', ')})`);
     out[real] = notionValue(schema[real], String(r.value ?? ''), real);
   }
   return out;
@@ -99,7 +99,7 @@ export function airtableMatch(field: string, value: string): string {
 /** Column letters to a 0-based index (A=0, Z=25, AA=26). */
 export function colIndex(letters: string): number {
   const s = letters.trim().toUpperCase();
-  if (!/^[A-Z]{1,3}$/.test(s)) throw new Error(`„${letters}“ ist keine Spalte (A, B, … AA)`);
+  if (!/^[A-Z]{1,3}$/.test(s)) throw new Error(`“${letters}” is not a column (A, B, … AA)`);
   return [...s].reduce((n, ch) => n * 26 + ch.charCodeAt(0) - 64, 0) - 1;
 }
 export const colLetters = (i: number): string => {
@@ -117,16 +117,16 @@ export const a1 = (sheet: string, range: string) => (sheet ? `'${sheet.replace(/
 // --- Slack -----------------------------------------------------------------------------------------
 
 const SLACK_ERRORS: Record<string, string> = {
-  channel_not_found: 'Kanal nicht gefunden – Namen (#kanal) oder Kanal-ID prüfen',
-  not_in_channel: 'Der Bot ist nicht im Kanal – dort „/invite @DeinBot“ eingeben',
-  invalid_auth: 'Token ungültig',
-  token_revoked: 'Token wurde widerrufen',
-  account_inactive: 'Das Konto ist deaktiviert',
-  missing_scope: 'Dem Bot fehlt die Berechtigung chat:write (öffentliche Kanäle ohne Einladung: chat:write.public)',
-  is_archived: 'Der Kanal ist archiviert',
-  msg_too_long: 'Die Nachricht ist zu lang',
-  no_text: 'Kein Text',
-  ratelimited: 'Zu viele Anfragen – später erneut versuchen',
+  channel_not_found: 'Channel not found – check name (#channel) or channel ID',
+  not_in_channel: 'The bot is not in the channel – run “/invite @YourBot” there',
+  invalid_auth: 'Invalid token',
+  token_revoked: 'Token has been revoked',
+  account_inactive: 'The account is deactivated',
+  missing_scope: 'The bot lacks the chat:write permission (public channels without invite: chat:write.public)',
+  is_archived: 'The channel is archived',
+  msg_too_long: 'The message is too long',
+  no_text: 'No text',
+  ratelimited: 'Too many requests – please try again later',
 };
 
 const slackSpec: AppSpec = { name: 'Slack', base: () => 'https://slack.com/api', headers: (c): Record<string, string> => (c.token ? { authorization: `Bearer ${c.token}` } : {}) };
@@ -139,7 +139,7 @@ const clickupSpec: AppSpec = { name: 'ClickUp', base: () => 'https://api.clickup
 const airtableSpec: AppSpec = { name: 'Airtable', base: () => 'https://api.airtable.com/v0', headers: (c): Record<string, string> => (c.token ? { authorization: `Bearer ${c.token}` } : {}), nangoPrefix: '/v0' };
 
 const needToken = (cfg: ConnectorConfig, what: string) => {
-  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token fehlt (Apps → Direct connections)`);
+  if (!usesNango(cfg) && !cfg.token) throw new Error(`${what}: Token missing (Apps → Direct connections)`);
 };
 
 export const connectorAppsWorkModule: Module = {
@@ -167,23 +167,23 @@ export const connectorAppsWorkModule: Module = {
       test: async (a, cfg) => {
         needToken(cfg, 'Slack');
         const r = await appCall(a, '', cfg, slackSpec, { method: 'POST', path: '/auth.test', body: {} });
-        if (!r.data?.ok) throw new Error(`Slack: ${SLACK_ERRORS[r.data?.error] ?? r.data?.error ?? 'Antwort ungültig'}`);
+        if (!r.data?.ok) throw new Error(`Slack: ${SLACK_ERRORS[r.data?.error] ?? r.data?.error ?? 'Invalid response'}`);
         return `Connected as ${String(r.data.user ?? 'Bot')} in ${String(r.data.team ?? 'Slack')}`;
       },
       actions: {
         slack_post_message: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'Slack');
           const channel = text(step.channel, vars).trim() || cfg.default_channel;
-          if (!channel) throw new Error('Kanal fehlt (im Schritt oder als Standardkanal)');
+          if (!channel) throw new Error('Channel missing (in step or default channel)');
           const body = (step.title ? `*${text(step.title, vars).trim()}*\n` : '') + text(step.text, vars);
-          if (!body.trim()) throw new Error('Kein Text');
+          if (!body.trim()) throw new Error('No text');
           const r = await appCall(a, loc(run), cfg, slackSpec, { method: 'POST', path: '/chat.postMessage', body: { channel, text: body.slice(0, 3900), unfurl_links: !!step.unfurl, ...(step.thread_ts ? { thread_ts: text(step.thread_ts, vars) } : {}) } });
-          if (!r.data?.ok) throw new Error(`Slack: ${SLACK_ERRORS[r.data?.error] ?? r.data?.error ?? 'Antwort ungültig'}`);
-          return setVars({ result: `Slack: in ${channel} gepostet`, output: { ts: r.data.ts, channel: r.data.channel } }, { slack_ts: r.data.ts, slack_channel: r.data.channel });
+          if (!r.data?.ok) throw new Error(`Slack: ${SLACK_ERRORS[r.data?.error] ?? r.data?.error ?? 'Invalid response'}`);
+          return setVars({ result: `Slack: posted to ${channel}`, output: { ts: r.data.ts, channel: r.data.channel } }, { slack_ts: r.data.ts, slack_channel: r.data.channel });
         },
       },
     });
-    meta(appMeta('Slack', { type: 'slack_post_message', label: 'Slack: message in channel', summary: 'Postet eine Nachricht in einen Slack-Kanal (Bot-Token).', doc: 'Kanal als #name oder ID (leer = Standardkanal der Verbindung). Text mit Platzhaltern, optional fetter Titel; mit „Thread-Zeitstempel“ antwortest du in einem Thread ({{var.slack_ts}} aus einer früheren Nachricht). Der Bot muss im Kanal sein (oder chat:write.public haben). Für einfache Benachrichtigungen reicht auch der Webhook-Schritt „Benachrichtigung an Slack/Discord“.', icon: 'slack', needs: 'Apps → Direct connections → Slack (Bot-Token)', keywords: 'slack kanal channel chat nachricht bot', fields: [{ key: 'channel', label: 'Kanal', type: 'text', placeholder: '#vertrieb' }, { key: 'title', label: 'Titel (fett)', type: 'text' }, { key: 'text', label: 'Text', type: 'textarea', default: 'Neuer Lead: {{contact.name}} ({{contact.email}})', required: true }, { key: 'thread_ts', label: 'Antwort in Thread (ts)', type: 'text', placeholder: '{{var.slack_ts}}' }, { key: 'unfurl', label: 'Link-Vorschau zeigen', type: 'bool' }], provides: ['var.slack_ts', 'var.slack_channel'], sample: { channel: '#vertrieb', text: 'Neuer Lead: {{contact.name}}' } }));
+    meta(appMeta('Slack', { type: 'slack_post_message', label: 'Slack: message in channel', summary: 'Posts a message to a Slack channel (bot token).', doc: 'Channel as #name or ID (blank = connection’s default channel). Text with placeholders, optional bold title; with “Reply in thread” you reply in a thread ({{var.slack_ts}} from an earlier message). The bot must be in the channel (or have chat:write.public). For simple notifications, the webhook step “Notify Slack/Discord” is also available.', icon: 'slack', needs: 'Apps → Direct connections → Slack (Bot token)', keywords: 'slack channel chat message bot', fields: [{ key: 'channel', label: 'Channel', type: 'text', placeholder: '#sales' }, { key: 'title', label: 'Title (bold)', type: 'text' }, { key: 'text', label: 'Text', type: 'textarea', default: 'New lead: {{contact.name}} ({{contact.email}})', required: true }, { key: 'thread_ts', label: 'Reply in thread (ts)', type: 'text', placeholder: '{{var.slack_ts}}' }, { key: 'unfurl', label: 'Show link previews', type: 'bool' }], provides: ['var.slack_ts', 'var.slack_channel'], sample: { channel: '#sales', text: 'New lead: {{contact.name}}' } }));
 
     // ---- Microsoft Teams --------------------------------------------------------------------------
     const TEAMS = /^https:\/\/(?:[\w-]+\.webhook\.office\.com\/webhook(?:b2|2)?\/|outlook\.office\.com\/webhook\/|[\w.-]+\.logic\.azure\.com(?::443)?\/workflows\/|[\w.-]+\.powerplatform\.com(?::443)?\/powerautomate\/automations\/)[\w@./?=&%+~:,-]{10,800}$/;
@@ -198,18 +198,18 @@ export const connectorAppsWorkModule: Module = {
             type: 'AdaptiveCard',
             version: '1.4',
             body: [...(title ? [{ type: 'TextBlock', text: title.slice(0, 200), weight: 'Bolder', size: 'Medium', wrap: true }] : []), { type: 'TextBlock', text: body.slice(0, 3800) || ' ', wrap: true }],
-            ...(link ? { actions: [{ type: 'Action.OpenUrl', title: link.title.slice(0, 40) || 'Öffnen', url: link.url }] } : {}),
+            ...(link ? { actions: [{ type: 'Action.OpenUrl', title: link.title.slice(0, 40) || 'Open', url: link.url }] } : {}),
           },
         },
       ],
     });
     const teamsPost = async (a: App, url: string, title: string, body: string, link?: { title: string; url: string }) => {
-      if (!TEAMS.test(url)) throw new Error('Teams-Webhook-URL ungültig (erwartet: …webhook.office.com/… oder die URL aus einem Workflows-Webhook)');
+      if (!TEAMS.test(url)) throw new Error('Invalid Teams webhook URL (expected: …webhook.office.com/… or the URL from a Workflows webhook)');
       const r = await connectorFetch(a)(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(teamsCard(title, body, link)), timeoutMs: 15_000, maxBytes: 64 * 1024 });
       if (!r.ok) {
         const detail = (await r.text()).slice(0, 140);
-        if (r.status === 404 || r.status === 410) throw new Error(`Teams: Webhook gibt es nicht mehr (${r.status}) – neue URL eintragen`);
-        throw new Error(`Teams antwortet ${r.status}${detail ? `: ${detail}` : ''}`);
+        if (r.status === 404 || r.status === 410) throw new Error(`Teams: webhook no longer exists (${r.status}) – enter a new URL`);
+        throw new Error(`Teams responded ${r.status}${detail ? `: ${detail}` : ''}`);
       }
     };
     registerConnector(app, {
@@ -223,22 +223,22 @@ export const connectorAppsWorkModule: Module = {
       fields: [{ key: 'webhook_url', label: 'Webhook URL', secret: true, required: true, max: 900, pattern: TEAMS, patternHint: 'Teams webhook URL expected (…webhook.office.com/… or Workflows URL)', placeholder: 'https://…webhook.office.com/…' }],
       steps: ['Teams: message in channel'],
       test: async (a, cfg) => {
-        await teamsPost(a, cfg.webhook_url, 'HyperLevel', 'Verbindung getestet ✓');
+        await teamsPost(a, cfg.webhook_url, 'HyperLevel', 'Connection tested ✓');
         return 'Test message sent';
       },
       actions: {
         teams_post: async (a, cfg, _run, step, vars) => {
           const url = text(step.webhook_url, vars).trim() || cfg.webhook_url;
           const body = text(step.text, vars);
-          if (!body.trim() && !step.title) throw new Error('Kein Text');
-          const link = step.link_url ? { title: text(step.link_title, vars) || 'Öffnen', url: text(step.link_url, vars) } : undefined;
-          if (link && !/^https:\/\//.test(link.url)) throw new Error('Der Link muss mit https:// beginnen');
+          if (!body.trim() && !step.title) throw new Error('No text');
+          const link = step.link_url ? { title: text(step.link_title, vars) || 'Open', url: text(step.link_url, vars) } : undefined;
+          if (link && !/^https:\/\//.test(link.url)) throw new Error('The link must begin with https://');
           await teamsPost(a, url, text(step.title, vars), body, link);
-          return 'Teams: gesendet';
+          return 'Teams: sent';
         },
       },
     });
-    meta(appMeta('Microsoft Teams', { type: 'teams_post', label: 'Teams: message in channel', summary: 'Postet eine Karte mit Titel, Text und optionalem Link in einen Teams-Kanal.', doc: 'Nutzt die Webhook-URL der Verbindung (oder eine andere URL für einen anderen Kanal). Titel und Text mit Platzhaltern; ein optionaler Button öffnet einen https-Link, z. B. den Kontakt im CRM.', icon: 'chat', needs: 'Apps → Direct connections → Microsoft Teams', keywords: 'teams microsoft kanal chat webhook', fields: [{ key: 'title', label: 'Titel', type: 'text', default: 'Neuer Lead' }, { key: 'text', label: 'Text', type: 'textarea', default: '{{contact.name}} ({{contact.email}})', required: true }, { key: 'link_title', label: 'Button-Text', type: 'text', default: 'Öffnen' }, { key: 'link_url', label: 'Button-Link (https)', type: 'text' }, { key: 'webhook_url', label: 'Andere Webhook-URL (optional)', type: 'text' }], sample: { title: 'Neuer Lead', text: '{{contact.name}}' } }));
+    meta(appMeta('Microsoft Teams', { type: 'teams_post', label: 'Teams: message in channel', summary: 'Posts a card with a title, text and optional link to a Teams channel.', doc: 'Uses the connection’s webhook URL (or another URL for a different channel). Title and text support placeholders; an optional button opens an https link, e.g. the contact in the CRM.', icon: 'chat', needs: 'Apps → Direct connections → Microsoft Teams', keywords: 'teams microsoft channel chat webhook', fields: [{ key: 'title', label: 'Title', type: 'text', default: 'New lead' }, { key: 'text', label: 'Text', type: 'textarea', default: '{{contact.name}} ({{contact.email}})', required: true }, { key: 'link_title', label: 'Button text', type: 'text', default: 'Open' }, { key: 'link_url', label: 'Button link (https)', type: 'text' }, { key: 'webhook_url', label: 'Other webhook URL (optional)', type: 'text' }], sample: { title: 'New lead', text: '{{contact.name}}' } }));
 
     // ---- Trello ---------------------------------------------------------------------------------
     registerConnector(app, {
@@ -257,24 +257,24 @@ export const connectorAppsWorkModule: Module = {
       ],
       steps: ['Trello: create card'],
       test: async (a, cfg) => {
-        if (!usesNango(cfg) && !(cfg.api_key && cfg.token)) throw new Error('Trello: API-Key und Token eintragen');
+        if (!usesNango(cfg) && !(cfg.api_key && cfg.token)) throw new Error('Trello: enter API key and token');
         const r = await appCall(a, '', cfg, trelloSpec, { path: '/members/me', query: { fields: 'username,fullName' } });
         return `Connected as ${String(r.data?.fullName || r.data?.username || 'Trello')}`;
       },
       actions: {
         trello_create_card: async (a, cfg, run, step, vars) => {
-          if (!usesNango(cfg) && !(cfg.api_key && cfg.token)) throw new Error('Trello: API-Key und Token fehlen (Apps → Direct connections)');
+          if (!usesNango(cfg) && !(cfg.api_key && cfg.token)) throw new Error('Trello: API key and token missing (Apps → Direct connections)');
           const list = text(step.list_id, vars).trim() || cfg.default_list_id;
-          if (!list) throw new Error('Liste fehlt (im Schritt oder als Standard-Liste)');
-          const name = requireText(text(step.name, vars), 'Kartentitel');
+          if (!list) throw new Error('List missing (in step or default list)');
+          const name = requireText(text(step.name, vars), 'Card title');
           const due = dueOf(a, run, step, vars);
           const r = await appCall(a, loc(run), cfg, trelloSpec, { method: 'POST', path: '/cards', query: { idList: list, name: name.slice(0, 16000), desc: text(step.desc, vars).slice(0, 16000), due: due?.toISOString(), idLabels: text(step.labels, vars).replace(/\s+/g, ''), pos: step.pos === 'bottom' ? 'bottom' : 'top' } });
-          const out = setVars({ result: `Trello-Karte angelegt: ${name.slice(0, 50)}`, output: { id: r.data?.id, url: r.data?.shortUrl } }, { trello_card_id: r.data?.id, trello_card_url: r.data?.shortUrl });
+          const out = setVars({ result: `Trello card created: ${name.slice(0, 50)}`, output: { id: r.data?.id, url: r.data?.shortUrl } }, { trello_card_id: r.data?.id, trello_card_url: r.data?.shortUrl });
           return saveResult(out, step, r.data?.shortUrl);
         },
       },
     });
-    meta(appMeta('Trello', { type: 'trello_create_card', label: 'Trello: create card', summary: 'Legt eine Karte in einer Trello-Liste an.', doc: 'Liste (ID) leer = Standard-Liste der Verbindung. Titel und Beschreibung mit Platzhaltern, optional Fälligkeit und Label-IDs (komma-getrennt). Danach stehen {{var.trello_card_url}} und {{var.trello_card_id}} bereit.', icon: 'kanban', needs: 'Apps → Direct connections → Trello', keywords: 'trello karte card board kanban', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: '{{contact.name}} – Auftrag', required: true }, { key: 'desc', label: 'Beschreibung', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'labels', label: 'Label-IDs (komma-getrennt)', type: 'text' }, { key: 'pos', label: 'Position', type: 'select', options: [['top', 'Oben'], ['bottom', 'Unten']], default: 'top' }, MAP_FIELD], provides: ['var.trello_card_url', 'var.trello_card_id'], sample: { name: '{{contact.name}} – Auftrag', due_in_days: 7 } }));
+    meta(appMeta('Trello', { type: 'trello_create_card', label: 'Trello: create card', summary: 'Creates a card in a Trello list.', doc: 'Blank list (ID) = connection’s default list. Title and description with placeholders, optional due date and label IDs (comma-separated). Followed by {{var.trello_card_url}} and {{var.trello_card_id}}.', icon: 'kanban', needs: 'Apps → Direct connections → Trello', keywords: 'trello card board kanban', fields: [{ key: 'list_id', label: 'List (ID)', type: 'text' }, { key: 'name', label: 'Title', type: 'text', default: '{{contact.name}} – Order', required: true }, { key: 'desc', label: 'Description', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'labels', label: 'Label IDs (comma-separated)', type: 'text' }, { key: 'pos', label: 'Position', type: 'select', options: [['top', 'Top'], ['bottom', 'Bottom']], default: 'top' }, MAP_FIELD], provides: ['var.trello_card_url', 'var.trello_card_id'], sample: { name: '{{contact.name}} – Order', due_in_days: 7 } }));
 
     // ---- Asana ----------------------------------------------------------------------------------
     registerConnector(app, {
@@ -301,8 +301,8 @@ export const connectorAppsWorkModule: Module = {
         asana_create_task: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'Asana');
           const project = text(step.project_gid, vars).trim() || cfg.default_project_gid;
-          if (!project && !cfg.workspace_gid) throw new Error('Projekt oder Workspace fehlt');
-          const name = requireText(text(step.name, vars), 'Aufgabentitel');
+          if (!project && !cfg.workspace_gid) throw new Error('Project or workspace missing');
+          const name = requireText(text(step.name, vars), 'Task title');
           const due = dueOf(a, run, step, vars);
           const data: Record<string, unknown> = { name: name.slice(0, 1000), notes: text(step.notes, vars).slice(0, 60_000), ...(project ? { projects: [project] } : { workspace: cfg.workspace_gid }) };
           if (due) data.due_on = ymdInTz(due, tzOf(a, run.location_id));
@@ -311,11 +311,11 @@ export const connectorAppsWorkModule: Module = {
           const r = await appCall(a, loc(run), cfg, asanaSpec, { method: 'POST', path: '/tasks', body: { data } });
           const gid = r.data?.data?.gid;
           const url = r.data?.data?.permalink_url;
-          return saveResult(setVars({ result: `Asana-Aufgabe angelegt: ${name.slice(0, 50)}`, output: { gid, url } }, { asana_task_gid: gid, asana_task_url: url }), step, url);
+          return saveResult(setVars({ result: `Asana task created: ${name.slice(0, 50)}`, output: { gid, url } }, { asana_task_gid: gid, asana_task_url: url }), step, url);
         },
       },
     });
-    meta(appMeta('Asana', { type: 'asana_create_task', label: 'Asana: create task', summary: 'Legt eine Aufgabe in einem Asana-Projekt an.', doc: 'Projekt (gid) leer = Standardprojekt. Titel/Notizen mit Platzhaltern, Fälligkeit als Datum, Verantwortlicher als „me“, E-Mail oder gid. Danach {{var.asana_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → Asana', keywords: 'asana aufgabe task projekt', fields: [{ key: 'project_gid', label: 'Projekt (gid)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Rückruf: {{contact.name}}', required: true }, { key: 'notes', label: 'Notizen', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'assignee', label: 'Verantwortlich', type: 'text', placeholder: 'me  ·  name@firma.de' }, MAP_FIELD], provides: ['var.asana_task_url', 'var.asana_task_gid'], sample: { name: 'Rückruf: {{contact.name}}', due_in_days: 2, assignee: 'me' } }));
+    meta(appMeta('Asana', { type: 'asana_create_task', label: 'Asana: create task', summary: 'Creates a task in an Asana project.', doc: 'Blank project (gid) = default project. Title/notes with placeholders, due date as date, assignee as “me”, email or gid. Followed by {{var.asana_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → Asana', keywords: 'asana task project', fields: [{ key: 'project_gid', label: 'Project (gid)', type: 'text' }, { key: 'name', label: 'Title', type: 'text', default: 'Callback: {{contact.name}}', required: true }, { key: 'notes', label: 'Notes', type: 'textarea', default: '{{contact.email}}\n{{contact.phone}}' }, ...DUE_FIELDS, { key: 'assignee', label: 'Assignee', type: 'text', placeholder: 'me  ·  name@company.co.uk' }, MAP_FIELD], provides: ['var.asana_task_url', 'var.asana_task_gid'], sample: { name: 'Callback: {{contact.name}}', due_in_days: 2, assignee: 'me' } }));
 
     // ---- ClickUp --------------------------------------------------------------------------------
     registerConnector(app, {
@@ -341,8 +341,8 @@ export const connectorAppsWorkModule: Module = {
         clickup_create_task: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'ClickUp');
           const list = text(step.list_id, vars).trim() || cfg.default_list_id;
-          if (!list || !/^\d{3,20}$/.test(list)) throw new Error('Liste fehlt oder ist ungültig (nur Ziffern)');
-          const name = requireText(text(step.name, vars), 'Aufgabentitel');
+          if (!list || !/^\d{3,20}$/.test(list)) throw new Error('List missing or invalid (digits only)');
+          const name = requireText(text(step.name, vars), 'Task title');
           const due = dueOf(a, run, step, vars);
           const body: Record<string, unknown> = { name: name.slice(0, 1000), description: text(step.description, vars).slice(0, 60_000) };
           if (due) (body.due_date = due.getTime()), (body.due_date_time = true);
@@ -353,11 +353,11 @@ export const connectorAppsWorkModule: Module = {
           const tags = text(step.tags, vars).split(',').map((x) => x.trim()).filter(Boolean);
           if (tags.length) body.tags = tags;
           const r = await appCall(a, loc(run), cfg, clickupSpec, { method: 'POST', path: `/list/${list}/task`, body });
-          return saveResult(setVars({ result: `ClickUp-Aufgabe angelegt: ${name.slice(0, 50)}`, output: { id: r.data?.id, url: r.data?.url } }, { clickup_task_id: r.data?.id, clickup_task_url: r.data?.url }), step, r.data?.url);
+          return saveResult(setVars({ result: `ClickUp task created: ${name.slice(0, 50)}`, output: { id: r.data?.id, url: r.data?.url } }, { clickup_task_id: r.data?.id, clickup_task_url: r.data?.url }), step, r.data?.url);
         },
       },
     });
-    meta(appMeta('ClickUp', { type: 'clickup_create_task', label: 'ClickUp: create task', summary: 'Legt eine Aufgabe in einer ClickUp-Liste an.', doc: 'Liste (ID) leer = Standard-Liste. Priorität 1 (dringend) bis 4 (niedrig), Verantwortliche als Nutzer-IDs, Tags komma-getrennt. Danach {{var.clickup_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → ClickUp', keywords: 'clickup aufgabe task liste', fields: [{ key: 'list_id', label: 'Liste (ID)', type: 'text' }, { key: 'name', label: 'Titel', type: 'text', default: 'Neuer Auftrag: {{contact.name}}', required: true }, { key: 'description', label: 'Beschreibung', type: 'textarea' }, ...DUE_FIELDS, { key: 'priority', label: 'Priorität', type: 'select', options: [['', 'keine'], ['1', 'Dringend'], ['2', 'Hoch'], ['3', 'Normal'], ['4', 'Niedrig']] }, { key: 'assignees', label: 'Verantwortliche (Nutzer-IDs)', type: 'text' }, { key: 'tags', label: 'Tags', type: 'text' }, MAP_FIELD], provides: ['var.clickup_task_url', 'var.clickup_task_id'], sample: { name: 'Neuer Auftrag: {{contact.name}}', priority: '2' } }));
+    meta(appMeta('ClickUp', { type: 'clickup_create_task', label: 'ClickUp: create task', summary: 'Creates a task in a ClickUp list.', doc: 'Blank list (ID) = default list. Priority 1 (urgent) to 4 (low), assignees as user IDs, tags comma-separated. Followed by {{var.clickup_task_url}}.', icon: 'tasks', needs: 'Apps → Direct connections → ClickUp', keywords: 'clickup task list', fields: [{ key: 'list_id', label: 'List (ID)', type: 'text' }, { key: 'name', label: 'Title', type: 'text', default: 'New order: {{contact.name}}', required: true }, { key: 'description', label: 'Description', type: 'textarea' }, ...DUE_FIELDS, { key: 'priority', label: 'Priority', type: 'select', options: [['', 'none'], ['1', 'Urgent'], ['2', 'High'], ['3', 'Normal'], ['4', 'Low']] }, { key: 'assignees', label: 'Assignees (user IDs)', type: 'text' }, { key: 'tags', label: 'Tags', type: 'text' }, MAP_FIELD], provides: ['var.clickup_task_url', 'var.clickup_task_id'], sample: { name: 'New order: {{contact.name}}', priority: '2' } }));
 
     // ---- Airtable -------------------------------------------------------------------------------
     registerConnector(app, {
@@ -383,105 +383,105 @@ export const connectorAppsWorkModule: Module = {
         airtable_create_record: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'Airtable');
           const base = text(step.base_id, vars).trim() || cfg.base_id;
-          if (!base) throw new Error('Base fehlt (im Schritt oder als Standard-Base)');
-          const table = requireText(text(step.table, vars), 'Tabelle');
+          if (!base) throw new Error('Base missing (in step or default base)');
+          const table = requireText(text(step.table, vars), 'Table');
           const fields = airtableFields(step.rows, vars);
           const r = await appCall(a, loc(run), cfg, airtableSpec, { method: 'POST', path: `/${base}/${encodeURIComponent(table)}`, body: { fields, typecast: true } });
-          return saveResult(setVars({ result: `Airtable: Datensatz ${r.data?.id ?? ''} angelegt`, output: { id: r.data?.id, fields: r.data?.fields } }, { airtable_record_id: r.data?.id }), step, r.data?.id);
+          return saveResult(setVars({ result: `Airtable: record ${r.data?.id ?? ''} created`, output: { id: r.data?.id, fields: r.data?.fields } }, { airtable_record_id: r.data?.id }), step, r.data?.id);
         },
         airtable_update_record: async (a, cfg, run, step, vars) => {
           needToken(cfg, 'Airtable');
           const base = text(step.base_id, vars).trim() || cfg.base_id;
-          if (!base) throw new Error('Base fehlt (im Schritt oder als Standard-Base)');
-          const table = requireText(text(step.table, vars), 'Tabelle');
+          if (!base) throw new Error('Base missing (in step or default base)');
+          const table = requireText(text(step.table, vars), 'Table');
           const fields = airtableFields(step.rows, vars);
           let id = text(step.record_id, vars).trim();
           if (!id) {
-            const field = requireText(text(step.match_field, vars), 'Suchfeld');
-            const value = requireText(text(step.match_value, vars), 'Suchwert');
+            const field = requireText(text(step.match_field, vars), 'Match field');
+            const value = requireText(text(step.match_value, vars), 'Match value');
             const f = await appCall(a, loc(run), cfg, airtableSpec, { path: `/${base}/${encodeURIComponent(table)}`, query: { filterByFormula: airtableMatch(field, value), maxRecords: 1 } });
             id = String(f.data?.records?.[0]?.id ?? '');
             if (!id) {
-              if (!step.create_if_missing) return { result: `Airtable: kein Datensatz mit ${field} = ${value.slice(0, 40)}`, vars: { airtable_found: false } };
+              if (!step.create_if_missing) return { result: `Airtable: no record with ${field} = ${value.slice(0, 40)}`, vars: { airtable_found: false } };
               const c = await appCall(a, loc(run), cfg, airtableSpec, { method: 'POST', path: `/${base}/${encodeURIComponent(table)}`, body: { fields: { ...fields, [field]: value }, typecast: true } });
-              return saveResult(setVars({ result: `Airtable: Datensatz ${c.data?.id ?? ''} neu angelegt`, output: { id: c.data?.id } }, { airtable_record_id: c.data?.id, airtable_found: false }), step, c.data?.id);
+              return saveResult(setVars({ result: `Airtable: new record ${c.data?.id ?? ''} created`, output: { id: c.data?.id } }, { airtable_record_id: c.data?.id, airtable_found: false }), step, c.data?.id);
             }
           }
           const r = await appCall(a, loc(run), cfg, airtableSpec, { method: 'PATCH', path: `/${base}/${encodeURIComponent(table)}/${encodeURIComponent(id)}`, body: { fields, typecast: true } });
-          return saveResult(setVars({ result: `Airtable: Datensatz ${r.data?.id ?? id} aktualisiert`, output: { id: r.data?.id ?? id, fields: r.data?.fields } }, { airtable_record_id: r.data?.id ?? id, airtable_found: true }), step, r.data?.id ?? id);
+          return saveResult(setVars({ result: `Airtable: record ${r.data?.id ?? id} updated`, output: { id: r.data?.id ?? id, fields: r.data?.fields } }, { airtable_record_id: r.data?.id ?? id, airtable_found: true }), step, r.data?.id ?? id);
         },
       },
     });
-    const airtableRows: FieldDef = { key: 'rows', label: 'Felder', type: 'rows', addLabel: '+ Feld', rows: [{ key: 'field', label: 'Feldname in Airtable', type: 'text' }, { key: 'value', label: 'Wert', type: 'text', placeholder: '{{contact.email}}' }] };
-    meta(appMeta('Airtable', { type: 'airtable_create_record', label: 'Airtable: create record', summary: 'Legt einen Datensatz in einer Airtable-Tabelle an.', doc: 'Base leer = Standard-Base. Tabelle als Name oder ID. Pro Zeile ein Feld (genau der Spaltenname) und ein Wert mit Platzhaltern; Airtable wandelt Texte passend um (typecast). Danach {{var.airtable_record_id}}.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable datenbank tabelle record datensatz', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true, placeholder: 'Leads' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id'], sample: { table: 'Leads', rows: [{ field: 'E-Mail', value: '{{contact.email}}' }, { field: 'Name', value: '{{contact.name}}' }] } }));
-    meta(appMeta('Airtable', { type: 'airtable_update_record', label: 'Airtable: update record', summary: 'Ändert einen Airtable-Datensatz – per ID oder gesucht über ein Feld; optional anlegen, wenn er fehlt.', doc: 'Entweder die Datensatz-ID (recXXXX, z. B. {{var.airtable_record_id}}) oder ein Suchfeld mit Suchwert (der erste Treffer wird geändert). „Anlegen, wenn nicht gefunden“ macht daraus ein Upsert. {{var.airtable_found}} sagt, ob einer gefunden wurde.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable update ändern upsert', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Tabelle', type: 'text', required: true }, { key: 'record_id', label: 'Datensatz-ID', type: 'text', placeholder: '{{var.airtable_record_id}}' }, { key: 'match_field', label: 'oder Suchfeld', type: 'text', default: 'E-Mail' }, { key: 'match_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}' }, { key: 'create_if_missing', label: 'Anlegen, wenn nicht gefunden', type: 'bool' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id', 'var.airtable_found'], sample: { table: 'Leads', match_field: 'E-Mail', match_value: '{{contact.email}}', rows: [{ field: 'Status', value: 'Kunde' }], create_if_missing: true } }));
+    const airtableRows: FieldDef = { key: 'rows', label: 'Fields', type: 'rows', addLabel: '+ Field', rows: [{ key: 'field', label: 'Field name in Airtable', type: 'text' }, { key: 'value', label: 'Value', type: 'text', placeholder: '{{contact.email}}' }] };
+    meta(appMeta('Airtable', { type: 'airtable_create_record', label: 'Airtable: create record', summary: 'Creates a record in an Airtable table.', doc: 'Blank base = default base. Table as name or ID. One row per field (exact column name) and a value with placeholders; Airtable converts text appropriately (typecast). Followed by {{var.airtable_record_id}}.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable database table record', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Table', type: 'text', required: true, placeholder: 'Leads' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id'], sample: { table: 'Leads', rows: [{ field: 'Email', value: '{{contact.email}}' }, { field: 'Name', value: '{{contact.name}}' }] } }));
+    meta(appMeta('Airtable', { type: 'airtable_update_record', label: 'Airtable: update record', summary: 'Updates an Airtable record – by ID or matched on a field; optionally creates if missing.', doc: 'Provide either the record ID (recXXXX, e.g. {{var.airtable_record_id}}) or a match field with a match value (the first match is updated). “Create if not found” makes this an upsert. {{var.airtable_found}} indicates whether one was found.', icon: 'csv', needs: 'Apps → Direct connections → Airtable', keywords: 'airtable update edit upsert', fields: [{ key: 'base_id', label: 'Base (ID)', type: 'text' }, { key: 'table', label: 'Table', type: 'text', required: true }, { key: 'record_id', label: 'Record ID', type: 'text', placeholder: '{{var.airtable_record_id}}' }, { key: 'match_field', label: 'or match field', type: 'text', default: 'Email' }, { key: 'match_value', label: 'Match value', type: 'text', default: '{{contact.email}}' }, { key: 'create_if_missing', label: 'Create if not found', type: 'bool' }, airtableRows, MAP_FIELD], provides: ['var.airtable_record_id', 'var.airtable_found'], sample: { table: 'Leads', match_field: 'Email', match_value: '{{contact.email}}', rows: [{ field: 'Status', value: 'Customer' }], create_if_missing: true } }));
 
     // ---- Notion database item (uses the Notion token of the "Notion" connection) ------------------
     const notion = async (a: App, token: string, method: string, path: string, body?: unknown) =>
       readJson(await connectorFetch(a)(`https://api.notion.com/v1${path}`, { method, headers: { authorization: `Bearer ${token}`, 'notion-version': NOTION_VERSION, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), timeoutMs: 20_000, maxBytes: 1024 * 1024 }), 'Notion');
     const notionCreate = async (run: any, step: any, vars: Record<string, any>) => {
       const cfg = app.services.connectorConfig?.(run.location_id, 'notion') as ConnectorConfig | null;
-      if (!cfg?.token) throw new Error('Notion ist in diesem Sub-Account nicht eingerichtet (Apps → Direct connections → Notion).');
+      if (!cfg?.token) throw new Error('Notion is not configured in this sub-account (Apps → Direct connections → Notion).');
       const dbId = notionPageId(text(step.database_id, vars));
-      if (!dbId) throw new Error('Datenbank-Link oder -ID fehlt oder ist ungültig');
+      if (!dbId) throw new Error('Database link or ID missing or invalid');
       const db = await notion(app, cfg.token, 'GET', `/databases/${dbId}`);
       const rows = rowsOf<{ property: string; value: string }>(step.rows, ['property']).map((r) => ({ property: r.property, value: text(r.value, vars) }));
       const props = notionProperties(db?.properties ?? {}, rows, step.title ? text(step.title, vars) : undefined);
       const page = await notion(app, cfg.token, 'POST', '/pages', { parent: { database_id: dbId }, properties: props });
-      return saveResult(setVars({ result: `Notion: Eintrag angelegt${page?.url ? ` (${String(page.url).slice(0, 80)})` : ''}`, output: { id: page?.id, url: page?.url } }, { notion_page_id: page?.id, notion_page_url: page?.url }), step, page?.url);
+      return saveResult(setVars({ result: `Notion: item created${page?.url ? ` (${String(page.url).slice(0, 80)})` : ''}`, output: { id: page?.id, url: page?.url } }, { notion_page_id: page?.id, notion_page_url: page?.url }), step, page?.url);
     };
-    meta(appMeta('Notion', { type: 'notion_create_item', label: 'Notion: create database item', summary: 'Legt einen Eintrag (Seite) in einer Notion-Datenbank an.', doc: 'Datenbank als Link oder ID – sie muss mit der Integration geteilt sein (Notion → ••• → Verbindungen). Titel füllt die Titel-Spalte; weitere Zeilen setzen Spalten nach ihrem Namen (Text, Zahl, Auswahl, Mehrfachauswahl, Status, Haken, Datum, E-Mail, Telefon, URL). Danach {{var.notion_page_url}}.', icon: 'doc', needs: 'Apps → Direct connections → Notion (Token)', keywords: 'notion datenbank database eintrag seite item', fields: [{ key: 'database_id', label: 'Datenbank (Link oder ID)', type: 'text', required: true }, { key: 'title', label: 'Titel', type: 'text', default: '{{contact.name}}' }, { key: 'rows', label: 'Weitere Spalten', type: 'rows', addLabel: '+ Spalte', rows: [{ key: 'property', label: 'Spalte', type: 'text' }, { key: 'value', label: 'Wert', type: 'text' }] }, MAP_FIELD], provides: ['var.notion_page_url', 'var.notion_page_id'], sample: { database_id: 'https://www.notion.so/…', title: '{{contact.name}}', rows: [{ property: 'E-Mail', value: '{{contact.email}}' }] } }));
+    meta(appMeta('Notion', { type: 'notion_create_item', label: 'Notion: create database item', summary: 'Creates an item (page) in a Notion database.', doc: 'Database as link or ID – it must be shared with the integration (Notion → ••• → Connections). Title fills the Title column; additional rows set columns by name (text, number, select, multi-select, status, checkbox, date, email, phone, URL). Followed by {{var.notion_page_url}}.', icon: 'doc', needs: 'Apps → Direct connections → Notion (Token)', keywords: 'notion database entry page item', fields: [{ key: 'database_id', label: 'Database (link or ID)', type: 'text', required: true }, { key: 'title', label: 'Title', type: 'text', default: '{{contact.name}}' }, { key: 'rows', label: 'Additional columns', type: 'rows', addLabel: '+ Column', rows: [{ key: 'property', label: 'Column', type: 'text' }, { key: 'value', label: 'Value', type: 'text' }] }, MAP_FIELD], provides: ['var.notion_page_url', 'var.notion_page_id'], sample: { database_id: 'https://www.notion.so/…', title: '{{contact.name}}', rows: [{ property: 'Email', value: '{{contact.email}}' }] } }));
 
     // ---- Google Sheets (through the existing Google connection) ---------------------------------
     const SHEETS = 'https://sheets.googleapis.com/v4/spreadsheets';
     const sheetsCall = (run: any, method: string, url: string, body?: unknown) => {
       const api = app.services.sheetsApi as ((loc: string, method: string, url: string, body?: unknown) => Promise<any>) | undefined;
-      if (!api) throw new Error('Google Sheets ist nicht verfügbar');
+      if (!api) throw new Error('Google Sheets is unavailable');
       return api(run.location_id, method, url, body).catch((e: Error) => {
         throw new Error(e.message);
       });
     };
     const sheetOf = (step: any, vars: Record<string, any>) => {
       const id = spreadsheetId(text(step.spreadsheet, vars));
-      if (!id) throw new Error('Tabellen-Link oder -ID fehlt oder ist ungültig');
+      if (!id) throw new Error('Spreadsheet link or ID missing or invalid');
       return { id, tab: text(step.sheet, vars).trim() };
     };
     const cell = (v: string) => v.slice(0, 5000);
-    meta(appMeta('Google Sheets', { type: 'gsheets_append_row', label: 'Google Sheets: append row', summary: 'Hängt eine neue Zeile unten an eine Google-Tabelle an.', doc: 'Nutzt die Google-Verbindung des Sub-Accounts (Apps → Direct connections → Google Sheets → „Mit Google verbinden“). Tabelle als Link oder ID, optional der Reiter. Jede Zeile unten ist eine Spalte von links nach rechts (A, B, C …); Werte mit Platzhaltern. Texte mit „=“ am Anfang werden als Text gespeichert, nicht als Formel.', icon: 'csv', needs: 'Apps → Direct connections → Google Sheets (mit Google verbinden)', keywords: 'google sheets tabelle zeile anhängen append spreadsheet', fields: [{ key: 'spreadsheet', label: 'Tabelle (Link oder ID)', type: 'text', required: true }, { key: 'sheet', label: 'Reiter', type: 'text', placeholder: 'Tabelle1 (leer = erster Reiter)' }, { key: 'columns', label: 'Spalten (von links)', type: 'rows', addLabel: '+ Spalte', rows: [{ key: 'value', label: 'Wert', type: 'text', placeholder: '{{contact.email}}' }] }], provides: ['var.sheet_range'], sample: { spreadsheet: 'https://docs.google.com/spreadsheets/d/…', columns: [{ value: '{{contact.name}}' }, { value: '{{contact.email}}' }, { value: '{{contact.custom.budget}}' }] } }));
-    meta(appMeta('Google Sheets', { type: 'gsheets_update_row', label: 'Google Sheets: update row', summary: 'Sucht eine Zeile über einen Wert in einer Spalte und ändert Zellen – oder hängt sie an.', doc: 'Suchspalte (z. B. B) und Suchwert (z. B. {{contact.email}}): die erste passende Zeile wird geändert (Groß/Klein egal). Pro Zeile unten eine Spalte (Buchstabe) mit neuem Wert. „Anhängen, wenn nicht gefunden“ macht ein Upsert: Die neue Zeile bekommt die Zellen an den angegebenen Spalten und den Suchwert in der Suchspalte.', icon: 'csv', needs: 'Apps → Direct connections → Google Sheets (mit Google verbinden)', keywords: 'google sheets tabelle zeile ändern update upsert suchen', fields: [{ key: 'spreadsheet', label: 'Tabelle (Link oder ID)', type: 'text', required: true }, { key: 'sheet', label: 'Reiter', type: 'text' }, { key: 'key_column', label: 'Suchspalte', type: 'text', default: 'A', required: true }, { key: 'key_value', label: 'Suchwert', type: 'text', default: '{{contact.email}}', required: true }, { key: 'cells', label: 'Zellen setzen', type: 'rows', addLabel: '+ Zelle', rows: [{ key: 'column', label: 'Spalte', type: 'text', placeholder: 'C' }, { key: 'value', label: 'Wert', type: 'text' }] }, { key: 'append_if_missing', label: 'Anhängen, wenn nicht gefunden', type: 'bool' }], provides: ['var.sheet_row'], sample: { key_column: 'B', key_value: '{{contact.email}}', cells: [{ column: 'C', value: 'Kunde' }], append_if_missing: true } }));
+    meta(appMeta('Google Sheets', { type: 'gsheets_append_row', label: 'Google Sheets: append row', summary: 'Appends a new row to the bottom of a Google Sheet.', doc: 'Uses the sub-account’s Google connection (Apps → Direct connections → Google Sheets → “Connect with Google”). Spreadsheet as link or ID, optional sheet tab. Each row below is a column from left to right (A, B, C …); values support placeholders. Text starting with “=” is stored as plain text, not as a formula.', icon: 'csv', needs: 'Apps → Direct connections → Google Sheets (Connect with Google)', keywords: 'google sheets spreadsheet row append', fields: [{ key: 'spreadsheet', label: 'Spreadsheet (link or ID)', type: 'text', required: true }, { key: 'sheet', label: 'Tab', type: 'text', placeholder: 'Sheet1 (blank = first tab)' }, { key: 'columns', label: 'Columns (from left)', type: 'rows', addLabel: '+ Column', rows: [{ key: 'value', label: 'Value', type: 'text', placeholder: '{{contact.email}}' }] }], provides: ['var.sheet_range'], sample: { spreadsheet: 'https://docs.google.com/spreadsheets/d/…', columns: [{ value: '{{contact.name}}' }, { value: '{{contact.email}}' }, { value: '{{contact.custom.budget}}' }] } }));
+    meta(appMeta('Google Sheets', { type: 'gsheets_update_row', label: 'Google Sheets: update row', summary: 'Finds a row by matching a value in a column and updates cells – or appends it.', doc: 'Match column (e.g. B) and match value (e.g. {{contact.email}}): the first matching row is updated (case-insensitive). Each row below sets a column letter to a new value. “Append if not found” performs an upsert: the new row gets those cells and the match value in the match column.', icon: 'csv', needs: 'Apps → Direct connections → Google Sheets (Connect with Google)', keywords: 'google sheets spreadsheet row update upsert search', fields: [{ key: 'spreadsheet', label: 'Spreadsheet (link or ID)', type: 'text', required: true }, { key: 'sheet', label: 'Tab', type: 'text' }, { key: 'key_column', label: 'Match column', type: 'text', default: 'A', required: true }, { key: 'key_value', label: 'Match value', type: 'text', default: '{{contact.email}}', required: true }, { key: 'cells', label: 'Set cells', type: 'rows', addLabel: '+ Cell', rows: [{ key: 'column', label: 'Column', type: 'text', placeholder: 'C' }, { key: 'value', label: 'Value', type: 'text' }] }, { key: 'append_if_missing', label: 'Append if not found', type: 'bool' }], provides: ['var.sheet_row'], sample: { key_column: 'B', key_value: '{{contact.email}}', cells: [{ column: 'C', value: 'Customer' }], append_if_missing: true } }));
 
     const sheetsActions = {
       gsheets_append_row: async (run: any, step: any, vars: Record<string, any>) => {
         const { id, tab } = sheetOf(step, vars);
         const values = (Array.isArray(step.columns) ? step.columns : []).slice(0, 100).map((c: any) => cell(text(c?.value, vars)));
-        if (!values.some((v: string) => v !== '')) throw new Error('Keine Spalten angegeben');
+        if (!values.some((v: string) => v !== '')) throw new Error('No columns specified');
         const range = a1(tab, 'A1');
         const r = await sheetsCall(run, 'POST', `${SHEETS}/${id}/values/${encodeURIComponent(range)}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { majorDimension: 'ROWS', values: [values] });
         const where = String(r?.updates?.updatedRange ?? '');
-        return setVars({ result: `Google Sheets: Zeile angehängt${where ? ` (${where})` : ''}`, output: r?.updates }, { sheet_range: where });
+        return setVars({ result: `Google Sheets: row appended${where ? ` (${where})` : ''}`, output: r?.updates }, { sheet_range: where });
       },
       gsheets_update_row: async (run: any, step: any, vars: Record<string, any>) => {
         const { id, tab } = sheetOf(step, vars);
         const keyCol = colIndex(String(step.key_column || 'A'));
-        const keyValue = requireText(text(step.key_value, vars), 'Suchwert').trim();
+        const keyValue = requireText(text(step.key_value, vars), 'Match value').trim();
         const cells = rowsOf<{ column: string; value: string }>(step.cells, ['column'], 50).map((c) => ({ idx: colIndex(c.column), value: cell(text(c.value, vars)) }));
-        if (!cells.length) throw new Error('Keine Zellen angegeben');
+        if (!cells.length) throw new Error('No cells specified');
         const L = colLetters(keyCol);
         const found = await sheetsCall(run, 'GET', `${SHEETS}/${id}/values/${encodeURIComponent(a1(tab, `${L}1:${L}5000`))}?majorDimension=COLUMNS`);
         const colVals: string[] = found?.values?.[0] ?? [];
         const at = colVals.findIndex((v) => String(v ?? '').trim().toLowerCase() === keyValue.toLowerCase());
         if (at < 0) {
-          if (!step.append_if_missing) return { result: `Google Sheets: keine Zeile mit ${keyValue.slice(0, 40)} in Spalte ${L}`, vars: { sheet_row: 0 } };
+          if (!step.append_if_missing) return { result: `Google Sheets: no row with ${keyValue.slice(0, 40)} in column ${L}`, vars: { sheet_row: 0 } };
           const width = Math.max(keyCol, ...cells.map((c) => c.idx)) + 1;
           const row = Array.from({ length: width }, () => '');
           row[keyCol] = cell(keyValue);
           for (const c of cells) row[c.idx] = c.value;
           const r = await sheetsCall(run, 'POST', `${SHEETS}/${id}/values/${encodeURIComponent(a1(tab, 'A1'))}:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS`, { majorDimension: 'ROWS', values: [row] });
-          return setVars({ result: `Google Sheets: neue Zeile angehängt (${keyValue.slice(0, 40)})`, output: r?.updates }, { sheet_row: 0, sheet_range: String(r?.updates?.updatedRange ?? '') });
+          return setVars({ result: `Google Sheets: new row appended (${keyValue.slice(0, 40)})`, output: r?.updates }, { sheet_row: 0, sheet_range: String(r?.updates?.updatedRange ?? '') });
         }
         const row = at + 1;
         await sheetsCall(run, 'POST', `${SHEETS}/${id}/values:batchUpdate`, { valueInputOption: 'RAW', data: cells.map((c) => ({ range: a1(tab, `${colLetters(c.idx)}${row}`), values: [[c.value]] })) });
-        return setVars({ result: `Google Sheets: Zeile ${row} aktualisiert (${cells.length} Zellen)`, output: { row, cells: cells.length } }, { sheet_row: row });
+        return setVars({ result: `Google Sheets: row ${row} updated (${cells.length} cells)`, output: { row, cells: cells.length } }, { sheet_row: row });
       },
     };
 
@@ -493,7 +493,7 @@ export const connectorAppsWorkModule: Module = {
       return app.db.all<any>(`SELECT id, account_email, account_name, status FROM oauth_connections WHERE provider = 'google' AND purpose = 'calendar' AND status = 'ok' AND user_id IN (${users.map(() => '?').join(',')}) ORDER BY created_at`, ...users.map((u) => u.id));
     };
     app.router.get('/api/connector-apps/google-calendars', 'location', (ctx) => calendarConnections(ctx.locationId).map((c) => ({ id: c.id, account_email: c.account_email, status: c.status })));
-    meta(appMeta('Google Kalender', { type: 'gcal_create_event', label: 'Google Calendar: create event', summary: 'Legt einen Termin im Google Kalender an (verbundener Kalender oder Nango).', doc: 'Nutzt einen verbundenen Google-Kalender (Einstellungen → Mein Konto → Google- oder Outlook-Kalender) – gibt es nur einen, wird er genommen. Kalender-ID „primary“ = Hauptkalender. Zeitpunkt: in X Stunden/Tagen oder zu einem Datum, dazu Dauer in Minuten. Wiederholt sich der Schritt mit denselben Daten (Wiederholung nach Fehler), entsteht kein zweiter Termin. Mit einem Teilnehmer verschickt Google die Einladung per E-Mail. Danach {{var.gcal_event_url}}.', icon: 'calendars', needs: 'Einstellungen → Mein Konto → Google- oder Outlook-Kalender (Google) oder Nango-Integration', keywords: 'google kalender calendar termin event meeting', fields: [{ key: 'connection_id', label: 'Verbindung', type: 'text', help: 'Leer = die einzige verbundene Google-Verbindung' }, { key: 'nango_integration', label: 'Oder Nango-Integration', type: 'text', placeholder: 'google-calendar' }, { key: 'calendar_id', label: 'Kalender-ID', type: 'text', default: 'primary' }, { key: 'title', label: 'Titel', type: 'text', default: 'Termin mit {{contact.name}}', required: true }, { key: 'description', label: 'Beschreibung', type: 'textarea' }, { key: 'location', label: 'Ort / Link', type: 'text' }, ...WHEN_FIELDS, { key: 'attendee', label: 'Teilnehmer (E-Mail, optional)', type: 'text', placeholder: '{{contact.email}}' }], provides: ['var.gcal_event_url', 'var.gcal_event_id'], sample: { title: 'Termin mit {{contact.name}}', when: 'in', amount: 2, unit: 'days', time: '10:00', duration: 45 } }));
+    meta(appMeta('Google Calendar', { type: 'gcal_create_event', label: 'Google Calendar: create event', summary: 'Creates an appointment in Google Calendar (linked calendar or Nango).', doc: 'Uses a linked Google Calendar (Settings → My Account → Google or Outlook Calendar) – if there is only one, that is used. Calendar ID ‘primary’ = main calendar. Time: in X hours/days or on a specific date, plus duration in minutes. If the step is repeated with the same details (repeat after an error), no second event is created. If there is one participant, Google sends the invitation by email. After that, {{var.gcal_event_url}}.', icon: 'calendars', needs: 'Settings → My Account → Google or Outlook Calendar (Google) or Nango integration', keywords: 'google calendar appointment event meeting', fields: [{ key: 'connection_id', label: 'Connection', type: 'text', help: 'Blank = the only connected Google account' }, { key: 'nango_integration', label: 'Or Nango integration', type: 'text', placeholder: 'google-calendar' }, { key: 'calendar_id', label: 'Calendar ID', type: 'text', default: 'primary' }, { key: 'title', label: 'Title', type: 'text', default: 'Appointment with {{contact.name}}', required: true }, { key: 'description', label: 'Description', type: 'textarea' }, { key: 'location', label: 'Location / Link', type: 'text' }, ...WHEN_FIELDS, { key: 'attendee', label: 'Participant (email, optional)', type: 'text', placeholder: '{{contact.email}}' }], provides: ['var.gcal_event_url', 'var.gcal_event_id'], sample: { title: 'Appointment with {{contact.name}}', when: 'in', amount: 2, unit: 'days', time: '10:00', duration: 45 } }));
     const gcalCreate = async (run: any, step: any, vars: Record<string, any>) => {
       const { start, end } = whenOf(app, run.location_id, step, vars);
       const calId = text(step.calendar_id, vars).trim() || 'primary';
@@ -510,16 +510,16 @@ export const connectorAppsWorkModule: Module = {
         const conns = calendarConnections(run.location_id);
         const wanted = text(step.connection_id, vars).trim();
         const conn = wanted ? conns.find((c) => c.id === wanted) : conns.length === 1 ? conns[0] : undefined;
-        if (!conn) throw new Error(conns.length > 1 ? 'Mehrere Google-Verbindungen – bitte eine auswählen' : 'Kein Google-Kalender verbunden (Einstellungen → Mein Konto → Google- oder Outlook-Kalender) – oder eine Nango-Integration angeben');
+        if (!conn) throw new Error(conns.length > 1 ? 'Several Google accounts – please select one' : 'No Google Calendar connected (Settings → My Account → Google or Outlook Calendar) – or specify a Nango integration');
         const tok = await app.services.oauth?.token(conn.id);
-        if (!tok) throw new Error('Google-Zugriff nicht verfügbar – Verbindung neu herstellen');
+        if (!tok) throw new Error('Google access is unavailable – please reconnect');
         const r = await connectorFetch(app)(`https://www.googleapis.com/calendar/v3${path}${qs({ sendUpdates: body.attendees ? 'all' : 'none' })}`, { method: 'POST', headers: { authorization: `Bearer ${tok}`, 'content-type': 'application/json' }, body: JSON.stringify(body), timeoutMs: 20_000, maxBytes: 1024 * 1024 });
         const raw = await r.text();
         data = raw ? JSON.parse(raw) : {};
         if (r.status === 409) data = { id: eventId, htmlLink: '' };
-        else if (!r.ok) await readJson({ status: r.status, ok: false, headers: r.headers, text: async () => raw }, 'Google Kalender');
+        else if (!r.ok) await readJson({ status: r.status, ok: false, headers: r.headers, text: async () => raw }, 'Google Calendar');
       }
-      return setVars({ result: `Google Kalender: Termin „${String(body.summary).slice(0, 40)}“ am ${start.toISOString()} angelegt`, output: { id: data?.id ?? eventId, url: data?.htmlLink } }, { gcal_event_id: data?.id ?? eventId, gcal_event_url: data?.htmlLink ?? '' });
+      return setVars({ result: `Google Calendar: event “${String(body.summary).slice(0, 40)}” created for ${start.toISOString()}`, output: { id: data?.id ?? eventId, url: data?.htmlLink } }, { gcal_event_id: data?.id ?? eventId, gcal_event_url: data?.htmlLink ?? '' });
     };
 
     // These steps use connections that exist elsewhere, so there is no form of their own; they only need their handlers.
@@ -532,6 +532,6 @@ export const connectorAppsWorkModule: Module = {
 function airtableFields(rows: unknown, vars: Record<string, any>): Record<string, string> {
   const out: Record<string, string> = {};
   for (const r of rowsOf<{ field: string; value: string }>(rows, ['field'], 100)) out[String(r.field).trim()] = text(r.value, vars);
-  if (!Object.keys(out).length) throw new Error('Keine Felder angegeben');
+  if (!Object.keys(out).length) throw new Error('No fields specified');
   return out;
 }

@@ -15,35 +15,35 @@ export interface ScopeDef {
 
 /** Every permission a plugin can ask for. There is deliberately no scope for sending messages, deleting or payments. */
 export const SCOPES: Record<string, ScopeDef> = {
-  'contacts:read': { label: 'Kontakte lesen', hint: 'Namen, E-Mail, Telefon, Tags, Notizen und Aufgaben deiner Kontakte', risk: 'medium', area: 'contacts', write: false },
-  'contacts:write': { label: 'Kontakte ändern', hint: 'Kontakte anlegen und ändern, Tags setzen', risk: 'high', area: 'contacts', write: true },
-  'notes:write': { label: 'Notizen schreiben', hint: 'Notizen an Kontakten anlegen', risk: 'medium', area: 'contacts', write: true },
-  'tasks:read': { label: 'Aufgaben lesen', hint: 'Deine Aufgaben mit Fälligkeit und Kontakt', risk: 'low', area: 'contacts', write: false },
-  'tasks:write': { label: 'Aufgaben anlegen und ändern', hint: 'Aufgaben erstellen, ändern und erledigen', risk: 'medium', area: 'contacts', write: true },
-  'conversations:read': { label: 'Konversationen lesen', hint: 'Nachrichten (E-Mail, SMS, Chat …) mit deinen Kontakten', risk: 'high', area: 'conversations', write: false },
-  'opportunities:read': { label: 'Deals lesen', hint: 'Opportunities und Pipelines mit Wert und Phase', risk: 'low', area: 'opportunities', write: false },
-  'opportunities:write': { label: 'Deals ändern', hint: 'Deals verschieben, Status und Wert ändern', risk: 'high', area: 'opportunities', write: true },
-  'calendars:read': { label: 'Termine lesen', hint: 'Gebuchte Termine und Kalender', risk: 'low', area: 'calendars', write: false },
-  'companies:read': { label: 'Firmen lesen', hint: 'Firmen mit Eigenschaften', risk: 'low', area: 'contacts', write: false },
-  'companies:write': { label: 'Firmen ändern', hint: 'Firmen anlegen und ändern', risk: 'medium', area: 'contacts', write: true },
-  'tickets:read': { label: 'Tickets lesen', hint: 'Tickets des Service-Bereichs', risk: 'medium', area: 'helpdesk', write: false },
-  'invoices:read': { label: 'Rechnungen lesen', hint: 'Rechnungen und Angebote mit Beträgen', risk: 'medium', area: 'payments', write: false },
-  'objects:read': { label: 'Eigene Objekte lesen', hint: 'Datensätze deiner eigenen Objekte', risk: 'low', area: 'contacts', write: false },
-  'objects:write': { label: 'Eigene Objekte ändern', hint: 'Datensätze deiner eigenen Objekte anlegen', risk: 'medium', area: 'contacts', write: true },
-  'reports:read': { label: 'Berichte auswerten', hint: 'Auswertungen über alle Berichts-Datenquellen', risk: 'medium', area: 'dashboard', write: false },
-  'ai:run': { label: 'KI nutzen', hint: 'Texte mit dem KI-Anbieter des Sub-Accounts erzeugen (kostet Tokens)', risk: 'medium', area: null, write: false },
+  'contacts:read': { label: 'Read contacts', hint: 'Your contacts’ names, email addresses, telephone numbers, tags, notes and tasks', risk: 'medium', area: 'contacts', write: false },
+  'contacts:write': { label: 'Edit contacts', hint: 'Creating and editing contacts, adding tags', risk: 'high', area: 'contacts', write: true },
+  'notes:write': { label: 'Take notes', hint: 'Add notes to contacts', risk: 'medium', area: 'contacts', write: true },
+  'tasks:read': { label: 'Read the tasks', hint: 'Your tasks, with deadlines and contact details', risk: 'low', area: 'contacts', write: false },
+  'tasks:write': { label: 'Creating and amending tasks', hint: 'Create, edit and complete tasks', risk: 'medium', area: 'contacts', write: true },
+  'conversations:read': { label: 'Read conversations', hint: 'Messages (email, text, chat, etc.) with your contacts', risk: 'high', area: 'conversations', write: false },
+  'opportunities:read': { label: 'Read deals', hint: 'Opportunities and pipelines by value and stage', risk: 'low', area: 'opportunities', write: false },
+  'opportunities:write': { label: 'Change deals', hint: 'Postpone deals, change status and value', risk: 'high', area: 'opportunities', write: true },
+  'calendars:read': { label: 'View appointments', hint: 'Booked appointments and calendars', risk: 'low', area: 'calendars', write: false },
+  'companies:read': { label: 'Read about companies', hint: 'Companies with specific characteristics', risk: 'low', area: 'contacts', write: false },
+  'companies:write': { label: 'Change companies', hint: 'Creating and editing companies', risk: 'medium', area: 'contacts', write: true },
+  'tickets:read': { label: 'Read tickets', hint: 'Tickets from the Service desk', risk: 'medium', area: 'helpdesk', write: false },
+  'invoices:read': { label: 'Read invoices', hint: 'Invoices and quotations containing amounts', risk: 'medium', area: 'payments', write: false },
+  'objects:read': { label: 'Reading your own objects', hint: 'Data records for your own objects', risk: 'low', area: 'contacts', write: false },
+  'objects:write': { label: 'Edit your own items', hint: 'Creating records for your own objects', risk: 'medium', area: 'contacts', write: true },
+  'reports:read': { label: 'Evaluate reports', hint: 'Reports across all reporting data sources', risk: 'medium', area: 'dashboard', write: false },
+  'ai:run': { label: 'Use AI', hint: 'Generate text using the sub-account’s AI provider (costs tokens)', risk: 'medium', area: null, write: false },
 };
 export const SCOPE_KEYS = Object.keys(SCOPES);
 
 export const CATEGORIES: [key: string, label: string][] = [
-  ['vertrieb', 'Vertrieb & Deals'],
-  ['kontakte', 'Kontakte & Aufgaben'],
-  ['kommunikation', 'Kommunikation'],
-  ['berichte', 'Berichte & Zahlen'],
-  ['ki', 'KI & Zusammenfassungen'],
-  ['service', 'Kundenservice'],
+  ['vertrieb', 'Sales & Deals'],
+  ['kontakte', 'Contacts & Tasks'],
+  ['kommunikation', 'Communication'],
+  ['berichte', 'Reports & Figures'],
+  ['ki', 'AI & Summaries'],
+  ['service', 'Customer service'],
   ['marketing', 'Marketing'],
-  ['sonstiges', 'Sonstiges'],
+  ['sonstiges', 'Other'],
 ];
 export const CATEGORY_KEYS = CATEGORIES.map(([k]) => k);
 
@@ -104,42 +104,42 @@ export type ManifestResult = { ok: true; manifest: Manifest } | { ok: false; err
 /** Validates and normalises a manifest from any source (AI output, a bundle, a hand-written file). */
 export function parseManifest(raw: unknown): ManifestResult {
   const errors: string[] = [];
-  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, errors: ['Das Manifest muss ein Objekt sein.'] };
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { ok: false, errors: ['The manifest must be an object.'] };
   const m = raw as Record<string, any>;
-  for (const k of Object.keys(m)) if (!TOP_KEYS.includes(k)) errors.push(`Unbekanntes Feld im Manifest: ${k}`);
+  for (const k of Object.keys(m)) if (!TOP_KEYS.includes(k)) errors.push(`Unknown manifest field: ${k}`);
 
   const name = text(m.name, 60);
-  if (name.length < 2) errors.push('Name fehlt (2–60 Zeichen).');
+  if (name.length < 2) errors.push('Name missing (2–60 characters).');
   const slug = text(m.slug, 40) || slugify(name);
-  if (!SLUG_RE.test(slug)) errors.push('Kürzel (slug) nur a-z, 0-9 und -, 2–40 Zeichen.');
+  if (!SLUG_RE.test(slug)) errors.push('Slug: a–z, 0–9 and -, 2–40 characters.');
   const icon = text(m.icon, 30).toLowerCase() || 'puzzle';
-  if (!/^[a-z0-9-]{2,30}$/.test(icon)) errors.push('Symbol (icon) nur a-z, 0-9 und -.');
+  if (!/^[a-z0-9-]{2,30}$/.test(icon)) errors.push('Icon: a–z, 0–9 and - only.');
   const version = text(m.version, 20) || '1.0.0';
-  if (!VERSION_RE.test(version)) errors.push('Version bitte als 1.0.0 angeben.');
+  if (!VERSION_RE.test(version)) errors.push('Please specify the version as 1.0.0.');
   const description = text(m.description, 400);
-  if (description.length < 5) errors.push('Beschreibung fehlt (mindestens ein Satz).');
+  if (description.length < 5) errors.push('Description missing (at least one sentence).');
   const category = text(m.category, 30) || 'sonstiges';
-  if (!CATEGORY_KEYS.includes(category)) errors.push(`Kategorie „${category}“ gibt es nicht (${CATEGORY_KEYS.join(', ')}).`);
+  if (!CATEGORY_KEYS.includes(category)) errors.push(`The category “${category}” does not exist (${CATEGORY_KEYS.join(', ')}).`);
 
   const scopesIn = m.scopes === undefined ? [] : m.scopes;
   const scopes: string[] = [];
-  if (!Array.isArray(scopesIn)) errors.push('scopes muss eine Liste sein.');
+  if (!Array.isArray(scopesIn)) errors.push('`scopes` must be a list.');
   else {
-    if (scopesIn.length > LIMITS.scopes) errors.push(`Höchstens ${LIMITS.scopes} Berechtigungen.`);
+    if (scopesIn.length > LIMITS.scopes) errors.push(`A maximum of ${LIMITS.scopes} permissions.`);
     for (const s of scopesIn) {
       const k = String(s);
-      if (!SCOPES[k]) errors.push(`Unbekannte Berechtigung: ${k}`);
+      if (!SCOPES[k]) errors.push(`Unrecognised permission: ${k}`);
       else if (!scopes.includes(k)) scopes.push(k);
     }
   }
 
   const entries: Manifest['entries'] = {};
   const e = m.entries === undefined ? {} : m.entries;
-  if (!e || typeof e !== 'object' || Array.isArray(e)) errors.push('entries muss ein Objekt sein.');
+  if (!e || typeof e !== 'object' || Array.isArray(e)) errors.push('\'entries\' must be an object.');
   else {
-    for (const k of Object.keys(e)) if (!['page', 'panels', 'widgets', 'actions', 'jobs'].includes(k)) errors.push(`Unbekannter Einstiegspunkt: ${k}`);
+    for (const k of Object.keys(e)) if (!['page', 'panels', 'widgets', 'actions', 'jobs'].includes(k)) errors.push(`Unknown entry point: ${k}`);
     if (e.page !== undefined) {
-      if (!e.page || typeof e.page !== 'object') errors.push('entries.page muss ein Objekt sein.');
+      if (!e.page || typeof e.page !== 'object') errors.push('entries.page must be an object.');
       else {
         const title = text(e.page.title, 40) || name;
         entries.page = { title, ...(e.page.icon ? { icon: text(e.page.icon, 30).toLowerCase() } : {}) };
@@ -148,17 +148,17 @@ export function parseManifest(raw: unknown): ManifestResult {
     const list = <T,>(key: string, max: number, one: (x: any, i: number) => T | null): T[] | undefined => {
       if (e[key] === undefined) return undefined;
       if (!Array.isArray(e[key])) {
-        errors.push(`entries.${key} muss eine Liste sein.`);
+        errors.push(`entries.${key} must be a list.`);
         return undefined;
       }
-      if (e[key].length > max) errors.push(`Höchstens ${max} Einträge bei entries.${key}.`);
+      if (e[key].length > max) errors.push(`A maximum of ${max} entries in entries.${key}.`);
       const ids = new Set<string>();
       const out: T[] = [];
       e[key].slice(0, max).forEach((x: any, i: number) => {
-        if (!x || typeof x !== 'object') return void errors.push(`entries.${key}[${i}] ist kein Objekt.`);
+        if (!x || typeof x !== 'object') return void errors.push(`entries.${key}[${i}] is not an object.`);
         const id = String(x.id ?? '');
-        if (!ID_RE.test(id)) errors.push(`entries.${key}[${i}].id: a-z, 0-9 und _, mit Buchstabe beginnend.`);
-        else if (ids.has(id)) errors.push(`entries.${key}: id „${id}“ doppelt.`);
+        if (!ID_RE.test(id)) errors.push(`entries.${key}[${i}].id: a–z, 0–9 and _, must begin with a letter.`);
+        else if (ids.has(id)) errors.push(`entries.${key}: id “${id}” appears twice.`);
         ids.add(id);
         const v = one(x, i);
         if (v) out.push(v);
@@ -167,7 +167,7 @@ export function parseManifest(raw: unknown): ManifestResult {
     };
     const panels = list('panels', LIMITS.panels, (x) => {
       if (x.on !== 'contact' && x.on !== 'deal') {
-        errors.push('entries.panels[].on muss contact oder deal sein.');
+        errors.push('entries.panels[].on must be ‘contact’ or ‘deal’.');
         return null;
       }
       const h = Number(x.height);
@@ -181,7 +181,7 @@ export function parseManifest(raw: unknown): ManifestResult {
         ? x.fields.slice(0, LIMITS.fields).flatMap((f: any) => {
             const key = String(f?.key ?? '');
             if (!ID_RE.test(key)) {
-              errors.push(`Aktion ${x.id}: Feld-Schlüssel „${key}“ ungültig.`);
+              errors.push(`Action ${x.id}: Field key “${key}” is invalid.`);
               return [];
             }
             return [{ key, label: text(f.label, 60) || key, type: (['text', 'textarea', 'number'].includes(f.type) ? f.type : 'text') as 'text' | 'textarea' | 'number' }];
@@ -192,34 +192,34 @@ export function parseManifest(raw: unknown): ManifestResult {
     if (actions?.length) entries.actions = actions;
     const jobs = list('jobs', LIMITS.jobs, (x) => {
       if (!['hourly', 'daily', 'weekly'].includes(x.every)) {
-        errors.push(`Job ${x.id}: every muss hourly, daily oder weekly sein.`);
+        errors.push(`Job ${x.id}: every must be hourly, daily or weekly.`);
         return null;
       }
-      if (x.at !== undefined && !TIME_RE.test(String(x.at))) errors.push(`Job ${x.id}: at bitte als HH:MM.`);
+      if (x.at !== undefined && !TIME_RE.test(String(x.at))) errors.push(`Job ${x.id}: please enter the time in the format HH:MM.`);
       const wd = x.weekday === undefined ? undefined : Number(x.weekday);
-      if (wd !== undefined && !(Number.isInteger(wd) && wd >= 0 && wd <= 6)) errors.push(`Job ${x.id}: weekday 0 (Sonntag) bis 6.`);
+      if (wd !== undefined && !(Number.isInteger(wd) && wd >= 0 && wd <= 6)) errors.push(`Job ${x.id}: weekday 0 (Sunday) to 6.`);
       return { id: String(x.id), label: text(x.label, 60) || String(x.id), every: x.every as JobEvery, ...(x.at !== undefined && TIME_RE.test(String(x.at)) ? { at: String(x.at) } : {}), ...(wd !== undefined && Number.isInteger(wd) ? { weekday: wd } : {}) };
     });
     if (jobs?.length) entries.jobs = jobs;
   }
-  if (!entries.page && !entries.panels && !entries.widgets && !entries.actions && !entries.jobs) errors.push('Mindestens ein Einstiegspunkt (page, panels, widgets, actions oder jobs) ist nötig.');
+  if (!entries.page && !entries.panels && !entries.widgets && !entries.actions && !entries.jobs) errors.push('At least one entry point (page, panels, widgets, actions or jobs) is required.');
 
   let server: Manifest['server'];
   if (m.server !== undefined) {
-    if (!m.server || typeof m.server !== 'object' || !['script', 'declarative'].includes(m.server.mode)) errors.push('server.mode muss script oder declarative sein.');
+    if (!m.server || typeof m.server !== 'object' || !['script', 'declarative'].includes(m.server.mode)) errors.push('server.mode must be ‘script’ or ‘declarative’.');
     else server = { mode: m.server.mode };
   }
-  if ((entries.actions?.length || entries.jobs?.length) && !server) errors.push('Aktionen und Jobs brauchen server.mode (script oder declarative).');
+  if ((entries.actions?.length || entries.jobs?.length) && !server) errors.push('Actions and jobs require server.mode (script or declarative).');
 
   let externalHosts: string[] | undefined;
   if (m.externalHosts !== undefined) {
-    if (!Array.isArray(m.externalHosts)) errors.push('externalHosts muss eine Liste sein.');
+    if (!Array.isArray(m.externalHosts)) errors.push('externalHosts must be a list.');
     else {
-      if (m.externalHosts.length > LIMITS.hosts) errors.push(`Höchstens ${LIMITS.hosts} externe Hosts.`);
+      if (m.externalHosts.length > LIMITS.hosts) errors.push(`A maximum of ${LIMITS.hosts} external hosts.`);
       externalHosts = [];
       for (const h of m.externalHosts.slice(0, LIMITS.hosts)) {
         const host = String(h).trim().toLowerCase();
-        if (!HOST_RE.test(host)) errors.push(`Ungültiger Host: ${host}`);
+        if (!HOST_RE.test(host)) errors.push(`Invalid host: ${host}`);
         else if (!externalHosts.includes(host)) externalHosts.push(host);
       }
     }

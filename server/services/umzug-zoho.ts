@@ -20,7 +20,7 @@ const MAX_FIELDS = 50;
 
 export function zohoRegion(v: unknown): string {
   const r = String(v ?? '').trim().toLowerCase().replace(/^\.|^zoho\.|^https?:\/\/(www\.)?(accounts\.)?zoho(apis)?\./, '').replace(/[/?#].*$/, '') || 'com';
-  if (!REGIONS.includes(r)) throw new UmzugError(400, `Die Zoho-Region ist eine von: ${REGIONS.join(', ')} – so endet die Adresse, mit der du dich bei Zoho anmeldest (zoho.eu → eu)`);
+  if (!REGIONS.includes(r)) throw new UmzugError(400, `The Zoho region is one of: ${REGIONS.join(', ')} – this is how the address you use to log in to Zoho ends (zoho.eu → eu)`);
   return r;
 }
 
@@ -32,10 +32,10 @@ async function token(creds: Record<string, string>, region: string, fetchFn: any
   try {
     r = await f(`${accountsHost(region)}/oauth/v2/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', accept: 'application/json' }, body: new URLSearchParams({ client_id: creds.client_id ?? '', client_secret: creds.client_secret ?? '', ...grant }).toString() });
   } catch (e) {
-    throw new UmzugError(0, `Zoho nicht erreichbar: ${(e as Error).message}`);
+    throw new UmzugError(0, `Zoho is unavailable: ${(e as Error).message}`);
   }
   const j: any = await r.json().catch(() => ({}));
-  if (!r.ok || j.error || !j.access_token) throw new UmzugError(401, `Zoho: Anmeldung abgelehnt${j?.error ? ` (${String(j.error).slice(0, 80)})` : ''} – Client-ID, Client-Secret, Region und den Code prüfen (der Code gilt nur zehn Minuten und nur einmal)`);
+  if (!r.ok || j.error || !j.access_token) throw new UmzugError(401, `Zoho: Login rejected${j?.error ? ` (${String(j.error).slice(0, 80)})` : ''} – Check the client ID, client secret, region and the code (the code is only valid for ten minutes and can only be used once)`);
   return j;
 }
 
@@ -53,7 +53,7 @@ const http = (creds: Record<string, string>, _meta: Record<string, string>, deps
     errorText: (b) => (typeof b?.message === 'string' ? `${b.code ?? ''} ${b.message}`.trim() : Array.isArray(b?.data) && b.data[0]?.message ? String(b.data[0].message) : undefined),
     prepare: async () => {
       if (access && Date.now() < expires - 60_000) return;
-      if (!creds.refresh_token) throw new UmzugError(401, 'Zoho: Es fehlt der Refresh-Token – bitte neu verbinden');
+      if (!creds.refresh_token) throw new UmzugError(401, 'Zoho: The refresh token is missing – please reconnect');
       const j = await token(creds, region, deps.fetch, { grant_type: 'refresh_token', refresh_token: creds.refresh_token });
       access = String(j.access_token);
       expires = Date.now() + Number(j.expires_in ?? 3600) * 1000;
@@ -84,7 +84,7 @@ const CONTACT_STD = ['First_Name', 'Last_Name', 'Email', 'Phone', 'Mobile', 'Tit
 const LEAD_STD = ['First_Name', 'Last_Name', 'Company', 'Email', 'Phone', 'Mobile', 'Title', 'Street', 'City', 'Zip_Code', 'Country', 'Website', 'Lead_Status', 'Lead_Source', 'Email_Opt_Out', 'Description', 'Created_Time', 'Converted__s'];
 const LEAD_ADDRESS: Record<string, string> = { Street: 'Mailing_Street', City: 'Mailing_City', Zip_Code: 'Mailing_Zip', Country: 'Mailing_Country' };
 const STD: Record<string, StdTarget> = { Email: 'email', First_Name: 'first_name', Last_Name: 'last_name', Phone: 'phone', Mailing_Street: 'address', Mailing_City: 'city', Mailing_Zip: 'postal_code', Mailing_Country: 'country', Date_of_Birth: 'date_of_birth', Lead_Source: 'source', Website: 'website' };
-const LABELS: Record<string, string> = { Mobile: 'Mobiltelefon', Title: 'Position', Department: 'Abteilung', Description: 'Beschreibung', Phone: 'Telefon', Email: 'E-Mail', First_Name: 'Vorname', Last_Name: 'Nachname', Mailing_Street: 'Straße', Mailing_City: 'Ort', Mailing_Zip: 'PLZ', Mailing_Country: 'Land', Date_of_Birth: 'Geburtstag', Lead_Source: 'Quelle', Website: 'Webseite' };
+const LABELS: Record<string, string> = { Mobile: 'Mobile phone', Title: 'Job title', Department: 'Department', Description: 'Description', Phone: 'Phone', Email: 'Email', First_Name: 'First name', Last_Name: 'Surname', Mailing_Street: 'Street', Mailing_City: 'Town / city', Mailing_Zip: 'Postcode', Mailing_Country: 'Country', Date_of_Birth: 'Date of birth', Lead_Source: 'Source', Website: 'Website' };
 
 /** The `fields` parameter: the standard fields that exist plus the account's own, at most 50. */
 function select(std: string[], have: ZField[] | undefined): string[] {
@@ -115,31 +115,31 @@ async function describe(h: VendorHttp, parts: PartKey[]) {
   const warnings: string[] = [];
   const count = counter(counts);
   if (parts.includes('contacts')) {
-    await count('contacts', 'contacts', 'Kontakte', () => countOf(h, 'Contacts'));
+    await count('contacts', 'contacts', 'Contacts', () => countOf(h, 'Contacts'));
     await count('contacts', 'leads', 'Leads', () => countOf(h, 'Leads'));
     const cf = await fieldsOf(h, 'Contacts');
     const lf = await fieldsOf(h, 'Leads');
     const add = (ref: string, label: string, type: FieldType, std?: StdTarget) => {
       if (!fields.some((x) => x.ref === ref)) fields.push({ ref, label, type, std, group: std ? 'standard' : 'custom' });
     };
-    add('f:Email', 'E-Mail', 'email', 'email');
+    add('f:Email', 'Email', 'email', 'email');
     for (const name of ['First_Name', 'Last_Name', 'Phone', 'Mailing_Street', 'Mailing_City', 'Mailing_Zip', 'Mailing_Country']) add(`f:${name}`, LABELS[name] ?? name, 'text', STD[name]);
-    add('org_name', 'Firma', 'text', 'company');
-    add('f:Mobile', 'Mobiltelefon', 'phone');
-    add('f:Title', 'Position', 'text');
-    add('f:Department', 'Abteilung', 'text');
-    add('f:Description', 'Beschreibung', 'textarea');
-    add('f:Lead_Source', 'Quelle', 'text', 'source');
-    add('f:Date_of_Birth', 'Geburtstag', 'date', 'date_of_birth');
-    add('f:Website', 'Webseite', 'url', 'website');
+    add('org_name', 'Company', 'text', 'company');
+    add('f:Mobile', 'Mobile phone', 'phone');
+    add('f:Title', 'Job title', 'text');
+    add('f:Department', 'Department', 'text');
+    add('f:Description', 'Description', 'textarea');
+    add('f:Lead_Source', 'Source', 'text', 'source');
+    add('f:Date_of_Birth', 'Date of birth', 'date', 'date_of_birth');
+    add('f:Website', 'Website', 'url', 'website');
     for (const f of [...(cf ?? []), ...(lf ?? [])]) if (f.custom && !SKIP_TYPES.has(f.type)) add(`f:${f.api}`, f.label, FT(f.type));
-    if (!cf) warnings.push('Die Feldliste der Kontakte ließ sich nicht lesen – es kommen die Standardfelder mit; eigene Felder fehlen.');
-    if ((cf ?? []).filter((f) => f.custom).length + CONTACT_STD.length > MAX_FIELDS) warnings.push(`Zoho erlaubt höchstens ${MAX_FIELDS} Felder je Abruf – bei mehr eigenen Feldern kommen die ersten mit.`);
+    if (!cf) warnings.push('The list of contact fields could not be read – the standard fields are included, but custom fields are missing.');
+    if ((cf ?? []).filter((f) => f.custom).length + CONTACT_STD.length > MAX_FIELDS) warnings.push(`Zoho allows a maximum of ${MAX_FIELDS} fields per retrieval – if you have more custom fields, only the first ones are included.`);
   }
-  if (parts.includes('companies')) await count('companies', 'accounts', 'Accounts → Firmen', () => countOf(h, 'Accounts'));
+  if (parts.includes('companies')) await count('companies', 'accounts', 'Accounts → Companies', () => countOf(h, 'Accounts'));
   if (parts.includes('deals')) await count('deals', 'deals', 'Deals', () => countOf(h, 'Deals'));
-  if (parts.includes('tasks')) await count('tasks', 'tasks', 'Aufgaben', () => countOf(h, 'Tasks'));
-  if (parts.includes('notes')) await count('notes', 'notes', 'Notizen', () => countOf(h, 'Notes'));
+  if (parts.includes('tasks')) await count('tasks', 'tasks', 'Tasks', () => countOf(h, 'Tasks'));
+  if (parts.includes('notes')) await count('notes', 'notes', 'Notes', () => countOf(h, 'Notes'));
   return { counts, fields, warnings };
 }
 
@@ -158,7 +158,7 @@ function values(r: Json, orgName: string | undefined): Record<string, unknown> {
 const steps = (): StepDef[] => [
   {
     id: 'accounts',
-    label: 'Accounts → Firmen',
+    label: 'Accounts → Companies',
     part: 'companies',
     async *run(ctx): AsyncGenerator<Batch> {
       for await (const pg of pages(ctx.http, 'Accounts', ['Account_Name', 'Website', 'Phone', 'Billing_Street', 'Billing_City', 'Billing_Code', 'Billing_Country', 'Industry'], ctx, {}, ctx.cursor ? String(ctx.cursor) : undefined)) {
@@ -169,7 +169,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'contacts',
-    label: 'Kontakte',
+    label: 'Contacts',
     part: 'contacts',
     async *run(ctx): AsyncGenerator<Batch> {
       const fields = select(CONTACT_STD, await fieldsOf(ctx.http, 'Contacts'));
@@ -203,7 +203,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'deals',
-    label: 'Pipelines und Deals',
+    label: 'Pipelines and deals',
     part: 'deals',
     async *run(ctx): AsyncGenerator<Batch> {
       const cur = (ctx.cursor ?? { phase: 'pipes' }) as { phase: 'pipes' | 'deals'; after?: string };
@@ -227,7 +227,7 @@ const steps = (): StepDef[] => [
         pipes = [...byName.values()];
       } catch (e) {
         if (!(e instanceof UmzugError && e.skippable)) throw e;
-        ctx.warn('Die Pipelines von Zoho ließen sich nicht lesen – die Phasen werden aus den Deals zusammengestellt');
+        ctx.warn('It was not possible to view Zoho’s pipelines – the stages are compiled from the deals');
       }
       // Pipelines and stages that only deals mention (or all of them when the settings are closed).
       const seen = new Map<string, Set<string>>();
@@ -259,14 +259,14 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'tasks',
-    label: 'Aufgaben',
+    label: 'Tasks',
     part: 'tasks',
     async *run(ctx): AsyncGenerator<Batch> {
       for await (const pg of pages(ctx.http, 'Tasks', ['Subject', 'Due_Date', 'Status', 'Description', 'Who_Id', 'What_Id', '$se_module', 'Created_Time'], ctx, {}, ctx.cursor ? String(ctx.cursor) : undefined)) {
         const records: RTask[] = pg.items.map((t) => ({
           kind: 'task',
           ext: `t:${t.id}`,
-          title: clip(t.Subject, 300) || 'Aufgabe',
+          title: clip(t.Subject, 300) || 'Task',
           description: clip(t.Description, 5000),
           due_at: t.Due_Date ? toIso(`${t.Due_Date}T09:00:00Z`) : undefined,
           done: /completed|abgeschlossen|erledigt/i.test(String(t.Status ?? '')),
@@ -279,7 +279,7 @@ const steps = (): StepDef[] => [
   },
   {
     id: 'notes',
-    label: 'Notizen',
+    label: 'Notes',
     part: 'notes',
     async *run(ctx): AsyncGenerator<Batch> {
       for await (const pg of pages(ctx.http, 'Notes', ['Note_Title', 'Note_Content', 'Parent_Id', '$se_module', 'Created_Time'], ctx, {}, ctx.cursor ? String(ctx.cursor) : undefined)) {
@@ -304,33 +304,33 @@ export const ZOHO: SourceDef = {
   label: 'Zoho CRM',
   tagline: 'Accounts, contacts, leads, deals with pipelines and stages, tasks, notes',
   credentials: [
-    { key: 'data_center', label: 'Region', placeholder: 'com, eu, in, com.au, jp, ca, sa oder cn', optional: true, hint: 'So endet die Adresse deines Zoho-Logins (zoho.eu → eu); leer = com' },
-    { key: 'client_id', label: 'Client-ID', hint: 'Zoho API-Konsole → „Self Client“ → Client-ID' },
-    { key: 'client_secret', label: 'Client-Secret', secret: true, hint: 'Dort ebenfalls unter „Client Secret“' },
-    { key: 'code', label: 'Code (Grant Token)', secret: true, hint: 'Im Self Client: Reiter „Generate Code“ – Scope ZohoCRM.modules.READ,ZohoCRM.settings.READ, Dauer 10 Minuten. HyperLevel tauscht ihn sofort gegen einen Refresh-Token' },
+    { key: 'data_center', label: 'Region', placeholder: 'com, eu, in, com.au, jp, ca, sa or cn', optional: true, hint: 'This is how your Zoho login address ends (zoho.eu → eu); blank = com' },
+    { key: 'client_id', label: 'Client-ID', hint: 'Zoho API Console → ‘Self Client’ → Client ID' },
+    { key: 'client_secret', label: 'Client-Secret', secret: true, hint: 'There, too, under ‘Client Secret’' },
+    { key: 'code', label: 'Code (Grant Token)', secret: true, hint: 'In the Self Client: ‘Generate Code’ tab – scope: ZohoCRM.modules.READ,ZohoCRM.settings.READ; duration: 10 minutes. HyperLevel immediately replaces it with a refresh token.' },
   ],
   howto: [
-    'Öffne die Zoho-API-Konsole deiner Region (z. B. api-console.zoho.eu) → „Self Client“. Dort stehen Client-ID und Client-Secret.',
-    'Im Reiter „Generate Code“ als Scope „ZohoCRM.modules.READ,ZohoCRM.settings.READ“ eintragen, eine Dauer von 10 Minuten wählen und einen Code erzeugen.',
-    'Region, Client-ID, Client-Secret und den Code hier eintragen – innerhalb der zehn Minuten. HyperLevel tauscht den Code sofort gegen einen Refresh-Token (verschlüsselt gespeichert) und liest nur. Nach dem Umzug widerrufst du die Zugriffe im Zoho-Konto unter „Verbundene Apps“.',
+    'Open the Zoho API Console for your region (e.g. api-console.zoho.eu) → ‘Self Client’. You will find the client ID and client secret there.',
+    'In the ‘Generate Code’ tab, enter ‘ZohoCRM.modules.READ,ZohoCRM.settings.READ’ as the scope, select a duration of 10 minutes and generate a code.',
+    'Enter the region, client ID, client secret and the code here – within ten minutes. HyperLevel immediately exchanges the code for a refresh token (stored in encrypted form) and operates in read-only mode. Once the migration is complete, you can revoke access in your Zoho account under ‘Connected Apps’.',
   ],
   limits: [
-    'Berichte, Dashboards, Workflow-Regeln, Blueprints und Makros',
-    'E-Mails, Anhänge und Dateien sowie der Aktivitätsverlauf außer Aufgaben und Notizen (Notizen an Accounts bleiben bei Zoho)',
-    'Produkte, Angebote, Aufträge, Rechnungen, Kampagnen',
-    'Pro Abruf höchstens 50 Felder: bei mehr eigenen Feldern kommen die ersten mit',
-    'Eine Werbeeinwilligung: Zoho kennt nur das Opt-out-Feld – die Kontakte kommen ohne Einwilligung herein',
+    'Reports, dashboards, workflow rules, blueprints and macros',
+    'Emails, attachments and files, as well as the activity history (excluding tasks and notes; notes linked to accounts remain with Zoho)',
+    'Products, quotations, orders, invoices, campaigns',
+    'A maximum of 50 fields per retrieval: if there are more custom fields, the first ones are included',
+    'Consent to receive marketing communications: Zoho only offers an ‘opt-out’ option – contacts are added without consent',
   ],
   parts: [
-    { key: 'companies', label: 'Accounts → Firmen', on: true },
-    { key: 'contacts', label: 'Kontakte und Leads (mit eigenen Feldern)', on: true, note: 'Leads bekommen das Tag „Zoho: Lead“ (Lead-Status als Tag), umgewandelte werden übersprungen. Opt-out für E-Mails wird zu „Nicht stören“; alle anderen kommen ohne Werbeeinwilligung.' },
-    { key: 'deals', label: 'Deals mit Pipelines und Phasen', on: true, note: 'Pipelines und Phasen stammen aus der Zoho-Konfiguration; gewonnen/verloren nach der Phasen-Art.' },
-    { key: 'tasks', label: 'Aufgaben', on: true },
-    { key: 'notes', label: 'Notizen (an Kontakten, Leads und Deals)', on: true },
+    { key: 'companies', label: 'Accounts → Companies', on: true },
+    { key: 'contacts', label: 'Contacts and leads (with custom fields)', on: true, note: 'Leads are tagged with ‘Zoho: Lead’ (lead status as a tag); converted leads are skipped. Email opt-outs are set to ‘Do Not Disturb’; all others are processed without marketing consent.' },
+    { key: 'deals', label: 'Deals with pipelines and phases', on: true, note: 'Pipelines and stages are taken from the Zoho configuration; won/lost according to the stage type.' },
+    { key: 'tasks', label: 'Tasks', on: true },
+    { key: 'notes', label: 'Notes (on contacts, leads and deals)', on: true },
   ],
   exports: [
-    { key: 'contacts', label: 'Kontakte oder Leads (CSV)', accept: ['.csv'], describe: 'Kontakte → „Exportieren“ (CSV) – ohne API fehlen Firmen-Verknüpfung, Deals, Aufgaben und Notizen.', part: 'contacts' },
-    { key: 'deals', label: 'Deals (CSV)', accept: ['.csv'], describe: 'Deals → „Exportieren“ (Deal-Name, Betrag, Phase, Pipeline).', part: 'deals' },
+    { key: 'contacts', label: 'Contacts or leads (CSV)', accept: ['.csv'], describe: 'Contacts → ‘Export’ (CSV) – without the API, company links, deals, tasks and notes are missing.', part: 'contacts' },
+    { key: 'deals', label: 'Deals (CSV)', accept: ['.csv'], describe: 'Deals → ‘Export’ (deal name, amount, stage, pipeline).', part: 'deals' },
   ],
   http,
   async connect(creds, deps): Promise<Account> {
@@ -338,10 +338,10 @@ export const ZOHO: SourceDef = {
     let refresh = creds.refresh_token ?? '';
     let first: any;
     if (!refresh) {
-      if (!creds.code) throw new UmzugError(400, 'Es fehlt der Code (Grant Token) aus dem Self Client');
+      if (!creds.code) throw new UmzugError(400, 'The code (grant token) from the Self Client is missing');
       first = await token(creds, region, deps.fetch, { grant_type: 'authorization_code', code: creds.code });
       refresh = String(first.refresh_token ?? '');
-      if (!refresh) throw new UmzugError(400, 'Zoho hat keinen Refresh-Token geliefert – der Code muss frisch sein und mit „Generate Code“ im Self Client erzeugt werden');
+      if (!refresh) throw new UmzugError(400, 'Zoho has not provided a refresh token – the code must be new and generated using the ‘Generate Code’ option in Self Client');
     }
     const kept: Record<string, string> = { data_center: region, client_id: String(creds.client_id ?? ''), client_secret: String(creds.client_secret ?? ''), refresh_token: refresh };
     const h = http(kept, {}, deps);

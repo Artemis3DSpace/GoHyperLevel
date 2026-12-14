@@ -31,36 +31,36 @@ export function validateSteps(spec: unknown, manifest: Manifest): { errors: stri
   if (!spec || typeof spec !== 'object' || Array.isArray(spec)) return { errors: ['steps: erwartet { actions: {…}, jobs: {…} }.'] };
   const s = spec as StepsSpec;
   const want = [...(manifest.entries.actions ?? []).map((a) => ['actions', a.id] as const), ...(manifest.entries.jobs ?? []).map((j) => ['jobs', j.id] as const)];
-  for (const [kind, id] of want) if (!Array.isArray(s[kind]?.[id])) errors.push(`steps.${kind}.${id}: Schritte fehlen (Liste erwartet).`);
-  for (const kind of ['actions', 'jobs'] as const) for (const id of Object.keys(s[kind] ?? {})) if (!want.some(([k, i]) => k === kind && i === id)) errors.push(`steps.${kind}.${id}: steht nicht im Manifest.`);
+  for (const [kind, id] of want) if (!Array.isArray(s[kind]?.[id])) errors.push(`steps.${kind}.${id}: Steps are missing (a list is expected).`);
+  for (const kind of ['actions', 'jobs'] as const) for (const id of Object.keys(s[kind] ?? {})) if (!want.some(([k, i]) => k === kind && i === id)) errors.push(`steps.${kind}.${id}: is not included in the manifest.`);
   let count = 0;
   const walk = (steps: unknown, where: string, depth: number) => {
-    if (!Array.isArray(steps)) return void errors.push(`${where}: Liste von Schritten erwartet.`);
-    if (depth > STEP_LIMITS.depth) return void errors.push(`${where}: zu tief verschachtelt (höchstens ${STEP_LIMITS.depth} Ebenen).`);
+    if (!Array.isArray(steps)) return void errors.push(`${where}: A list of steps is expected.`);
+    if (depth > STEP_LIMITS.depth) return void errors.push(`${where}: too deeply nested (maximum of ${STEP_LIMITS.depth} levels).`);
     steps.forEach((st: Step, i) => {
       const at = `${where}[${i}]`;
       if (++count > STEP_LIMITS.steps) return;
-      if (!st || typeof st !== 'object' || Array.isArray(st)) return void errors.push(`${at}: kein Schritt-Objekt.`);
+      if (!st || typeof st !== 'object' || Array.isArray(st)) return void errors.push(`${at}: no step object.`);
       if (st.op !== undefined) {
         const def = OPS[String(st.op)];
-        if (!def) errors.push(`${at}: unbekannte Funktion „${st.op}“.`);
-        else if (def.scope && !manifest.scopes.includes(def.scope)) errors.push(`${at}: ${st.op} braucht die Berechtigung „${def.scope}“ im Manifest.`);
-        if (st.as !== undefined && !/^[a-z][a-z0-9_]{0,29}$/i.test(String(st.as))) errors.push(`${at}: „as“ ist kein gültiger Name.`);
+        if (!def) errors.push(`${at}: unknown function “${st.op}”.`);
+        else if (def.scope && !manifest.scopes.includes(def.scope)) errors.push(`${at}: ${st.op} requires the “${def.scope}” authorisation in the manifest.`);
+        if (st.as !== undefined && !/^[a-z][a-z0-9_]{0,29}$/i.test(String(st.as))) errors.push(`${at}: ‘as’ is not a valid name.`);
       } else if (st.foreach !== undefined) {
-        if (typeof st.foreach !== 'string') errors.push(`${at}: foreach erwartet einen Pfad wie "res.contacts".`);
-        if (!/^[a-z][a-z0-9_]{0,29}$/i.test(String(st.as ?? ''))) errors.push(`${at}: „as“ (Name der Schleifenvariable) fehlt.`);
+        if (typeof st.foreach !== 'string') errors.push(`${at}: \`foreach\` expects a path such as "res.contacts".`);
+        if (!/^[a-z][a-z0-9_]{0,29}$/i.test(String(st.as ?? ''))) errors.push(`${at}: ‘as’ (name of the loop variable) is missing.`);
         walk(st.do, `${at}.do`, depth + 1);
       } else if (st.if !== undefined) {
         if (!st.if || typeof st.if.path !== 'string' || !COMPARE.includes(String(st.if.op))) errors.push(`${at}: if braucht { path, op (${COMPARE.join('|')}), value }.`);
         walk(st.then ?? [], `${at}.then`, depth + 1);
         if (st.else !== undefined) walk(st.else, `${at}.else`, depth + 1);
       } else if (st.set !== undefined) {
-        if (!/^[a-z][a-z0-9_]{0,29}$/i.test(String(st.set))) errors.push(`${at}: set braucht einen Namen.`);
-      } else if (st.result === undefined) errors.push(`${at}: unbekannter Schritt (op, foreach, if, set oder result).`);
+        if (!/^[a-z][a-z0-9_]{0,29}$/i.test(String(st.set))) errors.push(`${at}: set requires a name.`);
+      } else if (st.result === undefined) errors.push(`${at}: unknown step (op, foreach, if, set or result).`);
     });
   };
   for (const [kind, id] of want) if (Array.isArray(s[kind]?.[id])) walk(s[kind]![id], `steps.${kind}.${id}`, 1);
-  if (count > STEP_LIMITS.steps) errors.push(`Zu viele Schritte (höchstens ${STEP_LIMITS.steps}).`);
+  if (count > STEP_LIMITS.steps) errors.push(`Too many steps (maximum ${STEP_LIMITS.steps}).`);
   return { errors };
 }
 
@@ -100,7 +100,7 @@ export interface RunOutcome {
 /** Runs one action or job. `call` is the bridge (scopes and user rights are checked there). */
 export async function runSteps(spec: StepsSpec, kind: 'actions' | 'jobs', id: string, vars: Record<string, unknown>, call: (op: string, args: Record<string, unknown>) => Promise<unknown>): Promise<RunOutcome> {
   const steps = spec[kind]?.[id];
-  if (!Array.isArray(steps)) throw new Error(`Keine Schritte für „${id}“.`);
+  if (!Array.isArray(steps)) throw new Error(`No steps for “${id}”.`);
   const log: string[] = [];
   const scope: Record<string, unknown> = { ...vars };
   let result: unknown = null;
@@ -108,7 +108,7 @@ export async function runSteps(spec: StepsSpec, kind: 'actions' | 'jobs', id: st
   const exec = async (list: Step[]): Promise<void> => {
     for (const st of list) {
       if (st.op !== undefined) {
-        if (++calls > STEP_LIMITS.calls) throw new Error(`Zu viele Aufrufe (höchstens ${STEP_LIMITS.calls}).`);
+        if (++calls > STEP_LIMITS.calls) throw new Error(`Too many calls (maximum ${STEP_LIMITS.calls}).`);
         const out = await call(String(st.op), (resolve(st.args ?? {}, scope) ?? {}) as Record<string, unknown>);
         if (st.as) scope[String(st.as)] = out;
         log.push(`${st.op} ✓`);

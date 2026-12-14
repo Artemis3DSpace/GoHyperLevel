@@ -67,7 +67,7 @@ export const courseCohortModule: Module = {
         label: 'Learning path unlocked',
         category: 'content',
         summary: 'Someone gets access to a learning path (via tag, purchase or manually).',
-        doc: '{{event.path.title}} is the learning path, {{event.source}} how access was granted (tag, purchase, manual, api).',
+        doc: '{{event.path.title}} is the learning path; {{event.source}} indicates how access was granted (tag, purchase, manual, API).',
         fields: [{ key: 'path_id', label: 'Only for learning path (ID)', type: 'text' }],
         sample: { contactId: 'c1', pathId: 'p1', path: { id: 'p1', title: 'Grundlagen bis Praxis' }, source: 'tag' },
         keywords: 'lernpfad kurs paket freigeschaltet zugang bundle',

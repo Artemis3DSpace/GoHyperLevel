@@ -47,7 +47,7 @@ export interface SignatureData {
   warning: string;
 }
 
-const VERDICT: Record<string, string> = { pass: 'passed', warn: 'mit Hinweisen', fail: 'durchgefallen' };
+const VERDICT: Record<string, string> = { pass: 'passed', warn: 'with notes', fail: 'failed' };
 const tone = (v: string) => (v === 'pass' ? 'ok' : v === 'warn' ? 'warn' : 'bad');
 
 export function Chip({ kind = '', title, children }: { kind?: 'ok' | 'warn' | 'bad' | 'muted' | ''; title?: string; children: ReactNode }) {
@@ -59,7 +59,7 @@ export function Chip({ kind = '', title, children }: { kind?: 'ok' | 'warn' | 'b
 }
 
 export const ProMark = () => (
-  <span className="wk-pro" title="Pro-Funktion (Lizenz nötig)">
+  <span className="wk-pro" title="Pro feature (licence required)">
     Pro
   </span>
 );
@@ -69,23 +69,23 @@ export function VersionBadges({ b }: { b?: VersionBadgesData }) {
   if (!b) return null;
   return (
     <div className="wk-vbadges" data-tour="wk-version-badges">
-      <Chip kind={b.static ? 'ok' : 'bad'} title="Statische check: verbotene Zugriffe, externe Adressen, Berechtigungen">
-        {b.static ? '✓' : '✗'} statisch
+      <Chip kind={b.static ? 'ok' : 'bad'} title="Static check: unauthorised access, external addresses, permissions">
+        {b.static ? '✓' : '✗'} static
       </Chip>
-      <Chip kind={b.tests === null ? 'muted' : b.tests ? 'ok' : 'bad'} title={b.tests_detail || 'Automatischer Selbsttest in der Sandbox'}>
+      <Chip kind={b.tests === null ? 'muted' : b.tests ? 'ok' : 'bad'} title={b.tests_detail || 'Automatic self-test in the sandbox'}>
         {b.tests === null ? '–' : b.tests ? '✓' : '✗'} Tests
       </Chip>
-      <Chip kind={b.review ? tone(b.review.verdict) : 'muted'} title={b.review ? `Sicherheitsprüfung durch ${b.review.model}` : 'still not geprüft (nur nötig vor the Veröffentlichen)'}>
-        {b.review ? (b.review.verdict === 'pass' ? '✓' : b.review.verdict === 'warn' ? '!' : '✗') : '–'} Prüfung{b.review ? ` ${VERDICT[b.review.verdict]}` : ''}
+      <Chip kind={b.review ? tone(b.review.verdict) : 'muted'} title={b.review ? `Safety inspection by ${b.review.model}` : 'still not checked (only required before publication)'}>
+        {b.review ? (b.review.verdict === 'pass' ? '✓' : b.review.verdict === 'warn' ? '!' : '✗') : '–'}  Check{b.review ? ` ${VERDICT[b.review.verdict]}` : ''}
       </Chip>
       {b.second_opinion && (
-        <Chip kind={tone(b.second_opinion.verdict)} title={`Zweitmeinung von ${b.second_opinion.model}`}>
-          {b.second_opinion.verdict === 'pass' ? '✓' : b.second_opinion.verdict === 'warn' ? '!' : '✗'} Zweitmeinung {VERDICT[b.second_opinion.verdict]}
+        <Chip kind={tone(b.second_opinion.verdict)} title={`Second opinion from ${b.second_opinion.model}`}>
+          {b.second_opinion.verdict === 'pass' ? '✓' : b.second_opinion.verdict === 'warn' ? '!' : '✗'}  Second opinion {VERDICT[b.second_opinion.verdict]}
         </Chip>
       )}
       {b.signature && (
         <Chip kind={b.signature.state === 'signed' ? 'ok' : b.signature.state === 'invalid' ? 'bad' : 'warn'} title={b.signature.label || undefined}>
-          {b.signature.state === 'signed' ? (b.signature.gohigh ? '✓ von HyperLevel signiert' : `✓ signiert (${b.signature.label || 'bekannter Schlüssel'})`) : 'ungeprüft'}
+          {b.signature.state === 'signed' ? (b.signature.gohigh ? '✓ Signed by HyperLevel' : `✓ signiert (${b.signature.label || 'known key'})`) : 'unverified'}
         </Chip>
       )}
       {b.model && (
@@ -101,7 +101,7 @@ export function VersionBadges({ b }: { b?: VersionBadgesData }) {
 export function DiffList({ d }: { d?: DiffData | null }) {
   if (!d?.summary?.length) return null;
   return (
-    <ul className="wk-diff" aria-label={`Änderungen von ${d.from} zu ${d.to}`}>
+    <ul className="wk-diff" aria-label={`Changes from ${d.from} to ${d.to}`}>
       {d.summary.map((s) => (
         <li key={s}>{s}</li>
       ))}
@@ -116,7 +116,7 @@ export function ModelGateNotice({ gate, compact }: { gate?: ModelGateData; compa
     return compact ? null : (
       <p className="wk-ai" data-tour="wk-model">
         Modell: {gate.model}
-        {gate.matched && gate.enabled ? ` (${gate.matched})` : ''} · Denkstufe {gate.effort.label || 'nicht gesendet'}
+        {gate.matched && gate.enabled ? ` (${gate.matched})` : ''} · Denkstufe {gate.effort.label || 'not sent'}
         {gate.effort.note ? ` – ${gate.effort.note}` : ''}
       </p>
     );
@@ -131,7 +131,7 @@ export function ModelGateNotice({ gate, compact }: { gate?: ModelGateData; compa
           Zu den KI-Anbietern
         </Link>
       </div>
-      {gate.stage1_normal && <p className="muted small" style={{ margin: '6px 0 0' }}>Einrichtungen (Stufe 1, ohne Code) lassen sich trotzdem planen und bauen.</p>}
+      {gate.stage1_normal && <p className="muted small" style={{ margin: '6px 0 0' }}>Facilities (Level 1, without a code) can still be planned and built.</p>}
     </div>
   );
 }
@@ -156,12 +156,12 @@ export function SignatureNotice({ sig, proRequired }: { sig?: SignatureData; pro
     <div className={`wk-sig ${good ? 'good' : sig.state === 'invalid' ? 'bad' : 'warn'}`} role={good ? 'status' : 'alert'} data-tour="wk-signature">
       {good ? (
         <>
-          <strong>{sig.gohigh ? '✓ Von HyperLevel signiert' : `✓ Signiert von ${sig.label || sig.key_id}`}</strong>
-          <div className="muted small">Die Signatur stimmt mit dem Inhalt überein.{sig.gohigh ? ' Installieren signierter Plugins ist eine Pro-Funktion.' : ''}{proRequired ? ' – Dafür is a Pro-Lizenz nötig, sie fehlt here.' : ''}</div>
+          <strong>{sig.gohigh ? '✓ Signed by HyperLevel' : `✓ Signed by ${sig.label || sig.key_id}`}</strong>
+          <div className="muted small">The signature matches the content.{sig.gohigh ? ' Installing signed plugins is a Pro feature.' : ''}{proRequired ? ' – A Pro licence is required for this, but it is missing here.' : ''}</div>
         </>
       ) : (
         <>
-          <strong>{sig.state === 'invalid' ? 'Signatur ungültig' : 'Ungeprüft'}</strong>
+          <strong>{sig.state === 'invalid' ? 'Invalid signature' : 'Unverified'}</strong>
           <div className="small">{sig.warning}</div>
         </>
       )}

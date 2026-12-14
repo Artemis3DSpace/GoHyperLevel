@@ -179,7 +179,7 @@ export function genericSummary(meta: ActionMeta | undefined, s: ToolStep): strin
     const v = s[f.key];
     if (v === undefined || v === null || v === '' || f.type === 'bool' || f.type === 'conditions') continue;
     if (f.type === 'rows') {
-      if (Array.isArray(v) && v.length) parts.push(t.plural(v.length, { one: '{n} Zeile', other: '{n} rows' }));
+      if (Array.isArray(v) && v.length) parts.push(t.plural(v.length, { one: '{n} row', other: '{n} rows' }));
     } else if (f.type === 'step') {
       parts.push(`→ ${short(v, 10)}`);
     } else if (['select', 'text', 'textarea', 'number', 'code', 'target', 'contact_field', 'time', 'date'].includes(f.type)) {
@@ -460,7 +460,7 @@ export function ExprHelp() {
       </summary>
       <p className="wt-note">
         {/* i18n-ignore – the <code> examples stay as they are */}
-        {t('Access to')} <code>contact</code>, <code>event</code>, <code>var</code> {t('and')} <code>location</code>. {t('Examples:')} <code>contact.custom.budget &gt; 1000 && 'vip' in contact.tags</code> · <code>round(var.netto * 1.19, 2)</code> · <code>`Hallo ${'${contact.first_name}'}`</code>. {t('Multiple lines with')} <code>let</code>, <code>if</code>, <code>for … of</code>, <code>return</code>; <code>var.x = …</code> {t('writes a variable.')} {t('No')} <code>eval</code>
+        {t('Access to')} <code>contact</code>, <code>event</code>, <code>var</code> {t('and')} <code>location</code>. {t('Examples:')} <code>contact.custom.budget &gt; 1000 && 'vip' in contact.tags</code> · <code>round(var.netto * 1.19, 2)</code> · <code>`Hello ${'${contact.first_name}'}`</code>. {t('Multiple lines with')} <code>let</code>, <code>if</code>, <code>for … of</code>, <code>return</code>; <code>var.x = …</code> {t('writes a variable.')} {t('No')} <code>eval</code>
         {t(', no network or file access; at most 150 ms of computing time.')}
       </p>
       <input type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('Search functions …')} aria-label={t('Search functions')} style={{ width: '100%', marginBottom: 6 }} />

@@ -31,30 +31,30 @@ import type { Tool } from './mcp.js';
  * publishes or activates. Also MCP `ghl_workflow_generate`. Docs: docs/workflow-ai.md.
  */
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' } };
 const obj = (props: Record<string, any>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
 const ATTEMPTS = 3;
 const HOUR = 3600_000;
 
 export const EXAMPLES = [
-  'Wenn jemand das Kontaktformular ausfüllt: Tag „lead“ setzen, Willkommens-Mail senden und nach zwei Tagen nachfassen, falls noch kein Termin gebucht wurde.',
-  'Nach einem Kauf: Danke-Mail, nach sieben Tagen um eine Bewertung bitten.',
-  'Bei einer Bewertung mit höchstens 3 Sternen: Aufgabe für das Team anlegen und das Team per E-Mail benachrichtigen.',
-  'Am Geburtstag um 9 Uhr eine herzliche Glückwunsch-Mail schicken.',
+  'When someone fills in the contact form: set the ‘lead’ tag, send a welcome email and follow up after two days if an appointment has not yet been booked.',
+  'After a purchase: send a thank-you email; ask for a review after seven days.',
+  'If the rating is 3 stars or less: create a task for the team and notify the team by email.',
+  'Send a warm birthday email at 9 o’clock on their birthday.',
 ];
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_workflow_generate',
-    title: 'Workflow mit KI entwerfen',
+    title: 'Designing workflows with AI',
     description:
-      'Baut aus einer Beschreibung in Alltagssprache einen Workflow-Entwurf (oder ändert einen bestehenden, mit workflow_id). Die KI nutzt den Workflow-Katalog und die IDs des Sub-Accounts; die Antwort wird gegen den Katalog geprüft (bis zu drei Versuche). Ergebnis: Vorschau mit Zusammenfassung, Hinweisen und Änderungsliste. Mit apply=true wird der Entwurf gespeichert: ein neuer Workflow mit Status „draft“, eine Änderung als Entwurf des bestehenden Workflows – nie veröffentlicht, nie aktiviert. Kostet KI-Tokens (zählt aufs Monatslimit); KI-Anbieter und -Schlüssel kommen aus Einstellungen → KI-Assistent bzw. KI-Anbieter (Verwendung „Workflows“).',
+      'Creates a draft workflow from a description in everyday language (or modifies an existing one, using the workflow_id). The AI uses the workflow catalogue and the sub-account’s IDs; the response is checked against the catalogue (up to three attempts). Result: Preview with summary, notes and list of changes. Setting `apply=true` saves the draft: a new workflow with ‘draft’ status, or a change as a draft of the existing workflow – never published, never activated. Consumes AI tokens (counts towards the monthly limit); the AI provider and key are retrieved from Settings → AI Assistant or AI Provider (use ‘Workflows’).',
     inputSchema: obj(
       {
         ...LOC,
-        prompt: { type: 'string', description: 'Was der Workflow tun soll, z. B. „Wenn jemand das Formular ausfüllt, Tag lead setzen und nach 2 Tagen nachfassen“' },
-        workflow_id: { type: 'string', description: 'Optional: ID eines bestehenden Workflows, der geändert werden soll (statt eines neuen)' },
-        apply: { type: 'boolean', description: 'true: als Entwurf speichern (Standard: nur Vorschau)' },
+        prompt: { type: 'string', description: 'What the workflow should do, e.g. ‘When someone fills in the form, set the “lead” tag and follow up after 2 days’' },
+        workflow_id: { type: 'string', description: 'Optional: The ID of an existing workflow to be modified (rather than a new one)' },
+        apply: { type: 'boolean', description: 'true: save as a draft (default: preview only)' },
       },
       ['location_id', 'prompt'],
     ),
@@ -75,7 +75,7 @@ const TOOLS: Tool[] = [
         steps: r.workflow.steps,
         settings: r.workflow.settings,
         applied,
-        hint: applied ? 'Als Entwurf gespeichert – nicht veröffentlicht. Prüfen und veröffentlichen im Workflow-Editor.' : 'Nur eine Vorschau. Mit apply=true (oder im Editor) als Entwurf speichern.',
+        hint: applied ? 'Saved as a draft – not published. Check and publish in the workflow editor.' : 'This is just a preview. Save as a draft using `apply=true` (or in the editor).',
       };
     },
   },
@@ -156,7 +156,7 @@ export const wfaiModule: Module = {
     /** The workflow to change: its draft when there is one (that is what the editor shows), else the saved workflow. */
     function baseOf(ctx: Ctx, workflowId: string) {
       const w = db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', workflowId, ctx.locationId);
-      if (!w) throw notFound('Workflow nicht gefunden');
+      if (!w) throw notFound('Workflow not found');
       const d = db.get<any>('SELECT * FROM workflow_drafts WHERE workflow_id = ? AND location_id = ?', w.id, ctx.locationId);
       const src = d ?? w;
       const draft: WorkflowDraft = {
@@ -171,18 +171,19 @@ export const wfaiModule: Module = {
     // --- generate (with retries) -----------------------------------------------------------------------------------
     async function generate(ctx: Ctx, input: { prompt: string; workflowId?: string }) {
       const run = app.services.aiRun as ((i: any) => Promise<{ text: string; model: string; usage?: { input_tokens?: number; output_tokens?: number } }>) | undefined;
-      if (!run) throw new HttpError(409, 'Der KI-Assistent ist nicht verfügbar.');
+      if (!run) throw new HttpError(409, 'The AI assistant is not available.');
       const loc = ctx.locationId;
       const base = input.workflowId ? baseOf(ctx, input.workflowId) : null;
       const baseJson = base ? JSON.stringify(base.draft) : '';
-      if (baseJson.length > 60_000) throw bad('Dieser Workflow ist für eine KI-Änderung zu groß (über 60 KB) – bitte in kleineren Teilen ändern.');
+      if (baseJson.length > 60_000) throw bad('This workflow is too large for an AI edit (over 60 KB) – please edit it in smaller sections.');
       const [{ actions, triggers }, refs] = await Promise.all([loadCatalog(ctx), loadRefs(ctx)]);
       const l = app.location(loc);
       const system = [
-        { text: `${SYSTEM_RULES}${base ? `\n\n${EDIT_RULES}` : ''}\n\nKATALOG\n${catalogText(actions, triggers)}`, cache: true },
-        { text: `KONTEXT DES SUB-ACCOUNTS\n${contextText(refs, { name: l?.name, timezone: l?.timezone })}` },
+        { text: `${SYSTEM_RULES}${base ? `\n\n${EDIT_RULES}` : ''}\n\nCATALOGUE\n${catalogText(actions, triggers)}`, cache: true },
+        { text: `CONTEXT OF THE SUB-ACCOUNT
+${contextText(refs, { name: l?.name, timezone: l?.timezone })}` },
       ];
-      const first = `AUFTRAG:\n${input.prompt}${base ? `\n\nBISHERIGER WORKFLOW (JSON):\n${baseJson}` : ''}`;
+      const first = `TASK:\n${input.prompt}${base ? `\n\nPREVIOUS WORKFLOW (JSON):\n${baseJson}` : ''}`;
       let user = first;
       let errors: string[] = [];
       let warnings: string[] = [];
@@ -197,7 +198,7 @@ export const wfaiModule: Module = {
         last = r.text ?? '';
         const raw = parseAnswer(last);
         errors = [];
-        if (!raw) errors.push('Die Antwort war kein einzelnes JSON-Objekt. Antworte ausschließlich mit dem JSON-Objekt.');
+        if (!raw) errors.push('The response was not a single JSON object. Please respond using only the JSON object.');
         else {
           const checked = checkWorkflow(raw, { actions, triggers, refs });
           errors = checked.errors;
@@ -222,14 +223,14 @@ export const wfaiModule: Module = {
         }
         user = retryPrompt(first, last, errors);
       }
-      const message = `Die KI hat nach ${ATTEMPTS} Versuchen keinen gültigen Workflow geliefert: ${errors.slice(0, 4).join(' · ')}`;
+      const message = `After ${ATTEMPTS} attempts, the AI did not produce a valid workflow: ${errors.slice(0, 4).join(' · ')}`;
       db.insert('wfai_runs', { id: id(), location_id: loc, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', workflow_id: base?.id ?? null, mode: base ? 'edit' : 'create', prompt: clip(input.prompt, LIMITS.prompt), status: 'failed', attempts: ATTEMPTS, error: message.slice(0, 1500), model, tokens, result: '{}', applied_workflow_id: null, applied_at: null, created_at: now() });
       throw new HttpError(422, message);
     }
 
     // --- routes ------------------------------------------------------------------------------------------------------
     router.get('/api/workflow-ai/status', 'location', (ctx) => {
-      const reason: string | null = app.services.aiReady?.(ctx.locationId) ?? (app.services.aiRun ? null : 'Der KI-Assistent ist nicht verfügbar.');
+      const reason: string | null = app.services.aiReady?.(ctx.locationId) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
       const p = app.services.aiProvider?.(ctx.locationId, 'workflow_builder') as { label: string; model: string; connectionId?: string } | null | undefined;
       return {
         ready: !reason,
@@ -242,9 +243,9 @@ export const wfaiModule: Module = {
 
     router.post('/api/workflow-ai/generate', 'location', async (ctx) => {
       const prompt = clip(ctx.body?.prompt, LIMITS.prompt);
-      if (prompt.length < 8) throw bad('Bitte beschreibe in ein bis zwei Sätzen, was der Workflow tun soll.');
+      if (prompt.length < 8) throw bad('Please describe in one or two sentences what the workflow is intended to do.');
       const workflowId = ctx.body?.workflow_id ? String(ctx.body.workflow_id) : undefined;
-      if (tooMany(ctx.locationId)) throw new HttpError(429, 'Zu viele KI-Entwürfe in kurzer Zeit – bitte in einigen Minuten erneut versuchen.');
+      if (tooMany(ctx.locationId)) throw new HttpError(429, 'Too many AI suggestions in a short space of time – please try again in a few minutes.');
       return generate(ctx, { prompt, workflowId });
     });
 
@@ -259,35 +260,35 @@ export const wfaiModule: Module = {
 
     router.get('/api/workflow-ai/runs/:id', 'location', (ctx) => {
       const r = db.get<RunRow>('SELECT * FROM wfai_runs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!r) throw notFound('Entwurf nicht gefunden');
+      if (!r) throw notFound('Draft not found');
       return { id: r.id, mode: r.mode, status: r.status, prompt: r.prompt, attempts: r.attempts, model: r.model, applied_workflow_id: r.applied_workflow_id, ...json<any>(r.result, {}) };
     });
 
     /** Saves the checked proposal as a draft. Never publishes, never activates. */
     router.post('/api/workflow-ai/runs/:id/apply', 'location', async (ctx) => {
       const r = db.get<RunRow>('SELECT * FROM wfai_runs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-      if (!r) throw notFound('Entwurf nicht gefunden');
-      if (r.status === 'applied') throw new HttpError(409, 'Dieser KI-Entwurf wurde schon übernommen.');
-      if (r.status !== 'ok') throw new HttpError(409, 'Dieser KI-Versuch hat keinen gültigen Workflow geliefert.');
+      if (!r) throw notFound('Draft not found');
+      if (r.status === 'applied') throw new HttpError(409, 'This AI draft has already been adopted.');
+      if (r.status !== 'ok') throw new HttpError(409, 'This AI experiment did not produce a valid workflow.');
       const wf = json<any>(r.result, {}).workflow as WorkflowDraft | undefined;
-      if (!wf) throw new HttpError(409, 'Kein Entwurf gespeichert.');
+      if (!wf) throw new HttpError(409, 'No draft has been saved.');
       const body = { name: wf.name, trigger: wf.trigger, steps: wf.steps, settings: wf.settings };
       let target: string;
       let replacedDraft = false;
       if (r.mode === 'create') {
         const w = await callRoute(app, ctx, 'POST', '/api/workflows', body);
-        if (w.status !== 'draft') throw new HttpError(500, 'Der Workflow wurde nicht als Entwurf angelegt.');
+        if (w.status !== 'draft') throw new HttpError(500, 'The workflow was not created as a draft.');
         target = String(w.id);
       } else {
         const wid = r.workflow_id;
-        if (!wid || !db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', wid, ctx.locationId)) throw new HttpError(409, 'Der Workflow, der geändert werden sollte, existiert nicht mehr.');
+        if (!wid || !db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', wid, ctx.locationId)) throw new HttpError(409, 'The workflow that was to be amended no longer exists.');
         replacedDraft = !!db.get('SELECT 1 FROM workflow_drafts WHERE workflow_id = ?', wid);
         await callRoute(app, ctx, 'PUT', `/api/workflows/${encodeURIComponent(wid)}/draft`, body);
         target = wid;
       }
       db.run(`UPDATE wfai_runs SET status = 'applied', applied_workflow_id = ?, applied_at = ? WHERE id = ?`, target, now(), r.id);
-      auditLog(app, ctx, ctx.locationId, 'workflow_ai.apply', r.mode === 'create' ? `KI-Entwurf „${wf.name}“ als neuen Workflow-Entwurf angelegt` : `KI-Änderung an „${wf.name}“ als Entwurf gespeichert`, target);
-      return { ok: true, mode: r.mode, workflow_id: target, status: r.mode === 'create' ? 'draft' : undefined, replaced_draft: replacedDraft, message: r.mode === 'create' ? 'Als Entwurf angelegt – noch nicht aktiv. Prüfen, testen und dann aktivieren.' : 'Als Entwurf des Workflows gespeichert – veröffentlichen im Editor, wenn alles stimmt.' };
+      auditLog(app, ctx, ctx.locationId, 'workflow_ai.apply', r.mode === 'create' ? `AI draft “${wf.name}” created as a new workflow draft` : `AI edit to “${wf.name}” saved as a draft`, target);
+      return { ok: true, mode: r.mode, workflow_id: target, status: r.mode === 'create' ? 'draft' : undefined, replaced_draft: replacedDraft, message: r.mode === 'create' ? 'Created as a draft – not yet active. Check, test and then activate.' : 'Saved as a draft workflow – publish in the editor once everything is correct.' };
     });
 
     app.onTick(() => {

@@ -41,7 +41,7 @@ export function LogList({ log, steps, info }: { log: any[]; steps: ToolStep[]; i
       {log.map((l, i) => {
         const [icon, label] = info(l.type);
         const step = byId.get(l.step);
-        const skipped = l.dry && String(l.result ?? '').startsWith('Trockenlauf: nicht');
+        const skipped = l.dry && (String(l.result ?? '').startsWith('Dry run: not') || String(l.result ?? '').startsWith('Trockenlauf: nicht'));
         // a paused step (modules/workflow-pause.ts) the engine skipped – in real runs and test runs
         const paused = !!l.skipped;
         return (

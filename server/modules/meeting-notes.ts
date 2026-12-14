@@ -76,13 +76,13 @@ const TOOLS: Tool[] = [
 const TRIGGERS: TriggerMeta[] = [
   {
     type: 'meeting_note.added',
-    label: 'Gesprächsnotiz angelegt',
+    label: 'Call note added',
     category: 'sales',
-    summary: 'Die Zusammenfassung eines Gesprächs wird an einen Deal gehängt (von Hand oder durch die Anruf-Auswertung).',
-    doc: '{{event.note.summary}}, {{event.note.title}}, {{event.note.action_items}} und {{event.dealId}} sind verfügbar. Typisch: Folgeaufgabe, Nachricht an den Zuständigen oder Deal-Phase ändern.',
+    summary: 'A conversation summary is attached to a deal (manually or by call intelligence).',
+    doc: '{{event.note.summary}}, {{event.note.title}}, {{event.note.action_items}} and {{event.dealId}} are available. Typical: follow-up task, message to the owner or change deal stage.',
     fields: [],
-    sample: { dealId: 'd1', note: { id: 'n1', title: 'Erstgespräch', summary: 'Interesse am Paket Plus, Angebot bis Freitag.', action_items: ['Angebot senden'], source: 'Anrufauswertung' } },
-    keywords: 'gespräch notiz zusammenfassung anruf meeting deal call summary',
+    sample: { dealId: 'd1', note: { id: 'n1', title: 'Discovery call', summary: 'Interested in the Plus package, quote by Friday.', action_items: ['Send quote'], source: 'Call intelligence' } },
+    keywords: 'call note summary conversation meeting deal',
   },
 ];
 

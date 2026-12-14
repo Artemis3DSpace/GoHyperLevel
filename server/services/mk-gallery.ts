@@ -98,6 +98,6 @@ export function ABANDONED_STEPS(): { type: string; [k: string]: unknown }[] {
     const t = templateByKey(key)!;
     return { type: 'send_email', subject: t.subject, design: t.build() };
   };
-  const bought = { type: 'goal', conditions: [{ field: 'tag', op: 'not_has', value: 'warenkorbabbruch' }] };
-  return [mail('shop-warenkorb-1'), { type: 'wait', amount: 2, unit: 'days' }, bought, mail('shop-warenkorb-2'), { type: 'wait', amount: 3, unit: 'days' }, { ...bought }, mail('shop-warenkorb-3'), { type: 'remove_tag', tags: ['warenkorbabbruch'] }];
+  const bought = { type: 'goal', conditions: [{ field: 'tag', op: 'not_has', value: 'abandoned-cart' }] };
+  return [mail('shop-warenkorb-1'), { type: 'wait', amount: 2, unit: 'days' }, bought, mail('shop-warenkorb-2'), { type: 'wait', amount: 3, unit: 'days' }, { ...bought }, mail('shop-warenkorb-3'), { type: 'remove_tag', tags: ['abandoned-cart'] }];
 }

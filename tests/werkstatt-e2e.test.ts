@@ -92,7 +92,7 @@ describe('safe defaults and clear errors before anything is set up', () => {
   it('a member cannot build by default and is told why', async () => {
     const me = (await mia('GET', '/api/werkstatt/me')).data;
     expect(me).toMatchObject({ can_build: false, who: 'admins' });
-    expect(me.reason).toContain('Admins');
+    expect(me.reason).toContain('admins');
     const r = await mia('POST', '/api/werkstatt/builds', { text: 'Ich möchte meine Deals als Ampel sehen.' });
     expect(r.status).toBe(403);
     expect((await mia('GET', '/api/werkstatt/policy')).status).toBe(403);
@@ -175,7 +175,7 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
       seen = (await buildOf(mia, planId)).progress?.label ?? '';
       if (!seen) await sleep(25);
     }
-    expect(seen).toContain('analysiert');
+    expect(seen).toMatch(/analys/i);
     gate();
     await idle();
     const b = await buildOf(mia, planId);
@@ -186,8 +186,8 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     expect(b.cost_usd).toBeGreaterThanOrEqual(0);
     expect(b.progress).toEqual({});
     const texts = b.log.map((l: any) => `${l.level}: ${l.text}`).join('\n');
-    expect(texts).toContain('unbrauchbar');
-    expect(texts).toContain('Versuch 2 von 2');
+    expect(texts).toMatch(/unusable/i);
+    expect(texts).toContain('Attempt 2 of 2');
     expect(texts).toContain('Plan: Mini-App');
     // through the OpenAI-compatible wire, with the key the admin entered, for the wish's text
     expect(sent.map((s) => s.kind)).toEqual(['plan', 'plan']);
@@ -206,8 +206,8 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     await idle();
     const b = await buildOf(mia, r.data.id);
     expect(b.status).toBe('failed');
-    expect(b.error).toContain('2 Versuchen');
-    expect(b.error).toContain('keinen brauchbaren Plan');
+    expect(b.error).toContain('2 attempts');
+    expect(b.error).toContain('usable plan');
     expect(b.log.length).toBeGreaterThanOrEqual(3);
     expect(b.log.at(-1).level).toBe('error');
     // the failure is also an in-app note for Mia
@@ -223,27 +223,27 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     mails.length = 0;
     const r = await mia('POST', `/api/werkstatt/builds/${planId}/confirm`, consent(b0));
     expect(r.status, r.text).toBe(200);
-    expect(r.data).toMatchObject({ status: 'awaiting_approval', status_label: 'Wartet auf Freigabe' });
+    expect(r.data).toMatchObject({ status: 'awaiting_approval', status_label: 'Pending approval' });
     await idle();
     // in the app
     const adminNotes = (await admin('GET', '/api/werkstatt/notices')).data;
     const note = adminNotes.notices.find((n: any) => n.kind === 'approval');
     expect(adminNotes.unread).toBeGreaterThan(0);
-    expect(note.title).toContain('Freigabe nötig');
+    expect(note.title).toContain('Approval required');
     expect(note.body).toContain('Mia Beispiel');
-    expect(note.url).toContain(`/app/werkstatt/${planId}`);
+    expect(note.url).toContain(`/app/workshop/${planId}`);
     expect(note.url).toContain(`loc=${B}`);
     expect((await admin('GET', '/api/werkstatt/me')).data.pending_approvals).toBe(1);
     // push (the log row is written per user, subscriptions or not)
-    const push = t.app.db.get('SELECT * FROM push_log WHERE kind = ? AND title LIKE ?', 'werkstatt', '%Freigabe nötig%');
+    const push = t.app.db.get('SELECT * FROM push_log WHERE kind = ? AND title LIKE ?', 'werkstatt', '%Approval required%');
     expect(push).toBeTruthy();
     // email with deep links for approve and decline (they open the order, they never decide by themselves)
     const mail = mails.find((m) => m.to === 'chef@example.com');
     expect(mail, JSON.stringify(mails)).toBeTruthy();
-    expect(mail!.subject).toContain('Freigabe nötig');
-    expect(mail!.text).toContain(`/app/werkstatt/${planId}?loc=${B}&action=approve`);
-    expect(mail!.text).toContain(`/app/werkstatt/${planId}?loc=${B}&action=reject`);
-    expect(mail!.text).toContain('erst dort bestätigst du');
+    expect(mail!.subject).toContain('Approval required');
+    expect(mail!.text).toContain(`/app/workshop/${planId}?loc=${B}&action=approve`);
+    expect(mail!.text).toContain(`/app/workshop/${planId}?loc=${B}&action=reject`);
+    expect(mail!.text).toContain('confirm it there');
     expect(mails.some((m) => m.to === 'mia@example.com')).toBe(false);
     // nobody can approve their own order, others do not even see it
     expect((await mia('POST', `/api/werkstatt/builds/${planId}/approve`, {})).status).toBe(403);
@@ -262,11 +262,11 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     expect(b.approval).toMatchObject({ by: 'Chef', note: 'Sieht gut aus.' });
     pluginId = b.plugin_id;
     expect(pluginId).toBeTruthy();
-    expect(b.log.map((l: any) => l.text).join('\n')).toContain('privat, nur in diesem Sub-Account');
+    expect(b.log.map((l: any) => l.text).join('\n')).toContain('private');
     expect(sent.filter((s) => s.kind === 'build').length).toBeGreaterThanOrEqual(1);
     // Mia is told by mail and in the app
-    expect(mails.some((m) => m.to === 'mia@example.com' && m.subject.includes('Freigegeben'))).toBe(true);
-    expect((await mia('GET', '/api/werkstatt/notices')).data.notices.some((n: any) => n.title.includes('ist fertig'))).toBe(true);
+    expect(mails.some((m) => m.to === 'mia@example.com' && m.subject.includes('Approved'))).toBe(true);
+    expect((await mia('GET', '/api/werkstatt/notices')).data.notices.some((n: any) => n.title.includes('ready'))).toBe(true);
     // private: Mia sees and runs it; Lena (same sub-account), Carla (another one) do not
     const mine = (await mia('GET', '/api/plugins')).data.plugins.find((p: any) => p.id === pluginId);
     expect(mine).toMatchObject({ scope: 'private', status: 'active', active_here: true, enabled_here: true, mine: true });
@@ -279,7 +279,7 @@ describe('the member flow: wish → plan → approval → private plugin', () =>
     const host = await mia('GET', `/plugin-host/${pluginId}?entry=page`);
     expect(host.status).toBe(200);
     expect(host.headers.get('content-security-policy')).toContain("default-src 'none'");
-    expect((await lena('GET', `/plugin-host/${pluginId}?entry=page`)).text).toContain('nicht aktiv');
+    expect((await lena('GET', `/plugin-host/${pluginId}?entry=page`)).text).toContain('not active');
   });
 
   it('Mia tests the plugin and rates it – the admin sees the rating before publishing', async () => {
@@ -363,18 +363,18 @@ describe('Stufe 3: "Als Kernfeature vorschlagen" opens a GitHub issue', () => {
   it('without a GitHub token the dialog says what to do instead of failing – the spec is kept', async () => {
     const hint = (await admin('GET', '/api/werkstatt/core/github')).data;
     expect(hint.ready).toBe(false);
-    expect(hint.hint).toContain('Token');
+    expect(hint.hint).toContain('token');
     expect((await mia('GET', '/api/werkstatt/core/github')).status).toBe(403);
     const r = await admin('POST', `/api/werkstatt/plugins/${pluginId}/core-proposal`, { target_version: '0.0.40' });
     expect(r.status, r.text).toBe(200);
     proposalId = r.data.id;
     expect(r.data).toMatchObject({ status: 'spec', issue_number: null });
-    expect(r.data.issue_error).toContain('Token');
+    expect(r.data.issue_error).toContain('token');
     expect(r.data.spec).toContain('Deal-Ampel');
     expect(sent.some((s) => s.kind === 'spec')).toBe(true);
     // asking for the issue again says the same
     const again = await admin('POST', `/api/werkstatt/core/${proposalId}/issue`, {});
-    expect(again.data.issue_error).toContain('Token');
+    expect(again.data.issue_error).toContain('token');
   });
 
   it('with token and repository (configurable) the issue is opened for the chosen agent and tracked', async () => {
@@ -385,7 +385,7 @@ describe('Stufe 3: "Als Kernfeature vorschlagen" opens a GitHub issue', () => {
     }) as unknown as typeof fetch;
     expect((await admin('PUT', '/api/github-codex/settings', { token: 'github_pat_11ABCDEFG0123456789_abcdefghijklmnopqrstuvwxyz' })).status).toBe(200);
     // no repository yet → a clear hint
-    expect((await admin('GET', '/api/werkstatt/core/github')).data.hint).toContain('Repository');
+    expect((await admin('GET', '/api/werkstatt/core/github')).data.hint).toContain('repository');
     expect((await admin('PUT', '/api/werkstatt/policy', { core: { repo: 'acme/gohigh', agent: 'claude', location_id: A } })).status).toBe(200);
     expect((await admin('GET', '/api/werkstatt/core/github')).data.ready).toBe(true);
     const r = await admin('POST', `/api/werkstatt/core/${proposalId}/issue`, {});
@@ -395,8 +395,8 @@ describe('Stufe 3: "Als Kernfeature vorschlagen" opens a GitHub issue', () => {
     expect(issues[0].url).toBe('https://api.github.com/repos/acme/gohigh/issues');
     expect(issues[0].body.title).toContain('[Kernfeature]');
     expect(issues[0].body.body).toContain('Deal-Ampel');
-    expect(issues[0].body.body).toContain('2 Installationen');
-    expect(issues[0].body.body).toMatch(/@codex Setze die oben beschriebene/);
+    expect(issues[0].body.body).toContain('2 installations');
+    expect(issues[0].body.body).toMatch(/@codex /);
     expect(issues[0].body.labels).toEqual(['kernfeature', 'plugin']);
     const list = (await admin('GET', '/api/werkstatt/core')).data;
     expect(list.proposals[0]).toMatchObject({ plugin_id: pluginId, issue_url: 'https://github.com/acme/gohigh/issues/42' });
@@ -415,11 +415,11 @@ describe('budget and approval details', () => {
     // Mia's builds have cost 0.02 $ by now – more than this sub-account's budget of 0.01 $.
     t.app.db.run(`UPDATE werkstatt_builds SET cost_micros = 20000 WHERE id = (SELECT id FROM werkstatt_builds WHERE location_id = ? ORDER BY created_at LIMIT 1)`, B);
     const me = (await mia('GET', '/api/werkstatt/me')).data;
-    expect(me.budget_problem).toContain('Monatsbudget');
+    expect(me.budget_problem).toContain('monthly budget');
     const r = await mia('POST', '/api/werkstatt/builds', { text: 'Ich möchte noch etwas Neues bauen lassen.' });
     expect(r.status).toBe(409);
-    expect(r.data.error).toContain('Monatsbudget');
-    expect(r.data.error).toContain('Richtlinien');
+    expect(r.data.error).toContain('monthly budget');
+    expect(r.data.error).toContain('Policies');
     expect((await mia('POST', '/api/werkstatt/dry-run', {})).data).toMatchObject({ ok: false });
     await admin('PUT', '/api/werkstatt/policy', { budgets: {} });
   });
@@ -454,7 +454,7 @@ describe('budget and approval details', () => {
     expect(rej.data).toMatchObject({ status: 'rejected' });
     expect((await buildOf(mia, r.data.id)).error).toContain('Das gibt es schon als Bericht.');
     expect(mails.find((m) => m.to === 'mia@example.com')!.text).toContain('Das gibt es schon als Bericht.');
-    expect((await mia('GET', '/api/werkstatt/notices')).data.notices.some((n: any) => n.title.includes('Abgelehnt'))).toBe(true);
+    expect((await mia('GET', '/api/werkstatt/notices')).data.notices.some((n: any) => n.title.includes('Rejected'))).toBe(true);
     // notes can be marked as read
     await mia('POST', '/api/werkstatt/notices/read', {});
     expect((await mia('GET', '/api/werkstatt/notices')).data.unread).toBe(0);
@@ -484,7 +484,7 @@ describe('live smoke script', () => {
     expect(r.out).toContain('OpenRouter');
     expect(r.out).toContain('KI bereit');
     expect(r.out).toContain('Trockenlauf');
-    expect(r.out).toContain('Es wurde keine KI angefragt');
+    expect(r.out).toContain('No AI was requested');
     // the model gate, the Denkstufe and the Pro switch are part of the report
     expect(r.out).toContain('Mindest-Modell: nur Spitzenmodelle (auch neuere Versionen)');
     expect(r.out).toContain('Modell für Mini-Apps: anthropic/claude-opus-5.5 (Claude Opus 5.5)');

@@ -49,19 +49,19 @@ export interface ModelGate {
 export const DEFAULT_GATE: ModelGate = { enabled: true, families: GATE_FAMILY_IDS, newer: true, extra: [], stage1_normal: true };
 
 /** The words the German message uses for the built-in choice. */
-export const GATE_EXAMPLES = 'GPT-6 Sol, Astra, Claude Opus 5.5 oder Fable 5.5';
+export const GATE_EXAMPLES = 'GPT-6 Sol, Astra, Claude Opus 5.5 or Fable 5.5';
 
 const PATTERN_RE = /^[a-z0-9*._:/@+-]{1,80}$/;
 
 /** Validated and normalised custom patterns; throws a German message for a bad one. */
 export function cleanPatterns(list: unknown, fail: (msg: string) => Error): string[] {
-  if (!Array.isArray(list)) throw fail('Eigene Muster als Liste angeben.');
+  if (!Array.isArray(list)) throw fail('Specify your own patterns as a list.');
   const out: string[] = [];
   for (const raw of list.slice(0, 40)) {
     const p = String(raw).trim().toLowerCase();
     if (!p) continue;
-    if (!PATTERN_RE.test(p)) throw fail(`Ungültiges Muster „${p}“ (erlaubt: Buchstaben, Ziffern, . - _ : / und * als Platzhalter).`);
-    if (p.replace(/\*/g, '').length < 3) throw fail(`Das Muster „${p}“ ist zu allgemein – mindestens drei feste Zeichen, z. B. *mein-modell*.`);
+    if (!PATTERN_RE.test(p)) throw fail(`Invalid pattern “${p}” (permitted characters: letters, numbers, . - _ : / and * as placeholders).`);
+    if (p.replace(/\*/g, '').length < 3) throw fail(`The pattern “${p}” is too general – it must contain at least three fixed characters, e.g. *my-model*.`);
     if (!out.includes(p)) out.push(p);
   }
   return out;
@@ -83,7 +83,7 @@ export interface GateVerdict {
 }
 
 export function checkModel(model: string, gate: ModelGate): GateVerdict {
-  if (!gate.enabled) return { ok: true, matched: 'Prüfung ausgeschaltet' };
+  if (!gate.enabled) return { ok: true, matched: 'Test disabled' };
   const m = String(model ?? '').trim();
   if (!m) return { ok: false };
   const bare = bareModel(m);
@@ -101,8 +101,8 @@ export const GATE_LINK = '/app/settings/ai-providers';
 
 /** The German refusal. `admin` decides whether the person can fix it themselves. */
 export function gateMessage(model: string, admin: boolean): string {
-  const now = model ? `aktuell ist „${model}“ eingestellt` : 'aktuell ist kein Modell eingestellt';
-  return `Für die Werkstatt brauchst du ein Spitzenmodell (z. B. ${GATE_EXAMPLES}) – ${now}. ${admin ? `Wähle unter Einstellungen → KI-Anbieter bei „Werkstatt“ ein passendes Modell (${GATE_LINK}).` : `Bitte einen Admin, unter Einstellungen → KI-Anbieter (${GATE_LINK}) bei „Werkstatt“ ein passendes Modell zu hinterlegen.`}`;
+  const now = model ? `The current setting is “${model}”` : 'There are currently no models listed';
+  return `For the workshop, you’ll need a top-of-the-range model (e.g. ${GATE_EXAMPLES}) – ${now}. ${admin ? `Under Settings → AI Provider, select a suitable model (${GATE_LINK}) under ‘Workshop’.` : `Could an admin please add a suitable model under Settings → AI Provider (${GATE_LINK}) in the ‘Workshop’ section?`}`;
 }
 
 /** Merges stored settings with the defaults (unknown family ids and junk are dropped). */

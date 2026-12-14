@@ -71,11 +71,11 @@ export async function runLogic(app: App, r: LogicRun): Promise<LogicResult> {
     }
     return out;
   };
-  if (policy.server_logic === 'off') return finish({ ok: false, error: 'Server-Logik für Plugins ist ausgeschaltet (Richtlinie).', logs: [] });
+  if (policy.server_logic === 'off') return finish({ ok: false, error: 'Server logic for plugins is disabled (policy).', logs: [] });
   if (mode === 'script') {
-    if (policy.server_logic === 'declarative') return finish({ ok: false, error: 'Skripte sind laut Richtlinie aus – nur deklarative Plugins laufen.', logs: [] });
+    if (policy.server_logic === 'declarative') return finish({ ok: false, error: 'According to the guidelines, scripts are disabled – only declarative plugins run.', logs: [] });
     const status = await probeSandbox();
-    if (!status.ok) return finish({ ok: false, error: `Die Skript-Sandbox ist auf diesem Server nicht verfügbar: ${status.reason ?? 'unbekannt'}`, logs: [] });
+    if (!status.ok) return finish({ ok: false, error: `The script sandbox is not available on this server: ${status.reason ?? 'unknown'}`, logs: [] });
     const res = await runSandbox({ mode: 'server', code: r.target.code, kind: r.kind, id: r.id, input: r.input ?? {}, ops: opsFor(m.scopes), context: { ...ctx, input: r.input ?? {} }, timeoutMs: r.timeoutMs ?? 10_000, maxCalls: 200, call: (op, args) => bridge.call(op, args) });
     return finish({ ok: res.ok, result: res.result, error: res.error, errorType: res.errorType, logs: res.logs, killed: res.killed });
   }
@@ -87,7 +87,7 @@ export async function runLogic(app: App, r: LogicRun): Promise<LogicResult> {
       return finish({ ok: false, error: (e as Error).message, logs: [] });
     }
   }
-  return finish({ ok: false, error: 'Dieses Plugin hat keine Server-Logik.', logs: [] });
+  return finish({ ok: false, error: 'This plugin has no server-side logic.', logs: [] });
 }
 
 // --- self-test ---------------------------------------------------------------------------------------------------
@@ -101,12 +101,12 @@ export interface SelfTest {
   issues: { level: 'error' | 'warn'; message: string }[];
 }
 
-const SAMPLE_USER: User = { id: 'selftest', email: '', name: 'Selbsttest', role: 'admin', locations: [], permissions: null };
+const SAMPLE_USER: User = { id: 'selftest', email: '', name: 'Self-test', role: 'admin', locations: [], permissions: null };
 
 /** Sample input for a workflow action: every declared field filled, plus a contact. */
 const sampleInput = (m: Manifest, id: string) => ({
-  ...Object.fromEntries((m.entries.actions?.find((a) => a.id === id)?.fields ?? []).map((f) => [f.key, f.type === 'number' ? 1 : 'Beispiel'])),
-  contact: { id: 'demo-c1', name: 'Anna Beispiel', email: 'anna@example.com' },
+  ...Object.fromEntries((m.entries.actions?.find((a) => a.id === id)?.fields ?? []).map((f) => [f.key, f.type === 'number' ? 1 : 'Example'])),
+  contact: { id: 'demo-c1', name: 'Anna Example', email: 'anna@example.com' },
 });
 
 /** Runs the UI scripts against a stand-in browser and every handler with sample data; nothing real is read or written. */
@@ -133,17 +133,17 @@ export async function selfTest(app: App, files: PluginFiles, locationId: string)
       for (const pt of points) {
         const bridge = new Bridge({ app, plugin, manifest: m, locationId, user: SAMPLE_USER, source: 'selftest', dry: true, quiet: true });
         const res = await runSandbox({ mode: 'ui', scripts, ops: opsFor(m.scopes), context: { ...ctx, entry: { kind: pt.kind, id: pt.id }, entity: pt.entity, plugin: { name: m.name, version: m.version }, demo: true }, timeoutMs: 6000, maxCalls: 60, call: (op, args) => bridge.call(op, args) });
-        const where = `${pt.kind === 'page' ? 'Seite' : pt.kind === 'panel' ? `Panel „${pt.id}“` : `Widget „${pt.id}“`}`;
+        const where = `${pt.kind === 'page' ? 'Page' : pt.kind === 'panel' ? `Panel “${pt.id}”` : `‘${pt.id}’ widget`}`;
         out.ui.calls += bridge.calls;
         out.ui.errors.push(...(res.errors ?? []));
         if (res.syntax) out.ui.syntax = res.error;
         out.entries.push({ kind: pt.kind, id: pt.id, ok: !res.syntax && res.ok && !(res.errors ?? []).length && !bridge.denials.length, ...(res.ok ? {} : { error: res.error }) });
         // The same script runs everywhere: a syntax error is reported once, everything else per entry point.
         if (res.syntax) {
-          if (pt === points[0]) issues.push({ level: 'error', message: `Selbsttest Oberfläche: ${res.error}` });
-        } else if (!res.ok) issues.push({ level: 'warn', message: `Selbsttest ${where}: ${res.error ?? 'abgebrochen'}` });
-        for (const e of res.errors ?? []) issues.push({ level: 'warn', message: `Selbsttest ${where} (Beispieldaten): ${e.type}: ${e.message}` });
-        for (const d of bridge.denials) issues.push({ level: 'error', message: `Selbsttest ${where}: Aufruf nicht erlaubt – ${d}` });
+          if (pt === points[0]) issues.push({ level: 'error', message: `Self-test interface: ${res.error}` });
+        } else if (!res.ok) issues.push({ level: 'warn', message: `Self-test ${where}: ${res.error ?? 'cancelled'}` });
+        for (const e of res.errors ?? []) issues.push({ level: 'warn', message: `Self-test ${where} (sample data): ${e.type}: ${e.message}` });
+        for (const d of bridge.denials) issues.push({ level: 'error', message: `Self-test ${where}: Call not permitted – ${d}` });
       }
     } else if (scripts.length) out.ui = { ran: false, calls: 0, errors: [] };
   }
@@ -154,11 +154,11 @@ export async function selfTest(app: App, files: PluginFiles, locationId: string)
     if (!m.server) break;
     const r = await runLogic(app, { target, kind, id, input: kind === 'action' ? sampleInput(m, id) : {}, user: SAMPLE_USER, locationId, dry: true, quiet: true, timeoutMs: 6000 });
     out.handlers.push({ kind, id, ok: r.ok, error: r.error, ms: r.ms, calls: r.calls });
-    for (const d of r.denials) issues.push({ level: 'error', message: `Selbsttest ${kind} „${id}“: Aufruf nicht erlaubt – ${d}` });
+    for (const d of r.denials) issues.push({ level: 'error', message: `Self-test ${kind} “${id}”: Call not permitted – ${d}` });
     if (!r.ok) {
       // A TypeError on sample data may only mean the sample lacks a field; everything else is a real defect.
       const soft = r.errorType === 'TypeError';
-      issues.push({ level: soft ? 'warn' : 'error', message: `Selbsttest ${kind} „${id}“: ${r.error}${soft ? ' (mit Beispieldaten – bitte Fälle ohne Daten prüfen)' : ''}` });
+      issues.push({ level: soft ? 'warn' : 'error', message: `Self-test ${kind} “${id}”: ${r.error}${soft ? ' (with sample data – please check cases without data)' : ''}` });
     }
   }
   out.ok = !issues.some((i) => i.level === 'error');

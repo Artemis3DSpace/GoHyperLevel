@@ -45,20 +45,20 @@ describe('client approval of social posts', () => {
     const page = await t.api.raw(`/social-review/${token}`);
     const html = await page.text();
     expect(html).toContain('Post A &lt;b&gt;');
-    expect(html).toContain('Freigeben');
+    expect(html).toContain('Approve');
     expect((await t.api.raw('/social-review/falsch')).status).toBe(404);
 
     // Without the planner connected: approved, with the reason kept.
     const [a, b] = r.data.approvals;
     const decide = (aid: string, decision: string, note = '') =>
       t.api.raw(`/social-review/${token}/${aid}`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams({ decision, note }).toString() });
-    expect(await (await decide(a.id, 'approved')).text()).toContain('freigegeben');
+    expect(await (await decide(a.id, 'approved')).text()).toContain('approved');
     let list = (await t.api.get('/api/social-approvals')).data;
     const ra = list.find((x: any) => x.id === a.id);
     expect(ra.status).toBe('approved');
     expect(ra.error).not.toBe('');
     // A second decision is refused.
-    expect(await (await decide(a.id, 'rejected')).text()).toContain('schon entschieden');
+    expect(await (await decide(a.id, 'rejected')).text()).toContain('already been decided');
 
     // With the planner: "Einplanen" hands it over.
     await connectPostiz();
@@ -162,7 +162,7 @@ describe('own roles', () => {
     // Changing the role updates the member; contacts become writable.
     await t.api.patch(`/api/role-templates/${tpl.id}`, { permissions: ['dashboard', 'contacts', 'funnels'], readonly: [] });
     const u1 = (await t.api.get('/api/users')).data.find((u: any) => u.id === user.id);
-    expect(u1.permissions.sort()).toEqual(['contacts', 'dashboard', 'funnels']);
+    expect(u1.permissions.sort()).toEqual(['contacts', 'dashboard', 'funnels', 'tasks']);
     // A manual edit takes the member out of the role.
     await t.api.patch(`/api/users/${user.id}`, { permissions: ['contacts'] });
     expect((await t.api.get('/api/role-templates')).data.assignments[user.id]).toBeUndefined();
@@ -223,7 +223,7 @@ describe('review requests in bulk and reminders', () => {
     expect((await t.api.post('/api/reviews/request', { contact_id: c.id })).status).toBe(200);
     const r = (await t.api.post('/api/reviews/request/bulk', { tag: 'bewerten', channel: 'email' })).data;
     expect(r.sent).toBe(1);
-    expect(r.skipped.map((s: any) => [s.contact_id, s.reason.split(' ')[0]])).toEqual(expect.arrayContaining([[b.id, 'Keine'], [c.id, 'Schon']]));
+    expect(r.skipped.map((s: any) => [s.contact_id, s.reason.split(' ')[0]])).toEqual(expect.arrayContaining([[b.id, 'No'], [c.id, 'Already']]));
     expect((await t.api.post('/api/reviews/request/bulk', {})).status).toBe(400);
     // Reminder after 3 days for the unanswered request of A.
     expect((await t.api.put('/api/reviews/request-settings', { followup_days: 3, skip_days: 90 })).data).toEqual({ followup_days: 3, skip_days: 90 });

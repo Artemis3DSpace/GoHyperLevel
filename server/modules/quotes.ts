@@ -83,22 +83,22 @@ const TOOLS: Tool[] = [
 
 const TRIGGERS: TriggerMeta[] = (
   [
-    ['quote.sent', 'Angebot gesendet', 'Ein Angebot wird an den Kontakt geschickt.'],
-    ['quote.viewed', 'Angebot geöffnet', 'Der Kontakt öffnet die Angebotsseite zum ersten Mal.'],
-    ['quote.accepted', 'Angebot angenommen und unterschrieben', 'Der Kontakt nimmt ein Angebot auf der Angebotsseite an und unterschreibt.'],
-    ['quote.declined', 'Angebot abgelehnt', 'Der Kontakt lehnt ein Angebot ab.'],
-    ['quote.expired', 'Angebot abgelaufen', 'Die Gültigkeit eines Angebots endet, ohne dass der Kontakt geantwortet hat.'],
-    ['quote.paid', 'Angebots-Rechnung bezahlt', 'Die bei Annahme erstellte Anzahlungs- oder Rechnung wird bezahlt.'],
+    ['quote.sent', 'Quote sent', 'A quote is sent to the contact.'],
+    ['quote.viewed', 'Quote viewed', 'The contact opens the quote page for the first time.'],
+    ['quote.accepted', 'Quote accepted and signed', 'The contact accepts and signs a quote on the quote page.'],
+    ['quote.declined', 'Quote declined', 'The contact declines a quote.'],
+    ['quote.expired', 'Quote expired', 'A quote’s validity period expires without a response from the contact.'],
+    ['quote.paid', 'Quote invoice paid', 'The deposit or invoice created upon acceptance is paid.'],
   ] as const
 ).map(([type, label, summary]) => ({
   type,
   label,
   category: 'sales',
   summary,
-  doc: `{{event.quote.number}}, {{event.quote.title}}, {{event.quote.total_cents}} (nach Annahme) und {{event.quote.deal_id}} sind verfügbar. Zum Nachfassen z. B. mit „Warten“ und einer Aufgabe für den Zuständigen.`,
+  doc: `{{event.quote.number}}, {{event.quote.title}}, {{event.quote.total_cents}} (after acceptance) and {{event.quote.deal_id}} are available. For follow-up, e.g. with “Wait” and a task for the owner.`,
   fields: [],
-  sample: { quote: { id: 'q1', number: 'AN-1001', title: 'Webseite', status: 'sent', deal_id: 'd1', currency: 'EUR', total_cents: 595000, valid_until: '2026-12-01' } },
-  keywords: 'angebot quote offerte unterschrift vertrieb',
+  sample: { quote: { id: 'q1', number: 'QT-1001', title: 'Website', status: 'sent', deal_id: 'd1', currency: 'EUR', total_cents: 595000, valid_until: '2026-12-01' } },
+  keywords: 'quote proposal offer signature sales',
 }));
 
 export const quotesModule: Module = {

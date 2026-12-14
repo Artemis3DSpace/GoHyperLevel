@@ -57,72 +57,72 @@ export const LIMITS = { prompt: 4000, steps: 80, depth: 6, text: 4000, textarea:
 
 const f = (key: string, type: AiField['type'], label: string, o: Partial<AiField> = {}): AiField => ({ key, type, label, ...o });
 const sel = (...options: [string, string][]) => options;
-const CONDITION_FIELDS: AiField[] = [f('conditions', 'conditions', 'Bedingungen'), f('match', 'select', 'Verknüpfung', { options: sel(['all', 'alle'], ['any', 'eine']), default: 'all' }), f('expression', 'text', 'Ausdruck (statt Bedingungen)')];
+const CONDITION_FIELDS: AiField[] = [f('conditions', 'conditions', 'Conditions'), f('match', 'select', 'Match', { options: sel(['all', 'all'], ['any', 'any']), default: 'all' }), f('expression', 'text', 'Expression (instead of conditions)')];
 
 /** Fields of the built-in steps. A built-in step that is not listed here is not offered to the AI (its settings are not described anywhere). */
 export const STEP_SHAPES: Record<string, AiField[]> = {
-  send_email: [f('subject', 'text', 'Betreff', { required: true }), f('body', 'textarea', 'Text', { required: true })],
+  send_email: [f('subject', 'text', 'Subject', { required: true }), f('body', 'textarea', 'Text', { required: true })],
   send_sms: [f('body', 'textarea', 'Text', { required: true })],
-  whatsapp_send: [f('mode', 'select', 'Modus', { options: sel(['auto', 'automatisch'], ['text', 'Text'], ['template', 'Vorlage']), default: 'auto' }), f('body', 'textarea', 'Text'), f('template', 'text', 'Name der freigegebenen Vorlage'), f('language', 'text', 'Sprache der Vorlage (de)')],
-  telegram_send: [f('body', 'textarea', 'Text', { required: true }), f('media_url', 'text', 'Bild-Link (https)')],
-  push_contact: [f('title', 'text', 'Titel'), f('body', 'textarea', 'Text', { required: true }), f('url', 'text', 'Link')],
-  notify: [f('subject', 'text', 'Betreff', { required: true }), f('body', 'textarea', 'Text', { required: true }), f('to', 'text', 'Empfänger (leer = Firmen-E-Mail)')],
-  review_request: [f('channel', 'select', 'Kanal', { options: sel(['email', 'E-Mail'], ['sms', 'SMS']), default: 'email' })],
+  whatsapp_send: [f('mode', 'select', 'Mode', { options: sel(['auto', 'automatic'], ['text', 'Text'], ['template', 'Template']), default: 'auto' }), f('body', 'textarea', 'Text'), f('template', 'text', 'Name of the shared template'), f('language', 'text', 'Template language (en)')],
+  telegram_send: [f('body', 'textarea', 'Text', { required: true }), f('media_url', 'text', 'Image link (https)')],
+  push_contact: [f('title', 'text', 'Title'), f('body', 'textarea', 'Text', { required: true }), f('url', 'text', 'Link')],
+  notify: [f('subject', 'text', 'Subject', { required: true }), f('body', 'textarea', 'Text', { required: true }), f('to', 'text', 'Recipient (blank = company email address)')],
+  review_request: [f('channel', 'select', 'Channel', { options: sel(['email', 'Email'], ['sms', 'SMS']), default: 'email' })],
   wait: [
-    f('mode', 'select', 'Art', { options: sel(['delay', 'Dauer'], ['weekday', 'nächster Wochentag'], ['date', 'festes Datum'], ['field', 'Datum aus Kontaktfeld']), default: 'delay' }),
-    f('amount', 'number', 'Menge', { required: true, min: 1, showIf: { field: 'mode', in: ['delay'] } }),
-    f('unit', 'select', 'Einheit', { options: sel(['minutes', 'Minuten'], ['hours', 'Stunden'], ['days', 'Tage']), default: 'hours', showIf: { field: 'mode', in: ['delay'] } }),
-    f('time', 'time', 'Uhrzeit (HH:MM, Zeitzone des Sub-Accounts)', { showIf: { field: 'mode', in: ['weekday', 'date', 'field'] } }),
-    f('days', 'weekdays', 'Erlaubte Wochentage', { showIf: { field: 'mode', in: ['weekday'] } }),
-    f('date', 'date', 'Datum', { required: true, showIf: { field: 'mode', in: ['date'] } }),
-    f('field', 'contact_field', 'Kontaktfeld mit Datum (date_of_birth, custom.xyz)', { required: true, showIf: { field: 'mode', in: ['field'] } }),
-    f('offset_days', 'number', 'Tage davor (negativ) oder danach', { showIf: { field: 'mode', in: ['field'] } }),
-    f('yearly', 'bool', 'Jedes Jahr', { showIf: { field: 'mode', in: ['field'] } }),
+    f('mode', 'select', 'Type', { options: sel(['delay', 'Duration'], ['weekday', 'next weekday'], ['date', 'fixed date'], ['field', 'Date from the ‘Contact’ field']), default: 'delay' }),
+    f('amount', 'number', 'Amount', { required: true, min: 1, showIf: { field: 'mode', in: ['delay'] } }),
+    f('unit', 'select', 'Unit', { options: sel(['minutes', 'Minutes'], ['hours', 'Hours'], ['days', 'Days']), default: 'hours', showIf: { field: 'mode', in: ['delay'] } }),
+    f('time', 'time', 'Time (HH:MM, sub-account time zone)', { showIf: { field: 'mode', in: ['weekday', 'date', 'field'] } }),
+    f('days', 'weekdays', 'Permitted days of the week', { showIf: { field: 'mode', in: ['weekday'] } }),
+    f('date', 'date', 'Date', { required: true, showIf: { field: 'mode', in: ['date'] } }),
+    f('field', 'contact_field', 'Contact field with date (date_of_birth, custom.xyz)', { required: true, showIf: { field: 'mode', in: ['field'] } }),
+    f('offset_days', 'number', 'Days before (negative) or after', { showIf: { field: 'mode', in: ['field'] } }),
+    f('yearly', 'bool', 'Every year', { showIf: { field: 'mode', in: ['field'] } }),
   ],
   if: CONDITION_FIELDS,
   goal: CONDITION_FIELDS,
   end: [],
   add_tag: [f('tags', 'tags', 'Tags', { required: true })],
   remove_tag: [f('tags', 'tags', 'Tags', { required: true })],
-  update_field: [f('field', 'contact_field', 'Feld (first_name, company, custom.xyz …)', { required: true }), f('value', 'text', 'Wert')],
-  set_dnd: [f('value', 'bool', 'Nicht stören an', { required: true })],
+  update_field: [f('field', 'contact_field', 'Field (first_name, company, custom.xyz …)', { required: true }), f('value', 'text', 'Value')],
+  set_dnd: [f('value', 'bool', 'Do not disturb on', { required: true })],
   add_note: [f('body', 'textarea', 'Text', { required: true })],
-  create_task: [f('title', 'text', 'Titel', { required: true }), f('description', 'textarea', 'Beschreibung'), f('due_in_days', 'number', 'Fällig in Tagen'), f('assigned_to', 'user', 'Zuständig (Nutzer-ID)', { ref: 'user' })],
-  create_opportunity: [f('pipeline_id', 'pipeline', 'Pipeline', { required: true }), f('stage_id', 'stage', 'Stufe', { required: true }), f('name', 'text', 'Name (leer = Kontaktname)'), f('value', 'text', 'Wert'), f('currency', 'text', 'Währung (Standard EUR)'), f('expected_close_in_days', 'text', 'Erwarteter Abschluss in Tagen')],
-  move_opportunity: [f('pipeline_id', 'pipeline', 'Pipeline', { required: true }), f('stage_id', 'stage', 'Zielstufe', { required: true }), f('create_if_missing', 'bool', 'Anlegen, wenn noch keine offen ist', { default: true })],
-  set_opportunity_status: [f('status', 'select', 'Status', { required: true, options: sel(['open', 'offen'], ['won', 'gewonnen'], ['lost', 'verloren'], ['abandoned', 'aufgegeben']) }), f('pipeline_id', 'pipeline', 'Nur in Pipeline'), f('lost_reason', 'text', 'Verlustgrund (bei verloren)')],
-  webhook: [f('url', 'text', 'URL (https)', { required: true }), f('method', 'select', 'Methode', { options: sel(['POST', 'POST'], ['GET', 'GET']), default: 'POST' })],
+  create_task: [f('title', 'text', 'Title', { required: true }), f('description', 'textarea', 'Description'), f('due_in_days', 'number', 'Due in days'), f('assigned_to', 'user', 'Responsible (User ID)', { ref: 'user' })],
+  create_opportunity: [f('pipeline_id', 'pipeline', 'Pipeline', { required: true }), f('stage_id', 'stage', 'Stage', { required: true }), f('name', 'text', 'Name (blank = contact name)'), f('value', 'text', 'Value'), f('currency', 'text', 'Currency (default EUR)'), f('expected_close_in_days', 'text', 'Expected close in days')],
+  move_opportunity: [f('pipeline_id', 'pipeline', 'Pipeline', { required: true }), f('stage_id', 'stage', 'Target stage', { required: true }), f('create_if_missing', 'bool', 'Create one if there isn’t one open yet', { default: true })],
+  set_opportunity_status: [f('status', 'select', 'Status', { required: true, options: sel(['open', 'open'], ['won', 'won'], ['lost', 'lost'], ['abandoned', 'abandoned']) }), f('pipeline_id', 'pipeline', 'In the pipeline only'), f('lost_reason', 'text', 'Reason for loss (if lost)')],
+  webhook: [f('url', 'text', 'URL (https)', { required: true }), f('method', 'select', 'Method', { options: sel(['POST', 'POST'], ['GET', 'GET']), default: 'POST' })],
   add_to_workflow: [f('workflow_id', 'workflow', 'Workflow', { required: true })],
   remove_from_workflow: [f('workflow_id', 'workflow', 'Workflow', { required: true })],
-  course_grant: [f('course_id', 'text', 'Kurs-ID', { required: true, ref: 'course' })],
-  course_revoke: [f('course_id', 'text', 'Kurs-ID', { required: true, ref: 'course' })],
-  ticket_create: [f('subject', 'text', 'Betreff', { required: true }), f('description', 'textarea', 'Beschreibung'), f('priority', 'select', 'Priorität', { options: sel(['low', 'niedrig'], ['normal', 'normal'], ['high', 'hoch'], ['urgent', 'dringend']), default: 'normal' })],
-  ai_text: [f('prompt', 'textarea', 'Auftrag an die KI', { required: true }), f('target', 'select', 'Ergebnis speichern in', { options: sel(['field', 'Kontaktfeld'], ['note', 'Notiz'], ['email_draft', 'E-Mail-Entwurf']), default: 'note' }), f('field', 'contact_field', 'Kontaktfeld', { showIf: { field: 'target', in: ['field'] } }), f('subject', 'text', 'Betreff', { showIf: { field: 'target', in: ['email_draft'] } })],
+  course_grant: [f('course_id', 'text', 'Course ID', { required: true, ref: 'course' })],
+  course_revoke: [f('course_id', 'text', 'Course ID', { required: true, ref: 'course' })],
+  ticket_create: [f('subject', 'text', 'Subject', { required: true }), f('description', 'textarea', 'Description'), f('priority', 'select', 'Priority', { options: sel(['low', 'low'], ['normal', 'normal'], ['high', 'high'], ['urgent', 'urgent']), default: 'normal' })],
+  ai_text: [f('prompt', 'textarea', 'Task for the AI', { required: true }), f('target', 'select', 'Save result to', { options: sel(['field', 'Contact field'], ['note', 'Note'], ['email_draft', 'Email draft']), default: 'note' }), f('field', 'contact_field', 'Contact field', { showIf: { field: 'target', in: ['field'] } }), f('subject', 'text', 'Subject', { showIf: { field: 'target', in: ['email_draft'] } })],
 };
 
 /** Config of the built-in triggers (the catalogue lists no fields for them). */
-const TRIGGER_COMMON: AiField[] = [f('filters', 'conditions', 'Zusätzliche Filter'), f('filters_match', 'select', 'Filter-Verknüpfung', { options: sel(['all', 'alle'], ['any', 'eine']), default: 'all' }), f('filter_expression', 'text', 'Filter-Ausdruck')];
+const TRIGGER_COMMON: AiField[] = [f('filters', 'conditions', 'Additional filters'), f('filters_match', 'select', 'Filter match', { options: sel(['all', 'all'], ['any', 'any']), default: 'all' }), f('filter_expression', 'text', 'Filter expression')];
 export const TRIGGER_SHAPES: Record<string, AiField[]> = {
-  'contact.tag_added': [f('tag', 'text', 'Nur dieser Tag')],
-  'contact.tag_removed': [f('tag', 'text', 'Nur dieser Tag')],
-  'form.submitted': [f('form_id', 'form', 'Nur dieses Formular')],
-  'appointment.booked': [f('calendar_id', 'calendar', 'Nur dieser Kalender')],
-  'appointment.status_changed': [f('calendar_id', 'calendar', 'Nur dieser Kalender'), f('status', 'select', 'Status', { options: sel(['confirmed', 'bestätigt'], ['cancelled', 'abgesagt'], ['showed', 'wahrgenommen'], ['noshow', 'nicht erschienen']) })],
-  'opportunity.created': [f('pipeline_id', 'pipeline', 'Nur diese Pipeline')],
-  'opportunity.stage_changed': [f('pipeline_id', 'pipeline', 'Nur diese Pipeline'), f('stage_id', 'stage', 'Nur diese Zielstufe')],
-  'opportunity.status_changed': [f('pipeline_id', 'pipeline', 'Nur diese Pipeline'), f('status', 'select', 'Status', { options: sel(['won', 'gewonnen'], ['lost', 'verloren'], ['abandoned', 'aufgegeben'], ['open', 'offen']) })],
-  'message.inbound': [f('channel', 'select', 'Kanal', { options: sel(['email', 'E-Mail'], ['sms', 'SMS'], ['chat', 'Chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram']) })],
-  'review.received': [f('min_rating', 'number', 'Mindestens Sterne'), f('max_rating', 'number', 'Höchstens Sterne')],
-  'google_review.received': [f('min_rating', 'number', 'Mindestens Sterne'), f('max_rating', 'number', 'Höchstens Sterne')],
-  'call.completed': [f('direction', 'select', 'Richtung', { options: sel(['in', 'eingehend'], ['out', 'ausgehend']) })],
-  'link.clicked': [f('link_id', 'text', 'Nur dieser Link', { ref: 'link' })],
-  'product.purchased': [f('product_id', 'product', 'Nur dieses Produkt')],
-  'email.clicked': [f('url_contains', 'text', 'Link enthält')],
-  'course.enrolled': [f('course_id', 'text', 'Nur dieser Kurs', { ref: 'course' })],
-  'course.started': [f('course_id', 'text', 'Nur dieser Kurs', { ref: 'course' })],
-  'lesson.completed': [f('course_id', 'text', 'Nur dieser Kurs', { ref: 'course' })],
-  'course.completed': [f('course_id', 'text', 'Nur dieser Kurs', { ref: 'course' })],
-  'date.reached': [f('field', 'contact_field', 'Kontaktfeld mit Datum (date_of_birth oder custom.xyz)'), f('offset_days', 'number', 'Tage davor (negativ) oder danach'), f('time', 'time', 'Uhrzeit'), f('yearly', 'bool', 'Jedes Jahr')],
+  'contact.tag_added': [f('tag', 'text', 'Only this tag')],
+  'contact.tag_removed': [f('tag', 'text', 'Only this tag')],
+  'form.submitted': [f('form_id', 'form', 'This form only')],
+  'appointment.booked': [f('calendar_id', 'calendar', 'Just this calendar')],
+  'appointment.status_changed': [f('calendar_id', 'calendar', 'Just this calendar'), f('status', 'select', 'Status', { options: sel(['confirmed', 'confirmed'], ['cancelled', 'cancelled'], ['showed', 'attended'], ['noshow', 'no-show']) })],
+  'opportunity.created': [f('pipeline_id', 'pipeline', 'Only this pipeline')],
+  'opportunity.stage_changed': [f('pipeline_id', 'pipeline', 'Only this pipeline'), f('stage_id', 'stage', 'Only this target stage')],
+  'opportunity.status_changed': [f('pipeline_id', 'pipeline', 'Only this pipeline'), f('status', 'select', 'Status', { options: sel(['won', 'won'], ['lost', 'lost'], ['abandoned', 'abandoned'], ['open', 'open']) })],
+  'message.inbound': [f('channel', 'select', 'Channel', { options: sel(['email', 'Email'], ['sms', 'SMS'], ['chat', 'Chat'], ['whatsapp', 'WhatsApp'], ['messenger', 'Messenger'], ['instagram', 'Instagram']) })],
+  'review.received': [f('min_rating', 'number', 'At least stars'), f('max_rating', 'number', 'Stars at most')],
+  'google_review.received': [f('min_rating', 'number', 'At least stars'), f('max_rating', 'number', 'Stars at most')],
+  'call.completed': [f('direction', 'select', 'Direction', { options: sel(['in', 'inbound'], ['out', 'outbound']) })],
+  'link.clicked': [f('link_id', 'text', 'Just this link', { ref: 'link' })],
+  'product.purchased': [f('product_id', 'product', 'This product only')],
+  'email.clicked': [f('url_contains', 'text', 'Link contains')],
+  'course.enrolled': [f('course_id', 'text', 'This course only', { ref: 'course' })],
+  'course.started': [f('course_id', 'text', 'This course only', { ref: 'course' })],
+  'lesson.completed': [f('course_id', 'text', 'This course only', { ref: 'course' })],
+  'course.completed': [f('course_id', 'text', 'This course only', { ref: 'course' })],
+  'date.reached': [f('field', 'contact_field', 'Contact field with date (date_of_birth or custom.xyz)'), f('offset_days', 'number', 'Days before (negative) or after'), f('time', 'time', 'Time'), f('yearly', 'bool', 'Every year')],
 };
 
 export const CONDITION_OPS = ['has', 'not_has', 'equals', 'not_equals', 'contains', 'empty', 'not_empty', 'gt', 'lt', 'gte', 'lte', 'starts_with', 'ends_with', 'in', 'not_in', 'between', 'regex', 'date_before', 'date_after'];
@@ -159,11 +159,11 @@ const valueType = (fl: AiField): string => {
     case 'social_channels':
       return '[text]';
     case 'number':
-      return 'zahl';
+      return 'number';
     case 'bool':
       return 'true|false';
     case 'conditions':
-      return '[Bedingung]';
+      return '[condition]';
     case 'weekdays':
       return '[mon..sun]';
     case 'time':
@@ -171,7 +171,7 @@ const valueType = (fl: AiField): string => {
     case 'date':
       return 'YYYY-MM-DD';
     case 'step':
-      return '<Schritt-id>';
+      return '<step-id>';
     case 'pipeline':
     case 'stage':
     case 'calendar':
@@ -187,47 +187,51 @@ const valueType = (fl: AiField): string => {
       return fl.ref ? `<${fl.ref}-id>` : 'text';
   }
 };
-const fieldSpec = (fl: AiField): string => `${fl.key}${fl.required ? '*' : ''}:${valueType(fl)}${fl.showIf ? `{wenn ${fl.showIf.field}=${fl.showIf.in.join('|')}}` : ''}`;
+const fieldSpec = (fl: AiField): string => `${fl.key}${fl.required ? '*' : ''}:${valueType(fl)}${fl.showIf ? `{when ${fl.showIf.field}=${fl.showIf.in.join('|')}}` : ''}`;
 
 /** The catalogue as compact text: one line per trigger and step with its settings (`*` = required). */
 export function catalogText(actions: Map<string, AiAction>, triggers: Map<string, AiTrigger>): string {
   const t = [...triggers.values()].map((x) => `- ${x.type} · ${x.label} · config: ${[...x.fields, ...TRIGGER_COMMON].map(fieldSpec).join(', ')}`);
-  const a = [...actions.values()].map((x) => `- ${x.type} · ${x.label}${x.summary ? ` – ${x.summary}` : ''}${x.needs ? ` (braucht: ${x.needs})` : ''}${x.fields.length ? ` · ${x.fields.map(fieldSpec).join(', ')}` : ''}`);
-  return `AUSLÖSER (type · Name · config):\n${t.join('\n')}\n\nSCHRITTE (type · Name – Zweck · Einstellungen):\n${a.join('\n')}`;
+  const a = [...actions.values()].map((x) => `- ${x.type} · ${x.label}${x.summary ? ` – ${x.summary}` : ''}${x.needs ? ` (requires: ${x.needs})` : ''}${x.fields.length ? ` · ${x.fields.map(fieldSpec).join(', ')}` : ''}`);
+  return `TRIGGER (type · name · config):
+${t.join('\n')}
+
+STEPS (type · name – purpose · settings):
+${a.join('\n')}`;
 }
 
-export const REF_TITLES: Record<string, string> = { pipeline: 'Pipelines (mit Stufen)', calendar: 'Kalender', form: 'Formulare', workflow: 'Workflows', product: 'Produkte', course: 'Kurse', group: 'Community-Gruppen', link: 'Trigger-Links', user: 'Team' };
+export const REF_TITLES: Record<string, string> = { pipeline: 'Pipelines (with stages)', calendar: 'Calendar', form: 'Forms', workflow: 'Workflows', product: 'Products', course: 'Courses', group: 'Community groups', link: 'Trigger links', user: 'Team' };
 
 /** What exists in the sub-account: ids and names, so the AI never invents an id. */
 export function contextText(refs: Refs, settings: { timezone?: string; name?: string } = {}): string {
-  const lines: string[] = [`Sub-Account: ${settings.name ?? ''} · Zeitzone ${settings.timezone ?? 'Europe/Berlin'}`];
+  const lines: string[] = [`Sub-account: ${settings.name ?? ''} · Time zone ${settings.timezone ?? 'Europe/Berlin'}`];
   const list = (title: string, items?: { id: string; name: string; status?: string }[]) => {
     if (items === undefined) return;
-    lines.push(items.length ? `${title}: ${items.slice(0, 60).map((i) => `${i.id} = „${i.name.slice(0, 60)}“${i.status ? ` (${i.status})` : ''}`).join('; ')}` : `${title}: keine vorhanden`);
+    lines.push(items.length ? `${title}: ${items.slice(0, 60).map((i) => `${i.id} = “${i.name.slice(0, 60)}”${i.status ? ` (${i.status})` : ''}`).join('; ')}` : `${title}: none available`);
   };
-  if (refs.pipeline) lines.push(refs.pipeline.length ? `${REF_TITLES.pipeline}: ${refs.pipeline.slice(0, 20).map((p) => `${p.id} = „${p.name}“ [Stufen: ${p.stages.map((s) => `${s.id} = „${s.name}“`).join('; ')}]`).join(' | ')}` : `${REF_TITLES.pipeline}: keine vorhanden`);
+  if (refs.pipeline) lines.push(refs.pipeline.length ? `${REF_TITLES.pipeline}: ${refs.pipeline.slice(0, 20).map((p) => `${p.id} = “${p.name}” [Stages: ${p.stages.map((s) => `${s.id} = “${s.name}”`).join('; ')}]`).join(' | ')}` : `${REF_TITLES.pipeline}: none available`);
   for (const k of ['calendar', 'form', 'workflow', 'product', 'course', 'group', 'link', 'user'] as const) list(REF_TITLES[k], refs[k]);
-  if (refs.tags?.length) lines.push(`Vorhandene Tags: ${refs.tags.slice(0, 80).join(', ')}`);
-  if (refs.custom_fields?.length) lines.push(`Eigene Kontaktfelder (als custom.<key>): ${refs.custom_fields.slice(0, 60).map((c) => `${c.key} = ${c.label}`).join('; ')}`);
+  if (refs.tags?.length) lines.push(`Available tags: ${refs.tags.slice(0, 80).join(', ')}`);
+  if (refs.custom_fields?.length) lines.push(`Custom contact fields (as custom.<key>): ${refs.custom_fields.slice(0, 60).map((c) => `${c.key} = ${c.label}`).join('; ')}`);
   return lines.join('\n');
 }
 
-export const SYSTEM_RULES = `Du bist der Workflow-Builder von HyperLevel, einem CRM mit Automationen. Du baust aus einem Auftrag in Alltagssprache einen Workflow: ein Auslöser und eine Liste von Schritten, die für einen Kontakt nacheinander ablaufen.
+export const SYSTEM_RULES = `You are the workflow builder for HyperLevel, a CRM with automation features. You create a workflow from a task described in everyday language: a trigger and a list of steps that run sequentially for a contact.
 
-ANTWORT: genau ein JSON-Objekt, kein Markdown, kein Text davor oder danach:
-{"name": "kurzer Name", "summary": "2–4 Sätze auf Deutsch: was der Workflow tut und was sich geändert hat", "trigger": {"type": "…", "config": {…}}, "steps": [{"type": "…", …Einstellungen des Schritts}], "settings": {"allow_reentry": false, "stop_on_error": false}, "notes": ["Was die Person vorher einrichten oder prüfen muss"]}
+ANSWER: exactly one JSON object – no Markdown, no text before or after it:
+{"name": "short name", "summary": "2–4 sentences in UK English: what the workflow does and what has changed", "trigger": {"type": "…", "config": {…}}, "steps": [{"type": "…", …step settings}], "settings": {"allow_reentry": false, "stop_on_error": false}, "notes": ["What the person needs to set up or check beforehand"]}
 
-REGELN
-- Nimm nur Auslöser und Schritte aus dem KATALOG unten, mit genau diesen Einstellungs-Namen. Erfinde keine Typen und keine Felder. Mit * markierte Einstellungen sind Pflicht.
-- IDs (Pipeline, Stufe, Kalender, Formular, Workflow, Produkt, Kurs, Gruppe, Link, Nutzer) nur aus dem KONTEXT. Gibt es das Gewünschte nicht, lass die Einstellung leer und schreibe in "notes", was angelegt werden muss. Erfinde nie eine ID.
-- Texte an Kundinnen und Kunden auf Deutsch (Du, freundlich, kurz), mit Platzhaltern wie {{contact.first_name}} (Fallback: {{contact.first_name|du}}), {{contact.name}}, {{location.name}}, {{event.…}} (Daten des Auslösers) und {{var.…}} (Variablen früherer Schritte). Keine erfundenen Preise, Termine, Links oder Zusagen: nimm Platzhalter oder schreibe es in "notes".
-- Zwischen Nachrichten gehört ein "wait" (Mails/SMS/WhatsApp nie direkt hintereinander). Prüfe mit "goal" oder "if", ob das Ziel schon erreicht ist, bevor nachgefasst wird. Markiere Fortschritt mit Tags.
-- Bedingungen: [{"field": "tag"|"email"|"phone"|"first_name"|"company"|"source"|"custom.<key>"|"event.<feld>"|"var.<name>", "op": "${CONDITION_OPS.join('|')}", "value": "…"}]. Bei field "tag" sind nur has / not_has sinnvoll. Alternativ "expression", z. B. contact.custom.budget > 1000 && "vip" in contact.tags.
-- Verzweigungen tragen ihre Unterschritte als Listen: "if" → "then" und "else"; "split_test" → "variants" [{name, weight}] und je Pfad "b0", "b1", …; "loop" → "each". Ein Schritt, auf den "goto" verweist, braucht eine "id" (kurz, Buchstaben/Ziffern).
-- Höchstens ${LIMITS.steps} Schritte, einfach und nachvollziehbar. Der Workflow wird NICHT veröffentlicht: Die Person prüft ihn erst als Entwurf.
-- settings: allow_reentry = darf derselbe Kontakt den Ablauf mehrfach durchlaufen; stop_on_error = bei einem Fehler abbrechen statt weitermachen.`;
+RULES
+- Only use triggers and steps from the CATALOGUE below, with exactly these setting names. Do not invent any types or fields. Settings marked with * are mandatory.
+- IDs (pipeline, stage, calendar, form, workflow, product, course, group, link, user) must come exclusively from the CONTEXT. If the required item does not exist, leave the setting blank and specify in “notes” what needs to be created. Never invent an ID.
+- Texts to customers in UK English (friendly, clear, concise), using placeholders such as {{contact.first_name}} (fallback: {{contact.first_name|there}}), {{contact.name}}, {{location.name}}, {{event.…}} (trigger data) and {{var.…}} (variables from previous steps). Do not invent prices, dates, links or confirmations: use placeholders or write them in “notes”.
+- Include a “wait” between messages (never send emails/text messages/WhatsApp messages directly one after the other). Use “goal” or “if” to check whether the objective has already been achieved before following up. Mark progress with tags.
+- Conditions: [{"field": "tag"|"email"|"phone"|"first_name"|"company"|"source"|"custom.<key>"|"event.<field>"|"var.<name>", "op": "${CONDITION_OPS.join('|')}", "value": "…"}]. For the “tag” field, only “has” and “not_has” are useful. Alternatively, use “expression”, e.g. contact.custom.budget > 1000 && “vip” in contact.tags.
+- Branches contain their sub-steps as lists: “if” → “then” and “else”; “split_test” → “variants” [{name, weight}] and, for each path, “b0”, “b1”, …; “loop” → “each”. A step referenced by “goto” requires an “id” (short, letters/numbers).
+- A maximum of ${LIMITS.steps} steps, simple and easy to follow. The workflow is NOT published: the user first reviews it as a draft.
+- settings: allow_reentry = allows the same contact to run through the workflow multiple times; stop_on_error = abort on an error instead of continuing.`;
 
-export const EDIT_RULES = `ÄNDERN: Du bekommst den bisherigen Workflow als JSON. Gib den VOLLSTÄNDIGEN geänderten Workflow zurück (nicht nur die Änderung). Behalte die "id" jedes Schritts, den du nicht entfernst, und ändere nur, was der Auftrag verlangt – Reihenfolge, Texte und Einstellungen der übrigen Schritte bleiben unverändert. "summary" beschreibt, was du geändert hast.`;
+export const EDIT_RULES = `MODIFY: You will receive the current workflow as JSON. Return the COMPLETE modified workflow (not just the change). Retain the “id” of every step you do not remove, and change only what the request specifies – the order, text and settings of the remaining steps must remain unchanged. “summary” describes what you have changed.`;
 
 // --- reading and checking the answer ---------------------------------------------------------------------------------------
 
@@ -271,20 +275,20 @@ const isTemplate = (v: unknown) => typeof v === 'string' && /\{\{[^}]+\}\}/.test
 function checkConditions(v: unknown, where: string, errors: string[], warnings: string[]): { field: string; op: string; value?: string }[] {
   if (v === undefined || v === null || v === '') return [];
   if (!Array.isArray(v)) {
-    errors.push(`${where}: Bedingungen müssen eine Liste sein [{field, op, value}]`);
+    errors.push(`${where}: Conditions must be a list [{field, op, value}]`);
     return [];
   }
   const out: { field: string; op: string; value?: string }[] = [];
   v.slice(0, 20).forEach((c: any, i) => {
     const field = str(c?.field, 80);
     const op = str(c?.op, 20);
-    if (!field) return void errors.push(`${where}, Bedingung ${i + 1}: „field“ fehlt`);
-    if (!CONDITION_OPS.includes(op)) return void errors.push(`${where}, Bedingung ${i + 1}: Vergleich „${op}“ gibt es nicht (erlaubt: ${CONDITION_OPS.join(', ')})`);
-    if (field === 'tag' && !['has', 'not_has'].includes(op)) warnings.push(`${where}: Beim Feld „tag“ passen nur has / not_has`);
+    if (!field) return void errors.push(`${where}, condition ${i + 1}: ‘field’ is missing`);
+    if (!CONDITION_OPS.includes(op)) return void errors.push(`${where}, condition ${i + 1}: The comparison “${op}” does not exist (permitted: ${CONDITION_OPS.join(', ')})`);
+    if (field === 'tag' && !['has', 'not_has'].includes(op)) warnings.push(`${where}: Only ‘has’ and ‘not_has’ are valid for the ‘tag’ field`);
     const needsValue = !['empty', 'not_empty'].includes(op);
-    if (needsValue && (c?.value === undefined || String(c.value) === '')) return void errors.push(`${where}, Bedingung ${i + 1}: „value“ fehlt`);
+    if (needsValue && (c?.value === undefined || String(c.value) === '')) return void errors.push(`${where}, condition ${i + 1}: ‘value’ is missing`);
     const root = field.split('.')[0];
-    if (field.includes('.') && !ROOTS.has(root) && root !== 'custom') warnings.push(`${where}: Feld „${field}“ beginnt weder mit contact, custom, event noch var`);
+    if (field.includes('.') && !ROOTS.has(root) && root !== 'custom') warnings.push(`${where}: The field “${field}” does not begin with ‘contact’, ‘custom’, ‘event’ or ‘var’`);
     out.push({ field, op, ...(needsValue ? { value: String(c.value).slice(0, 500) } : {}) });
   });
   return out;
@@ -297,14 +301,14 @@ function refList(kind: RefKind, refs: Refs): { id: string }[] | undefined {
 
 /** One field value, cleaned to what the step stores; null = leave out. */
 function checkValue(fl: AiField, raw: unknown, where: string, env: CheckEnv, sibling: Record<string, unknown>, errors: string[], warnings: string[]): unknown {
-  const label = `${where}, „${fl.label || fl.key}“`;
+  const label = `${where}, “${fl.label || fl.key}”`;
   const missing = raw === undefined || raw === null || raw === '' || (Array.isArray(raw) && !raw.length);
   const refKind: RefKind | undefined = (['pipeline', 'stage', 'calendar', 'form', 'workflow', 'product', 'group', 'user'] as string[]).includes(fl.type) ? (fl.type as RefKind) : fl.ref;
   if (missing) {
     if (fl.required && fl.default === undefined) {
       // Something that has to be chosen in the editor (the sub-account has none, or the AI could not know) is a hint, not a failure.
-      if (refKind) warnings.push(`${label} muss im Editor noch ausgewählt werden`);
-      else errors.push(`${label} fehlt (Pflichtfeld)`);
+      if (refKind) warnings.push(`${label} still needs to be selected in the editor`);
+      else errors.push(`${label} is missing (compulsory field)`);
     }
     return fl.required && fl.default !== undefined ? fl.default : null;
   }
@@ -329,25 +333,25 @@ function checkValue(fl: AiField, raw: unknown, where: string, env: CheckEnv, sib
     case 'user':
     case 'step': {
       if (typeof raw === 'object') {
-        errors.push(`${label} muss Text sein`);
+        errors.push(`${label} must be text`);
         return null;
       }
       const s = str(raw, fl.type === 'textarea' || fl.type === 'code' ? LIMITS.textarea : LIMITS.text);
-      if (fl.type === 'time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) errors.push(`${label}: Uhrzeit als HH:MM (z. B. 09:00)`);
-      if (fl.type === 'date' && !isTemplate(s) && !/^\d{4}-\d{2}-\d{2}$/.test(s) && !/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(s)) errors.push(`${label}: Datum als YYYY-MM-DD`);
-      if (fl.type === 'contact_field' && !isTemplate(s) && !/^[A-Za-z_][\w.]*$/.test(s)) errors.push(`${label}: kein gültiger Feldname (first_name, company, custom.xyz …)`);
+      if (fl.type === 'time' && !/^([01]\d|2[0-3]):[0-5]\d$/.test(s)) errors.push(`${label}: Time in HH:MM format (e.g. 09:00)`);
+      if (fl.type === 'date' && !isTemplate(s) && !/^\d{4}-\d{2}-\d{2}$/.test(s) && !/^\d{1,2}\.\d{1,2}\.\d{4}$/.test(s)) errors.push(`${label}: Date in YYYY-MM-DD format`);
+      if (fl.type === 'contact_field' && !isTemplate(s) && !/^[A-Za-z_][\w.]*$/.test(s)) errors.push(`${label}: invalid field name (first_name, company, custom.xyz …)`);
       if (refKind) {
         const known = refList(refKind, env.refs);
         if (known && !isTemplate(s) && !known.some((k) => k.id === s)) {
-          if (refKind === 'user') warnings.push(`${label}: Nutzer „${s}“ ist dem Team nicht bekannt`);
+          if (refKind === 'user') warnings.push(`${label}: The team is not aware of the user “${s}”`);
           else {
-            errors.push(`${label}: ${REF_TITLES[refKind] ?? refKind}-ID „${s}“ gibt es in diesem Sub-Account nicht – nimm eine ID aus dem KONTEXT oder lass das Feld leer`);
+            errors.push(`${label}: ${REF_TITLES[refKind] ?? refKind} ID “${s}” does not exist in this sub-account – please select an ID from the CONTEXT or leave the field blank`);
             return null;
           }
         }
         if (refKind === 'stage' && env.refs.pipeline && sibling.pipeline_id) {
           const p = env.refs.pipeline.find((x) => x.id === sibling.pipeline_id);
-          if (p && !p.stages.some((x) => x.id === s)) errors.push(`${label}: Stufe „${s}“ gehört nicht zur Pipeline „${p.name}“`);
+          if (p && !p.stages.some((x) => x.id === s)) errors.push(`${label}: Stage “${s}” is not part of the pipeline “${p.name}”`);
         }
       }
       return s;
@@ -356,10 +360,10 @@ function checkValue(fl: AiField, raw: unknown, where: string, env: CheckEnv, sib
       if (typeof raw === 'string' && isTemplate(raw)) return raw;
       const n = Number(raw);
       if (!Number.isFinite(n)) {
-        errors.push(`${label} muss eine Zahl sein`);
+        errors.push(`${label} must be a number`);
         return null;
       }
-      if (fl.min !== undefined && n < fl.min) errors.push(`${label} muss mindestens ${fl.min} sein`);
+      if (fl.min !== undefined && n < fl.min) errors.push(`${label} must be at least ${fl.min}`);
       return n;
     }
     case 'bool': {
@@ -367,14 +371,14 @@ function checkValue(fl: AiField, raw: unknown, where: string, env: CheckEnv, sib
       const s = String(raw).toLowerCase();
       if (['true', '1', 'ja', 'yes'].includes(s)) return true;
       if (['false', '0', 'nein', 'no'].includes(s)) return false;
-      errors.push(`${label} muss true oder false sein`);
+      errors.push(`${label} must be true or false`);
       return null;
     }
     case 'select': {
       const s = String(raw).trim();
       const hit = (fl.options ?? []).find((o) => o[0] === s) ?? (fl.options ?? []).find((o) => o[1].toLowerCase() === s.toLowerCase() || o[0].toLowerCase() === s.toLowerCase());
       if (!hit && !isTemplate(s)) {
-        errors.push(`${label}: „${s}“ ist nicht erlaubt (erlaubt: ${(fl.options ?? []).map((o) => o[0]).join(', ')})`);
+        errors.push(`${label}: “${s}” is not permitted (permitted: ${(fl.options ?? []).map((o) => o[0]).join(', ')})`);
         return null;
       }
       return hit ? hit[0] : s;
@@ -383,20 +387,20 @@ function checkValue(fl: AiField, raw: unknown, where: string, env: CheckEnv, sib
     case 'users':
     case 'social_channels': {
       const list = (Array.isArray(raw) ? raw : String(raw).split(',')).map((x) => str(x, 60)).filter(Boolean).slice(0, LIMITS.tags);
-      if (!list.length && fl.required) errors.push(`${label} fehlt (Pflichtfeld)`);
+      if (!list.length && fl.required) errors.push(`${label} is missing (compulsory field)`);
       return [...new Set(list)];
     }
     case 'weekdays': {
       const list = (Array.isArray(raw) ? raw : String(raw).split(',')).map((x) => String(x).trim().toLowerCase().slice(0, 3));
       const bad = list.filter((d) => !WEEKDAYS.includes(d));
-      if (bad.length) errors.push(`${label}: Wochentage als mon, tue, wed, thu, fri, sat, sun`);
+      if (bad.length) errors.push(`${label}: Days of the week as Mon, Tue, Wed, Thu, Fri, Sat, Sun`);
       return list.filter((d) => WEEKDAYS.includes(d));
     }
     case 'conditions':
       return checkConditions(raw, label, errors, warnings);
     case 'rows': {
       if (!Array.isArray(raw)) {
-        errors.push(`${label} muss eine Liste sein`);
+        errors.push(`${label} must be a list`);
         return null;
       }
       return raw.slice(0, 50).map((row: any, i) => {
@@ -425,7 +429,7 @@ function checkFields(fields: AiField[], src: Record<string, any>, where: string,
   }
   const known = new Set([...fields.map((x) => x.key), ...keep]);
   const dropped = Object.keys(src).filter((k) => !known.has(k));
-  if (dropped.length) warnings.push(`${where}: ${dropped.slice(0, 5).join(', ')} wird nicht verwendet und wurde entfernt`);
+  if (dropped.length) warnings.push(`${where}: ${dropped.slice(0, 5).join(', ')} is not used and has been removed`);
   return out;
 }
 
@@ -433,24 +437,24 @@ function checkFields(fields: AiField[], src: Record<string, any>, where: string,
 function checkSteps(list: unknown, path: string, depth: number, env: CheckEnv, state: { n: number; ids: Set<string>; gotos: { id: string; key: string; value: string; where: string }[] }, errors: string[], warnings: string[]): Step[] {
   if (list === undefined || list === null) return [];
   if (!Array.isArray(list)) {
-    errors.push(`${path || 'steps'} muss eine Liste sein`);
+    errors.push(`${path || 'steps'} must be a list`);
     return [];
   }
   if (depth > LIMITS.depth) {
-    errors.push(`${path}: zu tief verschachtelt (höchstens ${LIMITS.depth} Ebenen)`);
+    errors.push(`${path}: too deeply nested (maximum of ${LIMITS.depth} levels)`);
     return [];
   }
   const out: Step[] = [];
   list.forEach((raw: any, i) => {
-    const where = `${path ? `${path} › ` : ''}Schritt ${i + 1}`;
+    const where = `${path ? `${path} › ` : ''}Step ${i + 1}`;
     if (++state.n > LIMITS.steps) {
-      if (state.n === LIMITS.steps + 1) errors.push(`Zu viele Schritte (höchstens ${LIMITS.steps})`);
+      if (state.n === LIMITS.steps + 1) errors.push(`Too many steps (maximum ${LIMITS.steps})`);
       return;
     }
     const type = str(raw?.type, 60);
-    if (!type) return void errors.push(`${where}: „type“ fehlt`);
+    if (!type) return void errors.push(`${where}: ‘type’ is missing`);
     const action = env.actions.get(type);
-    if (!action) return void errors.push(`${where}: Schritt-Typ „${type}“ gibt es im Katalog nicht${type.includes('.') ? ' (das sieht nach einem Auslöser aus)' : ''}`);
+    if (!action) return void errors.push(`${where}: The step type “${type}” is not listed in the catalogue${type.includes('.') ? ' (that looks like a trigger)' : ''}`);
     const here = `${where} (${action.label})`;
     // `step.name` is the label the person gave the step
     const body = checkFields(action.fields, raw, here, env, errors, warnings, ['id', 'type', 'name', 'then', 'else', 'each', ...Array.from({ length: 5 }, (_, k) => `b${k}`)]);
@@ -460,7 +464,7 @@ function checkSteps(list: unknown, path: string, depth: number, env: CheckEnv, s
     const step: Step = { ...body, id: sid, type } as Step;
     if (raw.name) step.name = str(raw.name, 120);
     for (const fl of action.fields) if (fl.type === 'step' && step[fl.key]) state.gotos.push({ id: sid, key: fl.key, value: String(step[fl.key]), where: here });
-    for (const k of branchKeys(step)) step[k] = checkSteps(raw[k], `${where} › ${k === 'then' ? 'Dann' : k === 'else' ? 'Sonst' : k === 'each' ? 'Je Element' : `Pfad ${Number(k.slice(1)) + 1}`}`, depth + 1, env, state, errors, warnings);
+    for (const k of branchKeys(step)) step[k] = checkSteps(raw[k], `${where} › ${k === 'then' ? 'Then' : k === 'else' ? 'Otherwise' : k === 'each' ? 'Per item' : `Path ${Number(k.slice(1)) + 1}`}`, depth + 1, env, state, errors, warnings);
     // a branch list the step does not own is dropped silently (cleanSteps does the same)
     out.push(step);
   });
@@ -471,29 +475,29 @@ function checkSteps(list: unknown, path: string, depth: number, env: CheckEnv, s
 export function checkWorkflow(raw: any, env: CheckEnv): Checked {
   const errors: string[] = [];
   const warnings: string[] = [];
-  if (!raw || typeof raw !== 'object') return { summary: '', notes: [], errors: ['Die Antwort war kein JSON-Objekt'], warnings };
+  if (!raw || typeof raw !== 'object') return { summary: '', notes: [], errors: ['The response was not a JSON object'], warnings };
   const name = str(raw.name, 200);
-  if (!name) errors.push('„name“ fehlt');
+  if (!name) errors.push('"name" is missing');
   const tType = str(raw.trigger?.type, 60);
   let trigger: WorkflowDraft['trigger'] | undefined;
-  if (!tType) errors.push('„trigger.type“ fehlt');
+  if (!tType) errors.push('"trigger.type" is missing');
   else {
     const meta = env.triggers.get(tType);
-    if (!meta) errors.push(`Auslöser „${tType}“ gibt es im Katalog nicht${env.actions.has(tType) ? ' (das ist ein Schritt, kein Auslöser)' : ''}`);
+    if (!meta) errors.push(`The trigger “${tType}” is not listed in the catalogue${env.actions.has(tType) ? ' (that’s a step, not a trigger)' : ''}`);
     else {
       const cfg = raw.trigger?.config && typeof raw.trigger.config === 'object' && !Array.isArray(raw.trigger.config) ? raw.trigger.config : {};
-      trigger = { type: tType, config: checkFields([...meta.fields, ...TRIGGER_COMMON], cfg, `Auslöser (${meta.label})`, env, errors, warnings) };
+      trigger = { type: tType, config: checkFields([...meta.fields, ...TRIGGER_COMMON], cfg, `Trigger (${meta.label})`, env, errors, warnings) };
     }
   }
   const state = { n: 0, ids: new Set<string>(), gotos: [] as { id: string; key: string; value: string; where: string }[] };
-  if (!Array.isArray(raw.steps) || !raw.steps.length) errors.push('„steps“ ist leer – ein Workflow braucht mindestens einen Schritt');
+  if (!Array.isArray(raw.steps) || !raw.steps.length) errors.push('“steps” is empty – a workflow requires at least one step');
   const steps = checkSteps(raw.steps, '', 0, env, state, errors, warnings);
-  for (const g of state.gotos) if (!state.ids.has(g.value)) errors.push(`${g.where}: Sprungziel „${g.value}“ ist kein Schritt dieses Workflows (der Zielschritt braucht eine „id“)`);
+  for (const g of state.gotos) if (!state.ids.has(g.value)) errors.push(`${g.where}: The jump target “${g.value}” is not a step in this workflow (the target step requires an “id”)`);
   const s = raw.settings && typeof raw.settings === 'object' ? raw.settings : {};
   const settings = { allow_reentry: s.allow_reentry === true || s.allow_reentry === 'true', stop_on_error: s.stop_on_error === true || s.stop_on_error === 'true' };
   const notes = (Array.isArray(raw.notes) ? raw.notes : []).map((n: unknown) => str(n, 300)).filter(Boolean).slice(0, 12);
   const summary = str(raw.summary, 1200);
-  if (!summary) warnings.push('Die KI hat keine Zusammenfassung geliefert');
+  if (!summary) warnings.push('The AI did not provide a summary');
   if (errors.length || !trigger) return { summary, notes, errors, warnings };
   return { workflow: { name, trigger, steps, settings }, summary, notes, errors, warnings };
 }
@@ -579,5 +583,13 @@ export function diffWorkflows(before: WorkflowDraft | null, after: WorkflowDraft
 
 /** The prompt of a retry: what was wrong with the last answer. */
 export function retryPrompt(base: string, previous: string, errors: string[]): string {
-  return `${base}\n\nDEIN LETZTER ENTWURF WAR NICHT GÜLTIG:\n${previous.slice(0, 14_000)}\n\nFEHLER:\n${errors.slice(0, 15).map((e) => `- ${e}`).join('\n')}\n\nKorrigiere genau diese Punkte und gib den VOLLSTÄNDIGEN Workflow erneut als ein JSON-Objekt aus.`;
+  return `${base}
+
+YOUR LAST DRAFT WAS INVALID:
+${previous.slice(0, 14_000)}
+
+ERROR:
+${errors.slice(0, 15).map((e) => `- ${e}`).join('\n')}
+
+Correct these specific points and output the COMPLETE workflow again as a JSON object.`;
 }

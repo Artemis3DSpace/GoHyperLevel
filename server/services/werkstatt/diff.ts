@@ -53,10 +53,10 @@ export function lineDiff(a: string, b: string): { added: number; removed: number
 
 const entryNames = (m: Manifest): string[] => [
   ...(m.entries.page ? ['Seite'] : []),
-  ...(m.entries.panels ?? []).map((p) => `Panel „${p.title}“`),
-  ...(m.entries.widgets ?? []).map((w) => `Widget „${w.title}“`),
-  ...(m.entries.actions ?? []).map((a) => `Workflow-Aktion „${a.label}“`),
-  ...(m.entries.jobs ?? []).map((j) => `Job „${j.label}“`),
+  ...(m.entries.panels ?? []).map((p) => `Panel “${p.title}”`),
+  ...(m.entries.widgets ?? []).map((w) => `‘${w.title}’ widget`),
+  ...(m.entries.actions ?? []).map((a) => `Workflow action ‘${a.label}’`),
+  ...(m.entries.jobs ?? []).map((j) => `Job “${j.label}”`),
 ];
 
 export function diffVersions(prev: VersionLike, next: VersionLike): VersionDiff {
@@ -80,13 +80,13 @@ export function diffVersions(prev: VersionLike, next: VersionLike): VersionDiff 
     summary: [],
   };
   const s = d.summary;
-  if (d.scopes_added.length) s.push(`Neue Berechtigung${d.scopes_added.length === 1 ? '' : 'en'}: ${d.scopes_added.join(', ')} – braucht deine Bestätigung.`);
-  if (d.scopes_removed.length) s.push(`Weniger Berechtigungen: ${d.scopes_removed.join(', ')}.`);
-  if (d.entries_added.length) s.push(`Neu: ${d.entries_added.join(', ')}.`);
-  if (d.entries_removed.length) s.push(`Entfernt: ${d.entries_removed.join(', ')}.`);
-  if (ui.added || ui.removed) s.push(`Oberfläche: ${ui.added} Zeilen neu, ${ui.removed} entfernt.`);
-  if (server.added || server.removed) s.push(`Server-Logik: ${server.added} Zeilen neu, ${server.removed} entfernt.`);
-  if (steps_changed) s.push('Die deklarativen Schritte wurden angepasst.');
-  if (!s.length) s.push('Keine inhaltliche Änderung gegenüber der Vorversion.');
+  if (d.scopes_added.length) s.push(`${d.scopes_added.length === 1 ? 'New permission' : 'New permissions'}: ${d.scopes_added.join(', ')} – requires your confirmation.`);
+  if (d.scopes_removed.length) s.push(`Fewer permissions: ${d.scopes_removed.join(', ')}.`);
+  if (d.entries_added.length) s.push(`New: ${d.entries_added.join(', ')}.`);
+  if (d.entries_removed.length) s.push(`Removed: ${d.entries_removed.join(', ')}.`);
+  if (ui.added || ui.removed) s.push(`Interface: ${ui.added} new rows, ${ui.removed} removed.`);
+  if (server.added || server.removed) s.push(`Server logic: ${server.added} new lines, ${server.removed} removed.`);
+  if (steps_changed) s.push('The declarative steps have been adjusted.');
+  if (!s.length) s.push('There are no changes to the content compared with the previous version.');
   return d;
 }

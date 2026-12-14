@@ -1,6 +1,8 @@
 import type { App, Module } from '../core/app.js';
 import { HttpError } from '../core/http.js';
+import { appMeta } from '../services/app-kit.js';
 import { connectorFetch, readJson, registerConnector, type ConnectorConfig } from '../services/connectors.js';
+import { registerActionMeta } from '../services/wfx-kit.js';
 
 /**
  * Artemis Fusion: native Treg connector (Apps → Direkt-Verbindungen).
@@ -50,7 +52,7 @@ async function test(app: App, cfg: ConnectorConfig): Promise<string> {
 function cfgOrThrow(app: App, locationId: string): ConnectorConfig {
   const cfg: ConnectorConfig | null = app.services.connectorConfig?.(locationId, 'treg') ?? null;
   if (!cfg?.base_url) {
-    throw new HttpError(400, 'Treg ist nicht eingerichtet (Apps → Direkt-Verbindungen → Treg).');
+    throw new HttpError(400, 'Treg is not configured (Apps → Direct connections → Treg).');
   }
   return cfg;
 }
@@ -106,6 +108,19 @@ export const connectorTregModule: Module = {
         },
       },
     });
+    registerActionMeta(app, [
+      appMeta('Treg', {
+        type: 'treg_catalog_search',
+        label: 'Treg: search catalogue',
+        summary: 'Searches the Treg intelligence provider and capability catalogue.',
+        doc: 'Queries `/catalog/search` on your configured Treg instance. Uses the Treg connection saved under Apps → Direct connections.',
+        icon: 'sparkles',
+        needs: 'Apps → Direct connections → Treg',
+        keywords: 'treg intelligence catalogue provider search enrich',
+        fields: [{ key: 'query', label: 'Search query', type: 'text', default: 'enrich', required: true }],
+        sample: { query: 'enrich' },
+      }),
+    ]);
 
     // Location-scoped read APIs for the Intelligence UI (credentials never returned).
     app.router.get('/api/treg/health', 'location', async (ctx) => {

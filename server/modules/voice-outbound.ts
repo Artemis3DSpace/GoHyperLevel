@@ -105,16 +105,16 @@ const TOOLS: Tool[] = [
 ];
 
 const TRIGGER_META: TriggerMeta[] = [
-  { type: 'voice_ai_call.answered', label: 'KI-Anruf: angenommen', summary: 'Ein ausgehender KI-Anruf wurde von einer Person angenommen (ohne Terminbuchung).' },
-  { type: 'voice_ai_call.booked', label: 'KI-Anruf: Termin gebucht', summary: 'Im ausgehenden KI-Anruf wurde ein Termin gebucht.' },
-  { type: 'voice_ai_call.no_answer', label: 'KI-Anruf: nicht erreicht', summary: 'Der ausgehende KI-Anruf wurde nicht angenommen (keine Antwort, besetzt, abgelehnt, fehlgeschlagen).' },
-  { type: 'voice_ai_call.voicemail', label: 'KI-Anruf: Mailbox', summary: 'Beim ausgehenden KI-Anruf ging die Mailbox ran (Anrufbeantworter erkannt).' },
+  { type: 'voice_ai_call.answered', label: 'AI call: answered', summary: 'An outbound AI call was answered by a person (without a booking being made).' },
+  { type: 'voice_ai_call.booked', label: 'AI call: Appointment booked', summary: 'An appointment was booked during the outgoing AI call.' },
+  { type: 'voice_ai_call.no_answer', label: 'AI call: not reached', summary: 'The outgoing AI call was not answered (no answer, line busy, call rejected, call failed).' },
+  { type: 'voice_ai_call.voicemail', label: 'AI call: Voicemail', summary: 'When I made an AI call, the voicemail picked up (answering machine detected).' },
 ].map((t) => ({
   ...t,
   category: 'messages',
-  doc: '{{event.goal}} ist das Ziel (qualify, book, remind), {{event.summary}} die Zusammenfassung des Gesprächs, {{event.outcome}} das Ergebnis des Agenten, {{event.appointmentId}} der gebuchte Termin. Typisch: nicht erreicht → in zwei Tagen noch einmal anrufen oder SMS; Termin gebucht → Bestätigung.',
+  doc: '{{event.goal}} is the objective (qualify, book, remind), {{event.summary}} is the summary of the conversation, {{event.outcome}} is the agent’s result, and {{event.appointmentId}} is the appointment booked. Typical: no answer → call back or send a text message in two days; appointment booked → confirmation.',
   fields: [],
-  sample: { goal: 'book', result: t.type.split('.')[1], summary: 'Kontakt möchte ein Angebot, Termin am Dienstag gebucht.', outcome: 'booked', callId: 'c1' },
+  sample: { goal: 'book', result: t.type.split('.')[1], summary: 'Contact: would like a quote; appointment booked for Tuesday.', outcome: 'booked', callId: 'c1' },
   keywords: 'ki anruf ausgehend voice ai telefon agent outbound',
 }));
 
@@ -372,24 +372,24 @@ export const voiceOutboundModule: Module = {
       {
         meta: {
           type: 'voice_ai_call',
-          label: 'KI-Anruf starten (Voice AI)',
+          label: 'Start an AI call (Voice AI)',
           category: 'messaging',
           icon: 'phone',
-          summary: 'Der KI-Telefonagent ruft den Kontakt an – qualifizieren, Termin vereinbaren oder an einen Termin erinnern.',
-          doc: 'Ruft über Twilio an; nimmt eine Person ab, führt der KI-Telefonagent das Gespräch nach Ziel und Leitfaden (mit eigener Stimme über den Live-Stream, wenn unter Stimme eingerichtet). Vorher prüft der Server dieselben Regeln wie der Power-Dialer: Nicht stören, Einwilligung (ein automatisierter Anruf braucht nach § 7 Abs. 2 UWG eine bestätigte Telefon-Einwilligung – außer bei der Termin-Erinnerung), Anrufzeiten und Feiertage, dazu das Tageslimit. Nicht erlaubt → kein Anruf, der Schritt meldet den Grund. Das Ergebnis startet die Auslöser „KI-Anruf: angenommen / Termin gebucht / nicht erreicht / Mailbox“.',
-          needs: 'Einstellungen → Telefonie (Twilio) und KI-Telefonagent',
+          summary: 'The AI telephone agent calls the contact – to qualify them, arrange an appointment or remind them of an appointment.',
+          doc: 'Calls via Twilio; if a person answers, the AI telephone agent conducts the conversation according to the target and script (using its own voice via the live stream, if ‘Voice’ is set up). Beforehand, the server checks the same rules as the Power Dialler: Do Not Disturb, consent (an automated call requires confirmed telephone consent under Section 7(2) of the UWG – except for appointment reminders), call times and public holidays, as well as the daily limit. Not permitted → no call; the step reports the reason. The result triggers the actions ‘AI call: answered / appointment booked / unreachable / voicemail’.',
+          needs: 'Settings → Telephony (Twilio) and AI Phone Agent',
           fields: [
-            { key: 'goal', label: 'Ziel', type: 'select', options: Object.entries(GOALS).map(([k, g]): [string, string] => [k, g.label]), default: 'qualify' },
-            { key: 'script', label: 'Leitfaden / Prompt', type: 'textarea', placeholder: 'z. B. Frag nach Größe der Wohnung und Wunschtermin; biete die Erstberatung kostenlos an.' },
-            { key: 'greeting', label: 'Erster Satz (optional)', type: 'text', help: 'Leer = Standard je Ziel. Platzhalter wie {{contact.first_name}} gehen.' },
-            { key: 'voicemail_text', label: 'Mailbox-Nachricht (optional)', type: 'textarea', help: 'Wird gesprochen, wenn ein Anrufbeantworter abnimmt. Leer = auflegen.' },
-            { key: 'caller_id', label: 'Absendernummer (optional)', type: 'text', placeholder: '+49…', help: 'Eine Twilio-Nummer oder eine bestätigte eigene Nummer; leer = Standard.' },
+            { key: 'goal', label: 'Target', type: 'select', options: Object.entries(GOALS).map(([k, g]): [string, string] => [k, g.label]), default: 'qualify' },
+            { key: 'script', label: 'Leitfaden / Prompt', type: 'textarea', placeholder: 'For example, ask about the size of the flat and their preferred date; offer the initial consultation free of charge.' },
+            { key: 'greeting', label: 'Erster Satz (optional)', type: 'text', help: 'Blank = default for each destination. Placeholders such as {{contact.first_name}} work.' },
+            { key: 'voicemail_text', label: 'Mailbox message (optional)', type: 'textarea', help: 'This is said when an answering machine picks up. Blank = hang up.' },
+            { key: 'caller_id', label: 'Absendernummer (optional)', type: 'text', placeholder: '+49…', help: 'A Twilio number or a verified number of your own; blank = default.' },
           ],
-          sample: { goal: 'book', script: 'Biete einen Beratungstermin vor Ort an.', voicemail_text: 'Hallo {{contact.first_name}}, wir melden uns wegen Ihrer Anfrage – rufen Sie gern zurück.' },
+          sample: { goal: 'book', script: 'Biete einen Beratungstermin vor Ort an.', voicemail_text: 'Hello {{contact.first_name}}, we’re getting in touch regarding your enquiry – please feel free to ring us back.' },
           keywords: 'anruf ki voice ai telefon outbound qualifizieren termin erinnerung',
         },
         run: async (run, step, vars) => {
-          if (!run.contact_id) throw new Error('Kein Kontakt');
+          if (!run.contact_id) throw new Error('No contact');
           const r = await start(run.location_id, {
             contactId: run.contact_id,
             goal: String(step.goal ?? 'qualify'),
