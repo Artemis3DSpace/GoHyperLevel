@@ -38,7 +38,7 @@ export const livechatModule: Module = {
     const settingsOf = (locId: string) => {
       const loc = app.location(locId);
       if (!loc) return undefined;
-      return { loc, chat: { enabled: false, title: 'Fragen? Schreib uns!', greeting: 'Hallo 👋 Wie können wir helfen?', color: '#2563eb', ask_email: true, ...(loc.settings.chat ?? {}) } };
+      return { loc, chat: { enabled: false, title: 'Questions? Write to us!', greeting: 'Hello 👋 How can we help?', color: '#2563eb', ask_email: true, ...(loc.settings.chat ?? {}) } };
     };
 
     router.get('/chat/:loc/widget.js', 'public', (ctx) => {
@@ -47,12 +47,12 @@ export const livechatModule: Module = {
       const color = /^#[0-9a-f]{6}$/i.test(s.chat.color) ? s.chat.color : '#2563eb';
       const js = `(function(){if(window.__pghlChat)return;window.__pghlChat=1;
 var cur=document.currentScript,base=cur?new URL(cur.src).origin:location.origin,loc=${jsonForScript(ctx.params.loc)};
-var b=document.createElement('button');b.type='button';b.setAttribute('aria-label','Chat öffnen');b.setAttribute('aria-expanded','false');b.innerHTML='💬';
+var b=document.createElement('button');b.type='button';b.setAttribute('aria-label','Open chat');b.setAttribute('aria-expanded','false');b.innerHTML='💬';
 b.style.cssText='position:fixed;right:20px;bottom:20px;width:58px;height:58px;border-radius:50%;border:0;background:${color};color:#fff;font-size:26px;cursor:pointer;box-shadow:0 8px 24px rgba(0,0,0,.25);z-index:2147483646';
 var f=document.createElement('iframe');f.title='Chat';
 var src=function(){return base+'/chat/'+encodeURIComponent(loc)+'/frame?page='+encodeURIComponent(location.href)+'&a='+encodeURIComponent(window.pghlAttr||'')+'&r='+encodeURIComponent(document.referrer||'')};
 f.style.cssText='position:fixed;right:20px;bottom:90px;width:360px;max-width:calc(100vw - 40px);height:520px;max-height:calc(100vh - 120px);border:0;border-radius:14px;box-shadow:0 12px 40px rgba(0,0,0,.25);z-index:2147483647;display:none;background:#fff';
-b.onclick=function(){if(!f.src)f.src=src();var open=f.style.display==='none';f.style.display=open?'block':'none';b.innerHTML=open?'✕':'💬';b.setAttribute('aria-label',open?'Chat schließen':'Chat öffnen');b.setAttribute('aria-expanded',String(open))};
+b.onclick=function(){if(!f.src)f.src=src();var open=f.style.display==='none';f.style.display=open?'block':'none';b.innerHTML=open?'✕':'💬';b.setAttribute('aria-label',open?'Close chat':'Open chat');b.setAttribute('aria-expanded',String(open))};
 document.body.appendChild(f);document.body.appendChild(b);})();`;
       const r = text(js, 'text/javascript; charset=utf-8');
       r.headers['cache-control'] = 'public, max-age=300';
@@ -61,16 +61,16 @@ document.body.appendChild(f);document.body.appendChild(b);})();`;
 
     router.get('/chat/:loc/frame', 'public', (ctx) => {
       const s = settingsOf(ctx.params.loc);
-      if (!s || !s.chat.enabled) return html('<p>Chat ist aus.</p>', 404);
+      if (!s || !s.chat.enabled) return html('<p>Chat is off.</p>', 404);
       const cfg = { loc: ctx.params.loc, greeting: s.chat.greeting, askEmail: !!s.chat.ask_email, page: ctx.query.get('page') ?? '', attr: ctx.query.get('a') ?? '', ref: ctx.query.get('r') ?? '' };
       const body = `
 <div id="app" style="display:flex;flex-direction:column;height:100vh">
   <div style="background:var(--brand);color:#fff;padding:14px 16px"><strong>${escapeHtml(s.chat.title)}</strong><div style="font-size:12px;opacity:.85">${escapeHtml(s.loc.name)}</div></div>
   <div id="msgs" role="log" aria-live="polite" style="flex:1;overflow-y:auto;padding:12px;display:flex;flex-direction:column;gap:8px;background:#f9fafb"></div>
   <form id="who" style="padding:10px;border-top:1px solid var(--line)" hidden>
-    <input name="name" placeholder="Dein Name" aria-label="Dein Name" autocomplete="name" style="margin-bottom:6px"><input name="email" type="email" placeholder="E-Mail (für die Antwort)" aria-label="E-Mail (für die Antwort)" autocomplete="email" style="margin-bottom:6px">
+    <input name="name" placeholder="Your name" aria-label="Your name" autocomplete="name" style="margin-bottom:6px"><input name="email" type="email" placeholder="Email (for the reply)" aria-label="Email (for the reply)" autocomplete="email" style="margin-bottom:6px">
   </form>
-  <form id="f" style="display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)"><input id="t" placeholder="Nachricht…" aria-label="Nachricht" autocomplete="off" required><button aria-label="Senden">➤</button></form>
+  <form id="f" style="display:flex;gap:6px;padding:10px;border-top:1px solid var(--line)"><input id="t" placeholder="Message…" aria-label="Message" autocomplete="off" required><button aria-label="Send">➤</button></form>
 </div>
 <style>.m{max-width:80%;padding:8px 11px;border-radius:12px;white-space:pre-wrap;word-break:break-word;font-size:14px}.in{align-self:flex-end;background:var(--brand);color:#fff}.out{align-self:flex-start;background:#fff;border:1px solid var(--line)}.ui{align-self:stretch;background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px;font-size:14px}</style>
 <script src="/a2ui-renderer.js"></script>
@@ -79,7 +79,7 @@ var C=${jsonForScript(cfg)},key='pghl_chat_'+C.loc,vis=null,last='';
 try{vis=localStorage.getItem(key)}catch(e){}
 var box=document.getElementById('msgs'),who=document.getElementById('who');
 function add(dir,txt){var d=document.createElement('div');d.className='m '+dir;d.textContent=txt;box.appendChild(d);box.scrollTop=box.scrollHeight}
-async function a2(msg){var r=await fetch('/api/public/chat/'+C.loc+'/a2ui',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({visitor:vis,message:msg})});var j=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(j.error||'Das ging gerade nicht.');return j}
+async function a2(msg){var r=await fetch('/api/public/chat/'+C.loc+'/a2ui',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({visitor:vis,message:msg})});var j=await r.json().catch(function(){return{}});if(!r.ok)throw new Error(j.error||'That did not work just now.');return j}
 function ui(msgs){if(!window.HLA2UI)return;var d=document.createElement('div');d.className='ui';box.appendChild(d);window.HLA2UI.mount(d,msgs,{send:function(m){return a2(m).then(function(j){setTimeout(poll,300);return j.messages||[]})},callAgent:function(m){return a2(m).then(function(j){return j.message})}});box.scrollTop=box.scrollHeight}
 add('out',C.greeting);
 if(C.askEmail&&!vis)who.hidden=false;

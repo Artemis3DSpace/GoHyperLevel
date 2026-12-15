@@ -43,23 +43,23 @@ export const DEFAULT_CMP: CmpSettings = {
   enabled: false,
   layout: 'box',
   position: 'left',
-  title: 'Wir respektieren deine Privatsphäre',
-  text: 'Wir verwenden Cookies und ähnliche Technologien. Manche sind technisch notwendig, andere helfen uns, die Seite zu verbessern (Statistik), Inhalte von Drittanbietern zu zeigen (z. B. Videos) oder Werbung zu messen. Du entscheidest – und kannst deine Wahl jederzeit ändern.',
-  accept_all: 'Alle akzeptieren',
-  reject_all: 'Nur notwendige',
-  customize: 'Einstellungen',
-  save: 'Auswahl speichern',
+  title: 'We respect your privacy',
+  text: 'We use cookies and similar technologies. Some are technically necessary, while others help us improve the site (statistics), show third-party content (e.g. videos), or measure advertising. You decide – and you can change your choice anytime.',
+  accept_all: 'Accept all',
+  reject_all: 'Necessary only',
+  customize: 'Settings',
+  save: 'Save selection',
   policy_url: '',
-  policy_label: 'Datenschutzerklärung',
+  policy_label: 'Privacy policy',
   imprint_url: '',
   categories: {
-    necessary: { label: 'Notwendig', description: 'Technisch erforderlich, z. B. für Formulare, Sicherheit und deine Cookie-Auswahl. Immer aktiv.' },
-    statistics: { label: 'Statistik', description: 'Hilft uns zu verstehen, wie die Seite genutzt wird – auch unser eigener Reichweiten-Cookie.' },
-    marketing: { label: 'Marketing', description: 'Misst den Erfolg von Werbung und ermöglicht passende Anzeigen auf anderen Seiten.' },
-    external_media: { label: 'Externe Medien', description: 'Videos, Karten und Dienste von Drittanbietern (z. B. YouTube, Google Maps). Dabei wird deine IP-Adresse an den Anbieter übertragen.' },
+    necessary: { label: 'Necessary', description: 'Technically required, e.g. for forms, security and your cookie choice. Always active.' },
+    statistics: { label: 'Statistics', description: 'Helps us understand how the site is used – including our own reach cookie.' },
+    marketing: { label: 'Marketing', description: 'Measures the success of advertising and enables relevant ads on other sites.' },
+    external_media: { label: 'External media', description: 'Videos, maps and services from third parties (e.g. YouTube, Google Maps). Your IP address is transmitted to the provider.' },
   },
   colors: { bg: '#ffffff', text: '#111827', accent: '#2563eb', accent_text: '#ffffff' },
-  reopen: { enabled: true, label: 'Cookie-Einstellungen' },
+  reopen: { enabled: true, label: 'Cookie settings' },
   consent_mode: true,
   unknown_scripts: 'block',
   expiry_days: 180,
@@ -363,7 +363,7 @@ export function blockEmbeds(html: string, o: BlockOptions): { html: string; bloc
     const link = cat === 'necessary' ? '' : (o.allowLink?.(cat as Optional) ?? '#');
     const w = attrOf(a, 'width');
     const style = `${w && /^\d{2,4}$/.test(w) ? `max-width:${w}px;` : ''}`;
-    return `<div class="pghl-cmp-ph" data-category="${cat}" data-src="${escapeHtml(src)}" style="${style}"><p>Dieser Inhalt${host ? ` von <strong>${escapeHtml(host)}</strong>` : ''} wird erst nach deiner Zustimmung geladen.</p><a class="pghl-cmp-btn" href="${escapeHtml(link)}" rel="nofollow">${escapeHtml(label)} erlauben</a></div>`;
+    return `<div class="pghl-cmp-ph" data-category="${cat}" data-src="${escapeHtml(src)}" style="${style}"><p>This content${host ? ` from <strong>${escapeHtml(host)}</strong>` : ''} is only loaded after your consent.</p><a class="pghl-cmp-btn" href="${escapeHtml(link)}" rel="nofollow">Allow ${escapeHtml(label)}</a></div>`;
   });
   return { html: out, blocked };
 }
@@ -470,5 +470,5 @@ export function applyCmp(page: string, o: PageOptions): { html: string; blocked:
 /** The full preview page for the editor (no real actions, a made-up page behind the banner). */
 export function previewHtml(s: CmpSettings, choice: Choice): string {
   const u: BannerUrls = { action: () => '#', formAction: '#', hidden: [] };
-  return `<!doctype html><html lang="de"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Vorschau</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#f9fafb;color:#111827}.demo{max-width:720px;margin:0 auto;padding:60px 20px}.demo h1{font-size:34px}.demo p{color:#6b7280;font-size:18px}</style></head><body><div class="demo"><h1>Deine Seite</h1><p>So sieht das Banner für Besucher aus. Die Buttons sind in der Vorschau ohne Funktion.</p><div class="pghl-cmp-ph" style="max-width:420px"><p>Dieser Inhalt von <strong>youtube-nocookie.com</strong> wird erst nach deiner Zustimmung geladen.</p><a class="pghl-cmp-btn" href="#">${escapeHtml(s.categories.external_media.label)} erlauben</a></div></div>${cmpCss(s)}${bannerHtml(s, choice, u)}</body></html>`;
+  return `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Preview</title><style>body{margin:0;font-family:system-ui,sans-serif;background:#f9fafb;color:#111827}.demo{max-width:720px;margin:0 auto;padding:60px 20px}.demo h1{font-size:34px}.demo p{color:#6b7280;font-size:18px}</style></head><body><div class="demo"><h1>Your site</h1><p>This is how the banner looks to visitors. The buttons are inactive in the preview.</p><div class="pghl-cmp-ph" style="max-width:420px"><p>This content from <strong>youtube-nocookie.com</strong> is only loaded after your consent.</p><a class="pghl-cmp-btn" href="#">Allow ${escapeHtml(s.categories.external_media.label)}</a></div></div>${cmpCss(s)}${bannerHtml(s, choice, u)}</body></html>`;
 }

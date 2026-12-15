@@ -1,7 +1,7 @@
 /** Small pieces shared by the "Consent & legal" pages. */
 
 export const LEGAL_NOTE =
-  'Not legal advice – please check. All texts and defaults here are templates under German law (GDPR, UWG, TDDDG, BGB). Have them reviewed by a solicitor or your data-protection officer.';
+  'Not legal advice – please review before use. All texts and defaults here are general compliance templates (e.g. GDPR and international e-privacy rules) and must be adapted to your applicable local laws and reviewed by a qualified legal adviser or data-protection officer.';
 
 export function LegalNotice() {
   return (

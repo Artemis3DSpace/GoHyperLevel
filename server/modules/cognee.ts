@@ -73,7 +73,7 @@ const MIGRATION = `
   END;
 `;
 
-export const ACCESS_CONTROL_HINT = 'Auf dem Cognee-Server muss ENABLE_BACKEND_ACCESS_CONTROL=true gesetzt sein – nur dann liegt jedes Dataset getrennt und jeder Cognee-Nutzer sieht nur seine eigenen.';
+export const ACCESS_CONTROL_HINT = 'ENABLE_BACKEND_ACCESS_CONTROL=true must be set on the Cognee server – only then is each dataset kept separate and each Cognee user sees only their own.';
 
 const MEMORY_MAX = 4000;
 const ASKS_PER_MINUTE = 30;
@@ -195,15 +195,15 @@ export function governanceStatus(app: App, loc: string) {
   if (conn && posture?.state === 'open') {
     warnings.push({
       level: 'critical',
-      text: `Der Cognee-Server antwortet ohne Anmeldung – die Zugriffskontrolle (ENABLE_BACKEND_ACCESS_CONTROL=true) ist aus, die Daten verschiedener Sub-Accounts liegen dort nicht getrennt. ${conn.allow_open_server ? 'Die Agentur hat das Übertragen trotzdem erlaubt.' : 'Es wird nichts übertragen, bis das behoben ist.'}`,
+      text: `The Cognee server responds without sign-in – access control (ENABLE_BACKEND_ACCESS_CONTROL=true) is off, and data from different sub-accounts is not separated there. ${conn.allow_open_server ? 'The agency allowed transfers anyway.' : 'Nothing is transferred until this is fixed.'}`,
     });
   } else if (conn && (!posture || posture.state === 'unknown')) {
-    warnings.push({ level: 'warning', text: `Ob die Zugriffskontrolle auf dem Cognee-Server aktiv ist, konnte nicht geprüft werden. ${ACCESS_CONTROL_HINT}` });
+    warnings.push({ level: 'warning', text: `Could not verify whether access control is active on the Cognee server. ${ACCESS_CONTROL_HINT}` });
   }
-  if (s.enabled && !conn) warnings.push({ level: 'warning', text: 'Der Cognee-Server ist noch nicht eingerichtet – die Agentur trägt ihn unter Agentur → Integrationen → Einrichtung ein. Bis dahin wird nichts übertragen.' });
+  if (s.enabled && !conn) warnings.push({ level: 'warning', text: 'The Cognee server is not set up yet – the agency enters it under Agency → Integrations → Setup. Nothing is transferred until then.' });
   const personal = types.filter((t) => t.active && t.personal).map((t) => t.label);
-  if (personal.length) warnings.push({ level: 'info', text: `Personenbezogene Daten werden geteilt: ${personal.join(', ')}. Auftragsverarbeitung und Rechtsgrundlage sollten geklärt sein.` });
-  if (failing) warnings.push({ level: 'warning', text: `${failing} Löschung(en) in Cognee sind noch nicht durch – sie werden automatisch wiederholt.` });
+  if (personal.length) warnings.push({ level: 'info', text: `Personal data is shared: ${personal.join(', ')}. DPA and legal basis should be clarified.` });
+  if (failing) warnings.push({ level: 'warning', text: `${failing} deletion(s) in Cognee are still pending – they are retried automatically.` });
   // Our own lines carry a summary; the generic "route was called" lines of the audit hook do not and are left out here.
   const audit = app.db.all(`SELECT at, action, actor, summary FROM audit_log WHERE location_id = ? AND action LIKE 'cognee.%' AND summary != '' ORDER BY at DESC LIMIT 12`, loc);
   return {

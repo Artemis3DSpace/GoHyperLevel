@@ -16,15 +16,15 @@ const BASE = 'https://api.hubapi.com';
 export const HUBSPOT_PARTS = ['owners', 'contacts', 'companies', 'deals', 'notes', 'tasks', 'engagements', 'tickets', 'lists'] as const;
 export type HubSpotPart = (typeof HUBSPOT_PARTS)[number];
 export const PART_LABELS: Record<HubSpotPart, string> = {
-  owners: 'Owner → Nutzer (per E-Mail)',
-  contacts: 'Kontakte inkl. Eigenschaften → eigene Felder',
-  companies: 'Firmen',
-  deals: 'Deals mit Pipelines und Stufen',
-  notes: 'Notizen',
-  tasks: 'Aufgaben',
+  owners: 'Owners → Users (by email)',
+  contacts: 'Contacts incl. properties → custom fields',
+  companies: 'Companies',
+  deals: 'Deals with pipelines and stages',
+  notes: 'Notes',
+  tasks: 'Tasks',
   engagements: 'Calls, emails, meetings → activities',
-  tickets: 'Tickets (wenn ein Helpdesk-Modul da ist)',
-  lists: 'Listen → Tags',
+  tickets: 'Tickets (if a helpdesk module is installed)',
+  lists: 'Lists → Tags',
 };
 
 /** Steps in run order; a part may have several (engagements = calls, emails, meetings). */

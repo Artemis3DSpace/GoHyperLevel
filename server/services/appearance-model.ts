@@ -212,19 +212,19 @@ export interface Profile {
 export const PROFILES: Profile[] = [
   {
     id: 'agency',
-    label: 'Agentur',
+    label: 'Agency',
     text: 'Serve clients: inbox, pipeline, campaigns, sites, reports and invoices.',
     visible: ['boards', 'workspace', 'reports', 'project', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'opportunities', 'sales', 'tasks', 'pm', 'time', 'canvas', 'wiki', 'team-chat', 'campaigns', 'ads', 'workflows', 'social', 'video-studio', 'ki-studio', 'ai-studio', 'attribution', 'webinars', 'comment-dm', 'funnels', 'forms', 'invoices', 'contracts', 'products', 'dunning', 'calc', 'profit', 'reviews', 'accounting', 'agents', 'werkstatt', 'marktplatz', 'apps', 'academy'],
   },
   {
     id: 'coach',
-    label: 'Coach & Kurse',
+    label: 'Coach & Courses',
     text: 'Sell knowledge: courses, community, appointments, funnels, email and payments.',
     visible: ['boards', 'workspace', 'reports', 'conversations', 'calendars', 'contacts', 'opportunities', 'sales', 'tasks', 'surveys', 'campaigns', 'ads', 'workflows', 'social', 'ki-studio', 'ai-studio', 'webinars', 'comment-dm', 'funnels', 'forms', 'courses', 'quizzes', 'community', 'invoices', 'products', 'payment-plans', 'dunning', 'calc', 'reviews', 'accounting', 'agents', 'apps', 'academy'],
   },
   {
     id: 'local',
-    label: 'Lokales Business / Handwerk',
+    label: 'Local Business / Trades',
     text: 'Enquiries, appointments, quotes and invoices, plus reviews and a simple website.',
     visible: ['boards', 'workspace', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'opportunities', 'sales', 'tasks', 'pm', 'time', 'campaigns', 'ads', 'workflows', 'social', 'funnels', 'forms', 'invoices', 'contracts', 'products', 'dunning', 'calc', 'profit', 'reviews', 'accounting', 'inventory', 'personal', 'apps', 'academy'],
   },
@@ -236,11 +236,11 @@ export const PROFILES: Profile[] = [
   },
   {
     id: 'sales',
-    label: 'Vertriebsteam',
+    label: 'Sales Team',
     text: 'Pipeline, calls, companies and objects, lead scoring, contracts and analytics.',
     visible: ['boards', 'workspace', 'reports', 'conversations', 'calls', 'calendars', 'contacts', 'companies', 'objects', 'opportunities', 'sales', 'tasks', 'team-chat', 'campaigns', 'workflows', 'attribution', 'lead-scoring', 'invoices', 'contracts', 'products', 'dunning', 'agents', 'apps', 'academy'],
   },
-  { id: 'all', label: 'Alles', text: 'Hide nothing — all areas stay in the menu.', visible: [...MODULE_IDS] },
+  { id: 'all', label: 'All', text: 'Hide nothing — all areas stay in the menu.', visible: [...MODULE_IDS] },
 ];
 export const PROFILE_IDS = PROFILES.map((p) => p.id);
 

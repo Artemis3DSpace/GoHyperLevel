@@ -294,7 +294,7 @@ export function GoogleReviewSettings() {
       {s.write_review_url && (
         <>
           <hr />
-          <Field label="Direct “Write a review” link" hint="For the public review profile above: happy customers land directly on the Google review form.">
+          <Field label="Direct “Write a review” link" hint="For the public review profile above: satisfied customers are taken directly to the Google review form.">
             <ShareLink url={s.write_review_url} title="Write a Google review" />
           </Field>
         </>

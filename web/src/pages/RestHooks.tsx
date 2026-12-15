@@ -10,7 +10,7 @@ const SOURCE: Record<string, string> = { zapier: 'Zapier', make: 'Make', n8n: 'n
 const HOOK_STATUS: Record<string, [string, 'green' | 'gray' | 'red']> = { active: ['active', 'green'], paused: ['paused', 'gray'], disabled: ['deaktiviert', 'red'] };
 const DELIVERY: Record<string, [string, 'green' | 'yellow' | 'red' | 'gray' | 'blue']> = {
   success: ['delivered', 'green'],
-  retrying: ['wird wiederholt', 'yellow'],
+  retrying: ['is repeated', 'yellow'],
   pending: ['running', 'blue'],
   failed: ['failed', 'red'],
   gone: ['410 Gone', 'red'],
@@ -21,21 +21,21 @@ function NewHook({ triggers, onClose, onDone }: { triggers: any[]; onClose: () =
   const [f, setF] = useState<any>({ event: 'contact.created', target_url: '', label: '', filters: {} });
   const t = triggers.find((x) => x.key === f.event);
   const save = async () => {
-    const r = await act(() => api.post('/api/hooks', { ...f, source: 'api' }), 'Abo angelegt');
+    const r = await act(() => api.post('/api/hooks', { ...f, source: 'api' }), 'Subscription created');
     if (r) onDone();
   };
   return (
     <Modal
-      title="Neues Abo"
+      title="New subscription"
       onClose={onClose}
       footer={
         <button className="btn" disabled={!f.target_url} onClick={save}>
-          Abonnieren
+          Subscribe
         </button>
       }
     >
       <p className="muted small" style={{ marginTop: 0 }}>
-        Zapier, Make und n8n legen ihre Abos selbst an. Hier kannst du eine eigene URL von Hand eintragen.
+        Zapier, Make and n8n register their subscriptions automatically. Here you can add a custom URL manually.
       </p>
       <Field label="Trigger">
         <Select value={f.event} onChange={(v) => setF({ ...f, event: v, filters: {} })} options={triggers.map((x) => [x.key, x.label])} />
@@ -63,7 +63,7 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose: () => 
   const [busy, setBusy] = useState(false);
   const retry = async () => {
     setBusy(true);
-    const r = await act(() => api.post(`/api/hooks/deliveries/${id}/retry`, {}), 'Erneut gesendet');
+    const r = await act(() => api.post(`/api/hooks/deliveries/${id}/retry`, {}), 'Resent');
     setBusy(false);
     if (r) (d.setData(r), onChange());
   };
@@ -76,7 +76,7 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose: () => 
       footer={
         x && x.status !== 'pending' ? (
           <button className="btn" disabled={busy} onClick={retry}>
-            <Icon name="refresh" /> Erneut senden
+            <Icon name="refresh" /> Send again
           </button>
         ) : undefined
       }
@@ -91,7 +91,7 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose: () => 
               <Badge tone={DELIVERY[x.status]?.[1] ?? 'gray'}>{DELIVERY[x.status]?.[0] ?? x.status}</Badge>
             </div>
             <div>
-              <span className="muted small">Auslöser</span>
+              <span className="muted small">Trigger</span>
               <code>{x.event}</code>
             </div>
             <div>
@@ -103,11 +103,11 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose: () => 
               {x.response_status ?? '–'}
             </div>
             <div>
-              <span className="muted small">Dauer</span>
+              <span className="muted small">Duration</span>
               {x.duration_ms != null ? `${x.duration_ms} ms` : '–'}
             </div>
             <div>
-              <span className="muted small">Nächster Versuch</span>
+              <span className="muted small">Next attempt</span>
               {x.next_attempt_at ? dt(x.next_attempt_at) : '–'}
             </div>
           </div>
@@ -117,7 +117,7 @@ function DeliveryDetail({ id, onClose, onChange }: { id: string; onClose: () => 
           <pre className="hook-pre">{JSON.stringify(x.payload, null, 2)}</pre>
           {x.response_body ? (
             <>
-              <h3 className="integ-h">Antwort</h3>
+              <h3 className="integ-h">Response</h3>
               <pre className="hook-pre">{x.response_body}</pre>
             </>
           ) : null}
@@ -150,7 +150,7 @@ export function RestHooksPanel() {
           <h2 style={{ margin: 0 }}>REST-Hooks: Zapier, Make & n8n</h2>
           <div className="row" style={{ gap: 6 }}>
             <a className="btn small secondary" data-tour="rest-hooks-docs" href="/api/docs.html" target="_blank" rel="noopener">
-              API-Referenz <Icon name="external" size={13} />
+              API reference <Icon name="external" size={13} />
             </a>
             <button className="btn small" onClick={() => setAdding(true)} disabled={!triggers.data}>
               + Subscription
@@ -158,8 +158,7 @@ export function RestHooksPanel() {
           </div>
         </div>
         <p className="muted small">
-          Sofort-Auslöser für Automatisierungs-Tools: <code>POST /api/hooks</code> abonniert, <code>DELETE /api/hooks/:id</code> bestellt ab. Jede Zustellung trägt <code>x-pghl-signature = sha256(secret + body)</code>, Fehler werden bis zu 6× wiederholt, nach drei
-          Antworten mit 410 wird das Abo deaktiviert.
+          Instant triggers for automation tools: <code>POST /api/hooks</code> subscribes, <code>DELETE /api/hooks/:id</code> unsubscribes. Every delivery carries <code>x-pghl-signature = sha256(secret + body)</code>; errors are retried up to 6×, and after three 410 responses the subscription is disabled.
         </p>
         {!hooks.data ? (
           <Spinner />
@@ -168,8 +167,8 @@ export function RestHooksPanel() {
             <table className="t hook-table">
               <thead>
                 <tr>
-                  <th>Auslöser</th>
-                  <th>Ziel</th>
+                  <th>Trigger</th>
+                  <th>Target</th>
                   <th>Status</th>
                   <th />
                 </tr>
@@ -193,22 +192,22 @@ export function RestHooksPanel() {
                     </td>
                     <td>
                       <Badge tone={HOOK_STATUS[h.status]?.[1] ?? 'gray'}>{HOOK_STATUS[h.status]?.[0] ?? h.status}</Badge>
-                      <div className="muted small">{h.disabled_reason || h.last_status || 'noch nichts gesendet'}</div>
+                      <div className="muted small">{h.disabled_reason || h.last_status || 'Nothing yet sent'}</div>
                     </td>
                     <td className="hook-btns">
-                      <button className="btn small secondary" onClick={() => act(() => api.post(`/api/hooks/${h.id}/test`, {}), 'Beispiel gesendet').then(reloadAll)}>
-                        Testen
+                      <button className="btn small secondary" onClick={() => act(() => api.post(`/api/hooks/${h.id}/test`, {}), 'Example sent').then(reloadAll)}>
+                        Test
                       </button>
                       {h.status === 'active' ? (
                         <button className="btn small ghost" onClick={() => act(() => api.patch(`/api/hooks/${h.id}`, { status: 'paused' })).then(reloadAll)}>
-                          Pausieren
+                          Pause
                         </button>
                       ) : (
-                        <button className="btn small ghost" onClick={() => act(() => api.patch(`/api/hooks/${h.id}`, { status: 'active' }), 'Wieder aktiv').then(reloadAll)}>
-                          Aktivieren
+                        <button className="btn small ghost" onClick={() => act(() => api.patch(`/api/hooks/${h.id}`, { status: 'active' }), 'Active again').then(reloadAll)}>
+                          Activate
                         </button>
                       )}
-                      <button className="btn small ghost" aria-label="Delete subscription" onClick={() => confirmAsk('Abo delete? the Tool bekommt then no Ereignisse mehr.') && act(() => api.del(`/api/hooks/${h.id}`)).then(reloadAll)}>
+                      <button className="btn small ghost" aria-label="Delete subscription" onClick={() => confirmAsk('Delete subscription? The tool will then no longer receive any events.') && act(() => api.del(`/api/hooks/${h.id}`)).then(reloadAll)}>
                         <Icon name="trash" />
                       </button>
                     </td>
@@ -218,16 +217,16 @@ export function RestHooksPanel() {
             </table>
           </div>
         ) : (
-          <Empty>Noch keine Abos. Verbinde Zapier, Make oder n8n mit einem API-Schlüssel – die Abos erscheinen dann hier.</Empty>
+          <Empty>No subscriptions yet. Connect Zapier, Make or n8n with an API key – subscriptions will then appear here.</Empty>
         )}
       </div>
 
       <div className="card" data-tour="rest-hooks-log">
         <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
-          <h2 style={{ margin: 0 }}>Zustell-Protokoll</h2>
+          <h2 style={{ margin: 0 }}>Delivery log</h2>
           <div className="row" style={{ gap: 6, alignItems: 'center' }}>
             <span className="muted small hook-counts">
-              7 Tage: {counts.success ?? 0} zugestellt · {counts.retrying ?? 0} in Wiederholung · {(counts.failed ?? 0) + (counts.gone ?? 0)} fehlgeschlagen
+              7 days: {counts.success ?? 0} delivered · {counts.retrying ?? 0} retrying · {(counts.failed ?? 0) + (counts.gone ?? 0)} failed
             </span>
             <div style={{ width: 180 }}>
               <Select value={status} onChange={setStatus} placeholder="All statuses" options={Object.entries(DELIVERY).map(([k, [l]]) => [k, l])} />
@@ -245,11 +244,11 @@ export function RestHooksPanel() {
               <table className="t hook-table">
                 <thead>
                   <tr>
-                    <th>Zeit</th>
-                    <th>Auslöser</th>
-                    <th>Ziel</th>
+                    <th>Time</th>
+                    <th>Trigger</th>
+                    <th>Target</th>
                     <th>Status</th>
-                    <th className="num">Versuche</th>
+                    <th className="num">Attempts</th>
                     <th className="num">HTTP</th>
                   </tr>
                 </thead>
@@ -275,13 +274,13 @@ export function RestHooksPanel() {
             {log.data.total > log.data.deliveries.length && (
               <p style={{ textAlign: 'center' }}>
                 <button className="btn small secondary" onClick={() => setLimit(Math.min(200, limit + 50))}>
-                  Mehr laden ({log.data.deliveries.length} von {log.data.total})
+                  Load more ({log.data.deliveries.length} of {log.data.total})
                 </button>
               </p>
             )}
           </>
         ) : (
-          <Empty>Noch keine Zustellungen{status ? ' mit diesem Status' : ''}.</Empty>
+          <Empty>No deliveries yet{status ? ' with this status' : ''}.</Empty>
         )}
       </div>
       {adding && triggers.data && <NewHook triggers={triggers.data} onClose={() => setAdding(false)} onDone={() => (setAdding(false), reloadAll())} />}
@@ -295,9 +294,9 @@ function ApiQuickRef() {
   const origin = location.origin;
   return (
     <div className="card" data-tour="api-quickref">
-      <h2>Schnellstart</h2>
+      <h2>Quick start</h2>
       <p className="muted small" style={{ marginTop: 0 }}>
-        Fertige Verbindungen liegen im Repo unter <code>integrations/zapier</code>, <code>integrations/make</code> und <code>integrations/n8n</code>. OpenAPI für Postman, Insomnia oder n8n:
+        Ready-made connections are available in the repository at <code>integrations/zapier</code>, <code>integrations/make</code> and <code>integrations/n8n</code>. OpenAPI for Postman, Insomnia or n8n:
       </p>
       <CodeBox text={`${origin}/api/openapi.json`} />
       <pre className="hook-pre" style={{ marginTop: 10 }}>{`curl -X POST ${origin}/api/hooks \\

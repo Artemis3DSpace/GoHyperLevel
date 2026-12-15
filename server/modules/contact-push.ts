@@ -17,7 +17,7 @@ import { openSecret, sealSecret } from './mail-sync.js';
  */
 
 const CH = 'push';
-const DEFAULTS = { button: 'Benachrichtigungen', title: 'Keine Neuigkeit verpassen', text: 'We will send you a short notification when there is something new. You can unsubscribe anytime in the browser settings.' };
+const DEFAULTS = { button: 'Notifications', title: 'Never miss an update', text: 'We will send you a short notification when there is something new. You can unsubscribe anytime in the browser settings.' };
 
 export interface ContactPushInput {
   contactId: string;
@@ -33,23 +33,23 @@ const SUBSCRIBE_JS = `(function(){
   var loc=b.dataset.loc, key=b.dataset.key, attr=b.dataset.attr||'';
   function say(t,ok){st.textContent=t;st.className=ok?'ok':'';}
   function k(s){s=s.replace(/-/g,'+').replace(/_/g,'/');var r=atob(s+'==='.slice((s.length+3)%4)),a=new Uint8Array(r.length);for(var i=0;i<r.length;i++)a[i]=r.charCodeAt(i);return a;}
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)){btn.disabled=true;say('Dieser Browser unterstützt keine Benachrichtigungen (auf dem iPhone: erst „Zum Home-Bildschirm“).');return;}
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)){btn.disabled=true;say('This browser does not support notifications (on iPhone: tap “Add to Home Screen” first).');return;}
   btn.onclick=function(){
-    btn.disabled=true;say('Einen Moment …');
+    btn.disabled=true;say('One moment…');
     navigator.serviceWorker.register('/push/'+loc+'/sw.js',{scope:'/push/'+loc+'/'}).then(function(reg){
       return Notification.requestPermission().then(function(p){
-        if(p!=='granted')throw new Error('Benachrichtigungen wurden nicht erlaubt.');
+        if(p!=='granted')throw new Error('Notifications were not allowed.');
         return reg.pushManager.getSubscription().then(function(s){return s||reg.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:k(key)});});
       });
     }).then(function(sub){
       return fetch('/api/public/push/'+loc,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({subscription:sub.toJSON(),attr:attr})});
-    }).then(function(r){if(!r.ok)throw new Error('Speichern fehlgeschlagen ('+r.status+')');say('Fertig – du bekommst jetzt Benachrichtigungen. Du kannst dieses Fenster schließen.',true);setTimeout(function(){try{window.close();}catch(e){}},2500);})
-    .catch(function(e){btn.disabled=false;say(e&&e.message?e.message:'Hat nicht geklappt.');});
+    }).then(function(r){if(!r.ok)throw new Error('Saving failed ('+r.status+')');say('Done – you will now receive notifications. You can close this window.',true);setTimeout(function(){try{window.close();}catch(e){}},2500);})
+    .catch(function(e){btn.disabled=false;say(e&&e.message?e.message:'Could not enable notifications.');});
   };
 })();`;
 
 const SW_JS = `self.addEventListener('push',function(e){var d={};try{d=e.data?e.data.json():{};}catch(x){d={body:e.data&&e.data.text()};}
-e.waitUntil(self.registration.showNotification(d.title||'Neuigkeit',{body:d.body||'',icon:d.icon||undefined,tag:d.tag||undefined,data:{url:d.url||''}}));});
+e.waitUntil(self.registration.showNotification(d.title||'Update',{body:d.body||'',icon:d.icon||undefined,tag:d.tag||undefined,data:{url:d.url||''}}));});
 self.addEventListener('notificationclick',function(e){e.notification.close();var u=e.notification.data&&e.notification.data.url;if(u&&/^https:\\/\\//.test(u))e.waitUntil(clients.openWindow(u));});`;
 
 export const contactPushModule: Module = {
@@ -112,7 +112,7 @@ export const contactPushModule: Module = {
     router.get('/push/:loc/subscribe', 'public', (ctx) => {
       const loc = app.location(ctx.params.loc);
       const a = loc ? getAccount(app, loc.id, CH) : undefined;
-      if (!loc || !on(a)) return html('<!doctype html><meta charset="utf-8"><title>Nicht verfügbar</title><p style="font-family:system-ui;padding:24px">Benachrichtigungen sind hier nicht eingerichtet.</p>', 404);
+      if (!loc || !on(a)) return html('<!doctype html><meta charset="utf-8"><title>Unavailable</title><p style="font-family:system-ui;padding:24px">Notifications are not set up here.</p>', 404);
       const c = conf(a);
       const attr = String(ctx.query.get('a') ?? '').slice(0, 200).replace(/[^\w.-]/g, '');
       const color = /^#[0-9a-f]{3,8}$/i.test(String(loc.settings?.branding?.color ?? '')) ? loc.settings.branding.color : '#2563eb';
@@ -123,7 +123,7 @@ h1{font-size:20px;margin:8px 0}p{color:#4b5563;line-height:1.5}button{background
 button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;color:#b91c1c}#st.ok{color:#15803d}.bell{font-size:34px}
 @media (prefers-color-scheme:dark){body{background:#111318;color:#e5e7eb}.card{background:#1b1e25}p{color:#9ca3af}}</style></head>
 <body data-loc="${escapeHtml(loc.id)}" data-key="${escapeHtml(keys.publicKey)}" data-attr="${escapeHtml(attr)}"><main class="card"><div class="bell" aria-hidden="true">🔔</div><h1>${escapeHtml(c.title)}</h1><p>${escapeHtml(c.text)}</p>
-<button id="go" type="button">Benachrichtigungen erlauben</button><div id="st" role="status"></div><p style="font-size:12px;margin-top:18px">${escapeHtml(loc.name)}</p></main>
+<button id="go" type="button">Allow notifications</button><div id="st" role="status"></div><p style="font-size:12px;margin-top:18px">${escapeHtml(loc.name)}</p></main>
 <script src="/push/${escapeHtml(loc.id)}/subscribe.js"></script></body></html>`);
       Object.assign(r.headers, pushHeaders);
       return r;
@@ -196,14 +196,14 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
     const devicesOf = (loc: string, contactId: string) => db.all('SELECT * FROM contact_push_subs WHERE location_id = ? AND contact_id = ?', loc, contactId);
     const pushToContact = async (loc: string, input: ContactPushInput) => {
       const c = getContact(app, loc, input.contactId);
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       const subs = devicesOf(loc, c.id);
-      if (!subs.length) throw bad('Kontakt hat keine Benachrichtigungen erlaubt');
-      const title = String(input.title || app.location(loc)?.name || 'Neuigkeit').trim().slice(0, 80);
+      if (!subs.length) throw bad('Contact has not allowed notifications');
+      const title = String(input.title || app.location(loc)?.name || 'Update').trim().slice(0, 80);
       const body = String(input.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
-      if (!body) throw bad('Nachricht fehlt');
+      if (!body) throw bad('Message is required');
       const url = String(input.url ?? '').trim();
-      if (url && !/^https:\/\/\S{3,1000}$/.test(url)) throw bad('Link muss mit https:// beginnen');
+      if (url && !/^https:\/\/\S{3,1000}$/.test(url)) throw bad('Link must start with https://');
       const rec = recordOutbound(app, loc, c, CH, body, { subject: title, userId: input.userId, source: input.source });
       const payload = JSON.stringify({ title, body, url, tag: `c${rec.id.slice(0, 8)}` });
       let sent = 0;
@@ -219,8 +219,8 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
           db.run(`UPDATE contact_push_subs SET last_ok_at = ?, last_error = '', fails = 0 WHERE id = ?`, now(), s.id);
         }
       }
-      if (!sent) return finishOutbound(app, rec, { ok: false, error: lastError ? `Push fehlgeschlagen: ${lastError}` : 'Kein Gerät erreichbar (Benachrichtigungen abbestellt)' });
-      return { ...finishOutbound(app, rec, { ok: true, activity: `Push gesendet (${sent} ${sent === 1 ? 'Gerät' : 'Geräte'})` }), devices: sent };
+      if (!sent) return finishOutbound(app, rec, { ok: false, error: lastError ? `Push failed: ${lastError}` : 'No device reachable (notifications unsubscribed)' });
+      return { ...finishOutbound(app, rec, { ok: true, activity: `Push sent (${sent} ${sent === 1 ? 'device' : 'devices'})` }), devices: sent };
     };
     app.services.contactPush = pushToContact;
 
@@ -248,10 +248,10 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
         const endpoint = str(s?.endpoint, 'endpoint', { required: true, max: 1000 });
         const p256dh = str(s?.keys?.p256dh, 'p256dh', { required: true, max: 200 });
         const auth = str(s?.keys?.auth, 'auth', { required: true, max: 100 });
-        if (!isPushEndpoint(endpoint)) throw bad('Unbekannter Push-Dienst');
+        if (!isPushEndpoint(endpoint)) throw bad('Unknown push service');
         const pk = fromB64u(p256dh);
-        if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Ungültige Schlüssel');
-        if (db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ?', loc)!.n > 100_000) throw new HttpError(429, 'Zu viele Anmeldungen');
+        if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Invalid keys');
+        if (db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ?', loc)!.n > 100_000) throw new HttpError(429, 'Too many subscriptions');
         db.run(
           `INSERT INTO contact_push_subs (id, location_id, contact_id, visitor_id, endpoint, p256dh, auth, user_agent, created_at) VALUES (?, ?, ?, '', ?, ?, ?, ?, ?)
            ON CONFLICT(location_id, endpoint) DO UPDATE SET p256dh = excluded.p256dh, auth = excluded.auth, contact_id = excluded.contact_id, fails = 0, last_error = ''`,
@@ -265,9 +265,9 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       ...(app.services.messageChannels ?? {}),
       push: (ctx: Ctx) =>
         pushToContact(ctx.locationId, {
-          contactId: str(ctx.body?.contact_id, 'Kontakt', { required: true }),
-          title: str(ctx.body?.subject, 'Titel', { max: 80 }) || undefined,
-          body: str(ctx.body?.body, 'Nachricht', { required: true, max: 1000 }),
+          contactId: str(ctx.body?.contact_id, 'Contact', { required: true }),
+          title: str(ctx.body?.subject, 'Title', { max: 80 }) || undefined,
+          body: str(ctx.body?.body, 'Message', { required: true, max: 1000 }),
           url: str(ctx.body?.url, 'Link', { max: 1000 }) || undefined,
           userId: ctx.user?.id,
           source: typeof ctx.body?.source === 'string' ? ctx.body.source.slice(0, 60) : undefined,
@@ -277,7 +277,7 @@ button:disabled{opacity:.6}#st{min-height:1.5em;margin-top:14px;font-size:14px;c
       ...(app.services.channelStatus ?? {}),
       push: (loc: string, c: { id: string }) => {
         const n = db.get<{ n: number }>('SELECT COUNT(*) n FROM contact_push_subs WHERE location_id = ? AND contact_id = ?', loc, c.id)!.n;
-        return { configured: n > 0 || on(getAccount(app, loc, CH)), reachable: n > 0, devices: n, reason: n ? undefined : 'Kontakt hat keine Benachrichtigungen erlaubt', limit: 300 };
+        return { configured: n > 0 || on(getAccount(app, loc, CH)), reachable: n > 0, devices: n, reason: n ? undefined : 'Contact has not allowed notifications', limit: 300 };
       },
     };
 

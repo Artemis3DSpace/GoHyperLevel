@@ -178,14 +178,14 @@ export const aiConnectionsModule: Module = {
       try {
         const ai = db.get('SELECT data, api_key FROM ai_settings WHERE location_id = ?', locId);
         const k = open(ai?.api_key);
-        if (k) out.push(base('implicit:ai-anthropic', 'anthropic', 'Anthropic (aus dem KI-Assistenten)', k, withDefaults(json(ai?.data, null)).model || CLAUDE_DEFAULT, locId));
+        if (k) out.push(base('implicit:ai-anthropic', 'anthropic', 'Anthropic (from the AI assistant)', k, withDefaults(json(ai?.data, null)).model || CLAUDE_DEFAULT, locId));
       } catch {
         /* no KI-Assistent */
       }
       try {
         const p = db.get('SELECT openai_model, openai_key FROM ai_provider_settings WHERE location_id = ?', locId);
         const k = open(p?.openai_key);
-        if (k) out.push(base('implicit:ai-openai', 'openai', 'OpenAI (aus dem KI-Assistenten)', k, p?.openai_model || OPENAI_DEFAULT, locId));
+        if (k) out.push(base('implicit:ai-openai', 'openai', 'OpenAI (from the AI assistant)', k, p?.openai_model || OPENAI_DEFAULT, locId));
         const a = json<any>(db.get('SELECT value FROM agency_settings WHERE key = ?', 'ai_provider')?.value, {});
         const ak = open(a.openai_key);
         if (ak) out.push(base('implicit:agency-openai', 'openai', 'OpenAI (agency, AI tools)', ak, a.openai_model || OPENAI_DEFAULT, null));
@@ -465,7 +465,7 @@ export const aiConnectionsModule: Module = {
         if (ob[k] === null || ob[k] === '') delete o[k];
         else {
           const v = Number(ob[k]);
-          if (!Number.isFinite(v) || v < 0 || v > 1000) throw bad('Preis je Million Tokens: 0–1000 US-Dollar');
+          if (!Number.isFinite(v) || v < 0 || v > 1000) throw bad('Price per million tokens: 0–1000 US dollars');
           o[k] = v;
         }
       }
@@ -481,20 +481,20 @@ export const aiConnectionsModule: Module = {
               throw bad('HTTP template: not valid JSON.');
             }
           }
-          if (!t || typeof t !== 'object' || Array.isArray(t)) throw bad('HTTP-Vorlage als JSON-Objekt {"url": "…", "body": "…"}');
+          if (!t || typeof t !== 'object' || Array.isArray(t)) throw bad('HTTP template as a JSON object {"url": "…", "body": "…"}');
           const tpl = t as Record<string, unknown>;
-          if (typeof tpl.url !== 'string' || !tpl.url.trim() || tpl.url.length > 500) throw bad('HTTP-Vorlage: „url“ fehlt.');
+          if (typeof tpl.url !== 'string' || !tpl.url.trim() || tpl.url.length > 500) throw bad('HTTP template: “url” is missing.');
           if (JSON.stringify(tpl).length > 16_000) throw bad('HTTP template: at most 16 KB.');
           o.template = tpl;
         }
       }
       if (ob.allow_private !== undefined) {
-        if (ob.allow_private && user.role !== 'admin') throw new HttpError(403, 'Lokale Netze darf nur ein Agentur-Admin freigeben.');
+        if (ob.allow_private && user.role !== 'admin') throw new HttpError(403, 'Only an agency admin can allow local networks.');
         o.allow_private = !!ob.allow_private;
       }
       const label = b.label !== undefined ? str(b.label, 'Name', { max: 80 }) : (cur?.label ?? '');
       let baseUrl: string = cur?.base_url ?? '';
-      if (b.base_url !== undefined) baseUrl = str(b.base_url, 'Adresse', { max: 300 }).replace(/\/+$/, '');
+      if (b.base_url !== undefined) baseUrl = str(b.base_url, 'Address', { max: 300 }).replace(/\/+$/, '');
       if (preset.customUrl) {
         if (!baseUrl) baseUrl = preset.baseUrl;
         if (!baseUrl) throw bad(provider === 'azure' ? 'Please enter the Azure resource address (https://<name>.openai.azure.com).' : 'Please enter the server address (e.g. https://…/v1).');
@@ -506,7 +506,7 @@ export const aiConnectionsModule: Module = {
       else baseUrl = '';
       let authStyle: AuthStyle = cur?.auth_style ?? preset.auth;
       if (b.auth_style !== undefined) {
-        if (!AUTH_STYLES.includes(b.auth_style)) throw bad('Anmeldung: bearer, x-api-key, key, header, query oder none');
+        if (!AUTH_STYLES.includes(b.auth_style)) throw bad('Sign-in: bearer, x-api-key, key, header, query or none');
         authStyle = b.auth_style;
       }
       if (authStyle === 'query' && preset.wire !== 'http') throw bad('Key in the address (query) is only allowed for image, video and audio providers.');
@@ -524,7 +524,7 @@ export const aiConnectionsModule: Module = {
           const prev = json<Record<string, string>>(open(cur?.extra_headers) || null, {});
           const out: Record<string, string> = {};
           for (const [k, v] of entries) {
-            if (!headerAllowed(k)) throw bad(`Header „${k}“ ist nicht erlaubt.`);
+            if (!headerAllowed(k)) throw bad(`Header “${k}” is not allowed.`);
             // An empty value keeps the stored one (values are never shown again).
             const val = v === '' || v === undefined ? prev[k] : String(v);
             if (val !== undefined && val !== null) out[k] = String(val).slice(0, 500);
@@ -586,7 +586,7 @@ export const aiConnectionsModule: Module = {
       return row;
     };
     const needUser = (ctx: Ctx): User => {
-      if (!ctx.user) throw new HttpError(403, 'Nur mit Anmeldung');
+      if (!ctx.user) throw new HttpError(403, 'Sign in first');
       return ctx.user;
     };
     const usageByConnection = (locId: string, isAdmin: boolean) => {

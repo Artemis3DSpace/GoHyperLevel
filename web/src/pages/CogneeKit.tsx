@@ -19,9 +19,9 @@ export function Note({ level = 'info', children }: { level?: 'critical' | 'warni
 
 /** Where the Cognee server's access control stands, as a badge. */
 export function PostureBadge({ state }: { state?: string | null }) {
-  if (state === 'closed') return <Badge tone="green">Zugriffskontrolle an</Badge>;
-  if (state === 'open') return <Badge tone="red">Server ohne Anmeldung!</Badge>;
-  return <Badge tone="yellow">Zugriffskontrolle nicht geprüft</Badge>;
+  if (state === 'closed') return <Badge tone="green">Access control on</Badge>;
+  if (state === 'open') return <Badge tone="red">Server without sign-in!</Badge>;
+  return <Badge tone="yellow">Access control not verified</Badge>;
 }
 
 /**

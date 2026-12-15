@@ -19,7 +19,7 @@ export const DEPTS = [
   { id: 'automation', label: 'Automations', hue: 100 },
   { id: 'marketing', label: 'Marketing', hue: 55 },
   { id: 'service', label: 'Service', hue: 25 },
-  { id: 'pages', label: 'Seiten & Funnels', hue: 350 },
+  { id: 'pages', label: 'Sites & Funnels', hue: 350 },
   { id: 'ai', label: 'AI', hue: 320 },
   { id: 'agency', label: 'Agency', hue: 292 },
   { id: 'system', label: 'Settings & help', hue: 262, neutral: true },

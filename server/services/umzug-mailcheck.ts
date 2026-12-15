@@ -77,7 +77,7 @@ export interface DomainResult {
 export const MAIL_PROVIDER_KEYS = ['ses', 'postmark', 'resend', 'brevo', 'mailgun', 'smtp'] as const;
 export type MailProviderKey = (typeof MAIL_PROVIDER_KEYS)[number];
 
-export const PROVIDER_LABELS: Record<MailProviderKey, string> = { ses: 'Amazon SES', postmark: 'Postmark', resend: 'Resend', brevo: 'Brevo', mailgun: 'Mailgun', smtp: 'SMTP (eigener Server)' };
+export const PROVIDER_LABELS: Record<MailProviderKey, string> = { ses: 'Amazon SES', postmark: 'Postmark', resend: 'Resend', brevo: 'Brevo', mailgun: 'Mailgun', smtp: 'SMTP (own server)' };
 export const isMailProviderKey = (v: unknown): v is MailProviderKey => typeof v === 'string' && (MAIL_PROVIDER_KEYS as readonly string[]).includes(v);
 
 /** Facts the provider's API gave us about this domain (expected records), if the account is connected. */

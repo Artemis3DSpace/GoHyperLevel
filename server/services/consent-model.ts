@@ -300,16 +300,16 @@ export interface ConsentSettings {
   policy_changed_at?: string;
 }
 
-export const DEFAULT_DOI_SUBJECT = 'Bitte bestätige deine Anmeldung bei {{location.name}}';
-export const DEFAULT_DOI_BODY = `Hallo {{contact.first_name|}},
+export const DEFAULT_DOI_SUBJECT = 'Please confirm your sign-up at {{location.name}}';
+export const DEFAULT_DOI_BODY = `Hello {{contact.first_name|}},
 
-bitte bestätige mit einem Klick, dass {{location.name}} dir {{purpose_text}} per E-Mail schicken darf:
+please confirm with one click that {{location.name}} may send you {{purpose_text}} by email:
 
 {{confirm_url}}
 
-Der Link gilt bis {{expires}}. Wenn du dich nicht angemeldet hast, ignoriere diese E-Mail einfach – dann passiert nichts und du bekommst keine weitere Nachricht von uns.
+The link is valid until {{expires}}. If you did not sign up, simply ignore this email – nothing will happen and you will not receive any further messages from us.
 
-Das hast du angefragt: „{{consent_text}}“`;
+What you requested: “{{consent_text}}”`;
 
 export const DEFAULT_CONSENT: ConsentSettings = {
   policy: 'legacy',
@@ -320,13 +320,13 @@ export const DEFAULT_CONSENT: ConsentSettings = {
     subject: DEFAULT_DOI_SUBJECT,
     body: DEFAULT_DOI_BODY,
     page: {
-      title: 'Anmeldung bestätigen',
+      title: 'Confirm sign-up',
       text: 'One more click: confirm that you want to receive {{purpose_text}} from {{location.name}}.',
-      button: 'Ja, Anmeldung bestätigen',
-      success_title: 'Danke, das hat geklappt!',
+      button: 'Yes, confirm sign-up',
+      success_title: 'Thank you, that worked!',
       success_text: 'Your signup is confirmed. You can withdraw anytime via the link in every email.',
-      expired_title: 'Der Link ist abgelaufen',
-      expired_text: 'Diese Bestätigung ist nicht mehr gültig. Bitte melde dich noch einmal an.',
+      expired_title: 'The link has expired',
+      expired_text: 'This confirmation is no longer valid. Please sign up again.',
       redirect_url: '',
     },
   },

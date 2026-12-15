@@ -286,8 +286,8 @@ export const PLANS: LocPlan[] = [
     ],
     contacts: 48,
     fields: [
-      { key: 'objektart', label: 'Property type', type: 'select', options: ['Detached house', 'Apartment building', 'Commercial', 'Flat'] },
-      { key: 'baujahr', label: 'Year built', type: 'number', range: [1955, 2024] },
+      { key: 'property_type', label: 'Property type', type: 'select', options: ['Detached house', 'Apartment building', 'Commercial', 'Flat'] },
+      { key: 'year_built', label: 'Year built', type: 'number', range: [1955, 2024] },
     ],
     values: [
       ['Emergency service', '+49 30 1234 920 (24/7)'],

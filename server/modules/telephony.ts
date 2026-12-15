@@ -188,15 +188,15 @@ function describe(c: CallRow, who: string): { subject: string; body: string } {
   const party = inbound ? `by ${c.from_number || 'unbekannter Nummer'}` : `an ${who || c.to_number}`;
   switch (c.status) {
     case 'missed':
-      return { subject: 'Verpasster Anruf', body: `Verpasster Anruf ${party}${c.reason === 'closed' ? ' (outside business hours)' : ''}` };
+      return { subject: 'Missed call', body: `Missed call ${party}${c.reason === 'closed' ? ' (outside business hours)' : ''}` };
     case 'voicemail':
       return { subject: `Voicemail (${mmss(c.recording_duration)})`, body: c.transcription || `Voicemail ${party}` };
     case 'completed':
-      return { subject: `${inbound ? 'Eingehender' : 'Ausgehender'} Anruf (${mmss(c.duration)})`, body: c.transcription || `Anruf ${party}${c.recording_sid ? ' · aufgezeichnet' : ''}` };
+      return { subject: `${inbound ? 'Eingehender' : 'Ausgehender'} Phone call (${mmss(c.duration)})`, body: c.transcription || `Call ${party}${c.recording_sid ? ' · aufgezeichnet' : ''}` };
     case 'in-progress':
-      return { subject: 'Call in progress', body: inbound ? `Anruf ${party}` : `Verbinde ${party}` };
+      return { subject: 'Call in progress', body: inbound ? `Call ${party}` : `Verbinde ${party}` };
     case 'busy':
-      return { subject: 'Besetzt', body: `Anruf ${party}: besetzt` };
+      return { subject: 'Besetzt', body: `Phone ${party}: busy` };
     case 'no-answer':
       return { subject: 'Not achieved', body: c.reason === 'agent' ? `Call ${party}: you didn’t answer` : `Call ${party}: no answer` };
     case 'failed':
@@ -204,7 +204,7 @@ function describe(c: CallRow, who: string): { subject: string; body: string } {
     case 'canceled':
       return { subject: 'Call disconnected', body: `Call ${party} terminated` };
     default:
-      return inbound ? { subject: 'Eingehender Anruf', body: `Anruf ${party}` } : { subject: 'Ausgehender Anruf', body: `Call ${party} – your phone rings first` };
+      return inbound ? { subject: 'Incoming call', body: `Call ${party}` } : { subject: 'Outgoing call', body: `Call ${party} – your phone rings first` };
   }
 }
 
@@ -278,14 +278,14 @@ export function finalizeCall(app: App, call: CallRow, status: string, patch: { d
   const contact = c.contact_id ? getContact(app, c.location_id, c.contact_id) : undefined;
   const who = contact ? contactName(contact) : c.from_number || 'Unknown';
   if (missed) {
-    if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'call.missed', `Verpasster Anruf${c.reason === 'closed' ? ' (outside business hours)' : ''}`);
+    if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'call.missed', `Missed call${c.reason === 'closed' ? ' (outside business hours)' : ''}`);
     app.events.emit(c.location_id, 'call.missed', eventData(c));
     const cfg = telephonyConfig(app, c.location_id);
-    if (cfg.s.notify_missed && c.status === 'missed') void notifyTeam(app, c.location_id, `Verpasster Anruf: ${who}`, `${who} (${c.from_number || 'Number withheld'}) called.
+    if (cfg.s.notify_missed && c.status === 'missed') void notifyTeam(app, c.location_id, `Missed call: ${who}`, `${who} (${c.from_number || 'Number withheld'}) called.
 
 ${app.baseUrl()}/app/calls`);
   } else if (c.answered) {
-    if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'call.completed', `${c.direction === 'in' ? 'Eingehender' : 'Ausgehender'} Anruf (${mmss(c.duration)})`);
+    if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'call.completed', `${c.direction === 'in' ? 'Eingehender' : 'Ausgehender'} Call (${mmss(c.duration)})`);
     app.events.emit(c.location_id, 'call.completed', eventData(c));
   } else if (c.contact_id) {
     logActivity(app, c.location_id, c.contact_id, 'call.failed', describe(c, who).body);
@@ -442,13 +442,13 @@ export interface CallRouteInput {
 const TOOLS: Tool[] = [
   {
     name: 'ghl_list_calls',
-    title: 'Anrufe',
+    title: 'Calls',
     description:
       'Call log for a project (Twilio telephony): incoming/outgoing, status (completed = answered, missed = missed, voicemail with transcription), duration in seconds, contact. Filters: contact_id, status (e.g. "missed,voicemail"), direction (in|out), limit.',
     inputSchema: {
       type: 'object',
       properties: {
-        location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' },
+        location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' },
         contact_id: { type: 'string' },
         status: { type: 'string', description: 'completed, missed, voicemail, no answer, busy, failed – multiple entries separated by commas' },
         direction: { type: 'string', enum: ['in', 'out'] },
@@ -762,7 +762,7 @@ export const telephonyModule: Module = {
         'content-length': String(body.length),
         'accept-ranges': 'bytes',
         'cache-control': 'private, max-age=3600',
-        'content-disposition': `inline; filename="anruf-${c.started_at.slice(0, 10)}.mp3"`,
+        'content-disposition': `inline; filename="call-${c.started_at.slice(0, 10)}.mp3"`,
       };
       const cr = r.headers.get('content-range');
       if (cr) headers['content-range'] = cr;
@@ -833,7 +833,7 @@ export const telephonyModule: Module = {
         let contactId: string | null = null;
         if (from) {
           const phone = normalizePhone(from);
-          contactId = db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', loc.id, phone)?.id ?? upsertContact(app, loc.id, { phone }, { source: 'Anruf' }).contact.id;
+          contactId = db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', loc.id, phone)?.id ?? upsertContact(app, loc.id, { phone }, { source: 'Call' }).contact.id;
         }
         const t = now();
         const row: CallRow = { id: id(), location_id: loc.id, contact_id: contactId, sid, direction: 'in', from_number: from, to_number: String(p.To ?? ''), status: 'ringing', started_at: t, updated_at: t };

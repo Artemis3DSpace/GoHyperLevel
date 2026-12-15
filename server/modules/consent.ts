@@ -61,25 +61,25 @@ export const CONSENT_TRIGGERS: TriggerMeta[] = [
     doc: 'Starts as soon as consent is valid: immediately for a form without double opt-in, otherwise only after confirmation. {{event.channel}}, {{event.purposes}} (list), {{event.source}} (form, funnel, webinar, community, doi, preferences, manual …) and {{event.doi}} (true for double opt-in) are available. Typically: start the welcome email series now, set the ‘newsletter’ tag, and deliver the lead magnet.',
     fields: [CHANNEL_FIELD, PURPOSE_FIELD],
     sample,
-    keywords: 'einwilligung double opt-in doi bestätigt newsletter dsgvo',
+    keywords: 'consent, double opt-in (DOI), confirmed, newsletter, GDPR',
   },
   {
     type: 'consent.revoked',
-    label: 'Einwilligung widerrufen',
+    label: 'Consent revoked',
     category: 'contact',
     summary: 'A contact unsubscribes – via the unsubscribe link, the settings page or the team.',
     doc: 'Triggers on every unsubscription. {{event.channel}} is a channel or ‘all’, {{event.purposes}} are the purposes (empty = all), {{event.source}} indicates the method (unsubscribe, preferences, manual, etc.). Typical actions: inform the team, set the ‘unsubscribed’ tag. Further promotional messages will no longer be sent anyway.',
     fields: [CHANNEL_FIELD],
     sample: { channel: 'all', purposes: [], source: 'unsubscribe' },
-    keywords: 'widerruf abmeldung unsubscribe dsgvo einwilligung',
+    keywords: 'withdrawal, opt-out, unsubscribe, GDPR, consent',
   },
 ];
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_contact_consent',
-    title: 'Einwilligungsnachweis eines Kontakts',
-    description: 'Consent-Ledger eines Kontakts: aktueller Status je Kanal (E-Mail, SMS, WhatsApp, Telefon, Tracking), alle Ereignisse mit Quelle, Zeitpunkt, Einwilligungstext (Version), IP-Netz, offene Double-Opt-in-Bestätigungen. Nur lesen.',
+    title: 'Proof of consent from a contact',
+    description: 'A contact’s consent ledger: current status by channel (email, SMS, WhatsApp, telephone, tracking), all events with source, time, consent text (version), IP network, and pending double opt-in confirmations. Read-only.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, contact_id: { type: 'string' } }, required: ['contact_id'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/contacts/${encodeURIComponent(a.contact_id)}/consent/proof`, { location: a.location_id }),
@@ -155,7 +155,7 @@ export const consentModule: Module = {
       proof: (loc: string, contactId: string) => buildProof(app, loc, contactId),
       /** The unsubscribe link was used (contacts module): DND is set, the ledger records the withdrawal with the browser's proof data. */
       unsubscribed: (ctx: Ctx | undefined, loc: string, contactId: string) =>
-        void revokeConsent(app, { locationId: loc, contactId, channel: 'all', source: { kind: 'unsubscribe', label: 'Abmeldelink in einer E-Mail' }, meta: metaOf(ctx), actor: 'contact' }),
+        void revokeConsent(app, { locationId: loc, contactId, channel: 'all', source: { kind: 'unsubscribe', label: 'Unsubscribe link in an email' }, meta: metaOf(ctx), actor: 'contact' }),
     };
 
     // "Nicht stören" changed by hand (contact page, bulk action, workflow step): the ledger keeps a line for it.
@@ -163,8 +163,8 @@ export const consentModule: Module = {
       const d = e.data ?? {};
       if (!Array.isArray(d.changed) || !d.changed.includes('dnd') || !!d.previous?.dnd === !!d.contact?.dnd || !d.contactId) return;
       try {
-        if (d.contact?.dnd) revokeConsent(app, { locationId: e.locationId, contactId: d.contactId, channel: 'all', source: { kind: 'manual', label: 'Nicht stören' }, note: '„Nicht stören“ gesetzt', actor: 'team' });
-        else resetConsent(app, e.locationId, d.contactId, { kind: 'manual', label: 'Nicht stören' }, { actor: 'team', note: '„Nicht stören“ aufgehoben' });
+        if (d.contact?.dnd) revokeConsent(app, { locationId: e.locationId, contactId: d.contactId, channel: 'all', source: { kind: 'manual', label: 'Do not disturb' }, note: '‘Do Not Disturb’ set', actor: 'team' });
+        else resetConsent(app, e.locationId, d.contactId, { kind: 'manual', label: 'Do not disturb' }, { actor: 'team', note: '‘Do Not Disturb’ cancelled' });
       } catch (err) {
         console.error('[consent] dnd:', (err as Error).message);
       }
@@ -184,11 +184,11 @@ export const consentModule: Module = {
     ];
 
     const writable = (ctx: Ctx) => {
-      if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
+      if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
     const contactOf = (ctx: Ctx) => {
       const c = getContact(app, ctx.locationId, ctx.params.id);
-      if (!c) throw notFound('Kontakt nicht gefunden');
+      if (!c) throw notFound('Contact not found');
       return c;
     };
 
@@ -197,7 +197,7 @@ export const consentModule: Module = {
     router.put('/api/consent/settings', 'location', (ctx) => {
       writable(ctx);
       const b = ctx.body ?? {};
-      if (b.policy !== undefined && b.policy !== 'legacy' && b.policy !== 'confirmed') throw bad('Versandregel: „legacy“ oder „confirmed“');
+      if (b.policy !== undefined && b.policy !== 'legacy' && b.policy !== 'confirmed') throw bad('Sending rule: “legacy” or “confirmed”');
       return { settings: saveSettings(app, ctx.locationId, b) };
     });
 
@@ -246,8 +246,8 @@ export const consentModule: Module = {
     router.get('/api/consent/texts', 'location', (ctx) => db.all('SELECT id, key, version, text, text_digest, created_at FROM consent_texts WHERE location_id = ? ORDER BY key, version DESC LIMIT 500', ctx.locationId));
     router.post('/api/consent/texts', 'location', (ctx) => {
       writable(ctx);
-      const key = str(ctx.body?.key, 'Schlüssel', { required: true, max: 120 });
-      if (!KEY.test(key)) throw bad('Schlüssel: Buchstaben, Ziffern und : _ . - /');
+      const key = str(ctx.body?.key, 'Key', { required: true, max: 120 });
+      if (!KEY.test(key)) throw bad('Key: letters, digits and : _ . - /');
       return ensureText(app, ctx.locationId, key, str(ctx.body?.text, 'Text', { required: true, max: 4000 }));
     });
 
@@ -286,16 +286,16 @@ export const consentModule: Module = {
       const actor = ctx.user?.id ?? (ctx.viaApiKey ? 'api' : 'team');
       if (action === 'reset') {
         db.run('UPDATE contacts SET dnd = 0, updated_at = ? WHERE id = ?', new Date().toISOString(), c.id);
-        resetConsent(app, ctx.locationId, c.id, source, { actor, note: str(b.note, 'Notiz', { max: 1000 }) });
+        resetConsent(app, ctx.locationId, c.id, source, { actor, note: str(b.note, 'Note', { max: 1000 }) });
         return view(ctx);
       }
       if (action === 'revoked') {
-        if (channel !== 'all' && !(CHANNELS as readonly string[]).includes(channel)) throw bad('Unbekannter Kanal');
-        revokeConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: channel as ConsentChannel | 'all', purposes, source, note: str(b.note, 'Notiz', { max: 1000 }), actor });
+        if (channel !== 'all' && !(CHANNELS as readonly string[]).includes(channel)) throw bad('Unknown channel');
+        revokeConsent(app, { locationId: ctx.locationId, contactId: c.id, channel: channel as ConsentChannel | 'all', purposes, source, note: str(b.note, 'Note', { max: 1000 }), actor });
         return view(ctx);
       }
-      if (action !== 'granted') throw bad('Aktion: granted, revoked oder reset');
-      if (!(CHANNELS as readonly string[]).includes(channel)) throw bad('Unbekannter Kanal');
+      if (action !== 'granted') throw bad('Action: granted, revoked or reset');
+      if (!(CHANNELS as readonly string[]).includes(channel)) throw bad('Unknown channel');
       const note = str(b.note, 'Nachweis', { max: 1000 });
       const doi = !!b.doi;
       if (!doi && !note && !b.text) throw bad('Please provide proof (e.g. “agreed by phone on 12/03”) – without proof, consent is worthless');
@@ -330,7 +330,7 @@ export const consentModule: Module = {
       }
       if (d.status !== 'pending') throw bad('This confirmation is no longer open');
       const ok = await sendDoiMail(app, d);
-      if (!ok) throw bad('Die E-Mail konnte nicht gesendet werden (Kontakt ohne E-Mail-Adresse oder Versand nicht eingerichtet)');
+      if (!ok) throw bad('The email could not be sent (contact without an email address or sending not set up)');
       db.run('UPDATE consent_doi SET mailed_at = ? WHERE id = ?', new Date().toISOString(), d.id);
       return view(ctx);
     });
@@ -338,7 +338,7 @@ export const consentModule: Module = {
     const download = (ctx: Ctx, kind: 'csv' | 'pdf'): RawResult => {
       const c = contactOf(ctx);
       const proof = buildProof(app, ctx.locationId, c.id);
-      const name = `einwilligung-${c.id.replace(/[^\w-]/g, '')}`;
+      const name = `consent-${c.id.replace(/[^\w-]/g, '')}`;
       if (kind === 'csv') {
         const r = text(proofCsv(proof), 'text/csv; charset=utf-8');
         r.headers['content-disposition'] = `attachment; filename="${name}.csv"`;

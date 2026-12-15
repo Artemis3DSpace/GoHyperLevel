@@ -16,15 +16,15 @@ const MODES: [string, string][] = [
 export const VOICE_OUTCOMES: [string, string][] = [
   ['booked', 'Appointment booked'],
   ['transferred', 'Weiterverbunden'],
-  ['message', 'Nachricht aufgenommen'],
+  ['message', 'Message recorded'],
   ['opportunity', 'Opportunity created'],
   ['task', 'Task created'],
   ['sms_link', 'Buchungslink per SMS'],
   ['answered', 'Fragen beantwortet'],
-  ['hangup', 'Aufgelegt ohne Anliegen'],
+  ['hangup', 'Aufgelegt without Toliegen'],
   ['voicemail', 'Voicemail'],
   ['limit', 'Limit erreicht'],
-  ['error', 'Technischer Fehler'],
+  ['error', 'Technischer Error'],
 ];
 const OUTCOME_TONE: Record<string, 'green' | 'blue' | 'yellow' | 'red' | 'gray' | 'purple'> = {
   booked: 'green',
@@ -58,36 +58,36 @@ export function VoiceAiSettings() {
     <div className="card voice-ai" style={{ marginTop: 14 }} data-tour="voice-ai">
       <div className="row" style={{ justifyContent: 'space-between', alignItems: 'center' }}>
         <h2>
-          <Icon name="bot" size={18} /> KI-Telefonagent
+          <Icon name="bot" size={18} /> AI Phone Agent
         </h2>
-        {d.settings.mode === 'off' ? <Badge>aus</Badge> : d.active_now ? <Badge tone="green">nimmt Anrufe an</Badge> : <Badge tone="yellow">wartet</Badge>}
+        {d.settings.mode === 'off' ? <Badge>off</Badge> : d.active_now ? <Badge tone="green">answers calls</Badge> : <Badge tone="yellow">waiting</Badge>}
       </div>
       <p className="muted small">
-        Claude nimmt Anrufe an, beantwortet Fragen aus dem Wissen des KI-Assistenten, bucht Termine, nimmt Nachrichten auf oder verbindet weiter. Danach liegen Zusammenfassung und Verlauf am Anruf und beim Kontakt.
+        Claude answers calls, answers questions from the AI assistant’s knowledge, books appointments, takes messages or transfers calls. Afterwards, the summary and history are saved on the call and the contact.
       </p>
       {!d.ai_ready && (
         <p className="voice-warn small">
-          <Icon name="ai" size={14} /> {d.ai_problem} Solange nimmt der Agent keine Anrufe an – <Link to="settings/ai">KI-Assistent einrichten</Link>.
+          <Icon name="ai" size={14} /> {d.ai_problem} Until then, the agent will not answer calls – <Link to="settings/ai">Set up AI assistant</Link>.
         </p>
       )}
       {!d.telephony_ready && <p className="voice-warn small">Enter Twilio access and number above first.</p>}
 
       <div className="grid2">
-        <Field label="Wann nimmt der Agent ab?" tour="voice-mode">
+        <Field label="When should the agent answer?" tour="voice-mode">
           <Select value={s.mode} onChange={(v) => set({ mode: v })} options={MODES} />
         </Field>
         <Field label="Voice" hint={
             <>
-              Deutsch (de-DE), neuronale Stimmen von Amazon Polly und Google über Twilio. Eigene Stimme (ElevenLabs, OpenAI, Deepgram …) und Live-Stream: <Link to="settings/voice">Einstellungen → Stimme</Link>.
+              German (de-DE) neural voices from Amazon Polly and Google via Twilio. Own voice (ElevenLabs, OpenAI, Deepgram …) and live stream: <Link to="settings/voice">Settings → Voice</Link>.
             </>
           }>
           <Select value={s.voice} onChange={(v) => set({ voice: v })} options={d.voices.map((v: any) => [v.id, v.label])} />
         </Field>
       </div>
-      <Field tour="voice-greeting" label="Greeting" hint="Platzhalter: {{location.name}}, {{contact.first_name}} (wenn die Nummer bekannt ist). Ehrlich sagen, dass hier eine KI spricht.">
+      <Field tour="voice-greeting" label="Greeting" hint="Placeholders: {{location.name}}, {{contact.first_name}} (if the number is known). State clearly that an AI is speaking.">
         <Textarea value={s.greeting} onChange={(v) => set({ greeting: v })} rows={2} />
       </Field>
-      <Field label="Instructions" hint="what soll the Agent tun – and what not?" tour="voice-instructions">
+      <Field label="Instructions" hint="What should the agent do – and what should they not do?" tour="voice-instructions">
         <Textarea value={s.instructions} onChange={(v) => set({ instructions: v })} rows={4} placeholder="Book discovery calls. Transfer emergencies immediately. Do not quote prices." />
       </Field>
       <MoreFields id="voice-ai-persona" values={[s.persona]}>
@@ -95,45 +95,45 @@ export function VoiceAiSettings() {
           <Textarea value={s.persona} onChange={(v) => set({ persona: v })} rows={4} placeholder="Calm, friendly, uses formal address. Introduces itself as the practice assistant." />
         </Field>
       </MoreFields>
-      <Field label="Verabschiedung">
+      <Field label="Goodbye">
         <Input value={s.goodbye} onChange={(v) => set({ goodbye: v })} />
       </Field>
 
       <hr />
-      <h3>Was der Agent darf</h3>
-      <Check checked={s.booking} onChange={(v) => set({ booking: v })} label="Termine buchen (freie Zeiten from the Kalender, Bestätigung with date and Uhrzeit)" />
+      <h3>What the agent may do</h3>
+      <Check checked={s.booking} onChange={(v) => set({ booking: v })} label="Book appointments (free slots from the calendar, confirmation with date and time)" />
       {s.booking && (
         <div className="voice-indent">
           {d.calendars.length ? (
             <>
-              <div className="muted small">Kalender (keiner angehakt = alle aktiven, höchstens drei):</div>
+              <div className="muted small">Calendars (none ticked = all active, max three):</div>
               <div className="voice-cals">
                 {d.calendars.map((c: any) => (
-                  <Check key={c.id} checked={s.calendar_ids.includes(c.id)} onChange={(v) => toggleCal(c.id, v)} label={`${c.name}${c.active ? '' : ' (inaktiv)'}`} />
+                  <Check key={c.id} checked={s.calendar_ids.includes(c.id)} onChange={(v) => toggleCal(c.id, v)} label={`${c.name}${c.active ? '' : ' (inactive)'}`} />
                 ))}
               </div>
             </>
           ) : (
             <p className="muted small">
-              Noch kein Kalender – <Link to="calendars">Kalender anlegen</Link>.
+              No calendar yet – <Link to="calendars">Create a calendar</Link>.
             </p>
           )}
-          <Check checked={s.booking_sms} onChange={(v) => set({ booking_sms: v })} label="after the booking a SMS with Termin and Absage-Link schicken" />
+          <Check checked={s.booking_sms} onChange={(v) => set({ booking_sms: v })} label="After the booking, send a text message containing the appointment details and a cancellation link" />
         </div>
       )}
-      <Check checked={s.sms_link} onChange={(v) => set({ sms_link: v })} label="Auf Wunsch den Link zur Online-Buchung per SMS schicken" />
-      <Check checked={s.tasks} onChange={(v) => set({ tasks: v })} label="Nachrichten as Rückruf-Aufgabe anlegen (and Aufgaben on Wunsch)" />
+      <Check checked={s.sms_link} onChange={(v) => set({ sms_link: v })} label="Send the link to the online booking system via text message on request" />
+      <Check checked={s.tasks} onChange={(v) => set({ tasks: v })} label="Create a callback task for messages (and tasks on request)" />
       <Check checked={s.transfer} onChange={(v) => set({ transfer: v })} label="Transfer to a person when the caller wants that" />
       {s.transfer && (
         <div className="voice-indent">
-          <Field label="Weiterverbinden an" hint={`Leer = wie oben eingestellt${d.forward?.length ? ` (${d.forward.join(', ')})` : ''} plus erreichbare Browser-Telefone. Nimmt niemand ab, nimmt der Agent eine Nachricht auf.`}>
+          <Field label="Transfer to" hint={`Blank = as set above${d.forward?.length ? ` (${d.forward.join(', ')})` : ''} plus accessible browser-based phones. If no one answers, the agent takes a message.`}>
             <Input value={s.transfer_number} onChange={(v) => set({ transfer_number: v })} placeholder="+49151…" />
           </Field>
         </div>
       )}
       <div className="grid2">
-        <Field label="Opportunity bei Kaufinteresse" hint="Leer = keine Opportunities">
-          <Select value={s.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder="– aus –" options={d.pipelines.map((p: any) => [p.id, p.name])} />
+        <Field label="Opportunity where there is an interest in purchasing" hint="Blank = no opportunities">
+          <Select value={s.pipeline_id} onChange={(v) => set({ pipeline_id: v, stage_id: '' })} placeholder="– none –" options={d.pipelines.map((p: any) => [p.id, p.name])} />
         </Field>
         {pipe && (
           <Field label="Stage">
@@ -143,25 +143,25 @@ export function VoiceAiSettings() {
       </div>
 
       <hr />
-      <h3>Grenzen & Benachrichtigung</h3>
-      <Check checked={s.notify_email} onChange={(v) => set({ notify_email: v })} label="Nach jedem KI-Anruf eine E-Mail mit Zusammenfassung ans Team" />
-      <Check checked={s.notify_push} onChange={(v) => set({ notify_push: v })} label="Push-Benachrichtigung aufs Handy (wenn eingeschaltet)" />
-      <MoreFields id="voice-ai-limits" label="Grenzen and Kosten">
+      <h3>Limits &amp; notifications</h3>
+      <Check checked={s.notify_email} onChange={(v) => set({ notify_email: v })} label="Email the team with a summary after every AI call" />
+      <Check checked={s.notify_push} onChange={(v) => set({ notify_push: v })} label="Push notifications to mobile phones (if enabled)" />
+      <MoreFields id="voice-ai-limits" label="Limits and costs">
       <div className="grid2">
         <Field label="Maximum duration (minutes)">
           <Input type="number" min={1} max={30} value={s.max_minutes} onChange={(v) => set({ max_minutes: Number(v) })} />
         </Field>
-        <Field label="Höchstens Gesprächsrunden je Anruf" hint="Danach verabschiedet sich der Agent; das Team bekommt die Zusammenfassung.">
+        <Field label="Maximum conversation turns per call" hint="After this the agent says goodbye; the team receives the summary.">
           <Input type="number" min={2} max={40} value={s.max_turns} onChange={(v) => set({ max_turns: Number(v) })} />
         </Field>
       </div>
       <p className="muted small">
-        Kosten: Jede Gesprächsrunde ist ein Claude-Aufruf und zählt aufs Monatslimit des KI-Assistenten (plus eine Zusammenfassung am Ende). Twilio berechnet Minuten, Spracherkennung und neuronale Stimme extra. Workflow-Auslöser: „KI-Anruf beendet“.
+        Costs: Each conversation turn is a Claude call and counts towards the AI assistant’s monthly limit (plus one summary at the end). Twilio bills minutes, speech recognition and neural voices separately. Workflow trigger: ‘AI call ended’.
       </p>
       </MoreFields>
       {stats.length > 0 && (
         <div className="voice-stats">
-          <span className="muted small">Letzte 30 Tage:</span>
+          <span className="muted small">Last 30 days:</span>
           {stats.map(([k, v]) => (
             <Badge key={k} tone={OUTCOME_TONE[k] ?? 'gray'}>
               {d.outcomes[k] ?? k}: {v}
@@ -171,7 +171,7 @@ export function VoiceAiSettings() {
       )}
       <p>
         <button className="btn" onClick={save}>
-          Speichern
+          Save
         </button>
       </p>
     </div>
@@ -183,7 +183,7 @@ export function AiCallButton({ callId }: { callId: string }) {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <button className="btn small secondary" onClick={() => setOpen(true)} title="Verlauf des KI-Anrufs">
+      <button className="btn small secondary" onClick={() => setOpen(true)} title="Transcript of the AI call">
         <Icon name="bot" size={14} /> KI-Verlauf
       </button>
       {open && <AiCallModal callId={callId} onClose={() => setOpen(false)} />}
@@ -195,13 +195,13 @@ function AiCallModal({ callId, onClose }: { callId: string; onClose: () => void 
   const r = useLoad(() => api.get<any>(`/api/voice-ai/calls/${encodeURIComponent(callId)}`), [callId]);
   const v = r.data;
   return (
-    <Modal title="KI-Anruf" onClose={onClose} wide>
+    <Modal title="AI call" onClose={onClose} wide>
       {!v ? (
         r.error ? <Empty>{r.error}</Empty> : <Spinner />
       ) : (
         <div className="voice-call">
           <div className="row" style={{ alignItems: 'center', gap: 8 }}>
-            {v.outcome ? <Badge tone={OUTCOME_TONE[v.outcome] ?? 'gray'}>{v.outcome_label}</Badge> : <Badge tone="blue">läuft</Badge>}
+            {v.outcome ? <Badge tone={OUTCOME_TONE[v.outcome] ?? 'gray'}>{v.outcome_label}</Badge> : <Badge tone="blue">running</Badge>}
             <span className="muted small">
               {dt(v.started_at)} · {v.from_number || 'Number blocked'} · {v.turns} Runden
             </span>
@@ -210,7 +210,7 @@ function AiCallModal({ callId, onClose }: { callId: string; onClose: () => void 
           {v.summary && <p>{v.summary}</p>}
           {v.next_step && (
             <p className="small">
-              <strong>Nächster Schritt:</strong> {v.next_step}
+              <strong>Posts:</strong> {v.next_step}
             </p>
           )}
           {v.actions.some((a: any) => a.type !== 'invalid') && (
@@ -232,7 +232,7 @@ function AiCallModal({ callId, onClose }: { callId: string; onClose: () => void 
               </div>
             ))}
           </div>
-          {v.error && <p className="muted small">Fehler: {v.error}</p>}
+          {v.error && <p className="muted small">Error: {v.error}</p>}
         </div>
       )}
     </Modal>

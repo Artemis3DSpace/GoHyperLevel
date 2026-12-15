@@ -462,7 +462,7 @@ function Stats() {
     <div data-tour="inbox-stats">
       <div className="tx-inline">
         <label htmlFor="tx-range" className="small muted">
-          Zeitraum
+          Period
         </label>
         <select id="tx-range" value={range} onChange={(e) => setRange(e.target.value)}>
           {[['last_7_days', 'Last 7 days'], ['last_30_days', 'Last 30 days'], ['last_90_days', 'Last 90 days'], ['this_month', 'This month'], ['last_month', 'Last month'], ['all', 'All time']].map(([k, l]) => (
@@ -487,7 +487,7 @@ function Stats() {
               <span className="muted small">in business hours when deadlines run</span>
             </div>
             <div className="tx-stat">
-              <span className="muted">Fristen eingehalten</span>
+              <span className="muted">SLAs met</span>
               <strong>{pct(d.all.totals.v[2])}</strong>
             </div>
             <div className="tx-stat">
@@ -498,7 +498,7 @@ function Stats() {
           </SortableGrid>
           <h3 className="tx-h">Replies per person</h3>
           {d.people.rows.length === 0 ? (
-            <Empty>Im Zeitraum wurde not yets beantwortet.</Empty>
+            <Empty>No reply has yet been received during this period.</Empty>
           ) : (
             <div className="tx-table-wrap">
               <table className="t">
@@ -507,7 +507,7 @@ function Stats() {
                     <th>Person</th>
                     <th>Replies</th>
                     <th>Avg response time</th>
-                    <th>Fristen eingehalten</th>
+                    <th>SLAs met</th>
                   </tr>
                 </thead>
                 <tbody>

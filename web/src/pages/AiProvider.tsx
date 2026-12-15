@@ -93,7 +93,7 @@ export function AiProviderCard({ onChange, onPick, onDraft, version = 0 }: { onC
     <div className="ai-provider" data-tour="ai-provider">
       {d.routed && (
         <p className="card small" style={{ background: 'var(--brand-soft)' }}>
-          Schnelle KI-Texte laufen gerade über <strong>{d.routed.label}{d.routed.model ? ` · ${d.routed.model}` : ''}</strong> (Einstellungen → KI-Anbieter → „Wofür welches Modell?“). Die Wahl hier gilt wieder, sobald die Zuordnung dort entfernt wird.
+          Fast AI texts are currently routed via <strong>{d.routed.label}{d.routed.model ? ` · ${d.routed.model}` : ''}</strong> (Settings → AI providers → “Which model for what?”). Your choice here will apply again once that routing is removed.
         </p>
       )}
       <Field label="AI provider" hint={`“Like the agency” follows the agency default (currently: ${label(d.agency_default)}). Suggestions, chat bot, workflows, phone agent, video recycling and app dictation all use this provider.`}>
@@ -102,14 +102,14 @@ export function AiProviderCard({ onChange, onPick, onDraft, version = 0 }: { onC
       {effective === 'openai' && (
         <div className="grid2">
           <OpenAiKeyField info={d.openai} keyValue={key} setKey={setKey} onClear={() => save({ openai_key: null })} />
-          <Field label="OpenAI-Modell" tour="ai-openai-model" hint="GPT-5 mini reicht for fast alles; eigene Modell-IDs (also feinjustierte) gehen as Freitext.">
+          <Field label="OpenAI model" tour="ai-openai-model" hint="GPT-5 mini covers almost everything; custom model IDs (including fine-tuned ones) can be entered as free text.">
             <ModelPicker value={model} onChange={setModel} models={d.openai.models} fallback={d.openai.default_model} />
           </Field>
         </div>
       )}
       <div className="row">
         <button className="btn secondary" onClick={() => save()}>
-          Anbieter speichern
+          Save provider
         </button>
         {effective === 'openai' && (
           <button
@@ -117,10 +117,10 @@ export function AiProviderCard({ onChange, onPick, onDraft, version = 0 }: { onC
             disabled={!key.trim() && !d.openai.key_source}
             onClick={async () => {
               const r = await act(() => api.post('/api/ai/provider/test', { openai_key: key.trim() || undefined, model: model || undefined }));
-              if (r) toast(`Verbindung ok – ${r.model} erreichbar`);
+              if (r) toast(`Connection OK – ${r.model} reachable`);
             }}
           >
-            OpenAI testen
+            Test OpenAI
           </button>
         )}
       </div>

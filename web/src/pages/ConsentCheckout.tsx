@@ -6,12 +6,12 @@ import { LegalNotice } from './ConsentKit';
 /** Settings → Einwilligung & Recht → Checkout: the German rules for the buy page (button, AGB box, Widerruf, waiver) and the stored proof. */
 
 const TYPES: [string, string][] = [
-  ['none', 'Kein Widerrufs-Hinweis (z. B. B2B or kostenlos)'],
-  ['digital', 'Digitale Inhalte – Verzicht auf Widerruf per Checkbox'],
-  ['service', 'Dienstleistung – Verlangen the sofortigen Ausführung per Checkbox'],
-  ['physical', 'Ware mit Versand – 14 Tage Widerruf, keine Checkbox'],
+  ['none', 'No withdrawal notice (e.g. B2B or free)'],
+  ['digital', 'Digital content – waiver of withdrawal via checkbox'],
+  ['service', 'Service – request immediate performance via checkbox'],
+  ['physical', 'Physical goods with shipping – 14 days withdrawal, no checkbox'],
 ];
-const KIND: Record<string, string> = { digital: 'Digitale Inhalte', service: 'Dienstleistung' };
+const KIND: Record<string, string> = { digital: 'Digital content', service: 'Service' };
 
 export function CheckoutLaw() {
   const { data, reload } = useLoad(() => api.get('/api/checkout-law/settings'), []);
@@ -37,45 +37,45 @@ export function CheckoutLaw() {
     <>
       <LegalNotice />
       <div className="card" data-tour="law-settings">
-        <h2>Bestellseite nach deutschem Recht</h2>
+        <h2>Checkout compliance rules</h2>
         <p className="muted">
-          Für Kaufseiten (/buy) und Zahlungslinks: Der Bestell-Button nennt die Zahlungspflicht (§ 312j Abs. 3 BGB), die AGB werden per Pflicht-Checkbox akzeptiert, bei digitalen Inhalten und Dienstleistungen wird der Beginn vor Ablauf der Widerrufsfrist ausdrücklich bestätigt. Beides wird mit Zeitpunkt, Textversion und gekürzter IP zur Bestellung gespeichert.
+          For checkout pages (/buy) and payment links: the order button states the payment obligation, terms &amp; conditions are accepted via required checkbox, and for digital content and services immediate performance before the withdrawal period ends is expressly confirmed. Both are saved with timestamp, text version and truncated IP on the order.
         </p>
-        <Check checked={s.enabled} onChange={(v) => set({ enabled: v })} label={<strong>Regeln auf Kaufseiten anwenden</strong>} tour="law-enabled" />
+        <Check checked={s.enabled} onChange={(v) => set({ enabled: v })} label={<strong>Apply rules on checkout pages</strong>} tour="law-enabled" />
         <div className="grid2">
-          <Field label="Text des Bestell-Buttons" hint="Muss „zahlungspflichtig“ or „kostenpflichtig“ and a Bestellwort enthalten.">
+          <Field label="Order button text" hint="Must contain ‘payable’ / ‘with obligation to pay’ wording.">
             <Input value={s.button_text} onChange={(v) => set({ button_text: v })} />
           </Field>
-          <Field label="Adresse der AGB" hint="Leer lassen: keine AGB-Checkbox.">
+          <Field label="Terms &amp; Conditions URL" hint="Leave blank: no T&amp;Cs checkbox.">
             <Input value={s.terms_url} onChange={(v) => set({ terms_url: v })} placeholder="https://…" />
           </Field>
-          <Field label="Adresse der Widerrufsbelehrung" hint={data.links.withdrawal ? `Leer lassen: ${data.links.withdrawal}` : 'Leer lassen, sobald die Firmendaten unter „Rechtstexte“ eingetragen sind, verlinkt der Checkout die gehostete Belehrung.'}>
+          <Field label="Withdrawal policy URL" hint={data.links.withdrawal ? `Leave blank: ${data.links.withdrawal}` : 'Leave blank: once company details are entered under “Legal texts”, checkout links to the hosted policy.'}>
             <Input value={s.withdrawal_url} onChange={(v) => set({ withdrawal_url: v })} placeholder="https://…" />
           </Field>
-          <Field label="Standard for Produkte">
+          <Field label="Default for products">
             <Select value={s.content_type} onChange={(v) => set({ content_type: v })} options={TYPES} />
           </Field>
         </div>
-        <Check checked={s.confirmation_mail} onChange={(v) => set({ confirmation_mail: v })} label="after the Kauf a Bestätigungs-Mail with AGB-/Widerrufsangaben schicken (dauerhafter Datenträger)" />
+        <Check checked={s.confirmation_mail} onChange={(v) => set({ confirmation_mail: v })} label="Send confirmation email with T&amp;Cs / withdrawal details after purchase (durable medium)" />
         <p className="muted small">
-          Wortlaut der Verzichts-Checkbox (Digitale Inhalte): „{data.waiver.digital}“
+          Waiver checkbox wording (digital content): “{data.waiver.digital}”
         </p>
         <p className="muted small">
-          Umsatzsteuer-Hinweis auf der Seite richtet sich nach den Rechnungs-Einstellungen („Kleinunternehmer“ nach § 19 UStG oder „inklusive gesetzlicher Umsatzsteuer“).
+          VAT notice on the page follows the invoice settings (“small-business VAT scheme” under § 19 UStG or “incl. statutory VAT”).
         </p>
       </div>
 
       {data.products.length > 0 && (
         <div className="card" data-tour="law-products">
-          <h3>Pro Produkt abweichen</h3>
+          <h3>Override per product</h3>
           <div className="table-wrap">
             <table className="t">
-              <thead><tr><th>Produkt</th><th>Art</th></tr></thead>
+              <thead><tr><th>Product</th><th>Type</th></tr></thead>
               <tbody>
                 {data.products.map((p: any) => (
                   <tr key={p.id}>
                     <td>{p.name}</td>
-                    <td><Select value={productType(p.id)} onChange={(v) => setProduct(p.id, v)} options={TYPES} placeholder="Wie Standard" /></td>
+                    <td><Select value={productType(p.id)} onChange={(v) => setProduct(p.id, v)} options={TYPES} placeholder="Same as default" /></td>
                   </tr>
                 ))}
               </tbody>
@@ -83,16 +83,16 @@ export function CheckoutLaw() {
           </div>
         </div>
       )}
-      <p><button className="btn" onClick={save} data-tour="law-save">Speichern</button></p>
+      <p><button className="btn" onClick={save} data-tour="law-save">Save</button></p>
 
       <div className="card" data-tour="law-acceptances">
-        <h3>Gespeicherte Zustimmungen</h3>
+        <h3>Saved acceptances</h3>
         {!list.data?.length ? (
-          <Empty>Noch keine Bestellungen mit Zustimmung.</Empty>
+          <Empty>No orders with acceptance yet.</Empty>
         ) : (
           <div className="table-wrap">
             <table className="t">
-              <thead><tr><th>Wann</th><th>Produkt</th><th>E-Mail</th><th>AGB</th><th>Widerrufsverzicht</th></tr></thead>
+              <thead><tr><th>When</th><th>Product</th><th>Email</th><th>T&amp;Cs</th><th>Withdrawal waiver</th></tr></thead>
               <tbody>
                 {list.data.map((a) => (
                   <tr key={a.id}>

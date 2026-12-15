@@ -13,11 +13,11 @@ import type { Tool } from './mcp.js';
  */
 
 export const ROLE_PRESETS: { key: string; name: string; description: string; permissions: Permission[]; readonly: Permission[] }[] = [
-  { key: 'sales', name: 'Vertrieb', description: 'Kontakte, Deals, Kalender und Gespräche – ohne Einstellungen.', permissions: ['dashboard', 'contacts', 'tasks', 'opportunities', 'calendars', 'conversations', 'payments'], readonly: ['payments'] },
-  { key: 'marketing', name: 'Marketing', description: 'Kampagnen, Websites, Formulare, Social Media, Bewertungen.', permissions: ['dashboard', 'campaigns', 'funnels', 'forms', 'social', 'reviews', 'contacts'], readonly: ['contacts'] },
-  { key: 'support', name: 'Kundenservice', description: 'Posteingang, Tickets und Kontakte.', permissions: ['dashboard', 'conversations', 'helpdesk', 'contacts', 'tasks', 'calendars'], readonly: [] },
-  { key: 'accounting', name: 'Buchhaltung', description: 'Rechnungen und Buchhaltung, Kontakte nur lesen.', permissions: ['dashboard', 'payments', 'accounting', 'contacts'], readonly: ['contacts'] },
-  { key: 'assistant', name: 'Assistenz (nur lesen)', description: 'Sieht Kontakte, Kalender und Deals, ändert nichts.', permissions: ['dashboard', 'contacts', 'tasks', 'calendars', 'opportunities'], readonly: ['contacts', 'tasks', 'calendars', 'opportunities'] },
+  { key: 'sales', name: 'Sales', description: 'Contacts, deals, calendar and conversations – without settings.', permissions: ['dashboard', 'contacts', 'tasks', 'opportunities', 'calendars', 'conversations', 'payments'], readonly: ['payments'] },
+  { key: 'marketing', name: 'Marketing', description: 'Campaigns, websites, forms, social media, reviews.', permissions: ['dashboard', 'campaigns', 'funnels', 'forms', 'social', 'reviews', 'contacts'], readonly: ['contacts'] },
+  { key: 'support', name: 'Customer support', description: 'Inbox, tickets and contacts.', permissions: ['dashboard', 'conversations', 'helpdesk', 'contacts', 'tasks', 'calendars'], readonly: [] },
+  { key: 'accounting', name: 'Accounting', description: 'Invoices and accounting, read-only contacts.', permissions: ['dashboard', 'payments', 'accounting', 'contacts'], readonly: ['contacts'] },
+  { key: 'assistant', name: 'Assistant (read-only)', description: 'Views contacts, calendars and deals, makes no changes.', permissions: ['dashboard', 'contacts', 'tasks', 'calendars', 'opportunities'], readonly: ['contacts', 'tasks', 'calendars', 'opportunities'] },
 ];
 
 const sameSet = (a: unknown[], b: unknown[]) => a.length === b.length && a.every((x) => b.includes(x));

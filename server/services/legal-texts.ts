@@ -9,7 +9,7 @@ export const LEGAL_NOTICE = 'Draft – not legal advice. This template was gener
 
 export const FORMS = ['einzel', 'gbr', 'ek', 'ug', 'gmbh', 'ag', 'verein', 'freiberuf', 'sonstige'] as const;
 export type LegalForm = (typeof FORMS)[number];
-export const FORM_LABEL: Record<LegalForm, string> = { einzel: 'Einzelunternehmen / Gewerbe', gbr: 'GbR', ek: 'e. K.', ug: 'UG (haftungsbeschränkt)', gmbh: 'GmbH', ag: 'AG', verein: 'Verein', freiberuf: 'Freiberuf', sonstige: 'Sonstige' };
+export const FORM_LABEL: Record<LegalForm, string> = { einzel: 'Sole trader / business', gbr: 'GbR (civil-law partnership)', ek: 'e. K. (registered sole trader)', ug: 'UG (limited liability)', gmbh: 'GmbH', ag: 'AG', verein: 'Association (Verein)', freiberuf: 'Freelance profession', sonstige: 'Other' };
 /** Forms that are entered in the Handelsregister / have representatives to name. */
 const REGISTERED: LegalForm[] = ['ek', 'ug', 'gmbh', 'ag', 'verein'];
 
@@ -229,38 +229,38 @@ export const EMPTY_FACTS: Facts = {
 
 /** Every service with a section of its own: id, label for the wizard, and whether the facts say it is in use. */
 export const SERVICES: { id: string; label: string; on: (f: Facts) => boolean }[] = [
-  { id: 'forms', label: 'Kontaktformulare & Anfragen', on: (f) => f.forms },
-  { id: 'newsletter', label: 'Newsletter / E-Mail-Marketing', on: (f) => f.newsletter },
-  { id: 'email', label: 'E-Mail-Versand über Dienstleister', on: (f) => !!f.email_provider && f.email_provider !== 'smtp' && f.email_provider !== 'log' },
-  { id: 'sms', label: 'SMS-Versand', on: (f) => !!f.sms_provider && f.sms_provider !== 'log' },
+  { id: 'forms', label: 'Contact forms & enquiries', on: (f) => f.forms },
+  { id: 'newsletter', label: 'Newsletter / email marketing', on: (f) => f.newsletter },
+  { id: 'email', label: 'Email sending via provider', on: (f) => !!f.email_provider && f.email_provider !== 'smtp' && f.email_provider !== 'log' },
+  { id: 'sms', label: 'SMS sending', on: (f) => !!f.sms_provider && f.sms_provider !== 'log' },
   { id: 'whatsapp', label: 'WhatsApp / Facebook Messenger / Instagram (Meta)', on: (f) => f.whatsapp },
-  { id: 'stripe', label: 'Zahlungen über Stripe', on: (f) => f.stripe },
-  { id: 'invoices', label: 'Rechnungen & Buchhaltung', on: (f) => f.invoices },
-  { id: 'calendars', label: 'Online-Terminbuchung', on: (f) => f.calendars },
-  { id: 'calendar_sync', label: 'Kalender-Abgleich (Google / Microsoft)', on: (f) => f.calendar_sync.length > 0 },
-  { id: 'webinars', label: 'Webinare', on: (f) => f.webinars },
-  { id: 'chat', label: 'Live-Chat', on: (f) => f.chat },
-  { id: 'community', label: 'Community & Mitgliederbereich', on: (f) => f.community || f.courses },
-  { id: 'telephony', label: 'Telefonie (Twilio)', on: (f) => f.telephony },
-  { id: 'voice_ai', label: 'KI-Telefonagent', on: (f) => f.voice_ai },
-  { id: 'ai', label: 'KI-Funktionen (Texte, Assistent)', on: (f) => !!f.ai_provider },
-  { id: 'tickets', label: 'Support / Tickets', on: (f) => f.tickets },
-  { id: 'affiliates', label: 'Partnerprogramm', on: (f) => f.affiliates },
-  { id: 'google_reviews', label: 'Google-Bewertungen', on: (f) => f.google_reviews },
-  { id: 'attribution', label: 'Eigene Herkunftsmessung (Cookie, ohne Drittanbieter)', on: (f) => f.attribution },
-  { id: 'cmp', label: 'Cookie-Banner / Einwilligungsverwaltung', on: (f) => f.cmp },
-  { id: 'hr', label: 'Beschäftigtendaten (Personal)', on: (f) => f.employees },
+  { id: 'stripe', label: 'Payments via Stripe', on: (f) => f.stripe },
+  { id: 'invoices', label: 'Invoices & accounting', on: (f) => f.invoices },
+  { id: 'calendars', label: 'Online appointment booking', on: (f) => f.calendars },
+  { id: 'calendar_sync', label: 'Calendar sync (Google / Microsoft)', on: (f) => f.calendar_sync.length > 0 },
+  { id: 'webinars', label: 'Webinars', on: (f) => f.webinars },
+  { id: 'chat', label: 'Live chat', on: (f) => f.chat },
+  { id: 'community', label: 'Community & member area', on: (f) => f.community || f.courses },
+  { id: 'telephony', label: 'Telephony (Twilio)', on: (f) => f.telephony },
+  { id: 'voice_ai', label: 'AI phone agent', on: (f) => f.voice_ai },
+  { id: 'ai', label: 'AI features (texts, assistant)', on: (f) => !!f.ai_provider },
+  { id: 'tickets', label: 'Support / tickets', on: (f) => f.tickets },
+  { id: 'affiliates', label: 'Affiliate programme', on: (f) => f.affiliates },
+  { id: 'google_reviews', label: 'Google reviews', on: (f) => f.google_reviews },
+  { id: 'attribution', label: 'Built-in attribution (cookie, no third party)', on: (f) => f.attribution },
+  { id: 'cmp', label: 'Cookie banner / consent management', on: (f) => f.cmp },
+  { id: 'hr', label: 'Employee data (HR)', on: (f) => f.employees },
   { id: 'ga', label: 'Google Analytics / Google Tag Manager', on: (f) => f.trackers.includes('ga') },
-  { id: 'meta_pixel', label: 'Meta-Pixel (Facebook / Instagram)', on: (f) => f.trackers.includes('meta_pixel') },
-  { id: 'google_ads', label: 'Google Ads (Conversion-Tracking)', on: (f) => f.trackers.includes('google_ads') },
-  { id: 'tiktok', label: 'TikTok-Pixel', on: (f) => f.trackers.includes('tiktok') },
+  { id: 'meta_pixel', label: 'Meta Pixel (Facebook / Instagram)', on: (f) => f.trackers.includes('meta_pixel') },
+  { id: 'google_ads', label: 'Google Ads (conversion tracking)', on: (f) => f.trackers.includes('google_ads') },
+  { id: 'tiktok', label: 'TikTok Pixel', on: (f) => f.trackers.includes('tiktok') },
   { id: 'linkedin', label: 'LinkedIn Insight Tag', on: (f) => f.trackers.includes('linkedin') },
   { id: 'hotjar', label: 'Hotjar / Microsoft Clarity', on: (f) => f.trackers.includes('hotjar') },
-  { id: 'youtube', label: 'YouTube-Videos', on: (f) => f.embeds.includes('youtube') || f.video_hosts.includes('youtube') },
-  { id: 'vimeo', label: 'Vimeo-Videos', on: (f) => f.embeds.includes('vimeo') || f.video_hosts.includes('vimeo') },
+  { id: 'youtube', label: 'YouTube videos', on: (f) => f.embeds.includes('youtube') || f.video_hosts.includes('youtube') },
+  { id: 'vimeo', label: 'Vimeo videos', on: (f) => f.embeds.includes('vimeo') || f.video_hosts.includes('vimeo') },
   { id: 'gmaps', label: 'Google Maps', on: (f) => f.embeds.includes('gmaps') },
-  { id: 'gfonts', label: 'Google Fonts (von Google geladen)', on: (f) => f.embeds.includes('gfonts') },
-  { id: 'calendly', label: 'Calendly / Typeform / weitere Einbettungen', on: (f) => f.embeds.includes('other') },
+  { id: 'gfonts', label: 'Google Fonts (loaded from Google)', on: (f) => f.embeds.includes('gfonts') },
+  { id: 'calendly', label: 'Calendly / Typeform / other embeds', on: (f) => f.embeds.includes('other') },
 ];
 
 /** The ids that are on: what was detected, then the owner's overrides. */

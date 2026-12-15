@@ -59,7 +59,7 @@ export function SaasBanner({ account, onChange }: { account?: SaasAccount | null
       <span className="grow">{b.text}</span>
       {b.action === 'portal' && (
         <button className="btn small" onClick={openPortal}>
-          Zahlung aktualisieren
+          Update payment
         </button>
       )}
       {b.action === 'undo_cancel' && (
@@ -67,7 +67,7 @@ export function SaasBanner({ account, onChange }: { account?: SaasAccount | null
           Undo cancellation
         </button>
       )}
-      {b.action !== 'portal' && b.tone !== 'info' && <Link to="settings/subscription">Abo & Rechnung</Link>}
+      {b.action !== 'portal' && b.tone !== 'info' && <Link to="settings/subscription">Subscription & billing</Link>}
     </div>
   );
 }
@@ -91,9 +91,9 @@ const METERS: [key: string, label: string, monthly: boolean][] = [
   ['users', 'Nutzer', false],
   ['funnels', 'Funnels & websites', false],
   ['courses', 'Courses', false],
-  ['emails', 'E-Mails diesen Monat', true],
-  ['sms', 'SMS diesen Monat', true],
-  ['ai', 'KI-Aufrufe diesen Monat', true],
+  ['emails', 'Emails this month', true],
+  ['sms', 'SMS this month', true],
+  ['ai', 'AI calls this month', true],
 ];
 
 function Meter({ label, used, limit, billed }: { label: string; used: number; limit: number | null | undefined; billed: boolean }) {
@@ -162,14 +162,14 @@ export function SubscriptionSettings() {
           {a.status === 'trialing' && a.trial_end && <li>Trial until {d(a.trial_end)}</li>}
           {a.current_period_end && <li>{a.cancel_at_period_end ? `Ends on ${d(a.current_period_end)}` : `Next renewal: ${d(a.current_period_end)}`}</li>}
           {a.status === 'past_due' && a.grace_until && <li>Please pay by {d(a.grace_until)} — after that the account will be paused.</li>}
-          {a.read_only && <li>Das Konto ist nur lesbar, bis die Zahlung da ist.</li>}
-          <li>{a.billing === 'stripe' ? 'Abrechnung over Stripe (Karte, SEPA …)' : 'Abrechnung direkt over deine Agentur'}</li>
+          {a.read_only && <li>The account is read-only until payment is received.</li>}
+          <li>{a.billing === 'stripe' ? 'Billed via Stripe (card, SEPA …)' : 'Billed directly via your agency'}</li>
         </ul>
         <div className="actions">
           {a.portal ? (
             <>
               <button className="btn" onClick={openPortal}>
-                <Icon name="card" /> Zahlung & Rechnungen verwalten
+                <Icon name="card" /> Manage payments and invoices
               </button>
               {a.cancel_at_period_end ? (
                 <button className="btn secondary" onClick={() => act(() => api.post('/api/saas/account/cancel', { undo: true }), 'Subscription continues').then((r) => r && refresh())}>

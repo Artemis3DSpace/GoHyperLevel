@@ -19,12 +19,12 @@ const SOURCES: [string, string, string][] = [
   ['funnel', 'Funnels & websites', 'Forms filled in on a funnel page.'],
   ['webinar', 'Webinar sign-up', 'The webinar sign-up page (consent for reminders).'],
   ['community', 'Community sign-up', 'Join page with consent text.'],
-  ['import', 'Importe', 'Gilt for Importe, for denen „Double-Opt-in“ gewählt is.'],
+  ['import', 'Imports', 'Applies to imports where “Double opt-in” is selected.'],
   ['api', 'API', 'Contacts created via API with consent.'],
 ];
 const ACTION: Record<string, string> = { granted: 'Consent granted', confirmed: 'Confirmed', revoked: 'Revoke', declined: 'Rejected', expired: 'Expired', reset: 'Reset', legacy: 'Legacy' };
 const CHANNEL: Record<string, string> = { email: 'Email', sms: 'SMS', whatsapp: 'WhatsApp', phone: 'Phone', tracking: 'Tracking' };
-const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Marketing', webinar: 'Webinar', community: 'Community', transactional: 'Service', statistics: 'Statistics', external_media: 'Externe Medien', '*': 'all' };
+const PURPOSE: Record<string, string> = { newsletter: 'Newsletter', marketing: 'Marketing', webinar: 'Webinar', community: 'Community', transactional: 'Service', statistics: 'Statistics', external_media: 'External media', '*': 'all' };
 
 function Overview({ policy }: { policy: string }) {
   const { data } = useLoad(() => api.get('/api/consent/overview'), [policy]);
@@ -34,18 +34,18 @@ function Overview({ policy }: { policy: string }) {
       <div className="muted">{label}</div>
       <div className="row small" style={{ gap: 14 }}>
         <span><Badge tone="green">{n.confirmed}</Badge> confirmed</span>
-        <span><Badge tone="yellow">{n.pending}</Badge> offen</span>
-        <span><Badge tone="red">{n.revoked}</Badge> widerrufen</span>
-        <span><Badge>{n.unknown_legacy}</Badge> Altbestand ohne Nachweis</span>
-        <span><Badge>{n.unknown}</Badge> abgelaufen/abgelehnt</span>
+        <span><Badge tone="yellow">{n.pending}</Badge> pending</span>
+        <span><Badge tone="red">{n.revoked}</Badge> revoked</span>
+        <span><Badge>{n.unknown_legacy}</Badge> legacy without proof</span>
+        <span><Badge>{n.unknown}</Badge> expired/rejected</span>
       </div>
     </div>
   );
   return (
     <>
       <div className="grid2" data-tour="consent-overview">
-        {row(`E-Mail (${data.email.total} Kontakte mit Adresse)`, data.email)}
-        {row(`SMS (${data.sms.total} Kontakte mit Nummer)`, data.sms)}
+        {row(`Email (${data.email.total} contacts with addresses)`, data.email)}
+        {row(`SMS (${data.sms.total} contacts with numbers)`, data.sms)}
       </div>
       {data.doi_pending > 0 && <p className="muted small">{data.doi_pending} confirmation emails are waiting for a click.</p>}
     </>
@@ -80,7 +80,7 @@ function Basics() {
         <p className="muted">
           Campaigns and automations check consent before every marketing send; service messages (invoice, appointment) are exempt.
         </p>
-        <Field label="Wer bekommt Werbung?">
+        <Field label="Who receives marketing?">
           <Select
             value={s.policy}
             onChange={(v) => set({ policy: v })}
@@ -90,14 +90,14 @@ function Basics() {
             ]}
           />
         </Field>
-        {s.policy === 'legacy' && <p className="muted small">Note: Für Altbestand ohne Nachweis trägst du das Risiko. Wer neu über ein Formular kommt, sollte per Double-Opt-in bestätigen; stelle auf „nur confirmed“ um, sobald deine Listen sauber sind.</p>}
+        {s.policy === 'legacy' && <p className="muted small">Note: You bear the risk for existing data without verification. Anyone signing up via a form should confirm via double opt-in; switch to ‘confirmed only’ once your lists are clean.</p>}
         {s.policy_changed_at && <p className="muted small">Last changed: {dt(s.policy_changed_at)}</p>}
       </div>
 
       <div className="card" data-tour="consent-doi">
         <h2>Double-Opt-in</h2>
         <p className="muted">The person gets an email with a confirmation link; only their click makes consent valid. The link shows a page with a button – mail scanners that open links confirm nothing.</p>
-        <Field label="Double-Opt-in verlangen bei">
+        <Field label="Require double opt-in for">
           <div>
             {SOURCES.map(([k, l, h]) => (
               <Check key={k} checked={!!doi.sources[k]} onChange={(v) => setDoi({ sources: { ...doi.sources, [k]: v } })} label={<><strong>{l}</strong> <span className="muted small">– {h}</span></>} />
@@ -105,38 +105,38 @@ function Basics() {
           </div>
         </Field>
         <p className="muted small">You can override this per form (Forms → Settings → Consent).</p>
-        <MoreFields id="consent-doi-texts" label="Bestätigungs-Mail, -Seite and Fristen" values={[doi.page.redirect_url]}>
+        <MoreFields id="consent-doi-texts" label="Confirmation email, page and expiry" values={[doi.page.redirect_url]}>
         <div className="grid2">
-          <Field label="Erinnerung nach … Stunden (0 = keine)">
+          <Field label="Reminder in … hours (0 = none)">
             <Input type="number" value={doi.reminder_hours} onChange={(v) => setDoi({ reminder_hours: Number(v) })} />
           </Field>
-          <Field label="Link läuft ab after … Stunden">
+          <Field label="Link expires after … hours">
             <Input type="number" value={doi.expiry_hours} onChange={(v) => setDoi({ expiry_hours: Number(v) })} />
           </Field>
         </div>
-        <Field label="Betreff the Bestätigungs-Mail">
+        <Field label="Confirmation email subject">
           <Input value={doi.subject} onChange={(v) => setDoi({ subject: v })} />
         </Field>
-        <Field label="Text the Bestätigungs-Mail" hint="Platzhalter: {{contact.first_name}}, {{location.name}}, {{confirm_url}}, {{purpose_text}}, {{expires}}, {{consent_text}}. Der Link {{confirm_url}} muss enthalten sein.">
+        <Field label="Confirmation email body" hint="Placeholders: {{contact.first_name}}, {{location.name}}, {{confirm_url}}, {{purpose_text}}, {{expires}}, {{consent_text}}. The {{confirm_url}} link must be included.">
           <Textarea rows={9} value={doi.body} onChange={(v) => setDoi({ body: v })} />
         </Field>
-        <h3>Bestätigungsseite</h3>
+        <h3>Confirmation page</h3>
         <div className="grid2">
           <Field label="Heading"><Input value={doi.page.title} onChange={(v) => page({ title: v })} /></Field>
           <Field label="Button"><Input value={doi.page.button} onChange={(v) => page({ button: v })} /></Field>
         </div>
         <Field label="Text"><Textarea value={doi.page.text} onChange={(v) => page({ text: v })} /></Field>
         <div className="grid2">
-          <Field label="after the Bestätigung: Überschrift"><Input value={doi.page.success_title} onChange={(v) => page({ success_title: v })} /></Field>
-          <Field label="…weiterleiten zu (optional)"><Input value={doi.page.redirect_url} onChange={(v) => page({ redirect_url: v })} placeholder="https://…" /></Field>
+          <Field label="After confirmation: Heading"><Input value={doi.page.success_title} onChange={(v) => page({ success_title: v })} /></Field>
+          <Field label="…redirect to (optional)"><Input value={doi.page.redirect_url} onChange={(v) => page({ redirect_url: v })} placeholder="https://…" /></Field>
         </div>
-        <Field label="after the Bestätigung: Text"><Textarea value={doi.page.success_text} onChange={(v) => page({ success_text: v })} /></Field>
+        <Field label="After confirmation: Text"><Textarea value={doi.page.success_text} onChange={(v) => page({ success_text: v })} /></Field>
         <div className="grid2">
-          <Field label="Link abgelaufen: Überschrift"><Input value={doi.page.expired_title} onChange={(v) => page({ expired_title: v })} /></Field>
-          <Field label="Link abgelaufen: Text"><Input value={doi.page.expired_text} onChange={(v) => page({ expired_text: v })} /></Field>
+          <Field label="Link expired: Heading"><Input value={doi.page.expired_title} onChange={(v) => page({ expired_title: v })} /></Field>
+          <Field label="Link expired: Text"><Input value={doi.page.expired_text} onChange={(v) => page({ expired_text: v })} /></Field>
         </div>
         </MoreFields>
-        <Check checked={s.footer_link} onChange={(v) => set({ footer_link: v })} label="Werbe-Mails verlinken the Einstellungsseite (Kanäle and Zwecke einzeln wählen) neben „Abmelden“" />
+        <Check checked={s.footer_link} onChange={(v) => set({ footer_link: v })} label="Marketing emails link to the preference centre (select channels and purposes individually) next to ‘Unsubscribe’" />
         <p>
           <button className="btn" onClick={save} data-tour="consent-save">
             Save
@@ -146,22 +146,22 @@ function Basics() {
 
       <div className="card" data-tour="consent-log">
         <div className="row" style={{ justifyContent: 'space-between' }}>
-          <h2>Letzte Ereignisse</h2>
-          <Select value={action} onChange={setAction} placeholder="Alle Ereignisse" options={Object.entries(ACTION)} />
+          <h2>Recent events</h2>
+          <Select value={action} onChange={setAction} placeholder="All events" options={Object.entries(ACTION)} />
         </div>
         {!rows.length ? (
           <Empty>No consent events.</Empty>
         ) : (
           <div className="table-wrap">
             <table className="t">
-              <thead><tr><th>Wann</th><th>Kontakt</th><th>Kanal · Zweck</th><th>Ereignis</th><th>Quelle</th></tr></thead>
+              <thead><tr><th>When</th><th>Contact</th><th>Channel · Purpose</th><th>Event</th><th>Source</th></tr></thead>
               <tbody>
                 {rows.map((e: any) => (
                   <tr key={e.id}>
                     <td className="small" style={{ whiteSpace: 'nowrap' }}>{dt(e.created_at)}</td>
                     <td><a href={`/app/contacts/${e.contact_id}`}>{[e.first_name, e.last_name].filter(Boolean).join(' ') || e.email || e.contact_id}</a></td>
                     <td className="small">{CHANNEL[e.channel] ?? e.channel} · {PURPOSE[e.purpose] ?? e.purpose}</td>
-                    <td><Badge tone={e.action === 'revoked' || e.action === 'expired' ? 'red' : e.action === 'granted' && e.doi_required ? 'yellow' : e.action === 'granted' || e.action === 'confirmed' ? 'green' : 'gray'}>{e.action === 'granted' && e.doi_required ? 'Angefragt' : ACTION[e.action] ?? e.action}</Badge></td>
+                    <td><Badge tone={e.action === 'revoked' || e.action === 'expired' ? 'red' : e.action === 'granted' && e.doi_required ? 'yellow' : e.action === 'granted' || e.action === 'confirmed' ? 'green' : 'gray'}>{e.action === 'granted' && e.doi_required ? 'Requested' : ACTION[e.action] ?? e.action}</Badge></td>
                     <td className="small">{e.source_label || e.source_kind}</td>
                   </tr>
                 ))}
@@ -173,13 +173,13 @@ function Basics() {
 
       <div className="card">
         <h2>Consent texts (versions)</h2>
-        <p className="muted small">Jeder Wortlaut, den ein Besucher gesehen hat, wird unveränderlich mit Versionsnummer gespeichert und am Ereignis vermerkt. Ändert sich der Text, entsteht eine neue Version.</p>
+        <p className="muted small">Every wording seen by a visitor is stored immutably with a version number and noted on the event. Changing the text creates a new version.</p>
         {!texts.data?.length ? (
-          <Empty>Noe Texte gespeichert.</Empty>
+          <Empty>No text saved.</Empty>
         ) : (
           <div className="table-wrap">
             <table className="t">
-              <thead><tr><th>Quelle</th><th>Version</th><th>Seit</th><th>Wortlaut</th></tr></thead>
+              <thead><tr><th>Source</th><th>Version</th><th>Since</th><th>Wording</th></tr></thead>
               <tbody>
                 {texts.data.slice(0, 40).map((x: any) => (
                   <tr key={x.id}>
@@ -202,7 +202,7 @@ export function ConsentSettings() {
   const [tab, setTab] = useState('basics');
   return (
     <div data-tour="settings-consent">
-      <Tabs tabs={[['basics', 'Consent'], ['cmp', 'Cookie-Banner'], ['legal', 'Rechtstexte'], ['checkout', 'Checkout']]} value={tab} onChange={setTab} />
+      <Tabs tabs={[['basics', 'Consent'], ['cmp', 'Cookie banner'], ['legal', 'Legal texts'], ['checkout', 'Checkout']]} value={tab} onChange={setTab} />
       {tab === 'basics' && <Basics />}
       <PageSuspense>
         {tab === 'cmp' && <CmpEditor />}

@@ -53,40 +53,40 @@ export function MetaSettings() {
     setBusy('');
   };
   const disconnect = async (which: 'whatsapp' | 'page') => {
-    if (!confirmAsk(which === 'whatsapp' ? 'WhatsApp trennen? Bisherige Nachrichten bleiben erhalten.' : 'Messenger and Instagram trennen? Bisherige Nachrichten bleiben erhalten.')) return;
+    if (!confirmAsk(which === 'whatsapp' ? 'Want to unlink WhatsApp? Your existing messages will be retained.' : 'Separate Messenger and Instagram? Previous messages will be retained.')) return;
     const patch = which === 'whatsapp' ? { wa_phone_number_id: '', wa_business_account_id: '', wa_token: null } : { page_id: '', ig_account_id: '', page_token: null };
     const r = await act(() => api.put('/api/settings/meta', patch), 'Disconnected');
     if (r) (s.setData(r), setResults({}));
   };
-  const status = (on: boolean, label?: string) => (on ? <Badge tone="green">verbunden{label ? ` · ${label}` : ''}</Badge> : <Badge>nicht eingerichtet</Badge>);
+  const status = (on: boolean, label?: string) => (on ? <Badge tone="green">connected{label ? ` · ${label}` : ''}</Badge> : <Badge>not set up</Badge>);
 
   return (
     <div className="meta-settings">
       <div className="card" data-tour="meta-webhook">
         <h2>
-          <Icon name="webhook" size={18} /> Webhook in der Meta-App
+          <Icon name="webhook" size={18} /> Webhook in the Meta App
         </h2>
         <p className="muted small">
-          In der App auf developers.facebook.com unter <b>WhatsApp → Konfiguration</b> bzw. <b>Messenger/Instagram → Webhooks</b> eintragen und das Feld <code>messages</code> abonnieren. Eine Schritt-für-Schritt-Anleitung steht in <code>docs/meta-channels.md</code>. <SignupLink id="meta" />
+          In the app at developers.facebook.com, enter this under <b>WhatsApp → Configuration</b> or <b>Messenger/Instagram → Webhooks</b> and subscribe to the <code>messages</code> field. A step-by-step guide is in <code>docs/meta-channels.md</code>. <SignupLink id="meta" />
         </p>
-        <MoreFields id="meta-webhook" label="Webhook-Angaben" values={[!d.last_webhook_at || !d.app_secret_set || !!d.last_error]}>
+        <MoreFields id="meta-webhook" label="Webhook details" values={[!d.last_webhook_at || !d.app_secret_set || !!d.last_error]}>
         <div className="grid2">
-          <Field label="Rückruf-URL (Callback URL)">
+          <Field label="Callback URL">
             <CodeBox text={d.webhook_url} />
           </Field>
-          <Field label="Verify-Token">
+          <Field label="Verify token">
             <CodeBox text={d.verify_token} />
           </Field>
         </div>
         <div className="grid2">
-          <Field label="App-Secret" hint="Meta-App → Settings → Allgemein. Damit is jede eingehende Nachricht geprüft – without Secret is nichts angenommen.">
-            <Input type="password" autoComplete="new-password" value={f.app_secret} onChange={(v) => set({ app_secret: v })} placeholder={d.app_secret_set ? '•••••• saved – leave blank to keep' : 'App-Secret einfügen'} />
+          <Field label="App secret" hint="Meta App → Settings → Basic. Used to verify every incoming message – without a secret, nothing is accepted.">
+            <Input type="password" autoComplete="new-password" value={f.app_secret} onChange={(v) => set({ app_secret: v })} placeholder={d.app_secret_set ? '•••••• saved – leave blank to keep' : 'Paste app secret'} />
           </Field>
           <div className="meta-hook-state">
-            {d.last_webhook_at ? <Badge tone="green">Letzter Eingang {dt(d.last_webhook_at)}</Badge> : <Badge>Noch nichts empfangen</Badge>}
+            {d.last_webhook_at ? <Badge tone="green">Last received {dt(d.last_webhook_at)}</Badge> : <Badge>Nothing received yet</Badge>}
             {d.last_error && <div className="meta-result err">{d.last_error}</div>}
-            <button className="btn small secondary" onClick={() => confirmAsk('Neuen Verify-Token erzeugen? Danach muss er in der Meta-App neu eingetragen werden.') && save({ regenerate_verify_token: true }, 'Neuer Verify-Token')}>
-              Neuen Verify-Token erzeugen
+            <button className="btn small secondary" onClick={() => confirmAsk('Generate a new verify token? You will need to re-enter it in the Meta App afterwards.') && save({ regenerate_verify_token: true }, 'New verify token')}>
+              Generate new verify token
             </button>
           </div>
         </div>
@@ -101,20 +101,20 @@ export function MetaSettings() {
             </span>
             {status(d.whatsapp.configured, d.whatsapp.display_phone || undefined)}
           </h2>
-          {d.whatsapp.verified_name && <p className="muted small">Anzeigename: {d.whatsapp.verified_name}</p>}
-          <Field label="Telefonnummer-ID" hint="WhatsApp → API-Einrichtung: „Phone number ID“ (nicht die Telefonnummer selbst)">
-            <Input value={f.wa_phone_number_id} onChange={(v) => set({ wa_phone_number_id: v })} placeholder="z. B. 106540352242922" inputMode="numeric" />
+          {d.whatsapp.verified_name && <p className="muted small">Display name: {d.whatsapp.verified_name}</p>}
+          <Field label="Phone number ID" hint="WhatsApp → API Setup: ‘Phone number ID’ (not the phone number itself)">
+            <Input value={f.wa_phone_number_id} onChange={(v) => set({ wa_phone_number_id: v })} placeholder="e.g. 106540352242922" inputMode="numeric" />
           </Field>
           <Field label="WhatsApp Business account ID" hint="“WhatsApp Business Account ID” – required for templates">
-            <Input value={f.wa_business_account_id} onChange={(v) => set({ wa_business_account_id: v })} placeholder="z. B. 102290129340398" inputMode="numeric" />
+            <Input value={f.wa_business_account_id} onChange={(v) => set({ wa_business_account_id: v })} placeholder="e.g. 102290129340398" inputMode="numeric" />
           </Field>
-          <Field label="Dauerhafter Zugriffstoken" hint="Von einem System-Benutzer in Business-Manager (läuft not ab), Rechte whatsapp_business_messaging + whatsapp_business_management">
+          <Field label="Permanent access token" hint="From a system user in Business Manager (never expires), permissions whatsapp_business_messaging + whatsapp_business_management">
             <Input type="password" autoComplete="new-password" value={f.wa_token} onChange={(v) => set({ wa_token: v })} placeholder={d.whatsapp.token_set ? '•••••• saved – leave blank to keep' : 'EAAG…'} />
           </Field>
           <ResultLine r={results.whatsapp} />
           {(d.whatsapp.configured || d.whatsapp.phone_number_id) && (
             <button className="btn small secondary" onClick={() => disconnect('whatsapp')}>
-              WhatsApp trennen
+              Disconnect WhatsApp
             </button>
           )}
         </div>
@@ -127,17 +127,17 @@ export function MetaSettings() {
             {status(d.messenger.configured || d.instagram.configured)}
           </h2>
           <p className="muted small">
-            {d.messenger.page_name ? <>Seite „{d.messenger.page_name}“</> : 'Facebook page'}
+            {d.messenger.page_name ? <>Page “{d.messenger.page_name}“</> : 'Facebook page'}
             {d.instagram.username ? <> · Instagram @{d.instagram.username}</> : ''}
           </p>
-          <Field label="Page ID" hint="Facebook-Seite → Info → Seitentransparenz, or Meta Business Suite">
-            <Input value={f.page_id} onChange={(v) => set({ page_id: v })} placeholder="z. B. 112233445566778" inputMode="numeric" />
+          <Field label="Page ID" hint="Facebook Page → Info → Page Transparency, or Meta Business Suite">
+            <Input value={f.page_id} onChange={(v) => set({ page_id: v })} placeholder="e.g. 112233445566778" inputMode="numeric" />
           </Field>
-          <Field label="Page access token" hint="Dauerhafter Token the Seite (System-Benutzer), Rechte pages_messaging (+ instagram_manage_messages for Instagram)">
+          <Field label="Page access token" hint="Persistent token for the page (system user), permissions: pages_messaging (+ instagram_manage_messages for Instagram)">
             <Input type="password" autoComplete="new-password" value={f.page_token} onChange={(v) => set({ page_token: v })} placeholder={d.messenger.token_set ? '•••••• saved – leave blank to keep' : 'EAAG…'} />
           </Field>
-          <Field label="Instagram account ID (optional)" hint="ID des Instagram-Profi-Kontos, the with the Seite verknüpft is">
-            <Input value={f.ig_account_id} onChange={(v) => set({ ig_account_id: v })} placeholder="z. B. 17841400000000000" inputMode="numeric" />
+          <Field label="Instagram account ID (optional)" hint="ID of the Instagram professional account linked to the Page">
+            <Input value={f.ig_account_id} onChange={(v) => set({ ig_account_id: v })} placeholder="e.g. 17841400000000000" inputMode="numeric" />
           </Field>
           <ResultLine r={results.messenger} />
           <ResultLine r={results.instagram} />
@@ -152,13 +152,13 @@ export function MetaSettings() {
       <div className="card" data-tour="meta-actions">
         <div className="actions" style={{ flexWrap: 'wrap' }}>
           <button className="btn" onClick={() => save()}>
-            Speichern
+            Save
           </button>
           <button className="btn secondary" disabled={!!busy} onClick={() => run('test')}>
             {busy === 'test' ? 'Checking' : 'Test connection'}
           </button>
-          <button className="btn secondary" disabled={!!busy} onClick={() => run('subscribe')} title="Abonniert the App for the WhatsApp-Konto (with dieser Rückruf-URL) and for the Facebook-Seite">
-            {busy === 'subscribe' ? 'Abonniere…' : 'Webhooks bei Meta abonnieren'}
+          <button className="btn secondary" disabled={!!busy} onClick={() => run('subscribe')} title="Subscribes the app for the WhatsApp account (with this callback URL) and for the Facebook page">
+            {busy === 'subscribe' ? 'Subscribing…' : 'Subscribe to webhooks on Meta'}
           </button>
           <ProOnly>
             <label className="row" style={{ alignItems: 'center', gap: 6, marginLeft: 'auto' }}>
@@ -190,9 +190,9 @@ export function WhatsAppStep({ step, set }: { step: any; set: (p: any) => void }
           value={mode}
           onChange={(v) => set({ mode: v })}
           options={[
-            ['auto', 'Text im 24-h-Fenster, sonst Vorlage'],
-            ['text', 'Nur Text (klappt nur im 24-h-Fenster)'],
-            ['template', 'Immer Vorlage'],
+            ['auto', 'Text in the 24-h-Fenster, sonst Template'],
+            ['text', 'Text only (only works within the 24-hour window)'],
+            ['template', 'Immer Template'],
           ]}
         />
       </Field>
@@ -206,9 +206,9 @@ export function WhatsAppStep({ step, set }: { step: any; set: (p: any) => void }
           {tpls.loading && !tpls.data ? (
             <Spinner />
           ) : tpls.error ? (
-            <p className="muted small">Vorlagen nicht geladen: {tpls.error}</p>
+            <p className="muted small">Templates not loaded: {tpls.error}</p>
           ) : (
-            <Field label={mode === 'auto' ? 'Vorlage (außerhalb des Fensters)' : 'Template'}>
+            <Field label={mode === 'auto' ? 'Template (outside the window)' : 'Template'}>
               <Select
                 value={step.template ? `${step.template}|${step.language ?? ''}` : ''}
                 onChange={(v) => {

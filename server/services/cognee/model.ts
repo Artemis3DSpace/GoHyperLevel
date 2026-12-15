@@ -24,7 +24,7 @@ export interface TypeInfo {
 export const CATALOG: Record<CogneeType, TypeInfo> = {
   wiki: {
     key: 'wiki',
-    label: 'Wiki & Dokumente',
+    label: 'Wiki & documents',
     area: 'wiki',
     personal: false,
     defaultOn: true,
@@ -33,7 +33,7 @@ export const CATALOG: Record<CogneeType, TypeInfo> = {
   },
   notes: {
     key: 'notes',
-    label: 'Notizen',
+    label: 'Notes',
     area: 'contacts',
     personal: true,
     defaultOn: false,
@@ -43,7 +43,7 @@ export const CATALOG: Record<CogneeType, TypeInfo> = {
   },
   tickets: {
     key: 'tickets',
-    label: 'Tickets, Helpdesk & Wissensdatenbank',
+    label: 'Tickets, helpdesk & knowledge base',
     area: 'helpdesk',
     personal: true,
     defaultOn: false,
@@ -53,7 +53,7 @@ export const CATALOG: Record<CogneeType, TypeInfo> = {
   },
   courses: {
     key: 'courses',
-    label: 'Kursinhalte',
+    label: 'Course content',
     area: 'courses',
     personal: false,
     defaultOn: false,
@@ -72,7 +72,7 @@ export const CATALOG: Record<CogneeType, TypeInfo> = {
   },
   contacts: {
     key: 'contacts',
-    label: 'Kontakte (personenbezogen)',
+    label: 'Contacts (personal data)',
     area: 'contacts',
     personal: true,
     defaultOn: false,
@@ -82,7 +82,7 @@ export const CATALOG: Record<CogneeType, TypeInfo> = {
   },
   memory: {
     key: 'memory',
-    label: 'Gemerkte Hinweise (manuell)',
+    label: 'Remembered notes (manual)',
     area: null,
     personal: false,
     defaultOn: false,

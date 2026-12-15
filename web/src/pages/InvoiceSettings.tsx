@@ -49,7 +49,7 @@ export function InvoiceSettings() {
       <div className="card">
         <h3 style={{ marginTop: 0, marginBottom: 8 }}>Sender on invoices</h3>
         <p className="muted small" style={{ marginTop: 0 }}>
-          These are mandatory details under § 14 UStG – and for XRechnung. Company name, email and phone come from “Company”.
+          These are mandatory details for invoicing and e-invoicing. Company name, email and phone come from “Company”.
         </p>
         <Field label="Street and house number">
           <Input value={s.street} onChange={(v) => set({ street: v })} />
@@ -61,8 +61,8 @@ export function InvoiceSettings() {
           <Field label="City">
             <Input value={s.city} onChange={(v) => set({ city: v })} />
           </Field>
-          <Field label="Country" hint="Name or code, e.g. DE">
-            <Input value={s.country} onChange={(v) => set({ country: v })} placeholder="DE" />
+          <Field label="Country" hint="Name or code, e.g. GB">
+            <Input value={s.country} onChange={(v) => set({ country: v })} placeholder="GB" />
           </Field>
         </div>
         <div className="grid2">
@@ -70,12 +70,12 @@ export function InvoiceSettings() {
             <Input value={s.tax_number} onChange={(v) => set({ tax_number: v })} />
           </Field>
           <Field label="VAT ID" hint="Required for reverse charge and intra-community supplies">
-            <Input value={s.vat_id} onChange={(v) => set({ vat_id: v })} placeholder="DE123456789" />
+            <Input value={s.vat_id} onChange={(v) => set({ vat_id: v })} placeholder="GB123456789" />
           </Field>
         </div>
         <MoreFields id="invoice-sender" values={[s.contact_name, s.contact_email, s.contact_phone, s.footer]}>
         <div className="grid2">
-          <Field label="Contact (for XRechnung)">
+          <Field label="Contact (for e-invoice)">
             <Input value={s.contact_name} onChange={(v) => set({ contact_name: v })} />
           </Field>
           <Field label="Contact email">
@@ -97,7 +97,7 @@ export function InvoiceSettings() {
           <Field label="Bank">
             <Input value={s.bank} onChange={(v) => set({ bank: v })} />
           </Field>
-          <Field label="IBAN" tour="settings-iban" hint="Shown on the invoice and in the GiroCode (QR for bank transfer)">
+          <Field label="IBAN" tour="settings-iban" hint="Shown on the invoice and in the QR payment code">
             <Input value={s.iban} onChange={(v) => set({ iban: v })} />
           </Field>
           <Field label="BIC">
@@ -121,7 +121,7 @@ export function InvoiceSettings() {
             <Input type="number" value={s.payment_terms_days ?? 14} onChange={(v) => set({ payment_terms_days: Number(v) })} />
           </Field>
         </div>
-        <Check checked={!!s.small_business} onChange={(v) => set({ small_business: v, ...(v ? { default_tax_mode: 'small_business' } : s.default_tax_mode === 'small_business' ? { default_tax_mode: 'standard' } : {}) })} label="Small-business scheme (§ 19 UStG) – no VAT, with mandatory notice" />
+        <Check checked={!!s.small_business} onChange={(v) => set({ small_business: v, ...(v ? { default_tax_mode: 'small_business' } : s.default_tax_mode === 'small_business' ? { default_tax_mode: 'standard' } : {}) })} label="Small-business VAT exemption – no VAT, with mandatory notice" />
         <MoreFields id="invoice-taxmode" values={[(s.default_tax_mode ?? 'standard') !== 'standard' && s.default_tax_mode !== 'small_business']}>
           <div style={{ maxWidth: 360 }}>
             <Field label="Tax treatment for new invoices" hint="Each invoice can be changed individually; the mandatory notice is added automatically.">
@@ -137,15 +137,15 @@ export function InvoiceSettings() {
         <MoreFields id="invoice-einvoice" label="E-invoice and checks" values={[s.finalise_strict, s.vies_check, s.attach_zugferd, s.attach_xrechnung, (s.einvoice_syntax ?? 'cii') !== 'cii']}>
         <Check checked={!!s.finalise_strict} onChange={(v) => set({ finalise_strict: v })} label="Strict check: do not finalise without complete sender details (address, tax number or VAT ID)" />
         <Check checked={!!s.vies_check} onChange={(v) => set({ vies_check: v })} label="Check the customer’s VAT ID with the EU VIES service (reverse charge, intra-community supply)" />
-        <Check checked={!!s.attach_zugferd} onChange={(v) => set({ attach_zugferd: v })} label="Attach ZUGFeRD PDF instead of a plain PDF (e-invoice in PDF, EN 16931)" />
-        <Check checked={!!s.attach_xrechnung} onChange={(v) => set({ attach_xrechnung: v })} label="Also attach XRechnung (XML)" />
+        <Check checked={!!s.attach_zugferd} onChange={(v) => set({ attach_zugferd: v })} label="Attach embedded e-invoice PDF instead of a plain PDF (EN 16931)" />
+        <Check checked={!!s.attach_xrechnung} onChange={(v) => set({ attach_xrechnung: v })} label="Also attach e-invoice XML" />
         <div style={{ maxWidth: 320, marginTop: 8 }}>
-          <Field label="XRechnung format">
-            <Select value={s.einvoice_syntax ?? 'cii'} onChange={(v) => set({ einvoice_syntax: v })} options={[['cii', 'CII (as ZUGFeRD / Factur-X)'], ['ubl', 'UBL 2.1 (Peppol)']]} />
+          <Field label="E-invoice XML format">
+            <Select value={s.einvoice_syntax ?? 'cii'} onChange={(v) => set({ einvoice_syntax: v })} options={[['cii', 'CII (UN/CEFACT / Factur-X)'], ['ubl', 'UBL 2.1 (Peppol)']]} />
           </Field>
         </div>
         <p className="muted small" style={{ marginBottom: 0 }}>
-          Finalised invoices and their XRechnung or ZUGFeRD PDF are archived immutably (SHA-256), retention 8 years.
+          Finalised invoices and their e-invoice XML or PDF are archived immutably (SHA-256), retention 8 years.
         </p>
         </MoreFields>
       </div>

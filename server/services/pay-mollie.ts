@@ -11,7 +11,7 @@ import { PayError, accountOf, amountValue, centsOf, payJson, type Account, type 
 const API = 'https://api.mollie.com/v2';
 export const MOLLIE_METHODS: [string, string][] = [
   ['ideal', 'iDEAL'],
-  ['creditcard', 'Kreditkarte'],
+  ['creditcard', 'Credit card'],
   ['banktransfer', 'SEPA bank transfer'],
   ['klarna', 'Klarna'],
   ['bancontact', 'Bancontact'],

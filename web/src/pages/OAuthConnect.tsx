@@ -23,7 +23,7 @@ export function useOAuthReturn(onOk?: () => void) {
     if (state === 'ok') {
       toast(`${LABEL[q.get('provider') ?? ''] ?? 'Account'} verbunden`);
       onOk?.();
-    } else toastError(q.get('msg') || 'Verbinden fehlgeschlagen');
+    } else toastError(q.get('msg') || 'Connection failed');
     history.replaceState(null, '', location.pathname);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -169,7 +169,7 @@ function ConnectionCard({ c, bookingCals, onChange }: { c: any; bookingCals: any
           <strong>{t(CAL_LABEL[c.provider])}</strong> <span className="muted">{c.account_email}</span>{' '}
           {c.status === 'ok' ? <Badge tone="green">{t('connected')}</Badge> : <Badge tone="red">{c.needs_reconnect ? t('reconnect') : t('Error')}</Badge>}
           <div className="muted small">
-            {c.last_sync_at ? t('Last sync {date}', { date: dt(c.last_sync_at) }) : t('Not synced yet')} · {t.plural(c.events.synced, { one: '{n} Termin eingetragen', other: '{n} appointments added' })} ·{' '}
+            {c.last_sync_at ? t('Last sync {date}', { date: dt(c.last_sync_at) }) : t('Not synced yet')} · {t.plural(c.events.synced, { one: '{n} Appointment entered', other: '{n} appointments added' })} ·{' '}
             {t.plural(c.busy.count, { one: '{n} belegte Zeit', other: '{n} busy times' })}
             {c.events.failing ? ` · ${t('{n} waiting for a retry', { n: c.events.failing })}` : ''}
           </div>

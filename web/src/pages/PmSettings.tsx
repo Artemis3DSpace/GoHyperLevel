@@ -107,7 +107,7 @@ function General({ project, meta, reload }: { project: ProjectDetail; meta: Meta
         </Field>
       </div>
       <div className="grid2">
-        <Field label={t('Home')}>
+        <Field label={t('Start')}>
           <input type="date" value={f.start} onChange={(e) => set({ start: e.target.value })} />
         </Field>
         <Field label={t('Target date')}>

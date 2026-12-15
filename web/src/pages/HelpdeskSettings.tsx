@@ -563,7 +563,7 @@ export function HelpdeskSettings() {
               </Field>
               <Textarea value={s.help_center.seo_description} onChange={(v) => set('help_center', { seo_description: v })} rows={2} placeholder={t('Description for Google')} />
               <Field label={t('Custom domain (optional)')} hint={t('e.g. help.company.com – CNAME to this server. On connected website domains the help center appears automatically under /help.')}>
-                <Input value={s.help_center.domain} onChange={(v) => set('help_center', { domain: v })} placeholder="hilfe.firma.de" />
+                <Input value={s.help_center.domain} onChange={(v) => set('help_center', { domain: v })} placeholder="help.company.com" />
               </Field>
               </MoreFields>
               {saveBtn}

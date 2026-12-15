@@ -51,8 +51,8 @@ export interface VoiceAiSettings {
   goodbye: string;
 }
 
-export const DEFAULT_GREETING = 'Guten Tag, Sie sprechen mit dem digitalen Assistenten von {{location.name}}. Wie kann ich Ihnen helfen?';
-export const DEFAULT_GOODBYE = 'Vielen Dank für Ihren Anruf. Auf Wiederhören!';
+export const DEFAULT_GREETING = 'Hello, you are speaking with the digital assistant of {{location.name}}. How can I help you?';
+export const DEFAULT_GOODBYE = 'Thank you for your call. Goodbye!';
 
 export function defaultVoiceSettings(): VoiceAiSettings {
   return {

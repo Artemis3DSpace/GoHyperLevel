@@ -65,7 +65,7 @@ export function CustomValuesSettings() {
         <p className="muted small">{t('Global placeholders of this sub-account – a phone number, opening hours or a discount code. Change the value here and it changes in every e-mail, SMS, workflow, document and page that uses the placeholder.')}</p>
         {data.data.pending > 0 && (
           <p className="notice small" role="status">
-            {t.plural(data.data.pending, { one: 'Ein Wert aus einem Snapshot wartet auf deinen Inhalt.', other: '{n} values from a snapshot are waiting for your content.' })}{' '}
+            {t.plural(data.data.pending, { one: 'A value from a snapshot is waiting for your input.', other: '{n} values from a snapshot are waiting for your content.' })}{' '}
             <button className="btn small secondary" onClick={() => (setFolder(''), setQ(''))}>
               {t('Show all')}
             </button>
@@ -154,7 +154,7 @@ function EditValue({ value, folders, onClose, onSaved }: { value: Partial<Value>
         <Input value={v.name} autoFocus onChange={(name) => setV({ ...v, name, ...(keyTouched ? {} : { key: keyOf(name) }) })} placeholder={t('e.g. Phone hotline')} />
       </Field>
       <Field label={t('Key')} hint={t('In a text: {placeholder}', { placeholder: `{{custom_values.${v.key || '…'}}}` })}>
-        <Input className="mono" value={v.key} onChange={(key) => (setKeyTouched(true), setV({ ...v, key: key.toLowerCase().replace(/[^a-z0-9_]/g, '') }))} placeholder="telefon_hotline" />
+        <Input className="mono" value={v.key} onChange={(key) => (setKeyTouched(true), setV({ ...v, key: key.toLowerCase().replace(/[^a-z0-9_]/g, '') }))} placeholder="phone_hotline" />
       </Field>
       <Field label={t('Value')}>
         <Textarea value={v.value} onChange={(value) => setV({ ...v, value })} rows={3} />
@@ -182,7 +182,7 @@ function PreviewCard() {
   return (
     <div className="card">
       <h3 style={{ marginTop: 0 }}>{t('Try it')}</h3>
-      <Textarea value={text} onChange={setText} rows={3} placeholder={`${t('Call us:')} {{custom_values.telefon_hotline}}`} aria-label={t('Text with placeholders')} />
+      <Textarea value={text} onChange={setText} rows={3} placeholder={`${t('Call us:')} {{custom_values.phone_hotline}}`} aria-label={t('Text with placeholders')} />
       <div className="actions">
         <button className="btn small secondary" disabled={!text.trim()} onClick={async () => setOut((await act(() => api.post<{ text: string }>('/api/custom-values/preview', { text })))?.text ?? '')}>
           {t('Preview')}

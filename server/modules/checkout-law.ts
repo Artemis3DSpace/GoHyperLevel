@@ -35,14 +35,16 @@ export interface LawSettings {
   confirmation_mail: boolean;
 }
 
-export const DEFAULT_BUTTON = 'zahlungspflichtig bestellen';
+export const DEFAULT_BUTTON = 'Order with obligation to pay';
 export const DEFAULT_LAW: LawSettings = { enabled: true, button_text: DEFAULT_BUTTON, terms_url: '', content_type: 'none', products: {}, withdrawal_url: '', confirmation_mail: true };
 
 const TYPES: ContentType[] = ['none', 'digital', 'service', 'physical'];
 const url = (v: unknown) => (/^https?:\/\/[^\s"'<>]{3,500}$/i.test(String(v ?? '').trim()) ? String(v).trim() : '');
 
-/** The button has to name the payment obligation unmistakably (§ 312j Abs. 3 BGB): "zahlungspflichtig/kostenpflichtig" + an order verb. */
-export const buttonOk = (t: string) => /(zahlungs|kosten)pflichtig/i.test(t) && /(bestell|kauf|abonnier|buch|abschlie|bezahl)/i.test(t);
+/** The button has to name the payment obligation unmistakably (§ 312j Abs. 3 BGB): "zahlungspflichtig/kostenpflichtig" or English equivalent + order verb. */
+export const buttonOk = (t: string) =>
+  (/(zahlungs|kosten)pflichtig/i.test(t) && /(bestell|kauf|abonnier|buch|abschlie|bezahl)/i.test(t)) ||
+  (/(obligation to pay|payable|pay)/i.test(t) && /(order|buy|subscribe|book|purchase|complete)/i.test(t));
 
 export function cleanLaw(raw: unknown): LawSettings {
   const r: any = raw && typeof raw === 'object' ? raw : {};
@@ -60,15 +62,15 @@ export function cleanLaw(raw: unknown): LawSettings {
   };
 }
 
-export const termsLabel = (href: string) => `Ich habe die <a href="${escapeHtml(href)}" target="_blank" rel="noopener">Allgemeinen Geschäftsbedingungen</a> gelesen und akzeptiere sie.`;
-export const termsPlain = 'Ich habe die Allgemeinen Geschäftsbedingungen gelesen und akzeptiere sie.';
+export const termsLabel = (href: string) => `I have read and accept the <a href="${escapeHtml(href)}" target="_blank" rel="noopener">Terms &amp; Conditions</a>.`;
+export const termsPlain = 'I have read and accept the Terms & Conditions.';
 
 /** The wording of the box that asks for the start before the end of the withdrawal period (§ 356 Abs. 4 / 5 BGB). */
 export function waiverText(kind: 'digital' | 'service', company: string): string {
-  const who = company.trim() || 'der Anbieter';
+  const who = company.trim() || 'the provider';
   return kind === 'digital'
-    ? `Ich stimme ausdrücklich zu, dass ${who} vor Ablauf der Widerrufsfrist mit der Ausführung des Vertrags (Bereitstellung der digitalen Inhalte) beginnt. Mir ist bekannt, dass ich mit Beginn der Ausführung des Vertrags mein Widerrufsrecht verliere.`
-    : `Ich verlange ausdrücklich, dass ${who} vor Ablauf der Widerrufsfrist mit der Ausführung der Dienstleistung beginnt. Mir ist bekannt, dass mein Widerrufsrecht bei vollständiger Vertragserfüllung erlischt und ich bei einem Widerruf nach Beginn der Ausführung einen angemessenen Wertersatz zahlen muss.`;
+    ? `I expressly agree that ${who} begins performance of the contract (provision of digital content) before the withdrawal period expires. I am aware that I lose my right of withdrawal upon commencement of performance.`
+    : `I expressly request that ${who} begins performance of the service before the withdrawal period expires. I am aware that my right of withdrawal expires upon full performance of the contract and that I must pay a reasonable amount for services rendered if I withdraw after performance has begun.`;
 }
 
 export const checkoutLawModule: Module = {

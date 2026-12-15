@@ -103,7 +103,7 @@ export const emailImportModule: Module = {
     router.post('/api/conversations/import', 'location', (ctx) => {
       const list = Array.isArray(ctx.body.messages) ? ctx.body.messages : null;
       if (!list) throw bad('messages fehlt');
-      if (list.length > 500) throw bad('Höchstens 500 Nachrichten pro Aufruf');
+      if (list.length > 500) throw bad('At most 500 messages per call');
       for (const m of list) str(m.external_id, 'external_id', { required: true, max: 200 });
       return importMessages(app, ctx.locationId, list, {
         tags: Array.isArray(ctx.body.tags) ? ctx.body.tags : [],
@@ -122,7 +122,7 @@ export const emailImportModule: Module = {
     );
     router.delete('/api/messages/:id', 'location', (ctx) => {
       const n = db.run(`DELETE FROM messages WHERE id = ? AND location_id = ? AND status = 'draft'`, ctx.params.id, ctx.locationId).changes;
-      if (!n) throw bad('Nur Entwürfe lassen sich löschen');
+      if (!n) throw bad('Only drafts can be deleted');
       return { ok: true };
     });
   },

@@ -59,10 +59,10 @@ export interface TaxModeDef {
 
 export const TAX_MODES: Record<TaxMode, TaxModeDef> = {
   standard: { label: 'Standard VAT (19% / 7%)', note: '', category: null },
-  small_business: { label: 'Small-business scheme (§ 19 UStG)', note: 'Under § 19 UStG no VAT is charged.', category: 'E' },
+  small_business: { label: 'Small-business VAT exemption', note: 'No VAT charged under the small-business VAT exemption.', category: 'E' },
   reverse_charge: {
     label: 'Reverse charge (recipient is liable for the tax)',
-    note: 'Tax liability of the recipient (reverse charge) under § 13b UStG / Art. 196 VAT Directive.',
+    note: 'Tax liability of the recipient (reverse charge) under Art. 196 VAT Directive.',
     category: 'AE',
     vatex: 'VATEX-EU-AE',
     needsBuyerVat: true,
@@ -70,14 +70,14 @@ export const TAX_MODES: Record<TaxMode, TaxModeDef> = {
   },
   ig_supply: {
     label: 'Intra-community supply (zero-rated)',
-    note: 'Zero-rated intra-community supply under § 4 No. 1b in conjunction with § 6a UStG.',
+    note: 'Zero-rated intra-community supply.',
     category: 'K',
     vatex: 'VATEX-EU-IC',
     needsBuyerVat: true,
     needsSellerVat: true,
   },
-  export: { label: 'Export to a third country (zero-rated)', note: 'Zero-rated export supply under § 4 No. 1a in conjunction with § 6 UStG.', category: 'G', vatex: 'VATEX-EU-G' },
-  tax_free: { label: 'Other VAT exemption (§ 4 UStG)', note: 'VAT-exempt supply under § 4 No. … UStG.', category: 'E' },
+  export: { label: 'Export to a third country (zero-rated)', note: 'Zero-rated export supply.', category: 'G', vatex: 'VATEX-EU-G' },
+  tax_free: { label: 'Other VAT exemption', note: 'VAT-exempt supply.', category: 'E' },
 };
 export const isTaxMode = (v: unknown): v is TaxMode => typeof v === 'string' && Object.hasOwn(TAX_MODES, v);
 
@@ -216,14 +216,14 @@ export function cleanRange(input: any, base: RangeCfg): RangeCfg {
   const out: RangeCfg = { ...base };
   if (input?.prefix !== undefined) {
     const p = String(input.prefix).trim();
-    if (!PREFIX_RE.test(p)) throw new Error('Präfix: höchstens 14 Zeichen aus Buchstaben, Ziffern und - _ . /');
+    if (!PREFIX_RE.test(p)) throw new Error('Prefix: at most 14 characters from letters, digits and - _ . /');
     out.prefix = p;
   }
   if (input?.with_year !== undefined) out.with_year = !!input.with_year;
   if (input?.year_reset !== undefined) out.year_reset = !!input.year_reset;
   if (input?.digits !== undefined) {
     const n = Number(input.digits);
-    if (!Number.isInteger(n) || n < 0 || n > 10) throw new Error('Stellen: eine ganze Zahl von 0 bis 10');
+    if (!Number.isInteger(n) || n < 0 || n > 10) throw new Error('Digits: a whole number from 0 to 10');
     out.digits = n;
   }
   if (input?.start !== undefined) {

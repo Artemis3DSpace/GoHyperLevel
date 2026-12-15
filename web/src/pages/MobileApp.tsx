@@ -70,7 +70,7 @@ function ApkUpload({ current, onDone }: { current: any; onDone: () => void }) {
   const [cert, setCert] = useState<string | null>(null);
   const upload = async () => {
     const apk = file.current?.files?.[0];
-    if (!apk) return toastError(new Error('Please the APK-Datei wählen'));
+    if (!apk) return toastError(new Error('Please the APK-Choose file'));
     setBusy(true);
     try {
       const r = await fetch('/api/mobile/app', {
@@ -80,8 +80,8 @@ function ApkUpload({ current, onDone }: { current: any; onDone: () => void }) {
         credentials: 'same-origin',
       });
       const data = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(data.error || `Fehler ${r.status}`);
-      toast(`Version ${data.version_name} ist online`);
+      if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
+      toast(`Version ${data.version_name} is online`);
       setF({ code: '', name: '', changelog: '' });
       if (file.current) file.current.value = '';
       onDone();
@@ -95,25 +95,25 @@ function ApkUpload({ current, onDone }: { current: any; onDone: () => void }) {
     return (
       <p>
         <button className="btn small secondary" onClick={() => setOpen(true)}>
-          Neue App-Version hochladen (Agentur)
+          Upload new app version (Agency)
         </button>
       </p>
     );
   return (
     <div className="card" style={{ background: 'var(--bg)', marginTop: 12 }}>
-      <h3>Neue App-Version</h3>
+      <h3>New app version</h3>
       <p className="muted small">
-        Signierte Release-APK von <code>{cfg.data?.effective_package_name ?? 'org.gohigh.android'}</code>. Erscheint sofort unter <a href="/android">/android</a>; die App meldet das Update.
-        {current ? ` Aktuell: ${current.version_name} (${current.version_code}).` : ''}
+        Signed release APK from <code>{cfg.data?.effective_package_name ?? 'org.gohigh.android'}</code>. Appears immediately under <a href="/android">/android</a>; the app reports the update.
+        {current ? ` Current: ${current.version_name} (${current.version_code}).` : ''}
       </p>
-      <Field label="APK-Datei">
+      <Field label="APK file">
         <input ref={file} type="file" accept=".apk,application/vnd.android.package-archive" />
       </Field>
       <div className="row">
-        <Field label="Versionscode (versionCode)">
+        <Field label="Version code (versionCode)">
           <Input value={f.code} onChange={(v) => setF({ ...f, code: v })} inputMode="numeric" placeholder={current ? String(current.version_code + 1) : '1'} />
         </Field>
-        <Field label="Versionsname">
+        <Field label="Version name">
           <Input value={f.name} onChange={(v) => setF({ ...f, name: v })} placeholder="1.0.0" />
         </Field>
       </div>
@@ -126,7 +126,7 @@ function ApkUpload({ current, onDone }: { current: any; onDone: () => void }) {
       {cfg.data && (
         <>
           <hr />
-          <Field label="App Links: SHA-256 des Signatur-Zertifikats" hint={cfg.data.effective_cert_sha256.length ? `Wirksam: ${cfg.data.effective_cert_sha256.join(', ')}` : 'still keins – App Links are from, until du the Fingerabdruck deines Signatur-Zertifikats einträgst.'}>
+          <Field label="App Links: SHA-256 of the signature certificate" hint={cfg.data.effective_cert_sha256.length ? `Active: ${cfg.data.effective_cert_sha256.join(', ')}` : 'None yet – App Links are disabled until you enter the fingerprint of your signing certificate.'}>
             <Input value={cert ?? cfg.data.cert_sha256} onChange={setCert} placeholder="AB:CD:EF:… (keytool -list -v -keystore …)" />
           </Field>
           <button
@@ -136,7 +136,7 @@ function ApkUpload({ current, onDone }: { current: any; onDone: () => void }) {
               if (r) (cfg.setData(r), setCert(null));
             }}
           >
-            Speichern
+            Save
           </button>
         </>
       )}
