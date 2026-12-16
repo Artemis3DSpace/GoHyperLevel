@@ -91,7 +91,10 @@ export const contactsModule: Module = {
       };
     };
 
-    router.get('/api/contacts', 'location', (ctx) => findContacts(app, ctx.locationId, listFilter(ctx)));
+    router.get('/api/contacts', 'location', (ctx) => {
+      const filter = listFilter(ctx);
+      return app.services.experimentalPgContacts ? app.services.experimentalPgContacts(ctx, filter) : findContacts(app, ctx.locationId, filter);
+    });
 
     router.post('/api/contacts', 'location', (ctx) => {
       const b = ctx.body;
