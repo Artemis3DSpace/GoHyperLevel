@@ -17,8 +17,8 @@ function base(cfg: ConnectorConfig): string {
 function headers(cfg: ConnectorConfig): Record<string, string> {
   const h: Record<string, string> = { accept: 'application/json' };
   if (cfg.token) {
-    if (cfg.token.includes('=')) h.cookie = cfg.token;
-    else h.authorization = `Bearer ${cfg.token}`;
+    if (cfg.token.trimStart().startsWith('treg_session=')) h.cookie = cfg.token;
+    else h['x-treg-token'] = cfg.token;
   }
   return h;
 }
@@ -38,6 +38,7 @@ async function test(app: App, cfg: ConnectorConfig): Promise<string> {
   if (!base(cfg)) throw new Error('Treg base URL missing');
   const meta = await tregGet(app, cfg, '/meta');
   const platforms = await tregGet(app, cfg, '/catalog/platforms');
+  if (cfg.token) await tregGet(app, cfg, '/auth/me');
   const n = Array.isArray(platforms)
     ? platforms.length
     : platforms && typeof platforms === 'object' && 'platforms' in (platforms as object)
@@ -46,7 +47,7 @@ async function test(app: App, cfg: ConnectorConfig): Promise<string> {
   const label = meta && typeof meta === 'object' && 'name' in (meta as object)
     ? String((meta as { name: unknown }).name)
     : 'treg';
-  return `Connected with ${label}${n !== undefined ? ` · ${n} platform entries (catalogue)` : ''}`;
+  return `Connected with ${label}${n !== undefined ? ` · ${n} platform entries (catalogue)` : ''} · ${cfg.token ? 'identity verified' : 'public catalogue only; credentials not verified'}`;
 }
 
 function cfgOrThrow(app: App, locationId: string): ConnectorConfig {
@@ -84,7 +85,7 @@ export const connectorTregModule: Module = {
           label: 'API token or session cookie (optional)',
           secret: true,
           required: false,
-          placeholder: 'Bearer token or cookie=…',
+          placeholder: 'Treg API token or treg_session=…',
           help: 'Server-side only. Leave empty for public catalogue endpoints when the instance allows it.',
         },
       ],
@@ -101,10 +102,10 @@ export const connectorTregModule: Module = {
           const body = await tregGet(a, cfg, `/catalog/search?q=${encodeURIComponent(q)}`);
           const count = Array.isArray(body)
             ? body.length
-            : body && typeof body === 'object'
-              ? Object.keys(body as object).length
+            : body && typeof body === 'object' && Array.isArray(body.results)
+              ? body.results.length
               : 0;
-          return `Treg catalogue search “${q}”: ${count} result field(s)`;
+          return `Treg catalogue search “${q}”: ${count} result(s)`;
         },
       },
     });
