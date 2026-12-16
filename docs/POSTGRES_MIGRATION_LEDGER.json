@@ -129633,17 +129633,19 @@
       "sourceSqlHash": "4a5fb24ec560db58092557a2b4d80dea0b60676491ae47cb0f18cde515505e5f",
       "inventoried": true,
       "sqlTranslated": true,
-      "eligible": false,
-      "generated": false,
-      "applied": false,
-      "compiled": false,
-      "postgresVerified": false,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
       "manualException": false,
       "blocked": false,
       "rolledBack": false,
-      "reason": "SQL_COMPATIBILITY_REVIEW",
+      "reason": null,
       "baselineClassification": "B",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "tests/postgres-transformed-datev.integration.test.ts: empty archive and cross-location exclusion only; remaining dependencies and route not PostgreSQL converted",
+      "exceptionCandidate": false
     },
     {
       "id": "330c4da7efbb68b1c3b8eb6cdab008283e934c61669657a50baf79e2b66829c6",
@@ -183707,6 +183709,32 @@
       },
       "runtimeVerified": true,
       "runtimeTest": "tests/postgres-transformed-insert.integration.test.ts (exact query only; consent and route dependencies unconverted)"
+    },
+    {
+      "entry": "server/services/acc-datev-docs.ts:datevDocumentsArchive",
+      "checkpoint": "5bb8b7091dbe11a3af6af3c27640362c2eab947c",
+      "batchId": null,
+      "metrics": {
+        "programMs": 2707,
+        "sqlTranslationMs": 250,
+        "propagationMs": 9901
+      },
+      "operations": 1,
+      "files": [
+        "server/services/acc-datev-docs.ts",
+        "server/modules/accounting-reports.ts"
+      ],
+      "functionsMadeAsync": 2,
+      "dependentCallersUpdated": 1,
+      "crossFileCallsUpdated": 1,
+      "dryRunMs": 12909,
+      "applyMs": 6,
+      "compilation": {
+        "passed": true,
+        "diagnostics": "",
+        "elapsedMs": 11636
+      },
+      "runtimeVerified": true
     }
   ]
 }

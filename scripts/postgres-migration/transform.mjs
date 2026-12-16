@@ -93,9 +93,14 @@ function addFunction(fn) {
   const namedFunction = ts.isFunctionDeclaration(fn) && fn.name;
   const namedArrow = ts.isArrowFunction(fn) && ts.isVariableDeclaration(fn.parent) && ts.isIdentifier(fn.parent.name);
   const asyncMethod = ts.isMethodDeclaration(fn) && fn.name && isAsync(fn);
-  if ((!namedFunction && !namedArrow && !asyncMethod) || fn.asteriskToken || !fn.body) unsafe('UNSUPPORTED_FUNCTION_BOUNDARY');
   const parentCall = fn.parent && ts.isCallExpression(fn.parent) ? fn.parent : undefined;
-  if (parentCall) unsafe('CALLBACK_BOUNDARY');
+  const routeDeclaration = parentCall && ts.isPropertyAccessExpression(parentCall.expression) && ['add', 'get', 'post', 'put', 'patch', 'delete'].includes(parentCall.expression.name.text)
+    ? checker.getSymbolAtLocation(parentCall.expression.name)?.declarations?.find(d => d.getSourceFile().fileName.endsWith('/server/core/http.ts') && d.parent?.name?.getText() === 'Router')
+    : undefined;
+  // Router handlers explicitly permit Promise results; arbitrary callbacks do not.
+  const routeHandler = ts.isArrowFunction(fn) && parentCall && parentCall.arguments.at(-1) === fn && routeDeclaration;
+  if ((!namedFunction && !namedArrow && !asyncMethod && !routeHandler) || fn.asteriskToken || !fn.body) unsafe('UNSUPPORTED_FUNCTION_BOUNDARY');
+  if (parentCall && !routeHandler) unsafe('CALLBACK_BOUNDARY');
   let containsTransaction = false;
   const scan = n => {
     if (n !== fn && ts.isFunctionLike(n)) return;
@@ -110,7 +115,7 @@ function addFunction(fn) {
     if (!keyword) unsafe('UNSUPPORTED_FUNCTION_BOUNDARY');
     add(fn, keyword.getStart(fn.getSourceFile()), keyword.getStart(fn.getSourceFile()), 'async ');
     if (fn.type) add(fn, fn.type.getStart(fn.getSourceFile()), fn.type.getEnd(), `Promise<${fn.type.getText(fn.getSourceFile())}>`);
-    queue.push(fn);
+    if (!routeHandler) queue.push(fn);
   }
 }
 addFunction(entry);

@@ -165,14 +165,13 @@ function fileFor(app: App, loc: string, x: Row): Found {
  * The ZIP of a period: document.xml, index.csv (unless `index` is false – DATEV's Belegtransfer only needs document.xml and
  * the files) and one file per document. Throws when the period has no documents.
  */
-export function datevDocumentsArchive(app: App, loc: string, from: string, to: string, o: { index?: boolean; process?: 1 | 2; now?: Date } = {}): { zip: Buffer; documents: number; missing: number } {
-  const rows = app.db.all<Row>(
-    `SELECT seq, number, date, doc_date, doc_ref, text, party_name, postings, source, source_id, document_id FROM acc_entries
-     WHERE location_id = ? AND date >= ? AND date <= ? AND (document_id IS NOT NULL OR (source = 'invoice' AND source_id IS NOT NULL)) ORDER BY seq`,
+export async function datevDocumentsArchive(app: App, loc: string, from: string, to: string, o: { index?: boolean; process?: 1 | 2; now?: Date } = {}): Promise<{ zip: Buffer; documents: number; missing: number }> {
+  const rows = (await app.db.all<Row>(
+    "SELECT seq, number, date, doc_date, doc_ref, text, party_name, postings, source, source_id, document_id FROM acc_entries WHERE location_id = /*pghl-bind*/? AND date >= /*pghl-bind*/? AND date <= /*pghl-bind*/? AND (NOT document_id IS NULL OR (source = 'invoice' AND NOT source_id IS NULL)) ORDER BY seq NULLS FIRST",
     loc,
     from,
     to,
-  );
+  ));
   const files: { name: string; data: Buffer }[] = [];
   const docs: DatevDoc[] = [];
   const index: (string | number)[][] = [['Buchungsnummer', 'Buchungsdatum', 'Belegdatum', 'Belegnummer', 'Partner', 'Betrag', 'Datei', 'SHA-256', 'Prüfung', 'Art', 'Beleglink (GUID)']];

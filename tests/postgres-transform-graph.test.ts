@@ -56,4 +56,28 @@ describe.skipIf(!python)('symbol-aware transformation graph', () => {
     expect(readFileSync(service, 'utf8')).toBe(before);
   }, 120000);
 
+  it('propagates into a recognised asynchronous router handler but rejects other callbacks', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'pghl-transform-route-'));
+    const root = join(dir, 'server'), core = join(root, 'core'); mkdirSync(core, {recursive:true});
+    const project = join(dir, 'tsconfig.json'), service = join(root, 'service.ts'), caller = join(root, 'caller.ts'), report = join(dir, 'batch.json');
+    writeFileSync(project, JSON.stringify({compilerOptions:{target:'ES2022',module:'ESNext',moduleResolution:'Bundler',strict:true,noEmit:true,types:[]},include:['server/**/*.ts']}));
+    writeFileSync(join(core, 'db.ts'), "export class Db { get(_sql: string, ..._args: string[]): { id: string } | undefined { return undefined; } }\n");
+    writeFileSync(join(core, 'http.ts'), "export class Router { get(_path: string, _auth: string, _handler: () => unknown | Promise<unknown>): void {} }\n");
+    const before = "import { Db } from './core/db.js';\nexport function read(db: Db): string | undefined { return db.get('SELECT id FROM items WHERE id = ?', 'one')?.id; }\n";
+    writeFileSync(service, before);
+    writeFileSync(caller, "import { Db } from './core/db.js';\nimport { Router } from './core/http.js';\nimport { read } from './service.js';\nexport function register(router: Router, db: Db) { router.get('/test', 'user', () => read(db)); }\n");
+    const run = (args: string[]) => spawnSync(process.execPath, ['scripts/postgres-migration/transform.mjs', ...args], {encoding:'utf8', env:process.env, timeout:60000});
+    const result = run(['--mode','dry-run','--project',project,'--file',service,'--function','read','--report',report]);
+    expect(result.status, result.stderr).toBe(0);
+    expect(run(['--mode','apply','--report',report,'--source-root',root]).status).toBe(0);
+    expect(readFileSync(caller, 'utf8')).toContain('async () => (await read(db))');
+    const checked = run(['--mode','validate','--report',report]);
+    expect(checked.status, checked.stdout + checked.stderr).toBe(0);
+    expect(run(['--mode','rollback','--report',report,'--source-root',root]).status).toBe(0);
+    writeFileSync(caller, "import { Db } from './core/db.js';\nimport { read } from './service.js';\nexport function run(db: Db) { return [1].map(() => read(db)); }\n");
+    const refused = run(['--mode','dry-run','--project',project,'--file',service,'--function','read','--report',join(dir,'unsafe.json')]);
+    expect(refused.status).not.toBe(0);
+    expect(refused.stderr).toContain('UNSUPPORTED_FUNCTION_BOUNDARY');
+  }, 120000);
+
 });

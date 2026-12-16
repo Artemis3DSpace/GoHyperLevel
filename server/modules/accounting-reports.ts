@@ -139,10 +139,10 @@ export const reportsModule: Module = {
     // Documents of the booked receipts and invoices in a period: a ZIP with DATEV's document.xml, the files and an index
     // (booking ↔ file ↔ hash ↔ GUID). index=0 leaves the index out (Belegtransfer only needs document.xml and the files),
     // process=archive sends the documents as archive documents (processID 2) instead of "buchungsrelevant".
-    router.get('/api/accounting/datev/documents', 'location', (ctx) => {
+    router.get('/api/accounting/datev/documents', 'location', async (ctx) => {
       requireEnabled(app, ctx.locationId);
       const r = cleanRange(ctx.query.get('from'), ctx.query.get('to'), localYear(ctx.locationId));
-      const out = datevDocumentsArchive(app, ctx.locationId, r.from, r.to, { index: ctx.query.get('index') !== '0', process: ctx.query.get('process') === 'archive' ? 2 : 1 });
+      const out = (await datevDocumentsArchive(app, ctx.locationId, r.from, r.to, { index: ctx.query.get('index') !== '0', process: ctx.query.get('process') === 'archive' ? 2 : 1 }));
       exported(ctx, 'datev/documents', `${r.from} bis ${r.to}`);
       trail(app, ctx.locationId, actor(ctx), 'datev.documents', null, `${r.from} bis ${r.to}: ${out.documents} Belege${out.missing ? `, ${out.missing} Dateien fehlen` : ''}`);
       return file(`Belege_${r.from}_${r.to}.zip`, 'application/zip', out.zip);
