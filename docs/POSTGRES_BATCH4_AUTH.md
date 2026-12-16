@@ -1,4 +1,6 @@
-# Batch 4: experimental Contacts authentication checkpoint
+# Batch 4: historical Contacts authentication checkpoint
+
+**Retired in Batch 5:** the two-store authentication flag is rejected at startup. The description below records the previous experiment, not a supported runtime mode.
 
 This checkpoint does **not** provide a PostgreSQL-only application. It adds an optional, local-only authentication intersection for the experimental PostgreSQL Contacts listing. Enable `PGHL_EXPERIMENTAL_CONTACTS_POSTGRES_AUTH=1` alongside the existing experimental Contacts PostgreSQL URL and schema settings. The mode requires a loopback host, disables guest access, and refuses production, cloud, and proxy configurations.
 

@@ -17,12 +17,11 @@ import {
   type Ctx,
   type RawResult,
   type Route,
-  type User,
 } from './http.js';
 import { PerfMonitor } from './perf.js';
 import { openSettings, sealSettings } from './secrets.js';
 import { serveStatic } from './static.js';
-import { sha256 } from './util.js';
+import { authenticateRequest, sqliteAuthenticationStore, SESSION_COOKIE } from './authentication.js';
 import { errorText } from '../i18n/errors-en.js';
 import { FUSION_UI_EN } from '../i18n/fusion-en.js';
 import { ensureLocalGuestSession } from '../services/local-guest.js';
@@ -76,15 +75,15 @@ export interface App {
   /** Host-based rewrites (custom funnel domains): return a new path, or undefined to pass. */
   rewrites: ((host: string, path: string) => string | undefined)[];
   /** Run after authentication on every non-public route; throw an HttpError to refuse. */
-  guards: ((ctx: Ctx, auth: Auth) => void)[];
+  guards: ((ctx: Ctx, auth: Auth) => void | Promise<void>)[];
   /** Other bearer tokens (agency API keys): return true when the token was recognised and ctx filled in. */
   bearerAuth: ((ctx: Ctx, token: string, auth: Auth) => boolean)[];
   /** Called after every successful authenticated write (audit log). */
-  afterWrite: ((ctx: Ctx, route: Route, result: unknown) => void)[];
+  afterWrite: ((ctx: Ctx, route: Route, result: unknown) => void | Promise<void>)[];
   /** Called after every successful authenticated read (the audit log records exports and downloads). */
-  afterRead: ((ctx: Ctx, route: Route) => void)[];
+  afterRead: ((ctx: Ctx, route: Route) => void | Promise<void>)[];
   /** Rewrite what an authenticated route answers for this caller (e.g. hide contact names from logins without the contacts area). */
-  resultFilters: ((ctx: Ctx, route: Route, result: unknown) => unknown)[];
+  resultFilters: ((ctx: Ctx, route: Route, result: unknown) => unknown | Promise<unknown>)[];
   /** The app's own address for in-process calls (MCP relays REST), set once listening. */
   selfUrl: string;
 }
@@ -106,8 +105,6 @@ export interface Module {
   register(app: App): void;
 }
 
-const SESSION_COOKIE = 'pghl_session';
-const CSRF_HEADER = 'x-pghl';
 
 export function createApp(config: Config, modules: Module[]) {
   const db = new Db(config.dbFile);
@@ -472,7 +469,13 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   // Who is asking is known from the headers alone: a request without a valid login is refused before
   // its body is read (nobody can make the server buffer 12 MB without credentials).
   try {
-    authenticate(app, ctx, found.route.auth);
+    const store = sqliteAuthenticationStore(app.db);
+    if (app.services.experimentalPgAuth) store.keyUsed = async () => {};
+    await authenticateRequest(ctx, found.route.auth, {
+      store,
+      bearer: (context, token, auth) => !app.services.experimentalPgAuth && app.bearerAuth.some(fn => fn(context, token, auth)),
+      relay: isRelay,
+    });
     if (app.services.experimentalPgAuth) await app.services.experimentalPgAuth(ctx, found.route.auth);
   } catch (e) {
     if (e instanceof HttpError) return send(res, e.status, { error: e.message }, bodyless ? {} : { connection: 'close' });
@@ -492,9 +495,9 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
 
   try {
     ctx.body = parseBody(ctx.rawBody, req.headers['content-type']);
-    if (found.route.auth !== 'public') for (const g of app.guards) g(ctx, found.route.auth);
+    if (found.route.auth !== 'public') for (const g of app.guards) await g(ctx, found.route.auth);
     let result = await found.route.handler(ctx);
-    if (found.route.auth !== 'public') for (const f of app.resultFilters) result = f(ctx, found.route, result);
+    if (found.route.auth !== 'public') for (const f of app.resultFilters) result = await f(ctx, found.route, result);
     // Public pages as they leave the server: modules may rewrite the HTML for this visitor or answer in its place (the cookie
     // banner blocks third-party code until consent). app.services.htmlTransforms = [(ctx, result) => void]; they only see
     // GET pages with a 200 and a string body, and may set cookies and replace the result.
@@ -513,7 +516,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     if (method !== 'GET' && found.route.auth !== 'public' && !ctx.skipAfterWrite) {
       for (const fn of app.afterWrite) {
         try {
-          fn(ctx, found.route, result);
+          await fn(ctx, found.route, result);
         } catch (e) {
           console.error('[afterWrite]', e);
         }
@@ -522,7 +525,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     if (method === 'GET' && found.route.auth !== 'public') {
       for (const fn of app.afterRead) {
         try {
-          fn(ctx, found.route);
+          await fn(ctx, found.route);
         } catch (e) {
           console.error('[afterRead]', e);
         }
@@ -572,65 +575,6 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
       return send(res, 500, { error: `Interner Fehler (Request-ID ${requestId})`, request_id: requestId }, { 'x-request-id': requestId });
     }
     throw e;
-  }
-}
-
-function authenticate(app: App, ctx: Ctx, auth: string) {
-  if (auth === 'public') return;
-  const bearer = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
-
-  if (bearer) {
-    if (!app.services.experimentalPgAuth) for (const fn of app.bearerAuth) if (fn(ctx, bearer, auth as Auth)) return;
-    if (auth !== 'location') throw new HttpError(403, 'API-Schlüssel gelten nur für Sub-Account-Endpunkte');
-    const key = app.db.get('SELECT * FROM api_keys WHERE key_hash = ?', sha256(bearer));
-    if (!key) throw new HttpError(401, 'Ungültiger API-Schlüssel');
-    // A key bound to a team user (one per agent) acts with that user's sub-accounts and areas; a deleted user or
-    // one without access to the sub-account any more makes the key unusable, never unrestricted.
-    let keyUser: User | undefined;
-    if (key.user_id) {
-      const u = app.db.get('SELECT * FROM users WHERE id = ?', key.user_id);
-      if (!u) throw new HttpError(401, 'Der Nutzer dieses API-Schlüssels existiert nicht mehr');
-      keyUser = { id: u.id, email: u.email, name: u.name, role: u.role, locations: JSON.parse(u.locations || '[]'), permissions: u.permissions ? JSON.parse(u.permissions) : null };
-      if (keyUser.role !== 'admin' && !keyUser.locations.includes(key.location_id)) throw new HttpError(403, 'Der Nutzer dieses API-Schlüssels hat keinen Zugriff mehr auf den Sub-Account');
-    }
-    if (!app.services.experimentalPgAuth) app.db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', new Date().toISOString(), key.id);
-    ctx.locationId = key.location_id;
-    ctx.viaApiKey = true;
-    ctx.via = isRelay(ctx) ? 'mcp' : 'api_key';
-    if (keyUser) ctx.user = keyUser;
-    // Read-only keys: the write check is a guard of modules/mcp.ts (it knows the read-only tool relays).
-    if (key.scope === 'read') ctx.scope = 'read';
-    return;
-  }
-
-  const sid = ctx.cookies[SESSION_COOKIE];
-  const row = sid
-    ? app.db.get(
-        `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`,
-        sha256(sid),
-        new Date().toISOString(),
-      )
-    : undefined;
-  if (!row) throw new HttpError(401, 'Nicht angemeldet');
-  // Cookie-authenticated writes must come from our own app (blocks cross-site form posts).
-  if (ctx.method !== 'GET' && ctx.req.headers[CSRF_HEADER] !== '1') throw new HttpError(403, 'CSRF-Schutz: Header fehlt');
-  const user: User = {
-    id: row.id,
-    email: row.email,
-    name: row.name,
-    role: row.role,
-    locations: JSON.parse(row.locations || '[]'),
-    permissions: row.permissions ? JSON.parse(row.permissions) : null,
-  };
-  ctx.user = user;
-  ctx.via = 'session';
-  if (auth === 'admin' && user.role !== 'admin') throw new HttpError(403, 'Nur für Admins');
-  if (auth === 'location') {
-    const loc = String(ctx.req.headers['x-location-id'] ?? ctx.query.get('locationId') ?? '');
-    if (!loc) throw new HttpError(400, 'Kein Sub-Account gewählt (x-location-id)');
-    if (user.role !== 'admin' && !user.locations.includes(loc)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
-    if (!app.db.get('SELECT id FROM locations WHERE id = ?', loc)) throw new HttpError(404, 'Sub-Account nicht gefunden');
-    ctx.locationId = loc;
   }
 }
 

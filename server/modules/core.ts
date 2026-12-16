@@ -3,6 +3,7 @@ import { createReadStream, existsSync, mkdirSync, readFileSync, rmSync, statSync
 import { safeFetch } from '../services/net.js';
 import { join } from 'node:path';
 import { SESSION_COOKIE, type App, type Module } from '../core/app.js';
+import { sqliteAuthenticationStore } from '../core/authentication.js';
 import { parseRows } from '../core/db.js';
 import { contentMatches, extFor } from '../core/files.js';
 import { HttpError, bad, notFound, str, text, type Ctx } from '../core/http.js';
@@ -242,9 +243,9 @@ export const coreModule: Module = {
       return { user: userOut(u) };
     });
 
-    router.post('/api/auth/logout', 'user', (ctx) => {
+    router.post('/api/auth/logout', 'user', async (ctx) => {
       const sid = ctx.cookies[SESSION_COOKIE];
-      if (sid) db.run('DELETE FROM sessions WHERE token_hash = ?', sha256(sid));
+      if (sid) await sqliteAuthenticationStore(db).revokeSession(sha256(sid));
       ctx.setCookie(SESSION_COOKIE, '', { maxAge: 0 });
       return { ok: true };
     });
