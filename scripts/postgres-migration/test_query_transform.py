@@ -54,6 +54,9 @@ class QueryTranslationTests(unittest.TestCase):
     def test_numbered_or_multiple_statements_are_rejected(self):
         self.assertNotEqual(self.translate('SELECT id FROM items WHERE id = ?1').returncode, 0)
         self.assertNotEqual(self.translate('SELECT id FROM items; DELETE FROM items').returncode, 0)
+        result = self.translate('SELECT id FROM items; SELECT id FROM other_items')
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn('MULTIPLE_OR_EMPTY_STATEMENTS', result.stderr)
 
 if __name__ == '__main__':
     unittest.main()
