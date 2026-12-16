@@ -4,6 +4,7 @@ import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
+import { stageLedger } from './stage-ledger.mjs';
 const args = process.argv.slice(2), value = name => { const i = args.indexOf(name); return i < 0 ? undefined : args[i + 1]; };
 const mode = value('--mode'), ledgerPath = value('--ledger'), reportRoot = value('--report-dir');
 const file = value('--file'), directory = value('--directory'), moduleName = value('--module'), selectedFunction = value('--function'), manifest = value('--manifest');
@@ -64,10 +65,19 @@ if (mode === 'apply' && reports.length) {
   if (!compilation.passed) {
     rollbackReports();
   } else {
-    for (const path of reports) {
-      const r=JSON.parse(readFileSync(path,'utf8')); r.status='compiled';r.compilation=compilation;writeFileSync(path,JSON.stringify(r,null,2)+'\n');
-      const record=spawnSync(process.execPath, ['scripts/postgres-migration/ledger.mjs', 'record', ledgerPath, path], {encoding:'utf8'});
-      if (record.status !== 0) throw new Error(`LEDGER_RECORD_FAILED:${path}:${record.stderr.slice(-500)}`);
+    // Record the entire batch on a separate ledger first: a failed match must not
+    // leave half the operations recorded while their source remains applied.
+    try {
+      stageLedger(ledgerPath, stagedLedger => {
+        for (const path of reports) {
+          const r=JSON.parse(readFileSync(path,'utf8')); r.status='compiled';r.compilation=compilation;writeFileSync(path,JSON.stringify(r,null,2)+'\n');
+          const record=spawnSync(process.execPath, ['scripts/postgres-migration/ledger.mjs', 'record', stagedLedger, path], {encoding:'utf8'});
+          if (record.status !== 0) throw new Error(`LEDGER_RECORD_FAILED:${path}:${record.stderr.slice(-500)}`);
+        }
+      });
+    } catch (error) {
+      rollbackReports();
+      throw error;
     }
   }
 }
