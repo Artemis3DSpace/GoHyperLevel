@@ -75,7 +75,7 @@ export function ping(app: App, w: Webinar, reg: Registration, p: Ping, at = nowO
     app.db.run('UPDATE webinar_registrations SET replay_pos_s = ?, replay_watched_s = MIN(replay_watched_s + ?, ?), replay_at = COALESCE(replay_at, ?), last_seen_at = ? WHERE id = ?', pos, add, w.duration_s * 4, first ? nowIso : null, nowIso, reg.id);
     if (first) {
       const percent = percentOf(pos, w.duration_s);
-      note(app, w, reg, 'webinar.replay', `Aufzeichnung von „${w.title}“ angesehen`, w.settings.tags.replay);
+      note(app, w, reg, 'webinar.replay', `Viewed the recording of ‘${w.title}’`, w.settings.tags.replay);
       emit(app, w, reg, 'webinar.replay_watched', { percent });
     }
     return { clock: clockFor(w, reg, at) };
@@ -143,7 +143,7 @@ export function ctaClick(app: App, w: Webinar, reg: Registration, at = nowOf(app
   const first = !reg.cta_clicked_at;
   app.db.run('UPDATE webinar_registrations SET cta_clicked_at = COALESCE(cta_clicked_at, ?), cta_clicks = cta_clicks + 1 WHERE id = ?', at.toISOString(), reg.id);
   if (first) {
-    note(app, w, reg, 'webinar.cta_clicked', `Angebot im Webinar „${w.title}“ angeklickt${o.title ? `: ${o.title}` : ''}`, w.settings.tags.cta);
+    note(app, w, reg, 'webinar.cta_clicked', `Offer clicked in the webinar “${w.title}” ${o.title ? `: ${o.title}` : ''}`, w.settings.tags.cta);
     emit(app, w, reg, 'webinar.cta_clicked', { offer: { title: o.title, url } });
   }
   return { url };
@@ -164,7 +164,7 @@ export function attributePurchase(app: App, locationId: string, d: { contactId?:
     if (!w || t?.type !== 'product' || t.product_id !== d.productId) continue;
     const cents = Math.max(0, Math.round(Number(d.amount_cents) || 0));
     app.db.run('UPDATE webinar_registrations SET purchased_at = COALESCE(purchased_at, ?), purchase_cents = purchase_cents + ?, purchase_count = purchase_count + 1 WHERE id = ?', nowOf(app).toISOString(), cents, reg.id);
-    note(app, w, reg, 'webinar.purchased', `Nach dem Webinar „${w.title}“ gekauft (${(cents / 100).toFixed(2).replace('.', ',')} €)`, w.settings.tags.purchased, { amount_cents: cents });
+    note(app, w, reg, 'webinar.purchased', `Purchased following the webinar ‘${w.title}’ (${(cents / 100).toFixed(2).replace('.', ',')} €)`, w.settings.tags.purchased, { amount_cents: cents });
     return true;
   }
   return false;
@@ -213,7 +213,7 @@ export function vote(app: App, w: Webinar, reg: Registration, pollId: string, ch
   if (!picked.length) throw bad('Bitte eine Antwort wählen');
   if (!poll.multiple && picked.length > 1) throw bad('Bei dieser Umfrage ist nur eine Antwort möglich');
   const first = app.db.run('INSERT OR IGNORE INTO webinar_votes (registration_id, poll_id, webinar_id, location_id, choice, created_at) VALUES (?, ?, ?, ?, ?, ?)', reg.id, poll.id, w.id, w.location_id, JSON.stringify(picked), nowOf(app).toISOString()).changes > 0;
-  if (first) logActivity(app, w.location_id, reg.contact_id, 'webinar.poll', `Umfrage im Webinar „${w.title}“: ${poll.question.slice(0, 80)} → ${picked.map((i) => poll.options[i]).join(', ')}`, { webinar_id: w.id, poll_id: poll.id });
+  if (first) logActivity(app, w.location_id, reg.contact_id, 'webinar.poll', `Survey in the webinar ‘${w.title}’: ${poll.question.slice(0, 80)} → ${picked.map((i) => poll.options[i]).join(', ')}`, { webinar_id: w.id, poll_id: poll.id });
   return pollCounts(app, w, poll.id, reg.id);
 }
 
@@ -261,7 +261,7 @@ export async function finalizeDue(app: App, at = nowOf(app)): Promise<number> {
     const fresh = getRegistration(app, reg.id)!;
     if (fresh.attended_at) {
       const reached = clock(fresh.last_off ?? 0);
-      note(app, w, fresh, 'webinar.watched', `Webinar „${w.title}“: ${fresh.watch_pct} % gesehen (bis ${reached} Min.)`, [], { percent: fresh.watch_pct, watched_s: Math.round(fresh.watched_s), left_at: fresh.left_at });
+      note(app, w, fresh, 'webinar.watched', `Webinar ‘${w.title}’: ${fresh.watch_pct}% viewed (up to ${reached} mins)`, [], { percent: fresh.watch_pct, watched_s: Math.round(fresh.watched_s), left_at: fresh.left_at });
       emit(app, w, fresh, 'webinar.watched_percent', { percent: fresh.watch_pct, watched_s: Math.round(fresh.watched_s), left_at: fresh.left_at });
     } else {
       note(app, w, fresh, 'webinar.missed', `Webinar „${w.title}“ verpasst`, w.settings.tags.missed);

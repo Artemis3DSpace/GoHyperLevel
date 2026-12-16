@@ -60,7 +60,7 @@ export const webinarPublicModule: Module = {
       try {
         return await fn();
       } catch (e) {
-        if (e instanceof HttpError) return noticePage(app, e.status === 410 ? 'Nicht mehr verfügbar' : 'Seite nicht gefunden', e.message, e.status);
+        if (e instanceof HttpError) return noticePage(app, e.status === 410 ? 'No longer available' : 'Seite nicht gefunden', e.message, e.status);
         throw e;
       }
     };
@@ -106,8 +106,8 @@ export const webinarPublicModule: Module = {
         const at = nowOf(app);
         const win = replayWindow(w, reg, at);
         if (!win.available) {
-          const why = win.reason === 'expired' ? 'Die Aufzeichnung ist leider nicht mehr verfügbar.' : win.reason === 'not_yet' ? 'Die Aufzeichnung steht nach dem Webinar bereit.' : 'Zu diesem Webinar gibt es keine Aufzeichnung.';
-          return noticePage(app, w.title, why, win.reason === 'expired' ? 410 : 200, win.reason === 'not_yet' ? { href: linksOf(app, w, reg.id).join_url, label: 'Zum Webinar-Raum' } : undefined);
+          const why = win.reason === 'expired' ? 'Unfortunately, the recording is no longer available.' : win.reason === 'not_yet' ? 'The recording will be available after the webinar.' : 'There is no recording available for this webinar.';
+          return noticePage(app, w.title, why, win.reason === 'expired' ? 410 : 200, win.reason === 'not_yet' ? { href: linksOf(app, w, reg.id).join_url, label: 'Go to the webinar room' } : undefined);
         }
         return roomPage(app, w, roomConfig(app, w, reg, 'replay', at, { token: t }), existsSync(hlsFile()));
       })(),
@@ -124,8 +124,8 @@ export const webinarPublicModule: Module = {
         const { w, reg } = viewer(ctx.params.slug, ctx.query.get('t'));
         const r = ctaClick(app, w, reg, nowOf(app));
         if (r.url) return redirect(r.url);
-        if (r.expired) return noticePage(app, 'Das Angebot ist beendet', 'Die Frist für dieses Angebot ist abgelaufen.', 410);
-        return noticePage(app, 'Kein Angebot', 'Zu diesem Webinar gibt es gerade kein Angebot.', 404);
+        if (r.expired) return noticePage(app, 'The offer has ended', 'The deadline for this tender has passed.', 410);
+        return noticePage(app, 'No quote', 'There are currently no offers available for this webinar.', 404);
       })(),
     );
 
@@ -134,15 +134,15 @@ export const webinarPublicModule: Module = {
       asPage(() => {
         const t = String(ctx.query.get('t') ?? '');
         const { w } = viewer(ctx.params.slug, t);
-        const body = `<div class="wrap"><div class="card"><h1>Anmeldung absagen?</h1><p class="muted">Du bekommst dann keine Erinnerungen mehr für „${esc(w.title)}“.</p><form method="post" action="${esc(pageUrl(app, w))}/cancel?t=${encodeURIComponent(t)}"><button type="submit">Ja, absagen</button> <a class="btn secondary" href="${esc(pageUrl(app, w))}/watch?t=${encodeURIComponent(t)}">Nein, zurück</a></form></div></div>`;
+        const body = `<div class="wrap"><div class="card"><h1>Cancel registration?</h1><img id="5"/><p class="muted">You will then no longer receive reminders for ‘${esc(w.title)}’.</p><form method="post" action="${esc(pageUrl(app, w))}/cancel?t=${encodeURIComponent(t)}"><img id="9"/><button type="submit">Yes, cancel</button> <a class="btn secondary" href="${esc(pageUrl(app, w))}/watch?t=${encodeURIComponent(t)}">No, go back</a></form></div></div>`;
         return { __raw: true, status: 200, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'content-security-policy': `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'` }, body: publicPage({ title: 'Anmeldung absagen', body }) };
       })(),
     );
     router.post('/w/:slug/cancel', 'public', (ctx) =>
       asPage(() => {
         const { w, reg } = viewer(ctx.params.slug, ctx.query.get('t'));
-        cancelRegistration(app, w, reg, 'über den Link');
-        return noticePage(app, 'Anmeldung abgesagt', 'Deine Anmeldung ist abgesagt. Du kannst dich jederzeit neu anmelden.', 200, { href: pageUrl(app, w), label: 'Neu anmelden' });
+        cancelRegistration(app, w, reg, 'via the link');
+        return noticePage(app, 'Anmeldung abgesagt', 'Your registration has been cancelled. You can register again at any time.', 200, { href: pageUrl(app, w), label: 'Neu anmelden' });
       })(),
     );
 

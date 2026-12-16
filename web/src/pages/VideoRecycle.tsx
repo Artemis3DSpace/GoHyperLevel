@@ -19,14 +19,14 @@ export const RECYCLE_KINDS: [string, string, IconName][] = [
   ['x_thread', 'X-Thread', 'hash'],
   ['instagram', 'Instagram-Caption', 'instagram'],
   ['facebook', 'Facebook-Beitrag', 'social'],
-  ['youtube', 'YouTube-Beschreibung & 10 Titel', 'play'],
+  ['youtube', 'YouTube description & 10 titles', 'play'],
   ['shownotes', 'Podcast-Shownotes', 'mic'],
   ['community', 'Community-Beitrag', 'community'],
   ['lesson', 'Lektion-Teaser', 'courses'],
 ];
 const ICON = Object.fromEntries(RECYCLE_KINDS.map(([k, , i]) => [k, i])) as Record<string, IconName>;
 const PLATFORMS: Record<string, string[]> = { linkedin: ['linkedin', 'linkedin-page'], x_thread: ['x'], instagram: ['instagram', 'instagram-standalone'], facebook: ['facebook'] };
-const STATUS: Record<string, [string, Tone]> = { generating: ['Wird geschrieben …', 'blue'], ready: ['Proposal', 'yellow'], applied: ['Adopted', 'green'], failed: ['Failed', 'red'] };
+const STATUS: Record<string, [string, Tone]> = { generating: ['Currently being written …', 'blue'], ready: ['Proposal', 'yellow'], applied: ['Adopted', 'green'], failed: ['Failed', 'red'] };
 const DAYS: [string, string][] = [
   ['mon', 'Mon'],
   ['tue', 'Tue'],
@@ -125,7 +125,7 @@ export function Recycling({ job }: { job: any }) {
     <div className="vr">
       <div className="card vr-start" data-tour="vr-start">
         <h2>
-          <Icon name="sparkles" /> Aus diesem Video machen …
+          <Icon name="sparkles" /> Turn this video into …
         </h2>
         <p className="muted small">
           Der KI-Assistent schreibt aus dem Transkript und den besten Clips. Nichts wird veröffentlicht, bevor du bei einem Inhalt auf <strong>Übernehmen</strong> klickst. Jeder Inhalt zählt als ein KI-Aufruf.
@@ -175,7 +175,7 @@ function RecycleItem({ item, data, focus, onEdit, onChange, onRegenerate }: { it
     onRegenerate();
   };
   const del = async () => {
-    if (confirmAsk(`„${item.label}“ aus dem Recycling entfernen? Bereits Übernommenes bleibt bestehen.`) && (await act(() => api.del(`/api/video-studio/recycle/${item.id}`), 'Removed'))) onChange();
+    if (confirmAsk(`Remove ‘${item.label}’ from the recycle bin? Items that have already been copied will remain.`) && (await act(() => api.del(`/api/video-studio/recycle/${item.id}`), 'Removed'))) onChange();
   };
   return (
     <div className={`card vr-item${focus ? ' focus' : ''}`} id={`item-${item.id}`}>
@@ -187,7 +187,7 @@ function RecycleItem({ item, data, focus, onEdit, onChange, onRegenerate }: { it
           <strong>{item.label}</strong>
           <span className="muted small">
             {ago(item.updated_at)}
-            {item.origin && item.origin !== 'manual' ? ` · über ${item.origin}` : ''}
+            {item.origin && item.origin !== 'manual' ? ` · via ${item.origin}` : ''}
             {item.edited ? ' · bearbeitet' : ''}
           </span>
         </div>
@@ -237,7 +237,7 @@ function Preview({ item }: { item: Item }) {
       <div className={`vr-text${more ? ' open' : ''}`}>{item.text}</div>
       {item.text.length > 360 && (
         <button className="btn small ghost vs-more" onClick={() => setMore(!more)}>
-          {more ? 'Weniger anzeigen' : 'Ganzen Text anzeigen'}
+          {more ? 'Show less' : 'Ganzen Text anzeigen'}
         </button>
       )}
     </>
@@ -281,14 +281,14 @@ function Apply({ item, data, onDone }: { item: Item; data: RecycleData; onDone: 
         <div className="vs-inline">
           <Select value={funnel} onChange={setFunnel} options={t.funnels.map((f) => [f.id, f.name] as [string, string])} />
           <Select value={embed} onChange={setEmbed} options={[['auto', data.youtube ? 'YouTube-Video einbetten' : 'Besten Clip einbetten'], ...(data.youtube ? [['clip', 'Besten Clip einbetten'] as [string, string]] : []), ['none', 'Ohne Video']]} />
-          {btn('Als Blog-Entwurf anlegen', () => go({ funnel_id: funnel, embed }), !funnel)}
+          {btn('Create as a blog draft', () => go({ funnel_id: funnel, embed }), !funnel)}
         </div>
       ) : (
         <p className="muted small">Noch keine Website mit Blog – unter Websites & Funnels eine Website anlegen.</p>
       );
       break;
     case 'newsletter':
-      body = <div className="vs-inline">{btn('Als Kampagnen-Entwurf anlegen', () => go({}))}</div>;
+      body = <div className="vs-inline">{btn('Create as a campaign draft', () => go({}))}</div>;
       break;
     case 'linkedin':
     case 'x_thread':
@@ -307,10 +307,10 @@ function Apply({ item, data, onDone }: { item: Item; data: RecycleData; onDone: 
             })}
           </div>
           {item.kind === 'instagram' && !data.public_base && <p className="muted small">Instagram bekommt den besten Clip als Reel – dafür muss HyperLevel per https erreichbar sein.</p>}
-          {btn('Als Entwurf in den Social Planner', () => go({ integration_ids: sel }), !sel.length || (item.kind === 'instagram' && !data.public_base))}
+          {btn('As a draft in the Social Planner', () => go({ integration_ids: sel }), !sel.length || (item.kind === 'instagram' && !data.public_base))}
         </div>
       ) : (
-        <p className="muted small">Kein passender Kanal ({platforms?.join(', ')}) im Social Planner dieses Sub-Accounts – Text kopieren oder dort verbinden.</p>
+        <p className="muted small">No suitable channel ({platforms?.join(', ')}) im Social Planner dieses Sub-Accounts – Text kopieren oder dort verbinden.</p>
       );
       break;
     case 'youtube':
@@ -323,7 +323,7 @@ function Apply({ item, data, onDone }: { item: Item; data: RecycleData; onDone: 
       body = t.groups.length ? (
         <div className="vs-inline">
           <Select value={group} onChange={setGroup} options={t.groups.map((g) => [g.id, g.name] as [string, string])} />
-          {btn('In der Community posten', () => go({ group_id: group }, 'the Beitrag erscheint immediately for the Mitglieder the Gruppe. Jetzt posten?'), !group)}
+          {btn('In der Community posten', () => go({ group_id: group }, 'The post will appear immediately for members of the group. Post now?'), !group)}
         </div>
       ) : (
         <p className="muted small">Noch keine Community-Gruppe.</p>
@@ -378,7 +378,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
       {rows ? <Textarea value={c[key]} onChange={(v) => set({ [key]: v })} rows={rows} /> : <Input value={c[key]} onChange={(v) => set({ [key]: v })} />}
     </Field>
   );
-  const listField = (key: string, label: string, rows = 4, hint = 'eine Zeile je Eintrag') => (
+  const listField = (key: string, label: string, rows = 4, hint = 'one line per entry') => (
     <Field label={label} hint={hint}>
       <Textarea value={c[`_${key}`] ?? lines(c[key])} onChange={(v) => set({ [`_${key}`]: v, [key]: toLines(v) })} rows={rows} />
     </Field>
@@ -405,7 +405,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
             {text('seo_title', 'SEO-Titel', 0, `${String(c.seo_title ?? '').length}/60`)}
             {tags('tags', 'Tags')}
           </div>
-          {text('seo_description', 'Meta-Beschreibung', 2, `${String(c.seo_description ?? '').length}/155`)}
+          {text('seo_description', 'Meta description', 2, `${String(c.seo_description ?? '').length}/155`)}
         </>
       );
       break;
@@ -417,7 +417,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
             {text('preheader', 'Preview text')}
           </div>
           {text('headline', 'Heading')}
-          {text('intro', 'Einleitung (nach „Hallo Vorname,“)', 4)}
+          {text('intro', 'Introduction (following ‘Hello [First Name],’)', 4)}
           <h3>Die wichtigsten Punkte</h3>
           {(c.takeaways ?? []).map((t: any, i: number) => (
             <div className="vr-takeaway" key={i}>
@@ -507,7 +507,7 @@ function EditItem({ item, onClose, onSaved }: { item: Item; onClose: () => void;
   };
   return (
     <Modal
-      title={`${item.label} bearbeiten`}
+      title={`Edit ${item.label}`}
       wide
       onClose={onClose}
       footer={
@@ -632,10 +632,10 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
         <h3>Quellen</h3>
         {feeds.map((f, i) => (
           <div className="vr-feed" key={f.id ?? i}>
-            <Select value={f.type} onChange={(v) => setFeed(i, { type: v })} options={[['youtube', 'YouTube-Kanal'], ['podcast', 'Podcast (RSS)']]} />
-            <Input value={f.url} onChange={(v) => setFeed(i, { url: v })} placeholder={f.type === 'podcast' ? 'https://…/feed.xml' : 'Kanal-ID UC… or https://www.youtube.com/channel/UC…'} />
+            <Select value={f.type} onChange={(v) => setFeed(i, { type: v })} options={[['youtube', 'YouTube channel'], ['podcast', 'Podcast (RSS)']]} />
+            <Input value={f.url} onChange={(v) => setFeed(i, { url: v })} placeholder={f.type === 'podcast' ? 'https://…/feed.xml' : 'Channel ID UC… or https://www.youtube.com/channel/UC…'} />
             <Input value={f.label} onChange={(v) => setFeed(i, { label: v })} placeholder="Name" />
-            <button type="button" className="btn small ghost" aria-label="Quelle entfernen" onClick={() => set({ feeds: feeds.filter((_, j) => j !== i) })}>
+            <button type="button" className="btn small ghost" aria-label="Remove source" onClick={() => set({ feeds: feeds.filter((_, j) => j !== i) })}>
               <Icon name="trash" />
             </button>
           </div>
@@ -657,13 +657,13 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
               <span className="vr-mode-title">
                 <strong>Entwürfe zur Freigabe</strong> <Badge tone="green">empfohlen</Badge>
               </span>
-              <small className="muted">Alles landet als Entwurf im Social Planner; ihr gebt es in Postiz frei.</small>
+              <small className="muted">Everything is saved as a draft in Social Planner; you approve it in Postiz.</small>
             </span>
           </label>
           <label className={`vr-mode${s.mode === 'auto' ? ' on' : ''}`}>
             <input type="radio" name="ap-mode" checked={s.mode === 'auto'} onChange={() => setMode('auto')} />
             <span>
-              <strong>Automatisch einplanen</strong>
+              <strong>Schedule automatically</strong>
               <small className="muted">Clips und Social-Texte gehen ohne Freigabe zu den Zeiten raus.</small>
             </span>
           </label>
@@ -686,7 +686,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
           <Field label="Layout">
             <Select value={s.options?.layout ?? 'auto'} onChange={(v) => set({ options: { ...s.options, layout: v } })} options={layouts} />
           </Field>
-          <Field label="Uhrzeiten" hint="z. B. 10:00, 17:30 – ein Beitrag je Zeit">
+          <Field label="Uhrzeiten" hint="e.g. 10:00, 17:30 – one entry per time">
             <Input value={s._times ?? (s.times ?? []).join(', ')} onChange={(v) => set({ _times: v, times: v.split(/[\s,;]+/).filter(Boolean) })} />
           </Field>
         </div>
@@ -753,7 +753,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
       </div>
       <div className="card vr-ap-state">
         <h2>Stand</h2>
-        <p className="muted small">{state.last_run ? `Zuletzt geprüft ${ago(state.last_run)} · alle 10 Minuten` : 'still not geprüft.'}</p>
+        <p className="muted small">{state.last_run ? `Last checked ${ago(state.last_run)} · every 10 minutes` : 'still not geprüft.'}</p>
         {(ap.data.settings.feeds ?? []).map((f: any) => {
           const fs = state.feeds?.[f.id] ?? {};
           return (
@@ -762,7 +762,7 @@ export function Autopilot({ publicBase, layouts, subtitles }: { publicBase: bool
               <span>
                 <strong>{f.label}</strong>
                 <span className="muted small">
-                  {fs.last_checked ? `geprüft ${ago(fs.last_checked)}` : 'not checked yet'}
+                  {fs.last_checked ? `Checked ${ago(fs.last_checked)}` : 'not checked yet'}
                   {fs.last_item ? ` · zuletzt „${fs.last_item}“` : ''}
                 </span>
                 {fs.last_error && <span className="small vs-error-text">{fs.last_error}</span>}

@@ -184,7 +184,7 @@ describe('video studio (OpenShorts)', () => {
     expect(s.languages).toMatchObject({ de: 'German' });
 
     const cat = (await t.api.get('/api/agency/integrations/catalog')).data.items.find((i: any) => i.key === 'openshorts');
-    expect(cat).toMatchObject({ status: 'ok', category: 'Marketing', detail: 'Selbst gehostet' });
+    expect(cat).toMatchObject({ status: 'ok', category: 'Marketing', detail: 'Self-hosted' });
   });
 
   it('needs a valid osk_ key for the hosted API', async () => {
@@ -305,7 +305,7 @@ describe('video studio (OpenShorts)', () => {
     await vs().idle();
     const j = (await t.api.get(`/api/video-studio/jobs/${job.id}`)).data;
     expect(j.status).toBe('failed');
-    expect(j.error).toMatch(/kennt diesen Job nicht mehr/);
+    expect(j.error).toMatch(/no longer recognises/i);
   });
 
   it('takes a chunked upload and streams it to the OpenShorts upload slot', async () => {
@@ -462,7 +462,7 @@ describe('video studio (OpenShorts)', () => {
       expect(d.data.url).toBe(`https://gh.example.com/app/video-studio/${job.id}?clip=${clip.id}`);
       const doc = (await t.api.get('/api/docs')).data.find((x: any) => x.url === d.data.url);
       expect(doc).toMatchObject({ title: 'Short: Titel 1', kind: 'doc', source: 'Video-Studio' });
-      expect(doc.summary).toMatch(/Viralität: 81\/100/);
+      expect(doc.summary).toMatch(/Viral potential: 81\/100/);
     } finally {
       t.app.services.socialPost = realPost;
       t.app.config.baseUrl = before;

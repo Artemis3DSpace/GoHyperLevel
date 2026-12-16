@@ -16,20 +16,20 @@ import type { Tool } from './mcp.js';
  * quiz-portal.ts, assignments in quiz-assignments.ts, certificates in quiz-certificates.ts. Docs: docs/quizzes-certificates.md.
  */
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' } };
 const obj = (props: Record<string, any>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
 
 const QUESTION_SCHEMA = {
   type: 'array',
-  description: 'Fragen: {kind: single|multiple|truefalse|short, text, options: [{text, correct}] (single/multiple), correct_value: true|false (truefalse), accepted: ["richtige Antwort", …] und review: auto|manual (short), points, explanation}',
+  description: 'Questions: {type: single|multiple|truefalse|short, text, options: [{text, correct}] (single/multiple), correct_value: true|false (truefalse), accepted: ["correct answer", …] and review: auto|manual (short), points, explanation}',
   items: { type: 'object' },
 };
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_quiz_list',
-    title: 'Quizze eines Kurses',
-    description: 'Quizze (und mit with_attempts=true die letzten Versuche) eines Sub-Accounts, optional nur eines Kurses: Lektion, Bestehensgrenze, Versuche, Anzahl Fragen und offene Prüfungen.',
+    title: 'Quizzes for a course',
+    description: 'Quizzes (and, with `with_attempts=true`, the most recent attempts) for a sub-account, optionally for a single course only: lesson, pass mark, attempts, number of questions and pending exams.',
     inputSchema: obj({ ...LOC, course_id: { type: 'string' }, quiz_id: { type: 'string' }, with_attempts: { type: 'boolean' } }, ['location_id']),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: async (call, a) => {
@@ -42,9 +42,9 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_quiz_save',
-    title: 'Quiz anlegen oder ändern',
+    title: 'Create or edit a quiz',
     description:
-      'Legt ein Quiz an einer Lektion an (course_id + lesson_id; die Lektion mit ghl_… Kurs-Werkzeugen oder in der Oberfläche anlegen) oder ändert es (quiz_id). Alle Fragen werden ersetzt. pass_percent (Standard 70), max_attempts (0 = unbegrenzt), gate (nächste Lektionen erst nach Bestehen), show_answers after_pass|always|never, shuffle.',
+      'Creates a quiz for a lesson (course_id + lesson_id; create the lesson using ghl_… course tools or in the interface) or edits it (quiz_id). All questions are replaced. pass_percent (default 70), max_attempts (0 = unlimited), gate (next lessons only accessible after passing), show_answers after_pass|always|never, shuffle.',
     inputSchema: obj(
       {
         ...LOC,
@@ -70,17 +70,17 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_quiz_reviews',
-    title: 'Offene Prüfungen',
-    description: 'Wartende Kurzantworten aus Quizzen und abgegebene Aufgaben, die die Kursleitung noch prüfen muss.',
+    title: 'Pending audits',
+    description: 'Pending short answers from quizzes and submitted assignments that the course tutor still needs to mark.',
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', '/api/quizzes/reviews', { location: a.location_id }),
   },
   {
     name: 'ghl_quiz_review',
-    title: 'Quiz-Versuch oder Aufgabe prüfen',
+    title: 'Check quiz attempt or task',
     description:
-      'Bewertet einen wartenden Quiz-Versuch (attempt_id, answers: {frage_id: {correct: true|false, comment}}) oder eine abgegebene Aufgabe (submission_id, status passed|failed|revision, feedback). Die Person bekommt eine E-Mail mit dem Ergebnis; ein bestandenes Quiz bzw. eine bestandene Aufgabe schließt die Lektion ab.',
+      'Evaluates a pending quiz attempt (attempt_id, answers: {question_id: {correct: true|false, comment}}) or a submitted assignment (submission_id, status: passed|failed|revision, feedback). The user receives an email with the result; passing the quiz or assignment completes the lesson.',
     inputSchema: obj({ ...LOC, attempt_id: { type: 'string' }, answers: { type: 'object' }, comment: { type: 'string' }, submission_id: { type: 'string' }, status: { type: 'string', enum: ['passed', 'failed', 'revision'] }, feedback: { type: 'string' } }, ['location_id']),
     annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },
     run: (call, a) => {
@@ -188,7 +188,7 @@ export const quizModule: Module = {
         doc: '{{event.percent}} result, {{event.attempts_left}} attempts remaining (blank = unlimited). A good opportunity to send an email with learning tips.',
         fields: [{ key: 'course_id', label: 'For course purposes only', type: 'text' }, { key: 'quiz_id', label: 'For quiz only (ID)', type: 'text' }],
         sample: { quizId: 'q1', courseId: 'k1', quiz: { id: 'q1', title: 'Abschlusstest' }, course: { id: 'k1', title: 'Online-Kurs' }, percent: 40, attempt: 1, attempts_left: 2 },
-        keywords: 'quiz test durchgefallen nicht bestanden',
+        keywords: 'quiz test failed not passed',
       },
     ]);
     app.services.workflowTriggerFilters = {
@@ -280,7 +280,7 @@ export const quizModule: Module = {
       const contactId = clip(ctx.body?.contact_id, 40);
       if (!contactId || !getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
       const n = db.run('DELETE FROM quiz_attempts WHERE quiz_id = ? AND contact_id = ?', q.id, contactId).changes;
-      auditLog(app, ctx, ctx.locationId, 'quiz.reset', `Versuche zurückgesetzt (${q.title}, ${n})`, q.id);
+      auditLog(app, ctx, ctx.locationId, 'quiz.reset', `Attempts reset (${q.title}, ${n})`, q.id);
       return { ok: true, removed: n };
     });
     router.post('/api/quizzes/attempts/:id/review', 'location', async (ctx) => {
@@ -345,7 +345,7 @@ export const quizModule: Module = {
         logActivity(app, quiz.location_id, contactId, 'quiz.passed', `Quiz „${quiz.title}“ bestanden (${a.percent} %, Versuch ${a.attempt_no})`);
         app.events.emit(quiz.location_id, 'quiz.passed', data);
       } else {
-        logActivity(app, quiz.location_id, contactId, 'quiz.failed', `Quiz „${quiz.title}“ nicht bestanden (${a.percent} %, Versuch ${a.attempt_no})`);
+        logActivity(app, quiz.location_id, contactId, 'quiz.failed', `Failed the ‘${quiz.title}’ quiz (${a.percent} %, attempt ${a.attempt_no})`);
         app.events.emit(quiz.location_id, 'quiz.failed', data);
       }
     }
@@ -355,7 +355,7 @@ export const quizModule: Module = {
       const st = standing(quiz, contactId);
       if (st.passed) throw bad('Du hast dieses Quiz schon bestanden.');
       if (st.pending) throw bad('Dein letzter Versuch wird noch von der Kursleitung geprüft.');
-      if (!st.canTry) throw bad('Alle Versuche sind verbraucht. Bitte melde dich bei der Kursleitung.');
+      if (!st.canTry) throw bad('All attempts have been used. Please contact your instructor.');
       const result = gradeAttempt(quiz.questions, answers);
       const passed = !result.pending && isPassed(result.percent, quiz.pass_percent);
       const row = {
@@ -366,8 +366,8 @@ export const quizModule: Module = {
       const attempt = attemptOut(db.get('SELECT * FROM quiz_attempts WHERE id = ?', row.id));
       if (!result.pending) announce(quiz, attempt, contactId);
       else {
-        logActivity(app, quiz.location_id, contactId, 'quiz.submitted', `Quiz „${quiz.title}“ abgegeben – wartet auf Prüfung`);
-        void Promise.resolve(app.services.pushNotify?.({ locationId: quiz.location_id, kind: 'courses', title: 'Quiz wartet auf Prüfung', body: quiz.title, url: '/app/quizzes/reviews', tag: `quiz-${row.id}` })).catch(() => undefined);
+        logActivity(app, quiz.location_id, contactId, 'quiz.submitted', `Quiz ‘${quiz.title}’ submitted – awaiting marking`);
+        void Promise.resolve(app.services.pushNotify?.({ locationId: quiz.location_id, kind: 'courses', title: 'Quiz awaiting marking', body: quiz.title, url: '/app/quizzes/reviews', tag: `quiz-${row.id}` })).catch(() => undefined);
       }
       return { attempt, result };
     }
@@ -387,8 +387,8 @@ export const quizModule: Module = {
       void sendToContact(app, a.location_id, {
         contactId: a.contact_id,
         channel: 'email',
-        subject: `Dein Quiz „${quiz.title}“ wurde ausgewertet`,
-        body: `Hallo ${getContact(app, a.location_id, a.contact_id)?.first_name || ''},\n\ndeine Antworten zu „${quiz.title}“ wurden geprüft: ${result.percent} % – ${passed ? 'bestanden, glückwunsch!' : `leider noch nicht bestanden (nötig: ${quiz.pass_percent} %).`}${comment ? `\n\nAnmerkung der Kursleitung:\n${comment}` : ''}\n\nZur Lektion: ${portalUrl(app, a.location_id)}/c/${encodeURIComponent(slug)}/${encodeURIComponent(quiz.lesson_id)}\n\n${app.location(a.location_id)?.name ?? ''}`,
+        subject: `Your quiz ‘${quiz.title}’ has been marked`,
+        body: `Hello ${getContact(app, a.location_id, a.contact_id)?.first_name || ''},\n\nYour answers to ‘${quiz.title}’ have been marked: ${result.percent} % – ${passed ? 'You’ve passed – congratulations!' : `Unfortunately, this has not yet been passed (required: ${quiz.pass_percent} %).`}${comment ? `\n\nNote from your instructor:\n${comment}` : ''}\n\nGo to lesson: ${portalUrl(app, a.location_id)}/c/${encodeURIComponent(slug)}/${encodeURIComponent(quiz.lesson_id)}\n\n${app.location(a.location_id)?.name ?? ''}`,
         source: 'Kurse',
         ignoreDnd: true,
       }).catch(() => undefined);
@@ -406,7 +406,7 @@ export const quizModule: Module = {
         const gated = new Set([...gatedLessons(s.course.id), ...((app.services.assignmentGates?.(s.course.id) as string[] | undefined) ?? [])]);
         for (let i = 0; i < idx; i++) {
           const e = s.lessons[i];
-          if (gated.has(e.id) && !s.done.has(e.id)) return `Schließe zuerst „${e.title}“ ab, dann geht es hier weiter.`;
+          if (gated.has(e.id) && !s.done.has(e.id)) return `First complete ‘${e.title}’, then carry on here.`;
         }
         return undefined;
       },

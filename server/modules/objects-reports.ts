@@ -123,7 +123,7 @@ export function recordSources(app: App): ReportSource[] {
       locations: [...new Set(types.filter((x) => x.key === t.key).map((x) => String(x.location_id)))],
       key: `records_${t.key}`,
       label: `${t.plural} (Objekt)`,
-      description: `Datensätze des eigenen Objekts „${t.plural}“`,
+      description: `Records for the object ‘${t.plural}’`,
       area: 'contacts',
       from: 'object_records r JOIN object_types ot ON ot.id = r.type_id',
       location: 'r.location_id',

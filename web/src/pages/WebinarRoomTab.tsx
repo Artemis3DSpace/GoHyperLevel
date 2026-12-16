@@ -46,41 +46,41 @@ export function RoomTab({ form, set, w }: TabProps) {
 
   return (
     <>
-      <Section title="Raum" hint="the Bezeichnung lässt sich ändern – nur never in „live“ (irreführend after § 5 UWG).">
+      <Section title="Room" hint="The label can be changed – just never to ‘live’ (misleading for an automated webinar).">
         <div className="grid2">
-          <Field label="Bezeichnung im Raum">
-            <Input value={room.label} onChange={(v) => set('settings.room.label', v)} placeholder="Automatisiertes Webinar" />
+          <Field label="Label in room">
+            <Input value={room.label} onChange={(v) => set('settings.room.label', v)} placeholder="Automated webinar" />
           </Field>
-          <Field label="Bezeichnung der Aufzeichnung">
-            <Input value={room.replay_label} onChange={(v) => set('settings.room.replay_label', v)} placeholder="Aufzeichnung" />
+          <Field label="Replay label">
+            <Input value={room.replay_label} onChange={(v) => set('settings.room.replay_label', v)} placeholder="Replay" />
           </Field>
         </div>
-        <Field label="Text im Warteraum">
+        <Field label="Waiting room text">
           <Textarea value={room.waiting_text} onChange={(v) => set('settings.room.waiting_text', v)} rows={2} />
         </Field>
-        <Field label="Text nach dem Ende">
+        <Field label="Text after the end">
           <Textarea value={room.ended_text} onChange={(v) => set('settings.room.ended_text', v)} rows={2} />
         </Field>
         <div className="actions" data-tour="webinar-preview">
-          <Field label="Raum testen ab Minute">
+          <Field label="Test the room from a specific minute">
             <div className="row" style={{ alignItems: 'center' }}>
-              <input value={offset} onChange={(e) => setOffset(e.target.value)} placeholder="mm:ss" style={{ width: 90 }} aria-label="Startminute der Vorschau" />
+              <input value={offset} onChange={(e) => setOffset(e.target.value)} placeholder="mm:ss" style={{ width: 90 }} aria-label="Preview start minute" />
               <button type="button" className="btn secondary" onClick={preview}>
-                Vorschau öffnen ↗
+                Open preview ↗
               </button>
             </div>
           </Field>
         </div>
-        <p className="muted small">Die Vorschau zeigt den gespeicherten Stand, zählt nichts und speichert nichts.</p>
+        <p className="muted small">The preview shows the saved state, does not count towards analytics and saves nothing.</p>
       </Section>
 
-      <Section title="Fragen, Zähler and Hinweise" tour="webinar-room">
-        <Check checked={room.questions} onChange={(v) => set('settings.room.questions', v)} label="Zuschauer:innen können the Team Fragen stellen (landen in Konversationen, Kanal „Chat“)" />
-        <Check checked={room.show_counter} onChange={(v) => set('settings.room.show_counter', v)} label="Zähler „Personen in Raum“ anzeigen – es is immer the echte Zahl, es gibt no Möglichkeit, sie to beschönigen" />
-        <Check checked={room.scripted_enabled} onChange={(v) => set('settings.room.scripted_enabled', v)} label="Automatische Chat-Nachrichten zu bestimmten Zeitpunkten einblenden" />
+      <Section title="Questions, counter and notices" tour="webinar-room">
+        <Check checked={room.questions} onChange={(v) => set('settings.room.questions', v)} label="Viewers can ask the team questions (land in Conversations, channel ‘Chat’)" />
+        <Check checked={room.show_counter} onChange={(v) => set('settings.room.show_counter', v)} label="Show ‘People in room’ counter – always the real number, no option to inflate it" />
+        <Check checked={room.scripted_enabled} onChange={(v) => set('settings.room.scripted_enabled', v)} label="Display automatic chat messages at specific times" />
         {room.scripted_enabled && (
           <div className="wb-list">
-            <p className="muted small">Jede dieser Nachrichten trägt im Raum den festen Hinweis „Automatische Nachricht“ – sie sehen nie aus wie Beiträge echter Zuschauer.</p>
+            <p className="muted small">Each of these messages carries the fixed label ‘Automated message’ in the room – they never look like posts from real viewers.</p>
             {room.scripted.map((m: any, i: number) => (
               <div className="wb-line wb-top" key={m.id ?? i}>
                 <MomentInput label="Time" value={m.at_s} max={dur} onChange={(s) => set(`settings.room.scripted.${i}.at_s`, s)} />
@@ -92,47 +92,47 @@ export function RoomTab({ form, set, w }: TabProps) {
               </div>
             ))}
             <button type="button" className="btn small secondary" onClick={() => set('settings.room.scripted', [...room.scripted, { id: newId(), at_s: 0, name: 'Team', text: '' }])}>
-              + Nachricht
+              + Message
             </button>
           </div>
         )}
       </Section>
 
-      <Section title="Surveys" hint="a Frage with Antworten, the to gewählten Zeitpunkt in Raum erscheint. Every Person can einmal antworten; the Ergebnis is echt.">
+      <Section title="Polls" hint="A question with answers that appears in the room at the chosen time. Each person can answer once; the result is real.">
         <div className="wb-list">
           {room.polls.map((p: any, i: number) => (
             <div className="card wb-poll" key={p.id ?? i}>
               <div className="wb-line wb-top">
                 <MomentInput label="Time" value={p.at_s} max={dur} onChange={(s) => set(`settings.room.polls.${i}.at_s`, s)} />
                 <input className="grow" value={p.question} placeholder="Question" aria-label="Question" onChange={(e) => set(`settings.room.polls.${i}.question`, e.target.value)} />
-                <button type="button" className="icon-btn" aria-label="Umfrage entfernen" onClick={() => set('settings.room.polls', room.polls.filter((_: any, j: number) => j !== i))}>
+                <button type="button" className="icon-btn" aria-label="Remove poll" onClick={() => set('settings.room.polls', room.polls.filter((_: any, j: number) => j !== i))}>
                   ✕
                 </button>
               </div>
-              <Field label="Antworten (eine pro Zeile)">
+              <Field label="Answers (one per line)">
                 <Textarea value={(p.options ?? []).join('\n')} rows={3} onChange={(v) => set(`settings.room.polls.${i}.options`, v.split('\n'))} />
               </Field>
               <div className="row">
-                <Check checked={p.multiple} onChange={(v) => set(`settings.room.polls.${i}.multiple`, v)} label="Mehrere Antworten possible" />
-                <Check checked={p.show_results} onChange={(v) => set(`settings.room.polls.${i}.show_results`, v)} label="Ergebnis nach der Antwort zeigen" />
+                <Check checked={p.multiple} onChange={(v) => set(`settings.room.polls.${i}.multiple`, v)} label="Multiple answers possible" />
+                <Check checked={p.show_results} onChange={(v) => set(`settings.room.polls.${i}.show_results`, v)} label="Show results after answering" />
               </div>
             </div>
           ))}
           <button type="button" className="btn small secondary" onClick={() => set('settings.room.polls', [...room.polls, { id: newId(), at_s: 0, question: '', options: ['', ''], multiple: false, show_results: true }])}>
-            + Umfrage
+            + Poll
           </button>
         </div>
       </Section>
 
-      <Section title="Offer" tour="webinar-offer" hint="a Button, the to gewählten Zeitpunkt over the Video erscheint – to Produkt, to einem Formular or to einem Link.">
-        <Check checked={offer.enabled} onChange={(v) => set('settings.offer.enabled', v)} label="Angebot im Raum einblenden" />
+      <Section title="Offer" tour="webinar-offer" hint="A button that appears over the video at the chosen time – linking to a product, a form or a URL.">
+        <Check checked={offer.enabled} onChange={(v) => set('settings.offer.enabled', v)} label="Show offer in room" />
         {offer.enabled && (
           <>
             <div className="grid2">
-              <Field label="Erscheint bei">
-                <MomentInput label="Zeitpunkt des Angebots" value={offer.at_s} max={dur} onChange={(s) => set('settings.offer.at_s', s)} />
+              <Field label="Appears at">
+                <MomentInput label="Offer time" value={offer.at_s} max={dur} onChange={(s) => set('settings.offer.at_s', s)} />
               </Field>
-              <Field label="Text auf dem Button">
+              <Field label="Button text">
                 <Input value={offer.button_text} onChange={(v) => set('settings.offer.button_text', v)} />
               </Field>
             </div>
@@ -143,27 +143,27 @@ export function RoomTab({ form, set, w }: TabProps) {
               <Textarea value={offer.text} onChange={(v) => set('settings.offer.text', v)} rows={2} />
             </Field>
             <div className="grid2">
-              <Field label="Leading to:">
-                <Select value={target.type} onChange={(v) => set('settings.offer.target', v === 'product' ? { type: 'product', product_id: '' } : v === 'form' ? { type: 'form', form_id: '' } : { type: 'url', url: '' })} options={[['product', 'Produkt (Kaufseite)'], ['form', 'Formular / Bestellformular'], ['url', 'Link']]} />
+              <Field label="Leads to">
+                <Select value={target.type} onChange={(v) => set('settings.offer.target', v === 'product' ? { type: 'product', product_id: '' } : v === 'form' ? { type: 'form', form_id: '' } : { type: 'url', url: '' })} options={[['product', 'Product (purchase page)'], ['form', 'Form / Order form'], ['url', 'Link']]} />
               </Field>
-              <Field label={target.type === 'product' ? 'Product' : target.type === 'form' ? 'Form' : 'Address'}>
-                {target.type === 'product' && <Select value={target.product_id} placeholder="Produkt wählen …" onChange={(v) => set('settings.offer.target.product_id', v)} options={(products.data ?? []).map((p: any) => [p.id, p.name] as [string, string])} />}
-                {target.type === 'form' && <Select value={target.form_id} placeholder="Formular wählen …" onChange={(v) => set('settings.offer.target.form_id', v)} options={(forms.data ?? []).map((f: any) => [f.id, f.name] as [string, string])} />}
+              <Field label={target.type === 'product' ? 'Product' : target.type === 'form' ? 'Form' : 'URL'}>
+                {target.type === 'product' && <Select value={target.product_id} placeholder="Select product …" onChange={(v) => set('settings.offer.target.product_id', v)} options={(products.data ?? []).map((p: any) => [p.id, p.name] as [string, string])} />}
+                {target.type === 'form' && <Select value={target.form_id} placeholder="Select form …" onChange={(v) => set('settings.offer.target.form_id', v)} options={(forms.data ?? []).map((f: any) => [f.id, f.name] as [string, string])} />}
                 {target.type === 'url' && <Input value={target.url} placeholder="https://…" onChange={(v) => set('settings.offer.target.url', v)} />}
               </Field>
             </div>
-            <Field label="Frist in Minuten (0 = keine)" hint="the Frist is echt: danach funktioniert the Button for niemanden mehr, also not in the Aufzeichnung.">
+            <Field label="Deadline in minutes (0 = none)" hint="The deadline is real: after that, the button won’t work for anyone, not even in the log.">
               <Input type="number" min={0} value={Math.round((offer.countdown_s ?? 0) / 60)} onChange={(v) => set('settings.offer.countdown_s', Math.max(0, Number(v) || 0) * 60)} />
             </Field>
-            <Check checked={offer.show_in_replay} onChange={(v) => set('settings.offer.show_in_replay', v)} label="also in the Aufzeichnung zeigen (solange the Frist läuft)" />
+            <Check checked={offer.show_in_replay} onChange={(v) => set('settings.offer.show_in_replay', v)} label="also show in the replay (while the deadline is running)" />
           </>
         )}
       </Section>
 
-      <Section title="Aufzeichnung" hint="after the Ende können Angemeldete the Webinar frei ansehen and vorspulen – with the Hinweis „Aufzeichnung“.">
-        <Check checked={form.settings.replay.enabled} onChange={(v) => set('settings.replay.enabled', v)} label="Aufzeichnung anbieten" />
+      <Section title="Replay" hint="After the webinar ends, registrants can watch freely and scrub – with the notice ‘Replay’.">
+        <Check checked={form.settings.replay.enabled} onChange={(v) => set('settings.replay.enabled', v)} label="Offer replay" />
         {form.settings.replay.enabled && (
-          <Field label="Verfügbar after the Ende for (Stunden)">
+          <Field label="Available after the end for (hours)">
             <Input type="number" min={1} value={form.settings.replay.hours} onChange={(v) => set('settings.replay.hours', Math.max(1, Number(v) || 48))} />
           </Field>
         )}
@@ -184,7 +184,7 @@ export function RemindersTab({ form, set }: TabProps) {
   const rem = form.settings.reminders;
   return (
     <>
-      <Section title="Confirmation" hint={`Geht sofort nach der Anmeldung raus – mit Kalenderdatei (.ics) und dem persönlichen Link zum Raum. Platzhalter: ${MERGE}`}>
+      <Section title="Confirmation" hint={`Sent out immediately after registration – with a calendar file (.ics) and the personal link to the room. Placeholder: ${MERGE}`}>
         <Field label="Subject">
           <Input value={rem.confirmation_subject} onChange={(v) => set('settings.reminders.confirmation_subject', v)} />
         </Field>
@@ -192,14 +192,14 @@ export function RemindersTab({ form, set }: TabProps) {
           <Textarea value={rem.confirmation_body} rows={10} onChange={(v) => set('settings.reminders.confirmation_body', v)} />
         </Field>
       </Section>
-      <Section title="Erinnerungen" tour="webinar-reminders" hint="Every Erinnerung geht einmal je Anmeldung raus – never for Zeitpunkte, the vor the Anmeldung lagen. SMS nur to Personen, the the SMS-Erinnerung zugestimmt haben. „not stören“ gilt for E-Mail and SMS.">
+      <Section title="Reminders" tour="webinar-reminders" hint="Each reminder is sent once per registration – never for times that were already in the past. SMS only to people who opted into SMS reminders. ‘Do not disturb’ applies to email and SMS.">
         {rem.items.map((r: any, i: number) => {
           const [n, unit] = split(r.offset_min);
           const put = (patch: Record<string, unknown>) => Object.entries(patch).forEach(([k, v]) => set(`settings.reminders.items.${i}.${k}`, v));
           return (
             <div className="card wb-rem" key={r.key}>
               <div className="wb-line wb-top">
-                <b>{r.offset_min === 0 ? 'Beim Start' : 'Vor dem Start'}</b>
+                <b>{r.offset_min === 0 ? 'At start' : 'Before start'}</b>
                 <input type="number" min={0} value={n} aria-label="Quantity" style={{ width: 80 }} onChange={(e) => put({ offset_min: Math.max(0, Number(e.target.value) || 0) * (UNITS.find((u) => u[0] === unit)?.[2] ?? 1) })} />
                 <Select value={unit} onChange={(u) => put({ offset_min: n * (UNITS.find((x) => x[0] === u)?.[2] ?? 1) })} options={UNITS.map(([k, l]) => [k, l] as [string, string])} />
                 <Check checked={r.email} onChange={(v) => put({ email: v })} label="Email" />
@@ -210,14 +210,14 @@ export function RemindersTab({ form, set }: TabProps) {
                 </button>
               </div>
               <details>
-                <summary>Texte ansehen und ändern</summary>
+                <summary>View and edit texts</summary>
                 <Field label="Subject">
                   <Input value={r.subject} onChange={(v) => put({ subject: v })} />
                 </Field>
-                <Field label="E-Mail-Text">
+                <Field label="Email text">
                   <Textarea value={r.body} rows={6} onChange={(v) => put({ body: v })} />
                 </Field>
-                <Field label="SMS-Text (höchstens 320 Zeichen)">
+                <Field label="SMS text (max 320 characters)">
                   <Textarea value={r.sms_text} rows={2} onChange={(v) => put({ sms_text: v })} />
                 </Field>
               </details>
@@ -233,7 +233,7 @@ export function RemindersTab({ form, set }: TabProps) {
             set('settings.reminders.items', [...rem.items, { key: `r${Date.now().toString(36)}`, offset_min: 30, email: true, sms: false, subject: base?.subject ?? '', body: base?.body ?? '', sms_text: base?.sms_text ?? '' }]);
           }}
         >
-          + Erinnerung
+          + Reminder
         </button>
       </Section>
     </>

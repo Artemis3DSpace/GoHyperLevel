@@ -47,7 +47,7 @@ export interface GenMeta {
   templates: { id: string; name: string; capability: Capability }[];
 }
 
-export const BYOK_TEXT = 'Please zuerst under Settings → KI-Anbieter (BYOK) einen Anbieter verbinden';
+export const BYOK_TEXT = 'Please connect a provider under Settings → AI providers (BYOK) first';
 export const ACTIVE = ['queued', 'running'];
 export const STATUS_LABEL: Record<string, string> = { queued: 'Waiting', running: 'Running', succeeded: 'Done', failed: 'Error', canceled: 'Cancelled' };
 export const STATUS_TONE: Record<string, 'gray' | 'blue' | 'green' | 'red' | 'yellow'> = { queued: 'gray', running: 'blue', succeeded: 'green', failed: 'red', canceled: 'yellow' };
@@ -73,13 +73,13 @@ export const modelsFor = (meta: GenMeta | undefined, conn: GenConn | undefined, 
 /** Raw upload of a reference or audio file (up to 25 MB, the server checks the type from the bytes). */
 export async function uploadInput(file: File): Promise<{ file: string; name: string; mime: string; size: number; url: string } | undefined> {
   if (file.size > 25 * 1024 * 1024) {
-    await act(() => Promise.reject(new Error('file größer as 25 MB')));
+    await act(() => Promise.reject(new Error('File larger than 25 MB')));
     return undefined;
   }
   return act(async () => {
     const r = await fetch(`/api/genmedia/inputs?name=${encodeURIComponent(file.name)}`, { method: 'POST', headers: { 'x-pghl': '1', 'x-location-id': currentLocation(), 'content-type': file.type || 'application/octet-stream' }, body: file, credentials: 'same-origin' });
     const data = await r.json().catch(() => ({}));
-    if (!r.ok) throw new Error(data.error || `Fehler ${r.status}`);
+    if (!r.ok) throw new Error(data.error || `Error ${r.status}`);
     return data;
   });
 }
@@ -106,7 +106,7 @@ export function ByokNotice({ message }: { message?: string | null }) {
       <div>
         <strong>{message || BYOK_TEXT}</strong>
         <p className="muted small" style={{ margin: '4px 0 0' }}>
-          Mit eigenem Schlüssel (BYOK) nutzt du fal.ai, kie.ai, Replicate, OpenAI, Google Gemini, Stability, ElevenLabs, Runway, Luma oder jeden anderen Dienst per HTTP-Vorlage. Abgerechnet wird direkt bei deinem Anbieter. <Link to="settings">Zu den Einstellungen</Link>
+          With your own key (BYOK) you can use fal.ai, kie.ai, Replicate, OpenAI, Google Gemini, Stability, ElevenLabs, Runway, Luma or any other service via an HTTP template. Billed directly through your provider. <Link to="settings">Go to settings</Link>
         </p>
       </div>
     </div>
@@ -181,7 +181,7 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
       footer={
         conns.length ? (
           <button className="btn" disabled={busy || running || !prompt.trim()} onClick={start} data-tour="gm-modal-generate">
-            <Icon name="sparkles" size={14} /> {job ? 'Neu generieren' : 'Generieren'}
+            <Icon name="sparkles" size={14} /> {job ? 'Regenerate' : 'Generate'}
           </button>
         ) : undefined
       }
@@ -196,8 +196,8 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
             <Field label="Provider">
               <Select value={conn?.id ?? ''} onChange={(v) => (setConnId(v), setModel(''))} options={conns.map((c) => [c.id, `${c.label} (${c.provider})`])} />
             </Field>
-            <Field label="Model" hint="Vorschlag wählen or beliebige Modell-ID eintragen">
-              <input list={listId} value={model} onChange={(e) => setModel(e.target.value)} placeholder={models[0]?.id ?? conn?.model ?? 'Modell-ID'} />
+            <Field label="Model" hint="Choose a suggestion or enter any model ID">
+              <input list={listId} value={model} onChange={(e) => setModel(e.target.value)} placeholder={models[0]?.id ?? conn?.model ?? 'Model ID'} />
               <datalist id={listId}>
                 {models.map((m) => (
                   <option key={m.id} value={m.id}>
@@ -207,8 +207,8 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
               </datalist>
             </Field>
           </div>
-          <Field label="Was soll auf dem Bild sein?">
-            <Textarea value={prompt} onChange={setPrompt} rows={3} placeholder="z. B. Helles Büro with Pflanzen, freundliches Team, Fotostil, natürliche Farben" autoFocus />
+          <Field label="What should be in the image?">
+            <Textarea value={prompt} onChange={setPrompt} rows={3} placeholder="e.g. Bright office with plants, friendly team, photography style, natural colours" autoFocus />
           </Field>
           <Field label="Aspect Ratio">
             <Select value={ratio} onChange={setRatio} options={(meta.data?.aspects ?? ['1:1', '16:9', '9:16']).map((a) => [a, a])} />
@@ -217,7 +217,7 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
             <div className="gm-modal-result">
               {running && (
                 <p className="muted">
-                  <span className="gm-dot" /> Wird erzeugt … {job.progress ? `${job.progress} %` : ''}
+                  <span className="gm-dot" /> Generating … {job.progress ? `${job.progress}%` : ''}
                 </p>
               )}
               {job.status === 'failed' && <p style={{ color: 'var(--red)' }}>{job.error}</p>}
@@ -226,12 +226,12 @@ export function GenImageModal({ onPick, onClose, aspect }: { onPick: (u: PickedU
                   {job.results.map((r, i) => (
                     <button key={r.url} type="button" className="gm-pick-item" onClick={() => take(i)} disabled={busy} title="Apply">
                       <img src={r.url} alt="" />
-                      <span className="btn small">Übernehmen</span>
+                      <span className="btn small">Use image</span>
                     </button>
                   ))}
                 </div>
               )}
-              {costText(job.cost) && <p className="muted small">Kosten laut Anbieter: {costText(job.cost)}</p>}
+              {costText(job.cost) && <p className="muted small">Provider cost: {costText(job.cost)}</p>}
             </div>
           )}
         </>
@@ -257,10 +257,10 @@ export function GenMediaStep({ type, step, set, customFields }: { type: string; 
     <>
       {meta.data && !conns.length && <ByokNotice message={meta.data.message} />}
       <div className="grid2">
-        <Field label="KI-Verbindung">
-          <Select value={step.connection_id ?? ''} onChange={(v) => set({ connection_id: v || undefined })} options={[['', 'Standard des Sub-Accounts'], ...conns.map((c) => [c.id, `${c.label} (${c.provider})`] as [string, string])]} />
+        <Field label="AI connection">
+          <Select value={step.connection_id ?? ''} onChange={(v) => set({ connection_id: v || undefined })} options={[['', 'Sub-account default'], ...conns.map((c) => [c.id, `${c.label} (${c.provider})`] as [string, string])]} />
         </Field>
-        <Field label="Modell (optional)">
+        <Field label="Model (optional)">
           <input list={listId} value={step.model ?? ''} onChange={(e) => set({ model: e.target.value })} placeholder={models[0]?.id ?? 'Default'} />
           <datalist id={listId}>
             {models.map((m) => (
@@ -273,24 +273,24 @@ export function GenMediaStep({ type, step, set, customFields }: { type: string; 
       </div>
       {cap === 'audio_tts' ? (
         <>
-          <Field label="Text (Platzhalter erlaubt)">
-            <Textarea value={step.text} onChange={(v) => set({ text: v })} rows={4} placeholder="Hallo {{contact.first_name}}, schön, dass du da bist!" />
+          <Field label="Text (placeholders allowed)">
+            <Textarea value={step.text} onChange={(v) => set({ text: v })} rows={4} placeholder="Hello {{contact.first_name}}, great to have you here!" />
           </Field>
-          <Field label="Stimme (ID)" hint="z. B. nova (OpenAI), Kore (Gemini) or the Voice-ID von ElevenLabs">
+          <Field label="Voice (ID)" hint="e.g. nova (OpenAI), Kore (Gemini) or the ElevenLabs voice ID">
             <Input value={step.voice} onChange={(v) => set({ voice: v })} />
           </Field>
         </>
       ) : (
         <>
-          <Field label="Prompt (Platzhalter erlaubt)">
-            <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={4} placeholder={cap === 'video' ? 'Kurzer Clip: {{contact.company}} Produkt auf einem Tisch, sanfte Kamerafahrt' : 'Willkommensbild for {{contact.first_name}}, freundlich, hell'} />
+          <Field label="Prompt (placeholders allowed)">
+            <Textarea value={step.prompt} onChange={(v) => set({ prompt: v })} rows={4} placeholder={cap === 'video' ? 'Short clip: {{contact.company}} product on a table, gentle camera pan' : 'Welcome image for {{contact.first_name}}, friendly, bright'} />
           </Field>
           <div className="grid2">
             <Field label="Aspect Ratio">
               <Select value={step.aspect_ratio ?? ''} onChange={(v) => set({ aspect_ratio: v || undefined })} options={[['', 'Default'], ...(cap === 'video' ? ['16:9', '9:16', '1:1'] : ['1:1', '16:9', '9:16', '4:3', '3:4']).map((a) => [a, a] as [string, string])]} />
             </Field>
             {cap === 'video' && (
-              <Field label="Dauer (Sekunden)">
+              <Field label="Duration (seconds)">
                 <Input type="number" value={step.duration ?? ''} onChange={(v) => set({ duration: v ? Number(v) : undefined })} min={1} max={60} />
               </Field>
             )}
@@ -298,7 +298,7 @@ export function GenMediaStep({ type, step, set, customFields }: { type: string; 
         </>
       )}
       <Field label="Result">
-        <Select value={step.target ?? 'none'} onChange={(v) => set({ target: v })} options={[['none', 'Nur im KI-Studio'], ['field', 'In ein eigenes Feld des Kontakts (Link)'], ['note', 'Als Notiz mit Anhang am Kontakt'], ...(cap !== 'audio_tts' ? [['social_draft', 'Als Social-Post-Entwurf'] as [string, string]] : [])]} />
+        <Select value={step.target ?? 'none'} onChange={(v) => set({ target: v })} options={[['none', 'Only in Media studio'], ['field', 'Into a contact custom field (link)'], ['note', 'As a note with attachment on the contact'], ...(cap !== 'audio_tts' ? [['social_draft', 'As a social post draft'] as [string, string]] : [])]} />
       </Field>
       {step.target === 'field' && (
         <Field label="Field">
@@ -317,15 +317,15 @@ export function GenMediaStep({ type, step, set, customFields }: { type: string; 
                   </button>
                 );
               })}
-              {social.data && !social.data.channels?.length && <span className="muted small">Keine Kanäle verbunden (Social Planner)</span>}
+              {social.data && !social.data.channels?.length && <span className="muted small">No channels connected (Social Planner)</span>}
             </div>
           </Field>
-          <Field label="Post-Text">
+          <Field label="Post text">
             <Textarea value={step.social_text} onChange={(v) => set({ social_text: v })} rows={3} />
           </Field>
         </>
       )}
-      <p className="muted small">Läuft im Hintergrund mit dem Schlüssel des Sub-Accounts. Ist das Ergebnis fertig, landet es in der Mediathek und am gewählten Ziel; danach startet der Auslöser „KI-Medium fertig“ für denselben Kontakt.</p>
+      <p className="muted small">Runs in the background with the sub-account’s key. Once the result is ready, it is saved to the media library and the chosen destination; then the “AI media ready” trigger fires for the same contact.</p>
       <MergeHint />
     </>
   );

@@ -37,7 +37,7 @@ export function httpsUrl(v: unknown, what = 'Link'): string {
   } catch {
     throw new VideoError(`${what}: bitte eine vollständige Adresse mit https:// angeben`);
   }
-  if (u.protocol !== 'https:') throw new VideoError(`${what}: nur https:// ist erlaubt (Browser blockieren gemischte Inhalte)`);
+  if (u.protocol !== 'https:') throw new VideoError(`${what}: only https:// is permitted (browsers block mixed content)`);
   if (u.username || u.password) throw new VideoError(`${what}: Zugangsdaten gehören nicht in die Adresse`);
   return u.href;
 }
@@ -66,7 +66,7 @@ export function cleanVideo(input: unknown): VideoSource {
     case 'vimeo': {
       const raw = String(i.id ?? i.url ?? '').trim();
       const embed = embedOf(raw) ?? (type === 'youtube' && /^[\w-]{11}$/.test(raw) ? ({ type: 'youtube', id: raw } as VideoSource) : type === 'vimeo' && /^\d{5,12}$/.test(raw) ? ({ type: 'vimeo', id: raw } as VideoSource) : undefined);
-      if (!embed || embed.type !== type) throw new VideoError(type === 'youtube' ? 'YouTube: bitte den Link oder die Video-ID angeben' : 'Vimeo: bitte den Link oder die Video-ID angeben');
+      if (!embed || embed.type !== type) throw new VideoError(type === 'youtube' ? 'YouTube: please provide the link or the video ID' : 'Vimeo: please provide the link or the video ID');
       return embed;
     }
     case 'studio_clip': {
@@ -80,7 +80,7 @@ export function cleanVideo(input: unknown): VideoSource {
       return { type, upload_id: id, name: String(i.name ?? '').slice(0, 200) };
     }
     default:
-      throw new VideoError(`Videoquelle „${type.slice(0, 30)}“ gibt es nicht (${VIDEO_TYPES.join(', ')})`);
+      throw new VideoError(`The video source ‘${type.slice(0, 30)}’ does not exist (${VIDEO_TYPES.join(', ')})`);
   }
 }
 

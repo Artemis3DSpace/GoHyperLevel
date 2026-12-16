@@ -276,7 +276,7 @@ const ROLLOVER: Record<string, string> = {
   unlimited: 'Unlimited carry-over',
 };
 // i18n-ignore – German month names; other languages use Intl (monthText)
-const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const MONTHS = ['Januar', 'Februar', 'March', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const monthText = (ym: string | null) => (ym ? (getLocale() === SOURCE_LOCALE ? `${MONTHS[Number(ym.slice(5, 7)) - 1]} ${ym.slice(0, 4)}` : fmtMonth(`${ym.slice(0, 7)}-01`)) : '–');
 
 function Retainers() {

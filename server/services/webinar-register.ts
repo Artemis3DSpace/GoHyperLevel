@@ -139,7 +139,7 @@ export function registerContact(app: App, w: Webinar, input: RegisterInput): Reg
   app.db.insert('webinar_registrations', row);
   const reg = getRegistration(app, row.id as string)!;
   const links = linksOf(app, w, reg.id);
-  logActivity(app, w.location_id, contact.id, 'webinar.registered', `Für Webinar „${w.title}“ angemeldet (${whenText(start, tz)})`, { webinar_id: w.id, session: start });
+  logActivity(app, w.location_id, contact.id, 'webinar.registered', `Registered for the webinar ‘${w.title}’ (${whenText(start, tz)})`, { webinar_id: w.id, session: start });
   app.events.emit(w.location_id, 'webinar.registered', eventData(app, w, reg, contact, { join_url: links.join_url, replay_url: links.replay_url }));
   if (!input.silent) void sendConfirmation(app, w, reg).catch((e) => console.error('[webinar] confirmation:', e));
   if (w.settings.registration.notify_team) void notifyTeam(app, w.location_id, `Neue Webinar-Anmeldung: ${w.title}`, `${contact.first_name} ${contact.last_name} <${contact.email}>\nTermin: ${whenText(start, webinarTz(app, w))}`).catch(() => undefined);
@@ -209,7 +209,7 @@ export function icsOf(app: App, w: Webinar, reg: Registration): string {
     `DTSTART:${fmt(reg.session_start)}`,
     `DTEND:${fmt(end)}`,
     `SUMMARY:${esc(w.title)}`,
-    `DESCRIPTION:${esc(`${w.presenter_name ? `${w.presenter_name}\n` : ''}Automatisiertes Webinar – hier geht es zum Raum: ${links.join_url}`)}`,
+    `DESCRIPTION:${esc(`${w.presenter_name ? `${w.presenter_name}\n` : ''}Automated webinar – click here to join the session: ${links.join_url}`)}`,
     `URL:${links.join_url}`,
     `STATUS:${reg.status === 'cancelled' ? 'CANCELLED' : 'CONFIRMED'}`,
     'BEGIN:VALARM',
@@ -252,7 +252,7 @@ export async function sendConfirmation(app: App, w: Webinar, reg: Registration) 
     channel: 'email',
     subject: render(s.confirmation_subject, data),
     body: render(s.confirmation_body, data),
-    source: 'Webinar-Bestätigung',
+    source: 'Webinar confirmation',
     ignoreDnd: true,
     attachments: [{ filename: 'webinar.ics', content: icsOf(app, w, reg), contentType: 'text/calendar; charset=utf-8; method=PUBLISH' }],
   });

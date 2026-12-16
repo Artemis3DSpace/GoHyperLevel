@@ -153,7 +153,7 @@ export function autoScheduleProject(app: App, locationId: string, projectId: str
         const r = rows.find((x) => x.id === id)!;
         const sets = { start_at: r.start_at ? withDay(r.start_at, to.start, tz) : null, due_at: withDay(r.due_at ?? r.start_at, to.end, tz), updated_at: now() };
         app.db.update('tasks', id, sets, locationId);
-        logTask(app, r, actor, 'dates', { from: [r.start_at, r.due_at], to: [sets.start_at, sets.due_at], cause: 'Automatisch geplant' });
+        logTask(app, r, actor, 'dates', { from: [r.start_at, r.due_at], to: [sets.start_at, sets.due_at], cause: 'Scheduled automatically' });
       }
     });
   }

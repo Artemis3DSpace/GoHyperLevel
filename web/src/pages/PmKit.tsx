@@ -196,7 +196,7 @@ export function useStored<T extends string>(key: string, initial: T): [T, (v: T)
 
 export const PRIORITY_COLORS = ['var(--muted)', '#64748b', '#2563eb', '#ea580c', '#dc2626'];
 /** German labels (message ids of the pm catalog); prioLabel() shows one in the UI language. */
-export const PRIORITY_LABELS = ['None', 'Low', 'Normal', 'Up', 'Urgent'];
+export const PRIORITY_LABELS = ['None', 'Low', 'Normal', 'High', 'Urgent'];
 export const prioLabel = (p: number) => {
   const t = tr('pm');
   return t(PRIORITY_LABELS[p] ?? '');
@@ -560,8 +560,8 @@ export const taskApi = {
   dates: async (id: string, body: { start?: string | null; due?: string | null; cascade?: boolean }) => {
     const r = await act(() => api.patch<{ task: Task; shifted: Task[]; blocked: string[] }>(`/api/pm/tasks/${id}/dates`, body));
     const t = tr('pm');
-    if (r?.shifted?.length) toast(t.plural(r.shifted.length, { one: '{n} abhängige Aufgabe mitverschoben', other: '{n} dependent tasks moved along' }));
-    if (r?.blocked?.length) toast(t.plural(r.blocked.length, { one: '{n} erledigte Aufgabe bleibt unverändert', other: '{n} completed tasks stay unchanged' }));
+    if (r?.shifted?.length) toast(t.plural(r.shifted.length, { one: '{n} dependent task moved along', other: '{n} dependent tasks moved along' }));
+    if (r?.blocked?.length) toast(t.plural(r.blocked.length, { one: '{n} completed task stays unchanged', other: '{n} completed tasks stay unchanged' }));
     return r;
   },
 };

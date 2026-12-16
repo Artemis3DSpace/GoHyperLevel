@@ -132,7 +132,7 @@ export const videoRecycleModule: Module = {
         const limit = new Transform({
           transform(chunk, _enc, cb) {
             size += chunk.length;
-            cb(size > MAX_CLIP_COPY ? new Error('Clip zu groß') : null, chunk);
+            cb(size > MAX_CLIP_COPY ? new Error('Clip too large') : null, chunk);
           },
         });
         const tmp = `${file}.part`;
@@ -196,10 +196,10 @@ export const videoRecycleModule: Module = {
         const need = rc.RECYCLE_KINDS[k].needs;
         let reason = '';
         if (need === 'blog' && !tableExists('blog_posts')) reason = 'Blog-Modul fehlt';
-        if (need === 'campaigns' && !tableExists('campaigns')) reason = 'Kampagnen fehlen';
+        if (need === 'campaigns' && !tableExists('campaigns')) reason = 'Campaigns are missing';
         if (need === 'social' && !app.services.socialPost) reason = 'Social Planner fehlt';
-        if (need === 'community' && (!tableExists('community_groups') || !db.get(`SELECT id FROM community_groups WHERE location_id = ? AND status = 'active'`, loc))) reason = 'Keine Community-Gruppe';
-        if (need === 'courses' && (!tableExists('course_lessons') || !db.get('SELECT id FROM course_lessons WHERE location_id = ?', loc))) reason = 'Keine Kurs-Lektionen';
+        if (need === 'community' && (!tableExists('community_groups') || !db.get(`SELECT id FROM community_groups WHERE location_id = ? AND status = 'active'`, loc))) reason = 'No community group';
+        if (need === 'courses' && (!tableExists('course_lessons') || !db.get('SELECT id FROM course_lessons WHERE location_id = ?', loc))) reason = 'No course lessons';
         return { key: k, label: rc.RECYCLE_KINDS[k].label, icon: rc.RECYCLE_KINDS[k].icon, draft: rc.RECYCLE_KINDS[k].draft, available: !reason, reason };
       });
 
@@ -374,7 +374,7 @@ export const videoRecycleModule: Module = {
             },
             { locationId: loc },
           );
-          return { ref: post.id, url: `funnels/${fid}?tab=blog`, label: 'Blog-Entwurf' };
+          return { ref: post.id, url: `funnels/${fid}?tab=blog`, label: 'Blog draft' };
         }
         case 'newsletter': {
           const clips = clipsOf(job.id).slice(0, 3);
@@ -386,7 +386,7 @@ export const videoRecycleModule: Module = {
           const yt = rc.youtubeId(ytUrl);
           const design = rc.newsletterDesign(c, { videoUrl: ytUrl ?? linked[0]?.url ?? null, videoThumb: yt ? `https://i.ytimg.com/vi/${yt}/hqdefault.jpg` : (linked[0]?.thumb ?? null), clips: ytUrl ? linked : linked.slice(1), ctaUrl: ytUrl ?? linked[0]?.url ?? null });
           const camp = await callRoute(app, ctx, 'POST', '/api/campaigns', { name: `Newsletter: ${job.title}`.slice(0, 200), subject: c.subject, channel: 'email', design }, { locationId: loc });
-          return { ref: camp.id, url: `campaigns/${camp.id}`, label: 'Kampagnen-Entwurf' };
+          return { ref: camp.id, url: `campaigns/${camp.id}`, label: 'Campaign design' };
         }
         case 'linkedin':
         case 'x_thread':
@@ -406,7 +406,7 @@ export const videoRecycleModule: Module = {
             Object.assign(input, { content: rc.asText(kind, c), mediaUrls: [vs().mediaUrl(best.id)], video: true, title: best.title });
           } else input.content = c.text;
           const post = await app.services.socialPost(loc, input);
-          return { ref: post?.id ?? null, url: 'social', label: type === 'schedule' ? 'Im Social Planner geplant' : 'Entwurf im Social Planner' };
+          return { ref: post?.id ?? null, url: 'social', label: type === 'schedule' ? 'Im Social Planner geplant' : 'Design in Social Planner' };
         }
         case 'youtube': {
           if (!tableExists('video_tasks')) throw new HttpError(409, 'Das YouTube-Studio ist nicht installiert');
@@ -419,13 +419,13 @@ export const videoRecycleModule: Module = {
           if (!app.baseUrl().startsWith('https://')) throw bad('Dokumente brauchen eine https-Adresse von HyperLevel – Text bitte kopieren');
           const url = `${app.baseUrl()}/app/video-studio/${job.id}?tab=recycling&item=${item.id}`;
           app.services.saveDocs([{ url, title: `Shownotes: ${c.title || job.title}`.slice(0, 300), kind: 'doc', source: 'Video-Recycling', summary: rc.asText(kind, c).slice(0, 2000), location_id: loc }], { force: true });
-          return { ref: null, url: 'project', label: 'Als Dokument im Projekt' };
+          return { ref: null, url: 'project', label: 'As a document within the project' };
         }
         case 'community': {
           const gid = String(target.group_id ?? '');
           if (!gid) throw bad('Community-Gruppe wählen');
           const post = await callRoute(app, ctx, 'POST', `/api/community/groups/${encodeURIComponent(gid)}/posts`, { title: c.title, body: c.body, ...(target.channel_id ? { channel_id: target.channel_id } : {}) }, { locationId: loc });
-          return { ref: post.id, url: `community/${gid}`, label: 'In der Community veröffentlicht' };
+          return { ref: post.id, url: `community/${gid}`, label: 'Published in the Community' };
         }
         case 'lesson': {
           const cid = String(target.course_id ?? '');
@@ -436,12 +436,12 @@ export const videoRecycleModule: Module = {
           const lesson = (course.modules ?? []).flatMap((m: any) => m.lessons ?? []).find((l: any) => l.id === lid);
           if (!lesson) throw notFound('Lektion nicht gefunden');
           const url = await publicClip(best);
-          if (lesson.video_url === url || String(lesson.body ?? '').includes(url)) return { ref: lid, url: `courses/${cid}`, label: 'Schon in der Lektion' };
+          if (lesson.video_url === url || String(lesson.body ?? '').includes(url)) return { ref: lid, url: `courses/${cid}`, label: 'Already in the lesson' };
           const teaser = `**${c.title || 'Vorschau'}** – ${c.teaser}`;
           // No video yet: the clip becomes the lesson's player; otherwise it is embedded above the text.
           const patch = lesson.video_url ? { body: `${teaser}\n\n${url}\n\n---\n\n${lesson.body ?? ''}`.trim().slice(0, 100_000) } : { video_url: url, body: `${teaser}\n\n---\n\n${lesson.body ?? ''}`.trim().slice(0, 100_000) };
           await callRoute(app, ctx, 'PATCH', `/api/courses/${encodeURIComponent(cid)}/lessons/${encodeURIComponent(lid)}`, patch, { locationId: loc });
-          return { ref: lid, url: `courses/${cid}`, label: lesson.video_url ? 'Teaser in der Lektion' : 'Clip als Lektionsvideo' };
+          return { ref: lid, url: `courses/${cid}`, label: lesson.video_url ? 'Teaser in the lesson' : 'Clip as a lesson video' };
         }
       }
     };
@@ -496,7 +496,7 @@ export const videoRecycleModule: Module = {
             if (!feed) throw bad('YouTube: Kanal-ID (UC…) oder einen Link mit /channel/UC… angeben – @Namen gehen nicht (Kanal-ID steht unter „Teilen → Kanal-ID kopieren“)');
             url = feed;
           } else if (!/^https:\/\/\S+$/i.test(raw)) throw bad('Podcast: RSS-Adresse mit https:// angeben');
-          return { id: typeof f?.id === 'string' && /^[A-Za-z0-9]{6,20}$/.test(f.id) ? f.id : id(10), type, url, label: str(f?.label, 'Name', { max: 80 }) || (type === 'youtube' ? 'YouTube-Kanal' : 'Podcast') };
+          return { id: typeof f?.id === 'string' && /^[A-Za-z0-9]{6,20}$/.test(f.id) ? f.id : id(10), type, url, label: str(f?.label, 'Name', { max: 80 }) || (type === 'youtube' ? 'YouTube channel' : 'Podcast') };
         });
       }
       return next;
@@ -525,18 +525,18 @@ export const videoRecycleModule: Module = {
           if (!st.initialized) {
             st.seen = entries.map((e) => e.id).slice(0, 200);
             st.initialized = true;
-            log(state, `${feed.label}: verbunden – ${entries.length === 1 ? '1 vorhandenes Video' : `${entries.length} vorhandene Videos`} gemerkt, ab jetzt kommt jedes neue dazu`);
+            log(state, `${feed.label}: linked – ${entries.length === 1 ? '1 vorhandenes Video' : `${entries.length} existing videos`} noted; from now on, every new one will be added`);
             continue;
           }
           const fresh = entries.filter((e) => !st.seen.includes(e.id)).reverse();
           for (const e of fresh) {
             if (e.media !== 'video' || !e.url) {
               st.seen = [e.id, ...st.seen].slice(0, 200);
-              log(state, `${feed.label}: „${e.title}“ übersprungen – ${e.media === 'audio' ? 'nur Audio, OpenShorts braucht ein Video' : 'kein Video-Link'}`);
+              log(state, `${feed.label}: ‘${e.title}’ skipped – ${e.media === 'audio' ? 'Audio only; OpenShorts requires a video' : 'No video link'}`);
               continue;
             }
             if (budget <= 0) {
-              log(state, `${feed.label}: Tageslimit erreicht – „${e.title}“ folgt beim nächsten Durchlauf`);
+              log(state, `${feed.label}: Daily limit reached – ‘${e.title}’ will follow in the next run`);
               break;
             }
             try {
@@ -586,7 +586,7 @@ export const videoRecycleModule: Module = {
           // Channels whose limit the clip's caption exceeds (X: 280) are left out for this clip.
           const caption = String(vs().captionOf(c) ?? '');
           const fits = videoChannels.filter((ch) => !ch.limit || caption.length <= ch.limit);
-          if (fits.length < videoChannels.length) notes.push(`Clip „${c.title}“: Text zu lang für ${videoChannels.filter((ch) => !fits.includes(ch)).map((ch) => ch.label).join(', ')}`);
+          if (fits.length < videoChannels.length) notes.push(`Clip ‘${c.title}’: Text too long for ${videoChannels.filter((ch) => !fits.includes(ch)).map((ch) => ch.label).join(', ')}`);
           if (!fits.length) continue;
           try {
             await vs().scheduleClip(loc, c.id, { integration_ids: fits.map((ch) => ch.id), type, date: at?.toISOString(), userId: ap.user_id, source: 'Autopilot' });
@@ -597,13 +597,13 @@ export const videoRecycleModule: Module = {
             notes.push(`Clip „${c.title}“: ${(e as Error).message}`);
           }
         }
-      } else if (clips.length) notes.push('Keine Kanäle mit Video gewählt – Clips liegen im Video-Studio');
+      } else if (clips.length) notes.push('No channels with video have been selected – clips are in the video studio');
       let recycled = 0;
       let drafts = 0;
       const kinds = s.recycle;
       if (kinds.length) {
         const problem = aiProblem(loc);
-        if (problem) notes.push(`Recycling übersprungen: ${problem}`);
+        if (problem) notes.push(`Recycling skipped: ${problem}`);
         else {
           try {
             startRecycle(job.id, kinds, { userId: ap.user_id, origin: 'Autopilot' });
@@ -635,11 +635,11 @@ export const videoRecycleModule: Module = {
           }
         }
       }
-      const summary = `${planned} ${planned === 1 ? 'Clip' : 'Clips'} ${type === 'schedule' ? 'eingeplant' : 'als Entwurf im Social Planner'}, ${recycled} Recycling-Inhalte (${drafts} als Entwurf übernommen)`;
+      const summary = `${planned} ${planned === 1 ? 'Clip' : 'Clips'} ${type === 'schedule' ? 'eingeplant' : 'as a draft in Social Planner'}, ${recycled} Recycled content (${drafts} taken over as a draft)`;
       log(state, `„${job.title}“: ${summary}${notes.length ? ` – ${notes.length} Hinweise` : ''}`);
       saveState(loc, state);
       db.run('UPDATE video_job_plans SET note = ? WHERE job_id = ?', [summary, ...notes].join('\n').slice(0, 2000), job.id);
-      const title = type === 'schedule' ? 'Autopilot: neue Shorts eingeplant' : 'Autopilot: neue Shorts zur Freigabe';
+      const title = type === 'schedule' ? 'Autopilot: neue Shorts eingeplant' : 'Autopilot: new Shorts awaiting approval';
       const body = `${job.title}: ${summary}.${notes.length ? `\n\nHinweise:\n- ${notes.join('\n- ')}` : ''}`;
       if (s.notify_push) await Promise.resolve(app.services.pushNotify?.({ locationId: loc, kind: 'shorts', title, body: `${job.title}: ${summary}`, url: `/app/video-studio/${job.id}`, tag: `autopilot-${job.id}` })).catch(() => {});
       if (s.notify_email) await notifyTeam(app, loc, title, `${body}\n\n${app.baseUrl()}/app/video-studio/${job.id}`).catch(() => {});
@@ -831,13 +831,13 @@ export const videoRecycleModule: Module = {
         const jobId = render(String(step.job_id || '{{event.jobId}}'), vars).trim();
         if (jobId && vs().getJob(jobId, run.location_id)) {
           const items = startRecycle(jobId, kinds, { origin: 'Workflow' });
-          return `Recycling gestartet (${items.filter((i: any) => i.status === 'generating').length} Inhalte, Freigabe im Video-Studio)`;
+          return `Recycling started (${items.filter((i: any) => i.status === 'generating').length} content, approval in the video studio)`;
         }
         const url = render(String(step.url ?? ''), vars).trim();
         if (!url) throw new Error('Kein fertiger Job (z. B. {{event.jobId}} aus „Shorts fertig“) und kein Video-Link');
         const job = await vs().createJob(run.location_id, { url, title: render(String(step.title ?? ''), vars).trim(), contact_id: run.contact_id, origin: 'Workflow' });
         db.insert('video_job_plans', { job_id: job.id, location_id: run.location_id, kinds, autopilot: 0, created_at: now() });
-        return `Shorts-Job gestartet – Recycling folgt, sobald er fertig ist`;
+        return `Shorts job started – recycling to follow as soon as it’s finished`;
       },
     };
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
@@ -845,22 +845,22 @@ export const videoRecycleModule: Module = {
   },
 };
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' } };
 const TOOLS: Tool[] = [
   {
     name: 'ghl_recycle_video',
     title: 'Video recyceln',
     description:
-      'Content-Recycling im Video-Studio: aus einem fertigen Shorts-Job (job_id aus ghl_list_shorts_jobs) oder einem neuen Video-Link (url – erst Shorts, dann Recycling) schreibt der KI-Assistent Blog-Beitrag, Newsletter, LinkedIn/X/Instagram/Facebook-Texte, YouTube-Beschreibung mit 10 Titeln, Shownotes, Community-Beitrag, Lektion-Teaser. Alles bleibt Entwurf im Tab „Recycling“, bis jemand übernimmt. list=true zeigt den Stand eines Jobs. Zählt aufs KI-Monatslimit.',
+      'Content recycling in the video studio: from a completed Shorts job (job_id from ghl_list_shorts_jobs) or a new video link (url – first Shorts, then recycling), the AI assistant writes blog posts, newsletters, LinkedIn/X/Instagram/Facebook posts, a YouTube description with 10 titles, show notes, a community post and a lesson teaser. Everything remains a draft in the ‘Recycling’ tab until someone takes it over. list=true shows the status of a job. Counts towards the monthly AI limit.',
     inputSchema: {
       type: 'object',
       properties: {
         ...LOC,
         job_id: { type: 'string' },
-        url: { type: 'string', description: 'Statt job_id: Video-Link für einen neuen Job' },
+        url: { type: 'string', description: 'Instead of job_id: a video link for a new job' },
         kinds: { type: 'array', items: { type: 'string', enum: rc.KIND_KEYS } },
         language: { type: 'string', enum: Object.keys(rc.LANGUAGES) },
-        list: { type: 'boolean', description: 'Nur den Stand anzeigen' },
+        list: { type: 'boolean', description: 'Show status only' },
       },
       required: ['location_id'],
       additionalProperties: false,
@@ -871,11 +871,11 @@ const TOOLS: Tool[] = [
       if (a.job_id) {
         if (a.list) return ((await call.api('GET', `/api/video-studio/jobs/${encodeURIComponent(a.job_id)}/recycle?targets=0`, { location: a.location_id })).items ?? []).map(slim);
         const r = await call.api('POST', `/api/video-studio/jobs/${encodeURIComponent(a.job_id)}/recycle`, { location: a.location_id, body: { kinds: a.kinds, language: a.language } });
-        return { started: (r.items ?? []).map(slim), hint: 'Läuft im Hintergrund – Stand mit list=true abfragen.' };
+        return { started: (r.items ?? []).map(slim), hint: 'Runs in the background – query status with list=true.' };
       }
       if (!a.url) throw new HttpError(400, 'job_id oder url angeben');
       const r = await call.api('POST', '/api/video-studio/recycle', { location: a.location_id, body: { url: a.url, kinds: a.kinds } });
-      return { job_id: r.job.id, status: r.job.status, kinds: r.kinds, hint: 'Erst entstehen die Shorts, danach startet das Recycling von selbst.' };
+      return { job_id: r.job.id, status: r.job.status, kinds: r.kinds, hint: 'First the shorts are made, then the recycling process begins automatically.' };
     },
   },
 ];

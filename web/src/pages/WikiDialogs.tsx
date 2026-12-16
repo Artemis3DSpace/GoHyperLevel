@@ -209,7 +209,7 @@ export function ImportDialog({ spaces, spaceId, parentId, onDone, onClose }: { s
     const r = await act(() => api.post('/api/wiki/import', { space_id: space, parent_id: space === spaceId ? (parentId ?? undefined) : undefined, files: payload }));
     setBusy(false);
     if (r) {
-      toast(t.plural(r.imported, { one: '{n} Seite importiert', other: '{n} pages imported' }));
+      toast(t.plural(r.imported, { one: '{n} Page imported', other: '{n} pages imported' }));
       onDone(r);
     }
   };

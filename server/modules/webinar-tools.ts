@@ -8,21 +8,21 @@ import type { Tool } from './mcp.js';
  * relays onto the REST routes of modules/webinars.ts, so the key's sub-account, member rights and the audit log apply.
  */
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' } };
 const obj = (props: Record<string, unknown>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
 const RO = { readOnlyHint: true, openWorldHint: false };
 const W = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
 const link = (id?: string) => `/app/webinars${id ? `/${id}` : ''}`;
-const WID = { webinar_id: { type: 'string', description: 'Webinar-ID (aus ghl_webinar_list)' } };
+const WID = { webinar_id: { type: 'string', description: 'Webinar ID (from ghl_webinar_list)' } };
 
 const NOTE =
-  'Die Webinare sind automatisiert: das Video läuft zum Termin ab, die Räume heißen „Automatisiertes Webinar“ bzw. „Aufzeichnung“ – nenne sie nie „live“. Zeiten sind ISO-Zeitstempel (UTC); zeige sie in der Zeitzone des Sub-Accounts.';
+  'The webinars are automated: the video plays at the scheduled time; the rooms are named ‘Automated Webinar’ or ‘Recording’ – never refer to them as ‘live’. Times are ISO timestamps (UTC); display them in the sub-account’s time zone.';
 
 export const WEBINAR_TOOLS: Tool[] = [
   {
     name: 'ghl_webinar_list',
     title: 'Webinare auflisten',
-    description: `Alle Webinare eines Sub-Accounts: Titel, Status (draft/published), Dauer, nächster Termin, Anmeldungen und Teilnehmer, Anmeldeseite. ${NOTE}`,
+    description: `All webinars for a sub-account: title, status (draft/published), duration, next date, registrations and attendees, registration page. ${NOTE}`,
     inputSchema: obj({ ...LOC }, ['location_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -33,7 +33,7 @@ export const WEBINAR_TOOLS: Tool[] = [
   {
     name: 'ghl_webinar_get',
     title: 'Webinar ansehen',
-    description: `Ein Webinar mit Videoquelle, Terminen (feste Zeiten, Einzeltermine, „Just in time“, Sofort-Start, Sperrtage), den nächsten buchbaren Terminen mit freien Plätzen, Einstellungen (Anmeldung, Raum, Angebot, Erinnerungen, Aufzeichnung), Anmelde-Link und Zählern. Fehlt etwas zum Veröffentlichen, steht es unter problems. ${NOTE}`,
+    description: `A webinar with a video source, dates (fixed times, individual sessions, ‘just-in-time’, immediate start, blackout dates), the next bookable sessions with available places, settings (registration, room, offer, reminders, recording), registration link and counters. If anything is missing for publication, it can be found under ‘problems’. ${NOTE}`,
     inputSchema: obj({ ...LOC, ...WID }, ['location_id', 'webinar_id']),
     annotations: RO,
     run: async (call, a) => {
@@ -71,18 +71,18 @@ export const WEBINAR_TOOLS: Tool[] = [
   {
     name: 'ghl_webinar_register',
     title: 'Kontakt für Webinar anmelden',
-    description: `Meldet einen Kontakt für ein veröffentlichtes Webinar an: entweder mit contact_id (bestehender Kontakt mit E-Mail) oder mit email + first_name (der Kontakt wird angelegt bzw. zusammengeführt). Ohne session gilt der nächste freie Termin; session ist der ISO-Start aus ghl_webinar_get (upcoming_sessions) oder „ondemand“ für einen eigenen Termin ab jetzt. Der Kontakt bekommt die Bestätigung mit Kalenderdatei und persönlichem Link, danach die Erinnerungen – frage vorher, ob das gewollt ist. Mehrfaches Anmelden für denselben Termin legt nichts doppelt an. ${NOTE}`,
+    description: `Registers a contact for a published webinar: either using contact_id (existing contact with email) or using email + first_name (the contact is created or merged). If no session is specified, the next available slot applies; ‘session’ refers to the ISO start time from ghl_webinar_get (upcoming_sessions) or ‘ondemand’ for a custom session starting immediately. The contact receives a confirmation with a calendar event and a personalised link, followed by reminders – check beforehand whether this is desired. Multiple registrations for the same session will not result in duplicate entries. ${NOTE}`,
     inputSchema: obj(
       {
         ...LOC,
         ...WID,
-        contact_id: { type: 'string', description: 'Vorhandener Kontakt (statt email/first_name)' },
+        contact_id: { type: 'string', description: 'Existing contact (instead of email/first_name)' },
         email: { type: 'string' },
         first_name: { type: 'string' },
         last_name: { type: 'string' },
         phone: { type: 'string' },
-        session: { type: 'string', description: 'ISO-Start eines Termins oder „ondemand“; leer = nächster freier Termin' },
-        silent: { type: 'boolean', description: 'true = keine Bestätigungs-E-Mail (nur für Importe)' },
+        session: { type: 'string', description: 'ISO start of an appointment or ‘on-demand’; blank = next available appointment' },
+        silent: { type: 'boolean', description: 'true = no confirmation email (for imports only)' },
       },
       ['location_id', 'webinar_id'],
     ),
@@ -95,7 +95,7 @@ export const WEBINAR_TOOLS: Tool[] = [
   {
     name: 'ghl_webinar_stats',
     title: 'Webinar-Auswertung',
-    description: `Zahlen eines Webinars insgesamt und je Termin: Anmeldungen, Teilnehmer, Show-up-Rate (nur für begonnene Termine), durchschnittliche Sehdauer, Abbruchkurve (Anteil der Zuschauer an 21 Punkten des Videos), Klicks auf das Angebot, Käufe und Umsatz in Cent, Aufzeichnungs-Aufrufe, Fragen, Umfrage-Ergebnisse. ${NOTE}`,
+    description: `Webinar figures in total and per session: registrations, attendees, turn-up rate (only for sessions that have started), average viewing time, drop-off curve (proportion of viewers at 21 points in the video), clicks on the offer, purchases and turnover in pence, recording views, questions, survey results. ${NOTE}`,
     inputSchema: obj({ ...LOC, ...WID }, ['location_id', 'webinar_id']),
     annotations: RO,
     run: async (call, a) => {

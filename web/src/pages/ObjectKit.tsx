@@ -199,7 +199,7 @@ export function PropInput({ def, value, onChange, users }: { def: FieldDef; valu
             />
           </label>
           {value && (
-            <button type="button" className="icon-btn" onClick={() => onChange('')} aria-label="Datei entfernen">
+            <button type="button" className="icon-btn" onClick={() => onChange('')} aria-label="Delete file">
               ✕
             </button>
           )}
@@ -621,7 +621,7 @@ function AssocEdit({ from, item, onDone }: { from: { type: string; id: string };
           if (await act(() => api.patch(`/api/associations/${item.association_id}`, body), 'Saved')) onDone();
         }}
       >
-        Speichern
+        Save
       </button>
     </div>
   );
@@ -731,15 +731,15 @@ export function PropertyCard({ id = 'props', title, fields, groups, values, edit
         {edit ? (
           <div className="actions">
             <button className="btn small secondary" onClick={() => setEdit(null)}>
-              Abbrechen
+              Cancel
             </button>
             <button className="btn small" onClick={async () => (await onSave(edit)) && setEdit(null)}>
-              Speichern
+              Save
             </button>
           </div>
         ) : (
           <button className="btn small secondary" onClick={() => setEdit(Object.fromEntries(fields.map((f) => [f.key, values[f.key] ?? (f.type === 'multiselect' ? [] : f.type === 'checkbox' ? false : '')])))}>
-            Bearbeiten
+            Edit
           </button>
         )}
       </div>
@@ -819,8 +819,8 @@ export function DealProperties({ oppId }: { oppId: string }) {
   return (
     <div className="deal-props">
       {/* Einfach-Modus: folded under its own name unless a property is set */}
-      <MoreFields id="deal-props" label="Deal-Eigenschaften" values={Object.values(data.data.properties ?? {})}>
-      {!simple && <div className="prop-group">Deal-Eigenschaften</div>}
+      <MoreFields id="deal-props" label="Deal properties" values={Object.values(data.data.properties ?? {})}>
+      {!simple && <div className="prop-group">Deal properties</div>}
       <div className="grid2">
         {defs.map((f) =>
           f.type === 'checkbox' ? (
@@ -835,8 +835,8 @@ export function DealProperties({ oppId }: { oppId: string }) {
         )}
       </div>
       {vals && (
-        <button className="btn small" onClick={() => act(() => api.put(`/api/opportunities/${oppId}/properties`, { properties: vals }), 'Eigenschaften gespeichert').then((r) => r && (setVals(null), data.reload()))}>
-          Eigenschaften speichern
+        <button className="btn small" onClick={() => act(() => api.put(`/api/opportunities/${oppId}/properties`, { properties: vals }), 'Properties saved').then((r) => r && (setVals(null), data.reload()))}>
+          Save properties
         </button>
       )}
       </MoreFields>

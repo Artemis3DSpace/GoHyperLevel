@@ -63,7 +63,7 @@ export function spaceAccess(ctx: Ctx, s: SpaceRow): SpaceAccess | null {
   return s.team_access === 'edit' ? 'edit' : s.team_access === 'view' ? 'view' : null;
 }
 
-const needMessage = (need: SpaceAccess) => (need === 'owner' ? 'Nur die Besitzerin/der Besitzer des Bereichs (oder die Agentur) darf das' : 'Dieser Bereich ist für dich nur lesbar');
+const needMessage = (need: SpaceAccess) => (need === 'owner' ? 'Only the owner of the area (or the agency) may' : 'This section is read-only for you');
 
 /** The space if the caller may use it at the needed level (404 without any access – never a hint that it exists). */
 export function loadSpace(app: App, ctx: Ctx, spaceId: string, need: SpaceAccess = 'view'): { space: SpaceRow; access: SpaceAccess } {
@@ -231,7 +231,7 @@ export function notifyMentions(app: App, ctx: Ctx, page: PageRow, space: SpaceRo
   }
   if (notify.length && app.services.pushNotify) {
     const text = markdownToText(extra?.body ?? page.body).replace(/\s+/g, ' ').slice(0, 200);
-    track(app, Promise.resolve(app.services.pushNotify({ userIds: notify, kind: 'wiki', title: `${actor.name} hat dich ${extra?.what ?? 'in'} „${page.title}“ erwähnt`.slice(0, 120), body: text, url: extra?.url ?? `/app/wiki/${page.id}`, tag: `wiki:${page.id}` })));
+    track(app, Promise.resolve(app.services.pushNotify({ userIds: notify, kind: 'wiki', title: `${actor.name} mentioned you ${extra?.what ?? 'in'} “${page.title}”`.slice(0, 120), body: text, url: extra?.url ?? `/app/wiki/${page.id}`, tag: `wiki:${page.id}` })));
   }
   return notify;
 }
@@ -335,7 +335,7 @@ export function purgeIds(app: App, pageIds: string[]) {
 export function restoreVersion(app: App, ctx: Ctx, page: PageRow, space: SpaceRow, versionId: string): PageRow {
   const v = app.db.get<any>('SELECT * FROM wiki_versions WHERE id = ? AND page_id = ?', versionId, page.id);
   if (!v) throw notFound('Version nicht gefunden');
-  const label = `Wiederhergestellt aus Version vom ${new Date(v.saved_at).toLocaleString('de-DE', { timeZone: app.location(ctx.locationId)?.timezone || 'Europe/Berlin' })}`;
+  const label = `Restored from version dated ${new Date(v.saved_at).toLocaleString('de-DE', { timeZone: app.location(ctx.locationId)?.timezone || 'Europe/Berlin' })}`;
   return updatePage(app, ctx, page, space, { title: v.title, body: v.body }, { force: true, note: label });
 }
 

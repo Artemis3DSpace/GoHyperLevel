@@ -65,7 +65,7 @@ export function createRecord(app: App, locationId: string, t: any, input: { prop
   const row = { id: id(), location_id: locationId, type_id: t.id, properties: props, display: displayOf(t, props), owner_id: checkOwner(app, locationId, input.owner_id) ?? null, created_at: now(), updated_at: now() };
   app.db.insert('object_records', row);
   const record = { ...getRecord(app, locationId, t.id, row.id)!, object: t.key };
-  schema(app).log(locationId, t.key, row.id, 'record.created', `${t.singular} angelegt`, {}, opts.userId);
+  schema(app).log(locationId, t.key, row.id, 'record.created', `${t.singular} created`, {}, opts.userId);
   if (!opts.quiet) app.events.emit(locationId, 'record.created', { recordId: row.id, objectKey: t.key, objectLabel: t.singular, record });
   return record;
 }
@@ -83,7 +83,7 @@ export function updateRecord(app: App, locationId: string, t: any, rid: string, 
   const record = { ...getRecord(app, locationId, t.id, rid)!, object: t.key };
   const defs = new Map(schema(app).defs(locationId, t.key).map((d) => [d.key, d]));
   const parts = changed.map((k) => `${defs.get(k)?.label ?? k}: ${displayValue(defs.get(k), cur.properties[k]) || '–'} → ${displayValue(defs.get(k), next[k]) || '–'}`);
-  if (ownerChanged) parts.push('Zuständig geändert');
+  if (ownerChanged) parts.push('Changed by the person responsible');
   schema(app).log(locationId, t.key, rid, 'record.updated', parts.join(' · ').slice(0, 480), { changed }, opts.userId);
   if (!opts.quiet) {
     app.events.emit(locationId, 'record.updated', { recordId: rid, objectKey: t.key, objectLabel: t.singular, record, changed: ownerChanged ? [...changed, 'owner_id'] : changed });
@@ -198,10 +198,10 @@ export const customObjectsModule: Module = {
         icon: t.icon,
         get: (l: string, rid: string) => {
           const r = db.get('SELECT id, display FROM object_records WHERE id = ? AND location_id = ? AND type_id = ?', rid, l, t.id);
-          return r ? { id: r.id, name: r.display || `${t.singular} ohne Namen`, sub: t.singular, link: `objects/${t.key}/${r.id}` } : undefined;
+          return r ? { id: r.id, name: r.display || `${t.singular}, unnamed`, sub: t.singular, link: `objects/${t.key}/${r.id}` } : undefined;
         },
         search: (l: string, q: string, limit: number) =>
-          db.all('SELECT id, display FROM object_records WHERE location_id = ? AND type_id = ? AND (display LIKE ? OR properties LIKE ?) ORDER BY display LIMIT ?', l, t.id, `%${q}%`, `%${q}%`, limit).map((r) => ({ id: r.id, name: r.display || `${t.singular} ohne Namen`, sub: t.singular })),
+          db.all('SELECT id, display FROM object_records WHERE location_id = ? AND type_id = ? AND (display LIKE ? OR properties LIKE ?) ORDER BY display LIMIT ?', l, t.id, `%${q}%`, `%${q}%`, limit).map((r) => ({ id: r.id, name: r.display || `${t.singular}, unnamed`, sub: t.singular })),
       })),
     );
     A.onChange((c) => {

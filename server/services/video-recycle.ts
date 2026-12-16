@@ -18,7 +18,7 @@ export const RECYCLE_KINDS: Record<RecycleKind, { label: string; icon: string; n
   x_thread: { label: 'X-Thread', icon: 'social', needs: 'social', platforms: ['x'], draft: true },
   instagram: { label: 'Instagram-Caption', icon: 'instagram', needs: 'social', platforms: ['instagram', 'instagram-standalone'], draft: true },
   facebook: { label: 'Facebook-Beitrag', icon: 'social', needs: 'social', platforms: ['facebook'], draft: true },
-  youtube: { label: 'YouTube-Beschreibung & 10 Titel', icon: 'play', needs: null, draft: false },
+  youtube: { label: 'YouTube description & 10 titles', icon: 'play', needs: null, draft: false },
   shownotes: { label: 'Podcast-Shownotes', icon: 'doc', needs: null, draft: false },
   community: { label: 'Community-Beitrag', icon: 'community', needs: 'community', draft: false },
   lesson: { label: 'Lektion-Teaser', icon: 'courses', needs: 'courses', draft: false },
@@ -27,7 +27,7 @@ export const KIND_KEYS = Object.keys(RECYCLE_KINDS) as RecycleKind[];
 export const isKind = (k: unknown): k is RecycleKind => typeof k === 'string' && k in RECYCLE_KINDS;
 export const SOCIAL_KINDS: RecycleKind[] = ['linkedin', 'x_thread', 'instagram', 'facebook'];
 
-export const LANGUAGES: Record<string, string> = { auto: 'Sprache des Videos', de: 'Deutsch', en: 'Englisch', es: 'Spanisch', fr: 'Französisch', it: 'Italienisch', nl: 'Niederländisch' };
+export const LANGUAGES: Record<string, string> = { auto: 'Language of the video', de: 'Deutsch', en: 'Englisch', es: 'Spanisch', fr: 'Französisch', it: 'Italienisch', nl: 'Niederländisch' };
 
 // --- transcript ---------------------------------------------------------------------------------
 
@@ -74,21 +74,21 @@ export interface RecycleContext {
 }
 
 export function systemBlocks(c: RecycleContext, transcript: string) {
-  const lang = c.language === 'auto' || !LANGUAGES[c.language] ? 'in der Sprache des Transkripts' : `auf ${LANGUAGES[c.language]}`;
+  const lang = c.language === 'auto' || !LANGUAGES[c.language] ? 'in the language of the transcript' : `on ${LANGUAGES[c.language]}`;
   const clips = c.clips
     .slice(0, 8)
-    .map((x) => `- ${x.start !== null && x.end !== null ? `[${fmtTime(x.start)}–${fmtTime(x.end)}] ` : ''}${x.title}${x.score !== null ? ` (Viralität ${x.score}/100)` : ''}${x.description ? ` – ${x.description}` : ''}`)
+    .map((x) => `- ${x.start !== null && x.end !== null ? `[${fmtTime(x.start)}–${fmtTime(x.end)}] ` : ''}${x.title}${x.score !== null ? ` (Virality ${x.score}/100)` : ''}${x.description ? ` – ${x.description}` : ''}`)
     .join('\n');
   return [
     {
       text:
-        `Du bist Content-Redakteur für „${c.locationName}“ und machst aus einem Video weitere Inhalte. ` +
-        'Nutze nur, was im Transkript und in den Clip-Infos steht: keine erfundenen Fakten, Zahlen, Namen oder Zitate. ' +
-        'Schreibe klar und konkret, ohne Floskeln und ohne Emojis-Spam. ' +
-        `Schreibe ${lang}. Antworte ausschließlich im verlangten JSON.`,
+        `You are a content editor for ‘${c.locationName}’ and create additional content from a video. ` +
+        'Use only what is in the transcript and the clip information: no made-up facts, figures, names or quotes. ' +
+        'Write clearly and concisely, without clichés or excessive use of emojis. ' +
+        `Write ${lang}. Respond exclusively in the required JSON format.`,
     },
     {
-      text: `Video: ${c.title}\n${c.sourceUrl ? `Quelle: ${c.sourceUrl}\n` : ''}${c.durationSec ? `Länge: ${fmtTime(c.durationSec)}\n` : ''}${clips ? `Beste Clips:\n${clips}\n` : ''}\nTranskript mit Zeitmarken:\n${transcript || '(kein Transkript verfügbar – nur die Clip-Infos nutzen)'}`,
+      text: `Video: ${c.title}\n${c.sourceUrl ? `Quelle: ${c.sourceUrl}\n` : ''}${c.durationSec ? `Länge: ${fmtTime(c.durationSec)}\n` : ''}${clips ? `Beste Clips:\n${clips}\n` : ''}\nTranskript mit Zeitmarken:\n${transcript || '(no transcript available – use the clip information only)'}`,
       cache: true,
     },
   ];
@@ -105,61 +105,61 @@ export function promptFor(kind: RecycleKind): { user: string; schema: Record<str
   switch (kind) {
     case 'blog':
       return {
-        user: 'Schreibe daraus einen Blog-Beitrag: Titel (max. 80 Zeichen), Kurzbeschreibung (max. 300 Zeichen), Text in Markdown mit kurzer Einleitung und 3–6 Zwischenüberschriften (## …), konkrete Tipps und Beispiele aus dem Video, Schluss mit Handlungsaufforderung, 700–1200 Wörter, keine H1. Dazu SEO-Titel (max. 60 Zeichen), Meta-Beschreibung (max. 155 Zeichen) und 3–6 Tags.',
+        user: 'Write a blog post based on this: Title (max. 80 characters), short description (max. 300 characters), text in Markdown with a brief introduction and 3–6 subheadings (## …), specific tips and examples from the video, concluding with a call to action, 700–1,200 words, no H1. In addition, an SEO title (max. 60 characters), meta description (max. 155 characters) and 3–6 tags.',
         schema: obj({ title: S('string'), excerpt: S('string'), markdown: S('string'), seo_title: S('string'), seo_description: S('string'), tags: arr(S('string')) }),
         maxTokens: 6000,
       };
     case 'newsletter':
       return {
-        user: 'Schreibe daraus einen Newsletter: Betreff (max. 60 Zeichen, neugierig machend), Vorschautext (max. 110 Zeichen), Überschrift, Einleitung (2–3 Sätze, ohne Anrede – die setzen wir), genau 3 wichtigste Erkenntnisse (je Titel + 1–2 Sätze) und einen Button-Text (max. 30 Zeichen) zum Video.',
+        user: 'Use this to write a newsletter: Subject line (max. 60 characters, designed to pique curiosity), preview text (max. 110 characters), headline, introduction (2–3 sentences, without a salutation – we’ll add that), exactly 3 key takeaways (each with a title + 1–2 sentences) and a button text (max. 30 characters) for the video.',
         schema: obj({ subject: S('string'), preheader: S('string'), headline: S('string'), intro: S('string'), takeaways: arr(obj({ title: S('string'), text: S('string') })), cta_label: S('string') }),
         maxTokens: 2500,
       };
     case 'linkedin':
       return {
-        user: 'Schreibe daraus einen LinkedIn-Beitrag (1200–2000 Zeichen): starke erste Zeile, kurze Absätze, eine konkrete Erkenntnis oder Geschichte aus dem Video, Frage an die Leser am Ende, 3–5 passende Hashtags in der letzten Zeile.',
+        user: 'Write a LinkedIn post based on this (1,200–2,000 characters): a strong opening line, short paragraphs, a specific insight or story from the video, a question for readers at the end, and 3–5 relevant hashtags in the final line.',
         schema: obj({ text: S('string') }),
         maxTokens: 1800,
       };
     case 'x_thread':
       return {
-        user: 'Schreibe daraus einen X-Thread mit 4–8 Posts, jeder höchstens 270 Zeichen: Post 1 ist der Hook, dann je ein Gedanke, der letzte Post verweist auf das Video. Keine Nummerierung wie „1/“ nötig.',
+        user: 'Write an X-thread comprising 4–8 posts, each no longer than 270 characters: Post 1 is the hook, followed by one idea per post, with the final post linking to the video. No numbering such as ‘1/’ is required.',
         schema: obj({ tweets: arr(S('string')) }),
         maxTokens: 1800,
       };
     case 'instagram':
       return {
-        user: 'Schreibe daraus eine Instagram-Caption für den besten Clip (Reel): Hook in der ersten Zeile, 3–6 kurze Zeilen Inhalt, Handlungsaufforderung, höchstens 1800 Zeichen ohne Hashtags. Dazu 6–10 passende Hashtags separat.',
+        user: 'Use this to write an Instagram caption for the best clip (Reel): a hook in the first line, 3–6 short lines of content, a call to action, no more than 1,800 characters excluding hashtags. Plus 6–10 relevant hashtags listed separately.',
         schema: obj({ caption: S('string'), hashtags: arr(S('string')) }),
         maxTokens: 1400,
       };
     case 'facebook':
       return {
-        user: 'Schreibe daraus einen Facebook-Beitrag (400–900 Zeichen): persönlich, ein konkreter Nutzen aus dem Video, Frage oder Handlungsaufforderung am Ende, höchstens 3 Hashtags.',
+        user: 'Write a Facebook post based on this (400–900 characters): make it personal, highlight a specific benefit from the video, include a question or call to action at the end, and use no more than 3 hashtags.',
         schema: obj({ text: S('string') }),
         maxTokens: 1200,
       };
     case 'youtube':
       return {
-        user: 'Erstelle für das lange Video auf YouTube: genau 10 Titel-Ideen (je max. 70 Zeichen, neugierig, ehrlich), eine Beschreibung (Einleitung in 2–3 Sätzen) und Kapitelmarken aus den Zeitmarken des Transkripts (erstes Kapitel 00:00, 4–12 Kapitel, Format mm:ss oder h:mm:ss) sowie 3–5 Hashtags.',
+        user: 'For the long video on YouTube, create: exactly 10 title ideas (max. 70 characters each, intriguing and honest), a description (an introduction in 2–3 sentences) and chapter markers based on the timestamps in the transcript (first chapter 00:00, chapters 4–12, in the format mm:ss or h:mm:ss) and 3–5 hashtags.',
         schema: obj({ titles: arr(S('string')), intro: S('string'), chapters: arr(chapter), hashtags: arr(S('string')) }),
         maxTokens: 2500,
       };
     case 'shownotes':
       return {
-        user: 'Schreibe Podcast-Shownotes: Titel, Zusammenfassung (3–5 Sätze), Kapitel aus den Zeitmarken (erstes 00:00), 3–7 Kernaussagen und 0–3 wörtliche Zitate (nur exakt so, wie sie im Transkript stehen).',
+        user: 'Write podcast show notes: title, summary (3–5 sentences), chapters based on timestamps (starting at 00:00), 3–7 key takeaways and 0–3 direct quotes (exactly as they appear in the transcript).',
         schema: obj({ title: S('string'), summary: S('string'), chapters: arr(chapter), key_points: arr(S('string')), quotes: arr(S('string')) }),
         maxTokens: 2500,
       };
     case 'community':
       return {
-        user: 'Schreibe einen Beitrag für die Community (Mitgliederbereich): Titel (max. 100 Zeichen) und Text in Markdown (600–1200 Zeichen) mit der wichtigsten Erkenntnis aus dem Video und einer Frage an die Mitglieder am Ende.',
+        user: 'Write a post for the community (members’ area): Title (max. 100 characters) and text in Markdown (600–1,200 characters) containing the key takeaway from the video and a question for members at the end.',
         schema: obj({ title: S('string'), body: S('string') }),
         maxTokens: 1400,
       };
     case 'lesson':
       return {
-        user: 'Schreibe einen Teaser für eine Kurs-Lektion, der den besten Clip als Vorschau zeigt: kurze Überschrift (max. 60 Zeichen) und 2–3 Sätze, warum sich die Lektion lohnt.',
+        user: 'Write a teaser for a course lesson that showcases the best clip as a preview: a short headline (max. 60 characters) and 2–3 sentences explaining why the lesson is worth taking.',
         schema: obj({ title: S('string'), teaser: S('string') }),
         maxTokens: 800,
       };
@@ -301,13 +301,13 @@ export function newsletterDesign(c: Record<string, any>, media: { videoUrl: stri
   if (media.videoUrl && media.videoThumb) one(newBlock('video', { url: media.videoUrl, thumbnail: media.videoThumb, alt: 'Video ansehen', caption: '▶ Video ansehen' }));
   if (c.takeaways?.length) {
     one(
-      newBlock('heading', { text: c.takeaways.length === 3 ? 'Die 3 wichtigsten Punkte' : 'Die wichtigsten Punkte', level: 2 }),
+      newBlock('heading', { text: c.takeaways.length === 3 ? 'The 3 most important points' : 'Die wichtigsten Punkte', level: 2 }),
       newBlock('text', { text: c.takeaways.map((t: any, i: number) => `**${i + 1}. ${t.title}**\n${t.text}`).join('\n\n') }),
     );
   }
   const clips = media.clips.slice(0, 3);
   if (clips.length) {
-    one(newBlock('heading', { text: 'Die besten Momente als Kurzvideo', level: 3 }, { paddingY: 8 }));
+    one(newBlock('heading', { text: 'The best moments in a short video', level: 3 }, { paddingY: 8 }));
     if (clips.every((x) => x.thumb)) {
       const widths = clips.length === 3 ? [33, 34, 33] : clips.length === 2 ? [50, 50] : [100];
       d.sections.push(newSection(clips.length, clips.map((x) => [newBlock('image', { src: x.thumb, alt: x.title, href: x.url, width: 0 }, { paddingX: 8 }), newBlock('text', { text: `[▶ ${x.title}](${x.url})` }, { paddingX: 8, fontSize: 14, align: 'center' })]), widths));

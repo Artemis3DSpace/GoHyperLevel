@@ -16,14 +16,14 @@ import { MoreFields } from '../areas/fields';
 type Q = { id?: string; kind: 'single' | 'multiple' | 'truefalse' | 'short'; text: string; points: number; explanation: string; options: { id?: string; text: string; correct: boolean }[]; accepted: string; review: 'auto' | 'manual'; correct_value: boolean };
 
 const KINDS: [string, string][] = [
-  ['single', 'Eine richtige Antwort'],
+  ['single', 'A correct answer'],
   ['multiple', 'Mehrere richtige Antworten'],
   ['truefalse', 'Wahr or falsch'],
   ['short', 'Kurzantwort (Text)'],
 ];
 const SHOW: [string, string][] = [
-  ['after_pass', 'Nach dem Bestehen'],
-  ['always', 'Nach jedem Versuch'],
+  ['after_pass', 'Upon passing'],
+  ['always', 'After each attempt'],
   ['never', 'Never'],
 ];
 
@@ -79,7 +79,7 @@ function QuestionEditor({ q, i, n, set, move, remove }: { q: Q; i: number; n: nu
           {q.options.map((o, k) => (
             <div className="cr-line" key={k}>
               <label className="check" title="Richtige Antwort">
-                <input type={q.kind === 'single' ? 'radio' : 'checkbox'} name={`q${i}`} checked={o.correct} onChange={(e) => setOpt(k, { correct: e.target.checked })} aria-label={`Antwort ${k + 1} ist richtig`} />
+                <input type={q.kind === 'single' ? 'radio' : 'checkbox'} name={`q${i}`} checked={o.correct} onChange={(e) => setOpt(k, { correct: e.target.checked })} aria-label={`The answer ${k + 1} is correct`} />
               </label>
               <Input value={o.text} className="grow" onChange={(v) => setOpt(k, { text: v })} placeholder={`Antwort ${k + 1}`} maxLength={300} />
               {q.options.length > 2 && (
@@ -103,10 +103,10 @@ function QuestionEditor({ q, i, n, set, move, remove }: { q: Q; i: number; n: nu
       )}
       {q.kind === 'short' && (
         <>
-          <Field label="Richtige Antworten (eine pro Zeile)" hint="Groß-/Kleinschreibung, Satzzeichen am Ende and Leerzeichen spielen no Rolle. Leer = du prüfst jede Antwort von Hand.">
+          <Field label="Correct answers (one per line)" hint="Groß-/Kleinschreibung, Satzzeichen am Ende and Leerzeichen spielen no Rolle. Leer = du prüfst jede Antwort von Hand.">
             <Textarea value={q.accepted} onChange={(v) => set({ accepted: v })} rows={3} />
           </Field>
-          <Check checked={q.review === 'manual' || !q.accepted.trim()} onChange={(v) => set({ review: v ? 'manual' : 'auto' })} label="Immer von Hand check" />
+          <Check checked={q.review === 'manual' || !q.accepted.trim()} onChange={(v) => set({ review: v ? 'manual' : 'auto' })} label="Always check manually" />
         </>
       )}
       <MoreFields id="quiz-question" label="Punkte & Erklärung" values={[Number(q.points) !== 1, q.explanation]}>
@@ -140,10 +140,10 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz?: any; onClose: () => voi
     [next[i], next[i + d]] = [next[i + d], next[i]];
     setQuestions(next);
   };
-  const problem = !quiz && !lessonId ? 'Please select a course and lesson.' : !questions.length ? 'Mindestens eine Frage.' : questions.some((q) => !q.text.trim()) ? 'Jede Frage braucht einen Text.' : '';
+  const problem = !quiz && !lessonId ? 'Please select a course and lesson.' : !questions.length ? 'At least one question.' : questions.some((q) => !q.text.trim()) ? 'Every question requires a text.' : '';
   const save = async () => {
     const body = { title, intro, pass_percent: Number(pass), max_attempts: Number(attempts) || 0, gate, shuffle, show_answers: show, questions: questions.map(toServer), ...(quiz ? {} : { course_id: courseId, lesson_id: lessonId }) };
-    const r = await act(() => (quiz ? api.put(`/api/quizzes/${quiz.id}`, body) : api.post('/api/quizzes', body)), 'Quiz gespeichert');
+    const r = await act(() => (quiz ? api.put(`/api/quizzes/${quiz.id}`, body) : api.post('/api/quizzes', body)), 'Quiz saved');
     if (r) {
       onSaved();
       onClose();
@@ -167,42 +167,42 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz?: any; onClose: () => voi
     >
       {!quiz && (
         <div className="cr-form-row">
-          <Field label="Kurs *">
+          <Field label="Course *">
             <Select value={courseId} onChange={(v) => (setCourseId(v), setLessonId(''))} options={(courses.data ?? []).map((c) => [c.id, c.title] as [string, string])} placeholder="Select Course" />
           </Field>
-          <Field label="Lektion *" hint="Das Quiz ersetzt den Inhalt dieser Lektion. Lege die Lektion vorher im Kurs an.">
+          <Field label="Lesson *" hint="The quiz replaces the content of this lesson. Create the lesson in the course first.">
             <Select value={lessonId} onChange={(v) => (setLessonId(v), !title && setTitle(lessonOptions(course.data?.modules).find((l) => l[0] === v)?.[1].split(' › ')[1] ?? ''))} options={lessonOptions(course.data?.modules)} placeholder={courseId ? 'Select lesson …' : 'Select a course first'} />
           </Field>
         </div>
       )}
       <Field label="Title">
-        <Input value={title} onChange={setTitle} maxLength={160} placeholder="Wissenstest zu Modul 1" />
+        <Input value={title} onChange={setTitle} maxLength={160} placeholder="Module 1 quiz" />
       </Field>
-      {/* Einfach-Modus: the good defaults (70 %, unlimited attempts, solutions after passing, next lesson locked) behind one toggle */}
-      <MoreFields id="quiz-settings" label="Einleitung & Regeln" values={[intro, pass !== '70', attempts !== '0', show !== 'after_pass', !gate, shuffle]}>
-        <Field label="Einleitung (optional)">
+      {/* Simple mode: sensible defaults (70%, unlimited attempts, solutions after passing, next lesson locked) behind one toggle */}
+      <MoreFields id="quiz-settings" label="Introduction & rules" values={[intro, pass !== '70', attempts !== '0', show !== 'after_pass', !gate, shuffle]}>
+        <Field label="Introduction (optional)">
           <Textarea value={intro} onChange={setIntro} rows={2} maxLength={3000} />
         </Field>
         <div className="cr-form-row" data-tour="quiz-settings">
-          <Field label="Bestanden ab (%)">
+          <Field label="Pass mark (%)">
             <Input type="number" min={1} max={100} value={pass} onChange={setPass} />
           </Field>
-          <Field label="Versuche (0 = unbegrenzt)">
+          <Field label="Attempts (0 = unlimited)">
             <Input type="number" min={0} max={50} value={attempts} onChange={setAttempts} />
           </Field>
-          <Field label="Lösungen zeigen">
+          <Field label="Show solutions">
             <Select value={show} onChange={setShow} options={SHOW} />
           </Field>
         </div>
-        <Check checked={gate} onChange={setGate} label="the nächste Lektion bleibt gesperrt, until the Quiz bestanden is" />
-        <Check checked={shuffle} onChange={setShuffle} label="Fragen and Antworten mischen" />
+        <Check checked={gate} onChange={setGate} label="Keep the next lesson locked until the quiz is passed" />
+        <Check checked={shuffle} onChange={setShuffle} label="Shuffle questions and answers" />
       </MoreFields>
-      <h4 style={{ margin: '16px 0 10px' }}>Fragen ({questions.length})</h4>
+      <h4 style={{ margin: '16px 0 10px' }}>Questions ({questions.length})</h4>
       {questions.map((q, i) => (
         <QuestionEditor key={q.id ?? i} q={q} i={i} n={questions.length} set={(p) => upd(i, p)} move={(d) => move(i, d)} remove={() => setQuestions(questions.filter((_, j) => j !== i))} />
       ))}
       <button className="btn secondary" onClick={() => setQuestions([...questions, blankQuestion()])} disabled={questions.length >= 100} data-tour="quiz-add-question">
-        + Frage
+        + Question
       </button>
     </Modal>
   );
@@ -211,7 +211,7 @@ function QuizDialog({ quiz, onClose, onSaved }: { quiz?: any; onClose: () => voi
 function AttemptsDialog({ quiz, onClose }: { quiz: any; onClose: () => void }) {
   const { data, reload } = useLoad(() => api.get<any[]>(`/api/quizzes/${quiz.id}/attempts`), [quiz.id]);
   const reset = async (a: any) => {
-    if (!confirmAsk(`Alle Versuche von ${a.contact.name} zurücksetzen? Die Person kann das Quiz dann neu beginnen.`)) return;
+    if (!confirmAsk(`Reset all attempts by ${a.contact.name}? The person can then start the quiz again.`)) return;
     if (await act(() => api.post(`/api/quizzes/${quiz.id}/reset`, { contact_id: a.contact.id }), 'Versuche zurückgesetzt')) reload();
   };
   return (
@@ -256,13 +256,13 @@ function QuizzesTab() {
     if (full) setEditing(full);
   };
   const remove = async (q: any) => {
-    if (!confirmAsk(`Das Quiz „${q.title}“ mit allen Versuchen löschen? Die Lektion bleibt leer zurück.`)) return;
+    if (!confirmAsk(`Delete the ‘${q.title}’ quiz along with all attempts? The lesson will be left empty.`)) return;
     if (await act(() => api.del(`/api/quizzes/${q.id}`), 'Quiz deleted')) list.reload();
   };
   return (
     <Panel
       title="Quizzes"
-      sub="a Quiz is a Lektion with Fragen. Es wertet selbst from and sperrt on Wunsch the nächste Lektion until to Bestehen."
+      sub="A quiz is a lesson with questions. It marks automatically and can optionally lock the next lesson until passed."
       wide
       tour="quiz-list"
       actions={
@@ -282,7 +282,7 @@ function QuizzesTab() {
               onClick={() => open(q)}
               side={
                 <>
-                  {q.stats.pending > 0 && <Badge tone="yellow">{q.stats.pending} zu prüfen</Badge>}
+                  {q.stats.pending > 0 && <Badge tone="yellow">{q.stats.pending} to review</Badge>}
                   <button
                     className="btn small secondary"
                     onClick={(e) => {
@@ -290,7 +290,7 @@ function QuizzesTab() {
                       setAttempts(q);
                     }}
                   >
-                    Versuche
+                    Attempts
                   </button>
                   <button
                     className="btn small ghost danger-text"
@@ -299,18 +299,18 @@ function QuizzesTab() {
                       void remove(q);
                     }}
                   >
-                    Löschen
+                    Delete
                   </button>
                 </>
               }
             >
               <strong>{q.title}</strong>
               <div className="cr-sub">
-                {q.course_title} › {q.lesson_title} · {q.question_count} Fragen · bestanden ab {q.pass_percent} % · {q.max_attempts ? `${q.max_attempts} Versuche` : 'unlimited'}
-                {q.gate ? ' · sperrt the nächste Lektion' : ''}
+                {q.course_title} › {q.lesson_title} · {q.question_count} questions · pass mark {q.pass_percent}% · {q.max_attempts ? `${q.max_attempts} attempts` : 'unlimited'}
+                {q.gate ? ' · locks the next lesson' : ''}
               </div>
               <div className="cr-sub">
-                {q.stats.people} Person{q.stats.people === 1 ? '' : 'en'} · {q.stats.attempts} Versuche · {q.stats.passed} bestanden
+                {q.stats.people} {q.stats.people === 1 ? 'person' : 'people'} · {q.stats.attempts} attempts · {q.stats.passed} passed
               </div>
             </Item>
           ))}
@@ -332,14 +332,14 @@ export function Quizzes({ tab: tabParam }: { tab?: string }) {
     <div className="cr cr-quizzes">
       <PageHead title="Quizzes & certificates" sub="Check knowledge, review assignments and issue certificates – directly in your courses.">
         <Link to="courses" className="btn secondary">
-          Zu den Kursen
+          Back to courses
         </Link>
       </PageHead>
       {pending > 0 && tab !== 'reviews' && (
         <Callout tone="warn" tour="quiz-pending">
-          <strong>{pending} Einreichung{pending === 1 ? '' : 'en'} warten auf deine Prüfung.</strong>{' '}
+          <strong>{pending} {pending === 1 ? 'submission is' : 'submissions are'} awaiting your review.</strong>{' '}
           <button className="btn small secondary" onClick={() => setTab('reviews')}>
-            Jetzt prüfen
+            Review now
           </button>
         </Callout>
       )}
@@ -347,7 +347,7 @@ export function Quizzes({ tab: tabParam }: { tab?: string }) {
         tabs={[
           ['quizzes', 'Quizzes'],
           ['assignments', 'Tasks'],
-          ['reviews', `Prüfen${pending ? ` (${pending})` : ''}`],
+          ['reviews', `Review${pending ? ` (${pending})` : ''}`],
           ['certificates', 'Certificates'],
         ]}
         value={tab}

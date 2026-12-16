@@ -168,7 +168,7 @@ export function WikiEditor({ value, onChange, store, people, onAi, readOnly }: {
     { key: 'nummern', label: t('Numbered list'), insert: '1. ' },
     { key: 'checkliste', label: t('Checklist'), insert: '- [ ] ' },
     { key: 'zitat', label: t('Quote'), insert: '> ' },
-    ...CALLOUTS.map(([k, de]) => [k, t(de)]).map(([k, l]) => ({ key: `hinweis-${k.toLowerCase()}`, label: t('Callout: {kind}', { kind: l }), insert: `> [!${k}] ${l}\n> ${CARET}` })),
+    ...CALLOUTS.map(([k, de]) => [k, t(de)]).map(([k, l]) => ({ key: `note-${k.toLowerCase()}`, label: t('Callout: {kind}', { kind: l }), insert: `> [!${k}] ${l}\n> ${CARET}` })),
     { key: 'code', label: t('Code block'), insert: `\`\`\`\n${CARET}\n\`\`\`` },
     { key: 'tabelle', label: t('Table'), insert: t(TABLE) },
     { key: 'trenner', label: t('Divider'), insert: '---\n' },

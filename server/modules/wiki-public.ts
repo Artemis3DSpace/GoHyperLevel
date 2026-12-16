@@ -47,7 +47,7 @@ export function publicPage(o: { title: string; html: string; brand: string; upda
 <title>${esc(o.title)} – ${esc(o.brand)}</title><style>${PUBLIC_CSS}</style></head><body>
 <header><div class="in"><span>${esc(o.brand)}</span><span class="badge">Nur ansehen</span></div></header>
 <main><article><h1 class="title">${esc(o.title)}</h1>${o.updated ? `<div class="meta">Aktualisiert am ${esc(o.updated)}</div>` : ''}<div class="wk">${o.html}</div></article>
-<div class="foot">Geteilt aus ${esc(o.brand)}${o.pdfUrl ? ` · <a href="${esc(o.pdfUrl)}">Als PDF laden</a>` : ''}</div></main></body></html>`;
+<div class="foot">Geteilt aus ${esc(o.brand)}${o.pdfUrl ? ` · <a href="${esc(o.pdfUrl)}">Download as PDF</a>` : ''}</div></main></body></html>`;
   return {
     __raw: true,
     status: o.status ?? 200,
@@ -80,7 +80,7 @@ export const wikiPublicModule: Module = {
 
     router.get('/wiki/s/:token', 'public', (ctx) => {
       const hit = shared(ctx.params.token);
-      if (!hit) return publicPage({ title: 'Link ungültig', html: '<p>Dieser Link ist abgelaufen oder wurde widerrufen.</p>', brand: brand(), updated: '', status: 404 });
+      if (!hit) return publicPage({ title: 'Invalid link', html: '<p>This link has expired or been revoked.</p>', brand: brand(), updated: '', status: 404 });
       db.run('UPDATE wiki_shares SET views = views + 1, last_used_at = ? WHERE id = ?', now(), hit.share.id);
       const r = renderMarkdown(hit.page.body, { publicView: true, baseLevel: 2 });
       return publicPage({ title: hit.page.title, html: r.html, brand: brand(), updated: day(hit.page.updated_at, hit.page.location_id), pdfUrl: `/api/public/wiki/${ctx.params.token}/pdf` });

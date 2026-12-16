@@ -134,7 +134,7 @@ export const leadScoringModule: Module = {
       }
       const fieldLabels: Record<string, string> = Object.fromEntries([
         ...db.all('SELECT key, label FROM custom_fields WHERE location_id = ?', loc).map((f) => [`custom.${f.key}`, f.label]),
-        ...(tableExists('object_properties') ? db.all(`SELECT key, label FROM object_properties WHERE location_id = ? AND object_key = 'company'`, loc).map((p) => [`company.custom.${p.key}`, `Firma: ${p.label}`]) : []),
+        ...(tableExists('object_properties') ? db.all(`SELECT key, label FROM object_properties WHERE location_id = ? AND object_key = 'company'`, loc).map((p) => [`company.custom.${p.key}`, `Company: ${p.label}`]) : []),
       ]);
       const needsCompany = m.rules.some((r) => r.field?.startsWith('company.'));
       const needsAttr = m.rules.some((r) => r.field?.startsWith('attribution.'));
@@ -222,8 +222,8 @@ export const leadScoringModule: Module = {
       'message.inbound': SCORE_EVENTS['message.inbound'],
       'opportunity.created': SCORE_EVENTS['opportunity.created'],
       'call.completed': SCORE_EVENTS['call.completed'],
-      'association.created': 'Verknüpfung geändert',
-      'association.removed': 'Verknüpfung geändert',
+      'association.created': 'Link changed',
+      'association.removed': 'Link changed',
     };
     for (const [type, reason] of Object.entries(REASONS)) app.events.on(type, (e) => queue(e.locationId, e.data.contactId, reason));
     app.events.on('company.updated', async (e) => {
@@ -241,7 +241,7 @@ export const leadScoringModule: Module = {
       const lastRun = state('nightly');
       if (!force && lastRun && Date.now() - Date.parse(lastRun) < 20 * 3600_000) return false;
       setState('nightly', now());
-      for (const m of db.all('SELECT * FROM lead_score_models WHERE active = 1').map(modelOut)) recompute(m.location_id, m, null, 'Nächtliche Neuberechnung');
+      for (const m of db.all('SELECT * FROM lead_score_models WHERE active = 1').map(modelOut)) recompute(m.location_id, m, null, 'Nightly recalculation');
       return true;
     };
     app.onTick(() => {
@@ -362,7 +362,7 @@ export const leadScoringModule: Module = {
       const m = getModel(ctx.locationId, ctx.params.id);
       if (!m) throw notFound('Modell nicht gefunden');
       if (!m.active) throw bad('Modell ist pausiert');
-      const changed = recompute(ctx.locationId, m, null, 'Manuell neu berechnet');
+      const changed = recompute(ctx.locationId, m, null, 'Recalculated manually');
       return { changed, ...stats(m, ctx) };
     });
 
@@ -378,7 +378,7 @@ export const leadScoringModule: Module = {
     router.get('/api/lead-scoring/contacts/:id', 'location', (ctx) => contactScores(ctx.locationId, ctx.params.id));
     router.post('/api/lead-scoring/contacts/:id/recalculate', 'location', (ctx) => {
       if (!db.get('SELECT id FROM contacts WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)) throw notFound('Kontakt nicht gefunden');
-      recomputeContact(ctx.locationId, ctx.params.id, 'Manuell neu berechnet');
+      recomputeContact(ctx.locationId, ctx.params.id, 'Recalculated manually');
       return contactScores(ctx.locationId, ctx.params.id);
     });
     /** Scores of the primary model for a list of contacts (list column). */
@@ -422,9 +422,9 @@ export const leadScoringModule: Module = {
     const TOOLS: Tool[] = [
       {
         name: 'ghl_lead_score',
-        title: 'Lead-Score eines Kontakts',
-        description: 'Lead-Score(s) eines Kontakts mit Schwelle (z. B. MQL/SQL), Aufschlüsselung je Kriterium und Verlauf. Kontakt per contact_id oder email.',
-        inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID' }, contact_id: { type: 'string' }, email: { type: 'string' } }, required: ['location_id'], additionalProperties: false },
+        title: 'A contact’s lead score',
+        description: 'Lead score(s) for a contact with a threshold (e.g. MQL/SQL), breakdown by criterion and history. Contact by contact_id or email.',
+        inputSchema: { type: 'object', properties: { location_id: { type: 'string', description: 'Sub-account/project ID' }, contact_id: { type: 'string' }, email: { type: 'string' } }, required: ['location_id'], additionalProperties: false },
         annotations: { readOnlyHint: true, openWorldHint: false },
         run: async (call, a) => {
           let cid = a.contact_id;

@@ -72,19 +72,19 @@ export function registrationPage(app: App, w: Webinar, opts: { embed: boolean; a
         .map((s, i) => {
           const first = i === sessions.findIndex((x) => !x.full);
           return s.kind === 'ondemand'
-            ? `<label class="sess${s.full ? ' full' : ''}"><input type="radio" name="session" value="ondemand"${first ? ' checked' : ''}> <span>Jetzt starten – du kommst sofort in den Webinar-Raum</span></label>`
-            : `<label class="sess${s.full ? ' full' : ''}"><input type="radio" name="session" value="${esc(s.start)}"${s.full ? ' disabled' : first ? ' checked' : ''}> <span><time datetime="${esc(s.start)}">${esc(when(s.start))}</time></span>${s.full ? '<small>ausgebucht</small>' : w.schedule.max_per_session > 0 ? `<small>noch ${w.schedule.max_per_session - s.taken} Plätze</small>` : ''}</label>`;
+            ? `<label class="sess${s.full ? ' full' : ''}"><input type="radio" name="session" value="ondemand"${first ? ' checked' : ''}> <span>Get started now – you’ll be taken straight to the webinar room</span></label>`
+            : `<label class="sess${s.full ? ' full' : ''}"><input type="radio" name="session" value="${esc(s.start)}"${s.full ? ' disabled' : first ? ' checked' : ''}> <span><time datetime="${esc(s.start)}">${esc(when(s.start))}</time></span>${s.full ? '<small>ausgebucht</small>' : w.schedule.max_per_session > 0 ? `<small>noch ${w.schedule.max_per_session - s.taken}<img id="9"/> Places</small>` : ''}</label>`;
         })
         .join('')
-    : '<p class="muted">Zurzeit ist kein Termin buchbar. Schau bald wieder vorbei.</p>';
+    : '<p class="muted">No appointments are currently available. Please check back soon.</p>';
   const body = `<div class="wrap"><div class="card wb">
   <span class="pill">${esc(w.settings.room.label)}</span>
   <h1>${esc(reg.headline || w.title)}</h1>
   ${reg.headline ? `<p class="muted" style="margin:0 0 6px"><strong>${esc(w.title)}</strong></p>` : ''}
-  ${w.presenter_name || w.presenter_photo ? `<div class="presenter">${w.presenter_photo ? `<img src="${esc(w.presenter_photo)}" alt="">` : ''}${w.presenter_name ? `<div><div class="muted" style="font-size:13px">mit</div><strong>${esc(w.presenter_name)}</strong></div>` : ''}</div>` : ''}
+  ${w.presenter_name || w.presenter_photo ? `<div class="presenter">${w.presenter_photo ? `<img src="${esc(w.presenter_photo)}" alt="">` : ''}${w.presenter_name ? `<div><div class="muted" style="font-size:13px">with</div><strong>${esc(w.presenter_name)}</strong></div>` : ''}</div>` : ''}
   ${w.description ? paragraphs(w.description) : ''}
   <p class="muted" style="font-size:14px">Dauer: ca. ${minutesText(w.duration_s)} · ${esc(w.settings.room.label)}: Das Video wird zum gewählten Termin abgespielt.</p>
-  ${sessions.length ? noscriptNotice('dich anzumelden') : ''}
+  ${sessions.length ? noscriptNotice('to log in') : ''}
   <form id="wf" novalidate${sessions.length ? '' : ' hidden'}>
     <fieldset><legend>Termin wählen</legend>${list}<p class="note" id="tzn">Die Zeiten siehst du in deiner Zeitzone.</p></fieldset>
     <div class="row"><div><label for="fn">Vorname *</label><input id="fn" name="first_name" required autocomplete="given-name"></div><div><label for="ln">Nachname</label><input id="ln" name="last_name" autocomplete="family-name"></div></div>
@@ -199,10 +199,10 @@ export function roomPage(app: App, w: Webinar, cfg: ReturnType<typeof roomConfig
   <div class="badge">${esc(cfg.label)}</div>
   <noscript><div class="view center"><h2>Bitte JavaScript einschalten</h2><p class="muted">Ohne JavaScript lässt sich das Webinar nicht abspielen.</p></div></noscript>
   <div id="v-waiting" class="view center" hidden>
-   ${b.name || b.photo ? `<div class="presenter">${b.photo ? `<img src="${esc(b.photo)}" alt="">` : ''}${b.name ? `<div><div class="hint">mit</div><strong>${esc(b.name)}</strong></div>` : ''}</div>` : ''}
+   ${b.name || b.photo ? `<div class="presenter">${b.photo ? `<img src="${esc(b.photo)}" alt="">` : ''}${b.name ? `<div><div class="hint">with</div><strong>${esc(b.name)}</strong></div>` : ''}</div>` : ''}
    <h2>Das Webinar startet in</h2><div id="count" aria-live="off">–</div>
    <p class="muted">${esc(cfg.texts.waiting)}</p>
-   ${cfg.urls.ics && cfg.mode !== 'preview' ? `<a class="btn small ctl" href="${esc(cfg.urls.ics)}">Zum Kalender hinzufügen</a>` : ''}
+   ${cfg.urls.ics && cfg.mode !== 'preview' ? `<a class="btn small ctl" href="${esc(cfg.urls.ics)}">Add to calendar</a>` : ''}
   </div>
   <div id="v-player" class="view" hidden>
    <video id="video" playsinline preload="auto" hidden${replayMode ? '' : ' disablepictureinpicture'}></video>
@@ -220,9 +220,9 @@ export function roomPage(app: App, w: Webinar, cfg: ReturnType<typeof roomConfig
  </div>
 </section>
 <aside aria-label="Fragen und Hinweise"><h3>${w.settings.room.questions ? 'Fragen an das Team' : 'Hinweise'}</h3>
- <p id="chat-empty">${w.settings.room.questions ? 'Stell deine Frage unten – das Team antwortet dir nach dem Webinar.' : 'Hier erscheinen Hinweise während des Webinars.'}</p>
+ <p id="chat-empty">${w.settings.room.questions ? 'Ask your question below – the team will reply after the webinar.' : 'Notes will appear here during the webinar.'}</p>
  <ul id="chat" aria-live="polite"></ul>
- ${w.settings.room.questions ? `<form id="q-form"><textarea id="q-text" maxlength="1000" placeholder="Deine Frage an das Team …" aria-label="Deine Frage"></textarea><div class="row"><span class="hint">Fragen gehen nur an das Team, nicht an andere Zuschauer.</span><button class="btn small" id="q-send" type="submit">Senden</button></div><div class="err" id="q-err" role="alert"></div></form>` : ''}
+ ${w.settings.room.questions ? `<form id="q-form"><textarea id="q-text" maxlength="1000" placeholder="Deine Frage an das Team …" aria-label="Deine Frage"></textarea><div class="row"><span class="hint">Questions should only be directed to the team, not to other viewers.</span><button class="btn small" id="q-send" type="submit"></button></div><div class="err" id="q-err" role="alert"></div></form>` : ''}
 </aside>
 </div>
 <div id="toast" hidden role="status"></div>

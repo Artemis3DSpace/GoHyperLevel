@@ -222,8 +222,8 @@ export function TaskModal({ id, onClose, onChanged, openTask }: { id: string; on
               ))}
             </select>
           </Prop>
-          <Prop label={t('Home')} tour="pm-task-dates">
-            <input type="date" value={start} max={due || undefined} onChange={(e) => dates({ start: e.target.value || null })} aria-label={t('Home')} />
+          <Prop label={t('Start')} tour="pm-task-dates">
+            <input type="date" value={start} max={due || undefined} onChange={(e) => dates({ start: e.target.value || null })} aria-label={t('Start')} />
           </Prop>
           <Prop label={t('Due')}>
             <input type="date" value={due} min={start || undefined} onChange={(e) => dates({ due: e.target.value || null })} aria-label={t('Due')} />

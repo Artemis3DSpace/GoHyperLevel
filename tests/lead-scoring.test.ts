@@ -18,10 +18,10 @@ describe('scoring math (pure)', () => {
   let n = 0;
   const mk = () => `r${++n}`;
   it('validates models', () => {
-    expect(() => cleanModel({ rules: [{ kind: 'property', field: 'source', op: 'equals', value: 'x', points: 0 }] }, mk)).toThrow(/nicht 0/);
-    expect(() => cleanModel({ rules: [{ kind: 'property', field: 'drop table', op: 'equals', value: 'x', points: 5 }] }, mk)).toThrow(/unbekanntes Feld/);
-    expect(() => cleanModel({ rules: [{ kind: 'event', event: 'mind.read', points: 5 }] }, mk)).toThrow(/unbekannte Aktivität/);
-    expect(() => cleanModel({ rules: [{ kind: 'property', field: 'city', op: 'equals', points: 5 }] }, mk)).toThrow(/Wert fehlt/);
+    expect(() => cleanModel({ rules: [{ kind: 'property', field: 'source', op: 'equals', value: 'x', points: 0 }] }, mk)).toThrow(/not be 0/);
+    expect(() => cleanModel({ rules: [{ kind: 'property', field: 'drop table', op: 'equals', value: 'x', points: 5 }] }, mk)).toThrow(/unknown field/i);
+    expect(() => cleanModel({ rules: [{ kind: 'event', event: 'mind.read', points: 5 }] }, mk)).toThrow(/unknown activity/i);
+    expect(() => cleanModel({ rules: [{ kind: 'property', field: 'city', op: 'equals', points: 5 }] }, mk)).toThrow(/value missing/i);
     expect(() => cleanModel({ thresholds: [{ label: 'A', min: 1 }, { label: 'a', min: 2 }] }, mk)).toThrow(ScoreError);
     const m = cleanModel({ rules: [{ kind: 'event', event: 'email.opened', points: 2, max_points: '10', within_days: 30 }, { kind: 'property', field: 'company.custom.tier', value: 'A', points: 5 }], thresholds: [{ label: 'SQL', min: 80 }, { label: 'MQL', min: 50 }], decay: { percent: 10, days: 30 }, max_score: 100 }, mk);
     expect(m.rules[0]).toMatchObject({ max_points: 10, within_days: 30 });

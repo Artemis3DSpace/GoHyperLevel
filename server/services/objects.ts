@@ -13,7 +13,7 @@ export const PROPERTY_TYPES = {
   number: 'Zahl',
   currency: 'Währung (€)',
   date: 'Datum',
-  datetime: 'Datum & Uhrzeit',
+  datetime: 'Date & Time',
   select: 'Auswahl',
   multiselect: 'Mehrfachauswahl',
   checkbox: 'Checkbox',
@@ -68,13 +68,13 @@ export function cleanPropertyDef(input: any, opts: { existing?: Partial<Property
   const label = String(input?.label ?? ex?.label ?? '').trim().slice(0, 100);
   if (!label) throw err('Bezeichnung fehlt');
   const key = ex?.key ?? (String(input?.key ?? '').trim() || keyFromLabel(label));
-  if (!KEY_RE.test(key)) throw err('Interner Name: nur a-z, 0-9 und _ (beginnt mit einem Buchstaben)');
+  if (!KEY_RE.test(key)) throw err('Internal name: a–z, 0–9 and _ only (must begin with a letter)');
   const allowed = opts.types ?? (Object.keys(PROPERTY_TYPES) as PropertyType[]);
   const type = (input?.type ?? ex?.type ?? 'text') as PropertyType;
   if (!allowed.includes(type)) throw err(`Unbekannter Typ: ${type}`);
   const rawOpts = input?.options ?? ex?.options ?? [];
   const options = [...new Set((Array.isArray(rawOpts) ? rawOpts : String(rawOpts).split(',')).map((o: unknown) => String(o).trim().slice(0, 100)).filter(Boolean))].slice(0, 200);
-  if ((type === 'select' || type === 'multiselect') && !options.length) throw err('Auswahl braucht mindestens eine Option');
+  if ((type === 'select' || type === 'multiselect') && !options.length) throw err('At least one option must be selected');
   return {
     key,
     label,
@@ -142,7 +142,7 @@ export function coerceValue(def: Pick<PropertyDef, 'label' | 'type' | 'options'>
     }
     case 'date': {
       const d = day(raw);
-      if (!d || Number.isNaN(Date.parse(d))) throw err(`${L}: Datum als JJJJ-MM-TT oder TT.MM.JJJJ`);
+      if (!d || Number.isNaN(Date.parse(d))) throw err(`${L}: Date in the format YYYY-MM-DD or DD.MM.YYYY`);
       return d;
     }
     case 'datetime': {
@@ -156,19 +156,19 @@ export function coerceValue(def: Pick<PropertyDef, 'label' | 'type' | 'options'>
       if (local) {
         const hh = Number(local.h ?? 0);
         const mm = Number(local.m ?? 0);
-        if (!local.ymd || hh > 23 || mm > 59) throw err(`${L}: ungültiges Datum/Uhrzeit`);
+        if (!local.ymd || hh > 23 || mm > 59) throw err(`${L}: invalid date/time`);
         try {
           t = zonedToUtc(local.ymd, `${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}`, tz).getTime();
         } catch {
           t = Date.parse(`${local.ymd}T${String(hh).padStart(2, '0')}:${String(mm).padStart(2, '0')}:00Z`);
         }
       } else t = Date.parse(s);
-      if (Number.isNaN(t)) throw err(`${L}: ungültiges Datum/Uhrzeit`);
+      if (Number.isNaN(t)) throw err(`${L}: invalid date/time`);
       return new Date(t).toISOString();
     }
     case 'select': {
       const v = pick(def.options, String(raw));
-      if (!v) throw err(`${L}: „${String(raw).slice(0, 60)}“ ist keine Option (${def.options.join(', ')})`);
+      if (!v) throw err(`${L}: ‘${String(raw).slice(0, 60)}’ is not an option (${def.options.join(', ')})`);
       return v;
     }
     case 'multiselect': {
@@ -176,7 +176,7 @@ export function coerceValue(def: Pick<PropertyDef, 'label' | 'type' | 'options'>
       const out: string[] = [];
       for (const x of list.map((s) => String(s).trim()).filter(Boolean)) {
         const v = pick(def.options, x);
-        if (!v) throw err(`${L}: „${x.slice(0, 60)}“ ist keine Option (${def.options.join(', ')})`);
+        if (!v) throw err(`${L}: ‘${x.slice(0, 60)}’ is not an option (${def.options.join(', ')})`);
         if (!out.includes(v)) out.push(v);
       }
       return out.length ? out : null;
@@ -192,25 +192,25 @@ export function coerceValue(def: Pick<PropertyDef, 'label' | 'type' | 'options'>
       let s = String(raw).trim();
       if (!/^https?:\/\//i.test(s)) {
         if (/^[a-z0-9.-]+\.[a-z]{2,}(\/.*)?$/i.test(s)) s = `https://${s}`;
-        else throw err(`${L}: Adresse mit https:// angeben`);
+        else throw err(`${L}: Enter the address using https://`);
       }
       try {
         const u = new URL(s);
         if (!/^https?:$/.test(u.protocol)) throw new Error();
       } catch {
-        throw err(`${L}: ungültige Adresse`);
+        throw err(`${L}: invalid address`);
       }
       if (s.length > 2000) throw err(`${L} ist zu lang`);
       return s;
     }
     case 'email': {
       const e = normalizeEmail(raw);
-      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw err(`${L}: ungültige E-Mail`);
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e)) throw err(`${L}: invalid email address`);
       return e;
     }
     case 'phone': {
       const p = normalizePhone(String(raw));
-      if (p.replace(/\D/g, '').length < 5) throw err(`${L}: ungültige Telefonnummer`);
+      if (p.replace(/\D/g, '').length < 5) throw err(`${L}: invalid telephone number`);
       return p;
     }
     case 'user':
@@ -232,7 +232,7 @@ export function coerceValue(def: Pick<PropertyDef, 'label' | 'type' | 'options'>
  * Returns the values to store (null = remove).
  */
 export function validateProps(defs: PropertyDef[], input: Record<string, unknown>, opts: { partial?: boolean; current?: Record<string, unknown>; /** Zone of wall-clock date-times without one (the sub-account's). */ tz?: string } = {}): Record<string, unknown> {
-  if (!input || typeof input !== 'object' || Array.isArray(input)) throw err('Eigenschaften als Objekt angeben');
+  if (!input || typeof input !== 'object' || Array.isArray(input)) throw err('Specify properties as an object');
   const byKey = new Map(defs.map((d) => [d.key, d]));
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(input)) {
@@ -243,7 +243,7 @@ export function validateProps(defs: PropertyDef[], input: Record<string, unknown
   for (const d of defs) {
     if (!d.required) continue;
     const next = k(out, d.key) ? out[d.key] : opts.current?.[d.key];
-    if ((opts.partial ? k(out, d.key) : true) && isEmpty(next)) throw err(`„${d.label}“ ist ein Pflichtfeld`);
+    if ((opts.partial ? k(out, d.key) : true) && isEmpty(next)) throw err(`“${d.label}” is a required field`);
   }
   return out;
 }
@@ -289,7 +289,7 @@ export type FieldExpr = (field: string) => { sql: string; type: PropertyType | '
 
 /** JSON path expression for a property key (keys are checked against KEY_RE first). */
 export const jsonPath = (col: string, key: string) => {
-  if (!KEY_RE.test(key)) throw err(`Ungültiges Feld: ${key}`);
+  if (!KEY_RE.test(key)) throw err(`Invalid field: ${key}`);
   return `json_extract(${col}, '$.${key}')`;
 };
 
@@ -301,12 +301,12 @@ export function parseFilters(v: unknown): Filter[] {
     try {
       list = JSON.parse(v);
     } catch {
-      throw err('Filter: ungültiges JSON');
+      throw err('Filter: invalid JSON');
     }
   }
   if (!Array.isArray(list)) return [];
   return list.slice(0, 30).map((f: any) => {
-    if (!f || typeof f.field !== 'string' || !FILTER_OPS.includes(f.op)) throw err('Filter: field und op (eq, neq, contains, not_contains, empty, not_empty, gt, lt, gte, lte, in) angeben');
+    if (!f || typeof f.field !== 'string' || !FILTER_OPS.includes(f.op)) throw err('Specify filter: field and op (eq, neq, contains, not_contains, empty, not_empty, gt, lt, gte, lte, in)');
     return { field: f.field, op: f.op, value: f.value };
   });
 }
@@ -455,7 +455,7 @@ export const STANDARD_PROPS: Record<string, Std[]> = {
     { key: 'last_name', label: 'Nachname', type: 'text' },
     { key: 'email', label: 'E-Mail', type: 'email' },
     { key: 'phone', label: 'Telefon', type: 'phone' },
-    { key: 'company', label: 'Firma (Text, synchron zur primären Firma)', type: 'text' },
+    { key: 'company', label: 'Company (text, synchronised with the primary company)', type: 'text' },
     { key: 'website', label: 'Webseite', type: 'url' },
     { key: 'address', label: 'Adresse', type: 'text' },
     { key: 'postal_code', label: 'PLZ', type: 'text' },
@@ -468,7 +468,7 @@ export const STANDARD_PROPS: Record<string, Std[]> = {
     { key: 'name', label: 'Name', type: 'text' },
     { key: 'domain', label: 'Domain', type: 'text' },
     { key: 'industry', label: 'Branche', type: 'text' },
-    { key: 'size', label: 'Größe (Mitarbeitende)', type: 'select', options: COMPANY_SIZES },
+    { key: 'size', label: 'Size (number of employees)', type: 'select', options: COMPANY_SIZES },
     { key: 'phone', label: 'Telefon', type: 'phone' },
     { key: 'website', label: 'Webseite', type: 'url' },
     { key: 'address', label: 'Adresse', type: 'text' },

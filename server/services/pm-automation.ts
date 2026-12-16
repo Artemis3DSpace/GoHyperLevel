@@ -286,7 +286,7 @@ export function runAutomations(app: App, locationId: string, trigger: string, da
     }
     fired++;
     app.db.run('UPDATE pm_automations SET runs = runs + 1, last_run_at = ?, last_error = ? WHERE id = ?', now(), error, rule.id);
-    app.services.audit?.({ action: 'pm.automation.run', actor: `Automation: ${rule.name}`, locationId, entityId: taskId, summary: `${TRIGGERS[trigger]} → ${task.title}${error ? ` (Fehler: ${error})` : ''}`, userId: null });
+    app.services.audit?.({ action: 'pm.automation.run', actor: `Automation: ${rule.name}`, locationId, entityId: taskId, summary: `${TRIGGERS[trigger]} → ${task.title}${error ? ` (Error: ${error})` : ''}`, userId: null });
   }
   return fired;
 }
@@ -310,7 +310,7 @@ export function scanOverdue(app: App, at = new Date()): number {
     const t = decorate(app, r.location_id, [r])[0];
     app.events.emit(r.location_id, 'task.overdue', { contactId: t.contact_id ?? undefined, task: t, projectId: t.project_id, automationDepth: 0, automationChain: [] });
     for (const u of new Set([...t.assignees.map((a) => a.id), ...t.watchers])) {
-      notifyUser(app, { locationId: r.location_id, userId: u, kind: 'overdue', title: `Überfällig: ${t.title}`, body: `Fällig war ${day.split('-').reverse().join('.')}`, taskId: t.id, projectId: t.project_id, ref: `overdue:${t.id}:${t.due_at}:${u}`, });
+      notifyUser(app, { locationId: r.location_id, userId: u, kind: 'overdue', title: `Overdue: ${t.title}`, body: `The deadline was ${day.split('-').reverse().join('.')}`, taskId: t.id, projectId: t.project_id, ref: `overdue:${t.id}:${t.due_at}:${u}`, });
     }
   }
   db.run('DELETE FROM pm_seen WHERE at < ?', new Date(at.getTime() - 90 * 864e5).toISOString());
@@ -330,7 +330,7 @@ export function scanDueToday(app: App, at = new Date()): number {
     for (const r of rows.filter((x) => dayOf(x.due_at, tz) === today)) {
       const t = decorate(app, loc.id, [r])[0];
       for (const u of new Set([...t.assignees.map((a) => a.id), ...t.watchers])) {
-        if (notifyUser(app, { locationId: loc.id, userId: u, kind: 'due', title: `Heute fällig: ${t.title}`, body: t.project?.name ?? '', taskId: t.id, projectId: t.project_id, ref: `due:${t.id}:${today}:${u}`, quiet: u === t.assigned_to })) n++;
+        if (notifyUser(app, { locationId: loc.id, userId: u, kind: 'due', title: `Due today: ${t.title}`, body: t.project?.name ?? '', taskId: t.id, projectId: t.project_id, ref: `due:${t.id}:${today}:${u}`, quiet: u === t.assigned_to })) n++;
       }
     }
   }

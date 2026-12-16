@@ -41,7 +41,7 @@ function VideoPicker({ form, set, w, reload }: TabProps & { reload: () => void }
       const start = await api.post(`/api/webinars/${w.id}/video/upload`, { name: f.name, size: f.size });
       for (let off = 0; off < f.size; off += start.chunk_size) {
         const r = await fetch(`/api/webinars/${w.id}/video/upload/${start.id}?offset=${off}`, { method: 'PUT', headers: { 'x-pghl': '1', 'x-location-id': currentLocation(), 'content-type': 'application/octet-stream' }, body: f.slice(off, off + start.chunk_size), credentials: 'same-origin' });
-        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as any).error || `Fehler ${r.status}`);
+        if (!r.ok) throw new Error(((await r.json().catch(() => ({}))) as any).error || `Error ${r.status}`);
         setProgress(Math.min(1, (off + start.chunk_size) / f.size));
       }
       if (secs && !form.duration_s) set('duration_s', secs);
@@ -57,33 +57,33 @@ function VideoPicker({ form, set, w, reload }: TabProps & { reload: () => void }
 
   return (
     <div data-tour="webinar-video">
-      <Field label="Videoquelle" hint="the Video läuft to Termin ab – for alle Angemeldeten zur gleichen Zeit, niemand can vorspulen.">
+      <Field label="Video source" hint="The video plays at the scheduled time – for all registrants simultaneously, nobody can fast-forward.">
         <Select value={kind} onChange={(k) => (setKind(k), k !== kindOf(v) && set('video', { type: 'none' }))} options={SOURCES} />
       </Field>
       {kind === 'upload' && (
-        <Field label="video file" hint="MP4, MOV, WebM, MKV or Ogg. Große Dateien are in Teilen hochgeladen.">
+        <Field label="Video file" hint="MP4, MOV, WebM, MKV or Ogg. Large files are uploaded in chunks.">
           <div className="row" style={{ alignItems: 'center' }}>
             <input ref={file} type="file" accept="video/*,.mkv" disabled={progress !== null} onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
             {progress !== null && <progress value={progress} max={1} style={{ width: 160 }} aria-label="Progress" />}
           </div>
-          {v.type === 'upload' && <small className="muted">Aktuell: {videoLabel(v)}</small>}
+          {v.type === 'upload' && <small className="muted">Current: {videoLabel(v)}</small>}
         </Field>
       )}
       {kind === 'url' && (
-        <Field label="Video link" hint="Direkter https-Link on a MP4/WebM-Datei or a HLS-Playlist (.m3u8). Chrome and Firefox spielen HLS nur with the optionalen hls.js ab – siehe docs/webinars.md.">
+        <Field label="Video link" hint="Direct https link to an MP4/WebM file or an HLS playlist (.m3u8). Chrome and Firefox only play HLS with the optional hls.js – see docs/webinars.md.">
           <Input value={v.type === 'url' ? v.url : ''} placeholder="https://…/webinar.mp4" onChange={(url) => set('video', { type: 'url', url })} />
         </Field>
       )}
       {(kind === 'youtube' || kind === 'vimeo') && (
-        <Field label={kind === 'youtube' ? 'YouTube-Link or Video-ID' : 'Vimeo-Link or Video-ID'} hint="Eingebettete Videos starten for the richtigen Sekunde, are aber not nachgeregelt – for the genauen Ablauf is a file besser.">
+        <Field label={kind === 'youtube' ? 'YouTube link or video ID' : 'Vimeo link or video ID'} hint="Embedded videos start at the right moment, but are not timed precisely – a file is better for exact timing.">
           <Input value={v.type === kind ? (v.id ?? '') : ''} placeholder={kind === 'youtube' ? 'https://youtu.be/…' : 'https://vimeo.com/…'} onChange={(id) => set('video', { type: kind, id })} />
         </Field>
       )}
       {kind === 'studio' && (
-        <Field label="Aus dem Video-Studio" hint="Fertige Clips and Uploads dieses Sub-Accounts.">
+        <Field label="From Video Studio" hint="Finished clips and uploads from this sub-account.">
           <Select
             value={v.type === 'studio_clip' ? `clip:${v.clip_id}` : v.type === 'studio_upload' ? `up:${v.upload_id}` : ''}
-            placeholder="Video wählen …"
+            placeholder="Choose video …"
             onChange={(x) => {
               const [t, id] = x.split(':');
               const clip = (assets.data?.clips ?? []).find((c: any) => c.id === id);
@@ -108,21 +108,21 @@ export function BasicsTab({ form, set, w, reload }: TabProps & { reload: () => v
   const shown = dur ?? (form.duration_s ? fmtDuration(form.duration_s) : '');
   return (
     <>
-      <Section title="The change-sparked ...">
-        <Field label="Titel *" tour="webinar-title">
+      <Section title="Details">
+        <Field label="Title *" tour="webinar-title">
           <Input value={form.title} onChange={(v) => set('title', v)} maxLength={160} />
         </Field>
-        <Field label="Description" hint="Erscheint on the Anmeldeseite. Leerzeilen trennen Absätze.">
+        <Field label="Description" hint="Shown on the registration page. Blank lines separate paragraphs.">
           <Textarea value={form.description} onChange={(v) => set('description', v)} rows={5} />
         </Field>
-        <Field label="Vortragende:r">
-          <Input value={form.presenter_name} onChange={(v) => set('presenter_name', v)} placeholder="Erika Muster" />
+        <Field label="Presenter">
+          <Input value={form.presenter_name} onChange={(v) => set('presenter_name', v)} placeholder="Jane Smith" />
         </Field>
         <MoreFields id="webinar-basics" values={webinarMoreValues(form, DEFAULT_SCHEDULE).basics}>
-          <Field label="Foto (Link)" hint="https-Adresse eines Bildes, z. B. aus der Mediathek.">
-            <Input value={form.presenter_photo} onChange={(v) => set('presenter_photo', v)} placeholder="https://…/foto.jpg" />
+          <Field label="Photo (link)" hint="https URL of an image, e.g. from the media library.">
+            <Input value={form.presenter_photo} onChange={(v) => set('presenter_photo', v)} placeholder="https://…/photo.jpg" />
           </Field>
-          <Field label="Adresse der Anmeldeseite" hint="Lowercase letters, numbers, and hyphens only.">
+          <Field label="Registration page URL" hint="Lowercase letters, numbers, and hyphens only.">
             <div className="row" style={{ alignItems: 'center', flexWrap: 'nowrap' }}>
               <span className="muted small" style={{ whiteSpace: 'nowrap' }}>{location.origin}/w/</span>
               <Input value={form.slug} onChange={(v) => set('slug', v)} />
@@ -132,7 +132,7 @@ export function BasicsTab({ form, set, w, reload }: TabProps & { reload: () => v
       </Section>
       <Section title="Video" tour="webinar-source">
         <VideoPicker form={form} set={set} w={w} reload={reload} />
-        <Field label="Duration" hint="Minuten or mm:ss, z. B. 45 or 45:30. for Dateien liest the Seite sie selbst from.">
+        <Field label="Duration" hint="Minutes or mm:ss, e.g. 45 or 45:30. For files, the page reads them itself.">
           <div data-tour="webinar-duration">
             <Input
               value={shown}
@@ -146,7 +146,7 @@ export function BasicsTab({ form, set, w, reload }: TabProps & { reload: () => v
             />
           </div>
         </Field>
-        {dur !== null && parseDuration(dur) === null && dur.trim() !== '' && <p className="wb-err">Bitte als Minuten (45) oder mm:ss (45:30) angeben.</p>}
+        {dur !== null && parseDuration(dur) === null && dur.trim() !== '' && <p className="wb-err">Please enter minutes (45) or mm:ss (45:30).</p>}
       </Section>
     </>
   );
@@ -195,44 +195,44 @@ export function ScheduleTab({ form, set, w }: TabProps) {
       return [];
     }
   }, [s, tz]);
-  const kindLabel: Record<string, string> = { fixed: 'fester Termin', date: 'Einzeltermin', jit: 'Just in time', ondemand: 'immediately' };
+  const kindLabel: Record<string, string> = { fixed: 'fixed time', date: 'single date', jit: 'just in time', ondemand: 'on demand' };
   return (
     <>
       <div data-tour="webinar-schedule">
-        <Section title="Feste Zeiten" hint="to Beispiel jeden Montag and Donnerstag um 19:00 Uhr.">
-          <Check checked={s.fixed.enabled} onChange={(v) => set('schedule.fixed.enabled', v)} label="Feste Wochentage and Uhrzeiten anbieten" />
+        <Section title="Fixed times" hint="For example, every Monday and Thursday at 7.00 pm.">
+          <Check checked={s.fixed.enabled} onChange={(v) => set('schedule.fixed.enabled', v)} label="Offer fixed weekdays and times" />
           {s.fixed.enabled && (
             <>
               <Field label="Weekdays">
                 <WeekdayChips value={s.fixed.weekdays} onChange={(v) => set('schedule.fixed.weekdays', v)} />
               </Field>
-              <Field label="Uhrzeiten">
-                <ListEditor items={s.fixed.times} onChange={(v) => set('schedule.fixed.times', v)} blank="19:00" add="+ Uhrzeit" render={(v, c) => <input type="time" value={v} onChange={(e) => c(e.target.value)} aria-label="Time" />} />
+              <Field label="Times">
+                <ListEditor items={s.fixed.times} onChange={(v) => set('schedule.fixed.times', v)} blank="19:00" add="+ Time" render={(v, c) => <input type="time" value={v} onChange={(e) => c(e.target.value)} aria-label="Time" />} />
               </Field>
-              <Field label="Wie weit im Voraus (Tage)">
+              <Field label="How many days in advance?">
                 <Input type="number" min={1} max={90} value={s.horizon_days} onChange={(v) => set('schedule.horizon_days', Number(v) || 14)} />
               </Field>
             </>
           )}
         </Section>
-        <Section title="Einzeltermine" hint="Bestimmte days, zusätzlich or statt fester Zeiten.">
-          <ListEditor items={s.dates} onChange={(v) => set('schedule.dates', v)} blank={`${new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)}T19:00`} add="+ Termin" render={(v, c) => <input type="datetime-local" value={v} onChange={(e) => c(e.target.value)} aria-label="date and Uhrzeit" />} />
+        <Section title="Single dates" hint="Specific dates, in addition to or instead of fixed recurring times.">
+          <ListEditor items={s.dates} onChange={(v) => set('schedule.dates', v)} blank={`${new Date(Date.now() + 7 * 864e5).toISOString().slice(0, 10)}T19:00`} add="+ Date" render={(v, c) => <input type="datetime-local" value={v} onChange={(e) => c(e.target.value)} aria-label="date and time" />} />
         </Section>
       </div>
-      {/* Einfach-Modus: further kinds of dates, time zone, blackout days and seats behind one toggle */}
-      <MoreFields id="webinar-schedule" label="Weitere Terminarten, Zeitzone & Plätze" values={webinarMoreValues(form, DEFAULT_SCHEDULE).schedule}>
-        <Section title="Time zone" hint="In dieser Zeitzone gelten die Uhrzeiten unten. Besucher:innen sehen ihre Termine automatisch in ihrer eigenen Zeitzone.">
-          <Field label="Zeitzone der Termine">
-            <Select value={s.tz} onChange={(v) => set('schedule.tz', v)} placeholder={`wie der Sub-Account (${w.tz ?? 'Europe/Berlin'})`} options={all} />
+      {/* Simple mode: further kinds of dates, time zone, blackout days and seats behind one toggle */}
+      <MoreFields id="webinar-schedule" label="More schedule types, time zone & seats" values={webinarMoreValues(form, DEFAULT_SCHEDULE).schedule}>
+        <Section title="Time zone" hint="The times below apply in this time zone. Visitors automatically see slots in their own time zone.">
+          <Field label="Schedule time zone">
+            <Select value={s.tz} onChange={(v) => set('schedule.tz', v)} placeholder={`same as sub-account (${w.tz ?? 'Europe/Berlin'})`} options={all} />
           </Field>
         </Section>
-        <Section title="Just in time" hint="the nächste Start is immer in wenigen Minuten – to Beispiel alle 15 Minuten zwischen 9 and 21 Uhr.">
-          <Check checked={s.jit.enabled} onChange={(v) => set('schedule.jit.enabled', v)} label="Regelmäßige Starts anbieten" />
+        <Section title="Just in time" hint="The next start is always in a few minutes – for example every 15 minutes between 9am and 9pm.">
+          <Check checked={s.jit.enabled} onChange={(v) => set('schedule.jit.enabled', v)} label="Offer regular rolling starts" />
           {s.jit.enabled && (
             <>
               <div className="grid3">
-                <Field label="Alle … Minuten">
-                  <Select value={String(s.jit.every_min)} onChange={(v) => set('schedule.jit.every_min', Number(v))} options={['5', '10', '15', '20', '30', '45', '60', '90', '120'].map((m) => [m, `${m} Minuten`] as [string, string])} />
+                <Field label="Every … minutes">
+                  <Select value={String(s.jit.every_min)} onChange={(v) => set('schedule.jit.every_min', Number(v))} options={['5', '10', '15', '20', '30', '45', '60', '90', '120'].map((m) => [m, `${m} minutes`] as [string, string])} />
                 </Field>
                 <Field label="From">
                   <input type="time" value={s.jit.from} onChange={(e) => set('schedule.jit.from', e.target.value)} />
@@ -241,73 +241,73 @@ export function ScheduleTab({ form, set, w }: TabProps) {
                   <input type="time" value={s.jit.to === '24:00' ? '23:59' : s.jit.to} onChange={(e) => set('schedule.jit.to', e.target.value)} />
                 </Field>
               </div>
-              <Field label="An Wochentagen">
+              <Field label="On weekdays">
                 <WeekdayChips value={s.jit.weekdays} onChange={(v) => set('schedule.jit.weekdays', v)} />
               </Field>
             </>
           )}
         </Section>
-        <Section title="Sofort starten" hint="who sich anmeldet, kommt direkt in the Raum – the Video beginnt for diese Person for null.">
-          <Check checked={s.ondemand.enabled} onChange={(v) => set('schedule.ondemand.enabled', v)} label="„Jetzt starten“ anbieten" />
+        <Section title="Start straight away" hint="Anyone who registers goes straight into the room – the video starts from zero for that person.">
+          <Check checked={s.ondemand.enabled} onChange={(v) => set('schedule.ondemand.enabled', v)} label="Offer ‘Start right away’" />
         </Section>
-        <Section title="Sperrtage" hint="An diesen Tagen gibt es keine Termine (Feiertage, Urlaub). Ein Zeitraum geht von … bis ….">
+        <Section title="Blackout dates" hint="No sessions are scheduled on these days (public holidays, closures). A range runs from … to …">
           <ListEditor
             items={s.blackout}
             onChange={(v) => set('schedule.blackout', v)}
             blank={new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10)}
-            add="+ Sperrtag"
+            add="+ Blackout date"
             render={(v, c) => {
               const [a, z] = v.split('..');
               return (
                 <span className="row" style={{ alignItems: 'center', gap: 6 }}>
                   <input type="date" value={a} onChange={(e) => c(z ? `${e.target.value}..${z}` : e.target.value)} aria-label="From" />
-                  <span className="muted small">bis</span>
-                  <input type="date" value={z ?? ''} min={a} onChange={(e) => c(e.target.value ? `${a}..${e.target.value}` : a)} aria-label="Bis (optional)" />
+                  <span className="muted small">to</span>
+                  <input type="date" value={z ?? ''} min={a} onChange={(e) => c(e.target.value ? `${a}..${e.target.value}` : a)} aria-label="To (optional)" />
                 </span>
               );
             }}
           />
         </Section>
-        <Section title="Plätze and Einlass">
+        <Section title="Seats and admission">
           <div className="grid2">
-            <Field label="Spots per appointment" hint="0 = unbegrenzt. Ist ein Termin voll, steht er auf der Anmeldeseite als ausgebucht.">
+            <Field label="Spots per session" hint="0 = unlimited. When a session is full, it is shown as fully booked on the registration page.">
               <Input type="number" min={0} value={s.max_per_session} onChange={(v) => set('schedule.max_per_session', Math.max(0, Number(v) || 0))} />
             </Field>
-            <Field label="Einlass nach dem Start" hint="who später kommt, steigt to the aktuellen Stelle des Videos a.">
+            <Field label="Admission after start" hint="Anyone arriving late joins at the current point in the video.">
               <Select
                 value={String(s.late_join_min)}
                 onChange={(v) => set('schedule.late_join_min', Number(v))}
                 options={[
-                  ['0', 'nur pünktlich'],
-                  ['5', 'bis 5 Minuten nach Beginn'],
-                  ['15', 'bis 15 Minuten nach Beginn'],
-                  ['30', 'bis 30 Minuten nach Beginn'],
-                  ['60', 'bis 60 Minuten nach Beginn'],
-                  ['9999', 'till the end'],
+                  ['0', 'on time only'],
+                  ['5', 'up to 5 minutes after the start'],
+                  ['15', 'up to 15 minutes after the start'],
+                  ['30', 'up to 30 minutes after the start'],
+                  ['60', 'up to 60 minutes after the start'],
+                  ['9999', 'until the end'],
                 ]}
               />
             </Field>
           </div>
         </Section>
       </MoreFields>
-      <Section title="Next slots" tour="webinar-sessions-preview" hint={`So sehen Besucher:innen die Termine – hier in der Zeitzone ${tz}.`}>
+      <Section title="Next slots" tour="webinar-sessions-preview" hint={`This is how visitors see the sessions – here in the ${tz} time zone.`}>
         {preview.length ? (
           <ul className="wb-sessions">
             {preview.map((p) => (
               <li key={p.start}>
-                <b>{p.kind === 'ondemand' ? 'Get started' : fmtSession(p.start, tz)}</b> <Badge tone={p.kind === 'ondemand' ? 'purple' : p.kind === 'jit' ? 'blue' : 'gray'}>{kindLabel[p.kind]}</Badge>
+                <b>{p.kind === 'ondemand' ? 'Start right away' : fmtSession(p.start, tz)}</b> <Badge tone={p.kind === 'ondemand' ? 'purple' : p.kind === 'jit' ? 'blue' : 'gray'}>{kindLabel[p.kind]}</Badge>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="muted">Noch kein Termin eingerichtet.</p>
+          <p className="muted">No session scheduled yet.</p>
         )}
       </Section>
     </>
   );
 }
 
-// --- Anmeldung -----------------------------------------------------------------------------------------
+// --- Registration -----------------------------------------------------------------------------------------
 
 export function RegistrationTab({ form, set, w }: TabProps) {
   const r = form.settings.registration;
@@ -317,47 +317,47 @@ export function RegistrationTab({ form, set, w }: TabProps) {
   const TAGS: [string, string][] = [
     ['attended', 'Attended webinar'],
     ['missed', 'Missed webinar'],
-    ['cta', 'Angebot angeklickt'],
-    ['purchased', 'Nach dem Angebot gekauft'],
-    ['replay', 'Aufzeichnung angesehen'],
+    ['cta', 'Offer clicked'],
+    ['purchased', 'Purchased after offer'],
+    ['replay', 'Watched replay'],
   ];
   const more = webinarMoreValues(form, DEFAULT_SCHEDULE);
   return (
     <>
-      <Section title="Anmeldeseite" tour="webinar-registration" hint="Besucher:innen wählen einen Termin and tragen Name and E-Mail a. the Seite nennt the Webinar immer „automatisiert“.">
-        <Field label="Consent" hint="Pflichtfeld. Beschreibe, wofür the Angaben gebraucht are.">
+      <Section title="Registration page" tour="webinar-registration" hint="Visitors choose a slot and enter their name and email. The page always labels the webinar as ‘automated’.">
+        <Field label="Consent" hint="Required field. Describe what the details are used for.">
           <Textarea value={r.consent_text} onChange={(v) => set('settings.registration.consent_text', v)} rows={3} />
         </Field>
-        <Check checked={r.ask_phone} onChange={(v) => set('settings.registration.ask_phone', v)} label="Telefonnummer abfragen (for SMS-Erinnerungen)" />
+        <Check checked={r.ask_phone} onChange={(v) => set('settings.registration.ask_phone', v)} label="Ask for phone number (for SMS reminders)" />
         {r.ask_phone && (
           <>
-            <Check checked={r.phone_required} onChange={(v) => set('settings.registration.phone_required', v)} label="Telefonnummer ist Pflicht" />
-            <Field label="Text der SMS-Einwilligung" hint="Erscheint nur, wenn a Nummer eingetragen is and mindestens a Erinnerung per SMS eingestellt is.">
+            <Check checked={r.phone_required} onChange={(v) => set('settings.registration.phone_required', v)} label="Phone number is required" />
+            <Field label="SMS consent text" hint="Appears only if a number has been entered and at least one SMS reminder has been set.">
               <Input value={r.sms_consent_text} onChange={(v) => set('settings.registration.sms_consent_text', v)} />
             </Field>
           </>
         )}
-        <Field label="Dankestext nach der Anmeldung">
+        <Field label="Thank-you text after registration">
           <Textarea value={r.thanks_text} onChange={(v) => set('settings.registration.thanks_text', v)} rows={2} />
         </Field>
-        <Check checked={r.notify_team} onChange={(v) => set('settings.registration.notify_team', v)} label="Team per E-Mail over jede Anmeldung informieren" />
+        <Check checked={r.notify_team} onChange={(v) => set('settings.registration.notify_team', v)} label="Notify team by email on every registration" />
         <MoreFields id="webinar-registration" values={more.registration}>
-          <Field label="Heading (optional)" hint="Ersetzt the Titel as große Überschrift. „Live“ is here not erlaubt, weil the Webinar automatisiert is.">
+          <Field label="Heading (optional)" hint="Replaces the title as the large heading. ‘Live’ is not permitted here because the webinar is automated.">
             <Input value={r.headline} onChange={(v) => set('settings.registration.headline', v)} />
           </Field>
-          <Field label="Text des Buttons">
+          <Field label="Button text">
             <Input value={r.button_text} onChange={(v) => set('settings.registration.button_text', v)} />
           </Field>
-          <Field label="Weiterleitung nach der Anmeldung (optional)" hint="Ein https-Link, z. B. eine eigene Danke-Seite.">
+          <Field label="Redirect after registration (optional)" hint="An https link, e.g. a custom ‘Thank you’ page.">
             <Input value={r.redirect_url} placeholder="https://…" onChange={(v) => set('settings.registration.redirect_url', v)} />
           </Field>
         </MoreFields>
       </Section>
-      <Section title="Tags" hint="Tags landen am Kontakt and lösen Automationen from („Tag hinzugefügt“).">
-        <Field label="Bei der Anmeldung">
+      <Section title="Tags" hint="Tags are added to the contact and trigger automations (‘Tag added’).">
+        <Field label="On registration">
           <TagInput value={r.tags} onChange={(v) => set('settings.registration.tags', v)} suggestions={tags} />
         </Field>
-        <MoreFields id="webinar-tags" label="Tags for Teilnahme, Angebot and Aufzeichnung" values={more.tags}>
+        <MoreFields id="webinar-tags" label="Tags for attendance, offer and replay" values={more.tags}>
           {TAGS.map(([k, label]) => (
             <Field key={k} label={label}>
               <TagInput value={t[k]} onChange={(v) => set(`settings.tags.${k}`, v)} suggestions={tags} />
@@ -365,20 +365,20 @@ export function RegistrationTab({ form, set, w }: TabProps) {
           ))}
         </MoreFields>
       </Section>
-      <Section title="Formulare, die anmelden" hint="who a dieser Formulare ausfüllt, is automatisch for the nächsten freien Termin angemeldet – praktisch for Funnel-Seiten with eigenem Formular.">
+      <Section title="Forms that register" hint="Anyone submitting one of these forms is automatically registered for the next available slot – handy for funnel pages with a custom form.">
         {(forms.data ?? []).length ? (
           (forms.data ?? []).map((f: any) => (
             <Check key={f.id} checked={r.form_ids.includes(f.id)} onChange={(on) => set('settings.registration.form_ids', on ? [...r.form_ids, f.id] : r.form_ids.filter((x: string) => x !== f.id))} label={f.name} />
           ))
         ) : (
-          <p className="muted">Noch keine Formulare vorhanden.</p>
+          <p className="muted">No forms available yet.</p>
         )}
       </Section>
-      <Section title="Einbinden" hint="the Anmeldeseite lässt sich direkt verlinken or as Block „HTML“ in a Funnel-Seite einbetten – sie passt ihre Höhe selbst to.">
+      <Section title="Embed" hint="The registration page can be linked directly or embedded as an ‘HTML’ block in a funnel page – it resizes its height automatically.">
         <Field label="Link">
           <CodeBox text={w.urls?.page ?? ''} />
         </Field>
-        <Field label="Einbettungs-Code for a Funnel-Seite">
+        <Field label="Embed code for a funnel page">
           <CodeBox text={w.urls?.embed ?? ''} />
         </Field>
       </Section>

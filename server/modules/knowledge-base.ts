@@ -22,7 +22,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_search_kb',
     title: 'Wissensdatenbank durchsuchen',
-    description: 'Sucht veröffentlichte Hilfe-Artikel eines Projekts (Titel, Tags, Text). Gibt Titel, Auszug und öffentliche URL zurück; full=true liefert den Markdown-Text mit.',
+    description: 'Searches for published help articles within a project (title, tags, text). Returns the title, excerpt and public URL; setting `full=true` also returns the Markdown text.',
     inputSchema: { type: 'object', properties: { location_id: { type: 'string' }, q: { type: 'string' }, limit: { type: 'integer' }, full: { type: 'boolean' } }, required: ['location_id', 'q'], additionalProperties: false },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/kb/search?${new URLSearchParams({ q: String(a.q ?? ''), limit: String(a.limit ?? 5), ...(a.full ? { full: '1' } : {}) })}`, { location: a.location_id }),
@@ -153,7 +153,7 @@ export const knowledgeBaseModule: Module = {
         origin: base.startsWith('http') ? '' : origin,
         title: hc.title || `${name} Hilfe-Center`,
         name,
-        intro: hc.intro || 'Wie können wir helfen?',
+        intro: hc.intro || 'How can we help?',
         color: [hc.color, brand.color].find((c) => /^#[0-9a-f]{6}$/i.test(c ?? '')) ?? '#2563eb',
         logo: brand.logo_url || l.logo_url || '',
         seoTitle: hc.seo_title,
@@ -186,7 +186,7 @@ ${o.hero ?? ''}<main>${o.body}</main><footer>${escapeHtml(c.name)}</footer></bod
       });
       return r;
     };
-    const searchBox = (c: Center, q = '') => `<form class="search" method="get" action="${escapeHtml(c.base || '/')}" role="search"><input name="q" type="search" value="${escapeHtml(q)}" placeholder="Suchen, z. B. „Passwort ändern“" aria-label="Hilfe durchsuchen"><button>Suchen</button></form>`;
+    const searchBox = (c: Center, q = '') => `<form class="search" method="get" action="${escapeHtml(c.base || '/')}" role="search"><input name="q" type="search" value="${escapeHtml(q)}" placeholder="Suchen, z. B. „Passwort ändern“" aria-label="Hilfe durchsuchen"><button>Search</button></form>`;
     const hero = (c: Center, q = '') => `<section class="hero"><h1>${escapeHtml(c.intro)}</h1><p>${escapeHtml(c.title)}</p>${searchBox(c, q)}</section>`;
     const artHref = (c: Center, a: any) => `${c.base}/${encodeURIComponent(a.slug)}`;
     const catHref = (c: Center, cat: any) => `${c.base}/k/${encodeURIComponent(cat.slug)}`;
@@ -196,10 +196,10 @@ ${o.hero ?? ''}<main>${o.body}</main><footer>${escapeHtml(c.name)}</footer></bod
       const para = String(a.body ?? '').split(/\n\s*\n/).map((p) => p.trim()).find((p) => p && !/^(#|>|[-*] |\d+\. |```|!\[)/.test(p));
       return excerptOf(stripMarkdown(para ?? a.body ?? ''), 160);
     };
-    const listOf = (c: Center, arts: any[]) => (arts.length ? `<div class="list">${arts.map((a) => `<a href="${escapeHtml(artHref(c, a))}"><strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(summary(a))}</span></a>`).join('')}</div>` : '<div class="list"><div class="empty">Noch keine Artikel.</div></div>');
+    const listOf = (c: Center, arts: any[]) => (arts.length ? `<div class="list">${arts.map((a) => `<a href="${escapeHtml(artHref(c, a))}"><strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(summary(a))}</span></a>`).join('')}</div>` : '<div class="list"><div class="empty">No articles yet.</div></div>');
     const contactBox = (c: Center) =>
       c.ask || c.contactText
-        ? `<div class="contact"><div><strong>Nichts gefunden?</strong><div style="color:var(--muted)">${escapeHtml(c.contactText || 'Schreib uns – wir helfen gern weiter.')}</div></div>${c.ask ? `<a class="btn" href="${escapeHtml(c.ask)}">Anfrage stellen</a>` : ''}</div>`
+        ? `<div class="contact"><div><strong>Nothing found?</strong><div style="color:var(--muted)">${escapeHtml(c.contactText || 'Schreib uns – wir helfen gern weiter.')}</div></div>${c.ask ? `<a class="btn" href="${escapeHtml(c.ask)}<img id="10"/>">Make an enquiry</a>` : ''}</div>`
         : '';
 
     const search = (loc: string, q: string, opts: { all?: boolean; limit?: number } = {}) => {
@@ -220,22 +220,22 @@ ${o.hero ?? ''}<main>${o.body}</main><footer>${escapeHtml(c.name)}</footer></bod
           title: `Suche: ${q} – ${c.title}`,
           noindex: true,
           hero: hero(c, q),
-          body: `<h2 class="sec" style="margin-top:0">${hits.length ? `${hits.length} ${hits.length === 1 ? 'Ergebnis' : 'Ergebnisse'} für „${escapeHtml(q)}“` : `Keine Treffer für „${escapeHtml(q)}“`}</h2>${hits.length ? listOf(c, hits.map((h) => h.a)) : '<p style="color:var(--muted)">Versuch es mit anderen Wörtern oder schau in die Kategorien.</p>'}${contactBox(c)}`,
+          body: `<h2 class="sec" style="margin-top:0">${hits.length ? `${hits.length} ${hits.length === 1 ? 'Ergebnis' : 'Ergebnisse'} for ‘${escapeHtml(q)}’` : `No results for ‘${escapeHtml(q)}’`}</h2>${hits.length ? listOf(c, hits.map((h) => h.a)) : '<p style="color:var(--muted)">Try using different words or have a look at the categories.</p>'}${contactBox(c)}`,
         });
       }
       const arts = published(loc);
       const cats = categories(loc).filter((cat) => arts.some((a) => a.category_id === cat.id));
       const popular = [...arts].sort((a, b) => b.views - a.views).slice(0, 8);
       const uncategorized = arts.filter((a) => !a.category_id || !cats.some((cat) => cat.id === a.category_id));
-      const desc = c.seoDescription || `${c.intro} Antworten und Anleitungen von ${c.name}.`;
+      const desc = c.seoDescription || `${c.intro} Answers and instructions from ${c.name}.`;
       return page(c, {
         title: c.seoTitle || c.title,
         description: desc,
         canonical: absolute(c),
         hero: hero(c),
-        body: `${cats.length ? `<div class="grid">${cats.map((cat) => `<a class="cat" href="${escapeHtml(catHref(c, cat))}"><h2>${escapeHtml(cat.name)}</h2>${cat.description ? `<p>${escapeHtml(cat.description)}</p>` : ''}<small>${arts.filter((a) => a.category_id === cat.id).length} Artikel</small></a>`).join('')}</div>` : ''}
-${popular.length ? `<h2 class="sec">Beliebte Artikel</h2>${listOf(c, popular)}` : '<div class="empty">Hier entstehen bald Hilfe-Artikel.</div>'}
-${cats.length && uncategorized.length ? `<h2 class="sec">Weitere Artikel</h2>${listOf(c, uncategorized)}` : ''}${contactBox(c)}`,
+        body: `${cats.length ? `<div class="grid">${cats.map((cat) => `<a class="cat" href="${escapeHtml(catHref(c, cat))}"><h2>${escapeHtml(cat.name)}</h2><img id="5"/>${cat.description ? `<p>${escapeHtml(cat.description)}</p>` : ''}<small>${arts.filter((a) => a.category_id === cat.id).length} Article</small></a>`).join('')}</div>` : ''}
+${popular.length ? `<h2 class="sec">Popular articles</h2>${listOf(c, popular)}` : '<div class="empty">Help articles will be available here soon.</div>'}
+${cats.length && uncategorized.length ? `<h2 class="sec">Further articles</h2>${listOf(c, uncategorized)}` : ''}${contactBox(c)}`,
       });
     };
 
@@ -245,13 +245,13 @@ ${cats.length && uncategorized.length ? `<h2 class="sec">Weitere Artikel</h2>${l
       const arts = published(c.locationId).filter((a) => a.category_id === cat.id);
       return page(c, {
         title: `${cat.name} – ${c.title}`,
-        description: cat.description || `${cat.name}: Hilfe-Artikel von ${c.name}.`,
+        description: cat.description || `${cat.name}: Help article from ${c.name}.`,
         canonical: absolute(c, `/k/${encodeURIComponent(cat.slug)}`),
         body: `<div class="crumb"><a href="${escapeHtml(c.base || '/')}">${escapeHtml(c.title)}</a></div><h1 style="margin:0 0 6px">${escapeHtml(cat.name)}</h1>${cat.description ? `<p style="color:var(--muted);margin:0 0 18px">${escapeHtml(cat.description)}</p>` : ''}<div style="margin:0 0 20px">${searchBox(c)}</div>${listOf(c, arts)}${contactBox(c)}`,
       });
     };
 
-    const missing = (c: Center) => page(c, { title: `Nicht gefunden – ${c.title}`, status: 404, noindex: true, body: `<div class="empty"><h1 style="color:var(--text)">Nicht gefunden</h1><p>Diesen Artikel gibt es nicht (mehr).</p><a class="btn" href="${escapeHtml(c.base || '/')}">Zum Hilfe-Center</a></div>` });
+    const missing = (c: Center) => page(c, { title: `Not found – ${c.title}`, status: 404, noindex: true, body: `<div class="empty"><h1 style="color:var(--text)">Not found</h1><p><img id="5"/>This article does not exist (anymore).</p><a class="btn" href="${escapeHtml(c.base || '/')}">Go to the Help Centre</a></div>` });
 
     const articlePage = (c: Center, slug: string, query: URLSearchParams): RawResult => {
       const a = parseJson(db.get('SELECT * FROM kb_articles WHERE location_id = ? AND slug = ?', c.locationId, slug), ['tags', 'seo']);
@@ -266,19 +266,19 @@ ${cats.length && uncategorized.length ? `<h2 class="sec">Weitere Artikel</h2>${l
       const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article', headline: a.title, description: desc, dateModified: a.updated_at, datePublished: a.published_at ?? a.created_at, url: canonical, publisher: { '@type': 'Organization', name: c.name } }).replace(/</g, '\\u003c');
       const thanks = query.get('danke');
       const vote = thanks
-        ? `<span class="thanks">Danke für dein Feedback!</span>`
-        : `<span>War das hilfreich?</span><form method="post" action="${escapeHtml(artHref(c, a))}/feedback"><input type="hidden" name="helpful" value="1"><button>👍 Ja</button></form><form method="post" action="${escapeHtml(artHref(c, a))}/feedback"><input type="hidden" name="helpful" value="0"><button>👎 Nein</button></form>`;
+        ? `<span class="thanks">Thank you for your feedback!</span>`
+        : `<span>Was this helpful?</span><img id="3"/><form method="post" action="${escapeHtml(artHref(c, a))}/feedback"><input type="hidden" name="helpful" value="1"><img id="5"/><button>👍 Yes</button></form><form method="post" action="${escapeHtml(artHref(c, a))}/feedback"><img id="9"/><input type="hidden" name="helpful" value="0"><button>👎 No</button></form>`;
       return page(c, {
         title: `${a.seo?.title || a.title} – ${c.title}`,
         description: desc,
         canonical,
         noindex: !!a.seo?.noindex || preview,
-        flag: preview ? 'Vorschau – dieser Artikel ist noch nicht veröffentlicht' : undefined,
+        flag: preview ? 'Preview – this article has not yet been published' : undefined,
         head: preview ? '' : `<script type="application/ld+json">${ld}</script>`,
         body: `<div class="crumb"><a href="${escapeHtml(c.base || '/')}">${escapeHtml(c.title)}</a>${cat ? ` / <a href="${escapeHtml(catHref(c, cat))}">${escapeHtml(cat.name)}</a>` : ''}</div>
 <div class="art"><article class="panel"><h1>${escapeHtml(a.title)}</h1><div class="meta">Aktualisiert am ${updated}</div><div class="prose">${renderMarkdown(a.body, { embeds: true })}</div>
-<div class="helpful">${preview ? '<span style="color:var(--muted)">Feedback ist in der Vorschau aus.</span>' : vote}</div></article>
-${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Weitere Artikel'}</h3>${siblings.map((x) => `<a href="${escapeHtml(artHref(c, x))}">${escapeHtml(x.title)}</a>`).join('')}</aside>` : '<span></span>'}</div>${contactBox(c)}`,
+<div class="helpful">${preview ? '<span style="color:var(--muted)">Feedback is disabled in the preview.</span>' : vote}</div></article>
+${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Further articles'}</h3>${siblings.map((x) => `<a href="${escapeHtml(artHref(c, x))}">${escapeHtml(x.title)}</a>`).join('')}</aside>` : '<span></span>'}</div>${contactBox(c)}`,
       });
     };
 
@@ -293,7 +293,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Wei
         db.insert('kb_feedback', { id: id(), article_id: a.id, helpful, voter, created_at: now() });
         db.run(`UPDATE kb_articles SET ${helpful ? 'helpful_yes = helpful_yes + 1' : 'helpful_no = helpful_no + 1'} WHERE id = ?`, a.id);
       }
-      return redirect(`${artHref(c, a)}?danke=1`, 303);
+      return redirect(`${artHref(c, a)}?thanks=1`, 303);
     };
 
     const sitemap = (c: Center): RawResult => {
@@ -305,10 +305,10 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Wei
 
     /** Routes one help-center path ("" = start page, "k/<cat>", "<article>", "<article>/feedback"). */
     const serve = (c: Center | undefined, parts: string[], ctx: Ctx): RawResult => {
-      if (!c) return html('<!doctype html><meta charset="utf-8"><title>Nicht gefunden</title><p style="font-family:system-ui;padding:40px;text-align:center">Dieses Hilfe-Center gibt es nicht.</p>', 404);
+      if (!c) return html('<!doctype html><meta charset="utf-8"><title>Not found</title><p style="font-family:system-ui;padding:40px;text-align:center">This help centre does not exist.</p>', 404);
       const [a, b, x] = parts;
       // Draft previews work before the help center is switched on; everything else needs it on.
-      if (!c.enabled && !(a && ctx.query.get('preview'))) return html('<!doctype html><meta charset="utf-8"><title>Nicht gefunden</title><p style="font-family:system-ui;padding:40px;text-align:center">Dieses Hilfe-Center ist nicht öffentlich.</p>', 404);
+      if (!c.enabled && !(a && ctx.query.get('preview'))) return html('<!doctype html><meta charset="utf-8"><title>Not found</title><p style="font-family:system-ui;padding:40px;text-align:center">This Help Centre is not public.</p>', 404);
       if (!a) return indexPage(c, String(ctx.query.get('q') ?? '').slice(0, 200));
       if (a === 'sitemap.xml' && !b) return sitemap(c);
       if (a === 'k' && b && !x) return categoryPage(c, b);

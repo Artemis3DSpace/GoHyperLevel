@@ -298,7 +298,7 @@ export const wikiModule: Module = {
         case 'pipeline':
           return db.all<any>(`SELECT id, name FROM pipelines WHERE location_id = ? AND (? = '' OR name LIKE ? ESCAPE '\\') ORDER BY name LIMIT 20`, loc, q, like).map((p) => ({ id: p.id, label: p.name, sub: 'Pipeline' }));
         case 'task':
-          return db.all<any>(`SELECT id, title, done, due_at FROM tasks WHERE location_id = ? AND (? = '' OR title LIKE ? ESCAPE '\\') ORDER BY done, created_at DESC LIMIT 20`, loc, q, like).map((t) => ({ id: t.id, label: t.title, sub: t.done ? 'erledigt' : t.due_at ? `fällig ${String(t.due_at).slice(0, 10)}` : 'offen' }));
+          return db.all<any>(`SELECT id, title, done, due_at FROM tasks WHERE location_id = ? AND (? = '' OR title LIKE ? ESCAPE '\\') ORDER BY done, created_at DESC LIMIT 20`, loc, q, like).map((t) => ({ id: t.id, label: t.title, sub: t.done ? 'erledigt' : t.due_at ? `due ${String(t.due_at).slice(0, 10)}` : 'offen' }));
         case 'ticket':
           return db.all<any>(`SELECT id, number, subject, status_kind FROM tickets WHERE location_id = ? AND (? = '' OR subject LIKE ? ESCAPE '\\' OR CAST(number AS TEXT) = ?) ORDER BY created_at DESC LIMIT 20`, loc, q, like, q).map((t) => ({ id: t.id, label: `#${t.number} ${t.subject}`, sub: t.status_kind }));
         case 'canvas':
@@ -436,7 +436,7 @@ export const wikiModule: Module = {
         if (Date.now() - (lastAudit.get(key) ?? 0) > 10 * 60_000 || fresh.title !== page.title) {
           lastAudit.set(key, Date.now());
           if (lastAudit.size > 5000) lastAudit.clear();
-          app.services.audit?.({ ctx, action: 'wiki.edit', route: 'PATCH /api/wiki/pages/:id', entityId: page.id, summary: `Seite „${fresh.title}“ bearbeitet` });
+          app.services.audit?.({ ctx, action: 'wiki.edit', route: 'PATCH /api/wiki/pages/:id', entityId: page.id, summary: `Page ‘${fresh.title}’ edited` });
         }
       } else quiet(ctx);
       return pageOut(ctx, fresh, space, access);
@@ -554,7 +554,7 @@ export const wikiModule: Module = {
       notify.delete(actor.id ?? '');
       const targets = [...notify].filter((uid) => team.some((t) => t.id === uid));
       if (targets.length && app.services.pushNotify) {
-        track(app, Promise.resolve(app.services.pushNotify({ userIds: targets, kind: 'wiki', title: `${actor.name} hat „${page.title}“ kommentiert`.slice(0, 120), body: markdownToText(body).slice(0, 200), url: `/app/wiki/${page.id}?comment=${row.id}`, tag: `wiki-c:${row.id}` })));
+        track(app, Promise.resolve(app.services.pushNotify({ userIds: targets, kind: 'wiki', title: `${actor.name} commented on “${page.title}”`.slice(0, 120), body: markdownToText(body).slice(0, 200), url: `/app/wiki/${page.id}?comment=${row.id}`, tag: `wiki-c:${row.id}` })));
       }
       return { ...commentOut(row), notified: targets.length };
     });

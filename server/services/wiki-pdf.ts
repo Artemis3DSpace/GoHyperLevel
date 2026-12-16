@@ -463,7 +463,7 @@ export function buildWikiPdf(app: App, pages: PageRow[], opts: { space: string; 
 
   const total = L.pages.length;
   const out: PdfPage[] = L.pages.slice(0, 400).map((pg, i) => {
-    const footer: Prim = { t: 'text', x: W / 2, y: H - 46, lines: [clean(`${pages[0]?.title ?? ''}  ·  Seite ${i + 1} von ${total}`)], size: 9, font: 'sans', anchor: 'middle', color: MUTED, lh: 12 };
+    const footer: Prim = { t: 'text', x: W / 2, y: H - 46, lines: [clean(`${pages[0]?.title ?? ''}  ·  Page ${i + 1} of ${total}`)], size: 9, font: 'sans', anchor: 'middle', color: MUTED, lh: 12 };
     return { width: W, height: H, prims: [...pg.behind, ...pg.prims, footer] };
   });
   const images = new Map<string, PdfImage>();

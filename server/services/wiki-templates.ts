@@ -17,193 +17,193 @@ export interface WikiTemplate {
 export const WIKI_TEMPLATES: WikiTemplate[] = [
   {
     key: 'meeting',
-    name: 'Meeting-Notizen',
-    description: 'Agenda, Notizen, Entscheidungen und Aufgaben für ein Meeting.',
+    name: 'Meeting notes',
+    description: 'Agenda, notes, decisions and tasks for a meeting.',
     icon: '📝',
     title: 'Meeting {{datum}}',
     body: `| | |
 |---|---|
-| **Datum** | {{datum}} |
-| **Teilnehmer** | |
-| **Protokoll** | {{autor}} |
+| **Date** | {{datum}} |
+| **Attendees** | |
+| **Minutes** | {{autor}} |
 
 ## Agenda
-1. Punkt eins
-2. Punkt zwei
+1. Point one
+2. Point two
 
-## Notizen
+## Notes
 -
 
-## Entscheidungen
-> [!TIP] Beschlossen
-> Was wurde entschieden – und von wem?
+## Decisions
+> [!TIP] Decided
+> What was decided – and by whom?
 
-## Aufgaben
-- [ ] Aufgabe – wer – bis wann
-- [ ] Aufgabe – wer – bis wann
+## Tasks
+- [ ] Task – owner – due date
+- [ ] Task – owner – due date
 
-## Nächstes Meeting
+## Next meeting
 `,
   },
   {
     key: 'sop',
-    name: 'Prozess / SOP',
-    description: 'Eine Standardarbeitsanweisung: Zweck, Schritte, Checkliste und häufige Fehler.',
+    name: 'Process / SOP',
+    description: 'A standard operating procedure: purpose, steps, checklist and common errors.',
     icon: '📋',
-    title: 'Prozess: Name des Ablaufs',
-    body: `> [!INFO] Zweck
-> In einem Satz: Wofür gibt es diesen Ablauf und wann wird er gebraucht?
+    title: 'Process: Name of the process',
+    body: `> [!INFO] Purpose
+> In one sentence: why does this process exist and when is it needed?
 
 | | |
 |---|---|
-| **Verantwortlich** | {{autor}} |
-| **Gilt für** | {{projekt}} |
-| **Zuletzt geprüft** | {{datum}} |
+| **Owner** | {{autor}} |
+| **Applies to** | {{projekt}} |
+| **Last reviewed** | {{datum}} |
 
-## Voraussetzungen
-- Zugang zu …
-- Vorlage / Unterlagen …
+## Prerequisites
+- Access to …
+- Template / documents …
 
-## Schritte
-1. Erster Schritt – was genau passiert?
-2. Zweiter Schritt
-3. Dritter Schritt
-4. Ergebnis prüfen und dokumentieren
+## Steps
+1. First step – what exactly happens?
+2. Second step
+3. Third step
+4. Review and document the outcome
 
-## Checkliste vor dem Abschluss
-- [ ] Alles vollständig
-- [ ] Kunde informiert
-- [ ] Ergebnis abgelegt
+## Checklist before completion
+- [ ] Everything complete
+- [ ] Client informed
+- [ ] Outcome filed
 
-## Häufige Fehler
-> [!WARNING] Achtung
-> Was geht erfahrungsgemäß schief – und wie vermeidet man es?
+## Common mistakes
+> [!WARNING] Attention
+> What tends to go wrong from experience – and how do we avoid it?
 
-## Fragen?
-Ansprechperson: {{autor}}
+## Questions?
+Contact: {{autor}}
 `,
   },
   {
     key: 'brief',
-    name: 'Projekt-Briefing',
-    description: 'Ziel, Umfang, Meilensteine und Risiken auf einer Seite.',
+    name: 'Project Briefing',
+    description: 'Objectives, scope, milestones and risks on a single page.',
     icon: '🎯',
-    title: 'Briefing: Projektname',
-    body: `> [!NOTE] Auf einen Blick
-> Worum geht es, für wen – und woran merken wir, dass es gelungen ist?
+    title: 'Briefing: Project name',
+    body: `> [!NOTE] At a glance
+> What is it about, who is it for – and how will we know it succeeded?
 
-## Ziel
+## Goal
 -
 
-## Hintergrund
-Warum jetzt? Was ist der Auslöser?
+## Background
+Why now? What triggered this?
 
-## Zielgruppe
+## Target audience
 -
 
-## Umfang
-**Dazu gehört:**
+## Scope
+**Included:**
 - …
 
-**Nicht dabei:**
+**Not included:**
 - …
 
-## Meilensteine
-| Meilenstein | Verantwortlich | Bis |
+## Milestones
+| Milestone | Owner | Due |
 |---|---|---|
 | Kick-off | {{autor}} | |
-| Erster Entwurf | | |
-| Abnahme | | |
+| First draft | | |
+| Sign-off | | |
 
-## Budget & Zeitplan
+## Budget & timeline
 -
 
-## Risiken
-- [ ] Risiko – Gegenmaßnahme
+## Risks
+- [ ] Risk – mitigation
 
-## Beteiligte
-- {{autor}} (Projektleitung)
+## Stakeholders
+- {{autor}} (Project lead)
 
-*Stand: {{datum}}*
+*As of: {{datum}}*
 `,
   },
   {
     key: 'handbook',
-    name: 'Onboarding-Handbuch',
-    description: 'Willkommensseite mit drei Unterseiten: erste Woche, Tools & Zugänge, Team & Kultur.',
+    name: 'Onboarding handbook',
+    description: 'Welcome page with three subpages: First week, Tools & Access, Team & Culture.',
     icon: '🚀',
-    title: 'Willkommen bei {{projekt}}',
-    body: `> [!SUCCESS] Schön, dass du da bist!
-> Dieses Handbuch begleitet dich durch die ersten Wochen. Alles Wichtige steht hier – und was fehlt, ergänzt du bitte.
+    title: 'Welcome to {{projekt}}',
+    body: `> [!SUCCESS] Great to have you here!
+> This handbook guides you through your first weeks. Everything important is here – and please add anything that is missing.
 
-## So ist dieses Handbuch aufgebaut
-- **Erste Woche** – Schritt für Schritt durch die ersten Tage
-- **Tools & Zugänge** – womit wir arbeiten und wo du Zugang bekommst
-- **Team & Kultur** – wer macht was, wie arbeiten wir zusammen
+## How this handbook is structured
+- **First week** – step by step through your first days
+- **Tools & Access** – what we work with and where to get access
+- **Team & Culture** – who does what, how we work together
 
-## Deine Ansprechperson
-{{autor}} hilft dir bei allen Fragen weiter.
+## Your point of contact
+{{autor}} will help you with any questions.
 
-## Schnellzugriff
-- Fragen im Team-Chat stellen – dafür gibt es den Kanal #allgemein
-- Wichtige Abläufe findest du als eigene Seiten (Prozess / SOP) in diesem Wiki
+## Quick links
+- Ask questions in Team chat – use the #general channel
+- Key procedures are documented as dedicated pages (Process / SOP) in this wiki
 
-*Zuletzt aktualisiert: {{datum}}*
+*Last updated: {{datum}}*
 `,
     children: [
       {
-        title: 'Erste Woche',
+        title: 'First week',
         icon: '📅',
-        body: `## Tag 1
-- [ ] Zugänge erhalten (E-Mail, CRM, Team-Chat)
-- [ ] Team kennenlernen
-- [ ] Dieses Handbuch lesen
+        body: `## Day 1
+- [ ] Receive access (email, CRM, Team chat)
+- [ ] Meet the team
+- [ ] Read this handbook
 
-## Tag 2–3
-- [ ] Einen Kundenfall begleiten
-- [ ] Die wichtigsten Prozesse (SOPs) durchgehen
-- [ ] Erste kleine Aufgabe übernehmen
+## Days 2–3
+- [ ] Shadow a client case
+- [ ] Go through the key processes (SOPs)
+- [ ] Take on your first small task
 
-## Ende der Woche
-- [ ] Feedback-Gespräch mit {{autor}}
-- [ ] Offene Fragen sammeln und hier ergänzen
+## End of week
+- [ ] Feedback catch-up with {{autor}}
+- [ ] Collect open questions and add them here
 `,
       },
       {
-        title: 'Tools & Zugänge',
+        title: 'Tools & Access',
         icon: '🧰',
-        body: `| Tool | Wofür | Zugang über |
+        body: `| Tool | Purpose | Access via |
 |---|---|---|
-| HyperLevel | CRM, Posteingang, Aufgaben | {{autor}} |
-| Team-Chat | Schnelle Abstimmung | Einladung im CRM |
-| Wiki | Wissen und Prozesse | du bist schon drin |
+| HyperLevel | CRM, inbox, tasks | {{autor}} |
+| Team chat | Quick coordination | Invite in CRM |
+| Wiki | Knowledge and processes | you’re already here |
 
-> [!WARNING] Passwörter
-> Passwörter gehören nie ins Wiki – dafür nutzen wir den Passwortmanager.
+> [!WARNING] Passwords
+> Passwords never belong in the wiki – use the password manager for those.
 `,
       },
       {
-        title: 'Team & Kultur',
+        title: 'Team & Culture',
         icon: '🤝',
-        body: `## Wer macht was
-| Name | Aufgabe | Erreichbar |
+        body: `## Who does what
+| Name | Role | Reachable via |
 |---|---|---|
-| {{autor}} | Ansprechperson Onboarding | Team-Chat |
+| {{autor}} | Onboarding contact | Team chat |
 
-## Wie wir zusammenarbeiten
-- Fragen sind willkommen – lieber einmal zu viel
-- Entscheidungen schreiben wir auf (Wiki oder Aufgabe)
-- Kundenanfragen werden am selben Tag beantwortet
+## How we work together
+- Questions are welcome – better to ask once too often
+- Decisions are written down (wiki or task)
+- Client enquiries are answered the same day
 `,
       },
     ],
   },
   {
     key: 'blank',
-    name: 'Leere Seite',
-    description: 'Ohne Vorgabe starten.',
+    name: 'Blank page',
+    description: 'Start without any specifications.',
     icon: '📄',
-    title: 'Neue Seite',
+    title: 'New page',
     body: '',
   },
 ];

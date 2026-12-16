@@ -173,13 +173,13 @@ export function saveProjectFiles(app: App, locationId: string, list: unknown, so
   return { name: `${out.length} Datei(en)`, created: count('created'), updated: count('updated'), unchanged: count('unchanged'), files: out };
 }
 
-const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects); mit einem Sub-Account-Zugang weglassen' } };
+const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects); omit if using sub-account access' } };
 
 const TOOLS: Tool[] = [
   {
     name: 'ghl_upload_files',
     title: 'Projektdateien hochladen',
-    description: `Legt Dateien eines Projekts ab oder ersetzt sie (gleicher path = gleiche Datei; unveränderte Dateien bleiben stehen): Anweisungen und Wissensdateien eines claude.ai-Projekts, die wichtigen Dateien eines Repos aus Claude Code, Notizen. files: [{path: relativer Pfad wie „docs/plan.md“, content: Text (UTF-8)} oder {path, data: Base64 für Binärdateien}, mime?]. source z. B. „claude-project“ oder „claude-code“. Grenzen: ${FILE_MAX / MB} MB je Datei, ${BATCH_MAX_FILES} Dateien und ${BATCH_MAX_BYTES / MB} MB je Aufruf; ein MCP-Aufruf darf insgesamt etwa 12 MB groß sein – größere Mengen auf mehrere Aufrufe verteilen.`,
+    description: `Saves or replaces files in a project (same path = same file; unmodified files remain): instructions and knowledge files for a claude.ai project, the key files in a repository consisting of Claude code and notes. files: [{path: relative path such as ‘docs/plan.md’, content: text (UTF-8)} or {path, data: Base64 for binary files}, mime?]. source e.g. ‘claude-project’ or ‘claude-code’. Limits: ${FILE_MAX / MB} MB per file, ${BATCH_MAX_FILES} files and ${BATCH_MAX_BYTES / MB} MB per call; a single MCP call may be up to approximately 12 MB in total – distribute larger amounts across multiple calls.`,
     inputSchema: {
       type: 'object',
       properties: {
@@ -195,15 +195,15 @@ const TOOLS: Tool[] = [
   {
     // File Uploads extension (beta): the client sends the bytes by upload, not through the chat (modules/mcp.ts → fileArgs).
     name: 'ghl_upload_file',
-    title: 'Datei als Projektdatei hochladen',
-    description: `Lädt eine Datei des Nutzers (PDF, Bild, Tabelle, Audio …, bis ${FILE_MAX / MB} MB) als Projektdatei hoch – die Bytes gehen direkt an HyperLevel, nicht durch den Chat. path: Zielpfad wie „belege/rechnung-04.pdf“ (Standard: der Dateiname). Ohne Datei-Upload-Unterstützung der App: file.data mit Base64 mitgeben.`,
+    title: 'Upload file as a project file',
+    description: `Uploads a user’s file (PDF, image, spreadsheet, audio, etc., up to ${FILE_MAX / MB} MB) as a project file – the bytes are sent directly to HyperLevel, not via the chat. path: destination path such as “documents/invoice-04.pdf” (default: the file name). If the app does not support file uploads: include file.data encoded in Base64.`,
     inputSchema: {
       type: 'object',
       properties: {
         ...LOC,
         file: {
           type: 'object',
-          description: `Die Datei, bis ${FILE_MAX / MB} MB.`,
+          description: `The file is up to ${FILE_MAX / MB} MB.`,
           'x-mcp-file': { maxSize: FILE_MAX },
           properties: {
             id: { type: 'string', minLength: 1, maxLength: 128 },
@@ -214,7 +214,7 @@ const TOOLS: Tool[] = [
           },
           required: ['id', 'mimeType', 'size'],
         },
-        path: { type: 'string', description: 'Zielpfad, Standard: der Dateiname' },
+        path: { type: 'string', description: 'Target path, default: the file name' },
         source: { type: 'string', description: 'Herkunft, Standard „claude-upload“' },
       },
       required: ['file'],
@@ -224,7 +224,7 @@ const TOOLS: Tool[] = [
     run: (call, a) => {
       const f = a.file ?? {};
       const data = typeof f.data === 'string' ? f.data : '';
-      if (!data && Number(f.size) > 0) throw new HttpError(400, 'Die Datei fehlt (Upload oder file.data in Base64)');
+      if (!data && Number(f.size) > 0) throw new HttpError(400, 'The file is missing (upload or file.data in Base64)');
       const name = String(f.name ?? f.id ?? 'datei').replace(/[\\/]+/g, '-').slice(0, 200) || 'datei';
       return call.api('POST', '/api/project-files', { location: a.location_id, body: { files: [{ path: String(a.path ?? '').trim() || name, data, mime: f.mimeType }], source: a.source || 'claude-upload' } });
     },
@@ -232,7 +232,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_list_files',
     title: 'Projektdateien auflisten',
-    description: 'Die abgelegten Dateien eines Projekts (Pfad, Typ, Größe, SHA-256, Herkunft, Datum), optional nur unter einem Pfad-Präfix (prefix, z. B. „src/“).',
+    description: 'The files stored for a project (path, type, size, SHA-256, source, date), optionally only under a path prefix (prefix, e.g. ‘src/’).',
     inputSchema: { type: 'object', properties: { ...LOC, prefix: { type: 'string' } }, required: [] },
     annotations: { readOnlyHint: true, openWorldHint: false },
     run: (call, a) => call.api('GET', `/api/project-files${a.prefix ? `?${new URLSearchParams({ prefix: String(a.prefix) })}` : ''}`, { location: a.location_id }),
@@ -240,7 +240,7 @@ const TOOLS: Tool[] = [
   {
     name: 'ghl_read_file',
     title: 'Projektdatei lesen',
-    description: 'Eine Projektdatei (id aus ghl_list_files): Metadaten und – bei Textdateien bis 1 MB – der Inhalt. Binärdateien gibt es nur als Download in der App.',
+    description: 'A project file (ID from ghl_list_files): metadata and – for text files up to 1 MB – the content. Binary files are only available for download within the app.',
     inputSchema: { type: 'object', properties: { ...LOC, id: { type: 'string' } }, required: ['id'] },
     annotations: { readOnlyHint: true, openWorldHint: false },
     untrusted: true,
@@ -248,8 +248,8 @@ const TOOLS: Tool[] = [
   },
   {
     name: 'ghl_delete_file',
-    title: 'Projektdatei löschen',
-    description: 'Löscht eine Projektdatei endgültig (id aus ghl_list_files).',
+    title: 'Delete project file',
+    description: 'Permanently deletes a project file (id from ghl_list_files).',
     inputSchema: { type: 'object', properties: { ...LOC, id: { type: 'string' } }, required: ['id'] },
     annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
     run: (call, a) => call.api('DELETE', `/api/project-files/${encodeURIComponent(a.id)}`, { location: a.location_id }),

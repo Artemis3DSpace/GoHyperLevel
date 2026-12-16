@@ -29,7 +29,7 @@ export function monthDays(ym: string): [string, string] {
   return [`${ym}-01`, `${ym}-${String(last).padStart(2, '0')}`];
 }
 
-const MONTHS = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+const MONTHS = ['Januar', 'Februar', 'March', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const monthLabel = (ym: string): string => `${MONTHS[Number(ym.slice(5, 7)) - 1] ?? ''} ${ym.slice(0, 4)}`.trim();
 
 // --- budgets --------------------------------------------------------------------------------------------------------------------
@@ -119,12 +119,12 @@ const hoursText = (h: number) => `${round2(h).toLocaleString('de-DE', { minimumF
 export function retainerLines(r: { name: string; price_cents: number; overage_rate_cents: number }, p: PeriodResult, ym: string): RetainerLine[] {
   const label = monthLabel(ym);
   const parts = [`Kontingent ${hoursText(p.included_hours)}`];
-  if (p.carry_in_hours > 0) parts.push(`Übertrag ${hoursText(p.carry_in_hours)}`);
+  if (p.carry_in_hours > 0) parts.push(`Translate ${hoursText(p.carry_in_hours)}`);
   parts.push(`genutzt ${hoursText(p.used_hours)}`);
-  if (p.carry_out_hours > 0) parts.push(`Übertrag in den Folgemonat ${hoursText(p.carry_out_hours)}`);
+  if (p.carry_out_hours > 0) parts.push(`Carry forward to the following month ${hoursText(p.carry_out_hours)}`);
   const lines: RetainerLine[] = [{ name: `Retainer „${r.name}“ – ${label}`.slice(0, 300), description: parts.join(' · '), qty: 1, price_cents: Math.max(0, Math.round(r.price_cents)) }];
   if (p.overage_hours > 0 && r.overage_rate_cents > 0) {
-    lines.push({ name: `Mehrstunden ${label}`.slice(0, 300), description: `${hoursText(p.overage_hours)} über dem Kontingent`, qty: round2(p.overage_hours), price_cents: Math.round(r.overage_rate_cents), unit: 'HUR' });
+    lines.push({ name: `Mehrstunden ${label}`.slice(0, 300), description: `${hoursText(p.overage_hours)} above the quota`, qty: round2(p.overage_hours), price_cents: Math.round(r.overage_rate_cents), unit: 'HUR' });
   }
   return lines;
 }

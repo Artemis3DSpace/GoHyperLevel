@@ -244,7 +244,7 @@ export function ensureDefaultProject(app: App, locationId: string): string {
   let p = db.get<{ id: string }>('SELECT id FROM pm_projects WHERE location_id = ? AND is_default = 1', locationId);
   if (!p) {
     const t = now();
-    const row = { id: newId(), location_id: locationId, name: DEFAULT_PROJECT_NAME, description: 'Aufgaben ohne eigenes Projekt', color: '#64748b', status: 'active', is_default: 1, position: -1, created_at: t, updated_at: t };
+    const row = { id: newId(), location_id: locationId, name: DEFAULT_PROJECT_NAME, description: 'Tasks not associated with a specific project', color: '#64748b', status: 'active', is_default: 1, position: -1, created_at: t, updated_at: t };
     db.tx(() => {
       if (db.run(`INSERT OR IGNORE INTO pm_projects (id, location_id, name, description, color, status, is_default, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, row.id, row.location_id, row.name, row.description, row.color, row.status, row.is_default, row.position, row.created_at, row.updated_at).changes) insertStatuses(app, locationId, row.id, DEFAULT_STATUSES);
     });

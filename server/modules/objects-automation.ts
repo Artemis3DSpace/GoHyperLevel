@@ -131,7 +131,7 @@ export const objectsAutomationModule: Module = {
           const r = upsertCompany(app, run.location_id, companyInput(values), { source: 'Workflow' });
           target = { type: 'company', id: r.company.id };
           created = r.created;
-          label = `Firma „${r.company.name}“`;
+          label = `Company ‘${r.company.name}’`;
         } else {
           const t = needType(run.location_id, object);
           const r = upsertRecord(app, run.location_id, t, { properties: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')) });
@@ -151,7 +151,7 @@ export const objectsAutomationModule: Module = {
         if (target === 'trigger') ids = [triggerRecord(run, object)?.id].filter(Boolean) as string[];
         else if (target === 'primary' && object === 'company') ids = [A.primary(loc, contactRef(run), 'company')].filter(Boolean) as string[];
         else ids = A.list(loc, contactRef(run), { type: object, label: step.label || undefined }).map((l) => l.record_id);
-        if (!ids.length) return 'kein Datensatz';
+        if (!ids.length) return 'No records found';
         for (const rid of ids.slice(0, 50)) {
           if (object === 'company') updateCompany(app, loc, rid, companyInput(values), {});
           else updateRecord(app, loc, needType(loc, object), rid, { properties: values }, {});
@@ -172,9 +172,9 @@ export const objectsAutomationModule: Module = {
             else ids = [upsertRecord(app, loc, needType(loc, object), { properties: { [prop === 'display' ? 'name' : prop]: value } }).record.id];
           }
         }
-        if (!ids.length) return 'nichts gefunden';
+        if (!ids.length) return 'Nothing found';
         for (const rid of ids.slice(0, 20)) linkContact(run, step, { type: object, id: rid });
-        return `${ids.length} verknüpft`;
+        return `${ids.length} linked`;
       },
     };
 
@@ -308,7 +308,7 @@ alter table public.ghl_associations enable row level security;`,
     ];
 
     // --- MCP tools ----------------------------------------------------------------------------------
-    const LOC = { location_id: { type: 'string', description: 'Sub-Account/Projekt-ID (aus ghl_list_projects)' } };
+    const LOC = { location_id: { type: 'string', description: 'Sub-account/project ID (from ghl_list_projects)' } };
     const obj = (props: Record<string, any>, required: string[] = []) => ({ type: 'object', properties: props, required, additionalProperties: false });
     const RO = { readOnlyHint: true, openWorldHint: false };
     const W = { readOnlyHint: false, destructiveHint: false, openWorldHint: false };
@@ -318,21 +318,21 @@ alter table public.ghl_associations enable row level security;`,
       const out = s.toString();
       return out ? `?${out}` : '';
     };
-    const FILTERS = { type: 'array', description: 'Filter [{field, op: eq|neq|contains|not_contains|empty|not_empty|gt|lt|gte|lte|in, value}]; Felder: Eigenschafts-Schlüssel (Firmen: Standardfelder oder custom.<schlüssel>)', items: { type: 'object' } };
+    const FILTERS = { type: 'array', description: 'Filter [{field, op: eq|neq|contains|not_contains|empty|not_empty|gt|lt|gte|lte|in, value}]; Fields: Property key (Companies: standard fields or custom.<schlüssel>)', items: { type: 'object' } };
     const TOOLS: Tool[] = [
       {
         name: 'ghl_list_companies',
-        title: 'Firmen auflisten',
-        description: 'Firmen eines Projekts mit Domain, Branche, Phase, Zuständigem, Anzahl Kontakte/Deals und Deal-Wert. Suche, Filter und Sortierung (z. B. "-deals_value").',
+        title: 'List companies',
+        description: 'Companies within a project, showing domain, sector, phase, person responsible, number of contacts/deals and deal value. Search, filter and sort (e.g. “-deals_value”).',
         inputSchema: obj({ ...LOC, query: { type: 'string' }, industry: { type: 'string' }, lifecycle_stage: { type: 'string' }, filters: FILTERS, sort: { type: 'string' }, limit: { type: 'number' }, offset: { type: 'number' } }, ['location_id']),
         annotations: RO,
         run: (call, a) => call.api('GET', `/api/companies${qs({ q: a.query, industry: a.industry, lifecycle_stage: a.lifecycle_stage, filters: a.filters, sort: a.sort, limit: a.limit ?? 50, offset: a.offset })}`, { location: a.location_id }),
       },
       {
         name: 'ghl_upsert_company',
-        title: 'Firma anlegen/ändern',
+        title: 'Create/edit company',
         description:
-          'Legt eine Firma an oder aktualisiert sie (per id, sonst per Domain – keine Dubletten). Felder: name, domain, industry, size (1-10 … 1000+ oder Zahl), phone, website, address, postal_code, city, country, lifecycle_stage (subscriber|lead|mql|sql|opportunity|customer|evangelist|other), description, custom {schlüssel: wert}; contact_ids verknüpft Kontakte (erste Firma wird primär).',
+          'Creates or updates a company (by ID, otherwise by domain – no duplicates). Fields: name, domain, industry, size (1–10 … 1000+ or number), phone, website, address, postal_code, city, country, lifecycle_stage (subscriber|lead|mql|sql|opportunity|customer|evangelist|other), description, custom {key: value}; contact_ids links contacts (the first company is designated as the primary one).',
         inputSchema: obj(
           {
             ...LOC,
@@ -360,15 +360,15 @@ alter table public.ghl_associations enable row level security;`,
       {
         name: 'ghl_list_object_types',
         title: 'Objekttypen',
-        description: 'Eigene Objekte (benutzerdefinierte Objekte) eines Projekts mit Schlüssel (p_…), Namen, Anzeige-Eigenschaft, Eigenschaften (Typ, Pflicht, eindeutig, Optionen) und Anzahl Datensätze. Dazu die Verknüpfungs-Labels.',
+        description: 'A project’s own objects (user-defined objects) with a key (p_…), name, display property, properties (type, required, unique, options) and number of records. In addition, the relationship labels.',
         inputSchema: obj({ ...LOC }, ['location_id']),
         annotations: RO,
         run: async (call, a) => ({ types: await call.api('GET', '/api/objects', { location: a.location_id }), association_labels: await call.api('GET', '/api/association-labels', { location: a.location_id }) }),
       },
       {
         name: 'ghl_search_records',
-        title: 'Datensätze suchen',
-        description: 'Sucht Datensätze eines Objekts: object = p_… (eigenes Objekt), "company" oder "contact". query durchsucht Name/Eigenschaften; filters wie in ghl_list_companies (Felder = Eigenschafts-Schlüssel).',
+        title: 'Search records',
+        description: 'Searches for records of an object: object = p_… (own object), “company” or “contact”. The query searches by name/properties; filters as in ghl_list_companies (fields = property keys).',
         inputSchema: obj({ ...LOC, object: { type: 'string' }, query: { type: 'string' }, filters: FILTERS, sort: { type: 'string' }, limit: { type: 'number' }, offset: { type: 'number' } }, ['location_id', 'object']),
         annotations: RO,
         run: (call, a) => {
@@ -380,9 +380,9 @@ alter table public.ghl_associations enable row level security;`,
       },
       {
         name: 'ghl_upsert_record',
-        title: 'Datensatz anlegen/ändern',
+        title: 'Create/amend record',
         description:
-          'Legt einen Datensatz eines eigenen Objekts (object = p_…) an oder ändert ihn (per id, sonst per eindeutiger Eigenschaft). properties {schlüssel: wert} werden je Typ geprüft; associations [{type, id, label?, primary?}] verknüpft gleich. object = "company" leitet an ghl_upsert_company weiter.',
+          'Creates or updates a record of a specific object (object = p_…) (by ID, or otherwise by a unique property). properties {key: value} are checked according to type; associations [{type, id, label?, primary?}] link as specified. object = "company" forwards to ghl_upsert_company.',
         inputSchema: obj({ ...LOC, object: { type: 'string' }, id: { type: 'string' }, properties: { type: 'object' }, owner_id: { type: 'string' }, associations: { type: 'array', items: { type: 'object' } } }, ['location_id', 'object']),
         annotations: { ...W, idempotentHint: true },
         run: async (call, a) => {
@@ -398,7 +398,7 @@ alter table public.ghl_associations enable row level security;`,
         name: 'ghl_associate',
         title: 'Datensätze verknüpfen',
         description:
-          'Verknüpft zwei Datensätze (Typen: contact, company, opportunity, task, p_… und von Modulen registrierte wie ticket), optional mit Label (Name, z. B. "Entscheider") und primary=true (z. B. primäre Firma eines Kontakts: from=contact, to=company). remove=true löst die Verknüpfung.',
+          'Links two records (types: contact, company, opportunity, task, p_… and those registered by modules such as ticket), optionally with a label (name, e.g. ‘Decision-maker’) and primary=true (e.g. a contact’s primary company: from=contact, to=company). remove=true breaks the link.',
         inputSchema: obj({ ...LOC, from_type: { type: 'string' }, from_id: { type: 'string' }, to_type: { type: 'string' }, to_id: { type: 'string' }, label: { type: 'string' }, primary: { type: 'boolean' }, remove: { type: 'boolean' } }, ['location_id', 'from_type', 'from_id', 'to_type', 'to_id']),
         annotations: { ...W, idempotentHint: true },
         run: async (call, a) => {

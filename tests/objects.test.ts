@@ -35,14 +35,14 @@ describe('property types (pure)', () => {
     }
   });
   it('validates definitions, required and unknown keys', () => {
-    expect(() => cleanPropertyDef({ label: 'Farbe', type: 'select' })).toThrow(/Option/);
+    expect(() => cleanPropertyDef({ label: 'Farbe', type: 'select' })).toThrow(/option/);
     expect(cleanPropertyDef({ label: 'Erstzulassung am', type: 'date' }).key).toBe('erstzulassung_am');
     expect(cleanPropertyDef({ label: 'Notizen', type: 'textarea', unique: true }).unique).toBe(false);
     expect(() => cleanPropertyDef({ label: 'X', type: 'magic' })).toThrow(/Typ/);
     const defs = [cleanPropertyDef({ label: 'Kennzeichen', required: true }), cleanPropertyDef({ label: 'km', type: 'number' })];
-    expect(() => validateProps(defs, { km: 5 })).toThrow(/Pflichtfeld/);
+    expect(() => validateProps(defs, { km: 5 })).toThrow(/required field/);
     expect(validateProps(defs, { km: '7' }, { partial: true })).toEqual({ km: 7 });
-    expect(() => validateProps(defs, { kennzeichen: '' }, { partial: true })).toThrow(/Pflichtfeld/);
+    expect(() => validateProps(defs, { kennzeichen: '' }, { partial: true })).toThrow(/required field/);
     expect(() => validateProps(defs, { farbe: 'rot' }, { partial: true })).toThrow(/Unbekannte/);
   });
   it('builds filters and knows free-mail domains', () => {
@@ -86,7 +86,7 @@ describe('companies', () => {
     expect(r.data.custom).toEqual({ kundennummer: 'K-1', tier: 'A' });
     const other = (await t.api.get('/api/companies?q=Krume')).data.companies[0];
     expect((await t.api.patch(`/api/companies/${other.id}`, { custom: { kundennummer: 'K-1' } })).data.error).toMatch(/eindeutig/);
-    expect((await t.api.patch(`/api/companies/${other.id}`, { custom: { tier: 'Z' } })).data.error).toMatch(/keine Option/);
+    expect((await t.api.patch(`/api/companies/${other.id}`, { custom: { tier: 'Z' } })).data.error).toMatch(/not an option/);
     expect((await t.api.patch(`/api/companies/${other.id}`, { custom: { unbekannt: 1 } })).data.error).toMatch(/Unbekannte/);
     const f = await t.api.get(`/api/companies?filters=${encodeURIComponent(JSON.stringify([{ field: 'custom.tier', op: 'eq', value: 'A' }]))}`);
     expect(f.data.companies.map((c: any) => c.id)).toEqual([acme.id]);
@@ -116,7 +116,7 @@ describe('companies', () => {
     await t.api.patch(`/api/contacts/${ben.id}`, { company: 'Neue Firma KG' });
     await flush();
     const created = (await t.api.get('/api/companies?q=Neue')).data.companies[0];
-    expect(created).toMatchObject({ name: 'Neue Firma KG', source: 'Kontakt' });
+    expect(created).toMatchObject({ name: 'Neue Firma KG', source: 'Contact' });
     const benLinks = (await t.api.get(`/api/associations?type=contact&id=${ben.id}&to_type=company`)).data;
     expect(benLinks.map((l: any) => [l.record_id, l.primary])).toEqual([[created.id, true]]);
 
@@ -245,8 +245,8 @@ describe('custom objects', () => {
 
   it('records CRUD with validation, unique upsert and filters', async () => {
     const base = `/api/objects/${car.key}/records`;
-    expect((await t.api.post(base, { properties: { marke: 'VW' } })).data.error).toMatch(/Kennzeichen.*Pflichtfeld/);
-    expect((await t.api.post(base, { properties: { name: 'B-XY 1', marke: 'Opel' } })).data.error).toMatch(/keine Option/);
+    expect((await t.api.post(base, { properties: { marke: 'VW' } })).data.error).toMatch(/Kennzeichen.*required field/);
+    expect((await t.api.post(base, { properties: { name: 'B-XY 1', marke: 'Opel' } })).data.error).toMatch(/not an option/);
     vw = (await t.api.post(base, { properties: { name: 'B-XY 1', marke: 'vw', kilometer: '120.000', preis: '12.500,00', erstzulassung: '01.02.2020', extras: 'Klima, Navi', elektro: 'nein' } })).data;
     expect(vw).toMatchObject({ created: true, display: 'B-XY 1', properties: { marke: 'VW', kilometer: 120000, preis: 12500, erstzulassung: '2020-02-01', extras: ['Klima', 'Navi'], elektro: false } });
     await t.api.post(base, { properties: { name: 'M-EL 9', marke: 'Tesla', kilometer: 8000, elektro: true, extras: ['Navi'] } });
@@ -287,7 +287,7 @@ describe('custom objects', () => {
   it('CSV import with dedupe and errors, export', async () => {
     const r = await t.api.post(`/api/objects/${car.key}/import`, { csv: 'Kennzeichen,Marke,Kilometer\nK-AB 3,BMW,1000\nB-XY 1,VW,130000\nK-ZZ 4,Fiat,5' });
     expect(r.data).toMatchObject({ created: 1, updated: 1, skipped: 1 });
-    expect(r.data.errors[0].error).toMatch(/keine Option/);
+    expect(r.data.errors[0].error).toMatch(/not an option/);
     const csv = (await t.api.get(`/api/objects/${car.key}/export.csv`)).data;
     expect(csv).toContain('Kennzeichen,Marke');
     expect(csv).toContain('K-AB 3');
@@ -494,7 +494,7 @@ describe('permissions, API keys and MCP', () => {
     const link = await call('ghl_associate', { location_id: loc, from_type: 'p_fahrzeuge', from_id: rec.id, to_type: 'company', to_id: co.id });
     expect(link.id).toBeTruthy();
     expect(await call('ghl_associate', { location_id: loc, from_type: 'p_fahrzeuge', from_id: rec.id, to_type: 'company', to_id: co.id, remove: true })).toMatchObject({ removed: true });
-    await expect(call('ghl_upsert_record', { location_id: loc, object: 'p_fahrzeuge', properties: { name: 'MCP 2', marke: 'Trabant' } })).rejects.toThrow(/keine Option/);
+    await expect(call('ghl_upsert_record', { location_id: loc, object: 'p_fahrzeuge', properties: { name: 'MCP 2', marke: 'Trabant' } })).rejects.toThrow(/not an option/);
   });
 
   it('mirrors companies, records and associations to Supabase', async () => {

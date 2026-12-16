@@ -124,10 +124,10 @@ export const pmPortalModule: Module = {
         const tiles = list
           .map((x) => {
             const pr = progressOf(x.id);
-            return `<a class="pj-tile" style="--pc:${escapeHtml(x.color)}" href="${base(p)}/${encodeURIComponent(x.id)}"><h2>${escapeHtml(x.name)}</h2>${x.description ? `<div class="muted small">${escapeHtml(String(x.description).slice(0, 160))}</div>` : ''}<div class="bar"><i style="width:${pr.pct}%"></i></div><div class="pj-meta"><span>${pr.done} von ${pr.total} Aufgaben erledigt</span>${x.due_at ? `<span>bis ${day(p, x.due_at)}</span>` : ''}</div></a>`;
+            return `<a class="pj-tile" style="--pc:${escapeHtml(x.color)}" href="${base(p)}/${encodeURIComponent(x.id)}"><h2>${escapeHtml(x.name)}</h2>${x.description ? `<div class="muted small">${escapeHtml(String(x.description).slice(0, 160))}</div>` : ''}<div class="bar"><i style="width:${pr.pct}%"></i></div><div class="pj-meta"><span>${pr.done} of ${pr.total} tasks completed</span>${x.due_at ? `<span>due ${day(p, x.due_at)}</span>` : ''}</div></a>`;
           })
           .join('');
-        return frame(p, m, 'Meine Projekte', `<div class="crumb"><a href="${p.base}">Start</a></div><h1>Meine Projekte</h1><p class="muted" style="margin:0 0 20px">So weit sind deine Projekte – immer aktuell.</p>${tiles ? `<div class="pj-grid">${tiles}</div>` : '<div class="panel empty"><h2>Noch kein Projekt freigegeben</h2><p class="muted">Sobald wir ein Projekt mit dir teilen, siehst du es hier.</p></div>'}`);
+        return frame(p, m, 'My projects', `<div class="crumb"><a href="${p.base}">Home</a></div><h1>My projects</h1><p class="muted" style="margin:0 0 20px">Progress on your projects – always up to date.</p>${tiles ? `<div class="pj-grid">${tiles}</div>` : '<div class="panel empty"><h2>No projects shared yet</h2><p class="muted">As soon as we share a project with you, you will see it here.</p></div>'}`);
       }),
     );
 
@@ -148,12 +148,12 @@ export const pmPortalModule: Module = {
         const card = (t: any) => {
           const s = subs.get(t.id);
           const who = (assignee.get(t.id) ?? []).map((u) => names.get(u)).filter(Boolean).join(', ');
-          return `<div class="pj-task${t.done ? ' done' : ''}"><strong>${t.milestone ? '◆ ' : ''}${escapeHtml(t.title)}</strong><div class="m">${t.due_at ? `<span class="${late(t) ? 'pj-late' : ''}">${t.milestone ? 'am' : 'bis'} ${day(p, t.due_at)}</span>` : ''}${s ? `<span>${s.d}/${s.n} Unteraufgaben</span>` : ''}${who ? `<span>${escapeHtml(who)}</span>` : ''}</div></div>`;
+          return `<div class="pj-task${t.done ? ' done' : ''}"><strong>${t.milestone ? '◆ ' : ''}${escapeHtml(t.title)}</strong><div class="m">${t.due_at ? `<span class="${late(t) ? 'pj-late' : ''}">${t.milestone ? 'on' : 'by'} ${day(p, t.due_at)}</span>` : ''}${s ? `<span>${s.d}/${s.n} subtasks</span>` : ''}${who ? `<span>${escapeHtml(who)}</span>` : ''}</div></div>`;
         };
         const cols = statuses
           .map((st) => {
             const list = tasks.filter((t) => t.status_id === st.id);
-            return `<div class="pj-col" style="--sc:${escapeHtml(st.color)}"><h3><span style="color:var(--text)"><i></i>${escapeHtml(st.name)}</span><span>${list.length}</span></h3>${list.map(card).join('') || '<div class="muted small" style="padding:4px 6px">Nichts</div>'}</div>`;
+            return `<div class="pj-col" style="--sc:${escapeHtml(st.color)}"><h3><span style="color:var(--text)"><i></i>${escapeHtml(st.name)}</span><span>${list.length}</span></h3>${list.map(card).join('') || '<div class="muted small" style="padding:4px 6px">Nothing</div>'}</div>`;
           })
           .join('');
         const milestones = tasks

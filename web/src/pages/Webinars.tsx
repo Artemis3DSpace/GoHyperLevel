@@ -17,7 +17,7 @@ function NewWebinar({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const create = async () => {
     setBusy(true);
-    const w = await act(() => api.post('/api/webinars', { title, presenter_name: presenter }), 'Webinar angelegt');
+    const w = await act(() => api.post('/api/webinars', { title, presenter_name: presenter }), 'Webinar created');
     setBusy(false);
     if (w) {
       onClose();
@@ -31,10 +31,10 @@ function NewWebinar({ onClose }: { onClose: () => void }) {
       footer={
         <>
           <button className="btn secondary" onClick={onClose}>
-            Abbrechen
+            Cancel
           </button>
           <button className="btn" disabled={!title.trim() || busy} onClick={create}>
-            Anlegen
+            Create
           </button>
         </>
       }
@@ -45,11 +45,11 @@ function NewWebinar({ onClose }: { onClose: () => void }) {
           if (title.trim() && !busy) void create();
         }}
       >
-        <Field label="Titel *" hint="Video, Termine and Texte richtest du danach in Editor a. a neues Webinar is only a Entwurf – niemand sieht es.">
-          <Input value={title} onChange={setTitle} autoFocus maxLength={160} placeholder="Mehr Kunden mit automatisierten Webinaren" data-tour="webinar-new-title" />
+        <Field label="Title *" hint="You’ll add the video, dates and text in the editor next. A new webinar starts as a draft – nobody will see it.">
+          <Input value={title} onChange={setTitle} autoFocus maxLength={160} placeholder="More customers with automated webinars" data-tour="webinar-new-title" />
         </Field>
-        <Field label="Vortragende:r (optional)">
-          <Input value={presenter} onChange={setPresenter} placeholder="Erika Muster" />
+        <Field label="Presenter (optional)">
+          <Input value={presenter} onChange={setPresenter} placeholder="Jane Smith" />
         </Field>
       </form>
     </Modal>
@@ -65,16 +65,16 @@ function WebinarList() {
   const { data, loading, error, reload } = useLoad(() => api.get<any[]>('/api/webinars'), []);
   const [creating, setCreating] = useState(false);
   const duplicate = async (w: any) => {
-    const r = await act(() => api.post(`/api/webinars/${w.id}/duplicate`), 'Kopie angelegt (als Entwurf)');
+    const r = await act(() => api.post(`/api/webinars/${w.id}/duplicate`), 'Copy created (as a draft)');
     if (r) navigate(`webinars/${r.id}`);
   };
   const remove = async (w: any) => {
-    if (!confirmAsk(`„${w.title}“ mit allen Anmeldungen und Auswertungen löschen?`)) return;
+    if (!confirmAsk(`Delete ‘${w.title}’ along with all logins and reports?`)) return;
     if (await act(() => api.del(`/api/webinars/${w.id}`), 'Deleted')) reload();
   };
   return (
     <>
-      <PageHead title="Webinars" sub="the Video läuft to Termin – for alle Angemeldeten zur gleichen Zeit. with Anmeldeseite, Erinnerungen, Fragen, Umfragen and Angebot.">
+      <PageHead title="Webinars" sub="The video plays on schedule – for all registrants at the same time. With registration page, reminders, questions, polls and offer.">
         <button className="btn" data-tour="webinars-new" onClick={() => setCreating(true)}>
           <Icon name="webinar" /> New webinar
         </button>
@@ -92,7 +92,7 @@ function WebinarList() {
             </button>
           }
         >
-          Noch kein Webinar. Lade ein Video hoch, wähle Termine – und lass dich von der Seite anmelden.
+          No webinar yet. Upload a video, pick dates – and let the page handle registrations.
         </Empty>
       ) : (
         <div className="table-wrap" data-tour="webinars-list">
@@ -101,10 +101,10 @@ function WebinarList() {
               <tr>
                 <th>Webinar</th>
                 <th>Status</th>
-                <th>Nächster Termin</th>
-                <th className="num">Anmeldungen</th>
-                <th className="num">Teilgenommen</th>
-                <th>Geändert</th>
+                <th>Next session</th>
+                <th className="num">Registrations</th>
+                <th className="num">Attended</th>
+                <th>Updated</th>
                 <th />
               </tr>
             </thead>
@@ -118,7 +118,7 @@ function WebinarList() {
                     <div className="muted small">{w.presenter_name || '–'}</div>
                   </td>
                   <td>{w.status === 'published' ? <Badge tone="green">Veröffentlicht</Badge> : <Badge>Entwurf</Badge>}</td>
-                  <td>{w.next_session ? fmtSession(w.next_session, '') : w.status === 'published' ? 'Sofort / Just in time' : '–'}</td>
+                  <td>{w.next_session ? fmtSession(w.next_session, '') : w.status === 'published' ? 'Immediately / Just in time' : '–'}</td>
                   <td className="num">
                     {w.registrations}
                     {w.upcoming_registrations ? <span className="muted small"> ({w.upcoming_registrations} offen)</span> : null}
@@ -131,7 +131,7 @@ function WebinarList() {
                       <button className="btn small secondary" onClick={() => duplicate(w)}>
                         Kopieren
                       </button>
-                      <button className="icon-btn" aria-label={`${w.title} löschen`} onClick={() => remove(w)}>
+                      <button className="icon-btn" aria-label={`Delete ${w.title}`} onClick={() => remove(w)}>
                         <Icon name="trash" size={15} />
                       </button>
                     </div>

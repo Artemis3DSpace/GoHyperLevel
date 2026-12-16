@@ -152,15 +152,15 @@ export const pmModule: Module = {
         table: 'tasks',
         get: (loc: string, rid: string) => {
           const t = db.get('SELECT id, title, due_at, done FROM tasks WHERE id = ? AND location_id = ?', rid, loc);
-          return t ? { id: t.id, name: t.title, sub: t.done ? 'erledigt' : t.due_at ? `fällig ${t.due_at.slice(0, 10)}` : 'offen', link: `pm/task/${t.id}` } : undefined;
+          return t ? { id: t.id, name: t.title, sub: t.done ? 'erledigt' : t.due_at ? `due ${t.due_at.slice(0, 10)}` : 'offen', link: `pm/task/${t.id}` } : undefined;
         },
         search: (loc: string, q: string, limit: number) =>
           db.all('SELECT id, title, done FROM tasks WHERE location_id = ? AND title LIKE ? ORDER BY done, created_at DESC LIMIT ?', loc, `%${q}%`, limit).map((t) => ({ id: t.id, name: t.title, sub: t.done ? 'erledigt' : 'offen' })),
       });
       assoc.registerType({
         type: 'pm_project',
-        label: 'Projekt (Planung)',
-        plural: 'Projekte (Planung)',
+        label: 'Project (Planning)',
+        plural: 'Projects (Planning)',
         icon: 'kanban',
         table: 'pm_projects',
         get: (loc: string, rid: string) => {
