@@ -56,11 +56,16 @@
     "fusion:english-verify": "node scripts/fusion-english-overlay.mjs && node scripts/fusion-english-audit.mjs --strict"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.7",
+    "@tanstack/react-table": "^9.3.1",
+    "@tanstack/react-virtual": "^3.15.1",
     "@twilio/voice-sdk": "^2.18.5",
+    "drizzle-orm": "^0.45.4",
     "esbuild-wasm": "^0.28.2",
     "imapflow": "^1.7.8",
     "mailparser": "^3.9.33",
     "nodemailer": "^10.0.13",
+    "postgres": "^4.3.0",
     "qrcode": "^1.5.4",
     "react": "^19.0.0",
     "react-dom": "^19.0.0"
@@ -74,6 +79,7 @@
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^5.0.0",
     "concurrently": "^9.1.0",
+    "drizzle-kit": "^0.31.11",
     "esbuild": "^0.28.0",
     "lucide-react": "^1.51.0",
     "tsx": "^4.19.0",

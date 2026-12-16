@@ -1,6 +1,9 @@
 import { useEffect, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Icon, channelIcon } from '../icons';
-import { api, d, dt, euro, msgStatus, name } from '../api';
+import { api, currentLocation, d, dt, euro, msgStatus, name } from '../api';
+import { scopedQueryKey } from '../query-foundation';
+import { useSession } from '../session';
 import { ElsewhereHint } from './AgencyLists';
 import { AiComposerAddon } from './AiAssistant';
 import { MessageMedia, useMetaComposer, type ExtraChannel } from './MetaInbox';
@@ -196,6 +199,7 @@ function BulkBar({ ids, onDone, workflows }: { ids: string[]; onDone: () => void
 
 export function Contacts() {
   const t = useT('contacts');
+  const session = useSession();
   // The contact that is open next to the list (iPad): its row is marked.
   const route = useRoute();
   const openId = route[0] === 'contacts' ? route[1] : undefined;
@@ -225,7 +229,15 @@ export function Contacts() {
     return () => clearTimeout(timer);
   }, [q]);
   const qs = `q=${encodeURIComponent(debounced)}${tag ? `&tag=${encodeURIComponent(tag)}` : ''}${attrQs(attr)}${companyQs(company)}${scoreQs(score)}${health ? `&health=${health}` : ''}${followUpQs(followUp, !!debounced)}${sort ? `&sort=${encodeURIComponent(sort)}${dir ? `&dir=${dir}` : ''}` : ''}`;
-  const { data, loading, reload } = useLoad(() => api.get(`/api/contacts?${qs}&limit=50&offset=${page * 50}`), [qs, page]);
+  const { data, isFetching: loading, refetch: reload } = useQuery({
+    queryKey: scopedQueryKey(session.user.id, session.locationId, 'contacts', qs, page),
+    queryFn: async () => {
+      if (currentLocation() !== session.locationId) throw new Error('Location changed');
+      const result = await api.get(`/api/contacts?${qs}&limit=50&offset=${page * 50}`);
+      if (currentLocation() !== session.locationId) throw new Error('Location changed');
+      return result;
+    },
+  });
   const all = data?.contacts ?? [];
   const leadScores = useLeadScores(all.map((c: any) => c.id));
   const scores = useHealthScores(all.map((c: any) => c.id));
