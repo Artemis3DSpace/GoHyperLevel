@@ -261,7 +261,7 @@ export async function sendConfirmation(app: App, w: Webinar, reg: Registration) 
 
 /** Asked to send the confirmation again (e.g. somebody registers twice): at most once in ten minutes. */
 export async function resendConfirmation(app: App, w: Webinar, reg: Registration): Promise<boolean> {
-  const last = app.db.get<{ sent_at: string }>(`SELECT sent_at FROM webinar_reminders WHERE registration_id = ? AND key = 'confirmation' AND channel = 'email'`, reg.id);
+  const last = (await app.db.get<{ sent_at: string }>("SELECT sent_at FROM webinar_reminders WHERE registration_id = /*pghl-bind*/? AND key = 'confirmation' AND channel = 'email'", reg.id));
   if (last && nowOf(app).getTime() - Date.parse(last.sent_at) < 10 * 60_000) return false;
   await sendConfirmation(app, w, reg);
   return true;

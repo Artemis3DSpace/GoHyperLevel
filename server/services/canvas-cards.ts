@@ -6,6 +6,7 @@
  */
 
 import type { App } from '../core/app.js';
+import { runSynchronousGuards } from '../core/guards.js';
 import { HttpError, type Ctx } from '../core/http.js';
 import { parseJson } from '../core/db.js';
 import type { CardData } from './canvas-render.js';
@@ -30,7 +31,7 @@ export function areaAllowed(app: App, ctx: Ctx, path: string, method = 'GET'): b
   const url = new URL(path, 'http://local');
   const sub: Ctx = { ...ctx, method, url, path: url.pathname, query: url.searchParams, params: {}, body: {}, rawBody: '' };
   try {
-    for (const g of app.guards) g(sub, 'location');
+    runSynchronousGuards(app, sub, 'location');
     return true;
   } catch (e) {
     if (e instanceof HttpError) return false;

@@ -138,7 +138,7 @@ export async function sendFollowups(app: App, at = new Date()): Promise<number> 
 
 /** The "we missed you" message when an appointment is set to "nicht erschienen" (once per start time). */
 export async function sendNoShow(app: App, appointment: { id: string }, at = new Date()): Promise<boolean> {
-  const a = app.db.get<any>('SELECT * FROM appointments WHERE id = ?', appointment.id);
+  const a = (await app.db.get<any>("SELECT * FROM appointments WHERE id = /*pghl-bind*/?", appointment.id));
   if (!a || a.status !== 'noshow' || !a.contact_id || Date.parse(a.start_at) > at.getTime()) return false;
   const cal = calOf(app, a.calendar_id);
   const n: AfterMessage | undefined = cal?.settings.noshow;

@@ -122,7 +122,7 @@ export const receiptOut = (r: ReceiptRow) => ({ ...r, reverse_charge: !!r.revers
 const FIELD_COLS = ['supplier', 'supplier_vat_id', 'invoice_no', 'invoice_date', 'due_date', 'currency', 'net_cents', 'vat_cents', 'gross_cents', 'vat_rate', 'reverse_charge', 'credit_note', 'iban', 'account'] as const;
 
 /** Writes extracted values into the receipt – only into fields that are still empty, unless `force`. */
-function applyExtraction(app: App, locationId: string, receiptId: string, ex: Extraction, opts: { force?: boolean; status?: boolean } = {}) {
+async function applyExtraction(app: App, locationId: string, receiptId: string, ex: Extraction, opts: { force?: boolean; status?: boolean } = {}) {
   const r = app.db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', receiptId, locationId);
   if (!r || r.status === 'booked' || r.status === 'discarded') return;
   const patch: Record<string, any> = {};
@@ -139,7 +139,7 @@ function applyExtraction(app: App, locationId: string, receiptId: string, ex: Ex
   const supplier = String(patch.supplier ?? r.supplier);
   if (!patch.account && !r.account && supplier) {
     const chart = chartMap(app, locationId);
-    const sug = suggestAccount(app, locationId, supplier, '', getSettings(app, locationId).standard, chart);
+    const sug = (await suggestAccount(app, locationId, supplier, '', getSettings(app, locationId).standard, chart));
     if (sug) {
       patch.account = sug.account;
       ex = { ...ex, warnings: ex.warnings, note: [ex.note, `Konto: ${sug.reason}`].filter(Boolean).join(' – ') };
@@ -179,7 +179,7 @@ export const receiptsModule: Module = {
         if (parsed) ex = { ...parsed, method: 'zugferd' };
       }
       if (ex) {
-        applyExtraction(app, loc, receiptId, ex, { force: opts.force });
+        (await applyExtraction(app, loc, receiptId, ex, { force: opts.force }));
         return ex;
       }
       if (XML_TYPES.has(d.mime)) {
@@ -192,7 +192,7 @@ export const receiptsModule: Module = {
       }
       const ai = await extractWithAi(app, loc, { mime: d.mime, data, name: d.name }, [...chartMap(app, loc).values()]);
       if (ai.extraction) {
-        applyExtraction(app, loc, receiptId, ai.extraction, { force: opts.force });
+        (await applyExtraction(app, loc, receiptId, ai.extraction, { force: opts.force }));
         return ai.extraction;
       }
       db.run('UPDATE acc_receipts SET extraction = ?, updated_at = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'manual', warnings: [], note: ai.unavailable }), now(), receiptId);

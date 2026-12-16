@@ -307,14 +307,14 @@ export const supplierKey = (s: string) =>
     .slice(0, 60);
 
 /** Expense account for a receipt: what this supplier was booked on before, else keywords, else nothing. */
-export function suggestAccount(app: App, locationId: string, supplier: string, text: string, standard: Standard, chart: Map<string, AccountRow>): { account: string; reason: string } | null {
+export async function suggestAccount(app: App, locationId: string, supplier: string, text: string, standard: Standard, chart: Map<string, AccountRow>): Promise<{ account: string; reason: string } | null> {
   const key = supplierKey(supplier);
   if (key) {
-    const prev = app.db.get<{ account: string; n: number }>(
-      `SELECT account, COUNT(*) AS n FROM acc_receipts WHERE location_id = ? AND supplier_key = ? AND status = 'booked' AND account != '' GROUP BY account ORDER BY n DESC, MAX(updated_at) DESC LIMIT 1`,
+    const prev = (await app.db.get<{ account: string; n: number }>(
+      "SELECT account, COUNT(*) AS n FROM acc_receipts WHERE location_id = /*pghl-bind*/? AND supplier_key = /*pghl-bind*/? AND status = 'booked' AND account <> '' GROUP BY account ORDER BY n DESC NULLS LAST, MAX(updated_at) DESC NULLS LAST LIMIT 1",
       locationId,
       key,
-    );
+    ));
     if (prev && chart.get(prev.account)?.active) return { account: prev.account, reason: `bisher bei „${supplier}“ so gebucht (${prev.n}×)` };
   }
   const hint = hintAccount(standard, `${supplier} ${text}`);

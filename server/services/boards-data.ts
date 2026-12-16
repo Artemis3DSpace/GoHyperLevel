@@ -6,6 +6,7 @@
  */
 
 import type { App } from '../core/app.js';
+import { runSynchronousGuards } from '../core/guards.js';
 import { HttpError, type Ctx } from '../core/http.js';
 import { callRoute } from './route-call.js';
 import type { BoardSpec, WidgetInst } from './boards-model.js';
@@ -21,7 +22,7 @@ export function denial(app: App, ctx: Ctx, path: string): string | null {
   const url = new URL(path, 'http://local');
   const sub: Ctx = { ...ctx, method: 'GET', url, path: url.pathname, query: url.searchParams, params: {}, body: {}, rawBody: '' };
   try {
-    for (const g of app.guards) g(sub, 'location');
+    runSynchronousGuards(app, sub, 'location');
     return null;
   } catch (e) {
     if (e instanceof HttpError) return e.message;

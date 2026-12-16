@@ -30,14 +30,14 @@ export async function callRoute(app: App, parent: Ctx, method: string, path: str
     const u = ctx.user;
     if (!u || parent.via === 'api_key') throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
     if (u.role !== 'admin' && !u.locations.includes(ctx.locationId)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
-    if (!app.db.get('SELECT id FROM locations WHERE id = ?', ctx.locationId)) throw new HttpError(404, 'Sub-Account nicht gefunden');
+    if (!(await app.db.get("SELECT id FROM locations WHERE id = /*pghl-bind*/?", ctx.locationId))) throw new HttpError(404, 'Sub-Account nicht gefunden');
   }
-  if (auth !== 'public') for (const g of app.guards) g(ctx, auth);
+  if (auth !== 'public') for (const g of app.guards) await g(ctx, auth);
   const result = await found.route.handler(ctx);
   if (method !== 'GET' && auth !== 'public' && !opts.quiet) {
     for (const fn of app.afterWrite) {
       try {
-        fn(ctx, found.route, result);
+        await fn(ctx, found.route, result);
       } catch (e) {
         console.error('[afterWrite]', e);
       }

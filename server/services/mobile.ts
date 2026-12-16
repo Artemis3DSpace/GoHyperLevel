@@ -1,4 +1,5 @@
 import type { App } from '../core/app.js';
+import { runSynchronousGuards } from '../core/guards.js';
 import { HttpError, bad, notFound, type Ctx } from '../core/http.js';
 import { ymdInTz, zonedToUtc, addDaysYmd } from '../core/time.js';
 
@@ -50,7 +51,7 @@ function subCtx(ctx: Ctx, method: string, url: URL, params: Record<string, strin
 export function checkArea(app: App, ctx: Ctx, locationId: string, area: Area, method = 'GET') {
   const url = new URL(PROBE[area], 'http://local');
   const sub = subCtx(ctx, method, url, {}, undefined, locationId);
-  for (const g of app.guards) g(sub, 'location');
+  runSynchronousGuards(app, sub, 'location');
 }
 
 export function mayUse(app: App, ctx: Ctx, locationId: string, area: Area): boolean {
@@ -135,15 +136,15 @@ export async function callRoute<T = any>(app: App, ctx: Ctx, method: string, pat
     locationId = opts.locationId ?? '';
     if (!locationId) throw bad('Kein Sub-Account gewählt');
     if (user.role !== 'admin' && !user.locations.includes(locationId)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
-    if (!app.db.get('SELECT id FROM locations WHERE id = ?', locationId)) throw notFound('Sub-Account nicht gefunden');
+    if (!(await app.db.get("SELECT id FROM locations WHERE id = /*pghl-bind*/?", locationId))) throw notFound('Sub-Account nicht gefunden');
   }
   const sub = subCtx(ctx, method, url, found.params, opts.body, locationId);
-  if (route.auth !== 'public') for (const g of app.guards) g(sub, route.auth);
+  if (route.auth !== 'public') for (const g of app.guards) await g(sub, route.auth);
   const result = await route.handler(sub);
   if (method !== 'GET' && route.auth !== 'public') {
     for (const fn of app.afterWrite) {
       try {
-        fn(sub, route, result);
+        await fn(sub, route, result);
       } catch (e) {
         console.error('[afterWrite]', e);
       }

@@ -13,9 +13,18 @@ describe.skipIf(!isolated)('PostgreSQL asynchronous contract', () => {
   it('binds values, preserves scopes, counts writes, serializes JSON and rolls back nested and outer transactions', async () => {
     await expect(db.tx(async outer => {
       const server = await outer.get(sql`SELECT current_database() AS name`);
+      const injection = "x'); SELECT 2; --";
+      expect(await outer.get("SELECT /*pghl-bind*/?::text AS value, '?'::text AS literal", injection)).toEqual({ value: injection, literal: '?' });
+      await expect(outer.get('SELECT ?::text', injection)).rejects.toThrow('Unmarked question mark');
+      await expect(outer.get('SELECT /*pghl-bind*/?::text')).rejects.toThrow('Not enough SQL parameters');
+      await expect(outer.get('SELECT 1', injection)).rejects.toThrow('Too many SQL parameters');
       expect(server?.name).toMatch(/^pghl_migration_/);
       await outer.execute(sql`CREATE TEMP TABLE pghl_contract_probe (id text PRIMARY KEY, location_id text NOT NULL, body text, enabled integer)`);
       const table = ['pg_temp', 'pghl_contract_probe'] as const;
+      expect(await outer.run('INSERT INTO pg_temp.pghl_contract_probe (id, location_id) VALUES (/*pghl-bind*/?, /*pghl-bind*/?)', 'raw', 'a')).toEqual({ changes: 1 });
+      expect(await outer.run('UPDATE pg_temp.pghl_contract_probe SET enabled = /*pghl-bind*/? WHERE id = /*pghl-bind*/? AND location_id = /*pghl-bind*/?', 1, 'raw', 'b')).toEqual({ changes: 0 });
+      expect(await outer.run('UPDATE pg_temp.pghl_contract_probe SET enabled = /*pghl-bind*/? WHERE id = /*pghl-bind*/? AND location_id = /*pghl-bind*/?', 1, 'raw', 'a')).toEqual({ changes: 1 });
+      expect(await outer.run('DELETE FROM pg_temp.pghl_contract_probe WHERE id = /*pghl-bind*/?', 'raw')).toEqual({ changes: 1 });
       const payload = "Robert'); SELECT 99; --";
       expect(await outer.insert(table, { id: 'one', location_id: 'a', body: { payload }, enabled: true })).toEqual({ changes: 1 });
       expect(await outer.update(table, 'one', { enabled: false }, 'b')).toBe(0);

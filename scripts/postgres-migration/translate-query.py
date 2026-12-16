@@ -1,0 +1,36 @@
+#!/usr/bin/env python3
+"""Translate a conservative static SELECT; emit compiler-marked bound parameters."""
+import json, sys
+import sqlglot
+from sqlglot import Dialect, exp
+from sqlglot.errors import ErrorLevel
+from translate import numbered_parameters
+
+request = json.load(sys.stdin)
+source = request['sql']
+numbered, parameter_count = numbered_parameters(source)
+tree = sqlglot.parse_one(source, read='sqlite')
+allowed = {'Select', 'Column', 'Identifier', 'From', 'Table', 'Where', 'And', 'EQ', 'NEQ', 'Literal', 'Count', 'Star', 'Alias', 'Group', 'Order', 'Ordered', 'Max', 'Limit', 'Placeholder', 'Insert', 'Update', 'Delete', 'Schema', 'Tuple', 'Values', 'Or', 'Paren', 'Is', 'Null', 'LTE', 'LT', 'In', 'Coalesce'}
+unknown = sorted({type(node).__name__ for node in tree.walk()} - allowed)
+if not isinstance(tree, (exp.Select, exp.Insert, exp.Update, exp.Delete)) or unknown:
+    raise ValueError('UNSUPPORTED_SQL_AST:' + ','.join(unknown))
+if isinstance(tree, exp.Insert) and (tree.args.get('alternative') or tree.args.get('conflict') or tree.args.get('returning')):
+    raise ValueError('UNSAFE_INSERT_CONFLICT_SEMANTICS')
+if isinstance(tree, (exp.Update, exp.Delete)) and not tree.args.get('where'):
+    raise ValueError('UNSCOPED_MUTATION')
+translated = sqlglot.transpile(numbered, read='sqlite', write='postgres', unsupported_level=ErrorLevel.RAISE)
+if len(translated) != 1:
+    raise ValueError('MULTIPLE_STATEMENTS')
+result = translated[0]
+tokens = Dialect.get_or_raise('postgres').tokenize(result)
+positions = []
+for i, token in enumerate(tokens):
+    if token.token_type.name == 'PARAMETER':
+        if i + 1 >= len(tokens) or tokens[i + 1].token_type.name != 'NUMBER' or tokens[i + 1].start != token.end + 1:
+            raise ValueError('UNSUPPORTED_PARAMETER')
+        positions.append((token.start, tokens[i + 1].end, int(tokens[i + 1].text)))
+if [n for _, _, n in positions] != list(range(1, parameter_count + 1)):
+    raise ValueError('PARAMETER_ORDER_CHANGED')
+for start, end, _ in reversed(positions):
+    result = result[:start] + '/*pghl-bind*/?' + result[end + 1:]
+print(json.dumps({'sql': result, 'parameters': len(positions), 'classification': 'conditional', 'reason': 'POSTGRES_RESULT_TYPES_REQUIRE_RUNTIME_VERIFICATION'}))

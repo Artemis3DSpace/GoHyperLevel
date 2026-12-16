@@ -126,7 +126,7 @@ export async function createVideo(app: App, kind: Video, appt: any, cal: Calenda
 export async function resolvePending(app: App, appt: any): Promise<string> {
   const ref: VideoRef | undefined = typeof appt.video_ref === 'string' ? JSON.parse(appt.video_ref || 'null') : appt.video_ref;
   if (!ref || ref.provider !== 'meet' || !ref.connection_id || !ref.event_id) return '';
-  const conn = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE id = ? AND status = 'ok'`, ref.connection_id), ['settings']) as Conn | undefined;
+  const conn = parseJson((await app.db.get<any>("SELECT * FROM oauth_connections WHERE id = /*pghl-bind*/? AND status = 'ok'", ref.connection_id)), ['settings']) as Conn | undefined;
   if (!conn) return '';
   const g = await call(app, conn, `${GOOGLE}/calendars/${encodeURIComponent(ref.calendar_id || 'primary')}/events/${encodeURIComponent(ref.event_id)}?conferenceDataVersion=1`, {}, [404]);
   return meetLink(g.json);
@@ -136,7 +136,7 @@ export async function resolvePending(app: App, appt: any): Promise<string> {
 export async function moveVideo(app: App, appt: any): Promise<void> {
   const ref: VideoRef | undefined = typeof appt.video_ref === 'string' ? JSON.parse(appt.video_ref || 'null') : appt.video_ref;
   if (!ref?.connection_id || !ref.event_id) return;
-  const conn = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE id = ? AND status = 'ok'`, ref.connection_id), ['settings']) as Conn | undefined;
+  const conn = parseJson((await app.db.get<any>("SELECT * FROM oauth_connections WHERE id = /*pghl-bind*/? AND status = 'ok'", ref.connection_id)), ['settings']) as Conn | undefined;
   if (!conn) return;
   if (ref.provider === 'meet') await call(app, conn, `${GOOGLE}/calendars/${encodeURIComponent(ref.calendar_id || 'primary')}/events/${encodeURIComponent(ref.event_id)}?sendUpdates=none`, { method: 'PATCH', body: { start: { dateTime: appt.start_at }, end: { dateTime: appt.end_at } } }, [404, 410]);
   else if (ref.provider === 'teams') await call(app, conn, `${GRAPH}/me/events/${encodeURIComponent(ref.event_id)}`, { method: 'PATCH', body: { start: { dateTime: appt.start_at.replace(/\.\d{3}Z$/, '').replace(/Z$/, ''), timeZone: 'UTC' }, end: { dateTime: appt.end_at.replace(/\.\d{3}Z$/, '').replace(/Z$/, ''), timeZone: 'UTC' } } }, [404]);
@@ -146,7 +146,7 @@ export async function moveVideo(app: App, appt: any): Promise<void> {
 export async function removeVideo(app: App, appt: any): Promise<void> {
   const ref: VideoRef | undefined = typeof appt.video_ref === 'string' ? JSON.parse(appt.video_ref || 'null') : appt.video_ref;
   if (!ref?.connection_id || !ref.event_id) return;
-  const conn = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE id = ? AND status = 'ok'`, ref.connection_id), ['settings']) as Conn | undefined;
+  const conn = parseJson((await app.db.get<any>("SELECT * FROM oauth_connections WHERE id = /*pghl-bind*/? AND status = 'ok'", ref.connection_id)), ['settings']) as Conn | undefined;
   if (!conn) return;
   if (ref.provider === 'meet') await call(app, conn, `${GOOGLE}/calendars/${encodeURIComponent(ref.calendar_id || 'primary')}/events/${encodeURIComponent(ref.event_id)}?sendUpdates=none`, { method: 'DELETE' }, [404, 410]);
   else if (ref.provider === 'teams') await call(app, conn, `${GRAPH}/me/events/${encodeURIComponent(ref.event_id)}`, { method: 'DELETE' }, [404]);

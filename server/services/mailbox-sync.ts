@@ -667,11 +667,11 @@ export function kickSync(app: App, mailboxId: string) {
 
 /** Background pass: mailboxes whose time has come (push marks them due), oldest first, a few per tick. */
 export async function syncDue(app: App, limit = 3): Promise<void> {
-  const rows = app.db.all<{ id: string; status: string; last_error: string | null }>(
-    `SELECT id, status, last_error FROM mailboxes WHERE enabled = 1 AND access != 'send' AND (sync_due = 1 OR next_sync_at IS NULL OR next_sync_at <= ?) ORDER BY COALESCE(next_sync_at, '') LIMIT ?`,
+  const rows = (await app.db.all<{ id: string; status: string; last_error: string | null }>(
+    "SELECT id, status, last_error FROM mailboxes WHERE enabled = 1 AND access <> 'send' AND (sync_due = 1 OR next_sync_at IS NULL OR next_sync_at <= /*pghl-bind*/?) ORDER BY COALESCE(next_sync_at, '') NULLS FIRST LIMIT /*pghl-bind*/?",
     now(),
     limit * 3,
-  );
+  ));
   let n = 0;
   for (const r of rows) {
     if (n >= limit) break;

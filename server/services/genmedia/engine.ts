@@ -617,7 +617,7 @@ async function applyTarget(app: App, job: any) {
 
 /** The jobs due for a poll (or a first submit, or a retry). */
 export async function pollDue(app: App, limit = 20) {
-  const due = app.db.all(`SELECT id FROM genmedia_jobs WHERE status IN ('queued','running') AND (next_run_at IS NULL OR next_run_at <= ?) AND (lease_until IS NULL OR lease_until < ?) ORDER BY next_run_at LIMIT ?`, now(), now(), limit);
+  const due = (await app.db.all("SELECT id FROM genmedia_jobs WHERE status IN ('queued', 'running') AND (next_run_at IS NULL OR next_run_at <= /*pghl-bind*/?) AND (lease_until IS NULL OR lease_until < /*pghl-bind*/?) ORDER BY next_run_at NULLS FIRST LIMIT /*pghl-bind*/?", now(), now(), limit));
   for (const r of due) await processJob(app, r.id);
 }
 

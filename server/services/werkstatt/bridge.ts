@@ -204,8 +204,8 @@ export class Bridge {
 
 /** Deletes what a plugin created through the bridge (uninstall with „Daten entfernen“), as the user asking. Returns counts. */
 export async function removeCreated(app: App, pluginId: string, locationId: string, user: User, baseCtx?: Ctx): Promise<{ removed: number; failed: number }> {
-  const rows = app.db.all<{ id: string; ref: string }>('SELECT id, ref FROM plugin_created WHERE plugin_id = ? AND location_id = ?', pluginId, locationId);
-  const plugin = app.db.get<{ name: string }>('SELECT name FROM plugins WHERE id = ?', pluginId);
+  const rows = (await app.db.all<{ id: string; ref: string }>("SELECT id, ref FROM plugin_created WHERE plugin_id = /*pghl-bind*/? AND location_id = /*pghl-bind*/?", pluginId, locationId));
+  const plugin = (await app.db.get<{ name: string }>("SELECT name FROM plugins WHERE id = /*pghl-bind*/?", pluginId));
   let removed = 0;
   let failed = 0;
   for (const r of rows) {
@@ -218,7 +218,7 @@ export async function removeCreated(app: App, pluginId: string, locationId: stri
     } catch {
       failed++;
     }
-    app.db.run('DELETE FROM plugin_created WHERE id = ?', r.id);
+    (await app.db.run("DELETE FROM plugin_created WHERE id = /*pghl-bind*/?", r.id));
   }
   return { removed, failed };
 }

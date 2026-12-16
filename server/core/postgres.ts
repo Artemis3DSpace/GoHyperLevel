@@ -30,6 +30,7 @@ export function parsePostgresJson(row: Row | undefined, keys: readonly string[])
 
 /** SQLite's object helpers store objects and arrays as JSON text. */
 function columnValue(value: unknown): unknown {
+  if (value === undefined) return null;
   if (typeof value === 'boolean') return value ? 1 : 0;
   if (value !== null && typeof value === 'object' && !(value instanceof Uint8Array)) return JSON.stringify(value);
   return value;
@@ -44,19 +45,83 @@ function columns(row: Row): [string, unknown][] {
   return Object.entries(row).filter(([, value]) => value !== undefined);
 }
 
-/** Queries must be Drizzle SQL fragments so values are bound and identifiers quoted explicitly. */
+
+/** Bind compiler-produced placeholder markers without interpreting quoted text as parameters. */
+export function bindStaticQuery(query: string, params: readonly unknown[]): SQL {
+  const parts: SQL[] = [];
+  let start = 0, i = 0, index = 0;
+  while (i < query.length) {
+    const ch = query[i];
+    if (ch === "'" || ch === '"') {
+      const quote = ch;
+      i++;
+      let closed = false;
+      while (i < query.length) {
+        if (query[i] === quote) {
+          if (query[i + 1] === quote) { i += 2; continue; }
+          i++; closed = true; break;
+        }
+        if (query[i] === '\\' && quote === "'") throw new Error('Backslash string literals need explicit SQL fragments');
+        i++;
+      }
+      if (!closed) throw new Error('Unterminated SQL quote');
+      continue;
+    }
+    if (query.startsWith('--', i)) {
+      const end = query.indexOf('\n', i + 2);
+      i = end < 0 ? query.length : end + 1;
+      continue;
+    }
+    if (query.startsWith('/*pghl-bind*/?', i)) {
+      if (index >= params.length) throw new Error('Not enough SQL parameters');
+      const value = params[index++];
+      if (value !== null && typeof value === 'object' && !(value instanceof Uint8Array)) throw new Error('Invalid SQL parameter');
+      parts.push(sql.raw(query.slice(start, i)), sql`${columnValue(value)}`);
+      i += '/*pghl-bind*/?'.length; start = i;
+      continue;
+    }
+    if (query.startsWith('/*', i)) {
+      let depth = 1; i += 2;
+      while (i < query.length && depth) {
+        if (query.startsWith('/*', i)) { depth++; i += 2; }
+        else if (query.startsWith('*/', i)) { depth--; i += 2; }
+        else i++;
+      }
+      if (depth) throw new Error('Unterminated SQL comment');
+      continue;
+    }
+    if (ch === '$') {
+      const tag = /^\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$/.exec(query.slice(i))?.[0];
+      if (tag) {
+        const end = query.indexOf(tag, i + tag.length);
+        if (end < 0) throw new Error('Unterminated dollar quote');
+        i = end + tag.length; continue;
+      }
+      if (/^\$\d/.test(query.slice(i))) throw new Error('Numbered parameters require a Drizzle SQL fragment');
+    }
+    if (ch === '?') throw new Error('Unmarked question mark requires a Drizzle SQL fragment');
+    i++;
+  }
+  if (index !== params.length) throw new Error('Too many SQL parameters');
+  parts.push(sql.raw(query.slice(start)));
+  return sql.join(parts, sql``);
+}
+
+/** Static converted SQL uses marked parameters; dynamic queries must be Drizzle SQL fragments. */
 function createContract(connection: PostgresJsDatabase) {
-  async function execute(query: SQL) {
-    try { return await connection.execute(query); } catch (error) { throw new PostgresOperationError(error); }
+  async function execute(query: SQL | string, ...params: unknown[]) {
+    if (typeof query !== 'string' && params.length) throw new Error('SQL fragments cannot take positional parameters');
+    const bound = typeof query === 'string' ? bindStaticQuery(query, params) : query;
+    try { return await connection.execute(bound); } catch (error) { throw new PostgresOperationError(error); }
   }
-  async function all(query: SQL): Promise<Row[]> {
-    return Array.from(await execute(query));
+  async function all(query: SQL | string, ...params: unknown[]): Promise<Row[]> {
+    return Array.from(await execute(query, ...params));
   }
-  async function get(query: SQL): Promise<Row | undefined> {
-    return (await all(query))[0];
+  async function get(query: SQL | string, ...params: unknown[]): Promise<Row | undefined> {
+    return (await all(query, ...params))[0];
   }
-  async function run(query: SQL): Promise<{ changes: number }> {
-    const result = await execute(query);
+  async function run(query: SQL | string, ...params: unknown[]): Promise<{ changes: number }> {
+    const result = await execute(query, ...params);
     if (result.count === null) throw new Error('PostgreSQL did not report an affected-row count');
     return { changes: result.count };
   }
