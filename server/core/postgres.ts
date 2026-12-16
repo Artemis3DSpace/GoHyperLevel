@@ -1,16 +1,91 @@
 import postgres from 'postgres';
-import { drizzle } from 'drizzle-orm/postgres-js';
-import type { SQL } from 'drizzle-orm';
+import { sql, type SQL } from 'drizzle-orm';
+import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
 
-/** Experimental async boundary. It is not connected to the production application. */
-export function createPostgresDatabase(connectionString: string) {
+type Row = Record<string, unknown>;
+type TableName = readonly [string, ...string[]];
+
+export class PostgresOperationError extends Error {
+  readonly code?: string;
+  constructor(error: unknown) {
+    super('PostgreSQL operation failed');
+    this.name = 'PostgresOperationError';
+    const cause = typeof error === 'object' && error !== null && 'cause' in error ? error.cause : error;
+    if (typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' && /^[A-Z0-9]{5}$/.test(cause.code)) this.code = cause.code;
+  }
+}
+
+/** Decode JSON-text columns while retaining non-JSON values, matching the SQLite helper. */
+export function parsePostgresJson(row: Row | undefined, keys: readonly string[]): Row | undefined {
+  if (!row) return undefined;
+  for (const key of keys) {
+    const value = row[key];
+    if (typeof value !== 'string') continue;
+    try { row[key] = JSON.parse(value); } catch { /* preserve malformed or non-JSON text */ }
+  }
+  return row;
+}
+
+/** SQLite's object helpers store objects and arrays as JSON text. */
+function columnValue(value: unknown): unknown {
+  if (typeof value === 'boolean') return value ? 1 : 0;
+  if (value !== null && typeof value === 'object' && !(value instanceof Uint8Array)) return JSON.stringify(value);
+  return value;
+}
+
+function tableName(parts: TableName): SQL {
+  if (parts.some(part => !part || part.includes('\0'))) throw new Error('Invalid table identifier');
+  return sql.join(parts.map(part => sql.identifier(part)), sql`.`);
+}
+
+function columns(row: Row): [string, unknown][] {
+  return Object.entries(row).filter(([, value]) => value !== undefined);
+}
+
+/** Queries must be Drizzle SQL fragments so values are bound and identifiers quoted explicitly. */
+function createContract(connection: PostgresJsDatabase) {
+  async function execute(query: SQL) {
+    try { return await connection.execute(query); } catch (error) { throw new PostgresOperationError(error); }
+  }
+  async function all(query: SQL): Promise<Row[]> {
+    return Array.from(await execute(query));
+  }
+  async function get(query: SQL): Promise<Row | undefined> {
+    return (await all(query))[0];
+  }
+  async function run(query: SQL): Promise<{ changes: number }> {
+    const result = await execute(query);
+    if (result.count === null) throw new Error('PostgreSQL did not report an affected-row count');
+    return { changes: result.count };
+  }
+  async function insert(table: TableName, row: Row): Promise<{ changes: number }> {
+    const entries = columns(row);
+    if (!entries.length) throw new Error('Insert requires at least one column');
+    const names = sql.join(entries.map(([key]) => sql.identifier(key)), sql`, `);
+    const values = sql.join(entries.map(([, value]) => sql`${columnValue(value)}`), sql`, `);
+    return run(sql`INSERT INTO ${tableName(table)} (${names}) VALUES (${values})`);
+  }
+  async function update(table: TableName, id: string, patch: Row, locationId?: string): Promise<number> {
+    const entries = columns(patch);
+    const scope = locationId === undefined ? sql`` : sql` AND ${sql.identifier('location_id')} = ${locationId}`;
+    if (!entries.length) return (await get(sql`SELECT 1 FROM ${tableName(table)} WHERE ${sql.identifier('id')} = ${id}${scope}`)) ? 1 : 0;
+    const values = sql.join(entries.map(([key, value]) => sql`${sql.identifier(key)} = ${columnValue(value)}`), sql`, `);
+    return (await run(sql`UPDATE ${tableName(table)} SET ${values} WHERE ${sql.identifier('id')} = ${id}${scope}`)).changes;
+  }
+  async function tx<T>(work: (transaction: PostgresContract) => Promise<T>): Promise<T> {
+    return connection.transaction(transaction => work(createContract(transaction)));
+  }
+  return { execute, get, all, run, insert, update, tx, transaction: tx };
+}
+
+export type PostgresContract = ReturnType<typeof createContract>;
+
+/** Experimental asynchronous boundary; the existing application still uses SQLite. */
+export function createPostgresDatabase(connectionString: string, options: { maxConnections?: number } = {}) {
   if (!connectionString) throw new Error('A PostgreSQL connection string is required');
-  const client = postgres(connectionString, { prepare: false, max: 5 });
-  const db = drizzle(client);
-  return {
-    execute: (query: SQL) => db.execute(query),
-    transaction: <T>(work: (tx: { execute: (query: SQL) => ReturnType<typeof db.execute> }) => Promise<T>) =>
-      db.transaction(tx => work({ execute: query => tx.execute(query) })),
-    close: () => client.end(),
-  };
+  const max = options.maxConnections ?? 5;
+  if (!Number.isInteger(max) || max < 1) throw new Error('maxConnections must be a positive integer');
+  const client = postgres(connectionString, { prepare: false, max });
+  const contract = createContract(drizzle(client));
+  return { ...contract, close: () => client.end() };
 }

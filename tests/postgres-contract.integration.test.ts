@@ -1,0 +1,46 @@
+import { afterAll, describe, expect, it } from 'vitest';
+import { sql } from 'drizzle-orm';
+import { createPostgresDatabase, parsePostgresJson, PostgresOperationError } from '../server/core/postgres.js';
+
+const url = process.env.PGHL_POSTGRES_TEST_URL;
+const isolated = url && /^pghl_migration_[a-z0-9_]+$/.test(new URL(url).pathname.slice(1));
+if (url && !isolated) throw new Error('PostgreSQL contract tests require an isolated migration database');
+
+describe.skipIf(!isolated)('PostgreSQL asynchronous contract', () => {
+  const db = createPostgresDatabase(url || 'postgres://invalid');
+  afterAll(async () => { await db.close(); });
+
+  it('binds values, preserves scopes, counts writes, serializes JSON and rolls back nested and outer transactions', async () => {
+    await expect(db.tx(async outer => {
+      const server = await outer.get(sql`SELECT current_database() AS name`);
+      expect(server?.name).toMatch(/^pghl_migration_/);
+      await outer.execute(sql`CREATE TEMP TABLE pghl_contract_probe (id text PRIMARY KEY, location_id text NOT NULL, body text, enabled integer)`);
+      const table = ['pg_temp', 'pghl_contract_probe'] as const;
+      const payload = "Robert'); SELECT 99; --";
+      expect(await outer.insert(table, { id: 'one', location_id: 'a', body: { payload }, enabled: true })).toEqual({ changes: 1 });
+      expect(await outer.update(table, 'one', { enabled: false }, 'b')).toBe(0);
+      expect(await outer.update(table, 'one', { enabled: false }, 'a')).toBe(1);
+      expect(await outer.update(table, 'one', {}, 'a')).toBe(1);
+      const row = await outer.get(sql`SELECT body, enabled FROM pg_temp.pghl_contract_probe WHERE id = ${'one'} AND location_id = ${'a'}`);
+      expect(JSON.parse(String(row?.body))).toEqual({ payload });
+      expect(row?.enabled).toBe(0);
+      expect(parsePostgresJson(row, ['body'])?.body).toEqual({ payload });
+      await outer.tx(async inner => {
+        expect(await inner.insert(table, { id: 'kept', location_id: 'a', body: ['committed'] })).toEqual({ changes: 1 });
+      });
+      await expect(outer.tx(async inner => {
+        await inner.insert(table, { id: 'two', location_id: 'a', body: ['nested'] });
+        throw new Error('nested-rollback');
+      })).rejects.toThrow('nested-rollback');
+      expect(await outer.all(sql`SELECT id FROM pg_temp.pghl_contract_probe ORDER BY id`)).toEqual([{ id: 'kept' }, { id: 'one' }]);
+      await expect(outer.tx(async inner => {
+        await inner.insert(table, { id: 'one', location_id: 'a' });
+      })).rejects.toMatchObject({ name: 'PostgresOperationError', code: '23505', message: 'PostgreSQL operation failed' });
+      expect(new PostgresOperationError({ cause: { code: '23505', detail: payload } }).message).not.toContain(payload);
+      expect((await outer.all(sql`SELECT id FROM pg_temp.pghl_contract_probe`)).length).toBe(2);
+      throw new Error('outer-rollback');
+    })).rejects.toThrow('outer-rollback');
+    const after = await db.get(sql`SELECT to_regclass('pg_temp.pghl_contract_probe') AS name`);
+    expect(after?.name).toBeNull();
+  });
+});
