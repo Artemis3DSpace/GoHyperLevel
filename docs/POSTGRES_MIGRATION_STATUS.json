@@ -1,5 +1,5 @@
 {
-  "updated_at_utc": "2026-12-16T18:19:40.810Z",
+  "updated_at_utc": "2026-12-16T18:23:53.678Z",
   "complete": false,
   "converted_application_modules": [],
   "automatic_application_functions_converted": 2,
@@ -44,7 +44,8 @@
     "transform_graph": "3 passed: imported constant alias propagation, async arrow and async method, unsafe reference rejection and rollback",
     "transform_safety": "apply-once and conflict-safe rollback passed",
     "auth_regression": "27 authentication and 6 API-key tests passed",
-    "epoch": "2026-12-16"
+    "epoch": "2026-12-16",
+    "ledger_atomicity": "passed: incomplete staged records do not replace the original ledger"
   },
   "authoritative_ledger": "docs/POSTGRES_MIGRATION_LEDGER.json",
   "pipeline": {
@@ -55,11 +56,13 @@
     "limitations": [
       "Only named function declarations and conservative static SQL are supported",
       "Transactions, dynamic SQL, nested database callbacks and unresolved function references are excluded",
-      "PostgreSQL integration covers specific branches; full application remains SQLite-backed"
+      "PostgreSQL integration covers specific branches; full application remains SQLite-backed",
+      "Baseline SQLite-specific and dynamic SQL flags are review candidates, not confirmed manual exceptions"
     ],
     "hybrid_contacts_startup": "retired; old flags rejected before application/database startup",
     "runtime_scope": "19 operations exercised through application functions; 5 statements only, not their full endpoint paths",
     "discovered_after_original_inventory": 6,
-    "auth_store": "One shared authentication-store implementation tested against SQLite and PostgreSQL; application startup and login remain SQLite-backed"
+    "auth_store": "One shared authentication-store implementation tested against SQLite and PostgreSQL; application startup and login remain SQLite-backed",
+    "confirmed_manual_exceptions": "Not yet triaged"
   }
 }

@@ -21,7 +21,7 @@ if (mode === 'init') {
     const category = ['C', 'D'].includes(call.classification) ? 'C' : 'B';
     const reason = call.classification === 'C' ? 'SQLITE_SPECIFIC_FEATURE' : call.classification === 'D' ? 'DYNAMIC_SQL' : call.classification === 'B' ? 'SQL_COMPATIBILITY_REVIEW' : call.classification === 'A' ? 'CALL_GRAPH_AND_SEMANTICS_UNVERIFIED' : 'ADAPTER_OPERATION_UNVERIFIED';
     return { id: hash(`${key}\0${n}`), category, baselineClassification:call.classification,  file: call.file, function: call.owner, method: call.method, baselineLine: call.line, sourceSqlHash: sqlHash,
-      inventoried: true, sqlTranslated, eligible: false, generated: false, applied: false, compiled: false, postgresVerified: false, manualException: category === 'C', blocked: false, rolledBack: false, reason };
+      inventoried: true, sqlTranslated, eligible: false, generated: false, applied: false, compiled: false, postgresVerified: false, exceptionCandidate: category === 'C', manualException: false, blocked: false, rolledBack: false, reason };
   });
   writeFileSync(ledgerFile, JSON.stringify({version: 1, baseline: 'c0c6f78', operations, batches: []}, null, 2) + '\n');
   console.log(JSON.stringify({operations:operations.length, translated:operations.filter(o => o.sqlTranslated).length}));
@@ -37,7 +37,7 @@ if (mode === 'init') {
     if (matches.length > 1) matches = matches.filter(x => x.baselineLine === op.line);
     if (matches.length !== 1) throw new Error(`LEDGER_MATCH_NOT_UNIQUE:${op.file}:${op.line}`);
     if (mode === 'verify' && (report.runtimeVerified !== true || !report.runtimeTest)) throw new Error('Runtime verification requires an identified test');
-    Object.assign(matches[0], {eligible:true, generated:true, applied:true, compiled:true, postgresVerified:report.runtimeVerified === true, runtimeTest:report.runtimeTest ?? null, reason:report.runtimeVerified ? null : 'RUNTIME_VERIFICATION_PENDING'});
+    Object.assign(matches[0], {eligible:true, generated:true, applied:true, compiled:true, postgresVerified:report.runtimeVerified === true, runtimeTest:report.runtimeTest ?? null, exceptionCandidate:false, manualException:false, reason:report.runtimeVerified ? null : 'RUNTIME_VERIFICATION_PENDING'});
   }
   if (mode === 'record') ledger.batches.push({entry:report.entry, checkpoint:report.checkpoint, batchId:report.batchId ?? null, metrics:report.metrics ?? null, operations:report.operations.length, files:report.files.map(x=>x.path), functionsMadeAsync:report.functionsMadeAsync, dependentCallersUpdated:report.dependentCallersUpdated, crossFileCallsUpdated:report.crossFileCallsUpdated, dryRunMs:report.dryRunMs, applyMs:report.applyMs, compilation:report.compilation, runtimeVerified:report.runtimeVerified === true});
   writeFileSync(ledgerFile, JSON.stringify(ledger, null, 2) + '\n');
