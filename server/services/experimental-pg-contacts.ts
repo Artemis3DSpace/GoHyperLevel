@@ -3,7 +3,7 @@ import type { App } from '../core/app.js';
 import { bad, HttpError, type Ctx } from '../core/http.js';
 import { parsePostgresJson, type PostgresContract } from '../core/postgres.js';
 import { now } from '../core/util.js';
-import { maskRow, resolve } from './record-access.js';
+import { maskRow, postgresContactScope, resolve, resolvePostgresContacts } from './record-access.js';
 import type { findContacts } from './contacts.js';
 
 type Filter = Parameters<typeof findContacts>[2];
@@ -58,6 +58,7 @@ export function installExperimentalPgContacts(app: App, pg: PostgresContract, sc
     // Unknown extensions are never silently omitted: their predicates may be security-relevant.
     for (const fn of app.services.contactFilters ?? []) if (fn({ ...filter, query: remaining })?.sql) throw bad('This Contacts filter is not supported by the experimental PostgreSQL reader');
     const access = resolve(app, { ...ctx, locationId: ctx.locationId });
+    const pgAccess = app.services.experimentalPgAuth ? await resolvePostgresContacts(pg, schema, { ...ctx, locationId: ctx.locationId }) : null;
     const conditions: SQL[] = [sql`contacts.location_id = ${ctx.locationId}`];
     for (const tag of filter.tags ?? []) conditions.push(sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(contacts.tags::jsonb) AS t(value) WHERE t.value = ${tag})`);
     for (const tag of filter.excludeTags ?? []) conditions.push(sql`NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(contacts.tags::jsonb) AS t(value) WHERE t.value = ${tag})`);
@@ -65,10 +66,9 @@ export function installExperimentalPgContacts(app: App, pg: PostgresContract, sc
       const upper = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ', lower = 'abcdefghijklmnopqrstuvwxyz';
       conditions.push(sql`translate(contacts.first_name || ' ' || contacts.last_name || ' ' || contacts.email || ' ' || contacts.phone || ' ' || contacts.company, ${upper}, ${lower}) LIKE translate(${'%' + filter.q + '%'}, ${upper}, ${lower}) ESCAPE ''`);
     }
-    if (access && access.levels.contacts !== 'all') {
-      const ids = access.levels.contacts === 'own' ? [access.userId] : access.teamIds;
-      const owner = ids.length ? sql`contacts.assigned_to IN (${sql.join(ids.map(id => sql`${id}`), sql`, `)})` : sql`FALSE`;
-      conditions.push(access.unassignedVisible ? sql`(${owner} OR contacts.assigned_to IS NULL OR contacts.assigned_to = '')` : sql`(${owner})`);
+    for (const rule of [access, pgAccess]) {
+      const condition = postgresContactScope(rule);
+      if (condition) conditions.push(condition);
     }
     if (follow) {
       const comparison = follow === 'due' ? sql`fu.due_at <= ${now()}` : sql`fu.due_at > ${now()}`;
@@ -88,7 +88,7 @@ export function installExperimentalPgContacts(app: App, pg: PostgresContract, sc
     const rows = await pg.all(sql`SELECT * FROM ${contacts} AS contacts WHERE ${where} ORDER BY ${order} LIMIT ${filter.limit ?? 50} OFFSET ${Math.max(0, filter.offset ?? 0)}`);
     const result = rows.map(row => {
       if (typeof row.dnd === 'string' && /^-?\d+$/.test(row.dnd)) row.dnd = Number(row.dnd);
-      return maskRow(access, 'contacts', parsePostgresJson(row, ['tags', 'custom']) ?? row);
+      return maskRow(pgAccess, 'contacts', maskRow(access, 'contacts', parsePostgresJson(row, ['tags', 'custom']) ?? row));
     });
     ctx.res.setHeader('x-pghl-contacts-source', 'postgresql-experimental');
     return { total, contacts: result };

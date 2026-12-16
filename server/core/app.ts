@@ -464,12 +464,16 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   };
 
   // Local Fusion evaluation: plant demo admin session before auth when guest flag + loopback hold.
+  if (app.services.experimentalPgAuth && !(method === 'GET' && path === '/api/contacts')) {
+    return send(res, 501, { error: 'This API is unavailable in the PostgreSQL authentication experiment' });
+  }
   ensureLocalGuestSession(app, ctx);
 
   // Who is asking is known from the headers alone: a request without a valid login is refused before
   // its body is read (nobody can make the server buffer 12 MB without credentials).
   try {
     authenticate(app, ctx, found.route.auth);
+    if (app.services.experimentalPgAuth) await app.services.experimentalPgAuth(ctx, found.route.auth);
   } catch (e) {
     if (e instanceof HttpError) return send(res, e.status, { error: e.message }, bodyless ? {} : { connection: 'close' });
     throw e;
@@ -576,7 +580,7 @@ function authenticate(app: App, ctx: Ctx, auth: string) {
   const bearer = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
 
   if (bearer) {
-    for (const fn of app.bearerAuth) if (fn(ctx, bearer, auth as Auth)) return;
+    if (!app.services.experimentalPgAuth) for (const fn of app.bearerAuth) if (fn(ctx, bearer, auth as Auth)) return;
     if (auth !== 'location') throw new HttpError(403, 'API-Schlüssel gelten nur für Sub-Account-Endpunkte');
     const key = app.db.get('SELECT * FROM api_keys WHERE key_hash = ?', sha256(bearer));
     if (!key) throw new HttpError(401, 'Ungültiger API-Schlüssel');
@@ -589,7 +593,7 @@ function authenticate(app: App, ctx: Ctx, auth: string) {
       keyUser = { id: u.id, email: u.email, name: u.name, role: u.role, locations: JSON.parse(u.locations || '[]'), permissions: u.permissions ? JSON.parse(u.permissions) : null };
       if (keyUser.role !== 'admin' && !keyUser.locations.includes(key.location_id)) throw new HttpError(403, 'Der Nutzer dieses API-Schlüssels hat keinen Zugriff mehr auf den Sub-Account');
     }
-    app.db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', new Date().toISOString(), key.id);
+    if (!app.services.experimentalPgAuth) app.db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', new Date().toISOString(), key.id);
     ctx.locationId = key.location_id;
     ctx.viaApiKey = true;
     ctx.via = isRelay(ctx) ? 'mcp' : 'api_key';

@@ -4,6 +4,7 @@ import { MODULES } from './modules/index.js';
 import { bootstrapAdmin } from './bootstrap.js';
 import { createPostgresDatabase } from './core/postgres.js';
 import { installExperimentalPgContacts, validateExperimentalPostgresUrl } from './services/experimental-pg-contacts.js';
+import { installExperimentalPgAuthentication } from './services/experimental-pg-auth.js';
 
 const config = loadConfig();
 const instance = createApp(config, MODULES);
@@ -13,8 +14,14 @@ if (experimentalUrl) {
   validateExperimentalPostgresUrl(experimentalUrl);
   experimentalContacts = createPostgresDatabase(experimentalUrl);
   installExperimentalPgContacts(instance.app, experimentalContacts, process.env.PGHL_EXPERIMENTAL_CONTACTS_SCHEMA ?? '');
-  console.warn('Experimental Contacts: PostgreSQL reads; SQLite authentication, policies and other operations. Local evaluation only.');
+  if (process.env.PGHL_EXPERIMENTAL_CONTACTS_POSTGRES_AUTH === '1') {
+    installExperimentalPgAuthentication(instance.app, experimentalContacts, process.env.PGHL_EXPERIMENTAL_CONTACTS_SCHEMA ?? '');
+    console.warn('Experimental Contacts: PostgreSQL and SQLite authentication and policy intersection; other routes unavailable. Local evaluation only.');
+  } else {
+    console.warn('Experimental Contacts: PostgreSQL reads; SQLite authentication, policies and other operations. Local evaluation only.');
+  }
 }
+if (!experimentalUrl && process.env.PGHL_EXPERIMENTAL_CONTACTS_POSTGRES_AUTH === '1') throw new Error('Experimental authentication requires the PostgreSQL Contacts experiment');
 bootstrapAdmin(instance.app, process.env);
 await instance.listen();
 console.log(`HyperLevel läuft auf ${config.baseUrl} (lauscht auf ${config.host}:${config.port}, Daten in ${config.dataDir})`);
