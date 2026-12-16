@@ -44,7 +44,7 @@ export const companyBulkModule: Module = {
       if (!ACTIONS.includes(action)) throw bad(`Unbekannte Aktion (${ACTIONS.join(', ')})`);
       const ids = bodyIds(ctx.body);
       if (!ids.length) throw bad('ids: provide the selected companies');
-      const own = db.all<{ id: string; name: string }>(`SELECT id, name FROM companies WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, ctx.locationId, ...ids);
+      const own = (await db.all<{ id: string; name: string }>(`SELECT id, name FROM companies WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, ctx.locationId, ...ids));
       if (own.length !== ids.length) throw bad('Unknown company');
       const failed: { id: string; name: string; error: string }[] = [];
       const msg = (e: unknown) => (e instanceof HttpError || e instanceof Error ? e.message : String(e));
@@ -52,17 +52,17 @@ export const companyBulkModule: Module = {
       if (action === 'enroll') {
         const wf = String(ctx.body?.workflow_id ?? '');
         if (!wf) throw bad('workflow_id: den Workflow angeben');
-        const contacts = db.all<{ cid: string }>(
+        const contacts = (await db.all<{ cid: string }>(
           `SELECT DISTINCT CASE WHEN a.a_type = 'contact' THEN a.a_id ELSE a.b_id END AS cid FROM associations a
            WHERE a.location_id = ? AND ((a.a_type = 'contact' AND a.b_type = 'company' AND a.b_id IN (${ids.map(() => '?').join(',')}))
                                     OR (a.b_type = 'contact' AND a.a_type = 'company' AND a.a_id IN (${ids.map(() => '?').join(',')})))`,
           ctx.locationId,
           ...ids,
           ...ids,
-        ).map((r) => r.cid);
+        )).map((r) => r.cid);
         // Only contacts the person may see (record access).
-        const scope = scopeClause(resolve(app, ctx), 'contacts', 'c');
-        const visible = scope && contacts.length ? new Set(db.all<{ id: string }>(`SELECT c.id FROM contacts c WHERE c.location_id = ? AND ${scope.sql}`, ctx.locationId, ...(scope.params as string[])).map((r) => r.id)) : null;
+        const scope = scopeClause((await resolve(app, ctx)), 'contacts', 'c');
+        const visible = scope && contacts.length ? new Set((await db.all<{ id: string }>(`SELECT c.id FROM contacts c WHERE c.location_id = ? AND ${scope.sql}`, ctx.locationId, ...(scope.params as string[]))).map((r) => r.id)) : null;
         const allowed = visible ? contacts.filter((x) => visible.has(x)) : contacts;
         if (!allowed.length) return { count: 0, contacts: 0, enrolled: 0, failed };
         const r = await callRoute(app, ctx, 'POST', `/api/workflows/${encodeURIComponent(wf)}/enroll`, { contact_ids: allowed.slice(0, 5000) });

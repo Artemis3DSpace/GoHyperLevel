@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { grants, hiddenUser } from '../core/permissions.js';
 import { id, now } from '../core/util.js';
@@ -33,13 +34,13 @@ export function mayUseArea(u: { role: string; locations?: string | string[]; per
   return !perms || grants(perms, area);
 }
 
-export function notifyMember(app: App, n: MemberNotice): boolean {
-  const u = app.db.get<{ id: string; role: string; locations: string; permissions: string | null }>('SELECT id, role, locations, permissions FROM users WHERE id = ?', n.userId);
-  if (!u || hiddenUser(app, u, n.locationId) || !mayUseArea(u, n.locationId, n.area)) return false;
+export async function notifyMember(app: App, n: MemberNotice): Promise<boolean> {
+  const u = (await app.db.get<{ id: string; role: string; locations: string; permissions: string | null }>('SELECT id, role, locations, permissions FROM users WHERE id = ?', n.userId));
+  if (!u || (await hiddenUser(app, u, n.locationId)) || !mayUseArea(u, n.locationId, n.area)) return false;
   const row = { id: id(), location_id: n.locationId, user_id: n.userId, kind: n.kind, task_id: null, project_id: n.projectId ?? null, title: n.title.slice(0, 200), body: (n.body ?? '').slice(0, 400), link: n.link.slice(0, 300), ref: n.ref ?? null, read_at: null, created_at: now() };
   try {
-    if (n.ref && app.db.get('SELECT 1 AS x FROM pm_notifications WHERE user_id = ? AND ref = ?', n.userId, n.ref)) return false;
-    app.db.insert('pm_notifications', row);
+    if (n.ref && (await app.db.get('SELECT 1 AS x FROM pm_notifications WHERE user_id = ? AND ref = ?', n.userId, n.ref))) return false;
+    await app.db.insert('pm_notifications', row);
   } catch (e) {
     // The planner's list is missing (module not installed): push and app feed still go out.
     console.error('[notify]', (e as Error).message);
@@ -50,10 +51,12 @@ export function notifyMember(app: App, n: MemberNotice): boolean {
 }
 
 /** People of a sub-account who match a test (agency admins and members with access), never hidden operator logins. */
-export function membersWhere(app: App, locationId: string, test: (u: { id: string; role: string; permissions: string[] | null }) => boolean): string[] {
-  return app.db
-    .all<{ id: string; role: string; locations: string; permissions: string | null }>('SELECT id, role, locations, permissions FROM users ORDER BY name')
-    .filter((u) => mayUseArea(u, locationId) && !hiddenUser(app, u, locationId))
-    .filter((u) => test({ id: u.id, role: u.role, permissions: u.permissions ? JSON.parse(u.permissions) : null }))
-    .map((u) => u.id);
+export async function membersWhere(app: App, locationId: string, test: (u: { id: string; role: string; permissions: string[] | null }) => Promise<boolean> | boolean): Promise<string[]> {
+  const candidates = await asyncFilter(
+    (await app.db
+      .all<{ id: string; role: string; locations: string; permissions: string | null }>('SELECT id, role, locations, permissions FROM users ORDER BY name'))
+      .filter((u) => mayUseArea(u, locationId)),
+    async (u) => !(await hiddenUser(app, u, locationId)),
+  );
+  return (await asyncFilter(candidates, (u) => test({ id: u.id, role: u.role, permissions: u.permissions ? JSON.parse(u.permissions) : null }))).map((u) => u.id);
 }

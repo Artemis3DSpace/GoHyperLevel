@@ -38,9 +38,9 @@ const PRIVATE: [table: string, where: string][] = [
 ];
 
 /** Removes the private leftovers of a deleted login (call it with the user row gone or going). Returns the rows removed. */
-export function forgetUser(app: App, userId: string): number {
-  const present = new Set(app.db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table'`).map((r) => r.name));
+export async function forgetUser(app: App, userId: string): Promise<number> {
+  const present = new Set((await app.db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table'`)).map((r) => r.name));
   let n = 0;
-  for (const [table, where] of PRIVATE) if (present.has(table)) n += app.db.run(`DELETE FROM "${table}" WHERE ${where}`, userId).changes;
+  for (const [table, where] of PRIVATE) if (present.has(table)) n += (await app.db.run(`DELETE FROM "${table}" WHERE ${where}`, userId)).changes;
   return n;
 }

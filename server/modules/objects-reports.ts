@@ -58,9 +58,9 @@ function propertyFields(defs: { key: string; label: string; type: string; option
 }
 
 /** Property definitions per object key over all sub-accounts (first definition of a key wins; `locations` = where it exists). */
-function defsByObject(app: App): Map<string, { key: string; label: string; type: string; options: string[]; locations: string[] }[]> {
+async function defsByObject(app: App): Promise<Map<string, { key: string; label: string; type: string; options: string[]; locations: string[] }[]>> {
   const out = new Map<string, { key: string; label: string; type: string; options: string[]; locations: string[] }[]>();
-  for (const p of app.db.all('SELECT location_id, object_key, key, label, type, options FROM object_properties ORDER BY created_at')) {
+  for (const p of (await app.db.all('SELECT location_id, object_key, key, label, type, options FROM object_properties ORDER BY created_at'))) {
     const list = out.get(p.object_key) ?? [];
     const have = list.find((x) => x.key === p.key);
     if (have) {
@@ -71,8 +71,8 @@ function defsByObject(app: App): Map<string, { key: string; label: string; type:
   return out;
 }
 
-export function companySource(app: App): ReportSource {
-  const custom = defsByObject(app).get('company') ?? [];
+export async function companySource(app: App): Promise<ReportSource> {
+  const custom = (await defsByObject(app)).get('company') ?? [];
   return {
     key: 'companies',
     label: 'Firmen',
@@ -110,11 +110,11 @@ export function companySource(app: App): ReportSource {
 }
 
 /** One source per custom object key ("Fahrzeuge (Objekt)"), properties as fields. */
-export function recordSources(app: App): ReportSource[] {
-  const defs = defsByObject(app);
+export async function recordSources(app: App): Promise<ReportSource[]> {
+  const defs = (await defsByObject(app));
   const seen = new Set<string>();
   const out: ReportSource[] = [];
-  const types = app.db.all('SELECT key, singular, plural, location_id FROM object_types ORDER BY created_at');
+  const types = (await app.db.all('SELECT key, singular, plural, location_id FROM object_types ORDER BY created_at'));
   for (const t of types) {
     if (seen.has(t.key) || !CUSTOM_OBJECT_RE.test(t.key)) continue;
     seen.add(t.key);
@@ -179,25 +179,25 @@ const MINE = (key: string) => key === 'companies' || key === 'lead_scores' || ke
 
 export const objectsReportsModule: Module = {
   name: 'objects-reports',
-  register(app) {
+  async register(app) {
     let signature = '';
-    const sync = (force = false) => {
-      const sig = JSON.stringify(app.db.get(`SELECT (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM object_types) AS t, (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM object_properties) AS p`));
+    const sync = async (force = false) => {
+      const sig = JSON.stringify((await app.db.get(`SELECT (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM object_types) AS t, (SELECT COUNT(*) || ':' || COALESCE(MAX(updated_at), '') FROM object_properties) AS p`)));
       if (!force && sig === signature) return;
       signature = sig;
-      app.services.reportSources = [...((app.services.reportSources ?? []) as ReportSource[]).filter((s) => !MINE(s.key)), companySource(app), ...recordSources(app), leadScoreSource()];
+      app.services.reportSources = [...((app.services.reportSources ?? []) as ReportSource[]).filter((s) => !MINE(s.key)), (await companySource(app)), ...(await recordSources(app)), leadScoreSource()];
     };
     // Registered now (the reports module keeps what is there) and rebuilt after the last module registered.
-    sync(true);
-    setImmediate(() => {
+    await sync(true);
+    setImmediate(async () => {
       try {
-        sync(true);
+        await sync(true);
       } catch {
         /* app closed right after start (CLI, tests) */
       }
     });
     // Object types and properties change through the API (and snapshots): rebuild after writes.
-    app.afterWrite.push(() => sync());
-    app.services.objectReportSourcesSync = () => sync(true);
+    app.afterWrite.push(async () => (await sync()));
+    app.services.objectReportSourcesSync = async () => (await sync(true));
   },
 };

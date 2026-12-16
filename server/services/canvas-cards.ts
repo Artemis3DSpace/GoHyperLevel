@@ -72,9 +72,9 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
   const missing = (what: string): CardData => ({ ok: false, error: `${what} not found (deleted or in another sub-account)` });
   switch (kind) {
     case 'contact': {
-      const c = db.get('SELECT * FROM contacts WHERE id = ? AND location_id = ?', id, loc);
+      const c = (await db.get('SELECT * FROM contacts WHERE id = ? AND location_id = ?', id, loc));
       if (!c) return missing('Contact');
-      const deals = db.get<{ n: number; v: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(value), 0) AS v FROM opportunities WHERE contact_id = ? AND location_id = ? AND status = 'open'`, id, loc)!;
+      const deals = (await db.get<{ n: number; v: number }>(`SELECT COUNT(*) AS n, COALESCE(SUM(value), 0) AS v FROM opportunities WHERE contact_id = ? AND location_id = ? AND status = 'open'`, id, loc))!;
       const t = tags(c.tags);
       return {
         ok: true,
@@ -92,11 +92,11 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       };
     }
     case 'company': {
-      const c = db.get('SELECT * FROM companies WHERE id = ? AND location_id = ?', id, loc);
+      const c = (await db.get('SELECT * FROM companies WHERE id = ? AND location_id = ?', id, loc));
       if (!c) return missing('Company');
       let contacts = 0;
       try {
-        contacts = Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM associations WHERE location_id = ? AND ((a_type = 'company' AND a_id = ?) OR (b_type = 'company' AND b_id = ?))`, loc, id, id)?.n ?? 0);
+        contacts = Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM associations WHERE location_id = ? AND ((a_type = 'company' AND a_id = ?) OR (b_type = 'company' AND b_id = ?))`, loc, id, id))?.n ?? 0);
       } catch {
         contacts = 0;
       }
@@ -115,7 +115,7 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       };
     }
     case 'deal': {
-      const o = db.get('SELECT o.*, c.first_name, c.last_name, c.email, p.name AS pipeline, p.stages FROM opportunities o JOIN pipelines p ON p.id = o.pipeline_id LEFT JOIN contacts c ON c.id = o.contact_id WHERE o.id = ? AND o.location_id = ?', id, loc);
+      const o = (await db.get('SELECT o.*, c.first_name, c.last_name, c.email, p.name AS pipeline, p.stages FROM opportunities o JOIN pipelines p ON p.id = o.pipeline_id LEFT JOIN contacts c ON c.id = o.contact_id WHERE o.id = ? AND o.location_id = ?', id, loc));
       if (!o) return missing('Deal');
       const stage = (parseJson(o, ['stages']).stages as any[]).find((s) => s.id === o.stage_id)?.name ?? '';
       const tone = o.status === 'won' ? 'green' : o.status === 'lost' ? 'red' : o.status === 'abandoned' ? 'gray' : 'blue';
@@ -135,7 +135,7 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       };
     }
     case 'task': {
-      const t = db.get('SELECT t.*, c.first_name, c.last_name, c.email, u.name AS assignee FROM tasks t LEFT JOIN contacts c ON c.id = t.contact_id LEFT JOIN users u ON u.id = t.assigned_to WHERE t.id = ? AND t.location_id = ?', id, loc);
+      const t = (await db.get('SELECT t.*, c.first_name, c.last_name, c.email, u.name AS assignee FROM tasks t LEFT JOIN contacts c ON c.id = t.contact_id LEFT JOIN users u ON u.id = t.assigned_to WHERE t.id = ? AND t.location_id = ?', id, loc));
       if (!t) return missing('Task');
       const overdue = !t.done && isOverdue(t.due_at, tz);
       return {
@@ -152,7 +152,7 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       };
     }
     case 'ticket': {
-      const t = db.get('SELECT t.*, c.first_name, c.last_name, c.email, u.name AS owner FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id LEFT JOIN users u ON u.id = t.owner_id WHERE t.id = ? AND t.location_id = ?', id, loc);
+      const t = (await db.get('SELECT t.*, c.first_name, c.last_name, c.email, u.name AS owner FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id LEFT JOIN users u ON u.id = t.owner_id WHERE t.id = ? AND t.location_id = ?', id, loc));
       if (!t) return missing('Ticket');
       const [label, tone] = TICKET_STATUS[t.status_kind] ?? [t.status_kind, 'gray'];
       return {
@@ -170,7 +170,7 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       };
     }
     case 'appointment': {
-      const a = db.get('SELECT a.*, c.first_name, c.last_name, c.email, k.name AS calendar FROM appointments a JOIN calendars k ON k.id = a.calendar_id LEFT JOIN contacts c ON c.id = a.contact_id WHERE a.id = ? AND a.location_id = ?', id, loc);
+      const a = (await db.get('SELECT a.*, c.first_name, c.last_name, c.email, k.name AS calendar FROM appointments a JOIN calendars k ON k.id = a.calendar_id LEFT JOIN contacts c ON c.id = a.contact_id WHERE a.id = ? AND a.location_id = ?', id, loc));
       if (!a) return missing('Appointment');
       const status = { confirmed: ['Confirmed', 'green'], cancelled: ['Cancelled', 'red'], canceled: ['Cancelled', 'red'], showed: ['Showed', 'green'], noshow: ['No-show', 'red'], pending: ['Pending', 'yellow'] }[a.status as string] ?? [a.status, 'gray'];
       return {
@@ -187,17 +187,17 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       };
     }
     case 'project': {
-      const row = db.get('SELECT data FROM project_profiles WHERE location_id = ?', loc);
+      const row = (await db.get('SELECT data FROM project_profiles WHERE location_id = ?', loc));
       const p = row ? (JSON.parse(row.data || '{}') as any) : {};
-      const l = app.location(loc);
-      const stats = db.get<{ contacts: number; deals: number; value: number; tasks: number }>(
+      const l = (await app.location(loc));
+      const stats = (await db.get<{ contacts: number; deals: number; value: number; tasks: number }>(
         `SELECT (SELECT COUNT(*) FROM contacts WHERE location_id = ?) AS contacts, (SELECT COUNT(*) FROM opportunities WHERE location_id = ? AND status = 'open') AS deals,
            (SELECT COALESCE(SUM(value), 0) FROM opportunities WHERE location_id = ? AND status = 'open') AS value, (SELECT COUNT(*) FROM tasks WHERE location_id = ? AND done = 0) AS tasks`,
         loc,
         loc,
         loc,
         loc,
-      )!;
+      ))!;
       const kpis = Array.isArray(p.kpis) ? p.kpis.slice(0, 2).map((k: any) => [String(k.label ?? 'KPI'), `${k.value ?? ''}${k.target ? ` / ${k.target}` : ''}`] as [string, string]) : [];
       return {
         ok: true,
@@ -209,9 +209,9 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
       };
     }
     case 'pipeline': {
-      const p = parseJson(db.get('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', id, loc), ['stages']);
+      const p = parseJson((await db.get('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', id, loc)), ['stages']);
       if (!p) return missing('Pipeline');
-      const rows = db.all<{ stage_id: string; name: string; value: number }>(`SELECT stage_id, name, value FROM opportunities WHERE pipeline_id = ? AND location_id = ? AND status = 'open' ORDER BY value DESC, updated_at DESC`, id, loc);
+      const rows = (await db.all<{ stage_id: string; name: string; value: number }>(`SELECT stage_id, name, value FROM opportunities WHERE pipeline_id = ? AND location_id = ? AND status = 'open' ORDER BY value DESC, updated_at DESC`, id, loc));
       const stages = (p.stages as { id: string; name: string }[]).map((s) => {
         const deals = rows.filter((r) => r.stage_id === s.id);
         return { name: s.name, count: deals.length, value: euro(deals.reduce((t, d) => t + (d.value || 0), 0)), deals: deals.map((d) => ({ name: d.name, value: euro(d.value) })) };
@@ -244,7 +244,7 @@ async function resolveOne(app: App, ctx: Ctx, kind: CardKind, id: string, tz: st
 /** Resolves many card references at once: `{ "kind:id": CardData }`. */
 export async function resolveCards(app: App, ctx: Ctx, refs: { kind: string; id: string }[]): Promise<Record<string, CardData>> {
   const out: Record<string, CardData> = {};
-  const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+  const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
   const allowed = new Map<string, boolean>();
   for (const ref of refs.slice(0, 200)) {
     const kind = ref.kind as CardKind;

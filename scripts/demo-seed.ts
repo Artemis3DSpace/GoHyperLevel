@@ -33,11 +33,11 @@ if (flag('help') || flag('h')) {
 
 const env = { ...process.env, PGHL_DEMO_MODE: '0', ...(value('data-dir') ? { PGHL_DATA_DIR: resolve(value('data-dir')!) } : {}) };
 const config = { ...loadConfig(env), tickMs: 0, demoMode: false };
-const instance = createApp(config, MODULES);
+const instance = await createApp(config, MODULES);
 const { app } = instance;
 
-const hasUsers = !!app.db.get('SELECT id FROM users LIMIT 1');
-const wasDemo = !!app.db.get(`SELECT value FROM demo_state WHERE key = 'seeded_at'`);
+const hasUsers = !!(await app.db.get('SELECT id FROM users LIMIT 1'));
+const wasDemo = !!(await app.db.get(`SELECT value FROM demo_state WHERE key = 'seeded_at'`));
 if (hasUsers && !(flag('reset') && wasDemo)) {
   console.error(
     hasUsers && !wasDemo
@@ -50,14 +50,14 @@ if (hasUsers && !(flag('reset') && wasDemo)) {
 
 installOutboundGuard();
 try {
-  if (hasUsers) wipeData(app);
+  if (hasUsers) await wipeData(app);
   const result = await seedDemo(app, demoCredentials());
-  app.db.run(`INSERT INTO demo_state (key, value) VALUES ('seeded_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, new Date().toISOString());
-  const count = (t: string) => Number(app.db.get(`SELECT COUNT(*) n FROM ${t}`)?.n ?? 0);
+  await app.db.run(`INSERT INTO demo_state (key, value) VALUES ('seeded_at', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value`, new Date().toISOString());
+  const count = async (t: string) => Number((await app.db.get(`SELECT COUNT(*) n FROM ${t}`))?.n ?? 0);
   console.log(`Demo-Daten in ${config.dataDir}`);
   console.log(`  Login: ${result.email} / ${result.password}`);
   console.log(`  Sub-Accounts: ${result.locations.map((l) => l.name).join(', ')}`);
-  console.log(`  ${count('contacts')} Kontakte, ${count('opportunities')} Deals, ${count('appointments')} Termine, ${count('messages')} Nachrichten, ${count('invoices')} Rechnungen, ${count('tickets')} Tickets`);
+  console.log(`  ${await count('contacts')} Kontakte, ${await count('opportunities')} Deals, ${await count('appointments')} Termine, ${await count('messages')} Nachrichten, ${await count('invoices')} Rechnungen, ${await count('tickets')} Tickets`);
   console.log(`  ${result.ok} Schritte${result.failed.length ? `, ${result.failed.length} übersprungen:` : ''}`);
   for (const f of result.failed) console.log(`    - ${f}`);
   if (blockedConnections().length) console.log(`  ${blockedConnections().length} Verbindungen nach außen blockiert (nichts wurde verschickt).`);

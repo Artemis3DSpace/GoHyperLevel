@@ -1,3 +1,4 @@
+import { asyncFilter } from '../../core/async.js';
 import type { App } from '../../core/app.js';
 import { bad, type User } from '../../core/http.js';
 import { HOST_RE } from './manifest.js';
@@ -68,8 +69,8 @@ const num = (v: unknown, min: number, max: number, fallback: number) => {
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
 };
 
-export function loadPolicy(app: App): Policy {
-  const row = app.db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', KEY);
+export async function loadPolicy(app: App): Promise<Policy> {
+  const row = (await app.db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', KEY));
   let v: any = {};
   try {
     v = row ? JSON.parse(row.value) : {};
@@ -79,12 +80,12 @@ export function loadPolicy(app: App): Policy {
   return { ...DEFAULT_POLICY, ...v, allow_users: Array.isArray(v.allow_users) ? v.allow_users : [], allow_locations: Array.isArray(v.allow_locations) ? v.allow_locations : [], budgets: { ...(v.budgets ?? {}) }, kill: { ...DEFAULT_POLICY.kill, ...(v.kill ?? {}) }, core: { ...DEFAULT_POLICY.core, ...(v.core ?? {}) }, model_gate: loadGate(v.model_gate), trusted_keys: Array.isArray(v.trusted_keys) ? v.trusted_keys.filter((k: any) => k && typeof k.id === 'string' && typeof k.public_key === 'string') : [], second_opinion: v.second_opinion === undefined ? true : !!v.second_opinion, allowed_hosts: Array.isArray(v.allowed_hosts) ? v.allowed_hosts : [] };
 }
 
-export function savePolicy(app: App, p: Policy) {
-  app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', KEY, JSON.stringify(p));
+export async function savePolicy(app: App, p: Policy) {
+  await app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', KEY, JSON.stringify(p));
 }
 
 /** Merges a request body into the policy, checking every field. */
-export function cleanPolicy(app: App, cur: Policy, b: Record<string, any>): Policy {
+export async function cleanPolicy(app: App, cur: Policy, b: Record<string, any>): Promise<Policy> {
   const next: Policy = { ...cur, allow_users: [...cur.allow_users], allow_locations: [...cur.allow_locations], budgets: { ...cur.budgets }, kill: { ...cur.kill }, core: { ...cur.core }, model_gate: { ...cur.model_gate, families: [...cur.model_gate.families], extra: [...cur.model_gate.extra] }, trusted_keys: cur.trusted_keys.map((k) => ({ ...k })) };
   if (b.who !== undefined) {
     if (!['admins', 'team', 'everyone'].includes(b.who)) throw bad('“Who is allowed to build”: admins, team or everyone.');
@@ -95,7 +96,7 @@ export function cleanPolicy(app: App, cur: Policy, b: Record<string, any>): Poli
     if (!Array.isArray(b[key])) throw bad(`Specify ${what} as a list.`);
     const ids = [...new Set((b[key] as unknown[]).map((x) => String(x).trim()).filter(Boolean))].slice(0, 300);
     // Unknown ids are dropped (a deleted user or sub-account cannot keep a grant).
-    next[key] = ids.filter((id) => (key === 'allow_users' ? !!app.db.get('SELECT 1 FROM users WHERE id = ?', id) : !!app.location(id)));
+    next[key] = (await asyncFilter(ids, async (id) => (key === 'allow_users' ? !!(await app.db.get('SELECT 1 FROM users WHERE id = ?', id)) : !!(await app.location(id)))));
   }
   if (b.repair_rounds !== undefined) next.repair_rounds = Math.round(num(b.repair_rounds, 0, 4, cur.repair_rounds));
   if (b.approval !== undefined) next.approval = !!b.approval;
@@ -104,7 +105,7 @@ export function cleanPolicy(app: App, cur: Policy, b: Record<string, any>): Poli
     if (!b.budgets || typeof b.budgets !== 'object' || Array.isArray(b.budgets)) throw bad('Specify budgets for each sub-account as an object.');
     next.budgets = {};
     for (const [loc, v] of Object.entries(b.budgets).slice(0, 500)) {
-      if (!app.location(loc)) continue;
+      if (!(await app.location(loc))) continue;
       next.budgets[loc] = Math.round(num(v, 0, 10_000, cur.budget_usd) * 100) / 100;
     }
   }
@@ -161,7 +162,7 @@ export function cleanPolicy(app: App, cur: Policy, b: Record<string, any>): Poli
     }
     if (b.core.location_id !== undefined) {
       const loc = String(b.core.location_id);
-      if (loc && !app.location(loc)) throw bad('Sub-account for GitHub access not found.');
+      if (loc && !(await app.location(loc))) throw bad('Sub-account for GitHub access not found.');
       next.core.location_id = loc;
     }
   }
@@ -188,17 +189,17 @@ export const needsApproval = (policy: Policy, user: User | undefined) => policy.
 export const budgetUsd = (policy: Policy, locationId: string) => policy.budgets[locationId] ?? policy.budget_usd;
 
 /** AI cost of builds in this sub-account since the start of the month (micro-dollars). */
-export function spentMicros(app: App, locationId: string): number {
-  const tz = app.location(locationId)?.timezone || 'Europe/Berlin';
-  return Number(app.db.get<{ n: number }>(`SELECT COALESCE(SUM(cost_micros), 0) AS n FROM werkstatt_builds WHERE location_id = ? AND created_at >= ?`, locationId, monthStart(tz))?.n ?? 0);
+export async function spentMicros(app: App, locationId: string): Promise<number> {
+  const tz = (await app.location(locationId))?.timezone || 'Europe/Berlin';
+  return Number((await app.db.get<{ n: number }>(`SELECT COALESCE(SUM(cost_micros), 0) AS n FROM werkstatt_builds WHERE location_id = ? AND created_at >= ?`, locationId, monthStart(tz)))?.n ?? 0);
 }
 
 export const usd = (micros: number) => `${(micros / 1e6).toLocaleString('en-GB', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} USD`;
 
 /** Why the budget does not allow another AI call of about `estimateMicros`, or null. */
-export function budgetProblem(app: App, policy: Policy, locationId: string, estimateMicros = 0): string | null {
+export async function budgetProblem(app: App, policy: Policy, locationId: string, estimateMicros = 0): Promise<string | null> {
   const limit = Math.round(budgetUsd(policy, locationId) * 1e6);
-  const used = spentMicros(app, locationId);
+  const used = (await spentMicros(app, locationId));
   if (used + estimateMicros > limit) return `The monthly budget for ${NAMES.werkstatt} is ${used >= limit ? 'exhausted' : 'too small for this job'} (${usd(used)} of ${usd(limit)}${estimateMicros ? `, estimated ${usd(estimateMicros)}` : ''}). An admin can increase it under ${NAMES.werkstatt} → Policies.`;
   return null;
 }

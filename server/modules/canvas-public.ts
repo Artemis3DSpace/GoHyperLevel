@@ -74,31 +74,31 @@ export const canvasPublicModule: Module = {
   name: 'canvas-public',
   register(app) {
     const { db, router } = app;
-    const brand = () => String(app.services.brandName?.() ?? 'HyperLevel');
+    const brand = async () => (await app.services.brandName?.()) || 'HyperLevel';
 
     /** The share and its board for a token (revoked or unknown → undefined). */
-    const shared = (tok: string) => {
+    const shared = async (tok: string) => {
       if (!TOKEN_RE.test(tok)) return undefined;
-      const s = db.get<{ id: string; board_id: string; location_id: string }>('SELECT id, board_id, location_id FROM canvas_shares WHERE token_hash = ? AND revoked_at IS NULL', sha256(tok));
-      const b = s && db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', s.board_id, s.location_id);
+      const s = (await db.get<{ id: string; board_id: string; location_id: string }>('SELECT id, board_id, location_id FROM canvas_shares WHERE token_hash = ? AND revoked_at IS NULL', sha256(tok)));
+      const b = s && (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', s.board_id, s.location_id));
       return s && b ? { share: s, board: b } : undefined;
     };
-    const publicSvg = (b: BoardRow) => renderSvg(boardElements(app, b.id), { publicView: true, imageHref: (src) => src, background: '#ffffff', title: b.name, idPrefix: 'pub' }).svg;
+    const publicSvg = async (b: BoardRow) => renderSvg((await boardElements(app, b.id)), { publicView: true, imageHref: (src) => src, background: '#ffffff', title: b.name, idPrefix: 'pub' }).svg;
 
-    router.get('/canvas/s/:token', 'public', (ctx) => {
-      const hit = shared(ctx.params.token);
-      if (!hit) return page('Invalid link', `<div class="msg"><h1>Invalid link</h1><p>This link has expired or been revoked.</p></div>`, { brand: brand() });
-      db.run('UPDATE canvas_shares SET views = views + 1, last_used_at = ? WHERE id = ?', now(), hit.share.id);
+    router.get('/canvas/s/:token', 'public', async (ctx) => {
+      const hit = (await shared(ctx.params.token));
+      if (!hit) return page('Invalid link', `<div class="msg"><h1>Invalid link</h1><p>This link has expired or been revoked.</p></div>`, { brand: await brand() });
+      await db.run('UPDATE canvas_shares SET views = views + 1, last_used_at = ? WHERE id = ?', now(), hit.share.id);
       const b = hit.board;
       return page(
         b.name,
-        `<header><h1>${esc(b.name)}</h1><span class="badge">View only</span><span class="badge" id="state">live</span></header><div id="wrap"><div id="stage">${publicSvg(b)}</div><div class="tools"><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit">⤢</button><button id="zin" aria-label="Zoom in">+</button></div></div>`,
-        { token: ctx.params.token, seq: b.seq, brand: brand() },
+        `<header><h1>${esc(b.name)}</h1><span class="badge">View only</span><span class="badge" id="state">live</span></header><div id="wrap"><div id="stage">${(await publicSvg(b))}</div><div class="tools"><button id="zout" aria-label="Zoom out">−</button><button id="zfit" aria-label="Fit">⤢</button><button id="zin" aria-label="Zoom in">+</button></div></div>`,
+        { token: ctx.params.token, seq: b.seq, brand: await brand() },
       );
     });
 
-    router.get('/api/public/canvas/:token', 'public', (ctx) => {
-      const hit = shared(ctx.params.token);
+    router.get('/api/public/canvas/:token', 'public', async (ctx) => {
+      const hit = (await shared(ctx.params.token));
       if (!hit) throw notFound('Invalid or revoked link');
       const b = hit.board;
       if (String(b.seq) === ctx.query.get('seq')) return { name: b.name, seq: b.seq, unchanged: true };
@@ -109,13 +109,13 @@ export const canvasPublicModule: Module = {
     const inLocation = (ctx: Ctx, locationId: string): Ctx => ({ ...ctx, locationId });
     const canvasAllowed = (ctx: Ctx, locationId: string) => areaAllowed(app, inLocation(ctx, locationId), '/api/canvas');
 
-    router.get('/api/mobile/canvases', 'user', (ctx) => {
+    router.get('/api/mobile/canvases', 'user', async (ctx) => {
       const out: Record<string, unknown>[] = [];
-      for (const l of visibleLocations(app, ctx)) {
+      for (const l of (await visibleLocations(app, ctx))) {
         if (!canvasAllowed(ctx, l.id)) continue;
         const lc = inLocation(ctx, l.id);
-        for (const b of db.all<BoardRow>('SELECT * FROM canvas_boards WHERE location_id = ? ORDER BY updated_at DESC LIMIT 200', l.id)) {
-          const access = accessOf(app, lc, b);
+        for (const b of (await db.all<BoardRow>('SELECT * FROM canvas_boards WHERE location_id = ? ORDER BY updated_at DESC LIMIT 200', l.id))) {
+          const access = (await accessOf(app, lc, b));
           if (!access) continue;
           out.push({ id: b.id, name: b.name, location_id: l.id, location_name: l.name, access, element_count: b.element_count, updated_at: b.updated_at, updated_by: b.updated_by, svg_url: `/api/mobile/canvases/${b.id}/svg`, web_url: `${app.baseUrl()}/app/canvas/${b.id}?loc=${l.id}` });
         }
@@ -125,10 +125,10 @@ export const canvasPublicModule: Module = {
     });
 
     router.get('/api/mobile/canvases/:id/svg', 'user', async (ctx) => {
-      const b = db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', ctx.params.id);
+      const b = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', ctx.params.id));
       // unknown, foreign or not shared with this user: the same "not found"
-      if (!b || !visibleLocations(app, ctx).some((l) => l.id === b.location_id) || !canvasAllowed(ctx, b.location_id) || !accessOf(app, inLocation(ctx, b.location_id), b)) throw notFound('Board nicht gefunden');
-      const els = boardElements(app, b.id);
+      if (!b || !(await visibleLocations(app, ctx)).some((l) => l.id === b.location_id) || !canvasAllowed(ctx, b.location_id) || !accessOf(app, inLocation(ctx, b.location_id), b)) throw notFound('Board nicht gefunden');
+      const els = (await boardElements(app, b.id));
       const cards = await resolveCards(app, inLocation(ctx, b.location_id), els.filter((e) => e.type === 'card' && e.card).map((e) => e.card!));
       const theme = ctx.query.get('theme') === 'dark' ? 'dark' : 'light';
       const max = Math.min(4096, Math.max(0, Number(ctx.query.get('max')) || 0)) || undefined;

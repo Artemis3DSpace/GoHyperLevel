@@ -53,12 +53,12 @@ export interface BlockEnv {
   /** The CMS item a dynamic page shows. */
   item?: Record<string, any>;
   pages(): any[];
-  render(blocks: Block[], opts?: { bare?: boolean }): string;
+  render(blocks: Block[], opts?: { bare?: boolean }): Promise<string> | string;
 }
 
 export interface BlockDef {
   type: string;
-  render(env: BlockEnv, b: Block, o: { bare: boolean }): string;
+  render(env: BlockEnv, b: Block, o: { bare: boolean }): Promise<string> | string;
   /** Stylesheet printed once when the page uses the block (written readable, minified when composed). */
   css?: string;
 }
@@ -232,8 +232,8 @@ const CORE: BlockDef[] = [
   {
     type: 'form',
     css: `.form-card{text-align:left;max-width:560px;margin:0 auto;padding:1.4em;background:var(--c-bg);border:1px solid var(--line);border-radius:var(--r-md);box-shadow:var(--sh-sm)}`,
-    render: (env, b, o) => {
-      const found = b.form_id ? getForm(env.app, b.form_id) : undefined;
+    render: async (env, b, o) => {
+      const found = b.form_id ? (await getForm(env.app, b.form_id)) : undefined;
       // A page only ever shows forms of its own sub-account.
       const f = found && (!env.locationId || found.location_id === env.locationId) ? found : undefined;
       // In the editor and in template previews a block without a form shows how it will look (a form that does nothing).

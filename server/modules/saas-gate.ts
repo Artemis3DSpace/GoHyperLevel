@@ -25,34 +25,34 @@ const CREATES: [RegExp, StockKey][] = [
   [/^\/api\/courses$/, 'courses'],
 ];
 
-function checkStock(app: App, locationId: string, k: StockKey, ctx: Ctx) {
-  const acc = accountOf(app, locationId);
+async function checkStock(app: App, locationId: string, k: StockKey, ctx: Ctx) {
+  const acc = (await accountOf(app, locationId));
   const limit = limitOf(acc?.plan, k);
   if (!acc || limit === null) return;
-  if (stockCount(app, locationId, k) < limit) return;
+  if ((await stockCount(app, locationId, k)) < limit) return;
   // Saving a contact that already exists (same e-mail/phone) only updates it.
   if (k === 'contacts' && ctx.path === '/api/contacts') {
     const email = normalizeEmail(ctx.body?.email);
     const phone = normalizePhone(ctx.body?.phone);
-    if (email && app.db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ?', locationId, email)) return;
-    if (phone && app.db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', locationId, phone)) return;
+    if (email && (await app.db.get('SELECT id FROM contacts WHERE location_id = ? AND email = ?', locationId, email))) return;
+    if (phone && (await app.db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', locationId, phone))) return;
   }
   throw limitError(limitMessage(k, limit, acc.plan.name));
 }
 
 /** Member logins are what the "users" limit counts; admins never count. */
-function checkUsers(app: App, ctx: Ctx) {
+async function checkUsers(app: App, ctx: Ctx) {
   const b = ctx.body ?? {};
   if (!Array.isArray(b.locations)) return;
-  const existing = ctx.method === 'PATCH' ? app.db.get('SELECT * FROM users WHERE id = ?', ctx.path.split('/').pop()) : undefined;
+  const existing = ctx.method === 'PATCH' ? (await app.db.get('SELECT * FROM users WHERE id = ?', ctx.path.split('/').pop())) : undefined;
   const role = b.role ?? existing?.role ?? 'member';
   if (role === 'admin') return;
   const before: string[] = existing ? JSON.parse(existing.locations || '[]') : [];
   for (const loc of b.locations.map(String)) {
     if (before.includes(loc)) continue;
-    const acc = accountOf(app, loc);
+    const acc = (await accountOf(app, loc));
     const limit = limitOf(acc?.plan, 'users');
-    if (acc && limit !== null && stockCount(app, loc, 'users') >= limit) throw limitError(limitMessage('users', limit, acc.plan.name));
+    if (acc && limit !== null && (await stockCount(app, loc, 'users')) >= limit) throw limitError(limitMessage('users', limit, acc.plan.name));
   }
 }
 
@@ -61,10 +61,10 @@ export const saasGateModule: Module = {
   register(app) {
     const { db } = app;
 
-    app.guards.push((ctx: Ctx, auth: Auth) => {
+    app.guards.push(async (ctx: Ctx, auth: Auth) => {
       if (auth === 'admin' && ((ctx.method === 'POST' && ctx.path === '/api/users') || (ctx.method === 'PATCH' && /^\/api\/users\/[^/]+$/.test(ctx.path)))) return checkUsers(app, ctx);
       if (auth !== 'location' || !ctx.locationId) return;
-      const acc = accountOf(app, ctx.locationId);
+      const acc = (await accountOf(app, ctx.locationId));
       if (!acc) return;
       const customer = !ctx.user || ctx.user.role !== 'admin';
       if (customer) {
@@ -77,30 +77,30 @@ export const saasGateModule: Module = {
       for (const [re, k] of CREATES) {
         if (!re.test(ctx.path)) continue;
         const target = k === 'funnels' && ctx.path.endsWith('/copy') && ctx.body?.location_id ? String(ctx.body.location_id) : ctx.locationId;
-        checkStock(app, target, k, ctx);
+        await checkStock(app, target, k, ctx);
       }
     });
 
     /** Whether a sub-account's plan leaves an area out (reports check every sub-account they read). */
-    app.services.saasAreaBlocked = (locationId: string, area: string): boolean => {
-      const acc = accountOf(app, locationId);
+    app.services.saasAreaBlocked = async (locationId: string, area: string): Promise<boolean> => {
+      const acc = (await accountOf(app, locationId));
       return !!acc && disabledAreas(acc.plan).includes(area as Permission);
     };
 
     /** Count one e-mail/SMS/AI call for this month; a message string means "don't send". */
-    app.services.usageGate = (locationId: string, kind: 'email' | 'sms' | 'ai'): string | undefined => {
+    app.services.usageGate = async (locationId: string, kind: 'email' | 'sms' | 'ai'): Promise<string | undefined> => {
       const metric: UsageKey = kind === 'email' ? 'emails' : kind;
       const month = monthKey();
-      const acc = accountOf(app, locationId);
+      const acc = (await accountOf(app, locationId));
       if (acc) {
         if (isReadOnly(acc.sub.status)) return readOnlyMessage(acc.sub.status);
         const limit = limitOf(acc.plan, metric);
         if (limit !== null && acc.plan.overage?.[metric] !== 'bill') {
-          const used = Number(db.get<{ count: number }>('SELECT count FROM saas_usage WHERE location_id = ? AND month = ? AND metric = ?', locationId, month, metric)?.count ?? 0);
+          const used = Number((await db.get<{ count: number }>('SELECT count FROM saas_usage WHERE location_id = ? AND month = ? AND metric = ?', locationId, month, metric))?.count ?? 0);
           if (used >= limit) return limitMessage(metric, limit, acc.plan.name);
         }
       }
-      db.run(
+      await db.run(
         `INSERT INTO saas_usage (location_id, month, metric, count) VALUES (?, ?, ?, 1)
          ON CONFLICT(location_id, month, metric) DO UPDATE SET count = count + 1`,
         locationId, month, metric,

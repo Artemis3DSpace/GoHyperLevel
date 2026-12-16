@@ -154,10 +154,10 @@ export const wfaiModule: Module = {
     }
 
     /** The workflow to change: its draft when there is one (that is what the editor shows), else the saved workflow. */
-    function baseOf(ctx: Ctx, workflowId: string) {
-      const w = db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', workflowId, ctx.locationId);
+    async function baseOf(ctx: Ctx, workflowId: string) {
+      const w = (await db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', workflowId, ctx.locationId));
       if (!w) throw notFound('Workflow not found');
-      const d = db.get<any>('SELECT * FROM workflow_drafts WHERE workflow_id = ? AND location_id = ?', w.id, ctx.locationId);
+      const d = (await db.get<any>('SELECT * FROM workflow_drafts WHERE workflow_id = ? AND location_id = ?', w.id, ctx.locationId));
       const src = d ?? w;
       const draft: WorkflowDraft = {
         name: String(d?.name ?? w.name),
@@ -173,11 +173,11 @@ export const wfaiModule: Module = {
       const run = app.services.aiRun as ((i: any) => Promise<{ text: string; model: string; usage?: { input_tokens?: number; output_tokens?: number } }>) | undefined;
       if (!run) throw new HttpError(409, 'The AI assistant is not available.');
       const loc = ctx.locationId;
-      const base = input.workflowId ? baseOf(ctx, input.workflowId) : null;
+      const base = input.workflowId ? (await baseOf(ctx, input.workflowId)) : null;
       const baseJson = base ? JSON.stringify(base.draft) : '';
       if (baseJson.length > 60_000) throw bad('This workflow is too large for an AI edit (over 60 KB) – please edit it in smaller sections.');
       const [{ actions, triggers }, refs] = await Promise.all([loadCatalog(ctx), loadRefs(ctx)]);
-      const l = app.location(loc);
+      const l = (await app.location(loc));
       const system = [
         { text: `${SYSTEM_RULES}${base ? `\n\n${EDIT_RULES}` : ''}\n\nCATALOGUE\n${catalogText(actions, triggers)}`, cache: true },
         { text: `CONTEXT OF THE SUB-ACCOUNT
@@ -216,7 +216,7 @@ ${contextText(refs, { name: l?.name, timezone: l?.timezone })}` },
               const diff = diffWorkflows(base?.draft ?? null, wf, (t) => actions.get(t)?.label ?? t);
               const result = { workflow: wf, diff, summary: checked.summary, notes: checked.notes, warnings };
               const rid = id();
-              db.insert('wfai_runs', { id: rid, location_id: loc, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', workflow_id: base?.id ?? null, mode: base ? 'edit' : 'create', prompt: clip(input.prompt, LIMITS.prompt), status: 'ok', attempts: attempt, error: '', model, tokens, result: JSON.stringify(result), applied_workflow_id: null, applied_at: null, created_at: now() });
+              await db.insert('wfai_runs', { id: rid, location_id: loc, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', workflow_id: base?.id ?? null, mode: base ? 'edit' : 'create', prompt: clip(input.prompt, LIMITS.prompt), status: 'ok', attempts: attempt, error: '', model, tokens, result: JSON.stringify(result), applied_workflow_id: null, applied_at: null, created_at: now() });
               return { run_id: rid, mode: base ? 'edit' : 'create', ...result, attempts: attempt, model, base: base ? { id: base.id, name: base.name, status: base.status, has_draft: base.has_draft } : null };
             }
           }
@@ -224,14 +224,14 @@ ${contextText(refs, { name: l?.name, timezone: l?.timezone })}` },
         user = retryPrompt(first, last, errors);
       }
       const message = `After ${ATTEMPTS} attempts, the AI did not produce a valid workflow: ${errors.slice(0, 4).join(' · ')}`;
-      db.insert('wfai_runs', { id: id(), location_id: loc, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', workflow_id: base?.id ?? null, mode: base ? 'edit' : 'create', prompt: clip(input.prompt, LIMITS.prompt), status: 'failed', attempts: ATTEMPTS, error: message.slice(0, 1500), model, tokens, result: '{}', applied_workflow_id: null, applied_at: null, created_at: now() });
+      await db.insert('wfai_runs', { id: id(), location_id: loc, user_id: ctx.user?.id ?? null, user_name: ctx.user?.name ?? '', workflow_id: base?.id ?? null, mode: base ? 'edit' : 'create', prompt: clip(input.prompt, LIMITS.prompt), status: 'failed', attempts: ATTEMPTS, error: message.slice(0, 1500), model, tokens, result: '{}', applied_workflow_id: null, applied_at: null, created_at: now() });
       throw new HttpError(422, message);
     }
 
     // --- routes ------------------------------------------------------------------------------------------------------
-    router.get('/api/workflow-ai/status', 'location', (ctx) => {
-      const reason: string | null = app.services.aiReady?.(ctx.locationId) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
-      const p = app.services.aiProvider?.(ctx.locationId, 'workflow_builder') as { label: string; model: string; connectionId?: string } | null | undefined;
+    router.get('/api/workflow-ai/status', 'location', async (ctx) => {
+      const reason: string | null = (await app.services.aiReady?.(ctx.locationId)) ?? (app.services.aiRun ? null : 'The AI assistant is not available.');
+      const p = (await app.services.aiProvider?.(ctx.locationId, 'workflow_builder')) as { label: string; model: string; connectionId?: string } | null | undefined;
       return {
         ready: !reason,
         reason,
@@ -246,27 +246,27 @@ ${contextText(refs, { name: l?.name, timezone: l?.timezone })}` },
       if (prompt.length < 8) throw bad('Please describe in one or two sentences what the workflow is intended to do.');
       const workflowId = ctx.body?.workflow_id ? String(ctx.body.workflow_id) : undefined;
       if (tooMany(ctx.locationId)) throw new HttpError(429, 'Too many AI suggestions in a short space of time – please try again in a few minutes.');
-      return generate(ctx, { prompt, workflowId });
+      return (await generate(ctx, { prompt, workflowId }));
     });
 
-    router.get('/api/workflow-ai/runs', 'location', (ctx) => {
+    router.get('/api/workflow-ai/runs', 'location', async (ctx) => {
       const wf = ctx.query.get('workflow_id');
-      const rows = db.all<RunRow>(`SELECT * FROM wfai_runs WHERE location_id = ? ${wf ? 'AND workflow_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`, ctx.locationId, ...(wf ? [wf] : []), clampLimit(ctx.query.get('limit'), 20, 100));
+      const rows = (await db.all<RunRow>(`SELECT * FROM wfai_runs WHERE location_id = ? ${wf ? 'AND workflow_id = ?' : ''} ORDER BY created_at DESC LIMIT ?`, ctx.locationId, ...(wf ? [wf] : []), clampLimit(ctx.query.get('limit'), 20, 100)));
       return rows.map((r) => {
         const res = json<any>(r.result, {});
         return { id: r.id, mode: r.mode, workflow_id: r.workflow_id, prompt: r.prompt, status: r.status, attempts: r.attempts, error: r.error, model: r.model, summary: res.summary ?? '', name: res.workflow?.name ?? '', applied_workflow_id: r.applied_workflow_id, applied_at: r.applied_at, user_name: r.user_name, created_at: r.created_at };
       });
     });
 
-    router.get('/api/workflow-ai/runs/:id', 'location', (ctx) => {
-      const r = db.get<RunRow>('SELECT * FROM wfai_runs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/workflow-ai/runs/:id', 'location', async (ctx) => {
+      const r = (await db.get<RunRow>('SELECT * FROM wfai_runs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Draft not found');
       return { id: r.id, mode: r.mode, status: r.status, prompt: r.prompt, attempts: r.attempts, model: r.model, applied_workflow_id: r.applied_workflow_id, ...json<any>(r.result, {}) };
     });
 
     /** Saves the checked proposal as a draft. Never publishes, never activates. */
     router.post('/api/workflow-ai/runs/:id/apply', 'location', async (ctx) => {
-      const r = db.get<RunRow>('SELECT * FROM wfai_runs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const r = (await db.get<RunRow>('SELECT * FROM wfai_runs WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Draft not found');
       if (r.status === 'applied') throw new HttpError(409, 'This AI draft has already been adopted.');
       if (r.status !== 'ok') throw new HttpError(409, 'This AI experiment did not produce a valid workflow.');
@@ -281,18 +281,18 @@ ${contextText(refs, { name: l?.name, timezone: l?.timezone })}` },
         target = String(w.id);
       } else {
         const wid = r.workflow_id;
-        if (!wid || !db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', wid, ctx.locationId)) throw new HttpError(409, 'The workflow that was to be amended no longer exists.');
-        replacedDraft = !!db.get('SELECT 1 FROM workflow_drafts WHERE workflow_id = ?', wid);
+        if (!wid || !(await db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', wid, ctx.locationId))) throw new HttpError(409, 'The workflow that was to be amended no longer exists.');
+        replacedDraft = !!(await db.get('SELECT 1 FROM workflow_drafts WHERE workflow_id = ?', wid));
         await callRoute(app, ctx, 'PUT', `/api/workflows/${encodeURIComponent(wid)}/draft`, body);
         target = wid;
       }
-      db.run(`UPDATE wfai_runs SET status = 'applied', applied_workflow_id = ?, applied_at = ? WHERE id = ?`, target, now(), r.id);
-      auditLog(app, ctx, ctx.locationId, 'workflow_ai.apply', r.mode === 'create' ? `AI draft “${wf.name}” created as a new workflow draft` : `AI edit to “${wf.name}” saved as a draft`, target);
+      await db.run(`UPDATE wfai_runs SET status = 'applied', applied_workflow_id = ?, applied_at = ? WHERE id = ?`, target, now(), r.id);
+      await auditLog(app, ctx, ctx.locationId, 'workflow_ai.apply', r.mode === 'create' ? `AI draft “${wf.name}” created as a new workflow draft` : `AI edit to “${wf.name}” saved as a draft`, target);
       return { ok: true, mode: r.mode, workflow_id: target, status: r.mode === 'create' ? 'draft' : undefined, replaced_draft: replacedDraft, message: r.mode === 'create' ? 'Created as a draft – not yet active. Check, test and then activate.' : 'Saved as a draft workflow – publish in the editor once everything is correct.' };
     });
 
-    app.onTick(() => {
-      db.run('DELETE FROM wfai_runs WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString());
+    app.onTick(async () => {
+      await db.run('DELETE FROM wfai_runs WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString());
     });
   },
 };

@@ -52,13 +52,13 @@ export const isDue = (cfg: ResendConfig | null | undefined, sentAt: string | nul
   !!cfg?.enabled && cfg.status === 'waiting' && !!sentAt && Date.parse(sentAt) + cfg.after_hours * 3600_000 <= at;
 
 /** Contacts who got the campaign (a mail that went out) and neither opened nor clicked it as a person. */
-export function nonOpenerIds(app: App, campaignId: string, locationId: string): string[] {
-  return app.db
+export async function nonOpenerIds(app: App, campaignId: string, locationId: string): Promise<string[]> {
+  return (await app.db
     .all<{ contact_id: string }>(
       `SELECT r.contact_id FROM campaign_recipients r JOIN messages m ON m.id = r.message_id JOIN campaigns k ON k.id = r.campaign_id
        WHERE r.campaign_id = ? AND k.location_id = ? AND r.status = 'sent' AND m.status IN ('sent', 'delivered', 'logged') AND m.opened_at IS NULL AND m.clicked_at IS NULL`,
       campaignId,
       locationId,
-    )
+    ))
     .map((r) => r.contact_id);
 }

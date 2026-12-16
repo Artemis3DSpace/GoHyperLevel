@@ -17,10 +17,10 @@ const chunks = <T>(xs: T[], n = 400): T[][] => Array.from({ length: Math.ceil(xs
 
 /** id → label from a table (table and column names are constants in code). */
 export function lookupTable(table: string, labelSql = 'name', idCol = 'id'): Lookup {
-  return (db: Db, keys: string[]) => {
+  return async (db: Db, keys: string[]) => {
     const out = new Map<string, { label: string }>();
     for (const part of chunks(keys)) {
-      for (const r of db.all(`SELECT ${idCol} AS id, ${labelSql} AS label FROM ${table} WHERE ${idCol} IN (${part.map(() => '?').join(', ')})`, ...part)) {
+      for (const r of (await db.all(`SELECT ${idCol} AS id, ${labelSql} AS label FROM ${table} WHERE ${idCol} IN (${part.map(() => '?').join(', ')})`, ...part))) {
         out.set(String(r.id), { label: String(r.label ?? '') || String(r.id) });
       }
     }
@@ -33,12 +33,12 @@ export const contactLookup = lookupTable('contacts', `COALESCE(NULLIF(TRIM(first
 export const locationLookup = lookupTable('locations', 'name');
 
 /** Pipeline stages in their pipeline order (funnels and stage charts keep that order). */
-export const stageLookup: Lookup = (db, keys) => {
+export const stageLookup: Lookup = async (db, keys) => {
   const out = new Map<string, { label: string; order: number }>();
-  const rows = db.all(
+  const rows = (await db.all(
     `SELECT p.id pid, p.name pname, json_extract(s.value, '$.id') sid, json_extract(s.value, '$.name') sname, CAST(s.key AS INTEGER) pos
      FROM pipelines p, json_each(p.stages) s ORDER BY p.created_at, p.id`,
-  );
+  ));
   const wanted = new Set(keys);
   const hit = rows.filter((r) => wanted.has(String(r.sid)));
   const pipes = [...new Set(hit.map((r) => r.pid))];

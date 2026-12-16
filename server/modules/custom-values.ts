@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, type Ctx } from '../core/http.js';
 import { render, templateNamespace } from '../core/template.js';
@@ -36,13 +37,13 @@ let unregister: (() => void) | null = null;
 
 const out = (r: ValueRow) => ({ id: r.id, key: r.key, name: r.name, value: r.value, folder: r.folder, description: r.description, in_snapshot: !!r.in_snapshot, needs_value: !!r.needs_value, placeholder: placeholderOf(r.key), created_at: r.created_at, updated_at: r.updated_at });
 
-function valueIn(app: App, locationId: string, key: string): string | undefined {
-  const r = app.db.get<{ value: string }>('SELECT value FROM custom_values WHERE location_id = ? AND key = ?', locationId, key);
+async function valueIn(app: App, locationId: string, key: string): Promise<string | undefined> {
+  const r = (await app.db.get<{ value: string }>('SELECT value FROM custom_values WHERE location_id = ? AND key = ?', locationId, key));
   return r ? r.value : undefined;
 }
 
 /** The value for template data: the app the location row came from first, then every app of the process. */
-function resolve(rest: string, data: Record<string, any>): string | undefined {
+async function resolve(rest: string, data: Record<string, any>): Promise<string | undefined> {
   const key = cleanKey(rest);
   const loc = locationOfData(data);
   if (!key || !loc) return undefined;
@@ -50,7 +51,7 @@ function resolve(rest: string, data: Record<string, any>): string | undefined {
   const apps = own && APPS.has(own) ? [own, ...[...APPS].filter((a) => a !== own)] : [...APPS];
   for (const app of apps) {
     try {
-      const v = valueIn(app, loc, key);
+      const v = (await valueIn(app, loc, key));
       if (v !== undefined) return v;
     } catch {
       APPS.delete(app); // closed database (a finished test app)
@@ -114,7 +115,7 @@ export const customValuesModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     APPS.add(app);
     unregister ??= templateNamespace(NAMESPACE, resolve);
@@ -123,8 +124,8 @@ export const customValuesModule: Module = {
     const writable = (ctx: Ctx) => {
       if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
     };
-    const rowOf = (ctx: Ctx, rid: string) => {
-      const r = db.get<ValueRow>('SELECT * FROM custom_values WHERE id = ? AND location_id = ?', rid, ctx.locationId);
+    const rowOf = async (ctx: Ctx, rid: string) => {
+      const r = (await db.get<ValueRow>('SELECT * FROM custom_values WHERE id = ? AND location_id = ?', rid, ctx.locationId));
       if (!r) throw notFound('Custom value not found');
       return r;
     };
@@ -136,21 +137,21 @@ export const customValuesModule: Module = {
       return s;
     };
     const folderOf = (v: unknown) => text(v, 'Ordner', LIMITS.folder).trim().replace(/\s+/g, ' ');
-    const list = (loc: string) => db.all<ValueRow>('SELECT * FROM custom_values WHERE location_id = ? ORDER BY folder, name COLLATE NOCASE', loc);
+    const list = async (loc: string) => (await db.all<ValueRow>('SELECT * FROM custom_values WHERE location_id = ? ORDER BY folder, LOWER(name)', loc));
 
-    function create(ctx: Ctx, b: Record<string, any>) {
+    async function create(ctx: Ctx, b: Record<string, any>) {
       const name = text(b.name, 'Name', LIMITS.name).trim() || String(b.key ?? '').trim();
       if (!name) throw bad('Name fehlt');
       const key = b.key !== undefined && b.key !== '' ? cleanKey(b.key) : keyFromName(name);
       if (!key) throw bad('Key: only lower-case letters, digits and underscores, starting with a letter (e.g. phone_hotline)');
-      if (db.get('SELECT 1 FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key)) throw new HttpError(409, `The key “${key}” already exists`);
-      const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM custom_values WHERE location_id = ?', ctx.locationId)!.n;
+      if ((await db.get('SELECT 1 FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key))) throw new HttpError(409, `The key “${key}” already exists`);
+      const n = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM custom_values WHERE location_id = ?', ctx.locationId))!.n;
       if (n >= LIMITS.perLocation) throw bad(`At most ${LIMITS.perLocation} custom values per sub-account`);
       const row: ValueRow = { id: id(), location_id: ctx.locationId, key, name, value: text(b.value, 'Wert', LIMITS.value), folder: folderOf(b.folder), description: text(b.description, 'Hint', LIMITS.description).trim(), in_snapshot: b.in_snapshot ? 1 : 0, needs_value: 0, created_at: now(), updated_at: now() };
-      db.insert('custom_values', row);
+      await db.insert('custom_values', row);
       return row;
     }
-    function patch(ctx: Ctx, r: ValueRow, b: Record<string, any>) {
+    async function patch(ctx: Ctx, r: ValueRow, b: Record<string, any>) {
       const p: Partial<ValueRow> = { updated_at: now() };
       if (b.name !== undefined) {
         p.name = text(b.name, 'Name', LIMITS.name).trim();
@@ -159,7 +160,7 @@ export const customValuesModule: Module = {
       if (b.key !== undefined && b.key !== r.key) {
         const key = cleanKey(b.key);
         if (!key) throw bad('Key: only lower-case letters, digits and underscores, starting with a letter');
-        if (db.get('SELECT 1 FROM custom_values WHERE location_id = ? AND key = ? AND id != ?', ctx.locationId, key, r.id)) throw new HttpError(409, `The key “${key}” already exists`);
+        if ((await db.get('SELECT 1 FROM custom_values WHERE location_id = ? AND key = ? AND id != ?', ctx.locationId, key, r.id))) throw new HttpError(409, `The key “${key}” already exists`);
         p.key = key;
       }
       if (b.value !== undefined) {
@@ -169,78 +170,78 @@ export const customValuesModule: Module = {
       if (b.folder !== undefined) p.folder = folderOf(b.folder);
       if (b.description !== undefined) p.description = text(b.description, 'Hint', LIMITS.description).trim();
       if (b.in_snapshot !== undefined) p.in_snapshot = b.in_snapshot ? 1 : 0;
-      db.update('custom_values', r.id, p);
-      return db.get<ValueRow>('SELECT * FROM custom_values WHERE id = ?', r.id)!;
+      await db.update('custom_values', r.id, p);
+      return (await db.get<ValueRow>('SELECT * FROM custom_values WHERE id = ?', r.id))!;
     }
 
     // --- routes ------------------------------------------------------------------------------------------------------
-    router.get('/api/custom-values', 'location', (ctx) => {
-      const rows = list(ctx.locationId);
+    router.get('/api/custom-values', 'location', async (ctx) => {
+      const rows = (await list(ctx.locationId));
       return { values: rows.map(out), folders: [...new Set(rows.map((r) => r.folder).filter(Boolean))], pending: rows.filter((r) => r.needs_value).length, limit: LIMITS.perLocation };
     });
-    router.post('/api/custom-values', 'location', (ctx) => {
+    router.post('/api/custom-values', 'location', async (ctx) => {
       writable(ctx);
-      return out(create(ctx, ctx.body ?? {}));
+      return out((await create(ctx, ctx.body ?? {})));
     });
-    router.patch('/api/custom-values/:id', 'location', (ctx) => {
+    router.patch('/api/custom-values/:id', 'location', async (ctx) => {
       writable(ctx);
-      return out(patch(ctx, rowOf(ctx, ctx.params.id), ctx.body ?? {}));
+      return out((await patch(ctx, (await rowOf(ctx, ctx.params.id)), ctx.body ?? {})));
     });
     /** Upsert by key – for scripts, Zapier and the MCP tool. */
-    router.put('/api/custom-values/by-key/:key', 'location', (ctx) => {
+    router.put('/api/custom-values/by-key/:key', 'location', async (ctx) => {
       writable(ctx);
       const key = cleanKey(ctx.params.key);
       if (!key) throw bad('Key: only lower-case letters, digits and underscores, starting with a letter');
       const b = ctx.body ?? {};
       if (b.value === undefined) throw bad('Wert fehlt');
-      const r = db.get<ValueRow>('SELECT * FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key);
-      return out(r ? patch(ctx, r, { value: b.value, ...(b.name ? { name: b.name } : {}), ...(b.folder !== undefined ? { folder: b.folder } : {}) }) : create(ctx, { key, name: b.name || key, value: b.value, folder: b.folder }));
+      const r = (await db.get<ValueRow>('SELECT * FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key));
+      return out(r ? (await patch(ctx, r, { value: b.value, ...(b.name ? { name: b.name } : {}), ...(b.folder !== undefined ? { folder: b.folder } : {}) })) : (await create(ctx, { key, name: b.name || key, value: b.value, folder: b.folder })));
     });
-    router.delete('/api/custom-values/:id', 'location', (ctx) => {
+    router.delete('/api/custom-values/:id', 'location', async (ctx) => {
       writable(ctx);
-      const r = rowOf(ctx, ctx.params.id);
-      db.run('DELETE FROM custom_values WHERE id = ? AND location_id = ?', r.id, ctx.locationId);
+      const r = (await rowOf(ctx, ctx.params.id));
+      await db.run('DELETE FROM custom_values WHERE id = ? AND location_id = ?', r.id, ctx.locationId);
       return { ok: true, key: r.key };
     });
     /** A text with placeholders as this sub-account would send it (contact fields stay empty). */
-    router.post('/api/custom-values/preview', 'location', (ctx) => {
+    router.post('/api/custom-values/preview', 'location', async (ctx) => {
       const tpl = text(ctx.body?.text, 'Text', 20_000);
-      const loc = app.location(ctx.locationId);
+      const loc = (await app.location(ctx.locationId));
       return { text: render(tpl, { location: loc ?? { id: ctx.locationId } }), keys: referencedKeys(tpl) };
     });
 
     // --- form targets: a form field sets a value --------------------------------------------------------------------
-    const targetOut = (r: any) => {
-      const form = db.get<{ name: string; fields: string }>('SELECT name, fields FROM forms WHERE id = ?', r.form_id);
+    const targetOut = async (r: any) => {
+      const form = (await db.get<{ name: string; fields: string }>('SELECT name, fields FROM forms WHERE id = ?', r.form_id));
       const field = (JSON.parse(form?.fields || '[]') as any[]).find((f) => f?.id === r.field_id);
       return { id: r.id, form_id: r.form_id, form_name: form?.name ?? '', field_id: r.field_id, field_label: String(field?.label ?? field?.name ?? r.field_id), value_key: r.value_key, created_at: r.created_at };
     };
-    router.get('/api/custom-values/form-targets', 'location', (ctx) => db.all('SELECT * FROM custom_value_form_targets WHERE location_id = ? ORDER BY created_at', ctx.locationId).map(targetOut));
-    router.post('/api/custom-values/form-targets', 'location', (ctx) => {
+    router.get('/api/custom-values/form-targets', 'location', async (ctx) => (await asyncMap((await db.all('SELECT * FROM custom_value_form_targets WHERE location_id = ? ORDER BY created_at', ctx.locationId)), targetOut)));
+    router.post('/api/custom-values/form-targets', 'location', async (ctx) => {
       writable(ctx);
       const b = ctx.body ?? {};
-      const form = db.get<{ id: string; fields: string }>('SELECT id, fields FROM forms WHERE id = ? AND location_id = ?', String(b.form_id ?? ''), ctx.locationId);
+      const form = (await db.get<{ id: string; fields: string }>('SELECT id, fields FROM forms WHERE id = ? AND location_id = ?', String(b.form_id ?? ''), ctx.locationId));
       if (!form) throw notFound('Form not found');
       const field = (JSON.parse(form.fields || '[]') as any[]).find((f) => f?.id === String(b.field_id ?? ''));
       if (!field) throw bad('Field not found');
       if (['file', 'signature', 'payment', 'heading', 'page_break'].includes(field.type)) throw bad('This field does not deliver text');
       const key = cleanKey(b.value_key);
-      if (!key || !db.get('SELECT 1 FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key)) throw bad('Custom value not found; create it first, then choose it as the target');
-      if (db.get('SELECT 1 FROM custom_value_form_targets WHERE form_id = ? AND field_id = ? AND value_key = ?', form.id, field.id, key)) throw new HttpError(409, 'This target already exists');
+      if (!key || !(await db.get('SELECT 1 FROM custom_values WHERE location_id = ? AND key = ?', ctx.locationId, key))) throw bad('Custom value not found; create it first, then choose it as the target');
+      if ((await db.get('SELECT 1 FROM custom_value_form_targets WHERE form_id = ? AND field_id = ? AND value_key = ?', form.id, field.id, key))) throw new HttpError(409, 'This target already exists');
       const row = { id: id(), location_id: ctx.locationId, form_id: form.id, field_id: field.id, value_key: key, created_at: now() };
-      db.insert('custom_value_form_targets', row);
+      await db.insert('custom_value_form_targets', row);
       return targetOut(row);
     });
-    router.delete('/api/custom-values/form-targets/:id', 'location', (ctx) => {
+    router.delete('/api/custom-values/form-targets/:id', 'location', async (ctx) => {
       writable(ctx);
-      const r = db.run('DELETE FROM custom_value_form_targets WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const r = (await db.run('DELETE FROM custom_value_form_targets WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r.changes) throw notFound('Target not found');
       return { ok: true };
     });
-    app.events.on('form.submitted', (e) => {
-      const targets = db.all<{ field_id: string; value_key: string }>('SELECT field_id, value_key FROM custom_value_form_targets WHERE form_id = ? AND location_id = ?', String(e.data?.formId ?? ''), e.locationId);
+    app.events.on('form.submitted', async (e) => {
+      const targets = (await db.all<{ field_id: string; value_key: string }>('SELECT field_id, value_key FROM custom_value_form_targets WHERE form_id = ? AND location_id = ?', String(e.data?.formId ?? ''), e.locationId));
       if (!targets.length) return;
-      const form = db.get<{ fields: string }>('SELECT fields FROM forms WHERE id = ?', e.data.formId);
+      const form = (await db.get<{ fields: string }>('SELECT fields FROM forms WHERE id = ?', e.data.formId));
       const fields = JSON.parse(form?.fields || '[]') as any[];
       const answers: Record<string, unknown> = e.data.answers ?? {};
       for (const t of targets) {
@@ -249,36 +250,43 @@ export const customValuesModule: Module = {
         const raw = answers[String(f.label || f.name || f.id)];
         if (raw === undefined || raw === null || raw === '') continue;
         const v = (Array.isArray(raw) ? raw.join(', ') : String(raw)).slice(0, LIMITS.value);
-        db.run('UPDATE custom_values SET value = ?, needs_value = 0, updated_at = ? WHERE location_id = ? AND key = ?', v, now(), e.locationId, t.value_key);
+        await db.run('UPDATE custom_values SET value = ?, needs_value = 0, updated_at = ? WHERE location_id = ? AND key = ?', v, now(), e.locationId, t.value_key);
       }
     });
 
     // --- published pages: placeholders filled as the page leaves the server -----------------------------------------
     app.services.pageServe = [
       ...(app.services.pageServe ?? []),
-      (_ctx: Ctx, funnel: any) => ({ transform: (html: string) => fillHtml(html, (k) => valueIn(app, String(funnel.location_id), k)) }),
+      (_ctx: Ctx, funnel: any) => ({
+        transform: async (html: string) => {
+          if (!html.includes('custom_values.')) return html;
+          const rows = await app.db.all<{ key: string; value: string }>('SELECT key, value FROM custom_values WHERE location_id = ?', String(funnel.location_id));
+          const map = new Map(rows.map((r) => [r.key, r.value]));
+          return fillHtml(html, (k) => map.get(k));
+        },
+      }),
     ];
 
     // --- snapshots: placeholders, values only when marked ----------------------------------------------------------
     const part: SnapshotPart = {
       key: 'custom_values',
-      export(_app, locationId, only) {
-        let rows = list(locationId);
+      async export(_app, locationId, only) {
+        let rows = (await list(locationId));
         if (only) {
           // One website copied to another client: the values its pages use.
           const used = new Set<string>();
-          for (const fid of only.funnelIds ?? []) for (const p of db.all<{ blocks: string; seo: string }>('SELECT blocks, seo FROM funnel_pages WHERE funnel_id = ? AND location_id = ?', fid, locationId)) referencedKeys(`${p.blocks}${p.seo}`).forEach((k) => used.add(k));
+          for (const fid of only.funnelIds ?? []) for (const p of (await db.all<{ blocks: string; seo: string }>('SELECT blocks, seo FROM funnel_pages WHERE funnel_id = ? AND location_id = ?', fid, locationId))) referencedKeys(`${p.blocks}${p.seo}`).forEach((k) => used.add(k));
           rows = rows.filter((r) => used.has(r.key));
         }
         return rows.map((r) => ({ key: r.key, name: r.name, folder: r.folder, description: r.description, in_snapshot: !!r.in_snapshot, value: r.in_snapshot ? r.value : '' }));
       },
-      apply(_app, locationId, items, ctx) {
+      async apply(_app, locationId, items, ctx) {
         let n = 0;
         for (const it of items) {
           const key = cleanKey(it.key);
           if (!key) continue;
           const value = it.in_snapshot ? String(it.value ?? '').slice(0, LIMITS.value) : '';
-          n += db.run(
+          n += (await db.run(
             `INSERT OR IGNORE INTO custom_values (id, location_id, key, name, value, folder, description, in_snapshot, needs_value, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             id(),
             locationId,
@@ -291,7 +299,7 @@ export const customValuesModule: Module = {
             value ? 0 : 1,
             now(),
             now(),
-          ).changes;
+          )).changes;
         }
         ctx.created.custom_values = n;
       },
@@ -303,7 +311,7 @@ export const customValuesModule: Module = {
     if (undo?.register) {
       undo.register(
         'custom_value',
-        tableEntity(app, { noun: 'Custom Value', plural: 'Custom Values', area: 'settings', table: 'custom_values', title: (r) => String(r.name), contactCol: null, volatile: ['updated_at'], fields: { name: { label: 'Name' }, key: { label: 'Key' }, value: { label: 'Wert' }, folder: { label: 'Ordner' } } }),
+        (await tableEntity(app, { noun: 'Custom Value', plural: 'Custom Values', area: 'settings', table: 'custom_values', title: (r) => String(r.name), contactCol: null, volatile: ['updated_at'], fields: { name: { label: 'Name' }, key: { label: 'Key' }, value: { label: 'Wert' }, folder: { label: 'Ordner' } } })),
       );
       undo.track({ method: 'PATCH', pattern: '/api/custom-values/:id', entity: 'custom_value' });
       undo.track({ method: 'DELETE', pattern: '/api/custom-values/:id', entity: 'custom_value' });

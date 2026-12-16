@@ -38,8 +38,8 @@ export interface AgencyConn {
 
 const KEY = 'cognee';
 
-export function readConn(app: App): AgencyConn | null {
-  const row = app.db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', KEY);
+export async function readConn(app: App): Promise<AgencyConn | null> {
+  const row = (await app.db.get<{ value: string }>('SELECT value FROM agency_settings WHERE key = ?', KEY));
   if (!row) return null;
   try {
     const v = JSON.parse(row.value);
@@ -62,13 +62,13 @@ export function readConn(app: App): AgencyConn | null {
   }
 }
 
-export function writeConn(app: App, c: AgencyConn) {
+export async function writeConn(app: App, c: AgencyConn) {
   const { secret, ...rest } = c;
   const value = JSON.stringify({ ...rest, secret_sealed: secret ? sealSecret(app, secret) : '', updated_at: now() });
-  app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', KEY, value);
+  await app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', KEY, value);
 }
 
-export const clearConn = (app: App) => app.db.run('DELETE FROM agency_settings WHERE key = ?', KEY);
+export const clearConn = async (app: App) => (await app.db.run('DELETE FROM agency_settings WHERE key = ?', KEY));
 
 /** What the browser may see of the connection: everything but the secret. */
 export function connOut(c: AgencyConn | null) {
@@ -101,14 +101,14 @@ export interface Override {
   hint: string;
 }
 
-export function readOverride(app: App, locationId: string): Override | null {
-  const r = app.db.get<any>('SELECT * FROM cognee_accounts WHERE location_id = ?', locationId);
+export async function readOverride(app: App, locationId: string): Promise<Override | null> {
+  const r = (await app.db.get<any>('SELECT * FROM cognee_accounts WHERE location_id = ?', locationId));
   return r ? { location_id: r.location_id, auth_mode: r.auth_mode === 'api_key' ? 'api_key' : 'password', email: r.email, secret: openIfSealed(app, r.secret_sealed), hint: r.hint } : null;
 }
 
-export function writeOverride(app: App, o: Override) {
+export async function writeOverride(app: App, o: Override) {
   const at = now();
-  app.db.run(
+  await app.db.run(
     `INSERT INTO cognee_accounts (location_id, auth_mode, email, secret_sealed, hint, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(location_id) DO UPDATE SET auth_mode = excluded.auth_mode, email = excluded.email, secret_sealed = excluded.secret_sealed, hint = excluded.hint, updated_at = excluded.updated_at`,
     o.location_id,
@@ -145,10 +145,10 @@ export interface Account {
 }
 
 /** The client for one sub-account: its own login when it has one, the agency's otherwise. Null: no server set up. */
-export function accountFor(app: App, locationId: string): Account | null {
-  const conn = readConn(app);
+export async function accountFor(app: App, locationId: string): Promise<Account | null> {
+  const conn = (await readConn(app));
   if (!conn || !conn.secret || (conn.auth_mode === 'password' && !conn.email)) return null;
-  const o = readOverride(app, locationId);
+  const o = (await readOverride(app, locationId));
   const login = o && o.secret ? { auth_mode: o.auth_mode, email: o.email, secret: o.secret } : { auth_mode: conn.auth_mode, email: conn.email, secret: conn.secret };
   return { client: new LocationClient(locationId, new CogneeClient(clientOptions(app, { ...conn, ...login }))), source: o?.secret ? 'override' : 'agency', conn };
 }

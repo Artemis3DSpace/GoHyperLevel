@@ -30,32 +30,32 @@ export const dealListModule: Module = {
     const { db, router } = app;
 
     /** The ids of the body that are deals of this sub-account the person may see (record access). */
-    const ownDeals = (ctx: Ctx): { id: string; pipeline_id: string; stage_id: string }[] => {
+    const ownDeals = async (ctx: Ctx): Promise<{ id: string; pipeline_id: string; stage_id: string }[]> => {
       const ids = Array.isArray(ctx.body?.ids) ? [...new Set<string>(ctx.body.ids.map(String))].filter(Boolean).slice(0, 1000) : [];
       if (!ids.length) throw bad('ids: die gewählten Deals angeben');
-      const scope = scopeClause(resolve(app, ctx), 'deals', 'o');
-      return db.all(
+      const scope = scopeClause((await resolve(app, ctx)), 'deals', 'o');
+      return (await db.all(
         `SELECT o.id, o.pipeline_id, o.stage_id FROM opportunities o WHERE o.location_id = ? AND o.id IN (${ids.map(() => '?').join(',')})${scope ? ` AND ${scope.sql}` : ''}`,
         ctx.locationId,
         ...ids,
         ...((scope?.params ?? []) as string[]),
-      );
+      ));
     };
 
-    router.post('/api/opportunities/bulk', 'location', (ctx) => {
+    router.post('/api/opportunities/bulk', 'location', async (ctx) => {
       const action = String(ctx.body?.action ?? '');
-      const deals = ownDeals(ctx);
+      const deals = (await ownDeals(ctx));
       let count = 0;
       let skipped = 0;
       if (action === 'stage') {
         const stageId = String(ctx.body.stage_id ?? '');
-        const target = ctx.body.pipeline_id ? getPipeline(app, ctx.locationId, String(ctx.body.pipeline_id)) : null;
+        const target = ctx.body.pipeline_id ? (await getPipeline(app, ctx.locationId, String(ctx.body.pipeline_id))) : null;
         if (ctx.body.pipeline_id && !target) throw bad('Pipeline nicht gefunden');
         if (target && !target.stages.some((s: any) => s.id === stageId)) throw bad('Stufe gehört nicht zur Pipeline');
         if (!stageId) throw bad('stage_id fehlt');
-        db.tx(() => {
+        await db.tx(async () => {
           for (const d of deals) {
-            const p = target ?? getPipeline(app, ctx.locationId, d.pipeline_id);
+            const p = target ?? (await getPipeline(app, ctx.locationId, d.pipeline_id));
             // Without a target pipeline only deals of the pipeline that has this stage move; the others are skipped.
             if (!p?.stages.some((s: any) => s.id === stageId)) {
               skipped++;
@@ -68,22 +68,22 @@ export const dealListModule: Module = {
         });
       } else if (action === 'owner') {
         const owner = ctx.body.assigned_to ? String(ctx.body.assigned_to) : null;
-        if (owner && !db.get(`SELECT 1 AS x FROM users WHERE id = ? AND (role = 'admin' OR EXISTS (SELECT 1 FROM json_each(users.locations) WHERE value = ?))`, owner, ctx.locationId)) throw bad('Unbekannte Person');
-        db.tx(() => {
+        if (owner && !(await db.get(`SELECT 1 AS x FROM users WHERE id = ? AND (role = 'admin' OR EXISTS (SELECT 1 FROM json_each(users.locations) WHERE value = ?))`, owner, ctx.locationId))) throw bad('Unbekannte Person');
+        await db.tx(() => {
           for (const d of deals) {
             asHttp(() => updateOpportunity(app, ctx.locationId, d.id, { assigned_to: owner }));
             count++;
           }
         });
       } else if (action === 'delete') {
-        if (deals.length) count = db.run(`DELETE FROM opportunities WHERE location_id = ? AND id IN (${deals.map(() => '?').join(',')})`, ctx.locationId, ...deals.map((d) => d.id)).changes;
+        if (deals.length) count = (await db.run(`DELETE FROM opportunities WHERE location_id = ? AND id IN (${deals.map(() => '?').join(',')})`, ctx.locationId, ...deals.map((d) => d.id))).changes;
       } else throw bad('Unbekannte Aktion (stage, owner, delete)');
       return { count, skipped };
     });
 
     // The deals the list shows (or the selected ones, `ids=a,b`), as CSV for Excel: deal, contact, pipeline, stage, custom properties.
-    router.get('/api/opportunities/export.csv', 'location', (ctx) => {
-      const access = resolve(app, ctx);
+    router.get('/api/opportunities/export.csv', 'location', async (ctx) => {
+      const access = (await resolve(app, ctx));
       const where = ['o.location_id = ?'];
       const params: unknown[] = [ctx.locationId];
       const scope = scopeClause(access, 'deals', 'o');
@@ -100,16 +100,16 @@ export const dealListModule: Module = {
       if (ids.length) (where.push(`o.id IN (${ids.map(() => '?').join(',')})`), params.push(...ids));
       const list = asHttp(() => dealListSql(app, ctx.locationId, ctx.query, deniedDealFields(access)));
       const rows = parseRows(
-        db.all(
+        (await db.all(
           `SELECT o.*, c.first_name, c.last_name, c.email, c.phone, c.company AS contact_company, c.tags AS contact_tags, rp.props AS props
            FROM ${DEAL_FROM} WHERE ${[...where, ...list.where].join(' AND ')} ORDER BY ${list.order} LIMIT ${MAX_EXPORT}`,
           ...(params as string[]),
           ...(list.params as string[]),
-        ),
+        )),
         ['contact_tags', 'props'],
       ).map((r) => (access ? maskContactFields(access, maskRow(access, 'deals', r)) : r));
-      const pipes = new Map(parseRows(db.all('SELECT id, name, stages FROM pipelines WHERE location_id = ?', ctx.locationId), ['stages']).map((p) => [p.id, p]));
-      const users = new Map(db.all<{ id: string; name: string }>('SELECT id, name FROM users').map((u) => [u.id, u.name]));
+      const pipes = new Map(parseRows((await db.all('SELECT id, name, stages FROM pipelines WHERE location_id = ?', ctx.locationId)), ['stages']).map((p) => [p.id, p]));
+      const users = new Map((await db.all<{ id: string; name: string }>('SELECT id, name FROM users')).map((u) => [u.id, u.name]));
       const props = dealProps(app, ctx.locationId);
       const header = ['Name', 'Kontakt', 'E-Mail', 'Telefon', 'Firma', 'Pipeline', 'Stufe', 'Status', 'Wert', 'Währung', 'Zuständig', 'Erwarteter Abschluss', 'Quelle', 'Verlustgrund', 'Tags', 'Angelegt', 'Geändert', ...props.map((p) => p.label)];
       const lines = rows.map((r) => {

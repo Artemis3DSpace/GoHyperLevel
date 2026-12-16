@@ -66,8 +66,8 @@ export const appPushModule: Module = {
     let ownTransport: NativeTransport | undefined;
     const transport = (): NativeTransport => (app.services.nativePushTransport as NativeTransport | undefined) ?? (ownTransport ??= transportFromEnv());
 
-    const save = (s: AppPushSettings) =>
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'app_push', JSON.stringify(s));
+    const save = async (s: AppPushSettings) =>
+      (await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'app_push', JSON.stringify(s)));
 
     const relay = async (path: string, method: string, body?: unknown, tok?: string) => {
       const r = await fetchFn()(`${relayUrl()}${path}`, {
@@ -91,21 +91,21 @@ export const appPushModule: Module = {
           /* data key rotated away: register again */
         }
       }
-      const r = await relay('/api/push-relay/instances', 'POST', { url: app.baseUrl(), name: getBranding(app).name });
-      save({ ...s, relay_url: relayUrl(), instance_id: r.instance_id, token: sealSecret(app, String(r.token)), registered_at: now() });
+      const r = await relay('/api/push-relay/instances', 'POST', { url: app.baseUrl(), name: (await getBranding(app)).name });
+      await save({ ...s, relay_url: relayUrl(), instance_id: r.instance_id, token: sealSecret(app, String(r.token)), registered_at: now() });
       return String(r.token);
     }
 
     // --- the app's token -----------------------------------------------------------------------------------------------------
-    const deviceIdOf = (ctx: Ctx): string => {
+    const deviceIdOf = async (ctx: Ctx): Promise<string> => {
       if (ctx.via !== 'app') throw new HttpError(403, 'Nur aus der App (Geräte-Token)');
       const tok = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1] ?? '';
-      const d = db.get('SELECT id FROM mobile_devices WHERE token_hash = ?', sha256(tok));
+      const d = (await db.get('SELECT id FROM mobile_devices WHERE token_hash = ?', sha256(tok)));
       if (!d) throw new HttpError(401, 'Gerät unbekannt');
       return d.id;
     };
     router.post('/api/mobile/push-token', 'user', async (ctx) => {
-      const deviceId = deviceIdOf(ctx);
+      const deviceId = (await deviceIdOf(ctx));
       const mode = pushMode();
       if (mode === 'off') return { ok: false, mode, reason: 'Native Mitteilungen sind auf diesem Server ausgeschaltet' };
       const provider = String(ctx.body?.provider ?? '') as PushProvider;
@@ -114,7 +114,7 @@ export const appPushModule: Module = {
       if (!/^[\w:.-]{20,4096}$/.test(tok)) throw bad('Ungültiger Geräte-Token');
       const appId = str(ctx.body?.app_id, 'app_id', { max: 200 });
       const hash = sha256(`${provider}:${tok}`);
-      const have = db.get('SELECT * FROM app_push_tokens WHERE device_id = ? AND provider = ?', deviceId, provider);
+      const have = (await db.get('SELECT * FROM app_push_tokens WHERE device_id = ? AND provider = ?', deviceId, provider));
       if (have && have.token_hash === hash && have.via === mode) return { ok: true, mode };
       let ref: string;
       if (mode === 'relay') {
@@ -124,15 +124,15 @@ export const appPushModule: Module = {
         if (!configuredProviders().includes(provider) && !app.services.nativePushTransport) throw bad(`${provider.toUpperCase()} ist auf diesem Server nicht eingerichtet`);
         ref = sealSecret(app, tok);
       }
-      db.run(
+      await db.run(
         `INSERT INTO app_push_tokens (id, device_id, user_id, provider, via, ref, token_hash, app_id, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(device_id, provider) DO UPDATE SET via = excluded.via, ref = excluded.ref, token_hash = excluded.token_hash, app_id = excluded.app_id, last_error = ''`,
         id(), deviceId, ctx.user!.id, provider, mode, ref, hash, appId, now(),
       );
       return { ok: true, mode };
     });
-    router.delete('/api/mobile/push-token', 'user', (ctx) => {
-      db.run('DELETE FROM app_push_tokens WHERE device_id = ?', deviceIdOf(ctx));
+    router.delete('/api/mobile/push-token', 'user', async (ctx) => {
+      await db.run('DELETE FROM app_push_tokens WHERE device_id = ?', (await deviceIdOf(ctx)));
       return { ok: true };
     });
 
@@ -140,14 +140,14 @@ export const appPushModule: Module = {
     const sink: PushSink = async (p) => {
       const mode = pushMode();
       if (mode === 'off' || !p.userIds.length) return;
-      const rows = db.all(`SELECT * FROM app_push_tokens WHERE via = ? AND user_id IN (${p.userIds.map(() => '?').join(',')})`, mode, ...p.userIds);
+      const rows = (await db.all(`SELECT * FROM app_push_tokens WHERE via = ? AND user_id IN (${p.userIds.map(() => '?').join(',')})`, mode, ...p.userIds));
       if (!rows.length) return;
       const content = appPushSettings(app).content;
       const badgeOf = (userId: string) => app.services.pushBadge?.(userId) as number | undefined;
-      const done = (row: any, r: { ok: boolean; gone?: boolean; error?: string }) => {
-        if (r.gone) db.run('DELETE FROM app_push_tokens WHERE id = ?', row.id);
-        else if (r.ok) db.run(`UPDATE app_push_tokens SET last_ok_at = ?, last_error = '' WHERE id = ?`, now(), row.id);
-        else db.run('UPDATE app_push_tokens SET last_error = ? WHERE id = ?', String(r.error ?? 'Fehler').slice(0, 200), row.id);
+      const done = async (row: any, r: { ok: boolean; gone?: boolean; error?: string }) => {
+        if (r.gone) await db.run('DELETE FROM app_push_tokens WHERE id = ?', row.id);
+        else if (r.ok) await db.run(`UPDATE app_push_tokens SET last_ok_at = ?, last_error = '' WHERE id = ?`, now(), row.id);
+        else await db.run('UPDATE app_push_tokens SET last_error = ? WHERE id = ?', String(r.error ?? 'Fehler').slice(0, 200), row.id);
       };
       if (mode === 'own') {
         for (const row of rows) {
@@ -177,7 +177,7 @@ export const appPushModule: Module = {
     app.services.pushSinks = [...(app.services.pushSinks ?? []), sink];
 
     // --- admin ---------------------------------------------------------------------------------------------------------------
-    const status = () => {
+    const status = async () => {
       const s = appPushSettings(app);
       const mode = pushMode();
       return {
@@ -187,21 +187,21 @@ export const appPushModule: Module = {
         relay_registered: mode === 'relay' ? !!(s.token && s.relay_url === relayUrl()) : null,
         relay_instance_id: mode === 'relay' ? (s.instance_id ?? null) : null,
         own_providers: configuredProviders(),
-        devices: Number(db.get('SELECT COUNT(*) n FROM app_push_tokens WHERE via = ?', mode)?.n ?? 0),
+        devices: Number((await db.get('SELECT COUNT(*) n FROM app_push_tokens WHERE via = ?', mode))?.n ?? 0),
       };
     };
     app.services.appPushStatus = status;
     router.get('/api/agency/app-push', 'admin', status);
-    router.patch('/api/agency/app-push', 'admin', (ctx) => {
+    router.patch('/api/agency/app-push', 'admin', async (ctx) => {
       const c = ctx.body?.content;
       if (c !== undefined && c !== 'generic' && c !== 'preview') throw bad('content: generic oder preview');
-      if (c) save({ ...appPushSettings(app), content: c });
+      if (c) await save({ ...appPushSettings(app), content: c });
       return status();
     });
     router.post('/api/agency/app-push/relay/register', 'admin', async () => {
       if (pushMode() !== 'relay') throw bad('Nur im Relay-Modus (PGHL_PUSH_MODE=relay)');
       await relayToken(true);
-      db.run(`DELETE FROM app_push_tokens WHERE via = 'relay'`); // old handles belong to the old registration; apps re-send their tokens
+      await db.run(`DELETE FROM app_push_tokens WHERE via = 'relay'`); // old handles belong to the old registration; apps re-send their tokens
       return status();
     });
   },

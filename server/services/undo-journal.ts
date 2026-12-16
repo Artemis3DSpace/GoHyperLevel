@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import type { Row } from '../core/db.js';
 import { HttpError, bad, notFound, clampLimit, type Ctx, type Route } from '../core/http.js';
@@ -31,21 +32,21 @@ export interface TrackRule {
   /** Default entity type of the targets. */
   entity: string;
   /** Records the request changes (default: the `:id` of the path). Called before the write, with the parsed body. */
-  targets?: (ctx: Ctx) => Target[];
+  targets?: (ctx: Ctx) => Promise<Target[]> | Target[];
   /** update (default), delete, move, status, bulk, merge, tag … – or decided per record from before/after. */
-  action?: string | ((before: Snapshot | null, after: Snapshot | null, ctx: Ctx) => string);
+  action?: string | ((before: Snapshot | null, after: Snapshot | null, ctx: Ctx) => Promise<string> | string);
   /** Take deep snapshots (everything a delete takes along). Default: DELETE routes. */
-  deep?: boolean | ((ctx: Ctx) => boolean);
+  deep?: boolean | ((ctx: Ctx) => Promise<boolean> | boolean);
   /** Return false for changes that are not worth a journal entry or cannot be undone (e.g. sent invoices). */
-  when?: (before: Snapshot | null, after: Snapshot | null, ctx: Ctx) => boolean;
+  when?: (before: Snapshot | null, after: Snapshot | null, ctx: Ctx) => Promise<boolean> | boolean;
   /** What cannot be taken back – shown with the entry ("E-Mail wurde bereits gesendet – nur der Status wird zurückgesetzt"). */
-  notice?: string | ((before: Snapshot | null, after: Snapshot | null, ctx: Ctx) => string | undefined);
+  notice?: string | ((before: Snapshot | null, after: Snapshot | null, ctx: Ctx) => Promise<string | undefined> | string | undefined);
   /** Edits of the same person to the same record within this time are one entry (autosaves). */
   coalesceMs?: number;
   /** The route sets `ctx.skipAfterWrite` (autosaves): the entry is stored once the response is out. */
   quiet?: boolean;
   /** Label of the whole request when it changed several records ("12 Kontakte: Tag „x“ hinzugefügt"). */
-  groupLabel?: (ctx: Ctx, rows: { entity: string; before: Snapshot | null; after: Snapshot | null; label: string }[]) => string;
+  groupLabel?: (ctx: Ctx, rows: { entity: string; before: Snapshot | null; after: Snapshot | null; label: string }[]) => Promise<string> | string;
 }
 
 export interface EntryRow {
@@ -131,20 +132,20 @@ export function createJournal(app: App) {
   // --- who and how long --------------------------------------------------------------------------------------
   const bearerOf = (ctx: Ctx) => String(ctx.req?.headers?.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
   const principals = new WeakMap<Ctx, Principal>();
-  function principal(ctx: Ctx): Principal {
+  async function principal(ctx: Ctx): Promise<Principal> {
     let p = principals.get(ctx);
-    if (!p) principals.set(ctx, (p = principalOf(ctx)));
+    if (!p) principals.set(ctx, (p = (await principalOf(ctx))));
     return p;
   }
-  function principalOf(ctx: Ctx): Principal {
+  async function principalOf(ctx: Ctx): Promise<Principal> {
     const via = String(ctx.via ?? '');
     if (via === 'agent') return { kind: 'agent', ref: `u:${ctx.user?.id}`, userId: ctx.user?.id ?? null, name: ctx.user?.name ?? 'AI agent' };
     if (via === 'session' || via === 'app') return { kind: via === 'app' ? 'app' : 'user', ref: `u:${ctx.user?.id}`, userId: ctx.user?.id ?? null, name: ctx.user?.name ?? '' };
     // Keys (and MCP, which relays with a key): the key is the principal, never the person who made it.
     const bearer = bearerOf(ctx);
     const hash = bearer ? sha256(bearer) : '';
-    const agency = hash ? db.get<{ id: string; name: string }>('SELECT id, name FROM agency_api_keys WHERE key_hash = ?', hash) : undefined;
-    const loc = !agency && hash ? db.get<{ id: string; name: string }>('SELECT id, name FROM api_keys WHERE key_hash = ?', hash) : undefined;
+    const agency = hash ? (await db.get<{ id: string; name: string }>('SELECT id, name FROM agency_api_keys WHERE key_hash = ?', hash)) : undefined;
+    const loc = !agency && hash ? (await db.get<{ id: string; name: string }>('SELECT id, name FROM api_keys WHERE key_hash = ?', hash)) : undefined;
     const key = agency ?? loc;
     const kind = via === 'mcp' ? 'mcp' : agency ? 'agency_key' : via === 'api_key' || loc ? 'api_key' : ctx.user ? 'user' : 'system';
     // A key bound to a team user (an agent's own login) names that user too.
@@ -155,29 +156,29 @@ export function createJournal(app: App) {
   }
   const isAdmin = (ctx: Ctx) => ctx.user?.role === 'admin';
 
-  const retentionDays = (locationId: string): number => {
-    const r = db.get<{ retention_days: number }>('SELECT retention_days FROM undo_settings WHERE location_id = ?', locationId);
+  const retentionDays = async (locationId: string): Promise<number> => {
+    const r = (await db.get<{ retention_days: number }>('SELECT retention_days FROM undo_settings WHERE location_id = ?', locationId));
     return Math.min(Math.max(Math.round(Number(r?.retention_days) || DEFAULT_RETENTION_DAYS), 1), 365);
   };
-  const cutoff = (locationId: string, at = Date.now()) => new Date(at - retentionDays(locationId) * 864e5).toISOString();
+  const cutoff = async (locationId: string, at = Date.now()) => new Date(at - (await retentionDays(locationId)) * 864e5).toISOString();
 
   /** May this person undo changes in this area (member areas and the SaaS plan, like the routes themselves)? */
-  function mayUseArea(ctx: Ctx, area: string): boolean {
+  async function mayUseArea(ctx: Ctx, area: string): Promise<boolean> {
     if (!area) return true;
     const u = ctx.user;
     if (!u) return !!ctx.viaApiKey;
     if (u.role === 'admin') return true;
     if (u.permissions && !u.permissions.includes(area)) return false;
-    return !app.services.saasAreaBlocked?.(ctx.locationId, area);
+    return !(await app.services.saasAreaBlocked?.(ctx.locationId, area));
   }
-  const mine = (ctx: Ctx, e: Pick<EntryRow, 'user_id' | 'actor_ref'>) => {
-    const p = principal(ctx);
+  const mine = async (ctx: Ctx, e: Pick<EntryRow, 'user_id' | 'actor_ref'>) => {
+    const p = (await principal(ctx));
     return e.actor_ref === p.ref || (!!p.userId && e.user_id === p.userId);
   };
-  const may = (ctx: Ctx, e: Pick<EntryRow, 'user_id' | 'actor_ref' | 'area'>) => (isAdmin(ctx) || mine(ctx, e)) && mayUseArea(ctx, e.area);
+  const may = async (ctx: Ctx, e: Pick<EntryRow, 'user_id' | 'actor_ref' | 'area'>) => (isAdmin(ctx) || (await mine(ctx, e))) && (await mayUseArea(ctx, e.area));
 
   // --- formatting of before → after -----------------------------------------------------------------------------
-  const tzOf = (locationId: string) => app.location(locationId)?.timezone || 'Europe/Berlin';
+  const tzOf = async (locationId: string) => (await app.location(locationId))?.timezone || 'Europe/Berlin';
   const dateFmt = (iso: string, tz: string, time: boolean) => {
     const d = new Date(iso);
     if (Number.isNaN(d.getTime())) return String(iso);
@@ -212,9 +213,9 @@ export function createJournal(app: App) {
   const SKIP_COLS = new Set(['id', 'location_id', 'created_at', 'updated_at', 'position']);
   const FIELD_LABELS: Record<string, string> = { title: 'Title', name: 'Name', description: 'Description', status: 'Status', email: 'Email', phone: 'Phone', due_at: 'Due at', notes: 'Notes' };
 
-  function describeChanges(entity: UndoEntity, before: Snapshot | null, after: Snapshot | null, locationId: string): { k: string; l: string; from: string; to: string }[] {
+  async function describeChanges(entity: UndoEntity, before: Snapshot | null, after: Snapshot | null, locationId: string): Promise<{ k: string; l: string; from: string; to: string }[]> {
     if (!before || !after) return [];
-    const tz = tzOf(locationId);
+    const tz = (await tzOf(locationId));
     const skip = [...(entity.volatile ?? []), ...SKIP_COLS];
     const keys = changedColumns(before.row, after.row, entity.fields ? [] : skip).filter((k) => (entity.fields ? k in entity.fields : true));
     const out = keys.slice(0, KEEP_CHANGES).map((k) => {
@@ -239,13 +240,13 @@ export function createJournal(app: App) {
 
   // --- recording ----------------------------------------------------------------------------------------------------
   /** Guard: remember what the records look like before the handler runs. */
-  function before(ctx: Ctx) {
+  async function before(ctx: Ctx) {
     if (!state.enabled || ctx.method === 'GET' || !ctx.locationId) return;
     const rule = match(ctx.method, ctx.path);
     if (!rule) return;
     let targets: Target[];
     try {
-      targets = rule.targets ? rule.targets(ctx) : ctx.params.id ? [{ id: ctx.params.id }] : [];
+      targets = rule.targets ? (await rule.targets(ctx)) : ctx.params.id ? [{ id: ctx.params.id }] : [];
     } catch {
       return;
     }
@@ -258,7 +259,7 @@ export function createJournal(app: App) {
       const entity = entities.get(type);
       if (!entity) continue;
       try {
-        items.push({ entity: type, id: t.id, before: entity.snapshot(t.id, ctx, deep ? 'deep' : 'before') });
+        items.push({ entity: type, id: t.id, before: (await entity.snapshot(t.id, ctx, deep ? 'deep' : 'before')) });
       } catch (e) {
         if (e instanceof TooBig) items.push({ entity: type, id: t.id, before: null, tooBig: true });
         else console.error('[undo] snapshot', e);
@@ -279,25 +280,25 @@ export function createJournal(app: App) {
     }
   }
 
-  const insert = (e: Omit<EntryRow, 'seq'>) => {
-    db.insert('undo_entries', e);
+  const insert = async (e: Omit<EntryRow, 'seq'>) => {
+    await db.insert('undo_entries', e);
     return e;
   };
 
   /** After-write hook: store the entries of this request. */
-  function after(ctx: Ctx, route: Route) {
+  async function after(ctx: Ctx, route: Route) {
     const p = pending.get(ctx);
     if (!p) return;
     pending.delete(ctx);
     if (p.rule.method !== ctx.method || p.rule.pattern !== route.pattern) return;
-    const who = principal(ctx);
+    const who = (await principal(ctx));
     const rows: { entity: string; before: Snapshot | null; after: Snapshot | null; label: string; entry: Omit<EntryRow, 'seq'> }[] = [];
     const at = now();
     for (const item of p.items) {
       const entity = entityOf(item.entity);
       let a: Snapshot | null;
       try {
-        a = entity.snapshot(item.id, ctx, 'now');
+        a = (await entity.snapshot(item.id, ctx, 'now'));
       } catch (e) {
         console.error('[undo] snapshot after', e);
         continue;
@@ -313,11 +314,11 @@ export function createJournal(app: App) {
         // A create is not undoable here (nothing existed before), and a record that appears is not ours to remove.
         if (!b) continue;
       }
-      const action = typeof p.rule.action === 'function' ? p.rule.action(b, a, ctx) : (p.rule.action ?? (a ? 'update' : 'delete'));
+      const action = typeof p.rule.action === 'function' ? (await p.rule.action(b, a, ctx)) : (p.rule.action ?? (a ? 'update' : 'delete'));
       const basis = a ?? b;
-      const noun = basis ? entity.label(basis) : `${entity.noun} ${item.id.slice(0, 6)}`;
+      const noun = basis ? (await entity.label(basis)) : `${entity.noun} ${item.id.slice(0, 6)}`;
       const notice = typeof p.rule.notice === 'function' ? p.rule.notice(b, a, ctx) : p.rule.notice;
-      const verb = item.tooBig ? 'deleted' : verbOf(entity, action, b, a);
+      const verb = item.tooBig ? 'deleted' : (await verbOf(entity, action, b, a));
       rows.push({
         entity: item.entity,
         before: b,
@@ -347,7 +348,7 @@ export function createJournal(app: App) {
           changes: JSON.stringify(item.tooBig ? [] : describeChanges(entity, b, a, ctx.locationId)),
           meta: JSON.stringify(b?.kids ? { kids: kidCounts(b.kids), kids_text: kidsText(kidCounts(b.kids)) } : {}),
           deep: b?.kids || b?.nulls ? 1 : 0,
-          notice: (notice ?? '').slice(0, 300),
+          notice: (await notice ?? '').slice(0, 300),
           restorable: item.tooBig ? 0 : 1,
           reason: item.tooBig ? 'Too many linked records – not stored in Trash' : '',
           removes: !a && b ? 1 : 0,
@@ -362,14 +363,14 @@ export function createJournal(app: App) {
     if (p.rule.coalesceMs && rows.length === 1) {
       const r = rows[0];
       const since = new Date(Date.now() - p.rule.coalesceMs).toISOString();
-      const prev = db.get<EntryRow>(
+      const prev = (await db.get<EntryRow>(
         `SELECT * FROM undo_entries WHERE location_id = ? AND actor_ref = ? AND entity = ? AND entity_id = ? AND kind = 'change' AND undone_at IS NULL AND at >= ? ORDER BY seq DESC LIMIT 1`,
         ctx.locationId, r.entry.actor_ref, r.entry.entity, r.entry.entity_id, since,
-      );
+      ));
       if (prev && prev.snap_before) {
         const entity = entityOf(r.entity);
         const first = JSON.parse(prev.snap_before) as Snapshot;
-        db.run('UPDATE undo_entries SET snap_after = ?, after_fp = ?, changes = ?, at = ?, label = ? WHERE seq = ?', r.entry.snap_after, r.entry.after_fp, JSON.stringify(describeChanges(entity, first, r.after, ctx.locationId)), at, r.entry.label, prev.seq);
+        await db.run('UPDATE undo_entries SET snap_after = ?, after_fp = ?, changes = ?, at = ?, label = ? WHERE seq = ?', r.entry.snap_after, r.entry.after_fp, JSON.stringify(describeChanges(entity, first, r.after, ctx.locationId)), at, r.entry.label, prev.seq);
         // Same entry as the toast before (an autosave): no new toast for every keystroke, but the agent's card still gets it.
         return announce(ctx, { ...prev, label: r.entry.label, notice: r.entry.notice }, false);
       }
@@ -377,11 +378,11 @@ export function createJournal(app: App) {
     if (rows.length > 1) {
       const entity = entityOf(rows[0].entity);
       const same = rows.every((r) => r.entity === rows[0].entity);
-      const group = p.rule.groupLabel?.(ctx, rows) ?? `${rows.length} ${same ? (entity.plural ?? `${entity.noun}s`) : 'records'} ${verbOf(entity, rows[0].entry.action, rows[0].before, rows[0].after)}`;
+      const group = (await p.rule.groupLabel?.(ctx, rows)) ?? `${rows.length} ${same ? (entity.plural ?? `${entity.noun}s`) : 'records'} ${(await verbOf(entity, rows[0].entry.action, rows[0].before, rows[0].after))}`;
       for (const r of rows) r.entry.group_label = group;
     }
-    db.tx(() => {
-      for (const r of rows) insert(r.entry);
+    await db.tx(async () => {
+      for (const r of rows) await insert(r.entry);
     });
     // Nothing to offer when the entry cannot be restored (too big for the trash): no toast with a button that would fail.
     const head = rows.find((r) => r.entry.restorable) ?? undefined;
@@ -409,11 +410,11 @@ export function createJournal(app: App) {
       return fallback;
     }
   };
-  const nameOf = (userId: string | null) => (userId ? db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId)?.name : undefined);
+  const nameOf = async (userId: string | null) => (userId ? (await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', userId))?.name : undefined);
 
-  function entryOut(ctx: Ctx, e: EntryRow, members?: EntryRow[]) {
+  async function entryOut(ctx: Ctx, e: EntryRow, members?: EntryRow[]) {
     const entity = entities.get(e.entity);
-    const expires = new Date(Date.parse(e.at) + retentionDays(e.location_id) * 864e5).toISOString();
+    const expires = new Date(Date.parse(e.at) + (await retentionDays(e.location_id)) * 864e5).toISOString();
     const group = members && members.length > 1 ? members : undefined;
     const redo = e.kind === 'undo' && !e.undone_at;
     return {
@@ -429,7 +430,7 @@ export function createJournal(app: App) {
       actor: e.actor,
       actor_kind: e.actor_kind,
       via: e.via,
-      mine: mine(ctx, e),
+      mine: (await mine(ctx, e)),
       count: group?.length ?? 1,
       items: group?.slice(0, 20).map((m) => ({ id: m.id, entity: m.entity, entity_id: m.entity_id, label: m.label })),
       changes: group ? group.slice(0, 3).flatMap((m) => parse(m.changes, [] as any[]).map((c: any) => ({ ...c, l: `${c.l}` }))).slice(0, KEEP_CHANGES) : parse(e.changes, []),
@@ -438,7 +439,7 @@ export function createJournal(app: App) {
       undone_by: nameOf(e.undone_by) ?? e.undone_by,
       restorable: !!e.restorable,
       reason: e.reason,
-      can_undo: !e.undone_at && !!e.restorable && may(ctx, e) && e.at >= cutoff(e.location_id),
+      can_undo: !e.undone_at && !!e.restorable && (await may(ctx, e)) && e.at >= (await cutoff(e.location_id)),
       is_redo: redo,
       removes: !!e.removes,
       kids_text: parse<{ kids_text?: string }>(e.meta, {}).kids_text ?? '',
@@ -446,33 +447,33 @@ export function createJournal(app: App) {
     };
   }
 
-  function visibleFilter(ctx: Ctx, scope: string) {
+  async function visibleFilter(ctx: Ctx, scope: string) {
     const where = ['location_id = ?'];
     const params: unknown[] = [ctx.locationId];
     if (!(scope === 'all' && isAdmin(ctx))) {
       // Sessions, the app and the agent all act as `u:<user id>`; a key is its own principal.
       where.push('actor_ref = ?');
-      params.push(principal(ctx).ref);
+      params.push((await principal(ctx)).ref);
     }
     // Areas the person may not use are not shown.
-    const areas = [...new Set([...entities.values()].map((e) => e.area).filter(Boolean))].filter((a) => !mayUseArea(ctx, a));
+    const areas = (await asyncFilter([...new Set([...entities.values()].map((e) => e.area).filter(Boolean))], async (a) => !(await mayUseArea(ctx, a))));
     if (areas.length) {
       where.push(`area NOT IN (${areas.map(() => '?').join(',')})`);
       params.push(...areas);
     }
     where.push('at >= ?');
-    params.push(cutoff(ctx.locationId));
+    params.push(await cutoff(ctx.locationId));
     return { where, params };
   }
 
-  function list(ctx: Ctx, q: URLSearchParams) {
-    const { where, params } = visibleFilter(ctx, q.get('scope') ?? 'mine');
+  async function list(ctx: Ctx, q: URLSearchParams) {
+    const { where, params } = (await visibleFilter(ctx, q.get('scope') ?? 'mine'));
     const entity = q.get('entity');
     if (entity) (where.push('entity = ?'), params.push(entity));
     const actor = q.get('actor');
     if (actor && actor !== 'all') {
       if (actor === 'me') {
-        const p = principal(ctx);
+        const p = (await principal(ctx));
         where.push('actor_ref = ?');
         params.push(p.ref);
       } else (where.push('actor_kind = ?'), params.push(actor));
@@ -483,60 +484,64 @@ export function createJournal(app: App) {
     const before = q.get('before');
     if (before) (where.push('at < ?'), params.push(before));
     const limit = clampLimit(q.get('limit'), 50, 200);
-    const heads = db.all<{ request_id: string }>(`SELECT request_id, MAX(seq) AS m FROM undo_entries WHERE ${where.join(' AND ')} GROUP BY request_id ORDER BY m DESC LIMIT ?`, ...(params as any[]), limit + 1);
+    const heads = (await db.all<{ request_id: string }>(`SELECT request_id, MAX(seq) AS m FROM undo_entries WHERE ${where.join(' AND ')} GROUP BY request_id ORDER BY m DESC LIMIT ?`, ...(params as any[]), limit + 1));
     const ids = heads.slice(0, limit).map((h) => h.request_id);
-    const rows = ids.length ? db.all<EntryRow>(`SELECT * FROM undo_entries WHERE location_id = ? AND request_id IN (${ids.map(() => '?').join(',')}) ORDER BY seq DESC`, ctx.locationId, ...ids) : [];
+    const rows = ids.length ? (await db.all<EntryRow>(`SELECT * FROM undo_entries WHERE location_id = ? AND request_id IN (${ids.map(() => '?').join(',')}) ORDER BY seq DESC`, ctx.locationId, ...ids)) : [];
     const byReq = new Map<string, EntryRow[]>();
     for (const r of rows) byReq.set(r.request_id, [...(byReq.get(r.request_id) ?? []), r]);
-    const items = ids.map((rid) => {
+    const items = (await asyncMap(ids, async (rid) => {
       const members = byReq.get(rid)!;
-      return entryOut(ctx, members[members.length - 1] ?? members[0], members.length > 1 ? members : undefined);
-    });
-    return { items, has_more: heads.length > limit, retention_days: retentionDays(ctx.locationId) };
+      return (await entryOut(ctx, members[members.length - 1] ?? members[0], members.length > 1 ? members : undefined));
+    }));
+    return { items, has_more: heads.length > limit, retention_days: await retentionDays(ctx.locationId) };
   }
 
   /** Deleted records still in the trash: entries whose change removed the record and that nobody has undone since. */
-  function trash(ctx: Ctx, q: URLSearchParams) {
+  async function trash(ctx: Ctx, q: URLSearchParams) {
     // The trash is the team's: every deletion in the sub-account is listed (rights decide who may restore).
     const loc = [`location_id = ?`, 'removes = 1', 'undone_at IS NULL', 'at >= ?'];
-    const lp: unknown[] = [ctx.locationId, cutoff(ctx.locationId)];
-    const areas = [...new Set([...entities.values()].map((e) => e.area).filter(Boolean))].filter((a) => !mayUseArea(ctx, a));
+    const lp: unknown[] = [ctx.locationId, await cutoff(ctx.locationId)];
+    const areas = (await asyncFilter([...new Set([...entities.values()].map((e) => e.area).filter(Boolean))], async (a) => !(await mayUseArea(ctx, a))));
     if (areas.length) (loc.push(`area NOT IN (${areas.map(() => '?').join(',')})`), lp.push(...areas));
     const entity = q.get('entity');
     if (entity) (loc.push('entity = ?'), lp.push(entity));
     const text = q.get('q')?.trim();
     if (text) (loc.push(`label LIKE ? ESCAPE '\\'`), lp.push(`%${esc(text)}%`));
-    const rows = db.all<EntryRow>(`SELECT * FROM undo_entries WHERE ${loc.join(' AND ')} ORDER BY seq DESC LIMIT ?`, ...(lp as any[]), clampLimit(q.get('limit'), 100, 500));
+    const rows = (await db.all<EntryRow>(`SELECT * FROM undo_entries WHERE ${loc.join(' AND ')} ORDER BY seq DESC LIMIT ?`, ...(lp as any[]), clampLimit(q.get('limit'), 100, 500)));
     return {
-      items: rows.map((r) => ({ ...entryOut(ctx, r), can_purge: isAdmin(ctx) })),
-      retention_days: retentionDays(ctx.locationId),
+      items: (await asyncMap(rows, async (r) => ({ ...(await entryOut(ctx, r)), can_purge: isAdmin(ctx) }))),
+      retention_days: await retentionDays(ctx.locationId),
       can_purge: isAdmin(ctx),
     };
   }
 
   /** The newest change of mine that can be undone, and – if nothing changed since – the undo I could repeat. */
-  function last(ctx: Ctx) {
-    const { where, params } = visibleFilter(ctx, 'mine');
+  async function last(ctx: Ctx) {
+    const { where, params } = (await visibleFilter(ctx, 'mine'));
     const base = `SELECT * FROM undo_entries WHERE ${where.join(' AND ')} AND undone_at IS NULL AND restorable = 1`;
-    const change = db.get<EntryRow>(`${base} AND kind = 'change' ORDER BY seq DESC LIMIT 1`, ...(params as any[]));
-    const redo = db.get<EntryRow>(`${base} AND kind = 'undo' ORDER BY seq DESC LIMIT 1`, ...(params as any[]));
-    const members = (e: EntryRow | undefined) => (e ? db.all<EntryRow>('SELECT * FROM undo_entries WHERE location_id = ? AND request_id = ? ORDER BY seq DESC', e.location_id, e.request_id) : undefined);
-    const out = (e: EntryRow | undefined) => (e ? entryOut(ctx, e, (members(e)?.length ?? 0) > 1 ? members(e) : undefined) : null);
+    const change = (await db.get<EntryRow>(`${base} AND kind = 'change' ORDER BY seq DESC LIMIT 1`, ...(params as any[])));
+    const redo = (await db.get<EntryRow>(`${base} AND kind = 'undo' ORDER BY seq DESC LIMIT 1`, ...(params as any[])));
+    const members = async (e: EntryRow | undefined) => (e ? (await db.all<EntryRow>('SELECT * FROM undo_entries WHERE location_id = ? AND request_id = ? ORDER BY seq DESC', e.location_id, e.request_id)) : undefined);
+    const out = async (e: EntryRow | undefined) => {
+      if (!e) return null;
+      const list = await members(e);
+      return await entryOut(ctx, e, (list?.length ?? 0) > 1 ? list : undefined);
+    };
     // A redo only makes sense until the next real change.
-    return { undo: out(change), redo: redo && (!change || redo.seq > change.seq) ? out(redo) : null };
+    return { undo: await out(change), redo: redo && (!change || redo.seq > change.seq) ? (await out(redo)) : null };
   }
 
   // --- undo -------------------------------------------------------------------------------------------------------------
-  const load = (ctx: Ctx, entryId: string): EntryRow => {
-    const e = db.get<EntryRow>('SELECT * FROM undo_entries WHERE id = ? AND location_id = ?', entryId, ctx.locationId);
+  const load = async (ctx: Ctx, entryId: string): Promise<EntryRow> => {
+    const e = (await db.get<EntryRow>('SELECT * FROM undo_entries WHERE id = ? AND location_id = ?', entryId, ctx.locationId));
     if (!e) throw notFound('Entry not found');
     return e;
   };
 
   /** The entries one click undoes: everything one request changed (a bulk action, a merge), newest first. */
-  function groupOf(e: EntryRow, single: boolean): EntryRow[] {
+  async function groupOf(e: EntryRow, single: boolean): Promise<EntryRow[]> {
     if (single) return [e];
-    return db.all<EntryRow>('SELECT * FROM undo_entries WHERE location_id = ? AND request_id = ? AND kind = ? AND undone_at IS NULL ORDER BY seq DESC', e.location_id, e.request_id, e.kind);
+    return (await db.all<EntryRow>('SELECT * FROM undo_entries WHERE location_id = ? AND request_id = ? AND kind = ? AND undone_at IS NULL ORDER BY seq DESC', e.location_id, e.request_id, e.kind));
   }
 
   interface Diff {
@@ -547,9 +552,9 @@ export function createJournal(app: App) {
     restore: string;
   }
   /** What was changed since the entry (now vs. what the entry left) and what undoing would overwrite. */
-  function diffOf(ctx: Ctx, e: EntryRow, cur: Snapshot | null): Diff[] {
+  async function diffOf(ctx: Ctx, e: EntryRow, cur: Snapshot | null): Promise<Diff[]> {
     const entity = entityOf(e.entity);
-    const tz = tzOf(e.location_id);
+    const tz = (await tzOf(e.location_id));
     const after = parse<Snapshot | null>(e.snap_after, null);
     const target = parse<Snapshot | null>(e.snap_before, null);
     if (!cur || !after) {
@@ -569,27 +574,27 @@ export function createJournal(app: App) {
   }
 
   /** Dry run: does undoing conflict with later changes, and what is lost? */
-  function preview(ctx: Ctx, entryId: string, single = false) {
-    const e = load(ctx, entryId);
+  async function preview(ctx: Ctx, entryId: string, single = false) {
+    const e = (await load(ctx, entryId));
     guard(ctx, e);
-    const group = groupOf(e, single);
+    const group = (await groupOf(e, single));
     const conflicts: { id: string; label: string; diff: Diff[] }[] = [];
     for (const m of group) {
       if (!m.restorable) continue;
       const entity = entityOf(m.entity);
-      const cur = entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now');
+      const cur = (await entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now'));
       // What the entry stored decides whether children count (an undone delete stores them, an edit does not).
-      if (fingerprint(cur, entity.volatile, !!parse<Snapshot | null>(m.snap_after, null)?.kids) !== m.after_fp) conflicts.push({ id: m.id, label: m.label, diff: diffOf(ctx, m, cur) });
+      if (fingerprint(cur, entity.volatile, !!parse<Snapshot | null>(m.snap_after, null)?.kids) !== m.after_fp) conflicts.push({ id: m.id, label: m.label, diff: (await diffOf(ctx, m, cur)) });
     }
     return { id: e.id, label: group.length > 1 ? e.group_label || e.label : e.label, count: group.length, conflict: conflicts.length > 0, conflicts, notice: group.map((m) => m.notice).find(Boolean) ?? '' };
   }
 
-  function guard(ctx: Ctx, e: EntryRow) {
-    if (!may(ctx, e)) {
-      if (!mayUseArea(ctx, e.area)) throw new HttpError(403, 'You do not have access to this area');
+  async function guard(ctx: Ctx, e: EntryRow) {
+    if (!(await may(ctx, e))) {
+      if (!(await mayUseArea(ctx, e.area))) throw new HttpError(403, 'You do not have access to this area');
       throw new HttpError(403, 'You can only undo your own changes – an admin can undo all changes');
     }
-    if (e.at < cutoff(e.location_id)) throw new HttpError(410, 'This entry has expired and can no longer be restored');
+    if (e.at < (await cutoff(e.location_id))) throw new HttpError(410, 'This entry has expired and can no longer be restored');
     if (e.undone_at) throw new HttpError(409, 'This change has already been undone');
     if (!e.restorable) throw new HttpError(422, e.reason || 'This change cannot be undone');
   }
@@ -606,13 +611,13 @@ export function createJournal(app: App) {
    * Put the "before" state back. `force` skips the conflict check (the person saw the diff and chose to).
    * Returns what was restored and the entry that undoes the undo (redo).
    */
-  function undo(ctx: Ctx, entryId: string, opts: { force?: boolean; single?: boolean } = {}) {
-    const head = load(ctx, entryId);
+  async function undo(ctx: Ctx, entryId: string, opts: { force?: boolean; single?: boolean } = {}) {
+    const head = (await load(ctx, entryId));
     guard(ctx, head);
-    const group = groupOf(head, !!opts.single).filter((m) => m.restorable);
+    const group = (await groupOf(head, !!opts.single)).filter((m) => m.restorable);
     if (!group.length) throw new HttpError(422, 'This change cannot be undone');
     if (!opts.force) {
-      const pv = preview(ctx, entryId, !!opts.single);
+      const pv = (await preview(ctx, entryId, !!opts.single));
       if (pv.conflict) {
         const first = pv.conflicts[0];
         throw new HttpError(409, `"${clip(first.label, 80)}" has been modified again since this change – restore anyway?`, {
@@ -623,20 +628,19 @@ export function createJournal(app: App) {
         });
       }
     }
-    const who = principal(ctx);
+    const who = (await principal(ctx));
     const rid = newId();
     const at = now();
     const created: EntryRow[] = [];
     const pairs: { entity: UndoEntity; target: Snapshot | null; current: Snapshot | null }[] = [];
     try {
-      db.tx(() => {
-        db.raw.exec('PRAGMA defer_foreign_keys = ON');
+      await db.tx(async () => {
         for (const m of group) {
           const entity = entityOf(m.entity);
           const target = parse<Snapshot | null>(m.snap_before, null);
-          const cur = entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now');
+          const cur = (await entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now'));
           entity.restore(target, ctx, cur);
-          const nowSnap = entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now');
+          const nowSnap = (await entity.snapshot(m.entity_id, ctx, m.deep ? 'deep' : 'now'));
           const again = m.kind === 'undo' ? 'Redone' : 'Undone';
           const entry: Omit<EntryRow, 'seq'> = {
             id: newId(),
@@ -672,9 +676,9 @@ export function createJournal(app: App) {
           };
           insert(entry);
           created.push(entry as EntryRow);
-          db.run('UPDATE undo_entries SET undone_at = ?, undone_by = ? WHERE id = ?', at, who.userId ?? who.ref, m.id);
+          await db.run('UPDATE undo_entries SET undone_at = ?, undone_by = ? WHERE id = ?', at, who.userId ?? who.ref, m.id);
           // Undoing an undo (redo) makes the original change current again.
-          if (m.kind === 'undo' && m.reverts_id) db.run('UPDATE undo_entries SET undone_at = NULL, undone_by = NULL WHERE id = ?', m.reverts_id);
+          if (m.kind === 'undo' && m.reverts_id) await db.run('UPDATE undo_entries SET undone_at = NULL, undone_by = NULL WHERE id = ?', m.reverts_id);
           pairs.push({ entity, target, current: cur });
         }
       });
@@ -697,32 +701,32 @@ export function createJournal(app: App) {
       restored: created.map((c) => ({ id: c.reverts_id, entity: c.entity, entity_id: c.entity_id, label: c.label })),
       redo_id: redo?.id ?? null,
       notices: [...new Set(group.map((m) => m.notice).filter(Boolean))],
-      skipped: group.length < groupOf(head, !!opts.single).length ? 1 : 0,
+      skipped: group.length < (await groupOf(head, !!opts.single)).length ? 1 : 0,
     };
   }
 
   /** Empty the trash for good (admins): the snapshot goes, so the record can no longer come back. */
-  function purge(ctx: Ctx, entryId?: string) {
+  async function purge(ctx: Ctx, entryId?: string) {
     if (!isAdmin(ctx)) throw new HttpError(403, 'Only admins can delete permanently');
     if (entryId) {
-      const e = load(ctx, entryId);
+      const e = (await load(ctx, entryId));
       if (!e.removes || e.undone_at) throw bad('This item is not in Trash');
-      db.run('DELETE FROM undo_entries WHERE seq = ?', e.seq);
+      await db.run('DELETE FROM undo_entries WHERE seq = ?', e.seq);
       return { ok: true, purged: 1 };
     }
-    return { ok: true, purged: db.run('DELETE FROM undo_entries WHERE location_id = ? AND removes = 1 AND undone_at IS NULL', ctx.locationId).changes };
+    return { ok: true, purged: (await db.run('DELETE FROM undo_entries WHERE location_id = ? AND removes = 1 AND undone_at IS NULL', ctx.locationId)).changes };
   }
 
   /** Daily job: entries older than the sub-account's retention are removed. */
-  function cleanup(at = Date.now()): number {
+  async function cleanup(at = Date.now()): Promise<number> {
     let n = 0;
-    for (const l of db.all<{ id: string }>('SELECT DISTINCT location_id AS id FROM undo_entries')) n += db.run('DELETE FROM undo_entries WHERE location_id = ? AND at < ?', l.id, cutoff(l.id, at)).changes;
+    for (const l of (await db.all<{ id: string }>('SELECT DISTINCT location_id AS id FROM undo_entries'))) n += (await db.run('DELETE FROM undo_entries WHERE location_id = ? AND at < ?', l.id, (await cutoff(l.id, at)))).changes;
     return n;
   }
 
   /** GDPR: nothing about an erased contact stays in the journal. */
-  function eraseContact(locationId: string, contactId: string): number {
-    return db.run('DELETE FROM undo_entries WHERE location_id = ? AND contact_id = ?', locationId, contactId).changes;
+  async function eraseContact(locationId: string, contactId: string): Promise<number> {
+    return (await db.run('DELETE FROM undo_entries WHERE location_id = ? AND contact_id = ?', locationId, contactId)).changes;
   }
 
   return {

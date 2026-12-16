@@ -76,60 +76,9 @@ export const inboxFiltersModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    // --- the index: FTS5 over subject + body, kept by triggers; `mid` checks that rowids still match (a restored copy) ------------
-    // Existing messages are indexed once: small databases right away, large ones in slices on the tick (≤ 50 ms each) –
-    // new messages go in through the triggers from the first moment, so the search is complete as soon as the cursor is through.
-    let fts = false;
-    let backfill: { cursor: number; max: number } | null = null;
-    try {
-      const had = !!db.get(`SELECT 1 AS x FROM sqlite_master WHERE name = 'messages_fts'`);
-      db.raw.exec(`
-        CREATE VIRTUAL TABLE IF NOT EXISTS messages_fts USING fts5(mid UNINDEXED, subject, body, tokenize = 'unicode61 remove_diacritics 2');
-        CREATE TABLE IF NOT EXISTS messages_fts_state (id INTEGER PRIMARY KEY CHECK (id = 1), cursor INTEGER NOT NULL, max INTEGER NOT NULL);
-        CREATE TRIGGER IF NOT EXISTS messages_fts_ai AFTER INSERT ON messages BEGIN
-          INSERT INTO messages_fts (rowid, mid, subject, body) VALUES (NEW.rowid, NEW.id, NEW.subject, NEW.body);
-        END;
-        CREATE TRIGGER IF NOT EXISTS messages_fts_ad AFTER DELETE ON messages BEGIN
-          DELETE FROM messages_fts WHERE rowid = OLD.rowid;
-        END;
-        CREATE TRIGGER IF NOT EXISTS messages_fts_au AFTER UPDATE OF subject, body ON messages BEGIN
-          DELETE FROM messages_fts WHERE rowid = OLD.rowid;
-          INSERT INTO messages_fts (rowid, mid, subject, body) VALUES (NEW.rowid, NEW.id, NEW.subject, NEW.body);
-        END;
-      `);
-      // First start with the index, or a database copy whose rowids moved (VACUUM): (re)build from the messages.
-      const probe = had ? db.get<{ ok: number }>(`SELECT (SELECT m.id FROM messages m WHERE m.rowid = f.rowid) = f.mid AS ok FROM messages_fts f ORDER BY f.rowid DESC LIMIT 1`) : undefined;
-      if (!had || (probe && !probe.ok)) {
-        const max = db.get<{ m: number | null }>('SELECT MAX(rowid) AS m FROM messages')!.m ?? 0;
-        db.raw.exec('DELETE FROM messages_fts');
-        // Rows the triggers add from now on are above `max`; the backfill covers 1..max.
-        db.run('INSERT OR REPLACE INTO messages_fts_state (id, cursor, max) VALUES (1, 0, ?)', max);
-      }
-      const st = db.get<{ cursor: number; max: number }>('SELECT cursor, max FROM messages_fts_state WHERE id = 1');
-      if (st && st.cursor < st.max) backfill = { cursor: st.cursor, max: st.max };
-      fts = true;
-    } catch (e) {
-      console.error('[inbox-filters] FTS5 nicht verfügbar – Suche über LIKE', (e as Error).message);
-    }
-    /** One slice of the backfill (rowid order); true while more is left. */
-    const backfillStep = (budgetMs = 40): boolean => {
-      if (!backfill) return false;
-      const start = performance.now();
-      while (backfill.cursor < backfill.max && performance.now() - start < budgetMs) {
-        const to = Math.min(backfill.max, backfill.cursor + 500);
-        db.run('INSERT OR REPLACE INTO messages_fts (rowid, mid, subject, body) SELECT rowid, id, subject, body FROM messages WHERE rowid > ? AND rowid <= ?', backfill.cursor, to);
-        backfill.cursor = to;
-        db.run('UPDATE messages_fts_state SET cursor = ? WHERE id = 1', to);
-      }
-      if (backfill.cursor >= backfill.max) backfill = null;
-      return !!backfill;
-    };
-    // Small databases: done before the first request.
-    if (backfill && backfill.max - backfill.cursor <= 20_000) backfillStep(Number.POSITIVE_INFINITY);
-    app.onTick(() => void backfillStep());
-    app.services.messageSearchBackfill = () => {
-      while (backfillStep(Number.POSITIVE_INFINITY));
-    };
+    // PostgreSQL search uses native ILIKE on messages directly (no SQLite FTS5 virtual table).
+    const fts = false;
+    app.services.messageSearchBackfill = async () => {};
 
     // --- filters for the list ---------------------------------------------------------------------------------------------------
     const filter = (ctx: Ctx, where: string[], params: unknown[]) => {
@@ -151,7 +100,7 @@ export const inboxFiltersModule: Module = {
     app.services.conversationFilters = [...(app.services.conversationFilters ?? []), filter];
 
     // --- full-text search -----------------------------------------------------------------------------------------------------
-    router.get('/api/conversations/search', 'location', (ctx) => {
+    router.get('/api/conversations/search', 'location', async (ctx) => {
       const q = String(ctx.query.get('q') ?? '').trim().slice(0, 200);
       if (q.length < 2) throw bad('q: mindestens zwei Zeichen');
       const limit = clampLimit(ctx.query.get('limit'), 30, 100);
@@ -160,12 +109,12 @@ export const inboxFiltersModule: Module = {
       const channel = ctx.query.get('channel');
       if (channel && /^[a-z]{2,20}$/.test(channel)) (where.push('m.channel = ?'), params.push(channel));
       // The list's own filters (record access, spam, mailbox privacy, inbox views, tag/pipeline/owner) – `q` there is ours, not theirs.
-      for (const f of (app.services.conversationFilters ?? []) as ((ctx: Ctx, where: string[], params: unknown[]) => void)[]) f(ctx, where, params);
+      for (const f of (app.services.conversationFilters ?? []) as ((ctx: Ctx, where: string[], params: unknown[]) => void | Promise<void>)[]) await f(ctx, where, params);
       const match = ftsQuery(q);
       const select = `m.id, m.conversation_id, m.contact_id, m.channel, m.direction, m.subject, m.created_at, c.first_name, c.last_name, c.email, c.phone`;
       let rows: any[] = [];
       if (fts && match) {
-        rows = db.all(
+        rows = (await db.all(
           `SELECT ${select}, snippet(messages_fts, -1, ?, ?, '…', 14) AS snippet
            FROM messages_fts f JOIN messages m ON m.rowid = f.rowid AND m.id = f.mid
            JOIN conversations v ON v.id = m.conversation_id JOIN contacts c ON c.id = v.contact_id
@@ -175,10 +124,10 @@ export const inboxFiltersModule: Module = {
           match,
           ...(params as string[]),
           limit,
-        );
+        ));
       } else {
         const like = `%${q.replace(/[\\%_]/g, (x) => `\\${x}`)}%`;
-        rows = db
+        rows = (await db
           .all<any>(
             `SELECT ${select}, m.body FROM messages m JOIN conversations v ON v.id = m.conversation_id JOIN contacts c ON c.id = v.contact_id
              WHERE (m.body LIKE ? ESCAPE '\\' OR m.subject LIKE ? ESCAPE '\\') AND ${where.join(' AND ')} ORDER BY m.created_at DESC LIMIT ?`,
@@ -186,7 +135,7 @@ export const inboxFiltersModule: Module = {
             like,
             ...(params as string[]),
             limit,
-          )
+          ))
           .map(({ body, ...r }) => {
             const text = cleanSnippet(body);
             const at = text.toLowerCase().indexOf(q.toLowerCase());
@@ -195,11 +144,11 @@ export const inboxFiltersModule: Module = {
           });
       }
       // The list's row hooks (record access masks hidden contact fields) see conversation-shaped rows: `id` is the conversation.
-      const shaped = rows.map(({ id: messageId, ...r }) => ({ ...r, id: r.conversation_id, message_id: messageId }));
-      const hits = ((app.services.conversationRows ?? []) as ((ctx: Ctx, rows: any[]) => any[])[]).reduce((r, f) => f(ctx, r), shaped);
+      let hits: any[] = rows.map(({ id: messageId, ...r }) => ({ ...r, id: r.conversation_id, message_id: messageId }));
+      for (const f of (app.services.conversationRows ?? []) as ((ctx: Ctx, rows: any[]) => any[] | Promise<any[]>)[]) hits = await f(ctx, hits);
       return {
         fts,
-        complete: !backfill,
+        complete: true,
         hits: hits.map((h: any) => ({
           message_id: h.message_id, conversation_id: h.conversation_id, contact_id: h.contact_id, channel: h.channel, direction: h.direction, subject: h.subject,
           created_at: h.created_at, first_name: h.first_name, last_name: h.last_name, email: h.email, phone: h.phone, snippet: cleanSnippet(h.snippet),

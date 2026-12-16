@@ -47,40 +47,40 @@ export const languageModule: Module = {
         : `SELECT 1;`,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { router, db } = app;
     if (FUSION_UI_EN) {
       // Idempotent repair for databases that already ran 001 before the Fusion lock existed.
-      db.run(`UPDATE users SET lang = 'en' WHERE lang IS NULL OR lang = '' OR lang = 'de'`);
+      await db.run(`UPDATE users SET lang = 'en' WHERE lang IS NULL OR lang = '' OR lang = 'de'`);
     }
-    const saved = (userId: string): UiLocale | null => {
+    const saved = async (userId: string): Promise<UiLocale | null> => {
       if (FUSION_UI_EN) return 'en';
-      const v = db.get<{ lang: string | null }>('SELECT lang FROM users WHERE id = ?', userId)?.lang;
+      const v = (await db.get<{ lang: string | null }>('SELECT lang FROM users WHERE id = ?', userId))?.lang;
       return isUiLocale(v) ? v : null;
     };
 
     // /api/me answers with the saved language, so the app starts in it without another request.
-    app.services.meFields = [...(app.services.meFields ?? []), (user: { id: string }) => ({ lang: saved(user.id) })];
+    app.services.meFields = [...(app.services.meFields ?? []), async (user: { id: string }) => ({ lang: await saved(user.id) })];
 
     router.get('/api/language', 'public', (ctx) => ({
       lang: FUSION_UI_EN ? 'en' : pickLocale(ctx.req.headers['accept-language']),
       locales: OFFERED,
     }));
 
-    router.get('/api/me/language', 'user', (ctx) => ({
-      lang: saved(ctx.user!.id),
+    router.get('/api/me/language', 'user', async (ctx) => ({
+      lang: await saved(ctx.user!.id),
       auto: FUSION_UI_EN ? 'en' : pickLocale(ctx.req.headers['accept-language']),
       locales: OFFERED,
     }));
 
-    router.put('/api/me/language', 'user', (ctx) => {
+    router.put('/api/me/language', 'user', async (ctx) => {
       if (FUSION_UI_EN) {
-        db.run('UPDATE users SET lang = ? WHERE id = ?', 'en', ctx.user!.id);
+        await db.run('UPDATE users SET lang = ? WHERE id = ?', 'en', ctx.user!.id);
         return { lang: 'en' as UiLocale };
       }
       const lang = ctx.body?.lang ?? null;
       if (lang !== null && !isUiLocale(lang)) throw bad(`Unknown language – allowed: ${UI_LOCALES.join(', ')}`);
-      db.run('UPDATE users SET lang = ? WHERE id = ?', lang, ctx.user!.id);
+      await db.run('UPDATE users SET lang = ? WHERE id = ?', lang, ctx.user!.id);
       return { lang };
     });
   },

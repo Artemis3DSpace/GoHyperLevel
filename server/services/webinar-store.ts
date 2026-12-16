@@ -71,16 +71,16 @@ export function parseWebinar(row: any): Webinar {
 }
 
 /** A webinar by id or slug; with `locationId` only when it belongs to that sub-account. */
-export function getWebinar(app: App, key: { id?: string; slug?: string }, locationId?: string): Webinar | undefined {
-  const row = key.id ? app.db.get('SELECT * FROM webinars WHERE id = ?' + (locationId ? ' AND location_id = ?' : ''), key.id, ...(locationId ? [locationId] : [])) : app.db.get('SELECT * FROM webinars WHERE slug = ?' + (locationId ? ' AND location_id = ?' : ''), String(key.slug ?? '').slice(0, 100), ...(locationId ? [locationId] : []));
+export async function getWebinar(app: App, key: { id?: string; slug?: string }, locationId?: string): Promise<Webinar | undefined> {
+  const row = key.id ? (await app.db.get('SELECT * FROM webinars WHERE id = ?' + (locationId ? ' AND location_id = ?' : ''), key.id, ...(locationId ? [locationId] : []))) : (await app.db.get('SELECT * FROM webinars WHERE slug = ?' + (locationId ? ' AND location_id = ?' : ''), String(key.slug ?? '').slice(0, 100), ...(locationId ? [locationId] : [])));
   return row ? parseWebinar(row) : undefined;
 }
 
-export const getRegistration = (app: App, id: string): Registration | undefined => app.db.get<Registration>('SELECT * FROM webinar_registrations WHERE id = ?', id);
+export const getRegistration = async (app: App, id: string): Promise<Registration | undefined> => (await app.db.get<Registration>('SELECT * FROM webinar_registrations WHERE id = ?', id));
 
-export const locationTz = (app: App, locationId: string) => app.location(locationId)?.timezone || 'Europe/Berlin';
+export const locationTz = async (app: App, locationId: string) => (await app.location(locationId))?.timezone || 'Europe/Berlin';
 /** The zone the webinar's own times are in. */
-export const webinarTz = (app: App, w: Webinar) => zoneOf(w.schedule, locationTz(app, w.location_id));
+export const webinarTz = async (app: App, w: Webinar) => zoneOf(w.schedule, (await locationTz(app, w.location_id)));
 
 // --- addresses ------------------------------------------------------------------------------------
 

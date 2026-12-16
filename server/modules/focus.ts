@@ -86,13 +86,13 @@ export const focusModule: Module = {
       hits.set(key, list);
       if (hits.size > 5000) for (const [k, v] of hits) if (!v.some((x) => t - x < 60_000)) hits.delete(k);
     };
-    const aiUsed = (ctx: Ctx) => db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_calls WHERE location_id = ? AND purpose = 'focus' AND user_id IS ? AND created_at > ?", ctx.locationId, ctx.user?.id ?? null, new Date(Date.now() - 3600_000).toISOString())!.n;
+    const aiUsed = async (ctx: Ctx) => (await db.get<{ n: number }>("SELECT COUNT(*) AS n FROM ai_calls WHERE location_id = ? AND purpose = 'focus' AND user_id IS ? AND created_at > ?", ctx.locationId, ctx.user?.id ?? null, new Date(Date.now() - 3600_000).toISOString()))!.n;
     /** null when a question would go to the model, else why not ('off' = no AI here, 'limit' = hourly limit reached). */
-    const aiBlock = (ctx: Ctx): 'off' | 'limit' | null => {
+    const aiBlock = async (ctx: Ctx): Promise<'off' | 'limit' | null> => {
       if (!app.services.aiRun) return 'off';
-      const why = app.services.aiReady ? (app.services.aiReady(ctx.locationId) as string | null) : null;
+      const why = app.services.aiReady ? ((await app.services.aiReady(ctx.locationId)) as string | null) : null;
       if (why) return 'off';
-      return aiUsed(ctx) >= HOURLY ? 'limit' : null;
+      return (await aiUsed(ctx)) >= HOURLY ? 'limit' : null;
     };
 
     /** The ids of the caller's own data the model may name – each list read with the caller's rights; a missing area is left out. */
@@ -130,16 +130,16 @@ export const focusModule: Module = {
       const reg = boardWidgets(app);
       const env = { app, locationId: ctx.locationId };
       let source: 'ai' | 'rules' = 'rules';
-      let note: 'rules' | 'off' | 'limit' | 'error' | 'invalid' | null = input.rulesOnly ? 'rules' : aiBlock(ctx);
+      let note: 'rules' | 'off' | 'limit' | 'error' | 'invalid' | null = input.rulesOnly ? 'rules' : (await aiBlock(ctx));
       let say = '';
       let action: string | null = null;
       let plan: ValidTile[] = [];
       if (!note) {
         try {
-          const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+          const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
           const types = focusTypes(reg);
           const prompt = focusPrompt({ today: ymdInTz(new Date(), tz), tz, person: ctx.user?.name ?? 'Unbekannt', lang: input.lang, catalogue: types.map((d) => reg.describe(d)), context: await viewerContext(ctx), history: input.history, request: input.text });
-          const system = FOCUS_SYSTEM.replace('{brand}', String(app.services.brandName?.() ?? 'HyperLevel')).replace('{lang}', input.lang === 'en' ? 'Englisch' : 'Deutsch');
+          const system = FOCUS_SYSTEM.replace('{brand}', String((await app.services.brandName?.()) ?? 'HyperLevel')).replace('{lang}', input.lang === 'en' ? 'Englisch' : 'Deutsch');
           const r = await app.services.aiRun({ locationId: ctx.locationId, purpose: 'focus', user: prompt, system: [{ text: system }], schema: focusSchema(types.map((d) => d.type)), maxTokens: 1500, timeoutMs: 45_000, userId: ctx.user?.id ?? null });
           const a = parseFocusAnswer(String(r?.text ?? ''));
           const checked = a ? validateTiles(a.tiles, reg, env, input.text, { fromModel: true }).tiles : [];
@@ -182,10 +182,10 @@ export const focusModule: Module = {
       return { say, source, note, action, tiles, at: now() };
     };
 
-    router.get('/api/focus/status', 'location', (ctx) => {
-      const block = aiBlock(ctx);
-      const why = block === 'off' ? ((app.services.aiReady?.(ctx.locationId) as string | null) ?? 'Der KI-Assistent ist nicht verfügbar.') : block === 'limit' ? `Du hast in der letzten Stunde schon ${HOURLY} Fragen an die KI gestellt – bis dahin antworten feste Regeln.` : null;
-      return { ai: !block, reason: why, hourly: HOURLY, used: aiUsed(ctx), can_save: !denial(app, ctx, '/api/boards') };
+    router.get('/api/focus/status', 'location', async (ctx) => {
+      const block = (await aiBlock(ctx));
+      const why = block === 'off' ? (((await app.services.aiReady?.(ctx.locationId)) as string | null) ?? 'Der KI-Assistent ist nicht verfügbar.') : block === 'limit' ? `Du hast in der letzten Stunde schon ${HOURLY} Fragen an die KI gestellt – bis dahin antworten feste Regeln.` : null;
+      return { ai: !block, reason: why, hourly: HOURLY, used: (await aiUsed(ctx)), can_save: !denial(app, ctx, '/api/boards') };
     });
 
     router.post('/api/focus/ask', 'location', async (ctx) => {

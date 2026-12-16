@@ -12,13 +12,13 @@ import { effortOverview } from './effortview.js';
  */
 
 /** The model that would serve an `aiRun` purpose in this sub-account (routing "werkstatt" → "text" → the assistant's own). */
-export const modelOfPurpose = (app: App, locationId: string, purpose: string, userId?: string | null) => modelInfo(app, locationId, purpose, userId).model;
+export const modelOfPurpose = async (app: App, locationId: string, purpose: string, userId?: string | null) => (await modelInfo(app, locationId, purpose, userId)).model;
 
 /** Why this purpose may not run with the connected model, or null. `user` only decides who is told to fix it. */
-export function gateProblem(app: App, locationId: string, purpose: string, user?: Pick<User, 'role'> & { id?: string }): string | null {
-  const gate = loadPolicy(app).model_gate;
+export async function gateProblem(app: App, locationId: string, purpose: string, user?: Pick<User, 'role'> & { id?: string }): Promise<string | null> {
+  const gate = (await loadPolicy(app)).model_gate;
   if (!needsTopModel(purpose, gate)) return null;
-  const model = modelOfPurpose(app, locationId, purpose, user?.id);
+  const model = (await modelOfPurpose(app, locationId, purpose, user?.id));
   return checkModel(model, gate).ok ? null : gateMessage(model, user?.role === 'admin');
 }
 
@@ -38,17 +38,17 @@ export interface GateStatus {
   plan_ok: boolean;
   families: { id: string; label: string; on: boolean }[];
   review: { model: string; ok: boolean; differs: boolean };
-  effort: ReturnType<typeof effortOverview>;
+  effort: Awaited<ReturnType<typeof effortOverview>>;
 }
 
 /** Everything the Werkstatt page shows about the model: which one, allowed or not, with what Denkstufe. */
-export function gateStatus(app: App, locationId: string, user?: Pick<User, 'role'> & { id?: string }): GateStatus {
-  const gate = loadPolicy(app).model_gate;
-  const build = describeAi(app, locationId, 'werkstatt_build', user?.id);
-  const plan = describeAi(app, locationId, 'werkstatt_plan', user?.id);
-  const rev = describeAi(app, locationId, 'werkstatt_review2');
+export async function gateStatus(app: App, locationId: string, user?: Pick<User, 'role'> & { id?: string }): Promise<GateStatus> {
+  const gate = (await loadPolicy(app)).model_gate;
+  const build = (await describeAi(app, locationId, 'werkstatt_build', user?.id));
+  const plan = (await describeAi(app, locationId, 'werkstatt_plan', user?.id));
+  const rev = (await describeAi(app, locationId, 'werkstatt_review2'));
   const v = checkModel(build.model, gate);
-  const second = (app.services.aiProvider?.(locationId, 'werkstatt_review2') as { model: string; connectionId?: string } | null | undefined) ?? null;
+  const second = ((await app.services.aiProvider?.(locationId, 'werkstatt_review2')) as { model: string; connectionId?: string } | null | undefined) ?? null;
   return {
     enabled: gate.enabled,
     stage1_normal: gate.stage1_normal,
@@ -62,7 +62,7 @@ export function gateStatus(app: App, locationId: string, user?: Pick<User, 'role
     plan_ok: checkModel(plan.model, gate).ok,
     families: GATE_FAMILIES.map((f) => ({ id: f.id, label: f.label, on: gate.families.includes(f.id) })),
     review: { model: second ? rev.model : '', ok: !!second && checkModel(rev.model, gate).ok, differs: !!second && rev.model.toLowerCase() !== build.model.toLowerCase() },
-    effort: effortOverview(app, locationId, build),
+    effort: await effortOverview(app, locationId, build),
   };
 }
 

@@ -57,7 +57,7 @@ export function installExperimentalPgContacts(app: App, pg: PostgresContract, sc
     remaining.delete('follow_up');
     // Unknown extensions are never silently omitted: their predicates may be security-relevant.
     for (const fn of app.services.contactFilters ?? []) if (fn({ ...filter, query: remaining })?.sql) throw bad('This Contacts filter is not supported by the experimental PostgreSQL reader');
-    const access = resolve(app, { ...ctx, locationId: ctx.locationId });
+    const access = (await resolve(app, { ...ctx, locationId: ctx.locationId }));
     const pgAccess = app.services.experimentalPgAuth ? await resolvePostgresContacts(pg, schema, { ...ctx, locationId: ctx.locationId }) : null;
     const conditions: SQL[] = [sql`contacts.location_id = ${ctx.locationId}`];
     for (const tag of filter.tags ?? []) conditions.push(sql`EXISTS (SELECT 1 FROM jsonb_array_elements_text(contacts.tags::jsonb) AS t(value) WHERE t.value = ${tag})`);

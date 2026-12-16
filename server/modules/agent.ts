@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { timingSafeEqual } from 'node:crypto';
 import { PassThrough } from 'node:stream';
 import type { Module } from '../core/app.js';
@@ -210,18 +211,18 @@ export const agentModule: Module = {
     });
 
     // --- settings -------------------------------------------------------------------------------
-    const agencySettings = (): AgencySettings => {
-      const row = db.get('SELECT value FROM agency_settings WHERE key = ?', AGENCY_KEY);
+    const agencySettings = async (): Promise<AgencySettings> => {
+      const row = (await db.get('SELECT value FROM agency_settings WHERE key = ?', AGENCY_KEY));
       return { ...DEFAULT_AGENCY, ...(row ? JSON.parse(row.value) : {}) };
     };
-    const locSettings = (locId: string): LocSettings => {
-      const row = db.get('SELECT data FROM agent_location_settings WHERE location_id = ?', locId);
+    const locSettings = async (locId: string): Promise<LocSettings> => {
+      const row = (await db.get('SELECT data FROM agent_location_settings WHERE location_id = ?', locId));
       const s = { ...DEFAULT_LOC, ...(row ? JSON.parse(row.data) : {}) };
       if (!MODES.includes(s.default_mode)) s.default_mode = 'ask';
       return s;
     };
-    const tzOf = (locId: string) => app.location(locId)?.timezone || 'Europe/Berlin';
-    const brand = () => (app.services.brandName?.() as string | undefined) ?? 'HyperLevel';
+    const tzOf = async (locId: string) => (await app.location(locId))?.timezone || 'Europe/Berlin';
+    const brand = async () => ((await app.services.brandName?.()) as string | undefined) ?? 'HyperLevel';
 
     // --- model (BYOK registry, modules/ai-connections.ts) ----------------------------------------------------
     /** The text connection for a run: the agent's own → routing "agent" → … (see aiConnections.resolve). */
@@ -234,54 +235,54 @@ export const agentModule: Module = {
     };
     const fetchFor = (r: Resolved): FetchLike => (r.provider === 'chatgpt_plan' ? app.services.aiSubscriptions.fetchFor(r) : undefined) ?? (app.services.agentFetch as FetchLike | undefined) ?? app.services.aiConnections.fetchFor(r);
 
-    router.get('/api/agent/settings', 'location', (ctx) => ({ ...locSettings(ctx.locationId), agency: { web_fetch_allowed: agencySettings().web_fetch_allowed, bridge_enabled: agencySettings().bridge_enabled, gpt_actions_enabled: agencySettings().gpt_actions_enabled } }));
-    router.put('/api/agent/settings', 'location', (ctx) => {
+    router.get('/api/agent/settings', 'location', async (ctx) => ({ ...locSettings(ctx.locationId), agency: { web_fetch_allowed: (await agencySettings()).web_fetch_allowed, bridge_enabled: (await agencySettings()).bridge_enabled, gpt_actions_enabled: (await agencySettings()).gpt_actions_enabled } }));
+    router.put('/api/agent/settings', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const s = locSettings(ctx.locationId);
+      const s = (await locSettings(ctx.locationId));
       if (b.default_mode !== undefined) {
         if (!MODES.includes(b.default_mode)) throw bad('Modus: read, ask, book oder auto');
         s.default_mode = b.default_mode;
       }
       if (b.web_fetch !== undefined) s.web_fetch = !!b.web_fetch;
       if (b.enabled !== undefined) s.enabled = !!b.enabled;
-      db.run('INSERT INTO agent_location_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(s), now());
+      await db.run('INSERT INTO agent_location_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(s), now());
       return s;
     });
-    router.get('/api/agent/agency-settings', 'admin', () => agencySettings());
-    router.put('/api/agent/agency-settings', 'admin', (ctx) => {
+    router.get('/api/agent/agency-settings', 'admin', async () => (await agencySettings()));
+    router.put('/api/agent/agency-settings', 'admin', async (ctx) => {
       const b = ctx.body ?? {};
-      const s = agencySettings();
+      const s = (await agencySettings());
       for (const k of ['web_fetch_allowed', 'bridge_enabled', 'gpt_actions_enabled'] as const) if (b[k] !== undefined) s[k] = !!b[k];
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', AGENCY_KEY, JSON.stringify(s));
+      await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', AGENCY_KEY, JSON.stringify(s));
       return s;
     });
 
     // --- usage & budget ------------------------------------------------------------------------------
-    const usageSince = (locId: string, since: string) =>
-      db.get<{ cost: number; tokens: number }>(
+    const usageSince = async (locId: string, since: string) =>
+      (await db.get<{ cost: number; tokens: number }>(
         `SELECT COALESCE(SUM(cost_micros), 0) AS cost, COALESCE(SUM(input_tokens + output_tokens + cache_read_tokens + cache_write_tokens), 0) AS tokens FROM ai_calls WHERE location_id = ? AND created_at >= ? AND status <> 'blocked'`,
         locId,
         since,
-      )!;
+      ))!;
     /** The KI-Assistent's monthly limit (cost and tokens) counts agent calls too; then the SaaS plan. */
-    const budget = (locId: string): string | null => {
+    const budget = async (locId: string): Promise<string | null> => {
       try {
-        const row = db.get('SELECT data FROM ai_settings WHERE location_id = ?', locId);
+        const row = (await db.get('SELECT data FROM ai_settings WHERE location_id = ?', locId));
         const s = withDefaults(row ? JSON.parse(row.data || '{}') : null);
-        const used = usageSince(locId, monthStart(tzOf(locId)));
+        const used = (await usageSince(locId, monthStart((await tzOf(locId)))));
         const over = budgetProblem(s, { cost_micros: used.cost, tokens: used.tokens });
         if (over) return over;
       } catch {
         /* no KI-Assistent tables */
       }
-      return (app.services.usageGate?.(locId, 'ai') as string | undefined) ?? null;
+      return ((await app.services.usageGate?.(locId, 'ai')) as string | undefined) ?? null;
     };
     /** One model call in the KI-Assistent's usage log (monthly limit) and in the connection's usage. */
-    const logUsage = (r: { locationId: string; userId: string | null; purpose: string; model: string; usage: Usage; ms: number; status: 'ok' | 'error' | 'blocked'; error?: string; conn: Resolved }) => {
+    const logUsage = async (r: { locationId: string; userId: string | null; purpose: string; model: string; usage: Usage; ms: number; status: 'ok' | 'error' | 'blocked'; error?: string; conn: Resolved }) => {
       const cost = textCost({ ...r.conn, model: r.model }, r.usage);
       if (r.status === 'ok' && !r.conn.connectionId.startsWith('implicit:')) app.services.aiConnections?.recordUsage(r.conn.connectionId, r.locationId, r.usage, cost);
       try {
-        db.insert('ai_calls', {
+        await db.insert('ai_calls', {
           id: id(),
           location_id: r.locationId,
           purpose: r.purpose,
@@ -307,19 +308,19 @@ export const agentModule: Module = {
     const memoryFor = (locId: string, agentId: string | null, userId: string) => {
       const key = memoryKey(agentId, userId);
       return {
-        list: (): MemoryNote[] => db.all('SELECT id, text, created_at FROM agent_memory WHERE location_id = ? AND agent_key = ? ORDER BY created_at', locId, key),
-        add: (text: string): MemoryNote => {
-          const n = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM agent_memory WHERE location_id = ? AND agent_key = ?', locId, key)!.n;
+        list: async (): Promise<MemoryNote[]> => (await db.all('SELECT id, text, created_at FROM agent_memory WHERE location_id = ? AND agent_key = ? ORDER BY created_at', locId, key)),
+        add: async (text: string): Promise<MemoryNote> => {
+          const n = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM agent_memory WHERE location_id = ? AND agent_key = ?', locId, key))!.n;
           if (n >= 60) throw bad('Zu viele Notizen – bitte erst alte löschen (remember action delete).');
           const note = { id: id(), text, created_at: now() };
-          db.insert('agent_memory', { ...note, location_id: locId, agent_key: key, created_by: userId });
+          await db.insert('agent_memory', { ...note, location_id: locId, agent_key: key, created_by: userId });
           return note;
         },
-        remove: (nid: string) => db.run('DELETE FROM agent_memory WHERE id = ? AND location_id = ? AND agent_key = ?', nid, locId, key).changes > 0,
+        remove: async (nid: string) => (await db.run('DELETE FROM agent_memory WHERE id = ? AND location_id = ? AND agent_key = ?', nid, locId, key)).changes > 0,
       };
     };
-    const fileFor = (locId: string, userId: string) => (fid: string) => {
-      const f = db.get('SELECT name, mime, data FROM agent_files WHERE id = ? AND location_id = ? AND user_id = ?', fid, locId, userId);
+    const fileFor = (locId: string, userId: string) => async (fid: string) => {
+      const f = (await db.get('SELECT name, mime, data FROM agent_files WHERE id = ? AND location_id = ? AND user_id = ?', fid, locId, userId));
       return f ? { name: f.name as string, mime: f.mime as string, data: Buffer.from(f.data as Uint8Array) } : null;
     };
     const textPreview = (data: Buffer) => {
@@ -327,7 +328,7 @@ export const agentModule: Module = {
       const lines = t.split(/\r?\n/);
       return `${lines.slice(0, 30).join('\n').slice(0, 4000)}${lines.length > 30 ? `\n… (${lines.length} Zeilen insgesamt)` : ''}`;
     };
-    router.post('/api/agent/files', 'location', (ctx) => {
+    router.post('/api/agent/files', 'location', async (ctx) => {
       const u = ctx.user;
       if (!u) throw new HttpError(403, 'Nur mit Anmeldung');
       const name = str(ctx.body?.name, 'Dateiname', { required: true, max: 200 }).replace(/[\\/]/g, '_');
@@ -338,44 +339,44 @@ export const agentModule: Module = {
       if (!data.length) throw bad('Datei ist leer');
       if (data.length > MAX_FILE_BYTES) throw bad('Datei zu groß (höchstens 8 MB)');
       const row = { id: id(), location_id: ctx.locationId, user_id: u.id, name, mime, size: data.length, data, created_at: now() };
-      db.insert('agent_files', row);
+      await db.insert('agent_files', row);
       return { id: row.id, name, mime, size: data.length, image: mime.startsWith('image/'), preview: mime.startsWith('image/') ? '' : textPreview(data).slice(0, 600) };
     });
-    router.get('/api/agent/files/:id', 'location', (ctx) => {
-      const f = ctx.user && fileFor(ctx.locationId, ctx.user.id)(ctx.params.id);
+    router.get('/api/agent/files/:id', 'location', async (ctx) => {
+      const f = ctx.user && (await fileFor(ctx.locationId, ctx.user.id)(ctx.params.id));
       if (!f) throw notFound('Datei nicht gefunden');
       return { __raw: true, status: 200, headers: { 'content-type': f.mime.startsWith('image/') ? f.mime : 'text/plain; charset=utf-8', 'cache-control': 'private, max-age=3600', 'content-disposition': 'inline' }, body: f.data };
     });
-    router.get('/api/agent/memory', 'location', (ctx) => {
+    router.get('/api/agent/memory', 'location', async (ctx) => {
       const agentId = ctx.query.get('agent_id') || null;
-      if (agentId) app.services.agentDefs?.config(agentId, userOf(ctx), ctx.locationId);
+      if (agentId) await app.services.agentDefs?.config(agentId, userOf(ctx), ctx.locationId);
       return memoryFor(ctx.locationId, agentId, userOf(ctx).id).list();
     });
-    router.delete('/api/agent/memory/:id', 'location', (ctx) => {
+    router.delete('/api/agent/memory/:id', 'location', async (ctx) => {
       const agentId = ctx.query.get('agent_id') || null;
-      if (agentId) app.services.agentDefs?.config(agentId, userOf(ctx), ctx.locationId);
+      if (agentId) await app.services.agentDefs?.config(agentId, userOf(ctx), ctx.locationId);
       if (!memoryFor(ctx.locationId, agentId, userOf(ctx).id).remove(ctx.params.id)) throw notFound();
       return { ok: true };
     });
 
     // --- agent configuration ------------------------------------------------------------------------------
     /** The built-in agent or a custom one (modules/agent-custom.ts) – checked for visibility. */
-    const agentConfig = (agentId: string | null | undefined, user: User, locId: string): { cfg: AgentConfig; connectionId: string | null; model: string; ownerId: string | null } => {
+    const agentConfig = async (agentId: string | null | undefined, user: User, locId: string): Promise<{ cfg: AgentConfig; connectionId: string | null; model: string; ownerId: string | null }> => {
       if (agentId) {
-        const custom = app.services.agentDefs?.config(agentId, user, locId);
+        const custom = (await app.services.agentDefs?.config(agentId, user, locId));
         if (!custom) throw notFound('Agent nicht gefunden');
         return custom;
       }
-      const s = locSettings(locId);
+      const s = (await locSettings(locId));
       // the built-in agent goes by the assistant's name the person (or the sub-account, the agency) chose – modules/companion.ts
-      const name = (app.services.assistantName?.(user, locId) as string | undefined) || DEFAULT_AGENT.name;
-      return { cfg: { ...DEFAULT_AGENT, name, mode: s.default_mode, webFetch: s.web_fetch && agencySettings().web_fetch_allowed }, connectionId: null, model: '', ownerId: null };
+      const name = ((await app.services.assistantName?.(user, locId)) as string | undefined) || DEFAULT_AGENT.name;
+      return { cfg: { ...DEFAULT_AGENT, name, mode: s.default_mode, webFetch: s.web_fetch && (await agencySettings()).web_fetch_allowed }, connectionId: null, model: '', ownerId: null };
     };
 
     // --- conversations ------------------------------------------------------------------------------------
     const active = new Map<string, AbortController>();
-    const getConv = (cid: string, userId: string, locId: string) => {
-      const c = db.get('SELECT * FROM agent_conversations WHERE id = ? AND user_id = ? AND location_id = ?', cid, userId, locId);
+    const getConv = async (cid: string, userId: string, locId: string) => {
+      const c = (await db.get('SELECT * FROM agent_conversations WHERE id = ? AND user_id = ? AND location_id = ?', cid, userId, locId));
       if (!c) throw notFound('Unterhaltung nicht gefunden');
       return c;
     };
@@ -392,7 +393,7 @@ export const agentModule: Module = {
     };
 
     /** Rejects a waiting confirmation when the user writes something else instead. */
-    const dropAwaiting = (conv: any, history: Msg[], state: LoopState) => {
+    const dropAwaiting = async (conv: any, history: Msg[], state: LoopState) => {
       const aw = state.awaiting;
       if (!aw) return;
       for (let i = aw.index; i < aw.calls.length; i++) {
@@ -401,7 +402,7 @@ export const agentModule: Module = {
       }
       history.push({ role: 'user', content: aw.results });
       state.awaiting = null;
-      db.run(`UPDATE agent_pending SET status = 'expired', decided_at = ? WHERE conversation_id = ? AND status = 'pending' AND kind = 'loop'`, now(), conv.id);
+      await db.run(`UPDATE agent_pending SET status = 'expired', decided_at = ? WHERE conversation_id = ? AND status = 'pending' AND kind = 'loop'`, now(), conv.id);
     };
 
     interface Prepared {
@@ -416,10 +417,10 @@ export const agentModule: Module = {
     }
 
     /** Everything a run needs: agent, connection, tools, prompt, hooks – shared by new messages and confirmations. */
-    const prepare = (o: { user: User; locationId: string; conv: any; agentId: string | null; connection?: string | null; automatic: boolean; source: string; emit: (ev: AgentEvent) => void; signal: AbortSignal; baseCtx?: Ctx; ui: UiContext | null; modeOverride?: Mode; toolFilter?: (t: AgentTool) => boolean; external?: AgentTool[] }): Prepared => {
+    const prepare = async (o: { user: User; locationId: string; conv: any; agentId: string | null; connection?: string | null; automatic: boolean; source: string; emit: (ev: AgentEvent) => void; signal: AbortSignal; baseCtx?: Ctx; ui: UiContext | null; modeOverride?: Mode; toolFilter?: (t: AgentTool) => boolean; external?: AgentTool[] }): Promise<Prepared> => {
       const { user, locationId: locId } = o;
-      const loc = app.location(locId)!;
-      const ac = agentConfig(o.agentId, user, locId);
+      const loc = (await app.location(locId))!;
+      const ac = (await agentConfig(o.agentId, user, locId));
       const cfg: AgentConfig = { ...ac.cfg, ...(o.modeOverride ? { mode: o.modeOverride } : {}) };
       const wanted = o.connection || ac.connectionId;
       // "Mein ChatGPT-Abo": personal, only in the owner's own browser chat (modules/ai-subscriptions.ts decides).
@@ -432,7 +433,7 @@ export const agentModule: Module = {
       let tools = toolsFor(withExternal(toolCatalog(app, user, { webFetch: cfg.webFetch }), o.external ?? []), cfg.tools, cfg.mode);
       if (o.toolFilter) tools = tools.filter(o.toolFilter);
       const memory = memoryFor(locId, cfg.id, user.id);
-      const tz = tzOf(locId);
+      const tz = (await tzOf(locId));
       const history: Msg[] = JSON.parse(o.conv.messages || '[]');
       const state: LoopState = { steps: 0, tainted: false, ...JSON.parse(o.conv.state || '{}') };
       const runId = id();
@@ -448,7 +449,7 @@ export const agentModule: Module = {
         ']',
       ].join('');
       const purpose = o.automatic ? 'agent_auto' : 'agent';
-      db.insert('agent_runs', { id: runId, location_id: locId, agent_id: cfg.id, user_id: user.id, conversation_id: o.conv.id, source: o.source, status: 'running', model: conn.model, started_at: now() });
+      await db.insert('agent_runs', { id: runId, location_id: locId, agent_id: cfg.id, user_id: user.id, conversation_id: o.conv.id, source: o.source, status: 'running', model: conn.model, started_at: now() });
       const env: RunEnv = {
         app,
         user,
@@ -456,12 +457,12 @@ export const agentModule: Module = {
         locationId: locId,
         agent: cfg,
         connection: conn,
-        effort: (app.services.aiEffort?.forCap(locId, 'agent') as { effort: Effort } | undefined)?.effort,
+        effort: ((await app.services.aiEffort?.forCap(locId, 'agent')) as { effort: Effort } | undefined)?.effort,
         tools,
         conversationId: o.conv.id,
         automatic: o.automatic,
         ui,
-        system: systemPrompt({ brand: brand(), agent: cfg, user, locationName: loc.name, locationId: locId, today: ymdInTz(new Date(), tz), automatic: o.automatic, memory: cfg.memory ? memory.list() : [], knowledge: cfg.knowledge.text, extras: ((app.services.agentPromptExtras ?? []) as ((i: { user: User; locationId: string; automatic: boolean; source: string }) => string)[]).map((f) => f({ user, locationId: locId, automatic: o.automatic, source: o.source })).filter(Boolean) }),
+        system: systemPrompt({ brand: await brand(), agent: cfg, user, locationName: loc.name, locationId: locId, today: ymdInTz(new Date(), tz), automatic: o.automatic, memory: cfg.memory ? (await memory.list()) : [], knowledge: cfg.knowledge.text, extras: (await asyncMap((app.services.agentPromptExtras ?? []) as ((i: { user: User; locationId: string; automatic: boolean; source: string }) => string | Promise<string>)[], (f) => f({ user, locationId: locId, automatic: o.automatic, source: o.source }))).filter(Boolean) }),
         contextNote,
         emit: (ev) => {
           if (ev.type === 'tool_result') toolLog.push({ name: String(ev.name ?? ''), status: String(ev.status) });
@@ -487,18 +488,18 @@ export const agentModule: Module = {
         deadline: Date.now() + RUN_TIMEOUT_MS,
         maxSteps: state.steps + cfg.maxSteps,
         hooks: {
-          budget: () => budget(locId),
-          usage: (r) => {
-            const cost = logUsage({ locationId: locId, userId: user.id, purpose, model: r.model, usage: r.usage, ms: r.ms, status: r.status, error: r.error, conn: r.conn ?? conn });
+          budget: async () => (await budget(locId)),
+          usage: async (r) => {
+            const cost = (await logUsage({ locationId: locId, userId: user.id, purpose, model: r.model, usage: r.usage, ms: r.ms, status: r.status, error: r.error, conn: r.conn ?? conn }));
             totals.input += r.usage.input_tokens + r.usage.cache_read_tokens + r.usage.cache_write_tokens;
             totals.output += r.usage.output_tokens;
             totals.cost += cost;
             totals.model = r.model;
           },
-          createPending: (p) => {
+          createPending: async (p) => {
             const tok = token(24);
             const pid = id();
-            db.insert('agent_pending', {
+            await db.insert('agent_pending', {
               id: pid,
               conversation_id: o.conv.id,
               location_id: locId,
@@ -525,10 +526,10 @@ export const agentModule: Module = {
       return { env, conv: o.conv, history, state, runId, totals, pending, toolLog };
     };
 
-    const finish = (p: Prepared, outcome: Outcome, emit: (ev: AgentEvent) => void) => {
+    const finish = async (p: Prepared, outcome: Outcome, emit: (ev: AgentEvent) => void) => {
       const text = outcome.status === 'done' ? outcome.text : lastAnswer(p.history);
       const status = outcome.status === 'awaiting' ? 'awaiting' : outcome.status === 'error' || outcome.status === 'limit' ? 'error' : 'idle';
-      db.run(
+      await db.run(
         `UPDATE agent_conversations SET messages = ?, state = ?, status = ?, error = ?, input_tokens = input_tokens + ?, output_tokens = output_tokens + ?, cost_micros = cost_micros + ?, updated_at = ? WHERE id = ?`,
         storeMessages(p.history),
         JSON.stringify({ steps: p.state.steps, tainted: p.state.tainted, awaiting: p.state.awaiting ?? null }),
@@ -540,7 +541,7 @@ export const agentModule: Module = {
         now(),
         p.conv.id,
       );
-      db.run(
+      await db.run(
         'UPDATE agent_runs SET status = ?, steps = ?, input_tokens = ?, output_tokens = ?, cost_micros = ?, model = ?, error = ?, summary = ?, finished_at = ? WHERE id = ?',
         outcome.status,
         p.state.steps,
@@ -576,17 +577,17 @@ export const agentModule: Module = {
       dropAwaiting(conv, history, state);
       history.push({ role: 'user', content: [{ type: 'text', text: o.text }] });
       const runId = id();
-      db.insert('agent_runs', { id: runId, location_id: o.locationId, agent_id: o.agentId ?? null, user_id: o.user.id, conversation_id: conv.id, source: o.source, status: 'running', model: 'bridge', started_at: now() });
+      await db.insert('agent_runs', { id: runId, location_id: o.locationId, agent_id: o.agentId ?? null, user_id: o.user.id, conversation_id: conv.id, source: o.source, status: 'running', model: 'bridge', started_at: now() });
       emit({ type: 'start', conversation_id: conv.id, run_id: runId, bridge: true });
-      const ac = agentConfig(o.agentId, o.user, o.locationId);
+      const ac = (await agentConfig(o.agentId, o.user, o.locationId));
       const r: { text: string; parts: Part[]; results: Part[]; error?: string } = await bridge.run({ user: o.user, locationId: o.locationId, conversationId: conv.id, agent: ac.cfg, history, emit, signal, baseCtx: o.baseCtx, ui: o.ui ?? null });
       // Same shape as API runs: tool calls, their results, then the answer.
       const calls = r.parts.filter((p) => p.type === 'tool_call');
       if (calls.length) history.push({ role: 'assistant', content: calls }, { role: 'user', content: r.results });
       if (r.text) history.push({ role: 'assistant', content: [{ type: 'text', text: r.text }] });
       const status = r.error ? 'error' : 'done';
-      db.run('UPDATE agent_conversations SET messages = ?, state = ?, status = ?, error = ?, updated_at = ? WHERE id = ?', storeMessages(history), JSON.stringify({ steps: 0, tainted: false, awaiting: null }), r.error ? 'error' : 'idle', r.error ?? '', now(), conv.id);
-      db.run('UPDATE agent_runs SET status = ?, error = ?, summary = ?, finished_at = ? WHERE id = ?', status, r.error ?? '', r.text.slice(0, 2000), now(), runId);
+      await db.run('UPDATE agent_conversations SET messages = ?, state = ?, status = ?, error = ?, updated_at = ? WHERE id = ?', storeMessages(history), JSON.stringify({ steps: 0, tainted: false, awaiting: null }), r.error ? 'error' : 'idle', r.error ?? '', now(), conv.id);
+      await db.run('UPDATE agent_runs SET status = ?, error = ?, summary = ?, finished_at = ? WHERE id = ?', status, r.error ?? '', r.text.slice(0, 2000), now(), runId);
       if (r.error) emit({ type: 'error', message: r.error });
       emit({ type: 'done', status, conversation_id: conv.id, run_id: runId });
       return { conversation_id: conv.id, run_id: runId, status, text: r.text, ...(r.error ? { error: r.error } : {}), pending: [], tools: [] };
@@ -594,10 +595,10 @@ export const agentModule: Module = {
 
     /** One user message → agent run (streams events through `emit`). */
     const run = async (o: RunOptions): Promise<RunResult> => {
-      const loc = app.location(o.locationId);
+      const loc = (await app.location(o.locationId));
       if (!loc) throw notFound('Sub-Account nicht gefunden');
       if (!mayOpen(o.user, o.locationId)) throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
-      if (!locSettings(o.locationId).enabled && !o.automatic) throw new HttpError(409, 'Der KI-Agent ist für diesen Sub-Account ausgeschaltet (Einstellungen → KI-Agent).');
+      if (!(await locSettings(o.locationId)).enabled && !o.automatic) throw new HttpError(409, 'Der KI-Agent ist für diesen Sub-Account ausgeschaltet (Einstellungen → KI-Agent).');
       const text = str(o.text, 'Nachricht', { max: 20_000 });
       if (!text && !o.files?.length) throw bad('Nachricht fehlt');
       const emit = o.emit ?? (() => {});
@@ -606,31 +607,31 @@ export const agentModule: Module = {
       agentConfig(agentId, o.user, o.locationId); // visibility check before anything is stored
       if (!conv) {
         const row = { id: id(), location_id: o.locationId, user_id: o.user.id, agent_id: agentId, connection: o.connection ?? '', title: (o.title ?? text).replace(/\s+/g, ' ').slice(0, 80) || 'Neue Unterhaltung', source: o.source, created_at: now(), updated_at: now() };
-        db.insert('agent_conversations', row);
-        conv = db.get('SELECT * FROM agent_conversations WHERE id = ?', row.id);
+        await db.insert('agent_conversations', row);
+        conv = (await db.get('SELECT * FROM agent_conversations WHERE id = ?', row.id));
       }
       if (active.has(conv.id)) throw new HttpError(409, 'Der Agent arbeitet in dieser Unterhaltung noch – bitte warten oder stoppen.');
       // Switching the model in the chat applies from this message on.
       if (o.connection !== undefined && o.connection !== null && o.connection !== conv.connection) {
-        db.run('UPDATE agent_conversations SET connection = ? WHERE id = ?', o.connection, conv.id);
+        await db.run('UPDATE agent_conversations SET connection = ? WHERE id = ?', o.connection, conv.id);
         conv.connection = o.connection;
       }
       const controller = new AbortController();
       const onAbort = () => controller.abort();
       o.signal?.addEventListener('abort', onAbort, { once: true });
       active.set(conv.id, controller);
-      db.run(`UPDATE agent_conversations SET status = 'running', ui = ?, updated_at = ? WHERE id = ?`, JSON.stringify(o.ui ?? {}), now(), conv.id);
+      await db.run(`UPDATE agent_conversations SET status = 'running', ui = ?, updated_at = ? WHERE id = ?`, JSON.stringify(o.ui ?? {}), now(), conv.id);
       try {
-        if ((conv.connection || agentConfig(agentId, o.user, o.locationId).connectionId) === 'bridge') return await runBridge({ ...o, agentId }, conv, emit, controller.signal);
+        if ((conv.connection || (await agentConfig(agentId, o.user, o.locationId)).connectionId) === 'bridge') return await runBridge({ ...o, agentId }, conv, emit, controller.signal);
         // External tools (MCP servers, Nango) of this sub-account/user – app.services.agentToolSources.
         const external = await externalTools(app, o.user, o.locationId);
-        const p = prepare({ user: o.user, locationId: o.locationId, conv, agentId, connection: conv.connection || null, automatic: o.automatic, source: o.source, emit, signal: controller.signal, baseCtx: o.baseCtx, ui: o.ui ?? null, modeOverride: o.modeOverride, toolFilter: o.toolFilter, external });
+        const p = (await prepare({ user: o.user, locationId: o.locationId, conv, agentId, connection: conv.connection || null, automatic: o.automatic, source: o.source, emit, signal: controller.signal, baseCtx: o.baseCtx, ui: o.ui ?? null, modeOverride: o.modeOverride, toolFilter: o.toolFilter, external }));
         if (o.tainted) p.state.tainted = true;
         dropAwaiting(conv, p.history, p.state);
         const content: Part[] = [];
         if (text) content.push({ type: 'text', text });
         for (const fid of (o.files ?? []).slice(0, 6)) {
-          const f = db.get('SELECT id, name, mime, data FROM agent_files WHERE id = ? AND location_id = ? AND user_id = ?', String(fid), o.locationId, o.user.id);
+          const f = (await db.get('SELECT id, name, mime, data FROM agent_files WHERE id = ? AND location_id = ? AND user_id = ?', String(fid), o.locationId, o.user.id));
           if (!f) throw bad('Datei nicht gefunden');
           if (String(f.mime).startsWith('image/')) content.push({ type: 'image', fileId: f.id, mediaType: f.mime, name: f.name, data: '' });
           else content.push({ type: 'file', fileId: f.id, name: f.name, mime: f.mime, preview: textPreview(Buffer.from(f.data as Uint8Array)) });
@@ -645,7 +646,7 @@ export const agentModule: Module = {
         }
         return finish(p, outcome, emit);
       } catch (e) {
-        db.run(`UPDATE agent_conversations SET status = 'error', error = ?, updated_at = ? WHERE id = ? AND status = 'running'`, (e as Error).message.slice(0, 500), now(), conv.id);
+        await db.run(`UPDATE agent_conversations SET status = 'error', error = ?, updated_at = ? WHERE id = ? AND status = 'running'`, (e as Error).message.slice(0, 500), now(), conv.id);
         throw e;
       } finally {
         active.delete(conv.id);
@@ -655,35 +656,35 @@ export const agentModule: Module = {
 
     /** A confirmation click: checks the one-time token (user, arguments, expiry), then resumes the run. */
     const confirm = async (o: { user: User; locationId: string; pendingId: string; token: string; approve: boolean; argsHash?: string; emit?: (ev: AgentEvent) => void; baseCtx?: Ctx; signal?: AbortSignal }): Promise<RunResult> => {
-      const row = db.get('SELECT * FROM agent_pending WHERE id = ? AND location_id = ?', o.pendingId, o.locationId);
+      const row = (await db.get('SELECT * FROM agent_pending WHERE id = ? AND location_id = ?', o.pendingId, o.locationId));
       if (!row || row.user_id !== o.user.id) throw new HttpError(403, 'Diese Bestätigung gehört nicht zu dir.');
       if (row.kind === 'deferred') throw bad('Freigaben aus Automationen bitte unter KI-Agenten → Freigaben entscheiden.');
       if (row.status !== 'pending') throw new HttpError(409, 'Diese Bestätigung wurde schon verwendet oder ist abgelaufen.');
       if (row.expires_at < now()) {
-        db.run(`UPDATE agent_pending SET status = 'expired' WHERE id = ?`, row.id);
+        await db.run(`UPDATE agent_pending SET status = 'expired' WHERE id = ?`, row.id);
         throw new HttpError(410, 'Die Bestätigung ist abgelaufen – bitte den Auftrag neu geben.');
       }
       if (!o.token || !safeEqualHex(sha256(String(o.token)), row.token_hash)) throw new HttpError(403, 'Ungültiger Bestätigungs-Code.');
       if (o.argsHash && o.argsHash !== row.args_hash) throw bad('Die Aktion hat sich geändert – bitte erneut prüfen.');
       if (row.kind === 'bridge') {
-        if (db.run(`UPDATE agent_pending SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'`, o.approve ? 'approved' : 'rejected', now(), o.user.id, row.id).changes !== 1) throw new HttpError(409, 'Schon entschieden.');
+        if ((await db.run(`UPDATE agent_pending SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'`, o.approve ? 'approved' : 'rejected', now(), o.user.id, row.id)).changes !== 1) throw new HttpError(409, 'Schon entschieden.');
         app.services.agentBridge?.decided(row.id, o.approve);
         o.emit?.({ type: 'done', status: 'decided', conversation_id: row.conversation_id });
         return { conversation_id: row.conversation_id, run_id: '', status: 'done', text: '', pending: [], tools: [] };
       }
-      const conv = getConv(row.conversation_id, o.user.id, o.locationId);
+      const conv = (await getConv(row.conversation_id, o.user.id, o.locationId));
       const state: LoopState = JSON.parse(conv.state || '{}');
       const call = state.awaiting?.calls[state.awaiting.index];
       if (!state.awaiting || state.awaiting.pendingId !== row.id || !call || call.id !== row.call_id || argsHash(call.name, call.args) !== row.args_hash) throw new HttpError(409, 'Diese Bestätigung passt nicht mehr zum Stand der Unterhaltung.');
       // Single use: only the first request flips the row.
-      if (db.run(`UPDATE agent_pending SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'`, o.approve ? 'approved' : 'rejected', now(), o.user.id, row.id).changes !== 1) throw new HttpError(409, 'Diese Bestätigung wurde schon verwendet.');
+      if ((await db.run(`UPDATE agent_pending SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'`, o.approve ? 'approved' : 'rejected', now(), o.user.id, row.id)).changes !== 1) throw new HttpError(409, 'Diese Bestätigung wurde schon verwendet.');
       if (active.has(conv.id)) throw new HttpError(409, 'Der Agent arbeitet in dieser Unterhaltung noch.');
       const emit = o.emit ?? (() => {});
       const controller = new AbortController();
       const onAbort = () => controller.abort();
       o.signal?.addEventListener('abort', onAbort, { once: true });
       active.set(conv.id, controller);
-      db.run(`UPDATE agent_conversations SET status = 'running', updated_at = ? WHERE id = ?`, now(), conv.id);
+      await db.run(`UPDATE agent_conversations SET status = 'running', updated_at = ? WHERE id = ?`, now(), conv.id);
       try {
         const ui = (() => {
           try {
@@ -693,7 +694,7 @@ export const agentModule: Module = {
           }
         })();
         const external = await externalTools(app, o.user, o.locationId);
-        const p = prepare({ user: o.user, locationId: o.locationId, conv, agentId: conv.agent_id, connection: conv.connection || null, automatic: false, source: conv.source, emit, signal: controller.signal, baseCtx: o.baseCtx, ui, external });
+        const p = (await prepare({ user: o.user, locationId: o.locationId, conv, agentId: conv.agent_id, connection: conv.connection || null, automatic: false, source: conv.source, emit, signal: controller.signal, baseCtx: o.baseCtx, ui, external }));
         emit({ type: 'start', conversation_id: conv.id, run_id: p.runId, resumed: true, agent: { id: p.env.agent.id, name: p.env.agent.name, emoji: p.env.agent.emoji, mode: p.env.agent.mode } });
         let outcome: Outcome;
         try {
@@ -701,7 +702,7 @@ export const agentModule: Module = {
         } catch (e) {
           outcome = { status: 'error', text: '', error: (e as Error).message };
         }
-        db.run('UPDATE agent_pending SET status = ? WHERE id = ?', o.approve ? 'done' : 'rejected', row.id);
+        await db.run('UPDATE agent_pending SET status = ? WHERE id = ?', o.approve ? 'done' : 'rejected', row.id);
         return finish(p, outcome, emit);
       } finally {
         active.delete(conv.id);
@@ -719,7 +720,7 @@ export const agentModule: Module = {
       if (rank[klass] > allowRank[o.allow]) throw new HttpError(403, klass === 'sensitive' ? 'Dieses Werkzeug versendet, löscht oder bezahlt – dafür fehlt die Freigabe.' : 'Dieser Zugang darf nur lesen.');
       const ctx = agentCtx(o.baseCtx, o.user, o.locationId);
       const memory = memoryFor(o.locationId, o.agentId ?? null, o.user.id);
-      return tool.run(
+      return (await tool.run(
         {
           app,
           ctx,
@@ -736,7 +737,7 @@ export const agentModule: Module = {
           knowledge: { sources: [], text: '' },
         },
         o.args,
-      );
+      ));
     };
 
     app.services.agent = { run, confirm, runTool, resolveTarget, agentConfig, toolCatalog: (u: User, webFetch = false) => toolCatalog(app, u, { webFetch }), locSettings, agencySettings, sseResponse, userFromRow, backgroundCtx };
@@ -765,13 +766,13 @@ export const agentModule: Module = {
         await run({ user: u, locationId: ctx.locationId, agentId: b.agent_id || null, conversationId: b.conversation_id || null, connection: typeof b.connection === 'string' ? b.connection.slice(0, 80) : undefined, text: String(b.message ?? ''), files: Array.isArray(b.files) ? b.files.map(String) : [], ui: await withRecord(cleanUi(b.ui), ctx), source: b.source === 'focus' ? 'focus' : 'chat', automatic: false, emit, baseCtx: ctx });
       });
     });
-    router.post('/api/agent/confirm', 'location', (ctx) => {
+    router.post('/api/agent/confirm', 'location', async (ctx) => {
       const u = ctx.user;
       if (!u) throw new HttpError(403, 'Nur mit Anmeldung');
       const b = ctx.body ?? {};
       const pendingId = str(b.pending_id, 'Bestätigung', { required: true });
       // Fail fast (JSON error) before the stream starts.
-      const row = db.get('SELECT user_id, status, kind FROM agent_pending WHERE id = ? AND location_id = ?', pendingId, ctx.locationId);
+      const row = (await db.get('SELECT user_id, status, kind FROM agent_pending WHERE id = ? AND location_id = ?', pendingId, ctx.locationId));
       if (!row || row.user_id !== u.id) throw new HttpError(403, 'Diese Bestätigung gehört nicht zu dir.');
       if (row.status !== 'pending') throw new HttpError(409, 'Diese Bestätigung wurde schon verwendet oder ist abgelaufen.');
       return sseResponse(ctx, async (emit) => {
@@ -785,15 +786,15 @@ export const agentModule: Module = {
       let user = ctx.user;
       if (!user || ctx.viaApiKey) {
         if (!agentId) throw bad('Mit einem Schlüssel bitte agent_id angeben (der Agent läuft mit den Rechten der Person, die ihn angelegt hat).');
-        const owner = app.services.agentDefs?.owner(agentId, ctx.locationId, ctx.user ?? null);
+        const owner = (await app.services.agentDefs?.owner(agentId, ctx.locationId, ctx.user ?? null));
         if (!owner) throw notFound('Agent nicht gefunden oder nicht freigegeben');
         user = owner;
       }
       ctx.skipAfterWrite = true;
       return run({ user: user!, locationId: ctx.locationId, agentId, text: str(b.prompt ?? b.message, 'Auftrag', { required: true, max: 20_000 }), source: ctx.via === 'mcp' ? 'mcp' : 'chat', automatic: true, baseCtx: ctx });
     });
-    router.post('/api/agent/conversations/:id/stop', 'location', (ctx) => {
-      const conv = getConv(ctx.params.id, ctx.user?.id ?? '', ctx.locationId);
+    router.post('/api/agent/conversations/:id/stop', 'location', async (ctx) => {
+      const conv = (await getConv(ctx.params.id, ctx.user?.id ?? '', ctx.locationId));
       active.get(conv.id)?.abort();
       app.services.agentBridge?.stop?.(conv.id);
       ctx.skipAfterWrite = true;
@@ -801,81 +802,80 @@ export const agentModule: Module = {
     });
 
     // --- routes: history ------------------------------------------------------------------------------------
-    router.get('/api/agent/conversations', 'location', (ctx) =>
-      db
-        .all('SELECT id, agent_id, connection, title, source, status, cost_micros, created_at, updated_at FROM agent_conversations WHERE user_id = ? AND location_id = ? ORDER BY updated_at DESC LIMIT ?', ctx.user?.id ?? '', ctx.locationId, Math.min(num(ctx.query.get('limit'), 50), 200))
+    router.get('/api/agent/conversations', 'location', async (ctx) =>
+      (await db
+        .all('SELECT id, agent_id, connection, title, source, status, cost_micros, created_at, updated_at FROM agent_conversations WHERE user_id = ? AND location_id = ? ORDER BY updated_at DESC LIMIT ?', ctx.user?.id ?? '', ctx.locationId, Math.min(num(ctx.query.get('limit'), 50), 200)))
         .map((c) => ({ ...c, cost_usd: c.cost_micros / 1e6 })),
     );
-    router.get('/api/agent/conversations/:id', 'location', (ctx) => {
-      const conv = getConv(ctx.params.id, ctx.user?.id ?? '', ctx.locationId);
+    router.get('/api/agent/conversations/:id', 'location', async (ctx) => {
+      const conv = (await getConv(ctx.params.id, ctx.user?.id ?? '', ctx.locationId));
       const state: LoopState = JSON.parse(conv.state || '{}');
       let confirmCard: any = null;
       if (state.awaiting?.pendingId) {
-        const row = db.get(`SELECT * FROM agent_pending WHERE id = ? AND status = 'pending' AND expires_at > ?`, state.awaiting.pendingId, now());
+        const row = (await db.get(`SELECT * FROM agent_pending WHERE id = ? AND status = 'pending' AND expires_at > ?`, state.awaiting.pendingId, now()));
         if (row) {
           // A reload gets a fresh one-time token (the old one stops working).
           const tok = token(24);
-          db.run('UPDATE agent_pending SET token_hash = ? WHERE id = ?', sha256(tok), row.id);
+          await db.run('UPDATE agent_pending SET token_hash = ? WHERE id = ?', sha256(tok), row.id);
           const call = state.awaiting.calls[state.awaiting.index];
           confirmCard = { pending_id: row.id, token: tok, call_id: row.call_id, tool: row.tool, klass: row.klass, args: call?.args ?? JSON.parse(row.args), args_hash: row.args_hash, summary: row.summary, target: row.target, title: toolCatalog(app, userOf(ctx), { webFetch: true }).find((t) => t.name === row.tool)?.title ?? row.tool };
         }
       }
       return { id: conv.id, agent_id: conv.agent_id, connection: conv.connection, title: conv.title, status: active.has(conv.id) ? 'running' : conv.status, error: conv.error, source: conv.source, cost_usd: conv.cost_micros / 1e6, items: uiItems(JSON.parse(conv.messages || '[]')), confirm: confirmCard };
     });
-    router.delete('/api/agent/conversations/:id', 'location', (ctx) => {
-      const conv = getConv(ctx.params.id, ctx.user?.id ?? '', ctx.locationId);
+    router.delete('/api/agent/conversations/:id', 'location', async (ctx) => {
+      const conv = (await getConv(ctx.params.id, ctx.user?.id ?? '', ctx.locationId));
       active.get(conv.id)?.abort();
-      db.run('DELETE FROM agent_conversations WHERE id = ?', conv.id);
-      db.run(`UPDATE agent_pending SET status = 'expired' WHERE conversation_id = ? AND status = 'pending' AND kind <> 'deferred'`, conv.id);
+      await db.run('DELETE FROM agent_conversations WHERE id = ?', conv.id);
+      await db.run(`UPDATE agent_pending SET status = 'expired' WHERE conversation_id = ? AND status = 'pending' AND kind <> 'deferred'`, conv.id);
       return { ok: true };
     });
 
     // --- routes: approvals (deferred actions from automations) --------------------------------------------------
-    const approvalOut = (r: any) => ({ id: r.id, tool: r.tool, klass: r.klass, args: JSON.parse(r.args), summary: r.summary, target: r.target, status: r.status, agent_id: r.agent_id, agent: r.agent_id ? (app.services.agentDefs?.name?.(r.agent_id) ?? 'Agent') : DEFAULT_AGENT.name, conversation_id: r.conversation_id, result: r.result ? JSON.parse(r.result) : null, created_at: r.created_at, expires_at: r.expires_at, decided_at: r.decided_at });
-    router.get('/api/agent/approvals', 'location', (ctx) => {
+    const approvalOut = async (r: any) => ({ id: r.id, tool: r.tool, klass: r.klass, args: JSON.parse(r.args), summary: r.summary, target: r.target, status: r.status, agent_id: r.agent_id, agent: r.agent_id ? ((await app.services.agentDefs?.name?.(r.agent_id)) ?? 'Agent') : DEFAULT_AGENT.name, conversation_id: r.conversation_id, result: r.result ? JSON.parse(r.result) : null, created_at: r.created_at, expires_at: r.expires_at, decided_at: r.decided_at });
+    router.get('/api/agent/approvals', 'location', async (ctx) => {
       const u = userOf(ctx);
       const status = ctx.query.get('status') === 'all' ? '' : `AND status = 'pending' AND expires_at > '${now()}'`;
-      return db
-        .all(`SELECT * FROM agent_pending WHERE location_id = ? AND kind = 'deferred' ${status} ORDER BY created_at DESC LIMIT 100`, ctx.locationId)
-        .filter((r) => u.role === 'admin' || r.user_id === u.id)
-        .map(approvalOut);
+      return (await asyncMap((await db
+        .all(`SELECT * FROM agent_pending WHERE location_id = ? AND kind = 'deferred' ${status} ORDER BY created_at DESC LIMIT 100`, ctx.locationId))
+        .filter((r) => u.role === 'admin' || r.user_id === u.id), approvalOut));
     });
     router.post('/api/agent/approvals/:id', 'location', async (ctx) => {
       const u = ctx.user;
       if (!u) throw new HttpError(403, 'Nur mit Anmeldung');
-      const row = db.get(`SELECT * FROM agent_pending WHERE id = ? AND location_id = ? AND kind = 'deferred'`, ctx.params.id, ctx.locationId);
+      const row = (await db.get(`SELECT * FROM agent_pending WHERE id = ? AND location_id = ? AND kind = 'deferred'`, ctx.params.id, ctx.locationId));
       if (!row || (u.role !== 'admin' && row.user_id !== u.id)) throw notFound('Freigabe nicht gefunden');
       if (row.status !== 'pending' || row.expires_at < now()) throw new HttpError(409, 'Schon entschieden oder abgelaufen.');
       const approve = ctx.body?.approve === true;
-      if (db.run(`UPDATE agent_pending SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'`, approve ? 'approved' : 'rejected', now(), u.id, row.id).changes !== 1) throw new HttpError(409, 'Schon entschieden.');
+      if ((await db.run(`UPDATE agent_pending SET status = ?, decided_at = ?, decided_by = ? WHERE id = ? AND status = 'pending'`, approve ? 'approved' : 'rejected', now(), u.id, row.id)).changes !== 1) throw new HttpError(409, 'Schon entschieden.');
       ctx.skipAfterWrite = true;
-      if (!approve) return approvalOut(db.get('SELECT * FROM agent_pending WHERE id = ?', row.id));
+      if (!approve) return approvalOut((await db.get('SELECT * FROM agent_pending WHERE id = ?', row.id)));
       try {
         const out = await runTool({ user: u, locationId: ctx.locationId, name: row.tool, args: JSON.parse(row.args), allow: row.klass === 'sensitive' ? 'sensitive' : 'write', baseCtx: ctx, agentId: row.agent_id });
-        db.run(`UPDATE agent_pending SET status = 'done', result = ? WHERE id = ?`, JSON.stringify(out ?? { ok: true }).slice(0, 20_000), row.id);
+        await db.run(`UPDATE agent_pending SET status = 'done', result = ? WHERE id = ?`, JSON.stringify(out ?? { ok: true }).slice(0, 20_000), row.id);
       } catch (e) {
-        db.run(`UPDATE agent_pending SET status = 'failed', result = ? WHERE id = ?`, JSON.stringify({ error: (e as Error).message }), row.id);
+        await db.run(`UPDATE agent_pending SET status = 'failed', result = ? WHERE id = ?`, JSON.stringify({ error: (e as Error).message }), row.id);
       }
-      return approvalOut(db.get('SELECT * FROM agent_pending WHERE id = ?', row.id));
+      return approvalOut((await db.get('SELECT * FROM agent_pending WHERE id = ?', row.id)));
     });
 
     // --- routes: misc ----------------------------------------------------------------------------------------------
     router.get('/api/agent/tools', 'location', async (ctx) =>
       withExternal(toolCatalog(app, userOf(ctx), { webFetch: true }), await externalTools(app, userOf(ctx), ctx.locationId)).map((t) => ({ name: t.name, title: t.title, description: t.description.slice(0, 300), group: t.group, klass: t.klass, source: t.source })),
     );
-    router.get('/api/agent/bootstrap', 'location', (ctx) => {
+    router.get('/api/agent/bootstrap', 'location', async (ctx) => {
       const u = userOf(ctx);
       const resolved = resolveTarget(ctx.locationId);
-      const s = locSettings(ctx.locationId);
+      const s = (await locSettings(ctx.locationId));
       return {
         enabled: s.enabled,
-        default_agent: { id: null, name: (app.services.assistantName?.(u, ctx.locationId) as string | undefined) || DEFAULT_AGENT.name, emoji: (app.services.assistantAvatar?.(u, ctx.locationId) as string | undefined) || DEFAULT_AGENT.emoji, description: DEFAULT_AGENT.description, mode: s.default_mode, starters: DEFAULT_STARTERS },
-        agents: app.services.agentDefs?.listFor(u, ctx.locationId) ?? [],
+        default_agent: { id: null, name: ((await app.services.assistantName?.(u, ctx.locationId)) as string | undefined) || DEFAULT_AGENT.name, emoji: ((await app.services.assistantAvatar?.(u, ctx.locationId)) as string | undefined) || DEFAULT_AGENT.emoji, description: DEFAULT_AGENT.description, mode: s.default_mode, starters: DEFAULT_STARTERS },
+        agents: (await app.services.agentDefs?.listFor(u, ctx.locationId)) ?? [],
         connection: resolved ? { id: resolved.connectionId, provider: resolved.provider, label: resolved.label, model: resolved.model, vision: resolved.capabilities.includes('vision') } : null,
         // Models the chat can switch to: every text connection plus the user's own bridge (if paired).
         models: [...(app.services.aiConnections?.list(ctx.locationId, 'text', u) ?? []).map((c: any) => ({ id: c.id, label: c.label, model: c.models?.text ?? '', provider: c.provider, vision: c.capabilities.includes('vision') })), ...(app.services.aiSubscriptions?.chatModelsFor?.(u, ctx.locationId) ?? [])],
-        bridge: app.services.agentBridge?.statusFor?.(u.id) ?? null,
-        approvals: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM agent_pending WHERE location_id = ? AND kind = 'deferred' AND status = 'pending' AND expires_at > ? ${u.role === 'admin' ? '' : 'AND user_id = ?'}`, ctx.locationId, now(), ...(u.role === 'admin' ? [] : [u.id]))!.n,
+        bridge: (await app.services.agentBridge?.statusFor?.(u.id)) ?? null,
+        approvals: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM agent_pending WHERE location_id = ? AND kind = 'deferred' AND status = 'pending' AND expires_at > ? ${u.role === 'admin' ? '' : 'AND user_id = ?'}`, ctx.locationId, now(), ...(u.role === 'admin' ? [] : [u.id])))!.n,
       };
     });
     /** Label for the context chip ("Kontakt: Max Mustermann") – only what the user may see. */
@@ -883,36 +883,36 @@ export const agentModule: Module = {
       const r = await resolveRecord(makeCaller(app, ctx, userOf(ctx), ctx.locationId, 'read'), String(ctx.query.get('route') ?? ''));
       return r ? { entity: r.entity, label: r.label } : { entity: null };
     });
-    router.get('/api/agent/usage', 'location', (ctx) => {
-      const since = monthStart(tzOf(ctx.locationId));
-      const sum = (where: string, ...p: any[]) => db.get<{ calls: number; cost: number; tokens: number }>(`SELECT COUNT(*) AS calls, COALESCE(SUM(cost_micros),0) AS cost, COALESCE(SUM(input_tokens+output_tokens+cache_read_tokens+cache_write_tokens),0) AS tokens FROM ai_calls WHERE location_id = ? AND created_at >= ? AND status <> 'blocked' ${where}`, ctx.locationId, since, ...p)!;
-      const agentCalls = sum(`AND purpose IN ('agent', 'agent_auto')`);
-      const all = sum('');
-      const row = db.get('SELECT data FROM ai_settings WHERE location_id = ?', ctx.locationId);
+    router.get('/api/agent/usage', 'location', async (ctx) => {
+      const since = monthStart((await tzOf(ctx.locationId)));
+      const sum = async (where: string, ...p: any[]) => (await db.get<{ calls: number; cost: number; tokens: number }>(`SELECT COUNT(*) AS calls, COALESCE(SUM(cost_micros),0) AS cost, COALESCE(SUM(input_tokens+output_tokens+cache_read_tokens+cache_write_tokens),0) AS tokens FROM ai_calls WHERE location_id = ? AND created_at >= ? AND status <> 'blocked' ${where}`, ctx.locationId, since, ...p))!;
+      const agentCalls = (await sum(`AND purpose IN ('agent', 'agent_auto')`));
+      const all = (await sum(''));
+      const row = (await db.get('SELECT data FROM ai_settings WHERE location_id = ?', ctx.locationId));
       const s = withDefaults(row ? JSON.parse(row.data || '{}') : null);
-      const byAgent = db.all(`SELECT agent_id, COUNT(*) AS runs, SUM(cost_micros) AS cost, SUM(input_tokens + output_tokens) AS tokens FROM agent_runs WHERE location_id = ? AND started_at >= ? GROUP BY agent_id ORDER BY cost DESC`, ctx.locationId, since);
-      const byUser = db.all(`SELECT r.user_id, u.name, COUNT(*) AS runs, SUM(r.cost_micros) AS cost FROM agent_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.location_id = ? AND r.started_at >= ? GROUP BY r.user_id ORDER BY cost DESC`, ctx.locationId, since);
-      const recent = db.all(`SELECT id, agent_id, source, status, steps, input_tokens, output_tokens, cost_micros, model, error, started_at FROM agent_runs WHERE location_id = ? ORDER BY started_at DESC LIMIT 50`, ctx.locationId);
+      const byAgent = (await db.all(`SELECT agent_id, COUNT(*) AS runs, SUM(cost_micros) AS cost, SUM(input_tokens + output_tokens) AS tokens FROM agent_runs WHERE location_id = ? AND started_at >= ? GROUP BY agent_id ORDER BY cost DESC`, ctx.locationId, since));
+      const byUser = (await db.all(`SELECT r.user_id, u.name, COUNT(*) AS runs, SUM(r.cost_micros) AS cost FROM agent_runs r LEFT JOIN users u ON u.id = r.user_id WHERE r.location_id = ? AND r.started_at >= ? GROUP BY r.user_id ORDER BY cost DESC`, ctx.locationId, since));
+      const recent = (await db.all(`SELECT id, agent_id, source, status, steps, input_tokens, output_tokens, cost_micros, model, error, started_at FROM agent_runs WHERE location_id = ? ORDER BY started_at DESC LIMIT 50`, ctx.locationId));
       return {
         since,
         agent: { calls: agentCalls.calls, cost_usd: agentCalls.cost / 1e6, tokens: agentCalls.tokens },
         total: { calls: all.calls, cost_usd: all.cost / 1e6, tokens: all.tokens },
         limit_usd: s.monthly_limit_usd,
         token_limit: s.monthly_token_limit,
-        by_agent: byAgent.map((a) => ({ agent_id: a.agent_id, name: a.agent_id ? (app.services.agentDefs?.name?.(a.agent_id) ?? 'Deleted agent') : DEFAULT_AGENT.name, runs: a.runs, cost_usd: (a.cost ?? 0) / 1e6, tokens: a.tokens ?? 0 })),
+        by_agent: (await asyncMap(byAgent, async (a) => ({ agent_id: a.agent_id, name: a.agent_id ? ((await app.services.agentDefs?.name?.(a.agent_id)) ?? 'Deleted agent') : DEFAULT_AGENT.name, runs: a.runs, cost_usd: (a.cost ?? 0) / 1e6, tokens: a.tokens ?? 0 }))),
         by_user: byUser.map((a) => ({ user_id: a.user_id, name: a.name ?? '–', runs: a.runs, cost_usd: (a.cost ?? 0) / 1e6 })),
-        recent: recent.map((r) => ({ ...r, cost_usd: r.cost_micros / 1e6, agent: r.agent_id ? (app.services.agentDefs?.name?.(r.agent_id) ?? '–') : DEFAULT_AGENT.name })),
+        recent: (await asyncMap(recent, async (r) => ({ ...r, cost_usd: r.cost_micros / 1e6, agent: r.agent_id ? ((await app.services.agentDefs?.name?.(r.agent_id)) ?? '–') : DEFAULT_AGENT.name }))),
       };
     });
 
     // Old uploads and stale confirmations go away.
     let lastClean = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastClean < 3600_000) return;
       lastClean = Date.now();
-      db.run('DELETE FROM agent_files WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString());
-      db.run(`UPDATE agent_pending SET status = 'expired' WHERE status = 'pending' AND expires_at < ?`, now());
-      db.run('DELETE FROM agent_runs WHERE started_at < ?', new Date(Date.now() - 180 * 864e5).toISOString());
+      await db.run('DELETE FROM agent_files WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString());
+      await db.run(`UPDATE agent_pending SET status = 'expired' WHERE status = 'pending' AND expires_at < ?`, now());
+      await db.run('DELETE FROM agent_runs WHERE started_at < ?', new Date(Date.now() - 180 * 864e5).toISOString());
     });
   },
 };

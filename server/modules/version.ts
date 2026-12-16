@@ -8,13 +8,13 @@ import { APP_NAME, APP_VERSION } from '../version.js';
 export const versionModule: Module = {
   name: 'version',
   register(app) {
-    app.router.get('/api/version', 'public', () => ({
+    app.router.get('/api/version', 'public', async () => ({
       name: APP_NAME,
       version: APP_VERSION,
       node: process.versions.node,
-      demo: app.services.demo?.info?.() ?? null,
-      cloud: app.services.cloud?.info?.() ?? null,
-      setup_required: !app.db.get('SELECT id FROM users LIMIT 1'),
+      demo: (await app.services.demo?.info?.()) ?? null,
+      cloud: (await app.services.cloud?.info?.()) ?? null,
+      setup_required: !(await app.db.get('SELECT id FROM users LIMIT 1')),
     }));
   },
 };

@@ -102,33 +102,33 @@ export function invoicePostings(
  * The day of an instant in the sub-account's calendar (a plain `YYYY-MM-DD` stays as it is). The UTC date is the day before
  * between 00:00 and 01:00/02:00 in Berlin: an invoice finalised at 00:30 on 1 January was booked into December of the old year.
  */
-const day = (app: App, locationId: string, iso: string | null | undefined, fallback = new Date().toISOString()): string => {
+const day = async (app: App, locationId: string, iso: string | null | undefined, fallback = new Date().toISOString()): Promise<string> => {
   const s = String(iso ?? fallback);
   if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return s;
   const d = new Date(s);
   if (Number.isNaN(d.getTime())) return s.slice(0, 10);
   try {
-    return ymdInTz(d, app.location(locationId)?.timezone || 'Europe/Berlin');
+    return ymdInTz(d, (await app.location(locationId))?.timezone || 'Europe/Berlin');
   } catch {
     return d.toISOString().slice(0, 10);
   }
 };
 
 /** Open amount of an invoice in the ledger: what the receivable account still shows for its number. */
-export function invoiceBalance(app: App, locationId: string, number: string, receivable: string): number {
+export async function invoiceBalance(app: App, locationId: string, number: string, receivable: string): Promise<number> {
   return (
-    app.db.get<{ b: number }>(
+    (await app.db.get<{ b: number }>(
       `SELECT COALESCE(SUM(CASE l.side WHEN 'S' THEN l.cents ELSE -l.cents END), 0) AS b
        FROM acc_lines l JOIN acc_entries e ON e.id = l.entry_id WHERE e.location_id = ? AND e.doc_ref = ? AND l.account = ?`,
       locationId,
       number,
       receivable,
-    )?.b ?? 0
+    ))?.b ?? 0
   );
 }
 
-const partyOf = (app: App, inv: any): string => {
-  const c = inv.contact_id ? app.db.get<{ first_name: string; last_name: string; company: string }>('SELECT first_name, last_name, company FROM contacts WHERE id = ? AND location_id = ?', inv.contact_id, inv.location_id) : undefined;
+const partyOf = async (app: App, inv: any): Promise<string> => {
+  const c = inv.contact_id ? (await app.db.get<{ first_name: string; last_name: string; company: string }>('SELECT first_name, last_name, company FROM contacts WHERE id = ? AND location_id = ?', inv.contact_id, inv.location_id)) : undefined;
   return (c?.company || [c?.first_name, c?.last_name].filter(Boolean).join(' ')).slice(0, 200);
 };
 
@@ -146,9 +146,9 @@ const parsed = <T>(v: unknown, fallback: T): T => {
  * that one cancels the original through the Storno of its entry). A partial credit note books the opposite direction on the
  * original's document number, so the receivable of the invoice shrinks by it.
  */
-export function ensureIssued(app: App, locationId: string, inv: any, settings: AccSettings) {
+export async function ensureIssued(app: App, locationId: string, inv: any, settings: AccSettings) {
   const key = `invoice:${inv.id}:issue`;
-  const existing = entryBySourceKey(app, locationId, key);
+  const existing = (await entryBySourceKey(app, locationId, key));
   if (existing) return existing;
   const credit = inv.kind === 'credit_note';
   // an invoice closed by its credit notes keeps its entry: the booked credit notes are what reverses it
@@ -157,43 +157,43 @@ export function ensureIssued(app: App, locationId: string, inv: any, settings: A
   const items: LineItem[] = parsed(inv.items, []);
   const snap = parsed<any>(inv.snapshot, null);
   const mode = isTaxMode(inv.tax_mode) ? inv.tax_mode : undefined;
-  const vatMode = settings.vat_mode === 'small' || app.location(locationId)?.settings.invoices?.small_business ? 'small' : 'regular';
+  const vatMode = settings.vat_mode === 'small' || (await app.location(locationId))?.settings.invoices?.small_business ? 'small' : 'regular';
   const { postings, warnings } = invoicePostings({ number: inv.number, title: inv.title, items, total_cents: inv.total_cents, notes: inv.notes, tax_mode: mode && inv.finalised_at ? mode : undefined, calc: inv.calc, deductions: snap?.deductions }, { ...settings, vat_mode: vatMode });
   if (!postings.length) return null;
-  const ref = credit && inv.ref_id ? app.db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ? AND location_id = ?', inv.ref_id, locationId) : undefined;
+  const ref = credit && inv.ref_id ? (await app.db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ? AND location_id = ?', inv.ref_id, locationId)) : undefined;
   // the date printed on the invoice (frozen with it), else its day in the sub-account's zone
-  const docDate = typeof snap?.issued_ymd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(snap.issued_ymd) ? snap.issued_ymd : day(app, locationId, inv.issued_at);
-  const date = bookingDate(app, locationId, docDate);
-  const out = postEntry(app, locationId, {
+  const docDate = typeof snap?.issued_ymd === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(snap.issued_ymd) ? snap.issued_ymd : (await day(app, locationId, inv.issued_at));
+  const date = await bookingDate(app, locationId, docDate);
+  const out = (await postEntry(app, locationId, {
     date,
     doc_date: docDate,
-    due_date: !credit && inv.due_at ? day(app, locationId, inv.due_at) : null,
+    due_date: !credit && inv.due_at ? (await day(app, locationId, inv.due_at)) : null,
     text: credit ? `Gutschrift ${inv.number}${ref ? ` zu Rechnung ${ref.number}` : ''}${inv.title ? `: ${inv.title}` : ''}` : `Rechnung ${inv.number}${inv.title ? `: ${inv.title}` : ''}`,
     doc_ref: ref?.number ?? inv.number,
     source: 'invoice',
     source_id: inv.id,
     source_key: key,
     postings,
-    party_name: partyOf(app, inv),
+    party_name: (await partyOf(app, inv)),
     contact_id: inv.contact_id ?? null,
     actor: credit ? 'Automatik (Gutschrift)' : 'Automatik (Rechnung)',
-  });
+  }));
   if (warnings.length) trail(app, locationId, null, 'autopost.warning', out.entry.id, warnings.join('; '));
   return out.entry;
 }
 
 /** Books a payment for an invoice: money into the bank (or the Stripe clearing account), the receivable down. */
-export function postInvoicePayment(app: App, locationId: string, inv: any, opts: { date?: string; amount_cents?: number; via?: 'bank' | 'stripe'; key?: string; actor?: string } = {}) {
-  const settings = getSettings(app, locationId);
+export async function postInvoicePayment(app: App, locationId: string, inv: any, opts: { date?: string; amount_cents?: number; via?: 'bank' | 'stripe'; key?: string; actor?: string } = {}) {
+  const settings = (await getSettings(app, locationId));
   const m = settings.mapping;
-  const balance = invoiceBalance(app, locationId, inv.number, m.receivable);
+  const balance = (await invoiceBalance(app, locationId, inv.number, m.receivable));
   const amount = Math.min(opts.amount_cents ?? balance, balance);
   if (amount <= 0) return null;
-  const docDate = day(app, locationId, opts.date ?? inv.paid_at);
+  const docDate = (await day(app, locationId, opts.date ?? inv.paid_at));
   const via = opts.via ?? 'bank';
   const key = opts.key ?? `invoice:${inv.id}:payment`;
-  return postEntry(app, locationId, {
-    date: bookingDate(app, locationId, docDate),
+  return (await postEntry(app, locationId, {
+    date: (await bookingDate(app, locationId, docDate)),
     doc_date: docDate,
     text: `Zahlungseingang ${inv.number}${via === 'stripe' ? ' (Stripe)' : ''}`,
     doc_ref: inv.number,
@@ -201,10 +201,10 @@ export function postInvoicePayment(app: App, locationId: string, inv: any, opts:
     source_id: inv.id,
     source_key: key,
     postings: [{ debit: via === 'stripe' ? m.transit : m.bank, credit: m.receivable, amount_cents: amount, tax_code: 'none', text: `Zahlung ${inv.number}` }],
-    party_name: partyOf(app, inv),
+    party_name: (await partyOf(app, inv)),
     contact_id: inv.contact_id ?? null,
     actor: opts.actor ?? (via === 'stripe' ? 'Automatik (Stripe)' : 'Automatik (Zahlung)'),
-  }).entry;
+  })).entry;
 }
 
 const seenErrors = new Set<string>();
@@ -214,14 +214,14 @@ const seenErrors = new Set<string>();
  * entries (each recorded payment, or the open balance of invoices paid the old way), a Storno for cancelled ones, the reversal of
  * a payment that was taken back. `invoiceId` limits the run to one invoice (after it changed).
  */
-export function syncInvoices(app: App, locationId: string, opts: { invoiceId?: string; limit?: number } = {}) {
+export async function syncInvoices(app: App, locationId: string, opts: { invoiceId?: string; limit?: number } = {}) {
   const out = { posted: 0, payments: 0, cancelled: 0, errors: [] as string[] };
-  const settings = getSettings(app, locationId);
+  const settings = (await getSettings(app, locationId));
   if (!settings.enabled || !settings.autopost.invoices) return out;
   const m = settings.mapping;
   const unbookedPayment = `EXISTS (SELECT 1 FROM invoice_payments p WHERE p.invoice_id = i.id AND p.kind = 'payment' AND p.source != 'bank' AND NOT EXISTS (SELECT 1 FROM acc_entries e WHERE e.location_id = i.location_id AND e.source_key = 'invoice:' || i.id || ':pay:' || p.id))`;
   const pendingReversal = `EXISTS (SELECT 1 FROM invoice_payments r JOIN acc_entries e ON e.location_id = r.location_id AND e.source_key = 'invoice:' || r.invoice_id || ':pay:' || r.reverses_id WHERE r.invoice_id = i.id AND r.kind = 'reversal' AND e.reversed_by IS NULL)`;
-  const rows = app.db.all<any>(
+  const rows = (await app.db.all<any>(
     `SELECT i.* FROM invoices i
      WHERE i.location_id = ? AND i.kind IN ('invoice', 'credit_note') AND NOT (i.kind = 'credit_note' AND i.credit_type = 'storno') AND i.status IN ('sent', 'paid', 'void') ${opts.invoiceId ? 'AND i.id = ?' : ''}
        ${settings.autopost.skip_linked ? 'AND NOT EXISTS (SELECT 1 FROM invoice_links l WHERE l.invoice_id = i.id)' : ''}
@@ -236,43 +236,43 @@ export function syncInvoices(app: App, locationId: string, opts: { invoiceId?: s
     ...(opts.invoiceId ? [opts.invoiceId] : []),
     m.receivable,
     opts.limit ?? 100,
-  );
+  ));
   for (const inv of rows) {
     try {
       // cancelled by a Stornorechnung (which is not booked itself): its entry is reversed; one closed by credit notes keeps it
       if (inv.status === 'void' && !creditClosed(inv)) {
-        const e = entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`);
+        const e = (await entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`));
         if (e && !e.reversed_by) {
-          const storno = inv.storno_id ? app.db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ? AND location_id = ?', inv.storno_id, locationId) : undefined;
+          const storno = inv.storno_id ? (await app.db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ? AND location_id = ?', inv.storno_id, locationId)) : undefined;
           stornoEntry(app, locationId, e.id, { reason: storno ? `Stornorechnung ${storno.number}` : 'Rechnung storniert', user: { id: null, name: 'Automatik (Rechnung)' } });
           out.cancelled++;
         }
         continue;
       }
       const had = !!entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`);
-      const issued = ensureIssued(app, locationId, inv, settings);
+      const issued = (await ensureIssued(app, locationId, inv, settings));
       if (!issued) continue;
       if (!had) out.posted++;
       if (inv.kind !== 'invoice') continue;
-      const viaStripe = settings.autopost.stripe && !!app.db.get(`SELECT 1 AS x FROM stripe_checkouts WHERE invoice_id = ? AND status = 'paid'`, inv.id);
+      const viaStripe = settings.autopost.stripe && !!(await app.db.get(`SELECT 1 AS x FROM stripe_checkouts WHERE invoice_id = ? AND status = 'paid'`, inv.id));
       if (settings.autopost.payments) {
         // every recorded payment on its own entry (partial payments); payments the bank import booked itself are skipped
-        for (const p of app.db.all<any>(`SELECT * FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at, rowid`, inv.id)) {
+        for (const p of (await app.db.all<any>(`SELECT * FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at, rowid`, inv.id))) {
           const key = `invoice:${inv.id}:pay:${p.id}`;
           if (p.kind === 'payment' && p.source !== 'bank' && !entryBySourceKey(app, locationId, key)) {
             const via = viaStripe || (settings.autopost.stripe && /^stripe/i.test(p.method)) ? 'stripe' : 'bank';
-            if (postInvoicePayment(app, locationId, inv, { date: day(app, locationId, p.paid_at), amount_cents: p.amount_cents, via, key })) out.payments++;
+            if ((await postInvoicePayment(app, locationId, inv, { date: (await day(app, locationId, p.paid_at)), amount_cents: p.amount_cents, via, key }))) out.payments++;
           } else if (p.kind === 'reversal') {
-            const orig = entryBySourceKey(app, locationId, `invoice:${inv.id}:pay:${p.reverses_id}`);
+            const orig = (await entryBySourceKey(app, locationId, `invoice:${inv.id}:pay:${p.reverses_id}`));
             if (orig && !orig.reversed_by) stornoEntry(app, locationId, orig.id, { reason: 'Zahlung zurückgenommen', user: { id: null, name: 'Automatik (Zahlung)' } });
           } else if (p.kind === 'skonto') {
             // a Skonto deduction has no bank movement: the difference stays open on the receivable until the advisor clears it (said once)
             const detail = `${inv.number}: Skonto-Abzug von ${(p.amount_cents / 100).toFixed(2)} € nicht gebucht – die Differenz bleibt auf dem Forderungskonto offen (Erlösschmälerung mit dem Steuerberater klären)`;
-            if (!app.db.get(`SELECT 1 AS x FROM acc_audit WHERE location_id = ? AND action = 'autopost.warning' AND detail = ?`, locationId, detail)) trail(app, locationId, null, 'autopost.warning', issued.id, detail);
+            if (!(await app.db.get(`SELECT 1 AS x FROM acc_audit WHERE location_id = ? AND action = 'autopost.warning' AND detail = ?`, locationId, detail))) trail(app, locationId, null, 'autopost.warning', issued.id, detail);
           }
         }
         // invoices paid the old way (no payment rows): the open balance is booked as one payment
-        if (inv.status === 'paid' && !app.db.get('SELECT 1 AS x FROM invoice_payments WHERE invoice_id = ?', inv.id) && postInvoicePayment(app, locationId, inv, { via: viaStripe ? 'stripe' : 'bank' })) out.payments++;
+        if (inv.status === 'paid' && !(await app.db.get('SELECT 1 AS x FROM invoice_payments WHERE invoice_id = ?', inv.id)) && (await postInvoicePayment(app, locationId, inv, { via: viaStripe ? 'stripe' : 'bank' }))) out.payments++;
       }
     } catch (e) {
       const msg = `${inv.number}: ${(e as Error).message}`;
@@ -296,8 +296,8 @@ export function syncInvoices(app: App, locationId: string, opts: { invoiceId?: s
 const ymdFromUnix = (s: unknown) => (Number.isFinite(Number(s)) && Number(s) > 0 ? new Date(Number(s) * 1000).toISOString().slice(0, 10) : new Date().toISOString().slice(0, 10));
 
 /** `payout.paid`: the bank receives the net amount out of the clearing account; the fees follow once Stripe's balance transactions are read. */
-export function bookStripePayout(app: App, locationId: string, payout: any): { handled: string; entry?: string } {
-  const settings = getSettings(app, locationId);
+export async function bookStripePayout(app: App, locationId: string, payout: any): Promise<{ handled: string; entry?: string }> {
+  const settings = (await getSettings(app, locationId));
   if (!settings.enabled || !settings.autopost.stripe) return { handled: 'ignored' };
   const amount = Number(payout?.amount ?? 0);
   const cur = String(payout?.currency ?? 'eur').toUpperCase();
@@ -308,8 +308,8 @@ export function bookStripePayout(app: App, locationId: string, payout: any): { h
   }
   const m = settings.mapping;
   const date = ymdFromUnix(payout.arrival_date ?? payout.created);
-  const out = postEntry(app, locationId, {
-    date: bookingDate(app, locationId, date),
+  const out = (await postEntry(app, locationId, {
+    date: (await bookingDate(app, locationId, date)),
     doc_date: date,
     text: `Stripe-Auszahlung ${payout.id}`,
     doc_ref: String(payout.id),
@@ -319,7 +319,7 @@ export function bookStripePayout(app: App, locationId: string, payout: any): { h
     postings: [{ debit: m.bank, credit: m.transit, amount_cents: amount, tax_code: 'none', text: 'Auszahlung von Stripe' }],
     party_name: 'Stripe',
     actor: 'Automatik (Stripe)',
-  });
+  }));
   return { handled: 'payout_booked', entry: out.entry.id };
 }
 
@@ -328,11 +328,11 @@ export function bookStripePayout(app: App, locationId: string, payout: any): { h
  * (without VAT – Stripe's invoice for the fees decides; the advisor corrects the tax treatment).
  */
 export async function bookStripeFees(app: App, locationId: string, payout: any): Promise<number> {
-  const settings = getSettings(app, locationId);
+  const settings = (await getSettings(app, locationId));
   if (!settings.enabled || !settings.autopost.stripe || !payout?.id) return 0;
   const key = `stripe:payout:${payout.id}:fees`;
-  if (entryBySourceKey(app, locationId, key)) return 0;
-  const acc = app.db.get<{ secret_key: string }>('SELECT secret_key FROM stripe_accounts WHERE location_id = ?', locationId);
+  if ((await entryBySourceKey(app, locationId, key))) return 0;
+  const acc = (await app.db.get<{ secret_key: string }>('SELECT secret_key FROM stripe_accounts WHERE location_id = ?', locationId));
   if (!acc?.secret_key) return 0;
   const secret = openSecret(app, acc.secret_key);
   let fees = 0;
@@ -347,8 +347,8 @@ export async function bookStripeFees(app: App, locationId: string, payout: any):
   if (fees <= 0) return 0;
   const m = settings.mapping;
   const date = ymdFromUnix(payout.arrival_date ?? payout.created);
-  postEntry(app, locationId, {
-    date: bookingDate(app, locationId, date),
+  await postEntry(app, locationId, {
+    date: (await bookingDate(app, locationId, date)),
     doc_date: date,
     text: `Stripe-Gebühren zur Auszahlung ${payout.id}`,
     doc_ref: String(payout.id),
@@ -363,19 +363,19 @@ export async function bookStripeFees(app: App, locationId: string, payout: any):
 }
 
 /** A refund pays money back to the customer: the receivable opens again by that amount (cancel or credit the invoice afterwards). */
-export function bookStripeRefund(app: App, locationId: string, e: { invoiceId?: string; amount_cents?: number }): { handled: string } {
-  const settings = getSettings(app, locationId);
+export async function bookStripeRefund(app: App, locationId: string, e: { invoiceId?: string; amount_cents?: number }): Promise<{ handled: string }> {
+  const settings = (await getSettings(app, locationId));
   if (!settings.enabled || !settings.autopost.stripe || !e.invoiceId) return { handled: 'ignored' };
-  const inv = app.db.get<any>('SELECT * FROM invoices WHERE id = ? AND location_id = ?', e.invoiceId, locationId);
+  const inv = (await app.db.get<any>('SELECT * FROM invoices WHERE id = ? AND location_id = ?', e.invoiceId, locationId));
   if (!inv || !entryBySourceKey(app, locationId, `invoice:${inv.id}:issue`)) return { handled: 'ignored' };
   // payment.refunded carries the refunded total so far: book the part not booked yet.
-  const booked = app.db.get<{ s: number }>(`SELECT COALESCE(SUM(json_extract(postings, '$[0].amount_cents')), 0) AS s FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, locationId, `refund:${inv.id}:%`)?.s ?? 0;
+  const booked = (await app.db.get<{ s: number }>(`SELECT COALESCE(SUM(json_extract(postings, '$[0].amount_cents')), 0) AS s FROM acc_entries WHERE location_id = ? AND source_key LIKE ?`, locationId, `refund:${inv.id}:%`))?.s ?? 0;
   const amount = Number(e.amount_cents ?? 0) - booked;
   if (amount <= 0) return { handled: 'ignored' };
   const m = settings.mapping;
-  const today = todayYmd(app, locationId);
-  postEntry(app, locationId, {
-    date: bookingDate(app, locationId, today),
+  const today = (await todayYmd(app, locationId));
+  await postEntry(app, locationId, {
+    date: (await bookingDate(app, locationId, today)),
     doc_date: today,
     text: `Stripe-Rückzahlung ${inv.number}`,
     doc_ref: inv.number,
@@ -383,7 +383,7 @@ export function bookStripeRefund(app: App, locationId: string, e: { invoiceId?: 
     source_id: inv.id,
     source_key: `refund:${inv.id}:${Number(e.amount_cents)}`,
     postings: [{ debit: m.receivable, credit: m.transit, amount_cents: amount, tax_code: 'none', text: `Rückzahlung ${inv.number}` }],
-    party_name: partyOf(app, inv),
+    party_name: (await partyOf(app, inv)),
     contact_id: inv.contact_id ?? null,
     actor: 'Automatik (Stripe)',
   });

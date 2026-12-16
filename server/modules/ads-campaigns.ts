@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, type Ctx } from '../core/http.js';
 import { addDaysYmd, ymdInTz } from '../core/time.js';
@@ -58,24 +59,24 @@ export const adsCampaignsModule: Module = {
 
     // --- helpers --------------------------------------------------------------------------------------------------
     /** `:id` is a HyperLevel campaign id, or `meta:<id>` / `google:<id>` for a campaign that only exists at the platform. */
-    const target = (locationId: string, param: string): { platform: Platform; remoteId: string; local?: CampaignRow; name: string } => {
+    const target = async (locationId: string, param: string): Promise<{ platform: Platform; remoteId: string; local?: CampaignRow; name: string }> => {
       const m = /^(meta|google):(\d{3,25})$/.exec(param);
       if (m) {
         const platform = m[1] as Platform;
-        const r = db.get<{ name: string }>('SELECT name FROM ads_remote WHERE location_id = ? AND platform = ? AND campaign_id = ?', locationId, platform, m[2]);
-        const local = localOf(app, locationId, platform, m[2]);
+        const r = (await db.get<{ name: string }>('SELECT name FROM ads_remote WHERE location_id = ? AND platform = ? AND campaign_id = ?', locationId, platform, m[2]));
+        const local = (await localOf(app, locationId, platform, m[2]));
         if (!r && !local) throw notFound('Kampagne nicht gefunden');
         return { platform, remoteId: m[2], local, name: local?.name ?? r!.name };
       }
-      const local = mustCampaign(app, locationId, param);
+      const local = (await mustCampaign(app, locationId, param));
       if (!local.remote_id) throw bad('Die Kampagne ist noch nicht angelegt – erst prüfen und anlegen');
       return { platform: local.platform, remoteId: local.remote_id, local, name: local.name };
     };
 
     const specFrom = (b: any, existing?: AdSpec): AdSpec => cleanSpec(b?.spec ?? b, existing ? { ...existing } : {});
 
-    const create = (ctx: Ctx, spec: AdSpec): CampaignRow => {
-      const conn = loadConnection(app, ctx.locationId, spec.platform);
+    const create = async (ctx: Ctx, spec: AdSpec): Promise<CampaignRow> => {
+      const conn = (await loadConnection(app, ctx.locationId, spec.platform));
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -92,20 +93,20 @@ export const adsCampaignsModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('ads_campaigns', row);
+      await db.insert('ads_campaigns', row);
       audit(app, ctx, 'ads.campaign.draft', `Kampagnen-Entwurf „${row.name}“ (${spec.platform === 'meta' ? 'Meta' : 'Google Ads'}) angelegt`, { locationId: ctx.locationId, entityId: row.id });
       activity(app, ctx.locationId, { campaignId: row.id, platform: spec.platform, kind: 'draft', summary: `Entwurf „${row.name}“ angelegt`, actor: ctx.user?.name, via: ctx.via });
-      return mustCampaign(app, ctx.locationId, row.id);
+      return (await mustCampaign(app, ctx.locationId, row.id));
     };
 
     /** What the wizard needs to know about the connections (campaign area; the connection screen itself is settings). */
-    router.get('/api/ads/overview', 'location', (ctx) => {
-      const m = loadConnection(app, ctx.locationId, 'meta');
-      const g = loadConnection(app, ctx.locationId, 'google');
+    router.get('/api/ads/overview', 'location', async (ctx) => {
+      const m = (await loadConnection(app, ctx.locationId, 'meta'));
+      const g = (await loadConnection(app, ctx.locationId, 'google'));
       const mc = metaCreds(m);
-      const gc = googleCreds(app, g);
+      const gc = (await googleCreds(app, g));
       return {
-        connected: { meta: connected(app, 'meta', m), google: connected(app, 'google', g) },
+        connected: { meta: (await connected(app, 'meta', m)), google: (await connected(app, 'google', g)) },
         meta: { account: mc.adAccountId ? { id: mc.adAccountId, name: m?.config.ad_account_name ?? '', currency: m?.config.currency ?? 'EUR' } : null, page: mc.pageId ? { id: mc.pageId, name: m?.config.page_name ?? '' } : null, pixel_id: mc.pixelId, can_manage: canManage('meta', m) },
         google: { account: gc.customerId ? { id: gc.customerId, name: g?.config.customer_name ?? '', currency: g?.config.currency ?? 'EUR' } : null, can_manage: canManage('google', g) },
         max_daily_budget_cents: maxDailyBudget(app, ctx.locationId),
@@ -114,60 +115,60 @@ export const adsCampaignsModule: Module = {
 
     // --- review & drafts --------------------------------------------------------------------------------------------
     /** The review screen for a spec that is not saved yet (the wizard calls it on its last step). */
-    router.post('/api/ads/review', 'location', (ctx) => review(app, ctx.locationId, specFrom(ctx.body)));
+    router.post('/api/ads/review', 'location', async (ctx) => (await review(app, ctx.locationId, specFrom(ctx.body))));
 
-    router.get('/api/ads/campaigns/:id/review', 'location', (ctx) => {
-      const c = mustCampaign(app, ctx.locationId, ctx.params.id);
-      return review(app, ctx.locationId, c.spec);
+    router.get('/api/ads/campaigns/:id/review', 'location', async (ctx) => {
+      const c = (await mustCampaign(app, ctx.locationId, ctx.params.id));
+      return (await review(app, ctx.locationId, c.spec));
     });
 
-    router.post('/api/ads/campaigns', 'location', (ctx) => campaignOut(create(ctx, specFrom(ctx.body))));
+    router.post('/api/ads/campaigns', 'location', async (ctx) => campaignOut((await create(ctx, specFrom(ctx.body)))));
 
-    router.get('/api/ads/campaigns/:id', 'location', (ctx) => {
+    router.get('/api/ads/campaigns/:id', 'location', async (ctx) => {
       const m = /^(meta|google):/.exec(ctx.params.id);
       if (m) {
-        const t = target(ctx.locationId, ctx.params.id);
-        return { id: null, remote_id: t.remoteId, platform: t.platform, name: t.name, managed: false, activity: db.all('SELECT * FROM ads_activity WHERE location_id = ? AND platform = ? AND remote_id = ? ORDER BY created_at DESC LIMIT 50', ctx.locationId, t.platform, t.remoteId) };
+        const t = (await target(ctx.locationId, ctx.params.id));
+        return { id: null, remote_id: t.remoteId, platform: t.platform, name: t.name, managed: false, activity: (await db.all('SELECT * FROM ads_activity WHERE location_id = ? AND platform = ? AND remote_id = ? ORDER BY created_at DESC LIMIT 50', ctx.locationId, t.platform, t.remoteId)) };
       }
-      const c = mustCampaign(app, ctx.locationId, ctx.params.id);
-      return { ...campaignOut(c), managed: true, activity: db.all('SELECT * FROM ads_activity WHERE location_id = ? AND campaign_id = ? ORDER BY created_at DESC LIMIT 50', ctx.locationId, c.id) };
+      const c = (await mustCampaign(app, ctx.locationId, ctx.params.id));
+      return { ...campaignOut(c), managed: true, activity: (await db.all('SELECT * FROM ads_activity WHERE location_id = ? AND campaign_id = ? ORDER BY created_at DESC LIMIT 50', ctx.locationId, c.id)) };
     });
 
-    router.patch('/api/ads/campaigns/:id', 'location', (ctx) => {
-      const c = mustCampaign(app, ctx.locationId, ctx.params.id);
+    router.patch('/api/ads/campaigns/:id', 'location', async (ctx) => {
+      const c = (await mustCampaign(app, ctx.locationId, ctx.params.id));
       if (c.status !== 'draft' && c.status !== 'error') throw new HttpError(409, 'Eine angelegte Kampagne lässt sich hier nicht mehr ändern – Budget und Status über die Liste, alles andere in Meta bzw. Google Ads');
       const spec = specFrom(ctx.body, c.spec);
-      db.run(`UPDATE ads_campaigns SET spec = ?, name = ?, goal = ?, kind = ?, platform = ?, updated_at = ?, last_error = NULL, status = 'draft' WHERE id = ? AND location_id = ?`, JSON.stringify(spec), spec.name || c.name, spec.goal, spec.kind, spec.platform, now(), c.id, ctx.locationId);
-      return campaignOut(mustCampaign(app, ctx.locationId, c.id));
+      await db.run(`UPDATE ads_campaigns SET spec = ?, name = ?, goal = ?, kind = ?, platform = ?, updated_at = ?, last_error = NULL, status = 'draft' WHERE id = ? AND location_id = ?`, JSON.stringify(spec), spec.name || c.name, spec.goal, spec.kind, spec.platform, now(), c.id, ctx.locationId);
+      return campaignOut((await mustCampaign(app, ctx.locationId, c.id)));
     });
 
-    router.delete('/api/ads/campaigns/:id', 'location', (ctx) => {
-      const c = mustCampaign(app, ctx.locationId, ctx.params.id);
+    router.delete('/api/ads/campaigns/:id', 'location', async (ctx) => {
+      const c = (await mustCampaign(app, ctx.locationId, ctx.params.id));
       if (c.status !== 'draft' && c.status !== 'error') throw new HttpError(409, 'Eine angelegte Kampagne bitte in Meta bzw. Google Ads löschen – hier lässt sie sich pausieren');
-      db.run('DELETE FROM ads_campaigns WHERE id = ? AND location_id = ?', c.id, ctx.locationId);
+      await db.run('DELETE FROM ads_campaigns WHERE id = ? AND location_id = ?', c.id, ctx.locationId);
       audit(app, ctx, 'ads.campaign.delete', `Kampagnen-Entwurf „${c.name}“ gelöscht`, { locationId: ctx.locationId, entityId: c.id });
       return { ok: true };
     });
 
-    router.post('/api/ads/campaigns/:id/duplicate', 'location', (ctx) => {
-      const c = mustCampaign(app, ctx.locationId, ctx.params.id);
+    router.post('/api/ads/campaigns/:id/duplicate', 'location', async (ctx) => {
+      const c = (await mustCampaign(app, ctx.locationId, ctx.params.id));
       const spec = cleanSpec({ ...c.spec, name: `${c.name} (Kopie)` });
       // A copy is a fresh draft: nothing of the original's platform ids, always paused when published.
-      const copy = create(ctx, spec);
+      const copy = (await create(ctx, spec));
       audit(app, ctx, 'ads.campaign.duplicate', `Kampagne „${c.name}“ dupliziert`, { locationId: ctx.locationId, entityId: copy.id });
       return campaignOut(copy);
     });
 
     /** Creates the campaign at the platform – paused – for exactly the version that was reviewed. */
     router.post('/api/ads/campaigns/:id/publish', 'location', async (ctx) => {
-      const c = mustCampaign(app, ctx.locationId, ctx.params.id);
+      const c = (await mustCampaign(app, ctx.locationId, ctx.params.id));
       const done = await publish(app, ctx, c, String(ctx.body?.review_hash ?? ''));
       return { ...campaignOut(done), message: 'Pausiert angelegt – es wird nichts ausgegeben, bis du die Kampagne aktivierst.' };
     });
 
     // --- status & budget ------------------------------------------------------------------------------------------------
     router.post('/api/ads/campaigns/:id/status', 'location', async (ctx) => {
-      const t = target(ctx.locationId, ctx.params.id);
+      const t = (await target(ctx.locationId, ctx.params.id));
       const status = String(ctx.body?.status ?? '');
       if (status !== 'paused' && status !== 'active') throw bad('Status: paused oder active');
       if (status === 'paused') {
@@ -179,7 +180,7 @@ export const adsCampaignsModule: Module = {
     });
 
     router.post('/api/ads/campaigns/:id/budget', 'location', async (ctx) => {
-      const t = target(ctx.locationId, ctx.params.id);
+      const t = (await target(ctx.locationId, ctx.params.id));
       const cents = Math.round(Number(ctx.body?.amount_cents));
       if (!(cents > 0)) throw bad('Budget (amount_cents) fehlt');
       const type = ctx.body?.type === 'lifetime' ? 'lifetime' : ctx.body?.type === 'daily' ? 'daily' : undefined;
@@ -187,34 +188,34 @@ export const adsCampaignsModule: Module = {
     });
 
     // --- approvals ---------------------------------------------------------------------------------------------------------
-    router.get('/api/ads/approvals', 'location', (ctx) => {
-      db.run(`UPDATE ads_approvals SET status = 'expired' WHERE location_id = ? AND status = 'pending' AND expires_at < ?`, ctx.locationId, now());
+    router.get('/api/ads/approvals', 'location', async (ctx) => {
+      await db.run(`UPDATE ads_approvals SET status = 'expired' WHERE location_id = ? AND status = 'pending' AND expires_at < ?`, ctx.locationId, now());
       const all = ctx.query.get('status') === 'all';
-      return db.all(`SELECT * FROM ads_approvals WHERE location_id = ? ${all ? '' : `AND status = 'pending'`} ORDER BY created_at DESC LIMIT 100`, ctx.locationId).map((a) => ({ ...a, payload: JSON.parse(a.payload || '{}') }));
+      return (await db.all(`SELECT * FROM ads_approvals WHERE location_id = ? ${all ? '' : `AND status = 'pending'`} ORDER BY created_at DESC LIMIT 100`, ctx.locationId)).map((a) => ({ ...a, payload: JSON.parse(a.payload || '{}') }));
     });
     router.post('/api/ads/approvals/:id/approve', 'location', (ctx) => decide(app, ctx, ctx.locationId, ctx.params.id, true));
     router.post('/api/ads/approvals/:id/reject', 'location', (ctx) => decide(app, ctx, ctx.locationId, ctx.params.id, false));
 
-    router.get('/api/ads/activity', 'location', (ctx) => db.all('SELECT * FROM ads_activity WHERE location_id = ? ORDER BY created_at DESC LIMIT 100', ctx.locationId));
+    router.get('/api/ads/activity', 'location', async (ctx) => (await db.all('SELECT * FROM ads_activity WHERE location_id = ? ORDER BY created_at DESC LIMIT 100', ctx.locationId)));
 
     // --- list with metrics ---------------------------------------------------------------------------------------------------
     /** Default range of the lists: the last 30 days up to today in the sub-account's time zone (like /api/ads/report), not the UTC date. */
-    const localLast30 = (locationId: string) => {
-      const to = ymdInTz(new Date(), app.location(locationId)?.timezone || 'Europe/Berlin');
+    const localLast30 = async (locationId: string) => {
+      const to = ymdInTz(new Date(), (await app.location(locationId))?.timezone || 'Europe/Berlin');
       return { from: addDaysYmd(to, -29), to };
     };
 
     const metricsOf = (r: any) => ({ spend_cents: r.spend_cents, impressions: r.impressions, clicks: r.clicks, ctr: r.ctr, platform_leads: r.platform_leads, crm_leads: r.crm_leads, cpl_cents: r.cpl_cents, revenue_cents: r.revenue_cents, roas: r.roas, currency: r.currency });
 
     /** HyperLevel's campaigns, the ad account's other campaigns and the numbers of the ad reporting in one list. */
-    const listAll = (locationId: string, from: string, to: string, model: 'first' | 'last') => {
-      const report = app.services.adsReport?.(locationId, from, to, model) ?? { rows: [], totals: null, attribution: false };
+    const listAll = async (locationId: string, from: string, to: string, model: 'first' | 'last') => {
+      const report = (await app.services.adsReport?.(locationId, from, to, model)) ?? { rows: [], totals: null, attribution: false };
       const metrics = new Map<string, any>((report.rows as any[]).map((r) => [`${r.platform}:${r.campaign_id}`, r]));
-      const remotes = db.all('SELECT * FROM ads_remote WHERE location_id = ?', locationId);
+      const remotes = (await db.all('SELECT * FROM ads_remote WHERE location_id = ?', locationId));
       const byRemote = new Map(remotes.map((r) => [`${r.platform}:${r.campaign_id}`, r]));
       const rows: any[] = [];
       const seen = new Set<string>();
-      for (const l of db.all('SELECT * FROM ads_campaigns WHERE location_id = ? ORDER BY updated_at DESC', locationId)) {
+      for (const l of (await db.all('SELECT * FROM ads_campaigns WHERE location_id = ? ORDER BY updated_at DESC', locationId))) {
         const c = campaignOut({ ...l, spec: JSON.parse(l.spec || '{}'), remote: JSON.parse(l.remote || '{}') } as CampaignRow);
         const key = c.remote_id ? `${c.platform}:${c.remote_id}` : '';
         const r = key ? byRemote.get(key) : undefined;
@@ -235,7 +236,7 @@ export const adsCampaignsModule: Module = {
           currency: c.currency,
           last_error: c.last_error,
           updated_at: c.updated_at,
-          metrics: m ? metricsOf(m) : null,
+          metrics: m ? (await metricsOf(m)) : null,
         });
       }
       for (const r of remotes) {
@@ -243,19 +244,19 @@ export const adsCampaignsModule: Module = {
         if (seen.has(key)) continue;
         seen.add(key);
         const m = metrics.get(key);
-        rows.push({ key, id: null, remote_id: r.campaign_id, platform: r.platform, name: r.name, kind: null, goal: r.objective, status: r.status, managed: false, budget_cents: r.budget_cents, budget_type: r.budget_type, currency: m?.currency ?? 'EUR', last_error: null, updated_at: r.updated_at, metrics: m ? metricsOf(m) : null });
+        rows.push({ key, id: null, remote_id: r.campaign_id, platform: r.platform, name: r.name, kind: null, goal: r.objective, status: r.status, managed: false, budget_cents: r.budget_cents, budget_type: r.budget_type, currency: m?.currency ?? 'EUR', last_error: null, updated_at: r.updated_at, metrics: m ? (await metricsOf(m)) : null });
       }
       // Campaigns with numbers but gone from the ad account (deleted there).
       for (const [key, m] of metrics) {
         if (seen.has(key)) continue;
-        rows.push({ key, id: null, remote_id: m.campaign_id, platform: m.platform, name: m.campaign_name || m.campaign_id, kind: null, goal: '', status: 'ended', managed: false, budget_cents: null, budget_type: null, currency: m.currency, last_error: null, updated_at: null, metrics: metricsOf(m) });
+        rows.push({ key, id: null, remote_id: m.campaign_id, platform: m.platform, name: m.campaign_name || m.campaign_id, kind: null, goal: '', status: 'ended', managed: false, budget_cents: null, budget_type: null, currency: m.currency, last_error: null, updated_at: null, metrics: (await metricsOf(m)) });
       }
       return { rows, report };
     };
 
     router.get('/api/ads/campaigns', 'location', async (ctx) => {
       const ok = (s: string | null) => (s && /^\d{4}-\d\d-\d\d$/.test(s) ? s : '');
-      const last30 = localLast30(ctx.locationId);
+      const last30 = (await localLast30(ctx.locationId));
       const to = ok(ctx.query.get('to')) || last30.to;
       const from = ok(ctx.query.get('from')) || last30.from;
       if (from > to) throw bad('„Von“ liegt nach „Bis“');
@@ -263,7 +264,7 @@ export const adsCampaignsModule: Module = {
       const errors: Record<string, string> = {};
       if (ctx.query.get('refresh') === '1') {
         for (const p of PLATFORMS) {
-          if (!connected(app, p, loadConnection(app, ctx.locationId, p))) continue;
+          if (!(await connected(app, p, (await loadConnection(app, ctx.locationId, p))))) continue;
           try {
             await refreshRemote(app, ctx.locationId, p);
           } catch (e) {
@@ -271,8 +272,8 @@ export const adsCampaignsModule: Module = {
           }
         }
       }
-      const { rows, report } = listAll(ctx.locationId, from, to, model);
-      db.run(`UPDATE ads_approvals SET status = 'expired' WHERE location_id = ? AND status = 'pending' AND expires_at < ?`, ctx.locationId, now());
+      const { rows, report } = (await listAll(ctx.locationId, from, to, model));
+      await db.run(`UPDATE ads_approvals SET status = 'expired' WHERE location_id = ? AND status = 'pending' AND expires_at < ?`, ctx.locationId, now());
       return {
         from,
         to,
@@ -280,21 +281,21 @@ export const adsCampaignsModule: Module = {
         campaigns: rows,
         totals: report.totals,
         attribution: report.attribution,
-        connected: { meta: connected(app, 'meta', loadConnection(app, ctx.locationId, 'meta')), google: connected(app, 'google', loadConnection(app, ctx.locationId, 'google')) },
-        approvals_pending: db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ads_approvals WHERE location_id = ? AND status = 'pending'`, ctx.locationId)!.n,
+        connected: { meta: (await connected(app, 'meta', (await loadConnection(app, ctx.locationId, 'meta')))), google: (await connected(app, 'google', (await loadConnection(app, ctx.locationId, 'google')))) },
+        approvals_pending: (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ads_approvals WHERE location_id = ? AND status = 'pending'`, ctx.locationId))!.n,
         errors,
       };
     });
 
     /** What the MCP tool and the agent read: the ad report plus the ids needed to pause or change a campaign. */
-    router.get('/api/ads/insights', 'location', (ctx) => {
+    router.get('/api/ads/insights', 'location', async (ctx) => {
       const ok = (s: string | null) => (s && /^\d{4}-\d\d-\d\d$/.test(s) ? s : '');
-      const last30 = localLast30(ctx.locationId);
+      const last30 = (await localLast30(ctx.locationId));
       const to = ok(ctx.query.get('to')) || last30.to;
       const from = ok(ctx.query.get('from')) || last30.from;
       if (from > to) throw bad('„Von“ liegt nach „Bis“');
       const platform = ctx.query.get('platform');
-      const { rows, report } = listAll(ctx.locationId, from, to, ctx.query.get('model') === 'last' ? 'last' : 'first');
+      const { rows, report } = (await listAll(ctx.locationId, from, to, ctx.query.get('model') === 'last' ? 'last' : 'first'));
       return {
         from,
         to,
@@ -308,7 +309,7 @@ export const adsCampaignsModule: Module = {
 
     // --- remote refresh --------------------------------------------------------------------------------------------------------
     router.post('/api/ads/campaigns/refresh', 'location', async (ctx) => {
-      const list = ctx.body?.platform ? [ctx.body.platform as Platform] : PLATFORMS.filter((p) => connected(app, p, loadConnection(app, ctx.locationId, p)));
+      const list = ctx.body?.platform ? [ctx.body.platform as Platform] : (await asyncFilter(PLATFORMS, async (p) => (await connected(app, p, (await loadConnection(app, ctx.locationId, p))))));
       if (!list.length) throw bad('Noch kein Werbekonto verbunden');
       const out: Record<string, number> = {};
       for (const p of list) {
@@ -326,15 +327,15 @@ export const adsCampaignsModule: Module = {
       ticking = true;
       try {
         let n = 0;
-        for (const r of db.all<{ location_id: string; platform: Platform }>(`SELECT location_id, platform FROM ads_accounts WHERE enabled = 1`)) {
+        for (const r of (await db.all<{ location_id: string; platform: Platform }>(`SELECT location_id, platform FROM ads_accounts WHERE enabled = 1`))) {
           const key = `${r.location_id}:${r.platform}`;
           if (Date.now() - (last.get(key) ?? 0) < REMOTE_REFRESH_MS) continue;
-          if (!connected(app, r.platform, loadConnection(app, r.location_id, r.platform))) continue;
+          if (!(await connected(app, r.platform, (await loadConnection(app, r.location_id, r.platform))))) continue;
           last.set(key, Date.now());
           await refreshRemote(app, r.location_id, r.platform).catch((e) => console.warn('[ads] refresh', key, (e as Error).message));
           if (++n >= 5) break;
         }
-        db.run(`UPDATE ads_approvals SET status = 'expired' WHERE status = 'pending' AND expires_at < ?`, now());
+        await db.run(`UPDATE ads_approvals SET status = 'expired' WHERE status = 'pending' AND expires_at < ?`, now());
       } finally {
         ticking = false;
       }

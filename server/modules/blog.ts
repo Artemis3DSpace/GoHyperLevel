@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { bad, html, notFound, num, str, text, type RawResult } from '../core/http.js';
@@ -201,17 +202,17 @@ export const blogModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    const getFunnel = (loc: string, fid: string) => parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, loc), ['settings']);
-    const mustFunnel = (loc: string, fid: string) => {
-      const f = getFunnel(loc, fid);
+    const getFunnel = async (loc: string, fid: string) => parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, loc)), ['settings']);
+    const mustFunnel = async (loc: string, fid: string) => {
+      const f = (await getFunnel(loc, fid));
       if (!f) throw notFound('Website nicht gefunden');
       return f;
     };
-    const getPost = (fid: string, pid: string) => parseJson(db.get('SELECT * FROM blog_posts WHERE id = ? AND funnel_id = ?', pid, fid), ['tags', 'seo']);
-    const uniqueSlug = (fid: string, base: string, except = '') => {
+    const getPost = async (fid: string, pid: string) => parseJson((await db.get('SELECT * FROM blog_posts WHERE id = ? AND funnel_id = ?', pid, fid)), ['tags', 'seo']);
+    const uniqueSlug = async (fid: string, base: string, except = '') => {
       const root = slugify(base) || 'beitrag';
       let slug = root;
-      for (let i = 2; db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ? AND id != ?', fid, slug, except); i++) slug = `${root}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ? AND id != ?', fid, slug, except)); i++) slug = `${root}-${i}`;
       return slug;
     };
     const blogUrl = (f: any) => pageUrl(app, f, { slug: 'blog' });
@@ -236,25 +237,25 @@ export const blogModule: Module = {
     };
 
     // --- admin -------------------------------------------------------------------------
-    router.get('/api/funnels/:id/posts', 'location', (ctx) => {
-      const f = mustFunnel(ctx.locationId, ctx.params.id);
+    router.get('/api/funnels/:id/posts', 'location', async (ctx) => {
+      const f = (await mustFunnel(ctx.locationId, ctx.params.id));
       const st = ctx.query.get('status');
       const rows = parseRows(
-        db.all(`SELECT * FROM blog_posts WHERE funnel_id = ? ${st ? 'AND status = ?' : ''} ORDER BY COALESCE(published_at, publish_at, created_at) DESC`, f.id, ...(st ? [st] : [])),
+        (await db.all(`SELECT * FROM blog_posts WHERE funnel_id = ? ${st ? 'AND status = ?' : ''} ORDER BY COALESCE(published_at, publish_at, created_at) DESC`, f.id, ...(st ? [st] : []))),
         ['tags', 'seo'],
       );
       return rows.map((p) => out(f, p));
     });
-    router.get('/api/funnels/:id/blog', 'location', (ctx) => {
-      const f = mustFunnel(ctx.locationId, ctx.params.id);
-      const tags = db.all(
+    router.get('/api/funnels/:id/blog', 'location', async (ctx) => {
+      const f = (await mustFunnel(ctx.locationId, ctx.params.id));
+      const tags = (await db.all(
         `SELECT j.value AS tag, COUNT(*) AS n FROM blog_posts p, json_each(p.tags) j WHERE p.funnel_id = ? GROUP BY j.value ORDER BY n DESC, j.value`,
         f.id,
-      );
-      return { url: blogUrl(f), rss_url: `${blogUrl(f)}/rss.xml`, settings: blogSettings(f), tags, page_conflict: !!db.get(`SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = 'blog'`, f.id) };
+      ));
+      return { url: blogUrl(f), rss_url: `${blogUrl(f)}/rss.xml`, settings: blogSettings(f), tags, page_conflict: !!(await db.get(`SELECT id FROM funnel_pages WHERE funnel_id = ? AND slug = 'blog'`, f.id)) };
     });
-    router.post('/api/funnels/:id/posts', 'location', (ctx) => {
-      const f = mustFunnel(ctx.locationId, ctx.params.id);
+    router.post('/api/funnels/:id/posts', 'location', async (ctx) => {
+      const f = (await mustFunnel(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const base = fields(b);
       if (!base.title) throw bad('Titel fehlt');
@@ -275,25 +276,25 @@ export const blogModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('blog_posts', p);
+      await db.insert('blog_posts', p);
       if (p.status === 'published') app.events.emit(ctx.locationId, 'blog.post_published', { postId: p.id, funnelId: f.id, title: p.title, url: postUrl(f, p) });
       return { ...out(f, getPost(f.id, p.id)), content: p.content };
     });
-    router.get('/api/funnels/:id/posts/:pid', 'location', (ctx) => {
-      const f = mustFunnel(ctx.locationId, ctx.params.id);
-      const p = getPost(f.id, ctx.params.pid);
+    router.get('/api/funnels/:id/posts/:pid', 'location', async (ctx) => {
+      const f = (await mustFunnel(ctx.locationId, ctx.params.id));
+      const p = (await getPost(f.id, ctx.params.pid));
       if (!p) throw notFound('Beitrag nicht gefunden');
       return { ...out(f, p), content: p.content };
     });
-    router.patch('/api/funnels/:id/posts/:pid', 'location', (ctx) => {
-      const f = mustFunnel(ctx.locationId, ctx.params.id);
-      const cur = getPost(f.id, ctx.params.pid);
+    router.patch('/api/funnels/:id/posts/:pid', 'location', async (ctx) => {
+      const f = (await mustFunnel(ctx.locationId, ctx.params.id));
+      const cur = (await getPost(f.id, ctx.params.pid));
       if (!cur) throw notFound('Beitrag nicht gefunden');
       const b = ctx.body ?? {};
       const patch: Record<string, any> = { ...fields(b, cur), updated_at: now() };
       if (b.slug !== undefined) {
         const slug = slugify(String(b.slug || patch.title || cur.title));
-        if (db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ? AND id != ?', f.id, slug, cur.id)) throw bad('Diese Adresse hat schon ein anderer Beitrag');
+        if ((await db.get('SELECT id FROM blog_posts WHERE funnel_id = ? AND slug = ? AND id != ?', f.id, slug, cur.id))) throw bad('Diese Adresse hat schon ein anderer Beitrag');
         patch.slug = slug;
       }
       if (b.status !== undefined || b.publish_at !== undefined) {
@@ -304,19 +305,19 @@ export const blogModule: Module = {
         if (st.status === 'published' && cur.status === 'published' && !b.publish_at) st.published_at = cur.published_at;
         Object.assign(patch, st);
       }
-      db.update('blog_posts', cur.id, patch);
-      const p = getPost(f.id, cur.id)!;
+      await db.update('blog_posts', cur.id, patch);
+      const p = (await getPost(f.id, cur.id))!;
       if (p.status === 'published' && cur.status !== 'published') app.events.emit(ctx.locationId, 'blog.post_published', { postId: p.id, funnelId: f.id, title: p.title, url: postUrl(f, p) });
       return { ...out(f, p), content: p.content };
     });
-    router.delete('/api/funnels/:id/posts/:pid', 'location', (ctx) => {
-      const f = mustFunnel(ctx.locationId, ctx.params.id);
-      if (!db.run('DELETE FROM blog_posts WHERE id = ? AND funnel_id = ?', ctx.params.pid, f.id).changes) throw notFound('Beitrag nicht gefunden');
+    router.delete('/api/funnels/:id/posts/:pid', 'location', async (ctx) => {
+      const f = (await mustFunnel(ctx.locationId, ctx.params.id));
+      if (!(await db.run('DELETE FROM blog_posts WHERE id = ? AND funnel_id = ?', ctx.params.pid, f.id)).changes) throw notFound('Beitrag nicht gefunden');
       return { ok: true };
     });
     /** Live preview of an unsaved post in the site's look. */
-    router.post('/api/funnels/:id/posts/preview', 'location', (ctx) => {
-      const f = mustFunnel(ctx.locationId, ctx.params.id);
+    router.post('/api/funnels/:id/posts/preview', 'location', async (ctx) => {
+      const f = (await mustFunnel(ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       const p = {
         id: String(b.id || 'preview'),
@@ -331,11 +332,11 @@ export const blogModule: Module = {
         published_at: b.published_at || b.publish_at || now(),
         updated_at: now(),
       };
-      return html(renderPost(f, p, { preview: true, related: [] }));
+      return html((await renderPost(f, p, { preview: true, related: [] })));
     });
 
     // --- public rendering ------------------------------------------------------------------
-    const tz = (f: any) => app.location(f.location_id)?.timezone || 'Europe/Berlin';
+    const tz = async (f: any) => (await app.location(f.location_id))?.timezone || 'Europe/Berlin';
     const fmtDay = (iso: string, zone: string) => {
       try {
         return new Intl.DateTimeFormat('de-DE', { day: 'numeric', month: 'long', year: 'numeric', timeZone: zone }).format(new Date(iso));
@@ -344,7 +345,7 @@ export const blogModule: Module = {
       }
     };
     const rfc822 = (iso: string) => new Date(iso).toUTCString();
-    const publicPosts = (fid: string) => parseRows(db.all(`SELECT * FROM blog_posts WHERE funnel_id = ? AND status = 'published' ORDER BY published_at DESC`, fid), ['tags', 'seo']);
+    const publicPosts = async (fid: string) => parseRows((await db.all(`SELECT * FROM blog_posts WHERE funnel_id = ? AND status = 'published' ORDER BY published_at DESC`, fid)), ['tags', 'seo']);
 
     const shell = (f: any, opts: { title: string; description?: string; head: string; body: string; status?: number; nav?: 'blog' | 'post' }): RawResult => {
       const s = f.settings ?? {};
@@ -363,19 +364,19 @@ export const blogModule: Module = {
     };
 
     /** Author · date · reading time; small cards leave the author out so the line doesn't wrap. */
-    const meta = (f: any, p: any, short = false) => {
-      const bits = [p.author && !short ? `<span>${escapeHtml(p.author)}</span>` : '', p.published_at ? `<time datetime="${escapeHtml(p.published_at)}">${fmtDay(p.published_at, tz(f))}</time>` : '', `<span>${readingMinutes(p.content)} Min. Lesezeit</span>`];
+    const meta = async (f: any, p: any, short = false) => {
+      const bits = [p.author && !short ? `<span>${escapeHtml(p.author)}</span>` : '', p.published_at ? `<time datetime="${escapeHtml(p.published_at)}">${fmtDay(p.published_at, (await tz(f)))}</time>` : '', `<span>${readingMinutes(p.content)} Min. Lesezeit</span>`];
       return `<div class="meta">${bits.filter(Boolean).join('<span aria-hidden="true">·</span>')}</div>`;
     };
-    const card = (f: any, p: any, feat = false) =>
-      `<a class="pc${feat ? ' feat' : ''}" href="${escapeHtml(postUrl(f, p))}"><div class="img"${p.cover_image ? ` style="background-image:url('${cssUrl(p.cover_image)}')"` : ''}></div><div class="b">${p.tags?.[0] ? `<span class="kicker">${escapeHtml(p.tags[0])}</span>` : ''}<h2>${escapeHtml(p.title)}</h2><p>${escapeHtml(p.excerpt || excerptOf(stripMarkdown(p.content), feat ? 260 : 150))}</p>${meta(f, p, !feat)}</div></a>`;
+    const card = async (f: any, p: any, feat = false) =>
+      `<a class="pc${feat ? ' feat' : ''}" href="${escapeHtml(postUrl(f, p))}"><div class="img"${p.cover_image ? ` style="background-image:url('${cssUrl(p.cover_image)}')"` : ''}></div><div class="b">${p.tags?.[0] ? `<span class="kicker">${escapeHtml(p.tags[0])}</span>` : ''}<h2>${escapeHtml(p.title)}</h2><p>${escapeHtml(p.excerpt || excerptOf(stripMarkdown(p.content), feat ? 260 : 150))}</p>${(await meta(f, p, !feat))}</div></a>`;
 
-    const blogIndex = (f: any, q: URLSearchParams): RawResult => {
+    const blogIndex = async (f: any, q: URLSearchParams): Promise<RawResult> => {
       const s = f.settings ?? {};
       const bs = blogSettings(f);
       const site = s.site_name || f.name;
       const tag = (q.get('tag') ?? '').trim().slice(0, 40);
-      const all = publicPosts(f.id);
+      const all = (await publicPosts(f.id));
       const list = tag ? all.filter((p) => (p.tags ?? []).includes(tag)) : all;
       const per = Math.min(Math.max(Math.round(num(bs.per_page, 9)), 3), 48);
       const pages = Math.max(1, Math.ceil(list.length / per));
@@ -397,7 +398,7 @@ export const blogModule: Module = {
             .join('')}</div>`
         : '';
       const grid = shown.length
-        ? `<div class="posts">${shown.map((p, i) => card(f, p, i === 0 && pageNo === 1 && !tag && shown.length > 2)).join('')}</div>`
+        ? `<div class="posts">${(await asyncMap(shown, (p, i) => card(f, p, i === 0 && pageNo === 1 && !tag && shown.length > 2))).join('')}</div>`
         : `<div class="empty">${tag ? `Keine Beiträge mit „${escapeHtml(tag)}“.` : 'Hier erscheinen bald die ersten Beiträge.'}</div>`;
       const pager =
         pages > 1
@@ -428,7 +429,7 @@ export const blogModule: Module = {
     };
 
     /** `preview`: not public (noindex); `flag`: banner text for shared preview links. */
-    function renderPost(f: any, p: any, opts: { preview?: boolean; flag?: string; related?: any[] } = {}): string {
+    async function renderPost(f: any, p: any, opts: { preview?: boolean; flag?: string; related?: any[] } = {}): Promise<string> {
       const s = f.settings ?? {};
       const site = s.site_name || f.name;
       const seo = p.seo ?? {};
@@ -468,24 +469,24 @@ export const blogModule: Module = {
       ].join('');
       const enc = encodeURIComponent;
       const share = `<div class="share"><span>Teilen:</span><a href="https://www.linkedin.com/sharing/share-offsite/?url=${enc(url)}" target="_blank" rel="noopener">LinkedIn</a><a href="https://www.facebook.com/sharer/sharer.php?u=${enc(url)}" target="_blank" rel="noopener">Facebook</a><a href="https://x.com/intent/post?url=${enc(url)}&text=${enc(p.title)}" target="_blank" rel="noopener">X</a><a href="https://wa.me/?text=${enc(`${p.title} ${url}`)}" target="_blank" rel="noopener">WhatsApp</a><a href="mailto:?subject=${enc(p.title)}&body=${enc(url)}">E-Mail</a></div>`;
-      const related = opts.related?.length ? `<section class="related"><h2>Weitere Beiträge</h2><div class="posts">${opts.related.map((r) => card(f, r)).join('')}</div></section>` : '';
+      const related = opts.related?.length ? `<section class="related"><h2>Weitere Beiträge</h2><div class="posts">${(await asyncMap(opts.related, (r) => card(f, r))).join('')}</div></section>` : '';
       const tags = p.tags?.length ? `<div class="chips">${p.tags.map((t: string) => `<a class="chip" href="${escapeHtml(`${blogUrl(f)}?tag=${enc(t)}`)}">${escapeHtml(t)}</a>`).join('')}</div>` : '';
       const body = `${opts.flag ? `<div class="preview-flag">${escapeHtml(opts.flag)}</div>` : ''}<article class="post">
 <a class="back" href="${escapeHtml(blogUrl(f))}">← Alle Beiträge</a>
 <h1>${escapeHtml(p.title)}</h1>
 ${p.excerpt ? `<p class="lead">${escapeHtml(p.excerpt)}</p>` : ''}
-${meta(f, p)}
+${(await meta(f, p))}
 ${p.cover_image ? `<img class="cover" src="${escapeHtml(safeUrl(p.cover_image))}" alt="">` : '<div style="height:26px"></div>'}
 <div class="prose">${renderMarkdown(p.content, { embeds: true })}</div>
 ${tags}${share}</article>${related}`;
       return String(shell(f, { title: `${title} – ${site}`, description: desc, head, body }).body);
     }
 
-    const rss = (f: any): RawResult => {
+    const rss = async (f: any): Promise<RawResult> => {
       const s = f.settings ?? {};
       const bs = blogSettings(f);
       const site = s.site_name || f.name;
-      const posts = s.noindex ? [] : publicPosts(f.id).filter((p) => !p.seo?.noindex).slice(0, 30);
+      const posts = s.noindex ? [] : (await publicPosts(f.id)).filter((p) => !p.seo?.noindex).slice(0, 30);
       const cdata = (x: string) => `<![CDATA[${x.replace(/\]\]>/g, ']]]]><![CDATA[>')}]]>`;
       const items = posts
         .map(
@@ -503,17 +504,17 @@ ${items}
       return r;
     };
 
-    const hasBlog = (fid: string) => !!db.get('SELECT id FROM blog_posts WHERE funnel_id = ? LIMIT 1', fid);
+    const hasBlog = async (fid: string) => !!(await db.get('SELECT id FROM blog_posts WHERE funnel_id = ? LIMIT 1', fid));
     const missing = (f: any) =>
       shell(f, { title: 'Beitrag nicht gefunden', head: '<meta name="robots" content="noindex">', status: 404, body: `<main class="bi"><div class="empty"><h1 style="color:var(--text)">Beitrag nicht gefunden</h1><p>Diesen Beitrag gibt es nicht (mehr).</p><a class="btn" href="${escapeHtml(blogUrl(f))}">Zum Blog</a></div></main>` });
 
     // /blog on the website (funnels.ts hands paths it doesn't know to us).
-    app.services.sitePaths = [...(app.services.sitePaths ?? []), (f: any, path: string, q: URLSearchParams) => (path === 'blog' && hasBlog(f.id) ? blogIndex(f, q) : undefined)];
+    app.services.sitePaths = [...(app.services.sitePaths ?? []), async (f: any, path: string, q: URLSearchParams) => (path === 'blog' && (await hasBlog(f.id)) ? blogIndex(f, q) : undefined)];
     app.services.siteSitemap = [
       ...(app.services.siteSitemap ?? []),
-      (f: any) => {
+      async (f: any) => {
         if (f.settings?.noindex) return [];
-        const posts = publicPosts(f.id).filter((p) => !p.seo?.noindex);
+        const posts = (await publicPosts(f.id)).filter((p) => !p.seo?.noindex);
         if (!posts.length) return [];
         return [{ loc: blogUrl(f), lastmod: posts[0].published_at }, ...posts.map((p) => ({ loc: postUrl(f, p), lastmod: p.updated_at > p.published_at ? p.updated_at : p.published_at }))];
       },
@@ -522,35 +523,35 @@ ${items}
     // Posts in the site search (modules/site-routing.ts): app.services.siteSearchDocs = [(funnel) => SearchDoc[]].
     app.services.siteSearchDocs = [
       ...(app.services.siteSearchDocs ?? []),
-      (f: any) => (f.settings?.noindex ? [] : publicPosts(f.id).filter((p) => !p.seo?.noindex).map((p) => ({ kind: 'post', title: p.title, url: postUrl(f, p), text: `${p.excerpt ?? ''} ${(p.tags ?? []).join(' ')} ${stripMarkdown(p.content ?? '')}`, label: 'Blog' }))),
+      async (f: any) => (f.settings?.noindex ? [] : (await publicPosts(f.id)).filter((p) => !p.seo?.noindex).map((p) => ({ kind: 'post', title: p.title, url: postUrl(f, p), text: `${p.excerpt ?? ''} ${(p.tags ?? []).join(' ')} ${stripMarkdown(p.content ?? '')}`, label: 'Blog' }))),
     ];
 
-    router.get('/p/:funnel/blog/:slug', 'public', (ctx) => {
-      const f = parseJson(db.get('SELECT * FROM funnels WHERE slug = ?', ctx.params.funnel), ['settings']);
+    router.get('/p/:funnel/blog/:slug', 'public', async (ctx) => {
+      const f = parseJson((await db.get('SELECT * FROM funnels WHERE slug = ?', ctx.params.funnel)), ['settings']);
       if (!f) return html('<p>Nicht gefunden</p>', 404);
       // Redirect rules of the site apply to the blog's paths too (modules/site-routing.ts).
-      const moved = app.services.siteRedirect?.(ctx, f, ['blog', ctx.params.slug]);
+      const moved = (await app.services.siteRedirect?.(ctx, f, ['blog', ctx.params.slug]));
       if (moved) return moved;
       if (ctx.params.slug === 'rss.xml') return rss(f);
-      const p = parseJson(db.get('SELECT * FROM blog_posts WHERE funnel_id = ? AND slug = ?', f.id, ctx.params.slug), ['tags', 'seo']);
+      const p = parseJson((await db.get('SELECT * FROM blog_posts WHERE funnel_id = ? AND slug = ?', f.id, ctx.params.slug)), ['tags', 'seo']);
       const preview = !!p && p.status !== 'published' && ctx.query.get('preview') === previewKey(p);
       if (!p || (p.status !== 'published' && !preview)) return missing(f);
-      if (!preview) db.run('UPDATE blog_posts SET views = views + 1 WHERE id = ?', p.id);
-      const related = publicPosts(f.id)
+      if (!preview) await db.run('UPDATE blog_posts SET views = views + 1 WHERE id = ?', p.id);
+      const related = (await publicPosts(f.id))
         .filter((x) => x.id !== p.id)
         .sort((a, b) => (b.tags ?? []).filter((t: string) => (p.tags ?? []).includes(t)).length - (a.tags ?? []).filter((t: string) => (p.tags ?? []).includes(t)).length)
         .slice(0, 3);
-      const r = html(renderPost(f, preview ? { ...p, published_at: p.published_at || p.publish_at || p.updated_at } : p, { preview, related, flag: preview ? 'Vorschau – dieser Beitrag ist noch nicht öffentlich' : '' }));
+      const r = html((await renderPost(f, preview ? { ...p, published_at: p.published_at || p.publish_at || p.updated_at } : p, { preview, related, flag: preview ? 'Vorschau – dieser Beitrag ist noch nicht öffentlich' : '' })));
       r.headers['content-security-policy'] = 'sandbox allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-top-navigation allow-modals';
       return r;
     });
 
     // Scheduled posts go live on the scheduler tick.
-    app.onTick(() => {
-      const due = db.all(`SELECT * FROM blog_posts WHERE status = 'scheduled' AND publish_at <= ?`, now());
+    app.onTick(async () => {
+      const due = (await db.all(`SELECT * FROM blog_posts WHERE status = 'scheduled' AND publish_at <= ?`, now()));
       for (const p of due) {
-        if (!db.run(`UPDATE blog_posts SET status = 'published', published_at = publish_at, updated_at = ? WHERE id = ? AND status = 'scheduled'`, now(), p.id).changes) continue;
-        const f = parseJson(db.get('SELECT * FROM funnels WHERE id = ?', p.funnel_id), ['settings']);
+        if (!(await db.run(`UPDATE blog_posts SET status = 'published', published_at = publish_at, updated_at = ? WHERE id = ? AND status = 'scheduled'`, now(), p.id)).changes) continue;
+        const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ?', p.funnel_id)), ['settings']);
         if (f) app.events.emit(p.location_id, 'blog.post_published', { postId: p.id, funnelId: f.id, title: p.title, url: postUrl(f, p) });
       }
     });

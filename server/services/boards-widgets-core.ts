@@ -254,7 +254,7 @@ async function inboxView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
 async function wikiView(w: WidgetCtx, c: Record<string, any>): Promise<View> {
   if (!c.page_id) return msg('Wähle in den Einstellungen eine Wiki-Seite.', 'gray');
   try {
-    const { page } = loadPage(w.app, w.ctx, String(c.page_id));
+    const { page } = (await loadPage(w.app, w.ctx, String(c.page_id)));
     return { kind: 'markdown', text: page.body.slice(0, 6000), title: page.title, url: `/app/wiki/${page.id}` };
   } catch {
     // Never a hint whether the page exists in another space or sub-account.

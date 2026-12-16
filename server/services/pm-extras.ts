@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import type { App } from '../core/app.js';
 import { contentMatches, extFor } from '../core/files.js';
@@ -20,14 +21,14 @@ export interface CommentOut {
   edited_at: string | null;
 }
 
-const commentOut = (app: App, locationId: string, c: any): CommentOut => {
-  const people = new Map(team(app, locationId).map((p) => [p.id, p.name]));
+const commentOut = async (app: App, locationId: string, c: any): Promise<CommentOut> => {
+  const people = new Map((await team(app, locationId)).map((p) => [p.id, p.name]));
   return { ...c, mentions: json<string[]>(c.mentions, []).filter((u) => people.has(u)).map((u) => ({ id: u, name: people.get(u)! })) };
 };
 
-export function listComments(app: App, locationId: string, taskId: string): CommentOut[] {
-  taskRow(app, locationId, taskId);
-  return app.db.all<any>('SELECT * FROM pm_comments WHERE task_id = ? AND location_id = ? ORDER BY created_at, rowid LIMIT 1000', taskId, locationId).map((c) => commentOut(app, locationId, c));
+export async function listComments(app: App, locationId: string, taskId: string): Promise<CommentOut[]> {
+  await taskRow(app, locationId, taskId);
+  return (await asyncMap((await app.db.all<any>('SELECT * FROM pm_comments WHERE task_id = ? AND location_id = ? ORDER BY created_at, rowid LIMIT 1000', taskId, locationId)), async (c) => (await commentOut(app, locationId, c))));
 }
 
 /** Tells the people a comment is for: mentioned people, then the task's assignees and watchers. */
@@ -45,43 +46,43 @@ function notifyComment(app: App, task: TaskOut, c: { id: string; body: string },
   }
 }
 
-export function addComment(app: App, locationId: string, taskId: string, b: any, actor: Actor): CommentOut {
-  const task = getTask(app, locationId, taskId);
+export async function addComment(app: App, locationId: string, taskId: string, b: any, actor: Actor): Promise<CommentOut> {
+  const task = (await getTask(app, locationId, taskId));
   const body = str(b.body, 'Kommentar', { required: true, max: 10_000 });
-  const mentions = mentionsIn(app, locationId, body, b.mentions);
+  const mentions = (await mentionsIn(app, locationId, body, b.mentions));
   const row = { id: newId(), location_id: locationId, task_id: task.id, user_id: actor.id, author_name: actor.name.slice(0, 200), body, mentions: JSON.stringify(mentions), via: actor.via ?? null, created_at: now(), edited_at: null };
-  app.db.tx(() => {
-    app.db.insert('pm_comments', row);
+  await app.db.tx(async () => {
+    await app.db.insert('pm_comments', row);
     // Whoever is mentioned follows the task from now on.
-    for (const u of mentions) app.db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', task.id, u, now());
-    if (actor.id && (actor.via === 'session' || actor.via === 'app')) app.db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', task.id, actor.id, now());
-    app.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', now(), task.id);
+    for (const u of mentions) await app.db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', task.id, u, now());
+    if (actor.id && (actor.via === 'session' || actor.via === 'app')) await app.db.run('INSERT OR IGNORE INTO pm_watchers (task_id, user_id, created_at) VALUES (?, ?, ?)', task.id, actor.id, now());
+    await app.db.run('UPDATE tasks SET updated_at = ? WHERE id = ?', now(), task.id);
     logTask(app, task, actor, 'comment', { id: row.id });
   });
-  const fresh = getTask(app, locationId, task.id);
+  const fresh = (await getTask(app, locationId, task.id));
   notifyComment(app, fresh, row, actor, mentions);
   app.events.emit(locationId, 'task.commented', { contactId: task.contact_id ?? undefined, task: fresh, comment: { id: row.id, body }, mentions });
   return commentOut(app, locationId, row);
 }
 
-export function editComment(app: App, locationId: string, commentId: string, b: any, actor: Actor, isManager: boolean): CommentOut {
-  const c = app.db.get<any>('SELECT * FROM pm_comments WHERE id = ? AND location_id = ?', commentId, locationId);
+export async function editComment(app: App, locationId: string, commentId: string, b: any, actor: Actor, isManager: boolean): Promise<CommentOut> {
+  const c = (await app.db.get<any>('SELECT * FROM pm_comments WHERE id = ? AND location_id = ?', commentId, locationId));
   if (!c) throw notFound('Kommentar nicht gefunden');
   if (c.user_id !== actor.id && !isManager) throw bad('Nur eigene Kommentare bearbeiten');
   const body = str(b.body, 'Kommentar', { required: true, max: 10_000 });
   const before = new Set(json<string[]>(c.mentions, []));
-  const mentions = mentionsIn(app, locationId, body, b.mentions);
-  app.db.run('UPDATE pm_comments SET body = ?, mentions = ?, edited_at = ? WHERE id = ?', body, JSON.stringify(mentions), now(), c.id);
-  const fresh = getTask(app, locationId, c.task_id);
+  const mentions = (await mentionsIn(app, locationId, body, b.mentions));
+  await app.db.run('UPDATE pm_comments SET body = ?, mentions = ?, edited_at = ? WHERE id = ?', body, JSON.stringify(mentions), now(), c.id);
+  const fresh = (await getTask(app, locationId, c.task_id));
   notifyComment(app, fresh, { id: c.id, body }, actor, mentions, mentions.filter((u) => !before.has(u)));
-  return commentOut(app, locationId, app.db.get('SELECT * FROM pm_comments WHERE id = ?', c.id));
+  return commentOut(app, locationId, (await app.db.get('SELECT * FROM pm_comments WHERE id = ?', c.id)));
 }
 
-export function deleteComment(app: App, locationId: string, commentId: string, actor: Actor, isManager: boolean) {
-  const c = app.db.get<any>('SELECT * FROM pm_comments WHERE id = ? AND location_id = ?', commentId, locationId);
+export async function deleteComment(app: App, locationId: string, commentId: string, actor: Actor, isManager: boolean) {
+  const c = (await app.db.get<any>('SELECT * FROM pm_comments WHERE id = ? AND location_id = ?', commentId, locationId));
   if (!c) throw notFound('Kommentar nicht gefunden');
   if (c.user_id !== actor.id && !isManager) throw bad('Nur eigene Kommentare löschen');
-  app.db.run('DELETE FROM pm_comments WHERE id = ?', c.id);
+  await app.db.run('DELETE FROM pm_comments WHERE id = ?', c.id);
   return { ok: true };
 }
 
@@ -122,17 +123,17 @@ export interface AttachmentOut {
 }
 const attachmentOut = (a: any): AttachmentOut => ({ id: a.id, task_id: a.task_id, kind: a.kind, name: a.name, url: a.kind === 'link' ? a.url : `/api/pm/attachments/${a.id}/file`, mime: a.mime, size: a.size, created_by: a.created_by, created_at: a.created_at });
 
-export function listAttachments(app: App, locationId: string, taskId: string): AttachmentOut[] {
-  taskRow(app, locationId, taskId);
-  return app.db.all<any>('SELECT * FROM pm_attachments WHERE task_id = ? AND location_id = ? ORDER BY created_at', taskId, locationId).map(attachmentOut);
+export async function listAttachments(app: App, locationId: string, taskId: string): Promise<AttachmentOut[]> {
+  await taskRow(app, locationId, taskId);
+  return (await app.db.all<any>('SELECT * FROM pm_attachments WHERE task_id = ? AND location_id = ? ORDER BY created_at', taskId, locationId)).map(attachmentOut);
 }
 
-function assertRoom(app: App, taskId: string) {
-  if (Number(app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM pm_attachments WHERE task_id = ?', taskId)?.n) >= MAX_ATTACHMENTS) throw bad(`Höchstens ${MAX_ATTACHMENTS} Anhänge je Aufgabe`);
+async function assertRoom(app: App, taskId: string) {
+  if (Number((await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM pm_attachments WHERE task_id = ?', taskId))?.n) >= MAX_ATTACHMENTS) throw bad(`Höchstens ${MAX_ATTACHMENTS} Anhänge je Aufgabe`);
 }
 
-export function addLink(app: App, locationId: string, taskId: string, b: any, actor: Actor): AttachmentOut {
-  const task = taskRow(app, locationId, taskId);
+export async function addLink(app: App, locationId: string, taskId: string, b: any, actor: Actor): Promise<AttachmentOut> {
+  const task = (await taskRow(app, locationId, taskId));
   const url = str(b.url, 'Link', { required: true, max: 1000 });
   if (!/^https?:\/\/[^\s]+$/i.test(url)) throw bad('Link: bitte mit https:// angeben');
   assertRoom(app, task.id);
@@ -143,13 +144,13 @@ export function addLink(app: App, locationId: string, taskId: string, b: any, ac
     /* keep the raw text */
   }
   const row = { id: newId(), location_id: locationId, task_id: task.id, kind: 'link', name: str(b.name, 'Name', { max: 200 }) || host, url, file: null, mime: null, size: 0, created_by: actor.id, created_at: now() };
-  app.db.insert('pm_attachments', row);
+  await app.db.insert('pm_attachments', row);
   logTask(app, task, actor, 'attachment', { name: row.name });
   return attachmentOut(row);
 }
 
-export function addFile(app: App, locationId: string, taskId: string, b: any, actor: Actor): AttachmentOut {
-  const task = taskRow(app, locationId, taskId);
+export async function addFile(app: App, locationId: string, taskId: string, b: any, actor: Actor): Promise<AttachmentOut> {
+  const task = (await taskRow(app, locationId, taskId));
   const mime = String(b.mime ?? '').toLowerCase().split(';')[0].trim();
   if (!FILE_TYPES.includes(mime)) throw bad('Dateityp nicht erlaubt (Bilder, PDF, Office, Text, CSV, ZIP) – andere Dateien als Link anhängen');
   const raw = String(b.data ?? '').replace(/^data:[^,]*,/, '');
@@ -165,24 +166,24 @@ export function addFile(app: App, locationId: string, taskId: string, b: any, ac
   writeFileSync(storedPath(app, stored), buf, { mode: 0o600 });
   const name = (str(b.name, 'Name', { max: 200 }) || 'Datei').replace(/[\r\n"\\/]/g, '_');
   const row = { id, location_id: locationId, task_id: task.id, kind: 'file', name, url: null, file: stored, mime, size: buf.length, created_by: actor.id, created_at: now() };
-  app.db.insert('pm_attachments', row);
+  await app.db.insert('pm_attachments', row);
   logTask(app, task, actor, 'attachment', { name });
   return attachmentOut(row);
 }
 
 /** The stored file of an attachment of this sub-account (for the download route). */
-export function attachmentFile(app: App, locationId: string, attachmentId: string): { path: string; name: string; mime: string } {
-  const a = app.db.get<any>(`SELECT * FROM pm_attachments WHERE id = ? AND location_id = ? AND kind = 'file'`, attachmentId, locationId);
+export async function attachmentFile(app: App, locationId: string, attachmentId: string): Promise<{ path: string; name: string; mime: string }> {
+  const a = (await app.db.get<any>(`SELECT * FROM pm_attachments WHERE id = ? AND location_id = ? AND kind = 'file'`, attachmentId, locationId));
   if (!a || !a.file) throw notFound('Anhang nicht gefunden');
   const path = storedPath(app, a.file);
   if (!existsSync(path)) throw notFound('Datei nicht mehr vorhanden');
   return { path, name: a.name, mime: a.mime };
 }
 
-export function deleteAttachment(app: App, locationId: string, attachmentId: string) {
-  const a = app.db.get<any>('SELECT * FROM pm_attachments WHERE id = ? AND location_id = ?', attachmentId, locationId);
+export async function deleteAttachment(app: App, locationId: string, attachmentId: string) {
+  const a = (await app.db.get<any>('SELECT * FROM pm_attachments WHERE id = ? AND location_id = ?', attachmentId, locationId));
   if (!a) throw notFound('Anhang nicht gefunden');
-  app.db.run('DELETE FROM pm_attachments WHERE id = ?', a.id);
+  await app.db.run('DELETE FROM pm_attachments WHERE id = ?', a.id);
   removeFiles(app, [a.file]);
   return { ok: true };
 }

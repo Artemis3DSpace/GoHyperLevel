@@ -202,7 +202,7 @@ Confidence is your level of certainty on a scale from 0 to 1.`;
       const summary = String(r.summary ?? '').trim().slice(0, 5000);
       if (!summary) throw new Error('The AI did not return a summary');
       const out = assign({ result: '', output: { summary } }, step.save_to, summary, 'var.zusammenfassung');
-      if (step.also_note) app.db.insert('notes', { id: id(), location_id: run.location_id, contact_id: run.contact_id, body: `AI summary:\n${summary}`, user_id: null, created_at: new Date().toISOString() });
+      if (step.also_note) await app.db.insert('notes', { id: id(), location_id: run.location_id, contact_id: run.contact_id, body: `AI summary:\n${summary}`, user_id: null, created_at: new Date().toISOString() });
       out.result = `${describeTarget(step.save_to, 'var.zusammenfassung')} = ${preview(summary, 70)}`;
       return out;
     },

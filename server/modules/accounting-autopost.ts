@@ -14,9 +14,9 @@ export const accountingAutopostModule: Module = {
     const { db, router } = app;
     const pending: Set<Promise<void>> = app.services.accountingPending;
 
-    const safe = (loc: string, invoiceId?: string) => {
+    const safe = async (loc: string, invoiceId?: string) => {
       try {
-        return syncInvoices(app, loc, { invoiceId });
+        return (await syncInvoices(app, loc, { invoiceId }));
       } catch (e) {
         console.error('[accounting] sync', (e as Error).message);
         return undefined;
@@ -24,13 +24,13 @@ export const accountingAutopostModule: Module = {
     };
 
     // The invoice routes (send, status change, edit) – after they answered the invoice is in its final state.
-    app.afterWrite.push((ctx, route) => {
+    app.afterWrite.push(async (ctx, route) => {
       if (!ctx.locationId || !route.pattern.startsWith('/api/invoices')) return;
-      if (ctx.params.id) safe(ctx.locationId, ctx.params.id);
+      if (ctx.params.id) await safe(ctx.locationId, ctx.params.id);
     });
-    app.events.on('invoice.paid', (e) => {
+    app.events.on('invoice.paid', async (e) => {
       const invoiceId = e.data?.invoice?.id;
-      if (invoiceId) safe(e.locationId, invoiceId);
+      if (invoiceId) await safe(e.locationId, invoiceId);
     });
     app.events.on('payment.refunded', (e) => {
       try {
@@ -43,10 +43,10 @@ export const accountingAutopostModule: Module = {
     // Stripe payouts (modules/stripe.ts hands over event types it does not know).
     app.services.stripeEvents = [
       ...(app.services.stripeEvents ?? []),
-      (locationId: string, event: any) => {
+      async (locationId: string, event: any) => {
         if (event?.type !== 'payout.paid') return undefined;
         const payout = event.data?.object ?? {};
-        const r = bookStripePayout(app, locationId, payout);
+        const r = (await bookStripePayout(app, locationId, payout));
         if (r.handled === 'payout_booked') {
           const p: Promise<void> = bookStripeFees(app, locationId, payout).then(
             () => undefined,
@@ -61,15 +61,15 @@ export const accountingAutopostModule: Module = {
 
     // Safety net: whatever was missed (invoice sent before accounting was set up, a failed run) is caught up in small slices.
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < 120_000) return;
       last = Date.now();
-      for (const row of db.all<{ location_id: string }>(`SELECT location_id FROM acc_settings WHERE json_extract(data, '$.enabled') = 1`)) safe(row.location_id);
+      for (const row of (await db.all<{ location_id: string }>(`SELECT location_id FROM acc_settings WHERE json_extract(data, '$.enabled') = 1`))) await safe(row.location_id);
     });
 
-    router.post('/api/accounting/autopost/run', 'location', (ctx) => {
-      if (!getSettings(app, ctx.locationId).enabled) throw new HttpError(409, 'Die Buchhaltung ist noch nicht eingerichtet');
-      return safe(ctx.locationId) ?? { posted: 0, payments: 0, cancelled: 0, errors: ['Fehler beim Buchen – siehe Protokoll'] };
+    router.post('/api/accounting/autopost/run', 'location', async (ctx) => {
+      if (!(await getSettings(app, ctx.locationId)).enabled) throw new HttpError(409, 'Die Buchhaltung ist noch nicht eingerichtet');
+      return (await safe(ctx.locationId)) ?? { posted: 0, payments: 0, cancelled: 0, errors: ['Fehler beim Buchen – siehe Protokoll'] };
     });
   },
 };

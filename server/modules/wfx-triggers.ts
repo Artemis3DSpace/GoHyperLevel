@@ -72,7 +72,7 @@ const FILTERS: Record<string, (c: Record<string, any>, d: Record<string, any>) =
   'appointment.rescheduled': (c, d) => !c.calendar_id || c.calendar_id === d.calendarId,
 };
 
-const flowsOf = (app: App, type: string): any[] => parseRows(app.db.all(`SELECT * FROM workflows WHERE status = 'active' AND json_extract(trigger, '$.type') = ?`, type), ['steps', 'trigger', 'settings']);
+const flowsOf = async (app: App, type: string): Promise<any[]> => parseRows((await app.db.all(`SELECT * FROM workflows WHERE status = 'active' AND json_extract(trigger, '$.type') = ?`, type)), ['steps', 'trigger', 'settings']);
 
 export const wfxTriggersModule: Module = {
   name: 'wfx-triggers',
@@ -105,20 +105,20 @@ export const wfxTriggersModule: Module = {
     registerTriggers(app, NEW_TRIGGERS);
     app.services.workflowTriggerFilters = { ...(app.services.workflowTriggerFilters ?? {}), ...FILTERS };
     const clock = () => (app.services.wfxNow ? new Date(Number(app.services.wfxNow())) : new Date());
-    const tzOf = (loc: string, override?: unknown) => (typeof override === 'string' && override && isValidTz(override) ? override : app.location(loc)?.timezone || 'Europe/Berlin');
+    const tzOf = async (loc: string, override?: unknown) => (typeof override === 'string' && override && isValidTz(override) ? override : (await app.location(loc))?.timezone || 'Europe/Berlin');
 
     /** Starts one workflow for one contact (filters, re-entry rules and the run included). */
     const fire = async (wf: any, contactId: string, data: Record<string, unknown>): Promise<boolean> => {
       const type = wf.trigger?.type;
       const e = { locationId: wf.location_id, type, data: { contactId, ...data }, at: now() };
-      if (!triggerFiltersPass(app, wf.trigger, e)) return false;
-      const rid = startWorkflow(app, wf, contactId, e.data);
+      if (!(await triggerFiltersPass(app, wf.trigger, e))) return false;
+      const rid = (await startWorkflow(app, wf, contactId, e.data));
       if (!rid) return false;
       await processRun(app, rid);
       return true;
     };
     /** Remembers that something fired (one run per record); false when it had fired before. */
-    const once = (kind: string, key: string): boolean => db.run('INSERT OR IGNORE INTO wfx_fired (kind, key, at) VALUES (?, ?, ?)', kind, key, now()).changes > 0;
+    const once = async (kind: string, key: string): Promise<boolean> => (await db.run('INSERT OR IGNORE INTO wfx_fired (kind, key, at) VALUES (?, ?, ?)', kind, key, now())).changes > 0;
 
     // --- events derived from existing ones --------------------------------------------------------
     app.events.on('contact.updated', (e) => {
@@ -143,11 +143,11 @@ export const wfxTriggersModule: Module = {
     const seen = new Map<string, number>();
     app.services.pageVisit = [
       ...(app.services.pageVisit ?? []),
-      (ctx: any, funnel: any, page: any, html: string) => {
+      async (ctx: any, funnel: any, page: any, html: string) => {
         try {
           const vid = verifyVisitor(app.config.secret, ctx.cookies?.[VISITOR_COOKIE]);
           if (!vid) return html;
-          const row = db.get<{ contact_id: string | null }>('SELECT contact_id FROM attribution_visitors WHERE location_id = ? AND visitor_id = ?', funnel.location_id, vid);
+          const row = (await db.get<{ contact_id: string | null }>('SELECT contact_id FROM attribution_visitors WHERE location_id = ? AND visitor_id = ?', funnel.location_id, vid));
           if (!row?.contact_id) return html;
           const k = `${row.contact_id}:${page.id}`;
           if (Date.now() - (seen.get(k) ?? 0) < 30 * 60_000) return html;
@@ -165,15 +165,15 @@ export const wfxTriggersModule: Module = {
     const partialKey = (data: { email?: string; phone?: string }) => (data.email ? `e:${normalizeEmail(data.email)}` : data.phone ? `p:${normalizePhone(data.phone)}` : '');
     const hits = new Map<string, number[]>();
     // Does an active workflow wait for abandoned entries of this form? The form page (forms.ts) only reports them then.
-    const listening = (locationId: string, formId: string) => flowsOf(app, 'form.abandoned').some((w) => w.location_id === locationId && (!w.trigger.config?.form_id || w.trigger.config.form_id === formId));
+    const listening = async (locationId: string, formId: string) => (await flowsOf(app, 'form.abandoned')).some((w) => w.location_id === locationId && (!w.trigger.config?.form_id || w.trigger.config.form_id === formId));
     app.services.formAbandonListening = listening;
-    router.post('/api/public/forms/:id/partial', 'public', (ctx) => {
+    router.post('/api/public/forms/:id/partial', 'public', async (ctx) => {
       const list = (hits.get(ctx.ip) ?? []).filter((t) => Date.now() - t < 60_000);
       list.push(Date.now());
       hits.set(ctx.ip, list);
       if (hits.size > 5000) hits.clear();
       if (list.length > 30) throw new HttpError(429, 'Too many requests');
-      const form = db.get<any>('SELECT id, location_id, name FROM forms WHERE id = ?', ctx.params.id);
+      const form = (await db.get<any>('SELECT id, location_id, name FROM forms WHERE id = ?', ctx.params.id));
       if (!form) throw notFound();
       // Only while a workflow listens: no workflow, nothing is stored.
       if (!listening(form.location_id, form.id)) return { ok: true, tracked: false };
@@ -188,7 +188,7 @@ export const wfxTriggersModule: Module = {
       if (okPhone) data.phone = phone;
       for (const k of ['first_name', 'last_name', 'name', 'company']) if (typeof b[k] === 'string' && b[k].trim()) data[k] = b[k].trim().slice(0, 120);
       const key = partialKey(data);
-      db.run(
+      await db.run(
         `INSERT INTO wfx_form_partials (id, location_id, form_id, key, data, page, status, started_at, last_at) VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?)
          ON CONFLICT(form_id, key) DO UPDATE SET data = excluded.data, page = excluded.page, last_at = excluded.last_at, status = CASE WHEN status = 'fired' THEN 'fired' ELSE 'open' END`,
         newId(),
@@ -203,22 +203,22 @@ export const wfxTriggersModule: Module = {
       return { ok: true, tracked: true };
     });
     // A submitted form is not abandoned (matched by the contact's e-mail/phone).
-    app.events.on('form.submitted', (e) => {
-      const c = e.data.contactId ? getContact(app, e.locationId, e.data.contactId) : undefined;
+    app.events.on('form.submitted', async (e) => {
+      const c = e.data.contactId ? (await getContact(app, e.locationId, e.data.contactId)) : undefined;
       const keys = [c?.email ? `e:${normalizeEmail(c.email)}` : '', c?.phone ? `p:${normalizePhone(c.phone)}` : ''].filter(Boolean);
-      for (const k of keys) db.run(`UPDATE wfx_form_partials SET status = 'submitted' WHERE form_id = ? AND key = ? AND status = 'open'`, e.data.formId, k);
+      for (const k of keys) await db.run(`UPDATE wfx_form_partials SET status = 'submitted' WHERE form_id = ? AND key = ? AND status = 'open'`, e.data.formId, k);
     });
 
     // --- scheduled scans ----------------------------------------------------------------------------
     const dateScan = async (type: string, at: Date) => {
-      for (const wf of flowsOf(app, type)) {
+      for (const wf of (await flowsOf(app, type))) {
         const c = wf.trigger.config ?? {};
-        const tz = tzOf(wf.location_id, c.tz);
+        const tz = (await tzOf(wf.location_id, c.tz));
         const time = /^\d{2}:\d{2}$/.test(c.time ?? '') ? c.time : '09:00';
         // today once its time has come, and the days the scanner missed (server off) – see dueDays for the rule
-        const seen = db.get<{ at: string }>(`SELECT at FROM wfx_fired WHERE kind = 'date-seen' AND key = ?`, wf.id)?.at;
+        const seen = (await db.get<{ at: string }>(`SELECT at FROM wfx_fired WHERE kind = 'date-seen' AND key = ?`, wf.id))?.at;
         for (const run of dueDays(at, tz, time, seen, wf.updated_at)) await dateScanDay(type, wf, run.day, run.late);
-        db.run(`INSERT INTO wfx_fired (kind, key, at) VALUES ('date-seen', ?, ?) ON CONFLICT(kind, key) DO UPDATE SET at = excluded.at`, wf.id, at.toISOString());
+        await db.run(`INSERT INTO wfx_fired (kind, key, at) VALUES ('date-seen', ?, ?) ON CONFLICT(kind, key) DO UPDATE SET at = excluded.at`, wf.id, at.toISOString());
       }
     };
     /** One day of a birthday/anniversary workflow (`today`: the day it runs for; `late`: days it comes late, 0 = on time). */
@@ -235,14 +235,14 @@ export const wfxTriggersModule: Module = {
       const col = key ? `json_extract(custom, '$.${key}')` : field;
       const isoMd = `substr(${col}, 6, 5)`;
       const deMd = `substr(${col}, 4, 2) || '-' || substr(${col}, 1, 2)`;
-      const rows = db.all<any>(
+      const rows = (await db.all<any>(
         `SELECT id, created_at, ${key ? `${col} AS d` : `${field} AS d`} FROM contacts WHERE location_id = ? AND COALESCE(${col}, '') != '' AND ((${col} LIKE '____-__-__%' AND ${isoMd} IN (${mds.map(() => '?').join(',')})) OR (${col} LIKE '__.__.____' AND ${deMd} IN (${mds.map(() => '?').join(',')}))) LIMIT 5000`,
         wf.location_id,
         ...mds,
         ...mds,
-      );
+      ));
       // a day caught up late only counts for contacts that existed on it
-      const due = late ? zonedToUtc(today, /^\d{2}:\d{2}$/.test(c.time ?? '') ? c.time : '09:00', tzOf(wf.location_id, c.tz)).toISOString() : '';
+      const due = late ? zonedToUtc(today, /^\d{2}:\d{2}$/.test(c.time ?? '') ? c.time : '09:00', (await tzOf(wf.location_id, c.tz))).toISOString() : '';
       const pause = sliceTimer(40);
       for (const r of rows) {
         if (late && String(r.created_at) > due) continue;
@@ -258,10 +258,10 @@ export const wfxTriggersModule: Module = {
     };
 
     const unanswered = async (at: Date) => {
-      for (const wf of flowsOf(app, 'conversation.unanswered')) {
+      for (const wf of (await flowsOf(app, 'conversation.unanswered'))) {
         const minutes = Math.max(1, Number(wf.trigger.config?.minutes) || 60);
         const ch = String(wf.trigger.config?.channel ?? '');
-        const rows = db.all<any>(
+        const rows = (await db.all<any>(
           `SELECT c.id AS conversation_id, c.contact_id, c.last_message_at, m.id AS message_id, m.channel, m.subject, m.body
            FROM conversations c JOIN messages m ON m.id = (SELECT id FROM messages WHERE conversation_id = c.id ORDER BY created_at DESC, rowid DESC LIMIT 1)
            WHERE c.location_id = ? AND c.last_message_at <= ? AND c.last_message_at > ? AND m.direction = 'in' ${ch ? 'AND m.channel = ?' : ''} ORDER BY c.last_message_at LIMIT 200`,
@@ -269,7 +269,7 @@ export const wfxTriggersModule: Module = {
           new Date(at.getTime() - minutes * 60_000).toISOString(),
           new Date(at.getTime() - 7 * 864e5).toISOString(),
           ...(ch ? [ch] : []),
-        );
+        ));
         for (const r of rows) {
           if (!once('conversation.unanswered', `${wf.id}:${r.message_id}`)) continue;
           await fire(wf, r.contact_id, { conversationId: r.conversation_id, message: { id: r.message_id, channel: r.channel, subject: r.subject, body: r.body }, minutes: Math.round((at.getTime() - Date.parse(r.last_message_at)) / 60_000) });
@@ -278,10 +278,10 @@ export const wfxTriggersModule: Module = {
     };
 
     const startsSoon = async (at: Date) => {
-      for (const wf of flowsOf(app, 'appointment.starts_soon')) {
+      for (const wf of (await flowsOf(app, 'appointment.starts_soon'))) {
         const c = wf.trigger.config ?? {};
         const minutes = Math.max(1, Number(c.minutes_before) || 60);
-        const rows = db.all<any>(`SELECT * FROM appointments WHERE location_id = ? AND status = 'confirmed' AND contact_id IS NOT NULL AND start_at > ? AND start_at <= ? ${c.calendar_id ? 'AND calendar_id = ?' : ''} ORDER BY start_at LIMIT 200`, wf.location_id, at.toISOString(), new Date(at.getTime() + minutes * 60_000).toISOString(), ...(c.calendar_id ? [c.calendar_id] : []));
+        const rows = (await db.all<any>(`SELECT * FROM appointments WHERE location_id = ? AND status = 'confirmed' AND contact_id IS NOT NULL AND start_at > ? AND start_at <= ? ${c.calendar_id ? 'AND calendar_id = ?' : ''} ORDER BY start_at LIMIT 200`, wf.location_id, at.toISOString(), new Date(at.getTime() + minutes * 60_000).toISOString(), ...(c.calendar_id ? [c.calendar_id] : [])));
         for (const a of rows) {
           if (!once('appointment.starts_soon', `${wf.id}:${a.id}:${a.start_at}`)) continue;
           await fire(wf, a.contact_id, { appointment: a, calendarId: a.calendar_id, minutesToStart: Math.round((Date.parse(a.start_at) - at.getTime()) / 60_000) });
@@ -290,14 +290,14 @@ export const wfxTriggersModule: Module = {
     };
 
     const invoicesOverdue = async (at: Date) => {
-      for (const wf of flowsOf(app, 'invoice.overdue')) {
+      for (const wf of (await flowsOf(app, 'invoice.overdue'))) {
         const days = Math.max(0, Math.floor(Number(wf.trigger.config?.days_overdue ?? 1)) || 0);
         // Days are calendar days of the sub-account: "1 day" is from midnight after the due day, not 24 hours after the due time
         // (an invoice due yesterday 23:00 is 1 day overdue at 08:00). 0 days = as soon as the due time has passed.
-        const tz = tzOf(wf.location_id);
+        const tz = (await tzOf(wf.location_id));
         const cutoff = days > 0 ? overdueBefore(tz, at, days) : at.toISOString();
         // something must still be open: an invoice settled by payments and a credit note stays "sent" but is not overdue
-        const rows = db.all<any>(`SELECT * FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND contact_id IS NOT NULL AND due_at ${days > 0 ? '<' : '<='} ? AND due_at > ? ORDER BY due_at LIMIT 200`, wf.location_id, cutoff, new Date(at.getTime() - 120 * 864e5).toISOString());
+        const rows = (await db.all<any>(`SELECT * FROM invoices WHERE location_id = ? AND kind = 'invoice' AND status = 'sent' AND total_cents - paid_cents - credited_cents - deducted_cents > 0 AND contact_id IS NOT NULL AND due_at ${days > 0 ? '<' : '<='} ? AND due_at > ? ORDER BY due_at LIMIT 200`, wf.location_id, cutoff, new Date(at.getTime() - 120 * 864e5).toISOString()));
         for (const i of rows) {
           if (!once('invoice.overdue', `${wf.id}:${i.id}`)) continue;
           await fire(wf, i.contact_id, { invoice: { ...i, items: undefined }, invoiceId: i.id, daysOverdue: daysOverdue(i.due_at, at, tz) });
@@ -306,24 +306,24 @@ export const wfxTriggersModule: Module = {
     };
 
     const formsAbandoned = async (at: Date) => {
-      db.run(`DELETE FROM wfx_form_partials WHERE last_at < ?`, new Date(at.getTime() - 3 * 864e5).toISOString());
-      for (const wf of flowsOf(app, 'form.abandoned')) {
+      await db.run(`DELETE FROM wfx_form_partials WHERE last_at < ?`, new Date(at.getTime() - 3 * 864e5).toISOString());
+      for (const wf of (await flowsOf(app, 'form.abandoned'))) {
         const c = wf.trigger.config ?? {};
         const minutes = Math.max(1, Number(c.minutes) || 30);
-        const rows = db.all<any>(`SELECT * FROM wfx_form_partials WHERE location_id = ? AND status = 'open' AND last_at <= ? ${c.form_id ? 'AND form_id = ?' : ''} ORDER BY last_at LIMIT 100`, wf.location_id, new Date(at.getTime() - minutes * 60_000).toISOString(), ...(c.form_id ? [c.form_id] : []));
+        const rows = (await db.all<any>(`SELECT * FROM wfx_form_partials WHERE location_id = ? AND status = 'open' AND last_at <= ? ${c.form_id ? 'AND form_id = ?' : ''} ORDER BY last_at LIMIT 100`, wf.location_id, new Date(at.getTime() - minutes * 60_000).toISOString(), ...(c.form_id ? [c.form_id] : [])));
         for (const p of rows) {
           if (!once('form.abandoned', `${wf.id}:${p.id}:${p.last_at}`)) continue;
           const data = JSON.parse(p.data);
-          const form = db.get<any>('SELECT id, name FROM forms WHERE id = ?', p.form_id);
+          const form = (await db.get<any>('SELECT id, name FROM forms WHERE id = ?', p.form_id));
           // an existing contact is found, never changed; a new one is created quietly (no "Kontakt angelegt" workflows) and tagged
           // (public input: a phone number only counts when the visitor gave no e-mail address – services/contacts.ts)
-          let contactId = (data.email ? db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', p.location_id, data.email)?.id : undefined) ?? (data.phone && !data.email ? db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', p.location_id, data.phone)?.id : undefined);
+          let contactId = (data.email ? (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', p.location_id, data.email))?.id : undefined) ?? (data.phone && !data.email ? (await db.get<any>('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', p.location_id, data.phone))?.id : undefined);
           if (!contactId) {
-            contactId = upsertContact(app, p.location_id, data, { source: `Form cancelled: ${form?.name ?? ''}`, quiet: true, publicInput: true }).contact.id;
+            contactId = (await upsertContact(app, p.location_id, data, { source: `Form cancelled: ${form?.name ?? ''}`, quiet: true, publicInput: true })).contact.id;
             addTags(app, p.location_id, contactId, ['formular-abgebrochen']);
           }
           await fire(wf, contactId, { formId: p.form_id, form: { id: p.form_id, name: form?.name ?? '' }, partial: data, page: p.page });
-          db.run(`UPDATE wfx_form_partials SET status = 'fired' WHERE id = ?`, p.id);
+          await db.run(`UPDATE wfx_form_partials SET status = 'fired' WHERE id = ?`, p.id);
         }
       }
     };
@@ -337,7 +337,7 @@ export const wfxTriggersModule: Module = {
       for (const t of Array.isArray(c.tags) ? c.tags : []) (where.push(`EXISTS (SELECT 1 FROM json_each(contacts.tags) WHERE value = ?)`), params.push(String(t)));
       if (Array.isArray(c.any_tags) && c.any_tags.length) (where.push(`EXISTS (SELECT 1 FROM json_each(contacts.tags) WHERE value IN (${c.any_tags.map(() => '?').join(',')}))`), params.push(...c.any_tags.map(String)));
       for (const t of Array.isArray(c.exclude_tags) ? c.exclude_tags : []) (where.push(`NOT EXISTS (SELECT 1 FROM json_each(contacts.tags) WHERE value = ?)`), params.push(String(t)));
-      const rows = db.all<{ id: string }>(`SELECT id FROM contacts WHERE ${where.join(' AND ')} ORDER BY id LIMIT ?`, ...params, Math.min(25, max - state.count));
+      const rows = (await db.all<{ id: string }>(`SELECT id FROM contacts WHERE ${where.join(' AND ')} ORDER BY id LIMIT ?`, ...params, Math.min(25, max - state.count)));
       const pause = sliceTimer(40);
       for (const r of rows) {
         await fire(wf, r.id, { cron: String(c.cron), schedule_key: state.key, scheduled_for: state.fired_at });
@@ -349,7 +349,7 @@ export const wfxTriggersModule: Module = {
     };
 
     const runCron = async (at: Date) => {
-      for (const wf of flowsOf(app, 'schedule.cron')) {
+      for (const wf of (await flowsOf(app, 'schedule.cron'))) {
         const c = wf.trigger.config ?? {};
         let cron;
         try {
@@ -357,11 +357,11 @@ export const wfxTriggersModule: Module = {
         } catch {
           continue;
         }
-        const tz = tzOf(wf.location_id, c.tz);
+        const tz = (await tzOf(wf.location_id, c.tz));
         const W = wallMinute(wallClock(at, tz));
-        const row = db.get<{ last_wall: number; pending: string | null }>('SELECT last_wall, pending FROM wfx_cron WHERE workflow_id = ?', wf.id);
+        const row = (await db.get<{ last_wall: number; pending: string | null }>('SELECT last_wall, pending FROM wfx_cron WHERE workflow_id = ?', wf.id));
         let pending = row?.pending ? JSON.parse(row.pending) : null;
-        if (!row) db.run('INSERT INTO wfx_cron (workflow_id, last_wall, pending, updated_at) VALUES (?, ?, NULL, ?)', wf.id, W, now());
+        if (!row) await db.run('INSERT INTO wfx_cron (workflow_id, last_wall, pending, updated_at) VALUES (?, ?, NULL, ?)', wf.id, W, now());
         else if (W > row.last_wall) {
           const fires = cronFires(cron, Math.max(row.last_wall, W - 10), W);
           if (fires.length && !pending) {
@@ -369,11 +369,11 @@ export const wfxTriggersModule: Module = {
             const key = `${m.y}-${String(m.mo).padStart(2, '0')}-${String(m.d).padStart(2, '0')}T${String(m.h).padStart(2, '0')}:${String(m.mi).padStart(2, '0')}`;
             pending = { key, last: '', count: 0, fired_at: zonedToUtc(key.slice(0, 10), key.slice(11), tz).toISOString() };
           }
-          db.run('UPDATE wfx_cron SET last_wall = ?, updated_at = ? WHERE workflow_id = ?', W, now(), wf.id);
+          await db.run('UPDATE wfx_cron SET last_wall = ?, updated_at = ? WHERE workflow_id = ?', W, now(), wf.id);
         }
         if (pending) {
           const done = await cronBatch(wf, pending);
-          db.run('UPDATE wfx_cron SET pending = ?, updated_at = ? WHERE workflow_id = ?', done ? null : JSON.stringify(pending), now(), wf.id);
+          await db.run('UPDATE wfx_cron SET pending = ?, updated_at = ? WHERE workflow_id = ?', done ? null : JSON.stringify(pending), now(), wf.id);
         }
       }
     };
@@ -388,11 +388,11 @@ export const wfxTriggersModule: Module = {
       await startsSoon(at);
       await invoicesOverdue(at);
       await formsAbandoned(at);
-      db.run(`DELETE FROM wfx_fired WHERE at < ? AND kind IN ('date-run')`, new Date(at.getTime() - 3 * 864e5).toISOString());
+      await db.run(`DELETE FROM wfx_fired WHERE at < ? AND kind IN ('date-run')`, new Date(at.getTime() - 3 * 864e5).toISOString());
       // "Already fired" marks are only needed while the scan can still see the record (unanswered: 7 days back, abandoned forms:
       // 3 days, overdue invoices: 120 days, appointments: until they start) – then they would only pile up.
       for (const [kind, days] of [['conversation.unanswered', 10], ['form.abandoned', 7], ['invoice.overdue', 150], ['appointment.starts_soon', 400]] as const) {
-        db.run('DELETE FROM wfx_fired WHERE kind = ? AND at < ?', kind, new Date(at.getTime() - days * 864e5).toISOString());
+        await db.run('DELETE FROM wfx_fired WHERE kind = ? AND at < ?', kind, new Date(at.getTime() - days * 864e5).toISOString());
       }
     };
     app.services.wfxRunScans = runScans;

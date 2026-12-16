@@ -81,25 +81,25 @@ export const cogneeSyncModule: Module = {
     app.services.cognee = { syncNow, syncUntilIdle, kick, idle };
 
     // The public demo sends nothing anywhere (core guard); nothing to sync there.
-    const due = (): string[] =>
+    const due = async (): Promise<string[]> =>
       app.config.demoMode
         ? []
-        : app.db
-            .all<{ location_id: string }>(`SELECT location_id FROM cognee_settings WHERE enabled = 1 UNION SELECT location_id FROM cognee_items UNION SELECT location_id FROM cognee_deletions`)
+        : (await app.db
+            .all<{ location_id: string }>(`SELECT location_id FROM cognee_settings WHERE enabled = 1 UNION SELECT location_id FROM cognee_items UNION SELECT location_id FROM cognee_deletions`))
             .map((r) => r.location_id);
 
-    app.onTick(() => {
+    app.onTick(async () => {
       if (ticking) return;
       ticking = true;
-      void (async () => {
+      void (await (async () => {
         try {
-          for (const loc of due()) {
+          for (const loc of (await due())) {
             if ((nextAt.get(loc) ?? 0) > Date.now()) continue;
             const rep = await syncNow(loc, { background: true });
             nextAt.set(loc, Date.now() + (rep.more ? 0 : IDLE_MS));
           }
           // Once a day: does the server still ask for a login? (the status panels warn when not)
-          const conn = readConn(app);
+          const conn = (await readConn(app));
           if (conn && Date.now() - lastPosture > POSTURE_EVERY_MS) {
             lastPosture = Date.now();
             await refreshPosture(app, conn).catch(() => undefined);
@@ -109,23 +109,23 @@ export const cogneeSyncModule: Module = {
         } finally {
           ticking = false;
         }
-      })();
+      })());
     });
 
     // GDPR: runs inside the erase transaction (modules/privacy.ts) – the deletions are queued atomically with it and sent right after.
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (a: App, locationId: string, contact: { id: string }) => {
-        const n = queueContactErasure(a, locationId, contact.id);
-        if (n) a.services.audit?.({ action: 'cognee.erase', locationId, actor: 'Wissensgedächtnis', summary: `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} einer gelöschten Person in Cognee zur Löschung vorgemerkt` });
+      async (a: App, locationId: string, contact: { id: string }) => {
+        const n = (await queueContactErasure(a, locationId, contact.id));
+        if (n) await a.services.audit?.({ action: 'cognee.erase', locationId, actor: 'Wissensgedächtnis', summary: `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} einer gelöschten Person in Cognee zur Löschung vorgemerkt` });
       },
     ];
-    app.events.on('contact.deleted', (e) => {
+    app.events.on('contact.deleted', async (e) => {
       // Only where the memory holds something: a contact deleted the normal way takes its notes, messages and tickets
       // with it – those records are noted as gone and their data items queued. A burst (bulk delete) gets one pass: cleanupSoon.
       const marked = cleanup.get(e.locationId);
       if (marked && (marked.reconcile || e.data.erased)) return;
-      if (!app.db.get('SELECT 1 FROM cognee_items WHERE location_id = ? UNION ALL SELECT 1 FROM cognee_deletions WHERE location_id = ? LIMIT 1', e.locationId, e.locationId)) return;
+      if (!(await app.db.get('SELECT 1 FROM cognee_items WHERE location_id = ? UNION ALL SELECT 1 FROM cognee_deletions WHERE location_id = ? LIMIT 1', e.locationId, e.locationId))) return;
       cleanupSoon(e.locationId, !e.data.erased);
     });
   },

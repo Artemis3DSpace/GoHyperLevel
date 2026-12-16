@@ -104,7 +104,7 @@ export const appointmentSeriesModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...SERIES_TOOLS];
 
-    router.get('/api/appointment-series', 'location', (ctx) => {
+    router.get('/api/appointment-series', 'location', async (ctx) => {
       const where = ['location_id = ?'];
       const params: string[] = [ctx.locationId];
       for (const k of ['calendar_id', 'contact_id', 'status'] as const) {
@@ -114,16 +114,16 @@ export const appointmentSeriesModule: Module = {
           params.push(v);
         }
       }
-      return db.all<SeriesRow>(`SELECT * FROM appointment_series WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`, ...params).map(seriesOut);
+      return (await db.all<SeriesRow>(`SELECT * FROM appointment_series WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT 500`, ...params)).map(seriesOut);
     });
-    router.post('/api/appointment-series/preview', 'location', (ctx) => {
-      const p = previewSeries(app, ctx.locationId, ctx.body ?? {});
+    router.post('/api/appointment-series/preview', 'location', async (ctx) => {
+      const p = (await previewSeries(app, ctx.locationId, ctx.body ?? {}));
       return { rrule: p.rrule, description: p.description, first_date: p.dates[0], occurrences: p.occurrences, conflicts: p.conflicts.slice(0, 50) };
     });
-    router.post('/api/appointment-series', 'location', (ctx) => createSeries(app, ctx.locationId, ctx.body ?? {}, { userId: ctx.user?.id ?? null }));
-    router.get('/api/appointment-series/:id', 'location', (ctx) => {
-      const s = getSeries(app, ctx.locationId, ctx.params.id);
-      const appointments = db.all('SELECT id, start_at, end_at, status, occurrence_date, series_exception, manage_token FROM appointments WHERE series_id = ? ORDER BY start_at', s.id);
+    router.post('/api/appointment-series', 'location', async (ctx) => (await createSeries(app, ctx.locationId, ctx.body ?? {}, { userId: ctx.user?.id ?? null })));
+    router.get('/api/appointment-series/:id', 'location', async (ctx) => {
+      const s = (await getSeries(app, ctx.locationId, ctx.params.id));
+      const appointments = (await db.all('SELECT id, start_at, end_at, status, occurrence_date, series_exception, manage_token FROM appointments WHERE series_id = ? ORDER BY start_at', s.id));
       return { series: seriesOut(s), appointments };
     });
     router.patch('/api/appointment-series/:id', 'location', (ctx) => updateSeries(app, ctx.locationId, ctx.params.id, ctx.body ?? {}));

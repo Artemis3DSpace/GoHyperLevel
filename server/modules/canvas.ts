@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { deflateSync } from 'node:zlib';
@@ -163,43 +164,43 @@ export const canvasModule: Module = {
 
     // A person's stream lasts as long as their login and their access: signed out or revoked → it ends at once (an expired
     // session, a lost right, the sub-account or the board taken away: at the next check, every 20 s).
-    hub.revalidate = (boardId, s) => {
+    hub.revalidate = async (boardId, s) => {
       if (!s.userId) return true;
-      const u = userById(app, s.userId);
-      const b = db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', boardId);
+      const u = (await userById(app, s.userId));
+      const b = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', boardId));
       if (!u || !b) return false;
       if (u.role !== 'admin' && (!u.locations.includes(b.location_id) || (u.permissions && !u.permissions.includes('canvas')))) return false;
-      return !!accessOf(app, { user: u, viaApiKey: false } as Ctx, b);
+      return !!(await accessOf(app, { user: u, viaApiKey: false } as Ctx, b));
     };
     sweepOnLoginChange(app, hub);
 
     // --- helpers ------------------------------------------------------------------------------------
-    const ops = (ctx: Ctx, board: BoardRow, list: OpIn[], o: { clientId?: string; strict?: boolean; force?: boolean } = {}) => {
-      const r = applyOps(app, ctx, board, list, o);
+    const ops = async (ctx: Ctx, board: BoardRow, list: OpIn[], o: { clientId?: string; strict?: boolean; force?: boolean } = {}) => {
+      const r = (await applyOps(app, ctx, board, list, o));
       auditEdit(ctx, board);
       return r;
     };
     // People editing in the browser send many small batches: one audit line per person, board and 10 minutes.
     const lastAudit = new Map<string, number>();
-    const auditEdit = (ctx: Ctx, board: BoardRow) => {
+    const auditEdit = async (ctx: Ctx, board: BoardRow) => {
       if (ctx.via !== 'session') return;
       ctx.skipAfterWrite = true;
       const key = `${ctx.user?.id}:${board.id}`;
       if (Date.now() - (lastAudit.get(key) ?? 0) < 10 * 60_000) return;
       lastAudit.set(key, Date.now());
       if (lastAudit.size > 5000) lastAudit.clear();
-      app.services.audit?.({ ctx, action: 'canvas.edit', route: `${ctx.method} /api/canvas/:id/ops`, entityId: board.id, summary: `Board „${board.name}“ bearbeitet` });
+      await app.services.audit?.({ ctx, action: 'canvas.edit', route: `${ctx.method} /api/canvas/:id/ops`, entityId: board.id, summary: `Board „${board.name}“ bearbeitet` });
     };
     const cardRefs = (els: CanvasElement[]) => els.filter((e) => e.type === 'card' && e.card).map((e) => e.card!);
 
     /** Saves bytes into the media library (same table and folder as /api/uploads). */
-    const saveMedia = (locationId: string, name: string, buf: Buffer, mime: string) => {
+    const saveMedia = async (locationId: string, name: string, buf: Buffer, mime: string) => {
       mkdirSync(uploadDir, { recursive: true });
       const ext = mime === 'image/svg+xml' ? '.svg' : extFor(mime);
       const file = `${id(20)}${ext}`;
       writeFileSync(join(uploadDir, file), buf);
       const row = { id: id(), location_id: locationId, name: name.slice(0, 200), file, mime, size: buf.length, created_at: now() };
-      db.insert('uploads', row);
+      await db.insert('uploads', row);
       return { id: row.id, name: row.name, mime, size: buf.length, src: `/uploads/${file}`, url: `${app.baseUrl()}/uploads/${file}` };
     };
     app.services.canvasSaveMedia = saveMedia;
@@ -223,7 +224,7 @@ export const canvasModule: Module = {
 
     /** Renders a board (or a frame / some elements) as SVG, PNG or PDF with the caller's live card data. */
     const exportBoard = async (ctx: Ctx | null, board: BoardRow, o: ExportOptions): Promise<{ bytes: Buffer; mime: string; ext: string; width: number; height: number }> => {
-      const els = boardElements(app, board.id);
+      const els = (await boardElements(app, board.id));
       if (o.frameId && !els.some((e) => e.id === o.frameId && e.type === 'frame')) throw notFound('Rahmen nicht gefunden');
       const cards: Record<string, CardData> = ctx ? await resolveCards(app, ctx, cardRefs(els)) : {};
       const background = o.background === null ? undefined : (o.background ?? '#ffffff');
@@ -296,15 +297,16 @@ export const canvasModule: Module = {
       };
     };
 
-    const people = (locationId: string) =>
-      db
-        .all<{ id: string; name: string; email: string; role: string; locations: string; permissions: string | null }>('SELECT id, name, email, role, locations, permissions FROM users ORDER BY name')
+    const people = async (locationId: string) => {
+      const rows = (await db
+        .all<{ id: string; name: string; email: string; role: string; locations: string; permissions: string | null }>('SELECT id, name, email, role, locations, permissions FROM users ORDER BY name'))
         .filter((u) => u.role === 'admin' || JSON.parse(u.locations || '[]').includes(locationId))
-        .filter((u) => !hiddenUser(app, u, locationId))
         .filter((u) => u.role === 'admin' || !u.permissions || JSON.parse(u.permissions).includes('canvas'));
+      return (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, locationId))));
+    };
 
-    const createBoard = (ctx: Ctx, input: { name: string; description?: string; team_access?: string; settings?: unknown }) => {
-      const actor = actorOf(app, ctx);
+    const createBoard = async (ctx: Ctx, input: { name: string; description?: string; team_access?: string; settings?: unknown }) => {
+      const actor = (await actorOf(app, ctx));
       const b: BoardRow = {
         id: id(),
         location_id: ctx.locationId,
@@ -321,27 +323,29 @@ export const canvasModule: Module = {
         updated_at: now(),
         updated_by: actor.name.slice(0, 200),
       };
-      db.insert('canvas_boards', b);
+      await db.insert('canvas_boards', b);
       return b;
     };
-    const fresh = (boardId: string) => db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', boardId)!;
+    const fresh = async (boardId: string) => (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', boardId))!;
 
     // --- boards ------------------------------------------------------------------------------------
-    router.get('/api/canvas', 'location', (ctx) => {
-      const rows = db.all<BoardRow>('SELECT * FROM canvas_boards WHERE location_id = ? ORDER BY updated_at DESC LIMIT 500', ctx.locationId);
-      const boards = rows.map((b) => ({ b, a: accessOf(app, ctx, b) })).filter((x) => x.a).map((x) => ({ ...boardOut(x.b, x.a), watching: hub.viewers(x.b.id).length }));
+    router.get('/api/canvas', 'location', async (ctx) => {
+      const rows = (await db.all<BoardRow>('SELECT * FROM canvas_boards WHERE location_id = ? ORDER BY updated_at DESC LIMIT 500', ctx.locationId));
+      const boards = (await asyncMap(rows, async (b) => ({ b, a: await accessOf(app, ctx, b) })))
+        .filter((x): x is { b: BoardRow; a: NonNullable<typeof x.a> } => !!x.a)
+        .map((x) => ({ ...boardOut(x.b, x.a), watching: hub.viewers(x.b.id).length }));
       const mentions = ctx.user
-        ? Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM canvas_comments c WHERE c.location_id = ? AND c.resolved_at IS NULL AND EXISTS (SELECT 1 FROM json_each(c.mentions) WHERE value = ?)`, ctx.locationId, ctx.user.id)?.n ?? 0)
+        ? Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM canvas_comments c WHERE c.location_id = ? AND c.resolved_at IS NULL AND EXISTS (SELECT 1 FROM json_each(c.mentions) WHERE value = ?)`, ctx.locationId, ctx.user.id))?.n ?? 0)
         : 0;
       return { boards, mentions };
     });
 
     router.get('/api/canvas/templates', 'location', () => TEMPLATES);
 
-    router.post('/api/canvas', 'location', (ctx) => {
+    router.post('/api/canvas', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const name = str(b.name, 'Name', { max: 200 }) || 'Neues Board';
-      const board = createBoard(ctx, { name, description: b.description, team_access: b.team_access, settings: b.settings });
+      const board = (await createBoard(ctx, { name, description: b.description, team_access: b.team_access, settings: b.settings }));
       let list: OpIn[] = [];
       try {
         if (b.template) {
@@ -354,47 +358,46 @@ export const canvasModule: Module = {
           list = planAdd([], { elements: b.elements, origin: { x: 0, y: 0 } }, () => id(12)).ops;
         }
       } catch (e) {
-        db.run('DELETE FROM canvas_boards WHERE id = ?', board.id);
+        await db.run('DELETE FROM canvas_boards WHERE id = ?', board.id);
         if (e instanceof MermaidError) throw bad(e.message);
         throw e;
       }
-      if (list.length) applyOps(app, ctx, board, list);
-      const out = fresh(board.id);
-      return { ...boardOut(out, accessOf(app, ctx, out)), url: `/app/canvas/${out.id}` };
+      if (list.length) await applyOps(app, ctx, board, list);
+      const out = (await fresh(board.id));
+      return { ...boardOut(out, (await accessOf(app, ctx, out))), url: `/app/canvas/${out.id}` };
     });
 
-    router.get('/api/canvas/mentions', 'location', (ctx) => {
+    router.get('/api/canvas/mentions', 'location', async (ctx) => {
       if (!ctx.user) return [];
-      return db
+      return (await asyncFilter((await db
         .all(
           `SELECT c.id, c.board_id, b.name AS board_name, c.element_id, c.body, c.author_name, c.created_at FROM canvas_comments c JOIN canvas_boards b ON b.id = c.board_id
            WHERE c.location_id = ? AND c.resolved_at IS NULL AND EXISTS (SELECT 1 FROM json_each(c.mentions) WHERE value = ?) ORDER BY c.created_at DESC LIMIT 100`,
           ctx.locationId,
           ctx.user.id,
-        )
-        .filter((c: any) => {
-          const b = db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', c.board_id);
+        )), async (c: any) => {
+          const b = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', c.board_id));
           return !!b && !!accessOf(app, ctx, b);
-        });
+        }));
     });
 
-    router.get('/api/canvas/media', 'location', (ctx) =>
-      db
-        .all(`SELECT id, name, file, mime, size, created_at FROM uploads WHERE location_id = ? AND mime IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp') ORDER BY created_at DESC LIMIT 200`, ctx.locationId)
+    router.get('/api/canvas/media', 'location', async (ctx) =>
+      (await db
+        .all(`SELECT id, name, file, mime, size, created_at FROM uploads WHERE location_id = ? AND mime IN ('image/png', 'image/jpeg', 'image/gif', 'image/webp') ORDER BY created_at DESC LIMIT 200`, ctx.locationId))
         .map((u: any) => ({ id: u.id, name: u.name, mime: u.mime, size: u.size, created_at: u.created_at, src: `/uploads/${u.file}`, url: `${app.baseUrl()}/uploads/${u.file}` })),
     );
 
     router.get('/api/canvas/:id', 'location', async (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id);
-      const elements = boardElements(app, board.id);
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id));
+      const elements = (await boardElements(app, board.id));
       const out: Record<string, unknown> = { board: boardOut(board, access), access, seq: board.seq, elements, viewers: hub.viewers(board.id), me: ctx.user ? { id: ctx.user.id, name: ctx.user.name, color: colorFor(ctx.user.id) } : null };
       if (ctx.query.get('outline')) out.outline = sceneOutline(elements, board.name);
       if (ctx.query.get('svg')) out.svg = renderSvg(elements, { cards: await resolveCards(app, ctx, cardRefs(elements)), imageHref: (src) => `${app.baseUrl()}${src}`, background: '#ffffff', maxSize: Number(ctx.query.get('max')) || undefined }).svg;
       return out;
     });
 
-    router.patch('/api/canvas/:id', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id, 'edit');
+    router.patch('/api/canvas/:id', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = { updated_at: now() };
       if (b.name !== undefined) patch.name = str(b.name, 'Name', { required: true, max: 200 });
@@ -405,58 +408,58 @@ export const canvasModule: Module = {
         if (!['edit', 'view', 'none'].includes(b.team_access)) throw bad('team_access: edit, view oder none');
         patch.team_access = b.team_access;
       }
-      db.update('canvas_boards', board.id, patch, ctx.locationId);
-      const out = fresh(board.id);
+      await db.update('canvas_boards', board.id, patch, ctx.locationId);
+      const out = (await fresh(board.id));
       hub.publish(board.id, 'board', boardOut(out));
-      return boardOut(out, accessOf(app, ctx, out));
+      return boardOut(out, (await accessOf(app, ctx, out)));
     });
 
-    router.delete('/api/canvas/:id', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'owner');
-      db.run('DELETE FROM canvas_boards WHERE id = ? AND location_id = ?', board.id, ctx.locationId);
+    router.delete('/api/canvas/:id', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
+      await db.run('DELETE FROM canvas_boards WHERE id = ? AND location_id = ?', board.id, ctx.locationId);
       hub.publish(board.id, 'deleted', { id: board.id });
       hub.closeBoard(board.id);
       return { ok: true, id: board.id, name: board.name };
     });
 
-    router.post('/api/canvas/:id/duplicate', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      const copy = createBoard(ctx, { name: str(ctx.body?.name, 'Name', { max: 200 }) || `${board.name} (Kopie)`, description: board.description, team_access: board.team_access, settings: JSON.parse(board.settings || '{}') });
-      const els = boardElements(app, board.id);
-      if (els.length) applyOps(app, ctx, copy, els.map((e) => ({ op: 'add', element: e })));
-      const out = fresh(copy.id);
-      return { ...boardOut(out, accessOf(app, ctx, out)), url: `/app/canvas/${out.id}` };
+    router.post('/api/canvas/:id/duplicate', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      const copy = (await createBoard(ctx, { name: str(ctx.body?.name, 'Name', { max: 200 }) || `${board.name} (Kopie)`, description: board.description, team_access: board.team_access, settings: JSON.parse(board.settings || '{}') }));
+      const els = (await boardElements(app, board.id));
+      if (els.length) await applyOps(app, ctx, copy, els.map((e) => ({ op: 'add', element: e })));
+      const out = (await fresh(copy.id));
+      return { ...boardOut(out, (await accessOf(app, ctx, out))), url: `/app/canvas/${out.id}` };
     });
 
     // --- elements --------------------------------------------------------------------------------------
-    router.post('/api/canvas/:id/ops', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
+    router.post('/api/canvas/:id/ops', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const b = ctx.body ?? {};
       const clientId = CLIENT_RE.test(String(b.clientId ?? '')) ? String(b.clientId) : undefined;
-      const r = ops(ctx, board, b.ops, { clientId, strict: !!b.strict });
+      const r = (await ops(ctx, board, b.ops, { clientId, strict: !!b.strict }));
       // elements the caller is out of date with (conflicts, refusals) come back in their current state
       const stale = new Set(r.results.filter((x) => x.status !== 'ok').map((x) => x.id));
-      const current = stale.size ? boardElements(app, board.id).filter((e) => stale.has(e.id)) : [];
+      const current = stale.size ? (await boardElements(app, board.id)).filter((e) => stale.has(e.id)) : [];
       return { id: board.id, name: board.name, seq: r.seq, results: r.results, current, ...(b.echo ? { elements: r.elements, deleted: r.deleted } : {}) };
     });
 
-    router.post('/api/canvas/:id/elements', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
+    router.post('/api/canvas/:id/elements', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const b = ctx.body ?? {};
-      const existing = boardElements(app, board.id);
+      const existing = (await boardElements(app, board.id));
       const layout = b.layout && LAYOUTS.includes(b.layout.kind ?? b.layout) ? { kind: (b.layout.kind ?? b.layout) as LayoutKind, direction: DIRECTIONS.includes(b.layout.direction) ? b.layout.direction : undefined, gap: Number(b.layout.gap) || undefined } : undefined;
       const origin = b.origin && Number.isFinite(Number(b.origin.x)) && Number.isFinite(Number(b.origin.y)) ? { x: Number(b.origin.x), y: Number(b.origin.y) } : undefined;
       const plan = planAdd(existing, { elements: b.elements, layout, origin }, () => id(12));
-      const r = ops(ctx, board, plan.ops);
+      const r = (await ops(ctx, board, plan.ops));
       const failed = r.results.filter((x) => x.status === 'error');
       if (failed.length && failed.length === r.results.length) throw bad(failed[0].error ?? 'Elemente ungültig');
       return { id: board.id, name: board.name, seq: r.seq, refs: plan.refs, created: r.results.filter((x) => x.status === 'ok').map((x) => x.id), errors: failed, elements: r.elements };
     });
 
-    router.get('/api/canvas/:id/changes', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+    router.get('/api/canvas/:id/changes', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const since = Math.max(0, Math.floor(Number(ctx.query.get('since')) || 0));
-      const rows = db.all<{ id: string; data: string; version: number; z: number; deleted: number }>('SELECT id, data, version, z, deleted FROM canvas_elements WHERE board_id = ? AND seq > ? ORDER BY seq', board.id, since);
+      const rows = (await db.all<{ id: string; data: string; version: number; z: number; deleted: number }>('SELECT id, data, version, z, deleted FROM canvas_elements WHERE board_id = ? AND seq > ? ORDER BY seq', board.id, since));
       return {
         seq: board.seq,
         elements: rows.filter((r) => !r.deleted).map((r) => ({ ...JSON.parse(r.data), version: r.version, z: r.z })),
@@ -464,11 +467,11 @@ export const canvasModule: Module = {
       };
     });
 
-    router.get('/api/canvas/:id/stream', 'location', (ctx): RawResult => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+    router.get('/api/canvas/:id/stream', 'location', async (ctx): Promise<RawResult> => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const clientId = String(ctx.query.get('clientId') ?? '');
       if (!CLIENT_RE.test(clientId)) throw bad('clientId fehlt');
-      const actor = actorOf(app, ctx);
+      const actor = (await actorOf(app, ctx));
       // the stream ends with the login it was opened with: a person's (browser, app; their access is re-checked too) or a key's
       // (deleted key, disconnected MCP connection)
       const alive = loginOf(app, ctx);
@@ -480,13 +483,13 @@ export const canvasModule: Module = {
       return { __raw: true, status: 200, headers: { 'content-type': 'text/event-stream; charset=utf-8', 'cache-control': 'no-cache, no-transform', 'x-accel-buffering': 'no' }, body: stream };
     });
 
-    router.post('/api/canvas/:id/presence', 'location', (ctx) => {
+    router.post('/api/canvas/:id/presence', 'location', async (ctx) => {
       ctx.skipAfterWrite = true;
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const b = ctx.body ?? {};
       const clientId = String(b.clientId ?? '');
       if (!CLIENT_RE.test(clientId)) throw bad('clientId fehlt');
-      const actor = actorOf(app, ctx);
+      const actor = (await actorOf(app, ctx));
       const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.round(Number(v) * 10) / 10 : undefined);
       hub.touch(board.id, { clientId, userId: actor.id ?? undefined, name: actor.name, color: colorFor(actor.id ?? actor.name), kind: actor.kind, x: num(b.x), y: num(b.y), sel: Array.isArray(b.sel) ? b.sel.filter(isId).slice(0, 100) : undefined, at: Date.now() });
       return { ok: true };
@@ -494,8 +497,8 @@ export const canvasModule: Module = {
 
     // --- rendering & export -------------------------------------------------------------------------------
     router.get('/api/canvas/:id/svg', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      const els = boardElements(app, board.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      const els = (await boardElements(app, board.id));
       const thumb = !!ctx.query.get('thumb');
       const r = renderSvg(els, {
         cards: thumb ? {} : await resolveCards(app, ctx, cardRefs(els)),
@@ -512,7 +515,7 @@ export const canvasModule: Module = {
     });
 
     router.get('/api/canvas/:id/export', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const o = exportOptions(Object.fromEntries(ctx.query));
       const r = await exportBoard(ctx, board, o);
       const fname = `${board.name.replace(/[^\p{L}\p{N} _-]+/gu, '').trim().slice(0, 60) || 'canvas'}.${r.ext}`;
@@ -520,7 +523,7 @@ export const canvasModule: Module = {
     });
 
     router.post('/api/canvas/:id/export', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const o = exportOptions(ctx.body ?? {});
       const r = await exportBoard(ctx, board, o);
       const name = str(ctx.body?.name, 'Name', { max: 150 }) || `${board.name} – Canvas`;
@@ -529,8 +532,8 @@ export const canvasModule: Module = {
     });
 
     // Images for the board (upload, paste, drag & drop): same checks as the media library.
-    router.post('/api/canvas/:id/media', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
+    router.post('/api/canvas/:id/media', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const name = str(ctx.body?.name, 'Dateiname', { max: 200 }) || 'Bild';
       const m = String(ctx.body?.data ?? '').match(/^data:([\w/+.-]+);base64,(.+)$/);
       if (!m) throw bad('Erwarte eine data:-URL');
@@ -546,18 +549,18 @@ export const canvasModule: Module = {
     // --- generators: templates, Mermaid, layout ---------------------------------------------------------------
     const at = (b: any) => (b && Number.isFinite(Number(b.x)) && Number.isFinite(Number(b.y)) ? { x: Number(b.x), y: Number(b.y) } : undefined);
 
-    router.post('/api/canvas/:id/template', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
-      const existing = boardElements(app, board.id);
+    router.post('/api/canvas/:id/template', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
+      const existing = (await boardElements(app, board.id));
       const els = buildTemplate(String(ctx.body?.key ?? ''), () => id(12), at(ctx.body) ?? freeSpot(existing));
       if (!els) throw bad('Unbekannte Vorlage');
-      const r = ops(ctx, board, liftZ(existing, els).map((e) => ({ op: 'add', element: e })), { clientId: ctx.body?.clientId });
+      const r = (await ops(ctx, board, liftZ(existing, els).map((e) => ({ op: 'add', element: e })), { clientId: ctx.body?.clientId }));
       return { id: board.id, name: board.name, seq: r.seq, created: r.elements.map((e) => e.id) };
     });
 
-    router.post('/api/canvas/:id/mermaid', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
-      const existing = boardElements(app, board.id);
+    router.post('/api/canvas/:id/mermaid', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
+      const existing = (await boardElements(app, board.id));
       let res;
       try {
         res = mermaidToElements(str(ctx.body?.source ?? ctx.body?.mermaid, 'Mermaid', { required: true, max: 50_000 }), () => id(12), at(ctx.body) ?? freeSpot(existing), { sketch: !!ctx.body?.sketch });
@@ -565,16 +568,16 @@ export const canvasModule: Module = {
         if (e instanceof MermaidError) throw bad(e.message);
         throw e;
       }
-      const r = ops(ctx, board, liftZ(existing, res.elements).map((e) => ({ op: 'add', element: e })), { clientId: ctx.body?.clientId });
+      const r = (await ops(ctx, board, liftZ(existing, res.elements).map((e) => ({ op: 'add', element: e })), { clientId: ctx.body?.clientId }));
       return { id: board.id, name: board.name, seq: r.seq, kind: res.kind, created: r.elements.map((e) => e.id) };
     });
 
-    router.post('/api/canvas/:id/layout', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
+    router.post('/api/canvas/:id/layout', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const b = ctx.body ?? {};
       const kind = (LAYOUTS.includes(b.kind) ? b.kind : 'flow') as LayoutKind;
       const direction = DIRECTIONS.includes(b.direction) ? b.direction : undefined;
-      const existing = boardElements(app, board.id);
+      const existing = (await boardElements(app, board.id));
       let list: OpIn[];
       let ids: Record<string, string> | undefined;
       if (Array.isArray(b.nodes) && b.nodes.length) {
@@ -586,110 +589,110 @@ export const canvasModule: Module = {
         list = g.ops;
         ids = g.ids;
       } else list = relayoutOps(existing, Array.isArray(b.ids) ? b.ids.filter(isId) : undefined, { kind, direction, gap: Number(b.gap) || undefined });
-      const r = ops(ctx, board, list, { clientId: b.clientId });
+      const r = (await ops(ctx, board, list, { clientId: b.clientId }));
       return { id: board.id, name: board.name, seq: r.seq, kind, ...(ids ? { ids } : {}), changed: r.elements.length };
     });
 
     // --- live CRM cards ---------------------------------------------------------------------------------------
     router.post('/api/canvas/:id/cards', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      const refs = Array.isArray(ctx.body?.refs) ? ctx.body.refs.filter((r: any) => r && (CARD_KINDS as readonly string[]).includes(r.kind) && (isId(r.id) || r.id === 'current')) : cardRefs(boardElements(app, board.id));
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      const refs = Array.isArray(ctx.body?.refs) ? ctx.body.refs.filter((r: any) => r && (CARD_KINDS as readonly string[]).includes(r.kind) && (isId(r.id) || r.id === 'current')) : cardRefs((await boardElements(app, board.id)));
       return { cards: await resolveCards(app, ctx, refs) };
     });
 
     // --- people, members (sharing) ------------------------------------------------------------------------------
-    router.get('/api/canvas/:id/people', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id);
-      const roles = new Map(db.all<{ user_id: string; role: string }>('SELECT user_id, role FROM canvas_members WHERE board_id = ?', board.id).map((m) => [m.user_id, m.role]));
-      return people(ctx.locationId).map((u) => ({ id: u.id, name: u.name, ...(access === 'owner' ? { email: u.email } : {}), admin: u.role === 'admin', member: roles.get(u.id) ?? null, owner: u.id === board.owner_id }));
+    router.get('/api/canvas/:id/people', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id));
+      const roles = new Map((await db.all<{ user_id: string; role: string }>('SELECT user_id, role FROM canvas_members WHERE board_id = ?', board.id)).map((m) => [m.user_id, m.role]));
+      return (await people(ctx.locationId)).map((u) => ({ id: u.id, name: u.name, ...(access === 'owner' ? { email: u.email } : {}), admin: u.role === 'admin', member: roles.get(u.id) ?? null, owner: u.id === board.owner_id }));
     });
 
-    router.put('/api/canvas/:id/members', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'owner');
+    router.put('/api/canvas/:id/members', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
       const userId = String(ctx.body?.user_id ?? '');
       const role = String(ctx.body?.role ?? '');
       if (!['edit', 'view', 'none'].includes(role)) throw bad('role: edit, view oder none');
-      if (!people(ctx.locationId).some((u) => u.id === userId)) throw bad('Diese Person hat keinen Zugang zu diesem Sub-Account oder zum Canvas');
-      if (role === 'none') db.run('DELETE FROM canvas_members WHERE board_id = ? AND user_id = ?', board.id, userId);
-      else db.run('INSERT INTO canvas_members (board_id, user_id, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(board_id, user_id) DO UPDATE SET role = excluded.role', board.id, userId, role, now());
+      if (!(await people(ctx.locationId)).some((u) => u.id === userId)) throw bad('Diese Person hat keinen Zugang zu diesem Sub-Account oder zum Canvas');
+      if (role === 'none') await db.run('DELETE FROM canvas_members WHERE board_id = ? AND user_id = ?', board.id, userId);
+      else await db.run('INSERT INTO canvas_members (board_id, user_id, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(board_id, user_id) DO UPDATE SET role = excluded.role', board.id, userId, role, now());
       return { ok: true, id: board.id, name: board.name, user_id: userId, role };
     });
 
     // --- snapshots (version history) -----------------------------------------------------------------------------
-    router.get('/api/canvas/:id/snapshots', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      return db.all('SELECT id, name, element_count, seq, auto, created_by, created_at FROM canvas_snapshots WHERE board_id = ? ORDER BY created_at DESC LIMIT 100', board.id);
+    router.get('/api/canvas/:id/snapshots', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      return (await db.all('SELECT id, name, element_count, seq, auto, created_by, created_at FROM canvas_snapshots WHERE board_id = ? ORDER BY created_at DESC LIMIT 100', board.id));
     });
-    router.post('/api/canvas/:id/snapshots', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
-      const s = createSnapshot(app, board.id, str(ctx.body?.name, 'Name', { max: 200 }) || `Version vom ${new Date().toLocaleString('de-DE', { timeZone: app.location(ctx.locationId)?.timezone || 'Europe/Berlin' })}`, false, actorOf(app, ctx));
+    router.post('/api/canvas/:id/snapshots', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
+      const s = createSnapshot(app, board.id, str(ctx.body?.name, 'Name', { max: 200 }) || `Version vom ${new Date().toLocaleString('de-DE', { timeZone: (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin' })}`, false, (await actorOf(app, ctx)));
       return { ...s, name: board.name };
     });
-    router.get('/api/canvas/:id/snapshots/:sid/svg', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      const s = db.get<{ elements: string }>('SELECT elements FROM canvas_snapshots WHERE id = ? AND board_id = ?', ctx.params.sid, board.id);
+    router.get('/api/canvas/:id/snapshots/:sid/svg', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      const s = (await db.get<{ elements: string }>('SELECT elements FROM canvas_snapshots WHERE id = ? AND board_id = ?', ctx.params.sid, board.id));
       if (!s) throw notFound('Version nicht gefunden');
       const r = renderSvg(JSON.parse(s.elements), { publicView: true, background: '#ffffff', maxSize: 800, idPrefix: `s${ctx.params.sid.slice(0, 6)}` });
       return { __raw: true, status: 200, headers: { 'content-type': 'image/svg+xml; charset=utf-8', 'content-security-policy': "default-src 'none'; img-src 'self' data:; style-src 'unsafe-inline'" }, body: r.svg };
     });
-    router.post('/api/canvas/:id/snapshots/:sid/restore', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
-      const r = restoreSnapshot(app, ctx, board, ctx.params.sid, ctx.body?.clientId);
+    router.post('/api/canvas/:id/snapshots/:sid/restore', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
+      const r = (await restoreSnapshot(app, ctx, board, ctx.params.sid, ctx.body?.clientId));
       return { id: board.id, name: board.name, seq: r.seq, restored: r.elements.length };
     });
-    router.delete('/api/canvas/:id/snapshots/:sid', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'owner');
-      if (!db.run('DELETE FROM canvas_snapshots WHERE id = ? AND board_id = ?', ctx.params.sid, board.id).changes) throw notFound('Version nicht gefunden');
+    router.delete('/api/canvas/:id/snapshots/:sid', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
+      if (!(await db.run('DELETE FROM canvas_snapshots WHERE id = ? AND board_id = ?', ctx.params.sid, board.id)).changes) throw notFound('Version nicht gefunden');
       return { ok: true };
     });
 
     // --- public read-only links ---------------------------------------------------------------------------------
     const shareOut = (s: any) => ({ id: s.id, label: s.label, created_by: s.created_by, created_at: s.created_at, revoked_at: s.revoked_at, last_used_at: s.last_used_at, views: s.views, url: s.revoked_at ? null : `${app.baseUrl()}/canvas/s/${openIfSealed(app, s.token_sealed)}` });
-    router.get('/api/canvas/:id/shares', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'owner');
-      return db.all('SELECT * FROM canvas_shares WHERE board_id = ? ORDER BY created_at DESC', board.id).map(shareOut);
+    router.get('/api/canvas/:id/shares', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
+      return (await db.all('SELECT * FROM canvas_shares WHERE board_id = ? ORDER BY created_at DESC', board.id)).map(shareOut);
     });
-    router.post('/api/canvas/:id/shares', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'owner');
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM canvas_shares WHERE board_id = ? AND revoked_at IS NULL', board.id)!.n >= 10) throw bad('Höchstens 10 aktive Links je Board');
+    router.post('/api/canvas/:id/shares', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM canvas_shares WHERE board_id = ? AND revoked_at IS NULL', board.id))!.n >= 10) throw bad('Höchstens 10 aktive Links je Board');
       const tok = token(24);
-      const row = { id: id(), board_id: board.id, location_id: ctx.locationId, token_hash: sha256(tok), token_sealed: sealSecret(app, tok), label: str(ctx.body?.label, 'Bezeichnung', { max: 120 }), created_by: actorOf(app, ctx).name.slice(0, 200), created_at: now(), revoked_at: null, last_used_at: null, views: 0 };
-      db.insert('canvas_shares', row);
+      const row = { id: id(), board_id: board.id, location_id: ctx.locationId, token_hash: sha256(tok), token_sealed: sealSecret(app, tok), label: str(ctx.body?.label, 'Bezeichnung', { max: 120 }), created_by: (await actorOf(app, ctx)).name.slice(0, 200), created_at: now(), revoked_at: null, last_used_at: null, views: 0 };
+      await db.insert('canvas_shares', row);
       return { ...shareOut(row), name: board.name };
     });
-    router.delete('/api/canvas/:id/shares/:sid', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'owner');
-      if (!db.run('UPDATE canvas_shares SET revoked_at = ? WHERE id = ? AND board_id = ? AND revoked_at IS NULL', now(), ctx.params.sid, board.id).changes) throw notFound('Link nicht gefunden');
+    router.delete('/api/canvas/:id/shares/:sid', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'owner'));
+      if (!(await db.run('UPDATE canvas_shares SET revoked_at = ? WHERE id = ? AND board_id = ? AND revoked_at IS NULL', now(), ctx.params.sid, board.id)).changes) throw notFound('Link nicht gefunden');
       return { ok: true, id: ctx.params.sid };
     });
 
     // --- comments with @mentions ------------------------------------------------------------------------------------
     const commentOut = (c: any) => ({ ...c, mentions: JSON.parse(c.mentions || '[]') });
-    router.get('/api/canvas/:id/comments', 'location', (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
-      return db.all('SELECT * FROM canvas_comments WHERE board_id = ? ORDER BY created_at LIMIT 2000', board.id).map(commentOut);
+    router.get('/api/canvas/:id/comments', 'location', async (ctx) => {
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
+      return (await db.all('SELECT * FROM canvas_comments WHERE board_id = ? ORDER BY created_at LIMIT 2000', board.id)).map(commentOut);
     });
     router.post('/api/canvas/:id/comments', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const b = ctx.body ?? {};
       const body = cleanText(str(b.body, 'Kommentar', { required: true, max: 5000 }), 5000);
-      const actor = actorOf(app, ctx);
+      const actor = (await actorOf(app, ctx));
       let parent: any;
       if (b.parent_id) {
-        parent = db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', String(b.parent_id), board.id);
+        parent = (await db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', String(b.parent_id), board.id));
         if (!parent) throw notFound('Kommentar nicht gefunden');
       }
       const elementId = isId(b.element_id) ? b.element_id : (parent?.element_id ?? null);
-      if (elementId && !db.get('SELECT 1 AS x FROM canvas_elements WHERE board_id = ? AND id = ? AND deleted = 0', board.id, elementId)) throw bad('Element nicht gefunden');
+      if (elementId && !(await db.get('SELECT 1 AS x FROM canvas_elements WHERE board_id = ? AND id = ? AND deleted = 0', board.id, elementId))) throw bad('Element nicht gefunden');
       // mentions: ids from the editor's picker, or "@Name" in the text (API/agents)
-      const team = people(ctx.locationId).filter((u) => accessOf(app, { ...ctx, user: { id: u.id, email: u.email, name: u.name, role: u.role as 'admin' | 'member', locations: JSON.parse(u.locations || '[]'), permissions: u.permissions ? JSON.parse(u.permissions) : null } }, board));
+      const team = (await asyncFilter((await people(ctx.locationId)), (u) => accessOf(app, { ...ctx, user: { id: u.id, email: u.email, name: u.name, role: u.role as 'admin' | 'member', locations: JSON.parse(u.locations || '[]'), permissions: u.permissions ? JSON.parse(u.permissions) : null } }, board)));
       const mentioned = new Set<string>();
       for (const uid of Array.isArray(b.mentions) ? b.mentions : []) if (team.some((u) => u.id === uid)) mentioned.add(String(uid));
       const lower = body.toLowerCase();
       for (const u of team) if (u.name && lower.includes(`@${u.name.toLowerCase()}`)) mentioned.add(u.id);
       const num = (v: unknown) => (Number.isFinite(Number(v)) ? Math.round(Number(v)) : null);
       const row = { id: id(), board_id: board.id, location_id: ctx.locationId, element_id: elementId, x: num(b.x), y: num(b.y), parent_id: parent?.id ?? null, body, mentions: JSON.stringify([...mentioned]), author_id: actor.id, author_name: actor.name.slice(0, 200), via: String(ctx.via ?? ''), resolved_at: null, created_at: now(), updated_at: now() };
-      db.insert('canvas_comments', row);
+      await db.insert('canvas_comments', row);
       hub.publish(board.id, 'comment', commentOut(row));
       const notify = [...mentioned].filter((u) => u !== actor.id);
       if (notify.length) {
@@ -704,11 +707,11 @@ export const canvasModule: Module = {
       }
       return { ...commentOut(row), name: board.name, notified: notify.length };
     });
-    router.patch('/api/canvas/:id/comments/:cid', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id);
-      const c = db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', ctx.params.cid, board.id);
+    router.patch('/api/canvas/:id/comments/:cid', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id));
+      const c = (await db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', ctx.params.cid, board.id));
       if (!c) throw notFound('Kommentar nicht gefunden');
-      const actor = actorOf(app, ctx);
+      const actor = (await actorOf(app, ctx));
       const mine = !!actor.id && c.author_id === actor.id;
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body?.body !== undefined) {
@@ -719,18 +722,18 @@ export const canvasModule: Module = {
         if (!mine && access === 'view') throw new HttpError(403, 'Nur Lesezugriff auf dieses Board');
         patch.resolved_at = ctx.body.resolved ? now() : null;
       }
-      db.update('canvas_comments', c.id, patch);
-      const out = commentOut(db.get('SELECT * FROM canvas_comments WHERE id = ?', c.id));
+      await db.update('canvas_comments', c.id, patch);
+      const out = commentOut((await db.get('SELECT * FROM canvas_comments WHERE id = ?', c.id)));
       hub.publish(board.id, 'comment', out);
       return out;
     });
-    router.delete('/api/canvas/:id/comments/:cid', 'location', (ctx) => {
-      const { board, access } = loadBoard(app, ctx, ctx.params.id);
-      const c = db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', ctx.params.cid, board.id);
+    router.delete('/api/canvas/:id/comments/:cid', 'location', async (ctx) => {
+      const { board, access } = (await loadBoard(app, ctx, ctx.params.id));
+      const c = (await db.get('SELECT * FROM canvas_comments WHERE id = ? AND board_id = ?', ctx.params.cid, board.id));
       if (!c) throw notFound('Kommentar nicht gefunden');
-      const actor = actorOf(app, ctx);
+      const actor = (await actorOf(app, ctx));
       if (!(actor.id && c.author_id === actor.id) && access !== 'owner') throw new HttpError(403, 'Nur eigene Kommentare löschen');
-      db.run('DELETE FROM canvas_comments WHERE (id = ? OR parent_id = ?) AND board_id = ?', c.id, c.id, board.id);
+      await db.run('DELETE FROM canvas_comments WHERE (id = ? OR parent_id = ?) AND board_id = ?', c.id, c.id, board.id);
       hub.publish(board.id, 'comment-deleted', { id: c.id });
       return { ok: true };
     });

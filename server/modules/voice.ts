@@ -91,17 +91,17 @@ export const voiceModule: Module = {
         };
       });
 
-    const usageOf = (locId: string) => {
+    const usageOf = async (locId: string) => {
       const since = new Date(Date.now() - 30 * 864e5).toISOString().slice(0, 10);
-      const rows = db.all<{ kind: string; calls: number; units: number; ms: number }>('SELECT kind, SUM(calls) calls, SUM(units) units, SUM(ms) ms FROM voice_usage WHERE location_id = ? AND day >= ? GROUP BY kind', locId, since);
+      const rows = (await db.all<{ kind: string; calls: number; units: number; ms: number }>('SELECT kind, SUM(calls) calls, SUM(units) units, SUM(ms) ms FROM voice_usage WHERE location_id = ? AND day >= ? GROUP BY kind', locId, since));
       const by = (k: string) => rows.find((r) => r.kind === k);
       return { days: 30, tts_calls: by('tts')?.calls ?? 0, tts_chars: by('tts')?.units ?? 0, stt_calls: by('stt')?.calls ?? 0, stt_bytes: by('stt')?.units ?? 0, phone_calls: by('phone')?.calls ?? 0, phone_seconds: Math.round((by('phone')?.ms ?? 0) / 1000) };
     };
 
     const percentile = (xs: number[], p: number) => (xs.length ? xs.slice().sort((a, b) => a - b)[Math.min(xs.length - 1, Math.floor((p / 100) * xs.length))] : null);
-    const latencyOf = (locId: string, limit = 60) => {
+    const latencyOf = async (locId: string, limit = 60) => {
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
-      const rows = db.all<any>('SELECT call_sid, n, stt_ms, llm_ms, tts_ms, total_ms, interrupted, transport, at FROM voice_turns WHERE location_id = ? AND at >= ? ORDER BY at DESC LIMIT 500', locId, since);
+      const rows = (await db.all<any>('SELECT call_sid, n, stt_ms, llm_ms, tts_ms, total_ms, interrupted, transport, at FROM voice_turns WHERE location_id = ? AND at >= ? ORDER BY at DESC LIMIT 500', locId, since));
       const col = (k: string) => rows.map((r) => r[k]).filter((v) => typeof v === 'number') as number[];
       const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((a, b) => a + b, 0) / xs.length) : null);
       return {
@@ -118,13 +118,13 @@ export const voiceModule: Module = {
       };
     };
 
-    const settingsOut = (locId: string) => {
-      const cfg = telephonyConfig(app, locId);
-      const problem: string | null = app.services.aiReady ? app.services.aiReady(locId) : 'The AI Assistant module is missing.';
+    const settingsOut = async (locId: string) => {
+      const cfg = (await telephonyConfig(app, locId));
+      const problem: string | null = app.services.aiReady ? (await app.services.aiReady(locId)) : 'The AI Assistant module is missing.';
       const tts = peekConnection(app, locId, 'audio_tts');
       const stt = peekConnection(app, locId, 'stt');
       return {
-        settings: loadVoiceSettings(app, locId),
+        settings: (await loadVoiceSettings(app, locId)),
         connections: { tts: connectionsOf(locId, 'audio_tts'), stt: connectionsOf(locId, 'stt') },
         routed: {
           tts: tts ? { id: tts.connectionId, provider: tts.provider, label: tts.label || tts.provider } : null,
@@ -134,17 +134,17 @@ export const voiceModule: Module = {
           plan: phonePlan(app, locId),
           twilio_ready: !!(cfg.accountSid && cfg.token && cfg.numbers.length),
           agent_ready: !problem,
-          public_https: publicHttps(app.baseUrl()),
+          public_https: publicHttps((await app.baseUrl())),
           base_url: app.baseUrl(),
         },
-        usage: usageOf(locId),
-        latency: latencyOf(locId, 0).summary,
+        usage: (await usageOf(locId)),
+        latency: (await latencyOf(locId, 0)).summary,
         limits: { max_tts_chars: MAX_TTS_CHARS, max_stt_mb: Math.round(MAX_STT_BYTES / 1024 / 1024) },
       };
     };
 
     /** A connection id in the settings must be one this sub-account may use for that capability. */
-    const checkConnections = (locId: string, s: ReturnType<typeof loadVoiceSettings>) => {
+    const checkConnections = (locId: string, s: Awaited<ReturnType<typeof loadVoiceSettings>>) => {
       const tts = new Set(connectionsOf(locId, 'audio_tts').map((c) => c.id));
       const stt = new Set(connectionsOf(locId, 'stt').map((c) => c.id));
       for (const [cid, set, what] of [
@@ -157,12 +157,12 @@ export const voiceModule: Module = {
       }
     };
 
-    router.get('/api/voice/settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/voice/settings', 'location', (ctx) => {
-      const next = cleanVoiceSettings(ctx.body ?? {}, loadVoiceSettings(app, ctx.locationId));
+    router.get('/api/voice/settings', 'location', async (ctx) => (await settingsOut(ctx.locationId)));
+    router.put('/api/voice/settings', 'location', async (ctx) => {
+      const next = cleanVoiceSettings(ctx.body ?? {}, (await loadVoiceSettings(app, ctx.locationId)));
       checkConnections(ctx.locationId, next);
-      db.run('INSERT INTO voice_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
-      return settingsOut(ctx.locationId);
+      await db.run('INSERT INTO voice_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
+      return (await settingsOut(ctx.locationId));
     });
 
     router.get('/api/voice/voices', 'location', async (ctx) => {
@@ -248,7 +248,7 @@ export const voiceModule: Module = {
       const b = ctx.body ?? {};
       let audio: Buffer;
       if (b.upload_id) {
-        const row = db.get<{ file: string }>('SELECT file FROM uploads WHERE id = ? AND location_id = ?', str(b.upload_id, 'Datei', { max: 80 }), ctx.locationId);
+        const row = (await db.get<{ file: string }>('SELECT file FROM uploads WHERE id = ? AND location_id = ?', str(b.upload_id, 'Datei', { max: 80 }), ctx.locationId));
         if (!row || !/^[\w.-]+$/.test(row.file)) throw notFound('File from the media library not found');
         const path = join(app.config.dataDir, 'uploads', row.file);
         if (!existsSync(path)) throw notFound('File is missing on the server');
@@ -275,9 +275,9 @@ export const voiceModule: Module = {
     });
 
     // --- spoken replies of the HyperLevel Agent -----------------------------------------------------------------------------------
-    const prefsOf = (locId: string, userId: string | undefined): VoiceUserPrefs => {
+    const prefsOf = async (locId: string, userId: string | undefined): Promise<VoiceUserPrefs> => {
       if (!userId) return withUserDefaults(null);
-      const row = db.get<{ data: string }>('SELECT data FROM voice_user_prefs WHERE user_id = ? AND location_id = ?', userId, locId);
+      const row = (await db.get<{ data: string }>('SELECT data FROM voice_user_prefs WHERE user_id = ? AND location_id = ?', userId, locId));
       try {
         return withUserDefaults(row ? JSON.parse(row.data) : null);
       } catch {
@@ -289,18 +289,18 @@ export const voiceModule: Module = {
      * voice, e.g. Google "de-DE-Chirp3-HD-Iapetus"; "auto" = the native Jarvis voice of `lang`) only a connection of this sub-account that can speak – `provider` = its first one of that
      * preset. Another sub-account's connection or an unknown id is "not found", never an address of the caller's choosing.
      */
-    const speaker = (ctx: Ctx, b: Record<string, any>): { connectionId: string | null; voice?: string; inherit: boolean } => {
+    const speaker = async (ctx: Ctx, b: Record<string, any>): Promise<{ connectionId: string | null; voice?: string; inherit: boolean }> => {
       const asked = str(b.voice, 'Stimme', { max: 120 });
       if (asked && !VOICE_RE.test(asked)) throw bad('Voice: invalid characters');
       // "auto" is the Jarvis voice of whichever provider ends up speaking (Google: by language, kie.ai: Brian, others: their default)
       const voiceFor = (provider: string | undefined) => (asked === 'auto' ? resolveTtsVoice(asked, b.lang === 'en' ? 'en' : 'de', provider ?? '') : asked);
       const wantConn = str(b.connection_id, 'Connection', { max: 120 });
       const wantProvider = str(b.provider, 'Provider', { max: 40 });
-      const prefs = prefsOf(ctx.locationId, ctx.user?.id);
+      const prefs = (await prefsOf(ctx.locationId, ctx.user?.id));
       const conns = connectionsOf(ctx.locationId, 'audio_tts');
       if (!wantConn && !wantProvider) {
         const connectionId = prefs.connection_id && conns.some((c) => c.id === prefs.connection_id) ? prefs.connection_id : null;
-        const provider = peekConnection(app, ctx.locationId, 'audio_tts', connectionId || loadVoiceSettings(app, ctx.locationId).tts.connection_id || null)?.provider;
+        const provider = peekConnection(app, ctx.locationId, 'audio_tts', connectionId || (await loadVoiceSettings(app, ctx.locationId)).tts.connection_id || null)?.provider;
         return { connectionId, voice: voiceFor(provider) || prefs.voice || undefined, inherit: true };
       }
       let conn: (typeof conns)[number] | undefined;
@@ -315,14 +315,14 @@ export const voiceModule: Module = {
         if (!conn) throw new HttpError(409, `No connection “${presetById(wantProvider)?.label ?? wantProvider}” for speech output; create one under Settings → AI providers.`);
       }
       // the sub-account's saved voice/model belong to its own voice connection – not to another provider's
-      const own = peekConnection(app, ctx.locationId, 'audio_tts', loadVoiceSettings(app, ctx.locationId).tts.connection_id || null)?.connectionId;
+      const own = peekConnection(app, ctx.locationId, 'audio_tts', (await loadVoiceSettings(app, ctx.locationId)).tts.connection_id || null)?.connectionId;
       return { connectionId: conn.id, voice: voiceFor(conn.provider) || undefined, inherit: own === conn.id };
     };
     router.post('/api/voice/speak', 'location', async (ctx) => {
       throttle(ctx, 'speak');
       const b = ctx.body ?? {};
       const text = str(b.text, 'Text', { required: true, max: MAX_TTS_CHARS });
-      const { connectionId, voice, inherit } = speaker(ctx, b);
+      const { connectionId, voice, inherit } = (await speaker(ctx, b));
       // the companion says which language it speaks (kie.ai/ElevenLabs Turbo is told it; otherwise the sub-account's setting)
       const language = b.lang === 'en' || b.lang === 'de' ? b.lang : undefined;
       try {
@@ -334,9 +334,9 @@ export const voiceModule: Module = {
       }
     });
 
-    const prefsOut = (ctx: Ctx) => {
-      const p = prefsOf(ctx.locationId, ctx.user?.id);
-      const s = loadVoiceSettings(app, ctx.locationId);
+    const prefsOut = async (ctx: Ctx) => {
+      const p = (await prefsOf(ctx.locationId, ctx.user?.id));
+      const s = (await loadVoiceSettings(app, ctx.locationId));
       return {
         prefs: p,
         effective: { read_aloud: p.read_aloud ?? s.agent.read_aloud, auto_send: p.auto_send ?? s.agent.auto_send },
@@ -347,11 +347,11 @@ export const voiceModule: Module = {
       };
     };
     router.get('/api/voice/prefs', 'location', (ctx) => prefsOut(ctx));
-    router.put('/api/voice/prefs', 'location', (ctx) => {
+    router.put('/api/voice/prefs', 'location', async (ctx) => {
       if (!ctx.user) throw new HttpError(403, 'Personal settings only exist for signed-in people');
-      const next = cleanUserPrefs(ctx.body ?? {}, prefsOf(ctx.locationId, ctx.user.id));
+      const next = cleanUserPrefs(ctx.body ?? {}, (await prefsOf(ctx.locationId, ctx.user.id)));
       if (next.connection_id && !connectionsOf(ctx.locationId, 'audio_tts').some((c) => c.id === next.connection_id)) throw bad('This connection does not exist or cannot do speech output');
-      db.run('INSERT INTO voice_user_prefs (user_id, location_id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.user.id, ctx.locationId, JSON.stringify(next), now());
+      await db.run('INSERT INTO voice_user_prefs (user_id, location_id, data, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id, location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.user.id, ctx.locationId, JSON.stringify(next), now());
       return prefsOut(ctx);
     });
 
@@ -359,14 +359,14 @@ export const voiceModule: Module = {
     router.post('/api/mobile/voice/transcribe', 'user', async (ctx) => {
       ctx.skipAfterWrite = true;
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const { location_id: _l, ...body } = b;
       return callRoute(app, ctx, 'POST', '/api/voice/transcribe', { locationId: loc.id, body });
     });
     router.post('/api/mobile/voice/speak', 'user', async (ctx) => {
       ctx.skipAfterWrite = true;
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const { location_id: _l, ...body } = b;
       return callRoute(app, ctx, 'POST', '/api/voice/speak?format=json', { locationId: loc.id, body });
     });
@@ -376,17 +376,17 @@ export const voiceModule: Module = {
 
     // --- housekeeping --------------------------------------------------------------------------------------------------
     let lastPrune = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastPrune < 6 * 3600_000) return;
       lastPrune = Date.now();
-      db.run('DELETE FROM voice_turns WHERE at < ?', new Date(Date.now() - 90 * 864e5).toISOString());
-      db.run('DELETE FROM voice_usage WHERE day < ?', new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10));
+      await db.run('DELETE FROM voice_turns WHERE at < ?', new Date(Date.now() - 90 * 864e5).toISOString());
+      await db.run('DELETE FROM voice_usage WHERE day < ?', new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10));
     });
 
     /** Phone modules store turn latency here. */
-    app.services.voiceTurnLog = (locationId: string, callSid: string, transport: string, m: { n: number; stt_ms?: number; llm_ms?: number; tts_ms?: number; total_ms?: number; interrupted?: boolean; at: string }) => {
+    app.services.voiceTurnLog = async (locationId: string, callSid: string, transport: string, m: { n: number; stt_ms?: number; llm_ms?: number; tts_ms?: number; total_ms?: number; interrupted?: boolean; at: string }) => {
       try {
-        db.insert('voice_turns', { id: id(), location_id: locationId, call_sid: callSid, n: m.n, stt_ms: m.stt_ms ?? null, llm_ms: m.llm_ms ?? null, tts_ms: m.tts_ms ?? null, total_ms: m.total_ms ?? null, interrupted: m.interrupted ? 1 : 0, transport, at: m.at });
+        await db.insert('voice_turns', { id: id(), location_id: locationId, call_sid: callSid, n: m.n, stt_ms: m.stt_ms ?? null, llm_ms: m.llm_ms ?? null, tts_ms: m.tts_ms ?? null, total_ms: m.total_ms ?? null, interrupted: m.interrupted ? 1 : 0, transport, at: m.at });
       } catch (e) {
         console.error('[voice] turn log', (e as Error).message);
       }

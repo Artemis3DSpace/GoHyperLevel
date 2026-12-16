@@ -33,12 +33,12 @@ function progressOut(r: any) {
 }
 
 /** The practice sub-account, if it (still) exists. */
-export function sandboxOf(app: App): { id: string; name: string } | null {
-  const row = app.db.get<{ value: string }>(`SELECT value FROM academy_meta WHERE key = 'sandbox'`);
+export async function sandboxOf(app: App): Promise<{ id: string; name: string } | null> {
+  const row = (await app.db.get<{ value: string }>(`SELECT value FROM academy_meta WHERE key = 'sandbox'`));
   if (!row) return null;
-  const loc = app.db.get<{ id: string; name: string }>('SELECT id, name FROM locations WHERE id = ?', row.value);
+  const loc = (await app.db.get<{ id: string; name: string }>('SELECT id, name FROM locations WHERE id = ?', row.value));
   if (!loc) {
-    app.db.run(`DELETE FROM academy_meta WHERE key = 'sandbox'`);
+    await app.db.run(`DELETE FROM academy_meta WHERE key = 'sandbox'`);
     return null;
   }
   return loc;
@@ -80,7 +80,7 @@ const day = (offset: number, hour = 10) => {
 export async function seedSandbox(app: App, locationId: string): Promise<number> {
   const key = `pghl_${token(24)}`;
   const keyId = id();
-  app.db.insert('api_keys', { id: keyId, location_id: locationId, name: 'Akademie (Demo-Daten)', key_hash: sha256(key), prefix: key.slice(0, 10), created_at: now() });
+  await app.db.insert('api_keys', { id: keyId, location_id: locationId, name: 'Akademie (Demo-Daten)', key_hash: sha256(key), prefix: key.slice(0, 10), created_at: now() });
   let ok = 0;
   const call = async (method: string, path: string, body?: unknown): Promise<any> => {
     try {
@@ -203,7 +203,7 @@ export async function seedSandbox(app: App, locationId: string): Promise<number>
       max_score: 100,
     });
   } finally {
-    app.db.run('DELETE FROM api_keys WHERE id = ?', keyId);
+    await app.db.run('DELETE FROM api_keys WHERE id = ?', keyId);
   }
   return ok;
 }
@@ -256,12 +256,12 @@ export const academyModule: Module = {
       if (!ctx.user) throw new HttpError(401, 'Nicht angemeldet');
       return ctx.user;
     };
-    const overview = (ctx: Ctx) => {
+    const overview = async (ctx: Ctx) => {
       const u = user(ctx);
       const tours: Record<string, ReturnType<typeof progressOut>> = {};
-      for (const r of db.all('SELECT * FROM academy_progress WHERE user_id = ?', u.id)) tours[r.tour_id] = progressOut(r);
-      const st = db.get('SELECT tour_id, step FROM academy_state WHERE user_id = ?', u.id);
-      const sb = sandboxOf(app);
+      for (const r of (await db.all('SELECT * FROM academy_progress WHERE user_id = ?', u.id))) tours[r.tour_id] = progressOut(r);
+      const st = (await db.get('SELECT tour_id, step FROM academy_state WHERE user_id = ?', u.id));
+      const sb = (await sandboxOf(app));
       const mine = sb && (u.role === 'admin' || u.locations.includes(sb.id)) ? sb : null;
       return { tours, active: st?.tour_id ? { tour: st.tour_id, step: st.step } : null, sandbox: mine, can_sandbox: u.role === 'admin' };
     };
@@ -269,20 +269,20 @@ export const academyModule: Module = {
     router.get('/api/academy', 'user', overview);
 
     /** Saves where the user is in a tour; `active` marks it as the one running (resumed after a reload). */
-    router.put('/api/academy/tours/:id', 'user', (ctx) => {
+    router.put('/api/academy/tours/:id', 'user', async (ctx) => {
       const u = user(ctx);
       const tid = tourId(ctx.params.id);
       const b = ctx.body ?? {};
       const total = int(b.total, 'Schrittzahl', 1, 999);
       const step = int(b.step ?? 0, 'Schritt', 0, total);
       const done = b.done === true;
-      const cur = db.get('SELECT * FROM academy_progress WHERE user_id = ? AND tour_id = ?', u.id, tid);
+      const cur = (await db.get('SELECT * FROM academy_progress WHERE user_id = ? AND tour_id = ?', u.id, tid));
       const t = now();
       if (!cur) {
-        if (db.get<{ n: number }>('SELECT COUNT(*) n FROM academy_progress WHERE user_id = ?', u.id)!.n >= 500) throw bad('Zu viele Touren');
-        db.insert('academy_progress', { user_id: u.id, tour_id: tid, step, max_step: step, total, done: done ? 1 : 0, started_at: t, updated_at: t, completed_at: done ? t : null });
+        if ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM academy_progress WHERE user_id = ?', u.id))!.n >= 500) throw bad('Zu viele Touren');
+        await db.insert('academy_progress', { user_id: u.id, tour_id: tid, step, max_step: step, total, done: done ? 1 : 0, started_at: t, updated_at: t, completed_at: done ? t : null });
       } else {
-        db.run(
+        await db.run(
           'UPDATE academy_progress SET step = ?, max_step = ?, total = ?, done = ?, updated_at = ?, completed_at = ? WHERE user_id = ? AND tour_id = ?',
           step,
           Math.max(cur.max_step, step),
@@ -294,23 +294,23 @@ export const academyModule: Module = {
           tid,
         );
       }
-      if (b.active === true && !done) db.run('INSERT INTO academy_state (user_id, tour_id, step, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET tour_id = excluded.tour_id, step = excluded.step, updated_at = excluded.updated_at', u.id, tid, step, t);
-      else if (b.active === false || done) db.run('UPDATE academy_state SET tour_id = NULL, updated_at = ? WHERE user_id = ? AND tour_id = ?', t, u.id, tid);
-      return progressOut(db.get('SELECT * FROM academy_progress WHERE user_id = ? AND tour_id = ?', u.id, tid));
+      if (b.active === true && !done) await db.run('INSERT INTO academy_state (user_id, tour_id, step, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET tour_id = excluded.tour_id, step = excluded.step, updated_at = excluded.updated_at', u.id, tid, step, t);
+      else if (b.active === false || done) await db.run('UPDATE academy_state SET tour_id = NULL, updated_at = ? WHERE user_id = ? AND tour_id = ?', t, u.id, tid);
+      return progressOut((await db.get('SELECT * FROM academy_progress WHERE user_id = ? AND tour_id = ?', u.id, tid)));
     });
 
     /** Start a tour over (forget its progress). */
-    router.delete('/api/academy/tours/:id', 'user', (ctx) => {
+    router.delete('/api/academy/tours/:id', 'user', async (ctx) => {
       const u = user(ctx);
       const tid = tourId(ctx.params.id);
-      db.run('DELETE FROM academy_progress WHERE user_id = ? AND tour_id = ?', u.id, tid);
-      db.run('UPDATE academy_state SET tour_id = NULL, updated_at = ? WHERE user_id = ? AND tour_id = ?', now(), u.id, tid);
+      await db.run('DELETE FROM academy_progress WHERE user_id = ? AND tour_id = ?', u.id, tid);
+      await db.run('UPDATE academy_state SET tour_id = NULL, updated_at = ? WHERE user_id = ? AND tour_id = ?', now(), u.id, tid);
       return { ok: true };
     });
 
     /** No tour running any more (closed with ✕ / Esc). */
-    router.delete('/api/academy/active', 'user', (ctx) => {
-      db.run('UPDATE academy_state SET tour_id = NULL, updated_at = ? WHERE user_id = ?', now(), user(ctx).id);
+    router.delete('/api/academy/active', 'user', async (ctx) => {
+      await db.run('UPDATE academy_state SET tour_id = NULL, updated_at = ? WHERE user_id = ?', now(), user(ctx).id);
       return { ok: true };
     });
 
@@ -330,19 +330,19 @@ export const academyModule: Module = {
     });
 
     router.post('/api/academy/sandbox', 'admin', async (ctx) => {
-      const have = sandboxOf(app);
+      const have = (await sandboxOf(app));
       if (have) return { ...have, created: false };
       const loc = createLocation(db, SANDBOX_NAME, 'Europe/Berlin', { email: 'uebung@example.com', website: '' });
-      db.run('INSERT INTO academy_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'sandbox', loc.id);
+      await db.run('INSERT INTO academy_meta (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'sandbox', loc.id);
       const seeded = ctx.body?.demo === false ? 0 : await seedSandbox(app, loc.id);
       return { id: loc.id, name: loc.name, created: true, seeded };
     });
 
-    router.delete('/api/academy/sandbox', 'admin', () => {
-      const sb = sandboxOf(app);
+    router.delete('/api/academy/sandbox', 'admin', async () => {
+      const sb = (await sandboxOf(app));
       if (!sb) throw notFound('Keine Übungs-Firma vorhanden');
-      db.run('DELETE FROM locations WHERE id = ?', sb.id);
-      db.run(`DELETE FROM academy_meta WHERE key = 'sandbox'`);
+      await db.run('DELETE FROM locations WHERE id = ?', sb.id);
+      await db.run(`DELETE FROM academy_meta WHERE key = 'sandbox'`);
       return { ok: true };
     });
   },

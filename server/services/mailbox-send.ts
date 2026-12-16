@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -99,7 +100,7 @@ export interface Prepared {
 }
 
 /** Validates what a person or tool sent and works out the thread headers for a reply. */
-export function prepareMail(app: App, mb: MailboxRow, actor: Actor, input: MailInput): Prepared {
+export async function prepareMail(app: App, mb: MailboxRow, actor: Actor, input: MailInput): Promise<Prepared> {
   let to = addresses(input.to, 'An');
   const cc = addresses(input.cc, 'Cc');
   const bcc = addresses(input.bcc, 'Bcc');
@@ -110,10 +111,10 @@ export function prepareMail(app: App, mb: MailboxRow, actor: Actor, input: MailI
 
   const replyId = typeof input.reply_to_message_id === 'string' ? input.reply_to_message_id : '';
   if (replyId) {
-    const orig = app.db.get<{ id: string; subject: string; direction: string; contact_id: string }>('SELECT id, subject, direction, contact_id FROM messages WHERE id = ? AND location_id = ? AND channel = ?', replyId, actor.locationId, 'email');
+    const orig = (await app.db.get<{ id: string; subject: string; direction: string; contact_id: string }>('SELECT id, subject, direction, contact_id FROM messages WHERE id = ? AND location_id = ? AND channel = ?', replyId, actor.locationId, 'email'));
     if (!orig) throw notFound('Die Nachricht, auf die geantwortet wird, gibt es nicht');
-    const maps = app.db.all<any>('SELECT * FROM mailbox_messages WHERE message_id = ? AND location_id = ? ORDER BY synced_at DESC', replyId, actor.locationId).map((m) => getMap(app, m.mailbox_id, m.remote_id)!);
-    const same = maps.find((m) => m.mailbox_id === mb.id);
+    const maps = (await asyncMap((await app.db.all<any>('SELECT * FROM mailbox_messages WHERE message_id = ? AND location_id = ? ORDER BY synced_at DESC', replyId, actor.locationId)), async (m) => (await getMap(app, m.mailbox_id, m.remote_id))!));
+    const same = (await maps.find((m) => m.mailbox_id === mb.id));
     const ref = same ?? maps[0];
     if (ref?.internet_id) {
       prepared.inReplyTo = ref.internet_id;
@@ -130,7 +131,7 @@ export function prepareMail(app: App, mb: MailboxRow, actor: Actor, input: MailI
       const people = orig.direction === 'in' ? [a?.from, ...(input.reply_all ? [...(a?.to ?? []), ...(a?.cc ?? [])] : [])] : (a?.to ?? []);
       to = people.filter((p): p is MailAddress => !!p?.email && !sameAddress(p.email, own(mb))).filter((p, i, l) => l.findIndex((q) => q.email === p.email) === i);
       if (!to.length) {
-        const c = getContact(app, actor.locationId, orig.contact_id);
+        const c = (await getContact(app, actor.locationId, orig.contact_id));
         if (c?.email) to = [{ email: c.email, name: '' }];
       }
     }
@@ -145,7 +146,7 @@ export function prepareMail(app: App, mb: MailboxRow, actor: Actor, input: MailI
   prepared.text = signed.text;
   prepared.html = `<!doctype html><html><body style="font-family:Arial,sans-serif;font-size:15px;line-height:1.5;color:#1f2937">${signed.html}</body></html>`;
   if (typeof input.contact_id === 'string' && input.contact_id) {
-    if (!getContact(app, actor.locationId, input.contact_id)) throw notFound('Kontakt nicht gefunden');
+    if (!(await getContact(app, actor.locationId, input.contact_id))) throw notFound('Kontakt nicht gefunden');
     prepared.contactId = input.contact_id;
   }
   return prepared;
@@ -170,25 +171,25 @@ function outgoing(app: App, mb: MailboxRow, p: Prepared): OutgoingMail {
 }
 
 /** The contact this mail belongs to: given, the one answered, or the first recipient (created if new). */
-function contactFor(app: App, mb: MailboxRow, actor: Actor, p: Prepared): string {
+async function contactFor(app: App, mb: MailboxRow, actor: Actor, p: Prepared): Promise<string> {
   if (p.contactId) return p.contactId;
   if (p.replyTo) {
-    const c = getContact(app, actor.locationId, p.replyTo.contactId);
+    const c = (await getContact(app, actor.locationId, p.replyTo.contactId));
     if (c && (!c.email || p.to.some((a) => sameAddress(a.email, c.email)))) return c.id;
   }
   const first = p.to[0];
-  return upsertContact(app, actor.locationId, { email: first.email, name: first.name || undefined }, { source: sourceLabel(mb) }).contact.id;
+  return (await upsertContact(app, actor.locationId, { email: first.email, name: first.name || undefined }, { source: sourceLabel(mb) })).contact.id;
 }
 
 const attachmentInfo = (files: Attachment[]) => files.map((f) => ({ id: '', name: f.filename, type: f.contentType, size: f.content.length, inline: false }));
 
 /** The message row and mapping for a mail we sent or saved as a draft. */
-function record(app: App, mb: MailboxRow, actor: Actor, p: Prepared, ref: SentRef, kind: 'sent' | 'draft', messageId = id()) {
+async function record(app: App, mb: MailboxRow, actor: Actor, p: Prepared, ref: SentRef, kind: 'sent' | 'draft', messageId = id()) {
   const { db } = app;
-  const contactId = contactFor(app, mb, actor, p);
-  const conversationId = getOrCreateConversation(app, actor.locationId, contactId);
+  const contactId = (await contactFor(app, mb, actor, p));
+  const conversationId = (await getOrCreateConversation(app, actor.locationId, contactId));
   const at = now();
-  db.insert('messages', {
+  await db.insert('messages', {
     id: messageId,
     location_id: actor.locationId,
     conversation_id: conversationId,
@@ -242,14 +243,14 @@ export interface SendResult {
 /** Sends now, or stores the mail for `send_at` (the background job sends it). */
 export async function sendMail(app: App, mb: MailboxRow, actor: Actor, input: MailInput): Promise<SendResult> {
   needSend(mb);
-  const prepared = prepareMail(app, mb, actor, input);
+  const prepared = (await prepareMail(app, mb, actor, input));
   if (input.send_at !== undefined && input.send_at !== null && input.send_at !== '') {
     const at = Date.parse(String(input.send_at));
     if (Number.isNaN(at)) throw bad('Sendezeit ungültig');
     if (at < Date.now() + 30_000) throw bad('Die Sendezeit muss mindestens 30 Sekunden in der Zukunft liegen');
     if (at > Date.now() + MAX_SCHEDULE_MS) throw bad('Geplantes Senden geht höchstens 90 Tage im Voraus');
     const sid = id();
-    app.db.insert('mailbox_scheduled', { id: sid, mailbox_id: mb.id, location_id: actor.locationId, user_id: actor.userId, send_at: new Date(at).toISOString(), input: { ...input, send_at: undefined }, status: 'pending', attempts: 0, created_at: now() });
+    await app.db.insert('mailbox_scheduled', { id: sid, mailbox_id: mb.id, location_id: actor.locationId, user_id: actor.userId, send_at: new Date(at).toISOString(), input: { ...input, send_at: undefined }, status: 'pending', attempts: 0, created_at: now() });
     return { status: 'scheduled', scheduled_id: sid, send_at: new Date(at).toISOString() };
   }
   // Opt-in per mailbox (and the sub-account's own switch): the same pixel and tracked links as campaign mail, through the
@@ -257,10 +258,10 @@ export async function sendMail(app: App, mb: MailboxRow, actor: Actor, input: Ma
   const messageId = id();
   const mail = outgoing(app, mb, prepared);
   if (mb.track_engagement && input.track !== false && app.services.instrumentEmail) {
-    mail.html = app.services.instrumentEmail({ locationId: actor.locationId, messageId, contactId: prepared.contactId ?? '', html: mail.html });
+    mail.html = (await app.services.instrumentEmail({ locationId: actor.locationId, messageId, contactId: prepared.contactId ?? '', html: mail.html }));
   }
   const ref = await apiFor(app, mb).send(mail);
-  const rec = record(app, mb, actor, prepared, ref, 'sent', messageId);
+  const rec = (await record(app, mb, actor, prepared, ref, 'sent', messageId));
   return { status: 'sent', message_id: rec.messageId, conversation_id: rec.conversationId, contact_id: rec.contactId, thread_id: ref.threadId };
 }
 
@@ -300,27 +301,27 @@ export async function runScheduled(app: App, limit = 5): Promise<number> {
   // A send the process did not live to write down (crash, restart while Gmail/Outlook had it): the mail may be out – it is never sent
   // again automatically, but marked failed with the note to look in "Gesendet" (like a send whose answer got lost, see below).
   // `sent_at` holds the claim time while a row is 'sending'; rows claimed before that was written fall back to their send time.
-  const stale = db.all<{ id: string }>(`SELECT id FROM mailbox_scheduled WHERE status = 'sending' AND COALESCE(sent_at, send_at) < ?`, new Date(Date.now() - SENDING_STALE_MS).toISOString());
+  const stale = (await db.all<{ id: string }>(`SELECT id FROM mailbox_scheduled WHERE status = 'sending' AND COALESCE(sent_at, send_at) < ?`, new Date(Date.now() - SENDING_STALE_MS).toISOString()));
   for (const r of stale) {
-    if (!inFlight.has(r.id)) db.run(`UPDATE mailbox_scheduled SET status = 'failed', error = ?, sent_at = NULL WHERE id = ? AND status = 'sending'`, `Versand unterbrochen (Neustart) – ${MAYBE_SENT}`, r.id);
+    if (!inFlight.has(r.id)) await db.run(`UPDATE mailbox_scheduled SET status = 'failed', error = ?, sent_at = NULL WHERE id = ? AND status = 'sending'`, `Versand unterbrochen (Neustart) – ${MAYBE_SENT}`, r.id);
   }
-  const due = db.all<any>(`SELECT * FROM mailbox_scheduled WHERE status = 'pending' AND send_at <= ? ORDER BY send_at LIMIT ?`, now(), limit);
+  const due = (await db.all<any>(`SELECT * FROM mailbox_scheduled WHERE status = 'pending' AND send_at <= ? ORDER BY send_at LIMIT ?`, now(), limit));
   let sent = 0;
   for (const row of due) {
     // Claim it: another run (or a second process) must not send it twice.
-    if (!db.run(`UPDATE mailbox_scheduled SET status = 'sending', sent_at = ? WHERE id = ? AND status = 'pending'`, now(), row.id).changes) continue;
+    if (!(await db.run(`UPDATE mailbox_scheduled SET status = 'sending', sent_at = ? WHERE id = ? AND status = 'pending'`, now(), row.id)).changes) continue;
     inFlight.add(row.id);
     try {
-      const mb = getMailbox(app, row.mailbox_id);
+      const mb = (await getMailbox(app, row.mailbox_id));
       if (!mb) throw new Error('Das Postfach wurde getrennt');
       // The same rule as when it was scheduled: the sub-account's mailbox, or the person's own.
       const allowed = mb.scope === 'location' ? mb.location_id === row.location_id : !!row.user_id && mb.owner_user_id === row.user_id;
       if (!allowed) throw new Error('Kein Zugriff mehr auf dieses Postfach');
-      if (row.user_id && !db.get('SELECT id FROM users WHERE id = ?', row.user_id)) throw new Error('Der Absender existiert nicht mehr');
+      if (row.user_id && !(await db.get('SELECT id FROM users WHERE id = ?', row.user_id))) throw new Error('Der Absender existiert nicht mehr');
       const input = JSON.parse(row.input);
       const res = await sendMail(app, mb, { locationId: row.location_id, userId: row.user_id }, input);
-      db.run(`UPDATE mailbox_scheduled SET status = 'sent', sent_at = ?, message_id = ?, error = NULL WHERE id = ?`, now(), res.message_id ?? null, row.id);
-      app.services.audit?.({ action: 'mail.send.scheduled', summary: `${mb.name}: ${String(input.subject ?? '').slice(0, 120)}`, locationId: row.location_id, entityId: row.id, userId: row.user_id });
+      await db.run(`UPDATE mailbox_scheduled SET status = 'sent', sent_at = ?, message_id = ?, error = NULL WHERE id = ?`, now(), res.message_id ?? null, row.id);
+      await app.services.audit?.({ action: 'mail.send.scheduled', summary: `${mb.name}: ${String(input.subject ?? '').slice(0, 120)}`, locationId: row.location_id, entityId: row.id, userId: row.user_id });
       sent++;
     } catch (e) {
       const attempts = Number(row.attempts) + 1;
@@ -328,7 +329,7 @@ export async function runScheduled(app: App, limit = 5): Promise<number> {
       const unsure = e instanceof MailError && e.unknownOutcome;
       const final = unsure || attempts >= MAX_TRIES || (e instanceof HttpError && e.status < 500) || (e instanceof MailError && !e.transient);
       const error = unsure ? `${(e as Error).message.slice(0, 160)} – ${MAYBE_SENT}` : (e as Error).message.slice(0, 300);
-      db.run('UPDATE mailbox_scheduled SET status = ?, attempts = ?, error = ?, send_at = ?, sent_at = NULL WHERE id = ?', final ? 'failed' : 'pending', attempts, error, final ? row.send_at : new Date(Date.now() + RETRY_MS).toISOString(), row.id);
+      await db.run('UPDATE mailbox_scheduled SET status = ?, attempts = ?, error = ?, send_at = ?, sent_at = NULL WHERE id = ?', final ? 'failed' : 'pending', attempts, error, final ? row.send_at : new Date(Date.now() + RETRY_MS).toISOString(), row.id);
     } finally {
       inFlight.delete(row.id);
     }
@@ -338,40 +339,40 @@ export async function runScheduled(app: App, limit = 5): Promise<number> {
 
 // --- drafts ------------------------------------------------------------------------------------------------
 
-function draftMap(app: App, mb: MailboxRow, actor: Actor, messageId: string): MapRow {
-  const row = app.db.get<{ remote_id: string }>(`SELECT remote_id FROM mailbox_messages WHERE mailbox_id = ? AND message_id = ? AND location_id = ? AND folder = 'drafts'`, mb.id, messageId, actor.locationId);
-  const map = row ? getMap(app, mb.id, row.remote_id) : undefined;
+async function draftMap(app: App, mb: MailboxRow, actor: Actor, messageId: string): Promise<MapRow> {
+  const row = (await app.db.get<{ remote_id: string }>(`SELECT remote_id FROM mailbox_messages WHERE mailbox_id = ? AND message_id = ? AND location_id = ? AND folder = 'drafts'`, mb.id, messageId, actor.locationId));
+  const map = row ? (await getMap(app, mb.id, row.remote_id)) : undefined;
   if (!map) throw notFound('Entwurf nicht gefunden');
   return map;
 }
 
 export async function createDraft(app: App, mb: MailboxRow, actor: Actor, input: MailInput) {
   needSend(mb);
-  const prepared = prepareMail(app, mb, actor, input);
+  const prepared = (await prepareMail(app, mb, actor, input));
   const ref = await apiFor(app, mb).createDraft(outgoing(app, mb, prepared));
-  const rec = record(app, mb, actor, prepared, ref, 'draft');
+  const rec = (await record(app, mb, actor, prepared, ref, 'draft'));
   return { message_id: rec.messageId, conversation_id: rec.conversationId, contact_id: rec.contactId, thread_id: ref.threadId };
 }
 
 /** Gmail gives an edited draft a new message id: the mapping and the message follow it. */
-function rekey(app: App, mb: MailboxRow, map: MapRow, ref: SentRef) {
+async function rekey(app: App, mb: MailboxRow, map: MapRow, ref: SentRef) {
   if (ref.id === map.remote_id) return;
-  app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
-  app.db.run('UPDATE messages SET external_id = ? WHERE id = ?', externalId(mb.id, ref.id), map.message_id);
+  await app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
+  await app.db.run('UPDATE messages SET external_id = ? WHERE id = ?', externalId(mb.id, ref.id), map.message_id);
 }
 
 export async function updateDraft(app: App, mb: MailboxRow, actor: Actor, messageId: string, input: MailInput) {
   needSend(mb);
-  const map = draftMap(app, mb, actor, messageId);
-  const prepared = prepareMail(app, mb, actor, input);
+  const map = (await draftMap(app, mb, actor, messageId));
+  const prepared = (await prepareMail(app, mb, actor, input));
   const out = outgoing(app, mb, prepared);
   // The thread of the draft stays what it was (a draft does not move to another conversation).
   out.threadId = out.threadId ?? (map.thread_id || undefined);
   const ref = await apiFor(app, mb).updateDraft({ id: map.remote_id, draftId: map.draft_id }, out);
-  app.db.tx(() => {
+  await app.db.tx(async () => {
     rekey(app, mb, map, ref);
-    app.db.run('UPDATE messages SET subject = ?, body = ?, provider_id = ? WHERE id = ?', prepared.subject.slice(0, 300), prepared.text.slice(0, 100_000), ref.internetId ? `<${ref.internetId}>` : null, map.message_id);
-    saveMap(app, { ...map, remote_id: ref.id, thread_id: ref.threadId || map.thread_id, internet_id: ref.internetId || map.internet_id, draft_id: ref.draftId || map.draft_id, attachments: prepared.attachments.length ? attachmentInfo(prepared.attachments) : map.attachments, addrs: { from: map.addrs.from, to: prepared.to, cc: prepared.cc }, synced_at: now() });
+    await app.db.run('UPDATE messages SET subject = ?, body = ?, provider_id = ? WHERE id = ?', prepared.subject.slice(0, 300), prepared.text.slice(0, 100_000), ref.internetId ? `<${ref.internetId}>` : null, map.message_id);
+    await saveMap(app, { ...map, remote_id: ref.id, thread_id: ref.threadId || map.thread_id, internet_id: ref.internetId || map.internet_id, draft_id: ref.draftId || map.draft_id, attachments: prepared.attachments.length ? attachmentInfo(prepared.attachments) : map.attachments, addrs: { from: map.addrs.from, to: prepared.to, cc: prepared.cc }, synced_at: now() });
     refreshPreview(app, map.conversation_id);
   });
   return { message_id: map.message_id, conversation_id: map.conversation_id };
@@ -379,27 +380,27 @@ export async function updateDraft(app: App, mb: MailboxRow, actor: Actor, messag
 
 export async function sendDraft(app: App, mb: MailboxRow, actor: Actor, messageId: string) {
   needSend(mb);
-  const map = draftMap(app, mb, actor, messageId);
+  const map = (await draftMap(app, mb, actor, messageId));
   const sent = await apiFor(app, mb).sendDraft({ id: map.remote_id, draftId: map.draft_id });
-  app.db.tx(() => {
+  await app.db.tx(async () => {
     // The mail now has the time it was sent, not the time the draft was started.
-    app.db.run(`UPDATE messages SET status = 'sent', created_at = ?, external_id = ? WHERE id = ?`, now(), externalId(mb.id, sent.id || map.remote_id), map.message_id);
-    if (sent.id && sent.id !== map.remote_id) app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
-    saveMap(app, { ...map, remote_id: sent.id || map.remote_id, thread_id: sent.threadId || map.thread_id, folder: 'sent', draft_id: '', synced_at: now() });
+    await app.db.run(`UPDATE messages SET status = 'sent', created_at = ?, external_id = ? WHERE id = ?`, now(), externalId(mb.id, sent.id || map.remote_id), map.message_id);
+    if (sent.id && sent.id !== map.remote_id) await app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
+    await saveMap(app, { ...map, remote_id: sent.id || map.remote_id, thread_id: sent.threadId || map.thread_id, folder: 'sent', draft_id: '', synced_at: now() });
     refreshPreview(app, map.conversation_id);
   });
-  const subject = app.db.get<{ subject: string; contact_id: string }>('SELECT subject, contact_id FROM messages WHERE id = ?', map.message_id);
+  const subject = (await app.db.get<{ subject: string; contact_id: string }>('SELECT subject, contact_id FROM messages WHERE id = ?', map.message_id));
   if (subject) logActivity(app, actor.locationId, subject.contact_id, 'email.sent', `E-Mail über Postfach gesendet: ${subject.subject}`.slice(0, 200));
   return { message_id: map.message_id, conversation_id: map.conversation_id, status: 'sent' as const };
 }
 
 export async function deleteDraft(app: App, mb: MailboxRow, actor: Actor, messageId: string) {
   if (!mb.enabled) throw new HttpError(409, 'Dieses Postfach ist ausgeschaltet');
-  const map = draftMap(app, mb, actor, messageId);
+  const map = (await draftMap(app, mb, actor, messageId));
   await apiFor(app, mb).deleteDraft({ id: map.remote_id, draftId: map.draft_id });
-  app.db.tx(() => {
-    app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
-    if (!app.db.get('SELECT 1 AS x FROM mailbox_messages WHERE message_id = ?', map.message_id)) app.db.run(`DELETE FROM messages WHERE id = ? AND status = 'draft'`, map.message_id);
+  await app.db.tx(async () => {
+    await app.db.run('DELETE FROM mailbox_messages WHERE mailbox_id = ? AND remote_id = ?', mb.id, map.remote_id);
+    if (!(await app.db.get('SELECT 1 AS x FROM mailbox_messages WHERE message_id = ?', map.message_id))) await app.db.run(`DELETE FROM messages WHERE id = ? AND status = 'draft'`, map.message_id);
     refreshPreview(app, map.conversation_id);
   });
   return { ok: true };

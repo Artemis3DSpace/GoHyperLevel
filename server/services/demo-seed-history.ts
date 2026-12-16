@@ -140,8 +140,8 @@ export function seedSubscriptions(k: Kit, products: any[], jobs: Job[]) {
 }
 
 /** Sets the dates of a deal the way a lived-in pipeline has them (and remembers it for the final backdating). */
-function dateDeal(k: Kit, dealId: string, created: string, closed: string | null, stageChanged: string) {
-  k.app.db.run('UPDATE opportunities SET created_at = ?, updated_at = ?, stage_changed_at = ?, closed_at = ? WHERE id = ?', created, closed ?? stageChanged, stageChanged, closed, dealId);
+async function dateDeal(k: Kit, dealId: string, created: string, closed: string | null, stageChanged: string) {
+  await k.app.db.run('UPDATE opportunities SET created_at = ?, updated_at = ?, stage_changed_at = ?, closed_at = ? WHERE id = ?', created, closed ?? stageChanged, stageChanged, closed, dealId);
   k.dated.add(dealId);
 }
 
@@ -179,7 +179,7 @@ export async function seedDealHistory(k: Kit, pipe: any, deals: DealRef[]) {
         ...(status === 'open' ? { expected_close_date: k.ymd(int(k, 3, 60)) } : {}),
       });
       if (!o?.id) continue;
-      dateDeal(k, o.id, created, closed, closed ?? new Date(Math.min(Date.parse(created) + int(k, 0, back) * DAY, limit)).toISOString());
+      await dateDeal(k, o.id, created, closed, closed ?? new Date(Math.min(Date.parse(created) + int(k, 0, back) * DAY, limit)).toISOString());
       deals.push({ id: o.id, name, value, status });
     }
   }
@@ -231,7 +231,7 @@ export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job
     if (!o?.id) continue;
     const created = plusDays(startIso, -int(k, 7, 21));
     const endIso = ended ? k.inDays(-endBack, 12) : null;
-    dateDeal(k, o.id, created, ended && lostForGood ? endIso : ended ? null : startIso, endIso ?? startIso);
+    await dateDeal(k, o.id, created, ended && lostForGood ? endIso : ended ? null : startIso, endIso ?? startIso);
     refs.push({ id: o.id, name, value, status: ended ? (lostForGood ? 'lost' : 'open') : 'won' });
   }
 
@@ -250,7 +250,7 @@ export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job
       if (!o?.id) continue;
       const back = tag === TAG.trial ? int(k, 1, 12) : int(k, 3, 70);
       const created = k.inDays(-back, 10);
-      dateDeal(k, o.id, created, null, created);
+      await dateDeal(k, o.id, created, null, created);
       refs.push({ id: o.id, name, value, status: 'open' });
     }
   }
@@ -261,7 +261,7 @@ export async function seedSaasBook(k: Kit, products: any[], pipe: any, jobs: Job
     if (!o?.id) continue;
     const back = 20 + i * 41;
     const created = k.inDays(-back, 10);
-    dateDeal(k, o.id, created, new Date(Math.min(Date.parse(created) + 16 * DAY, today)).toISOString(), plusDays(created, 16));
+    await dateDeal(k, o.id, created, new Date(Math.min(Date.parse(created) + 16 * DAY, today)).toISOString(), plusDays(created, 16));
     refs.push({ id: o.id, name, value: 0, status: 'lost' });
   }
   // one-off revenue besides the subscriptions (onboarding, training) is part of seedRevenueHistory

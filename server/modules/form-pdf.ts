@@ -24,10 +24,10 @@ const parse = (v: string) => {
 };
 const answerText = (v: unknown): string => (Array.isArray(v) ? v.map(String).join(', ') : v === null || v === undefined ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v));
 
-export function submissionPdf(app: App, sub: Row): Buffer {
-  const form = app.db.get<{ name: string }>('SELECT name FROM forms WHERE id = ?', sub.form_id);
-  const loc = app.location(sub.location_id)!;
-  const contact = sub.contact_id ? app.db.get<any>('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ?', sub.contact_id) : undefined;
+export async function submissionPdf(app: App, sub: Row): Promise<Buffer> {
+  const form = (await app.db.get<{ name: string }>('SELECT name FROM forms WHERE id = ?', sub.form_id));
+  const loc = (await app.location(sub.location_id))!;
+  const contact = sub.contact_id ? (await app.db.get<any>('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ?', sub.contact_id)) : undefined;
   const data = parse(sub.data) as Record<string, unknown>;
   const meta = parse(sub.meta) as Record<string, unknown>;
   const L = 60;
@@ -109,19 +109,19 @@ export const formPdfModule: Module = {
   name: 'form-pdf',
   register(app) {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...FORM_TOOLS];
-    app.router.get('/api/forms/:id/submissions/:sid/pdf', 'location', (ctx) => {
-      const sub = app.db.get<Row>('SELECT * FROM form_submissions WHERE id = ? AND form_id = ? AND location_id = ?', ctx.params.sid, ctx.params.id, ctx.locationId);
+    app.router.get('/api/forms/:id/submissions/:sid/pdf', 'location', async (ctx) => {
+      const sub = (await app.db.get<Row>('SELECT * FROM form_submissions WHERE id = ? AND form_id = ? AND location_id = ?', ctx.params.sid, ctx.params.id, ctx.locationId));
       if (!sub) throw notFound('Einsendung nicht gefunden');
       const day = sub.created_at.slice(0, 10);
       return {
         __raw: true,
         status: 200,
         headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="einsendung-${day}-${sub.id.slice(0, 8)}.pdf"`, 'cache-control': 'private, no-store' },
-        body: submissionPdf(app, sub),
+        body: (await submissionPdf(app, sub)),
       };
     });
-    app.router.get('/api/forms/:id/submissions/:sid', 'location', (ctx) => {
-      const sub = app.db.get<Row>('SELECT * FROM form_submissions WHERE id = ? AND form_id = ? AND location_id = ?', ctx.params.sid, ctx.params.id, ctx.locationId);
+    app.router.get('/api/forms/:id/submissions/:sid', 'location', async (ctx) => {
+      const sub = (await app.db.get<Row>('SELECT * FROM form_submissions WHERE id = ? AND form_id = ? AND location_id = ?', ctx.params.sid, ctx.params.id, ctx.locationId));
       if (!sub) throw notFound('Einsendung nicht gefunden');
       return { ...sub, data: parse(sub.data), meta: parse(sub.meta), pdf_url: `/api/forms/${sub.form_id}/submissions/${sub.id}/pdf` };
     });

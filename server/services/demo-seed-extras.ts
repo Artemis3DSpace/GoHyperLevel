@@ -76,16 +76,16 @@ export async function seedInboxExtras(k: Kit) {
   ];
   for (const [i, [text, answer]] of lines.entries()) {
     const c = k.contact(i * 4 + 3);
-    await k.step('whatsapp', () => {
-      const conv = getOrCreateConversation(k.app, k.L, c.id);
-      const msg = (direction: 'in' | 'out', body: string) =>
-        db.insert('messages', { id: id(), location_id: k.L, conversation_id: conv, contact_id: c.id, channel: 'whatsapp', direction, subject: '', body, status: direction === 'in' ? 'received' : 'logged', error: '', source: direction === 'in' ? 'eingehend' : 'Demo', created_at: now() });
+    await k.step('whatsapp', async () => {
+      const conv = (await getOrCreateConversation(k.app, k.L, c.id));
+      const msg = async (direction: 'in' | 'out', body: string) =>
+        (await db.insert('messages', { id: id(), location_id: k.L, conversation_id: conv, contact_id: c.id, channel: 'whatsapp', direction, subject: '', body, status: direction === 'in' ? 'received' : 'logged', error: '', source: direction === 'in' ? 'eingehend' : 'Demo', created_at: now() }));
       msg('in', text);
       if (answer) msg('out', answer);
-      db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + ? WHERE id = ?', now(), (answer || text).slice(0, 120), answer ? 0 : 1, conv);
+      await db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + ? WHERE id = ?', now(), (answer || text).slice(0, 120), answer ? 0 : 1, conv);
     });
   }
-  const convs = db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? ORDER BY last_message_at DESC LIMIT 3', k.L);
+  const convs = (await db.all<{ id: string }>('SELECT id FROM conversations WHERE location_id = ? ORDER BY last_message_at DESC LIMIT 3', k.L));
   const notes = ['Interne Notiz: Kunde bevorzugt Callbacke am Vormittag.', 'Quote sent – follow up in three days.', 'Please reissue the invoice with the order number.'];
   for (const [i, c] of convs.entries()) await k.call('POST', `/api/inbox/conversations/${c.id}/notes`, { body: notes[i % notes.length] });
 }
@@ -139,7 +139,7 @@ export async function seedProject(k: Kit) {
   if (!p?.id) return;
   for (const [title, start, days, milestone] of pm.tasks ?? [])
     await k.call('POST', '/api/pm/tasks', { project_id: p.id, title, start_at: k.ymd(start), due_at: k.ymd(start + days - 1), ...(milestone ? { milestone: true } : {}) });
-  const tasks = k.app.db.all<{ id: string; title: string }>('SELECT id, title FROM tasks WHERE project_id = ? AND parent_id IS NULL ORDER BY start_at LIMIT 6', p.id);
+  const tasks = (await k.app.db.all<{ id: string; title: string }>('SELECT id, title FROM tasks WHERE project_id = ? AND parent_id IS NULL ORDER BY start_at LIMIT 6', p.id));
   // a couple of tasks already done, so the chart shows progress
   for (const t of tasks.slice(0, 2)) await k.call('PATCH', `/api/pm/tasks/${t.id}`, { done: true });
   for (let i = 0; i < 8 && tasks.length; i++) {
@@ -181,14 +181,14 @@ export async function seedWebinar(k: Kit) {
   if (!w?.id) return;
   for (let i = 0; i < 16; i++) await k.call('POST', `/api/webinars/${w.id}/registrations`, { contact_id: k.contact(i + 7).id });
   // The sessions lie in the past weeks, most people watched (part of) it – and no "starts now" reminders go out after each reset.
-  await k.step('webinar sessions', () => {
+  await k.step('webinar sessions', async () => {
     const db = k.app.db;
     const today = Math.min(Date.parse(k.inDays(0, 9)), k.nowMs - 60_000);
-    db.tx(() => {
-      for (const [i, r] of db.all<{ id: string }>('SELECT id FROM webinar_registrations WHERE webinar_id = ? ORDER BY rowid', w.id).entries()) {
+    await db.tx(async () => {
+      for (const [i, r] of (await db.all<{ id: string }>('SELECT id FROM webinar_registrations WHERE webinar_id = ? ORDER BY rowid', w.id)).entries()) {
         const session = today - (3 + ((i * 7) % 52)) * 864e5 + 10 * 3600e3;
         const watched = i % 5 === 1 || i % 7 === 3 ? 0 : 0.35 + k.aux() * 0.65;
-        db.run(
+        await db.run(
           'UPDATE webinar_registrations SET session_start = ?, created_at = ?, attended_at = ?, watched_s = ?, watch_pct = ? WHERE id = ?',
           new Date(session).toISOString(),
           new Date(session - (1 + (i % 6)) * 864e5).toISOString(),
@@ -211,7 +211,7 @@ export async function seedStore(k: Kit, products: any[]) {
     ['paid', 'delivered'], ['paid', 'delivered'], ['paid', 'shipped'], ['paid', 'shipped'], ['paid', 'processing'], ['paid', 'unfulfilled'],
     ['paid', 'delivered'], ['pending', 'unfulfilled'], ['refunded', 'cancelled'], ['paid', 'delivered'], ['paid', 'delivered'], ['paid', 'unfulfilled'],
   ];
-  await k.step('store orders', () => {
+  await k.step('store orders', async () => {
     const db = k.app.db;
     for (const [i, [status, fulfilment]] of states.entries()) {
       const c = k.contact(i * 2 + 1);
@@ -223,8 +223,8 @@ export async function seedStore(k: Kit, products: any[]) {
       const goods = lines.reduce((n, l) => n + l.total_cents, 0);
       const shipping = goods >= 4000 ? 0 : 490;
       const created = k.inDays(-(2 + i * 7), 10 + (i % 8));
-      const seq = db.get<{ seq: number }>('UPDATE store_settings SET seq = seq + 1 WHERE location_id = ? RETURNING seq', k.L)?.seq ?? 1000 + i;
-      db.insert('store_orders', {
+      const seq = (await db.get<{ seq: number }>('UPDATE store_settings SET seq = seq + 1 WHERE location_id = ? RETURNING seq', k.L))?.seq ?? 1000 + i;
+      await db.insert('store_orders', {
         id: id(), location_id: k.L, number: `B-${seq}`, token: token(18), contact_id: c.id, email: c.email, name: SALUTATION(c), phone: c.phone ?? '',
         address: { company: '', street: `Hafenweg ${i + 2}`, postal_code: '24103', city: 'Kiel', country: 'DE' },
         items: lines, invoice_items: [], tax_mode: 'standard', shipping: { id: 'standard', name: 'Standardversand', price_cents: shipping },

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { isRelay } from '../core/app.js';
 import { HttpError, notFound, redirect, str, type Ctx, type RawResult, type User } from '../core/http.js';
@@ -130,23 +131,23 @@ export const mcpOAuthModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    const audit = (a: Json) => app.services.audit?.(a);
+    const audit = async (a: Json) => (await app.services.audit?.(a));
 
     // --- origins ------------------------------------------------------------------------
     /** The app's own addresses (main + live agency domain); a request on one of them gets its own origin in metadata. */
-    const origins = () => [...new Set([app.config.baseUrl, app.services.publicBaseUrl?.()].filter(Boolean).map((o: string) => o.replace(/\/$/, '')))];
-    const originOf = (ctx: Ctx) => {
+    const origins = async () => [...new Set([app.config.baseUrl, (await app.services.publicBaseUrl?.())].filter(Boolean).map((o: string) => o.replace(/\/$/, '')))];
+    const originOf = async (ctx: Ctx) => {
       const host = String(ctx.req.headers.host ?? '').toLowerCase();
-      return origins().find((o) => new URL(o).host === host) ?? app.baseUrl();
+      return (await origins()).find((o) => new URL(o).host === host) ?? app.baseUrl();
     };
-    const brandName = () => getBranding(app).name || 'HyperLevel';
+    const brandName = async () => (await getBranding(app)).name || 'HyperLevel';
     app.services.brandName = brandName;
     /** `resource` (RFC 8707) must name our MCP endpoint on one of our hosts. */
-    const resourceOk = (ctx: Ctx, r: unknown) => {
+    const resourceOk = async (ctx: Ctx, r: unknown) => {
       if (r === undefined || r === null || r === '') return true;
       try {
         const u = new URL(String(r));
-        const hosts = new Set([...origins().map((o) => new URL(o).host), String(ctx.req.headers.host ?? '').toLowerCase()]);
+        const hosts = new Set([...(await origins()).map((o) => new URL(o).host), String(ctx.req.headers.host ?? '').toLowerCase()]);
         return hosts.has(u.host) && ['/mcp', '/mcp/', '/'].includes(u.pathname) && !u.hash;
       } catch {
         return false;
@@ -154,17 +155,17 @@ export const mcpOAuthModule: Module = {
     };
 
     // --- discovery ----------------------------------------------------------------------
-    const prm = (ctx: Ctx) => json(200, protectedResourceMetadata(originOf(ctx), brandName()), { 'cache-control': 'public, max-age=3600' });
-    const asm = (ctx: Ctx) => json(200, authServerMetadata(originOf(ctx)), { 'cache-control': 'public, max-age=3600' });
+    const prm = async (ctx: Ctx) => json(200, protectedResourceMetadata((await originOf(ctx)), (await brandName())), { 'cache-control': 'public, max-age=3600' });
+    const asm = async (ctx: Ctx) => json(200, authServerMetadata((await originOf(ctx))), { 'cache-control': 'public, max-age=3600' });
     router.get('/.well-known/oauth-protected-resource', 'public', prm);
     router.get('/.well-known/oauth-protected-resource/mcp', 'public', prm);
     router.get('/.well-known/oauth-authorization-server', 'public', asm);
     const preflight = (): RawResult => ({ __raw: true, status: 204, headers: { ...CORS, 'access-control-max-age': '86400' }, body: '' });
     for (const p of ['/.well-known/oauth-protected-resource', '/.well-known/oauth-protected-resource/mcp', '/.well-known/oauth-authorization-server', '/oauth/register', '/oauth/token', '/oauth/revoke']) router.add('OPTIONS', p, 'public', preflight);
-    app.services.mcpChallenge = (ctx: Ctx, error?: string) => challengeHeader(originOf(ctx), error);
+    app.services.mcpChallenge = async (ctx: Ctx, error?: string) => challengeHeader((await originOf(ctx)), error);
 
     // --- dynamic client registration ----------------------------------------------------
-    router.post('/oauth/register', 'public', (ctx) => {
+    router.post('/oauth/register', 'public', async (ctx) => {
       if (limited('register', ctx.ip)) return oauthError(429, 'slow_down', 'Zu viele Registrierungen – bitte später erneut versuchen');
       const meta = cleanClientMeta(ctx.body);
       if (!meta.ok) return oauthError(400, meta.error, meta.description);
@@ -172,8 +173,8 @@ export const mcpOAuthModule: Module = {
       const clientId = `ghc_${token(18)}`;
       const secret = m.token_endpoint_auth_method === 'none' ? null : `ghs_${token(32)}`;
       const at = now();
-      db.insert('mcp_oauth_clients', { id: clientId, name: m.client_name, redirect_uris: JSON.stringify(m.redirect_uris), grant_types: JSON.stringify(m.grant_types), auth_method: m.token_endpoint_auth_method, secret_hash: secret ? sha256(secret) : null, client_uri: m.client_uri, scope: m.scope, created_ip: ctx.ip, created_at: at });
-      audit({ ctx, action: 'mcp_oauth.client.register', summary: `${m.client_name} → ${m.redirect_uris.map((u) => redirectLabel(u).host).join(', ')}`, entityId: clientId, actor: m.client_name });
+      await db.insert('mcp_oauth_clients', { id: clientId, name: m.client_name, redirect_uris: JSON.stringify(m.redirect_uris), grant_types: JSON.stringify(m.grant_types), auth_method: m.token_endpoint_auth_method, secret_hash: secret ? sha256(secret) : null, client_uri: m.client_uri, scope: m.scope, created_ip: ctx.ip, created_at: at });
+      await audit({ ctx, action: 'mcp_oauth.client.register', summary: `${m.client_name} → ${m.redirect_uris.map((u) => redirectLabel(u).host).join(', ')}`, entityId: clientId, actor: m.client_name });
       return json(201, {
         client_id: clientId,
         ...(secret ? { client_secret: secret, client_secret_expires_at: 0 } : {}),
@@ -195,10 +196,10 @@ export const mcpOAuthModule: Module = {
       for (const [k, v] of Object.entries(params)) if (v !== undefined && v !== null && v !== '') u.searchParams.set(k, v);
       return u.toString();
     };
-    router.get('/oauth/authorize', 'public', (ctx) => {
+    router.get('/oauth/authorize', 'public', async (ctx) => {
       if (limited('authorize', ctx.ip)) return errorPage('Zu viele Anfragen', 'Bitte kurz warten und in der App erneut verbinden.');
       const q = ctx.query;
-      const client = db.get('SELECT * FROM mcp_oauth_clients WHERE id = ?', q.get('client_id') ?? '');
+      const client = (await db.get('SELECT * FROM mcp_oauth_clients WHERE id = ?', q.get('client_id') ?? ''));
       // Without a known client and an exactly registered redirect URI nothing is sent anywhere.
       if (!client) return errorPage('Unbekannte App', 'Diese App ist nicht (mehr) registriert. Bitte die Verbindung in der App neu einrichten.');
       const uris: string[] = JSON.parse(client.redirect_uris);
@@ -206,7 +207,7 @@ export const mcpOAuthModule: Module = {
       const redirectUri = given ?? (uris.length === 1 ? uris[0] : null);
       if (!redirectUri || !uris.includes(redirectUri)) return errorPage('Ungültige Weiterleitung', 'Die Rücksprung-Adresse dieser App stimmt nicht mit der registrierten überein. Aus Sicherheitsgründen wird nicht weitergeleitet.');
       const state = q.get('state');
-      const issuer = originOf(ctx);
+      const issuer = await originOf(ctx);
       const fail = (error: string, description: string) => redirect(back(redirectUri, { error, error_description: description, state, iss: issuer }));
       if (state && state.length > 1000) return fail('invalid_request', 'state ist zu lang');
       if (q.get('response_type') !== 'code') return fail('unsupported_response_type', 'Nur response_type=code');
@@ -216,7 +217,7 @@ export const mcpOAuthModule: Module = {
       if (!CHALLENGE_RE.test(challenge)) return fail('invalid_request', 'code_challenge ist ungültig');
       if (!resourceOk(ctx, q.get('resource'))) return fail('invalid_target', 'resource muss der MCP-Server dieser Instanz sein');
       const reqId = token(24);
-      db.insert('mcp_oauth_requests', { id: reqId, client_id: client.id, redirect_uri: redirectUri, redirect_given: given ? 1 : 0, state, code_challenge: challenge, access: accessFromScope(q.get('scope')), resource: q.get('resource'), issuer, created_at: now(), expires_at: iso(REQUEST_TTL_S) });
+      await db.insert('mcp_oauth_requests', { id: reqId, client_id: client.id, redirect_uri: redirectUri, redirect_given: given ? 1 : 0, state, code_challenge: challenge, access: accessFromScope(q.get('scope')), resource: q.get('resource'), issuer, created_at: now(), expires_at: iso(REQUEST_TTL_S) });
       return redirect(`/app/oauth-consent?request=${encodeURIComponent(reqId)}`);
     });
 
@@ -226,22 +227,21 @@ export const mcpOAuthModule: Module = {
       if (ctx.via !== 'session' || !ctx.user) throw new HttpError(403, 'Nur mit Anmeldung im Browser');
       return ctx.user;
     };
-    const pending = (reqId: string) => {
-      const r = db.get('SELECT r.*, c.name AS client_name, c.client_uri FROM mcp_oauth_requests r JOIN mcp_oauth_clients c ON c.id = r.client_id WHERE r.id = ?', reqId);
+    const pending = async (reqId: string) => {
+      const r = (await db.get('SELECT r.*, c.name AS client_name, c.client_uri FROM mcp_oauth_requests r JOIN mcp_oauth_clients c ON c.id = r.client_id WHERE r.id = ?', reqId));
       if (!r || r.expires_at <= now()) throw notFound('Diese Anfrage ist abgelaufen – bitte in der App neu verbinden.');
       return r;
     };
     /** Sub-accounts this login may connect: members only their own with the settings area, admins all. */
-    const choices = (u: User) =>
+    const choices = async (u: User) =>
       u.role === 'admin'
-        ? db.all('SELECT id, name FROM locations ORDER BY name')
-        : u.locations
-            .filter((l) => canManageLocation(u, l))
-            .map((l) => db.get('SELECT id, name FROM locations WHERE id = ?', l))
+        ? (await db.all('SELECT id, name FROM locations ORDER BY name'))
+        : (await asyncMap(u.locations
+            .filter((l) => canManageLocation(u, l)), async (l) => (await db.get('SELECT id, name FROM locations WHERE id = ?', l))))
             .filter(Boolean);
-    router.get('/api/mcp-oauth/requests/:id', 'user', (ctx) => {
+    router.get('/api/mcp-oauth/requests/:id', 'user', async (ctx) => {
       const u = sessionUser(ctx);
-      const r = pending(ctx.params.id);
+      const r = (await pending(ctx.params.id));
       return {
         id: r.id,
         client: { name: r.client_name, uri: r.client_uri },
@@ -254,39 +254,39 @@ export const mcpOAuthModule: Module = {
         expires_at: r.expires_at,
       };
     });
-    router.post('/api/mcp-oauth/requests/:id/approve', 'user', (ctx) => {
+    router.post('/api/mcp-oauth/requests/:id/approve', 'user', async (ctx) => {
       const u = sessionUser(ctx);
       if (limited('consent', u.id)) throw new HttpError(429, 'Zu viele Versuche – bitte kurz warten');
-      const r = pending(ctx.params.id);
+      const r = (await pending(ctx.params.id));
       const target = str(ctx.body?.target, 'Ziel', { required: true, max: 64 });
       let locationId: string | null = null;
       if (target === 'agency') {
         if (u.role !== 'admin') throw new HttpError(403, 'Nur Admins dürfen Zugriff auf die ganze Agentur geben');
       } else {
-        if (!app.location(target)) throw notFound('Sub-Account nicht gefunden');
+        if (!(await app.location(target))) throw notFound('Sub-Account nicht gefunden');
         if (!canManageLocation(u, target)) throw new HttpError(403, 'Für diesen Sub-Account fehlt dir das Recht „Einstellungen“');
         locationId = target;
       }
       // "nur lesen" requested by the app cannot be widened here.
       const access: Access = r.access === 'read' || ctx.body?.access === 'read' ? 'read' : 'write';
       const grantId = id();
-      db.insert('mcp_oauth_grants', { id: grantId, client_id: r.client_id, user_id: u.id, location_id: locationId, access, created_at: now() });
+      await db.insert('mcp_oauth_grants', { id: grantId, client_id: r.client_id, user_id: u.id, location_id: locationId, access, created_at: now() });
       const code = token(32);
-      db.insert('mcp_oauth_codes', { code_hash: sha256(code), grant_id: grantId, client_id: r.client_id, redirect_uri: r.redirect_uri, redirect_given: r.redirect_given, code_challenge: r.code_challenge, resource: r.resource, expires_at: iso(CODE_TTL_S) });
-      db.run('DELETE FROM mcp_oauth_requests WHERE id = ?', r.id);
-      audit({ ctx, action: 'mcp_oauth.consent', summary: `${r.client_name}: ${locationId ? app.location(locationId)!.name : 'ganze Agentur'} (${access === 'read' ? 'nur lesen' : 'lesen & schreiben'})`, locationId, entityId: grantId });
+      await db.insert('mcp_oauth_codes', { code_hash: sha256(code), grant_id: grantId, client_id: r.client_id, redirect_uri: r.redirect_uri, redirect_given: r.redirect_given, code_challenge: r.code_challenge, resource: r.resource, expires_at: iso(CODE_TTL_S) });
+      await db.run('DELETE FROM mcp_oauth_requests WHERE id = ?', r.id);
+      await audit({ ctx, action: 'mcp_oauth.consent', summary: `${r.client_name}: ${locationId ? (await app.location(locationId))!.name : 'ganze Agentur'} (${access === 'read' ? 'nur lesen' : 'lesen & schreiben'})`, locationId, entityId: grantId });
       return { redirect: back(r.redirect_uri, { code, state: r.state, iss: r.issuer }) };
     });
-    router.post('/api/mcp-oauth/requests/:id/deny', 'user', (ctx) => {
+    router.post('/api/mcp-oauth/requests/:id/deny', 'user', async (ctx) => {
       sessionUser(ctx);
-      const r = pending(ctx.params.id);
-      db.run('DELETE FROM mcp_oauth_requests WHERE id = ?', r.id);
-      audit({ ctx, action: 'mcp_oauth.deny', summary: r.client_name });
+      const r = (await pending(ctx.params.id));
+      await db.run('DELETE FROM mcp_oauth_requests WHERE id = ?', r.id);
+      await audit({ ctx, action: 'mcp_oauth.deny', summary: r.client_name });
       return { redirect: back(r.redirect_uri, { error: 'access_denied', error_description: 'Zugriff abgelehnt', state: r.state, iss: r.issuer }) };
     });
 
     // --- client authentication at the token/revocation endpoints -------------------------
-    const authClient = (ctx: Ctx): { client: any } | { error: RawResult } => {
+    const authClient = async (ctx: Ctx): Promise<{ client: any } | { error: RawResult }> => {
       const b = ctx.body ?? {};
       let clientId = typeof b.client_id === 'string' ? b.client_id : '';
       let secret: string | undefined = typeof b.client_secret === 'string' ? b.client_secret : undefined;
@@ -304,54 +304,54 @@ export const mcpOAuthModule: Module = {
         if (clientId && clientId !== id2) return { error: oauthError(400, 'invalid_request', 'client_id passt nicht zur Anmeldung') };
         clientId = id2;
       }
-      const client = clientId ? db.get('SELECT * FROM mcp_oauth_clients WHERE id = ?', clientId) : undefined;
+      const client = clientId ? (await db.get('SELECT * FROM mcp_oauth_clients WHERE id = ?', clientId)) : undefined;
       if (!client) return { error: oauthError(401, 'invalid_client', 'Unbekannte App (client_id)') };
       if (client.secret_hash && (!secret || sha256(secret) !== client.secret_hash)) return { error: oauthError(401, 'invalid_client', 'client_secret fehlt oder ist falsch', basic ? { 'www-authenticate': 'Basic realm="oauth"' } : {}) };
       return { client };
     };
 
-    const revokeGrant = (grantId: string, why: string, ctx?: Ctx) => {
-      const g = db.get('SELECT g.*, c.name AS client_name FROM mcp_oauth_grants g JOIN mcp_oauth_clients c ON c.id = g.client_id WHERE g.id = ?', grantId);
+    const revokeGrant = async (grantId: string, why: string, ctx?: Ctx) => {
+      const g = (await db.get('SELECT g.*, c.name AS client_name FROM mcp_oauth_grants g JOIN mcp_oauth_clients c ON c.id = g.client_id WHERE g.id = ?', grantId));
       if (!g) return false;
-      db.run('UPDATE mcp_oauth_grants SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', now(), grantId);
-      db.run('DELETE FROM mcp_oauth_tokens WHERE grant_id = ?', grantId);
-      db.run('DELETE FROM mcp_oauth_codes WHERE grant_id = ?', grantId);
-      audit({ ctx, action: 'mcp_oauth.revoke', summary: `${g.client_name}: ${why}`, locationId: g.location_id, entityId: grantId });
+      await db.run('UPDATE mcp_oauth_grants SET revoked_at = COALESCE(revoked_at, ?) WHERE id = ?', now(), grantId);
+      await db.run('DELETE FROM mcp_oauth_tokens WHERE grant_id = ?', grantId);
+      await db.run('DELETE FROM mcp_oauth_codes WHERE grant_id = ?', grantId);
+      await audit({ ctx, action: 'mcp_oauth.revoke', summary: `${g.client_name}: ${why}`, locationId: g.location_id, entityId: grantId });
       return true;
     };
 
     /** The login behind a grant still has the access it granted (else the grant ends). */
-    const grantValid = (g: any): User | null => {
+    const grantValid = async (g: any): Promise<User | null> => {
       if (g.revoked_at) return null;
-      const row = db.get('SELECT * FROM users WHERE id = ?', g.user_id);
+      const row = (await db.get('SELECT * FROM users WHERE id = ?', g.user_id));
       if (!row) return null;
       const u = userOf(row);
-      if (g.location_id) return app.location(g.location_id) && canManageLocation(u, g.location_id) ? u : null;
+      if (g.location_id) return (await app.location(g.location_id)) && canManageLocation(u, g.location_id) ? u : null;
       return u.role === 'admin' ? u : null;
     };
 
-    const issue = (grantId: string, access: Access) => {
+    const issue = async (grantId: string, access: Access) => {
       const at = `${ACCESS_PREFIX}${token(32)}`;
       const rt = `${REFRESH_PREFIX}${token(32)}`;
       const created = now();
-      db.insert('mcp_oauth_tokens', { token_hash: sha256(at), grant_id: grantId, kind: 'access', created_at: created, expires_at: iso(ACCESS_TTL_S) });
-      db.insert('mcp_oauth_tokens', { token_hash: sha256(rt), grant_id: grantId, kind: 'refresh', created_at: created, expires_at: iso(REFRESH_TTL_S) });
+      await db.insert('mcp_oauth_tokens', { token_hash: sha256(at), grant_id: grantId, kind: 'access', created_at: created, expires_at: iso(ACCESS_TTL_S) });
+      await db.insert('mcp_oauth_tokens', { token_hash: sha256(rt), grant_id: grantId, kind: 'refresh', created_at: created, expires_at: iso(REFRESH_TTL_S) });
       return json(200, { access_token: at, token_type: 'Bearer', expires_in: ACCESS_TTL_S, refresh_token: rt, scope: scopeOf(access) });
     };
 
     // --- token endpoint -------------------------------------------------------------------
-    router.post('/oauth/token', 'public', (ctx) => {
+    router.post('/oauth/token', 'public', async (ctx) => {
       if (limited('token', ctx.ip)) return oauthError(429, 'slow_down', 'Zu viele Anfragen – bitte kurz warten');
-      const auth = authClient(ctx);
+      const auth = (await authClient(ctx));
       if ('error' in auth) return auth.error;
       const client = auth.client;
       const b = ctx.body ?? {};
       const grantTypes: string[] = JSON.parse(client.grant_types);
-      db.run('UPDATE mcp_oauth_clients SET last_used_at = ? WHERE id = ?', now(), client.id);
+      await db.run('UPDATE mcp_oauth_clients SET last_used_at = ? WHERE id = ?', now(), client.id);
 
       if (b.grant_type === 'authorization_code') {
         const code = typeof b.code === 'string' ? b.code : '';
-        const c = code ? db.get('SELECT * FROM mcp_oauth_codes WHERE code_hash = ?', sha256(code)) : undefined;
+        const c = code ? (await db.get('SELECT * FROM mcp_oauth_codes WHERE code_hash = ?', sha256(code))) : undefined;
         if (!c) return oauthError(400, 'invalid_grant', 'Code unbekannt oder abgelaufen');
         if (c.client_id !== client.id) return oauthError(400, 'invalid_grant', 'Code gehört zu einer anderen App');
         if (c.used_at) {
@@ -364,17 +364,17 @@ export const mcpOAuthModule: Module = {
         if (!verifyPkce(b.code_verifier, c.code_challenge)) return oauthError(400, 'invalid_grant', 'PKCE-Prüfung fehlgeschlagen (code_verifier)');
         if (!resourceOk(ctx, b.resource) || (b.resource && c.resource && String(b.resource).replace(/\/$/, '') !== String(c.resource).replace(/\/$/, ''))) return oauthError(400, 'invalid_target', 'resource passt nicht');
         // Single use, also under concurrency.
-        if (!db.run('UPDATE mcp_oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL', now(), c.code_hash).changes) return oauthError(400, 'invalid_grant', 'Code wurde bereits eingelöst');
-        const g = db.get('SELECT * FROM mcp_oauth_grants WHERE id = ?', c.grant_id);
+        if (!(await db.run('UPDATE mcp_oauth_codes SET used_at = ? WHERE code_hash = ? AND used_at IS NULL', now(), c.code_hash)).changes) return oauthError(400, 'invalid_grant', 'Code wurde bereits eingelöst');
+        const g = (await db.get('SELECT * FROM mcp_oauth_grants WHERE id = ?', c.grant_id));
         if (!g || !grantValid(g)) return oauthError(400, 'invalid_grant', 'Zugriff wurde widerrufen');
-        audit({ ctx, action: 'mcp_oauth.token', summary: `${client.name}: Zugang ausgestellt`, locationId: g.location_id, entityId: g.id, userId: g.user_id, actor: client.name });
+        await audit({ ctx, action: 'mcp_oauth.token', summary: `${client.name}: Zugang ausgestellt`, locationId: g.location_id, entityId: g.id, userId: g.user_id, actor: client.name });
         return issue(g.id, g.access);
       }
 
       if (b.grant_type === 'refresh_token') {
         if (!grantTypes.includes('refresh_token')) return oauthError(400, 'unauthorized_client', 'Diese App darf keine Refresh-Tokens nutzen');
         const rt = typeof b.refresh_token === 'string' ? b.refresh_token : '';
-        const row = rt.startsWith(REFRESH_PREFIX) ? db.get(`SELECT t.*, g.client_id, g.access, g.location_id, g.user_id, g.revoked_at FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ? AND t.kind = 'refresh'`, sha256(rt)) : undefined;
+        const row = rt.startsWith(REFRESH_PREFIX) ? (await db.get(`SELECT t.*, g.client_id, g.access, g.location_id, g.user_id, g.revoked_at FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ? AND t.kind = 'refresh'`, sha256(rt))) : undefined;
         if (!row || row.client_id !== client.id) return oauthError(400, 'invalid_grant', 'Refresh-Token unbekannt');
         if (row.used_at) {
           // Rotated already: a quick retry is tolerated, a later reuse looks like theft.
@@ -386,60 +386,60 @@ export const mcpOAuthModule: Module = {
           revokeGrant(row.grant_id, 'Login hat keinen Zugriff mehr', ctx);
           return oauthError(400, 'invalid_grant', 'Zugriff wurde widerrufen');
         }
-        if (!db.run('UPDATE mcp_oauth_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), row.token_hash).changes) return oauthError(400, 'invalid_grant', 'Refresh-Token wurde bereits benutzt');
+        if (!(await db.run('UPDATE mcp_oauth_tokens SET used_at = ? WHERE token_hash = ? AND used_at IS NULL', now(), row.token_hash)).changes) return oauthError(400, 'invalid_grant', 'Refresh-Token wurde bereits benutzt');
         // A narrower scope may be asked for, never a wider one.
         const access: Access = row.access === 'read' || (b.scope !== undefined && accessFromScope(b.scope) === 'read') ? 'read' : 'write';
-        if (access !== row.access) db.run('UPDATE mcp_oauth_grants SET access = ? WHERE id = ?', access, row.grant_id);
+        if (access !== row.access) await db.run('UPDATE mcp_oauth_grants SET access = ? WHERE id = ?', access, row.grant_id);
         return issue(row.grant_id, access);
       }
       return oauthError(400, 'unsupported_grant_type', 'Nur authorization_code und refresh_token');
     });
 
     // --- revocation (RFC 7009) --------------------------------------------------------------
-    router.post('/oauth/revoke', 'public', (ctx) => {
+    router.post('/oauth/revoke', 'public', async (ctx) => {
       if (limited('revoke', ctx.ip)) return oauthError(429, 'slow_down', 'Zu viele Anfragen – bitte kurz warten');
-      const auth = authClient(ctx);
+      const auth = (await authClient(ctx));
       if ('error' in auth) return auth.error;
       const tok = typeof ctx.body?.token === 'string' ? ctx.body.token : '';
-      const row = tok ? db.get('SELECT t.*, g.client_id FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ?', sha256(tok)) : undefined;
+      const row = tok ? (await db.get('SELECT t.*, g.client_id FROM mcp_oauth_tokens t JOIN mcp_oauth_grants g ON g.id = t.grant_id WHERE t.token_hash = ?', sha256(tok))) : undefined;
       // Unknown tokens and tokens of other apps: answered the same way, nothing happens.
       if (row && row.client_id === auth.client.id) {
         if (row.kind === 'refresh') revokeGrant(row.grant_id, 'von der App abgemeldet', ctx);
-        else db.run('DELETE FROM mcp_oauth_tokens WHERE token_hash = ?', row.token_hash);
+        else await db.run('DELETE FROM mcp_oauth_tokens WHERE token_hash = ?', row.token_hash);
       }
       return json(200, {});
     });
 
     // --- using the tokens ---------------------------------------------------------------
     /** A valid access token → its grant, client and login; null when unknown, expired or no longer allowed. */
-    const resolveAccess = (tok: string) => {
+    const resolveAccess = async (tok: string) => {
       if (!tok.startsWith(ACCESS_PREFIX)) return null;
-      const g = db.get(
+      const g = (await db.get(
         `SELECT g.*, t.expires_at AS token_expires, c.name AS client_name FROM mcp_oauth_tokens t
          JOIN mcp_oauth_grants g ON g.id = t.grant_id JOIN mcp_oauth_clients c ON c.id = g.client_id
          WHERE t.token_hash = ? AND t.kind = 'access'`,
         sha256(tok),
-      );
+      ));
       if (!g || g.token_expires <= now()) return null;
-      const user = grantValid(g);
+      const user = (await grantValid(g));
       if (!user) return null;
-      db.run('UPDATE mcp_oauth_grants SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)', now(), g.id, new Date(Date.now() - 60_000).toISOString());
+      await db.run('UPDATE mcp_oauth_grants SET last_used_at = ? WHERE id = ? AND (last_used_at IS NULL OR last_used_at < ?)', now(), g.id, new Date(Date.now() - 60_000).toISOString());
       return { grant: g, user };
     };
 
     // /mcp itself: same scoping as pghl_ (one sub-account) / pghla_ (agency) keys.
     app.services.mcpAuth = [
       ...(app.services.mcpAuth ?? []),
-      (bearer: string) => {
-        const r = resolveAccess(bearer);
+      async (bearer: string) => {
+        const r = (await resolveAccess(bearer));
         return r ? { agency: !r.grant.location_id, locationId: r.grant.location_id ?? undefined, access: r.grant.access, principal: `grant:${r.grant.id}` } : null;
       },
     ];
 
     // The REST calls the MCP tools relay onto: only from the relay, never directly from outside.
-    app.bearerAuth.push((ctx, tok, auth) => {
+    app.bearerAuth.push(async (ctx, tok, auth) => {
       if (!tok.startsWith(ACCESS_PREFIX)) return false;
-      const r = resolveAccess(tok);
+      const r = (await resolveAccess(tok));
       if (!r) throw new HttpError(401, 'Ungültiges oder abgelaufenes Token');
       if (!isRelay(ctx)) throw new HttpError(403, 'OAuth-Tokens gelten nur für den MCP-Server (/mcp)');
       if (r.grant.access === 'read' && ctx.method !== 'GET' && !isReadOnlyToolRelay(ctx)) throw new HttpError(403, 'Diese Verbindung darf nur lesen');
@@ -455,16 +455,16 @@ export const mcpOAuthModule: Module = {
       if (auth === 'location') {
         const loc = String(ctx.req.headers['x-location-id'] ?? ctx.query.get('locationId') ?? '');
         if (!loc) throw new HttpError(400, 'Kein Sub-Account gewählt (x-location-id)');
-        if (!app.location(loc)) throw new HttpError(404, 'Sub-Account nicht gefunden');
+        if (!(await app.location(loc))) throw new HttpError(404, 'Sub-Account nicht gefunden');
         ctx.locationId = loc;
       }
       return true;
     });
 
     // --- connected apps (KI-Werkzeuge page) ---------------------------------------------------
-    const list = (filter: { locationId?: string; agency?: boolean }): GrantRow[] => {
+    const list = async (filter: { locationId?: string; agency?: boolean }): Promise<GrantRow[]> => {
       const where = filter.agency ? 'g.location_id IS NULL' : 'g.location_id = ?';
-      return db
+      return (await db
         .all(
           `SELECT g.id, g.location_id, g.access, g.created_at, g.last_used_at, c.name AS client_name, c.redirect_uris, u.name AS user_name, l.name AS location_name
            FROM mcp_oauth_grants g JOIN mcp_oauth_clients c ON c.id = g.client_id JOIN users u ON u.id = g.user_id LEFT JOIN locations l ON l.id = g.location_id
@@ -472,7 +472,7 @@ export const mcpOAuthModule: Module = {
            ORDER BY COALESCE(g.last_used_at, g.created_at) DESC`,
           ...(filter.agency ? [] : [filter.locationId]),
           now(),
-        )
+        ))
         .map((g) => {
           const label = redirectLabel(JSON.parse(g.redirect_uris)[0] ?? '');
           return { id: g.id, client_name: g.client_name, redirect_host: label.host, known: label.known, user_name: g.user_name, location_id: g.location_id, location_name: g.location_name, access: g.access, created_at: g.created_at, last_used_at: g.last_used_at };
@@ -481,8 +481,8 @@ export const mcpOAuthModule: Module = {
     app.services.mcpOAuth = {
       list,
       /** Ends a connection (tokens gone at once) if it belongs to the given scope. */
-      revoke: (grantId: string, filter: { locationId?: string; agency?: boolean }, ctx?: Ctx) => {
-        const g = db.get('SELECT location_id FROM mcp_oauth_grants WHERE id = ? AND revoked_at IS NULL', grantId);
+      revoke: async (grantId: string, filter: { locationId?: string; agency?: boolean }, ctx?: Ctx) => {
+        const g = (await db.get('SELECT location_id FROM mcp_oauth_grants WHERE id = ? AND revoked_at IS NULL', grantId));
         if (!g || (filter.agency ? g.location_id !== null : g.location_id !== filter.locationId)) return false;
         return revokeGrant(grantId, 'in den KI-Werkzeugen getrennt', ctx);
       },
@@ -490,17 +490,17 @@ export const mcpOAuthModule: Module = {
 
     // --- housekeeping -------------------------------------------------------------------------
     let lastClean = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastClean < 600_000) return;
       lastClean = Date.now();
       const t = now();
       const dayAgo = new Date(Date.now() - 86400_000).toISOString();
-      db.run('DELETE FROM mcp_oauth_requests WHERE expires_at < ?', t);
-      db.run('DELETE FROM mcp_oauth_codes WHERE expires_at < ?', dayAgo);
-      db.run('DELETE FROM mcp_oauth_tokens WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)', t, dayAgo);
-      db.run('DELETE FROM mcp_oauth_grants WHERE revoked_at IS NOT NULL AND revoked_at < ?', new Date(Date.now() - 30 * 86400_000).toISOString());
+      await db.run('DELETE FROM mcp_oauth_requests WHERE expires_at < ?', t);
+      await db.run('DELETE FROM mcp_oauth_codes WHERE expires_at < ?', dayAgo);
+      await db.run('DELETE FROM mcp_oauth_tokens WHERE expires_at < ? OR (used_at IS NOT NULL AND used_at < ?)', t, dayAgo);
+      await db.run('DELETE FROM mcp_oauth_grants WHERE revoked_at IS NOT NULL AND revoked_at < ?', new Date(Date.now() - 30 * 86400_000).toISOString());
       // Registrations that never led to a connection.
-      db.run('DELETE FROM mcp_oauth_clients WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id = mcp_oauth_clients.id)', dayAgo);
+      await db.run('DELETE FROM mcp_oauth_clients WHERE created_at < ? AND NOT EXISTS (SELECT 1 FROM mcp_oauth_grants g WHERE g.client_id = mcp_oauth_clients.id)', dayAgo);
     });
   },
 };

@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { bad, notFound, str, text, type Ctx } from '../core/http.js';
@@ -68,44 +69,42 @@ export const pushModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
 
     // --- VAPID keys: created once, private half sealed -----------------------------
     let keys: VapidKeys;
-    const row = db.get('SELECT * FROM push_keys WHERE id = 1');
+    const row = (await db.get('SELECT * FROM push_keys WHERE id = 1'));
     if (row) keys = { publicKey: row.public_key, privateKey: openSecret(app, row.private_key) };
     else {
       keys = generateVapidKeys();
-      db.run('INSERT INTO push_keys (id, public_key, private_key, created_at) VALUES (1, ?, ?, ?)', keys.publicKey, sealSecret(app, keys.privateKey), now());
+      await db.run('INSERT INTO push_keys (id, public_key, private_key, created_at) VALUES (1, ?, ?, ?)', keys.publicKey, sealSecret(app, keys.privateKey), now());
     }
     /** Push services want a way to reach the sender: mailto or https. */
-    const subject = () => {
+    const subject = async () => {
       if (process.env.PGHL_PUSH_CONTACT) return process.env.PGHL_PUSH_CONTACT;
-      const admin = db.get(`SELECT email FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`);
+      const admin = (await db.get(`SELECT email FROM users WHERE role = 'admin' ORDER BY created_at LIMIT 1`));
       if (admin?.email) return `mailto:${admin.email}`;
-      return app.baseUrl().startsWith('https://') ? app.baseUrl() : 'mailto:push@example.com';
+      return (await app.baseUrl()).startsWith('https://') ? app.baseUrl() : 'mailto:push@example.com';
     };
 
-    const prefsOf = (userId: string): Record<string, boolean> => {
-      const p = parseJson(db.get('SELECT kinds FROM push_prefs WHERE user_id = ?', userId), ['kinds'])?.kinds ?? {};
+    const prefsOf = async (userId: string): Promise<Record<string, boolean>> => {
+      const p = parseJson((await db.get('SELECT kinds FROM push_prefs WHERE user_id = ?', userId)), ['kinds'])?.kinds ?? {};
       return Object.fromEntries(Object.keys(PUSH_KINDS).map((k) => [k, p[k] !== false]));
     };
 
     /** Users who may see this sub-account (and the area behind `kind`). */
-    const audience = (locationId: string, kind: string) => {
+    const audience = async (locationId: string, kind: string) => {
       const perm = PUSH_KINDS[kind]?.perm;
-      return db
-        .all('SELECT id, role, locations, permissions FROM users')
+      const rows = (await db.all('SELECT id, role, locations, permissions FROM users'))
         .filter((u) => u.role === 'admin' || JSON.parse(u.locations || '[]').includes(locationId))
-        .filter((u) => !hiddenUser(app, u, locationId))
-        .filter((u) => u.role === 'admin' || !perm || !u.permissions || JSON.parse(u.permissions).includes(perm))
-        .map((u) => u.id as string);
+        .filter((u) => u.role === 'admin' || !perm || !u.permissions || JSON.parse(u.permissions).includes(perm));
+      return (await asyncFilter(rows, async (u) => !(await hiddenUser(app, u, locationId)))).map((u) => u.id as string);
     };
-    const mayAccess = (userId: string, locationId: string) => audience(locationId, '').includes(userId);
+    const mayAccess = async (userId: string, locationId: string) => (await audience(locationId, '')).includes(userId);
 
     async function pushNotify(input: PushInput) {
-      const users = (input.userIds ?? (input.locationId ? audience(input.locationId, input.kind) : [])).filter((u) => input.kind === 'test' || prefsOf(u)[input.kind] !== false);
+      const users = (await asyncFilter((input.userIds ?? (input.locationId ? (await audience(input.locationId, input.kind)) : [])), async (u) => input.kind === 'test' || (await prefsOf(u))[input.kind] !== false));
       const title = str(input.title, 'Titel').slice(0, 120) || 'Benachrichtigung';
       const body = String(input.body ?? '').replace(/\s+/g, ' ').trim().slice(0, 300);
       const url = String(input.url ?? '/app').startsWith('/') ? String(input.url ?? '/app') : '/app';
@@ -121,21 +120,21 @@ export const pushModule: Module = {
         ),
       );
       for (const userId of users) {
-        db.insert('push_log', { id: id(), user_id: userId, kind: input.kind, title, body, url, tag: input.tag ?? '', location_id: input.locationId ?? null, created_at: now() });
-        db.run(`DELETE FROM push_log WHERE user_id = ? AND id NOT IN (SELECT id FROM push_log WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_LOG})`, userId, userId);
+        await db.insert('push_log', { id: id(), user_id: userId, kind: input.kind, title, body, url, tag: input.tag ?? '', location_id: input.locationId ?? null, created_at: now() });
+        await db.run(`DELETE FROM push_log WHERE user_id = ? AND id NOT IN (SELECT id FROM push_log WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_LOG})`, userId, userId);
         // The number for the app icon (Badging API in the service worker) – right even while the app is closed.
-        const badge = app.services.pushBadge?.(userId);
+        const badge = await app.services.pushBadge?.(userId);
         const payload = JSON.stringify({ title, body, url, tag: input.tag, kind: input.kind, location_id: input.locationId ?? null, at: now(), ...(typeof badge === 'number' ? { badge } : {}), ...(actions.length ? { actions } : {}) });
-        for (const s of db.all('SELECT * FROM push_subscriptions WHERE user_id = ?', userId)) {
-          const r = await sendWebPush(s as any, payload, keys, subject(), { urgency: input.urgency ?? 'normal', topic: input.tag });
+        for (const s of (await db.all('SELECT * FROM push_subscriptions WHERE user_id = ?', userId))) {
+          const r = await sendWebPush(s as any, payload, keys, (await subject()), { urgency: input.urgency ?? 'normal', topic: input.tag });
           if (r.gone) {
-            db.run('DELETE FROM push_subscriptions WHERE id = ?', s.id);
+            await db.run('DELETE FROM push_subscriptions WHERE id = ?', s.id);
             out.removed++;
           } else if (r.error) {
-            db.run('UPDATE push_subscriptions SET last_error = ?, fails = fails + 1 WHERE id = ?', r.error.slice(0, 300), s.id);
+            await db.run('UPDATE push_subscriptions SET last_error = ?, fails = fails + 1 WHERE id = ?', r.error.slice(0, 300), s.id);
             out.failed++;
           } else {
-            db.run(`UPDATE push_subscriptions SET last_ok_at = ?, last_error = '', fails = 0 WHERE id = ?`, now(), s.id);
+            await db.run(`UPDATE push_subscriptions SET last_ok_at = ?, last_error = '', fails = 0 WHERE id = ?`, now(), s.id);
             out.sent++;
           }
         }
@@ -151,7 +150,7 @@ export const pushModule: Module = {
     );
 
     // --- API (per user) -------------------------------------------------------------
-    const devices = (userId: string) => db.all('SELECT id, endpoint, user_agent, created_at, last_ok_at, last_error FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC', userId);
+    const devices = async (userId: string) => (await db.all('SELECT id, endpoint, user_agent, created_at, last_ok_at, last_error FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC', userId));
     router.get('/api/push/public-key', 'user', () => ({ key: keys.publicKey }));
     router.get('/api/push', 'user', (ctx) => ({
       key: keys.publicKey,
@@ -159,7 +158,7 @@ export const pushModule: Module = {
       prefs: prefsOf(ctx.user!.id),
       kinds: Object.fromEntries(Object.entries(PUSH_KINDS).map(([k, v]) => [k, v.label])),
     }));
-    router.post('/api/push/subscribe', 'user', (ctx) => {
+    router.post('/api/push/subscribe', 'user', async (ctx) => {
       const sub = ctx.body?.subscription ?? ctx.body ?? {};
       const endpoint = str(sub.endpoint, 'Endpoint', { required: true, max: 1000 });
       if (!isPushEndpoint(endpoint)) throw bad('Unbekannter Push-Dienst');
@@ -169,49 +168,49 @@ export const pushModule: Module = {
       if (pk.length !== 65 || pk[0] !== 4 || fromB64u(auth).length < 16) throw bad('Ungültige Geräteschlüssel');
       const ua = String(ctx.req.headers['user-agent'] ?? '').slice(0, 300);
       // The same browser signing in as someone else takes the device over.
-      db.run(
+      await db.run(
         `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(endpoint) DO UPDATE SET user_id = excluded.user_id, p256dh = excluded.p256dh, auth = excluded.auth, user_agent = excluded.user_agent, fails = 0, last_error = ''`,
         id(), ctx.user!.id, endpoint, p256dh, auth, ua, now(),
       );
-      db.run(`DELETE FROM push_subscriptions WHERE user_id = ? AND id NOT IN (SELECT id FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_DEVICES})`, ctx.user!.id, ctx.user!.id);
+      await db.run(`DELETE FROM push_subscriptions WHERE user_id = ? AND id NOT IN (SELECT id FROM push_subscriptions WHERE user_id = ? ORDER BY created_at DESC LIMIT ${MAX_DEVICES})`, ctx.user!.id, ctx.user!.id);
       return { ok: true, devices: devices(ctx.user!.id) };
     });
-    router.delete('/api/push/subscribe', 'user', (ctx) => {
+    router.delete('/api/push/subscribe', 'user', async (ctx) => {
       const endpoint = str(ctx.query.get('endpoint'), 'Endpoint', { required: true, max: 1000 });
-      db.run('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?', endpoint, ctx.user!.id);
+      await db.run('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?', endpoint, ctx.user!.id);
       return { ok: true, devices: devices(ctx.user!.id) };
     });
-    router.delete('/api/push/devices/:id', 'user', (ctx) => {
-      if (!db.run('DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?', ctx.params.id, ctx.user!.id).changes) throw notFound();
+    router.delete('/api/push/devices/:id', 'user', async (ctx) => {
+      if (!(await db.run('DELETE FROM push_subscriptions WHERE id = ? AND user_id = ?', ctx.params.id, ctx.user!.id)).changes) throw notFound();
       return { ok: true, devices: devices(ctx.user!.id) };
     });
-    router.put('/api/push/prefs', 'user', (ctx) => {
-      const cur = prefsOf(ctx.user!.id);
+    router.put('/api/push/prefs', 'user', async (ctx) => {
+      const cur = (await prefsOf(ctx.user!.id));
       for (const k of Object.keys(PUSH_KINDS)) if (ctx.body?.[k] !== undefined) cur[k] = !!ctx.body[k];
-      db.run('INSERT INTO push_prefs (user_id, kinds) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET kinds = excluded.kinds', ctx.user!.id, JSON.stringify(cur));
+      await db.run('INSERT INTO push_prefs (user_id, kinds) VALUES (?, ?) ON CONFLICT(user_id) DO UPDATE SET kinds = excluded.kinds', ctx.user!.id, JSON.stringify(cur));
       return cur;
     });
     router.post('/api/push/test', 'user', async (ctx) => {
-      if (!db.get('SELECT id FROM push_subscriptions WHERE user_id = ?', ctx.user!.id)) throw bad('Benachrichtigungen sind noch auf keinem Gerät eingeschaltet');
+      if (!(await db.get('SELECT id FROM push_subscriptions WHERE user_id = ?', ctx.user!.id))) throw bad('Benachrichtigungen sind noch auf keinem Gerät eingeschaltet');
       const r = await pushNotify({ userIds: [ctx.user!.id], kind: 'test', title: 'Test-Benachrichtigung', body: 'So sehen Benachrichtigungen auf diesem Gerät aus.', url: '/app/settings/account', tag: 'test' });
       if (!r.sent) {
-        const err = db.get(`SELECT last_error FROM push_subscriptions WHERE user_id = ? AND last_error != '' ORDER BY created_at DESC`, ctx.user!.id)?.last_error;
+        const err = (await db.get(`SELECT last_error FROM push_subscriptions WHERE user_id = ? AND last_error != '' ORDER BY created_at DESC`, ctx.user!.id))?.last_error;
         throw bad(`Senden fehlgeschlagen${err ? `: ${err}` : ' – bitte Benachrichtigungen auf dem Gerät neu einschalten'}`);
       }
       return r;
     });
     /** The service worker asks here when a push arrived without readable content. */
-    router.get('/api/push/latest', 'user', (ctx) => db.get('SELECT title, body, url, tag, kind, location_id, created_at FROM push_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', ctx.user!.id) ?? {});
+    router.get('/api/push/latest', 'user', async (ctx) => (await db.get('SELECT title, body, url, tag, kind, location_id, created_at FROM push_log WHERE user_id = ? ORDER BY created_at DESC LIMIT 1', ctx.user!.id)) ?? {});
 
     // --- what triggers a push ---------------------------------------------------------
-    const multi = () => (db.get<{ n: number }>('SELECT COUNT(*) n FROM locations')?.n ?? 1) > 1;
-    const projectSuffix = (locationId: string) => (multi() ? ` · ${app.location(locationId)?.name ?? ''}` : '');
+    const multi = async () => ((await db.get<{ n: number }>('SELECT COUNT(*) n FROM locations'))?.n ?? 1) > 1;
+    const projectSuffix = async (locationId: string) => ((await multi()) ? ` · ${(await app.location(locationId))?.name ?? ''}` : '');
     const preview = (s: string) => String(s ?? '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 160);
 
     // A busy chat must not buzz for every line: one push per conversation and half minute.
     const lastConv = new Map<string, number>();
-    app.events.on('message.inbound', (e) => {
+    app.events.on('message.inbound', async (e) => {
       const m = e.data.message ?? {};
       const c = e.data.contact ?? {};
       const conv = String(m.conversation_id ?? '');
@@ -225,20 +224,20 @@ export const pushModule: Module = {
       const label = m.channel === 'email' ? 'Neue E-Mail' : m.channel === 'sms' ? 'Neue SMS' : m.channel === 'chat' ? 'Neue Chat-Nachricht' : 'Neue Nachricht';
       // Assigned contacts notify their owner only; everyone else's go to the team.
       // A conversation with an assignee (Team-Posteingang) tells only them; otherwise the contact's owner, otherwise the team.
-      const owner = (conv ? (app.services.inboxAudience?.(e.locationId, conv) as string[] | undefined) : undefined) ?? (c.assigned_to && mayAccess(c.assigned_to, e.locationId) ? [c.assigned_to as string] : undefined);
+      const owner = (conv ? ((await app.services.inboxAudience?.(e.locationId, conv)) as string[] | undefined) : undefined) ?? (c.assigned_to && (await mayAccess(c.assigned_to, e.locationId)) ? [c.assigned_to as string] : undefined);
       return fire({
         locationId: e.locationId,
         userIds: owner,
         kind: 'messages',
-        title: `${label} von ${who}${projectSuffix(e.locationId)}`,
+        title: `${label} von ${who}${(await projectSuffix(e.locationId))}`,
         body: [m.subject, preview(m.body)].filter(Boolean).join(' – '),
         url: conv ? `/app/conversations/${conv}` : '/app/conversations',
         tag: conv ? `conv-${conv}` : undefined,
       });
     });
 
-    const uptime = (down: boolean) => (e: { locationId: string; data: Record<string, any> }) => {
-      const name = app.location(e.locationId)?.name ?? 'Projekt';
+    const uptime = (down: boolean) => async (e: { locationId: string; data: Record<string, any> }) => {
+      const name = (await app.location(e.locationId))?.name ?? 'Projekt';
       return fire({
         locationId: e.locationId,
         kind: 'uptime',
@@ -253,17 +252,17 @@ export const pushModule: Module = {
     app.events.on('website.up', uptime(false));
 
     // Tasks: assigned to someone else (through the app, API or MCP) …
-    const seen = (taskId: string, kind: string) => db.run('INSERT OR IGNORE INTO push_task_seen (task_id, kind, at) VALUES (?, ?, ?)', taskId, kind, now()).changes === 0;
+    const seen = async (taskId: string, kind: string) => (await db.run('INSERT OR IGNORE INTO push_task_seen (task_id, kind, at) VALUES (?, ?, ?)', taskId, kind, now())).changes === 0;
     const due = (d: string | null) => (d ? new Date(d).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : '');
-    function taskAssigned(locationId: string, task: any, actorId?: string) {
+    async function taskAssigned(locationId: string, task: any, actorId?: string) {
       if (!task?.assigned_to || task.done) return;
-      if (seen(task.id, `assigned:${task.assigned_to}`)) return;
+      if ((await seen(task.id, `assigned:${task.assigned_to}`))) return;
       if (task.assigned_to === actorId || !mayAccess(task.assigned_to, locationId)) return;
       void fire({
         locationId,
         userIds: [task.assigned_to],
         kind: 'tasks',
-        title: `Neue Aufgabe für dich${projectSuffix(locationId)}`,
+        title: `Neue Aufgabe für dich${(await projectSuffix(locationId))}`,
         body: `${task.title}${task.due_at ? ` · fällig ${due(task.due_at)}` : ''}`,
         url: '/app/tasks',
         tag: `task-${task.id}`,
@@ -281,15 +280,15 @@ export const pushModule: Module = {
     let lastScan = 0;
     async function scanTasks(at = new Date()) {
       const since = new Date(at.getTime() - 3600_000).toISOString();
-      for (const t of db.all(`SELECT * FROM tasks WHERE done = 0 AND assigned_to IS NOT NULL AND created_at > ? LIMIT 500`, since)) taskAssigned(t.location_id, t);
-      for (const loc of db.all('SELECT id, timezone FROM locations')) {
+      for (const t of (await db.all(`SELECT * FROM tasks WHERE done = 0 AND assigned_to IS NOT NULL AND created_at > ? LIMIT 500`, since))) taskAssigned(t.location_id, t);
+      for (const loc of (await db.all('SELECT id, timezone FROM locations'))) {
         const tz = loc.timezone || 'Europe/Berlin';
         if (hmInTz(at, tz) < '08:00') continue;
         const today = ymdInTz(at, tz);
-        const rows = db.all(
+        const rows = (await db.all(
           `SELECT * FROM tasks WHERE location_id = ? AND done = 0 AND assigned_to IS NOT NULL AND due_at IS NOT NULL AND due_at BETWEEN ? AND ?`,
           loc.id, new Date(at.getTime() - 2 * 864e5).toISOString(), new Date(at.getTime() + 2 * 864e5).toISOString(),
-        ).filter((t) => dueDay(t.due_at, tz) === today && !seen(t.id, `due:${today}`));
+        )).filter((t) => dueDay(t.due_at, tz) === today && !seen(t.id, `due:${today}`));
         const byUser = new Map<string, any[]>();
         for (const t of rows) byUser.set(t.assigned_to, [...(byUser.get(t.assigned_to) ?? []), t]);
         for (const [userId, list] of byUser) {
@@ -298,14 +297,14 @@ export const pushModule: Module = {
             locationId: loc.id,
             userIds: [userId],
             kind: 'tasks',
-            title: list.length === 1 ? `Heute fällig: ${list[0].title}` : `${list.length} Aufgaben heute fällig${projectSuffix(loc.id)}`,
-            body: list.length === 1 ? (list[0].description || app.location(loc.id)?.name || '') : list.map((t) => t.title).join(' · '),
+            title: list.length === 1 ? `Heute fällig: ${list[0].title}` : `${list.length} Aufgaben heute fällig${(await projectSuffix(loc.id))}`,
+            body: list.length === 1 ? (list[0].description || (await app.location(loc.id))?.name || '') : list.map((t) => t.title).join(' · '),
             url: '/app/tasks',
             tag: `due-${loc.id}-${today}`,
           }).catch((e) => console.error('[push] fällig', (e as Error).message));
         }
       }
-      db.run('DELETE FROM push_task_seen WHERE at < ?', new Date(at.getTime() - 14 * 864e5).toISOString());
+      await db.run('DELETE FROM push_task_seen WHERE at < ?', new Date(at.getTime() - 14 * 864e5).toISOString());
     }
     app.services.scanTaskPushes = scanTasks;
     app.onTick(async () => {
@@ -315,13 +314,13 @@ export const pushModule: Module = {
     });
 
     // --- installable app ----------------------------------------------------------------
-    const locationByHost = (ctx: Ctx) => {
+    const locationByHost = async (ctx: Ctx) => {
       const host = String(ctx.req.headers.host ?? '').split(':')[0].toLowerCase();
-      return host ? db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, host)?.id : undefined;
+      return host ? (await db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, host))?.id : undefined;
     };
-    router.get('/manifest.webmanifest', 'public', (ctx) => {
+    router.get('/manifest.webmanifest', 'public', async (ctx) => {
       // Name, colour and icons of the white label; the iPhone/iPad parts (touch icons, launch images): modules/pwa-ios.ts.
-      const brand = pwaBrand(effectiveBranding(app, locationByHost(ctx)));
+      const brand = pwaBrand((await effectiveBranding(app, (await locationByHost(ctx)))));
       const manifest = appManifest(brand, brand.custom ? brandKey(brand) : '');
       const r = text(JSON.stringify(manifest), 'application/manifest+json; charset=utf-8');
       r.headers['cache-control'] = 'no-cache';

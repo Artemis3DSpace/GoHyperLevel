@@ -71,8 +71,8 @@ export function cleanCourseSettings(input: any, cur: Partial<CourseSettings> = {
 
 export const courseSettings = (course: { settings?: any }): CourseSettings => cleanCourseSettings(course?.settings);
 
-export function getCourse(app: App, locationId: string, courseId: string) {
-  return parseJson(app.db.get('SELECT * FROM courses WHERE id = ? AND location_id = ?', courseId, locationId), ['access', 'settings']);
+export async function getCourse(app: App, locationId: string, courseId: string) {
+  return parseJson((await app.db.get('SELECT * FROM courses WHERE id = ? AND location_id = ?', courseId, locationId)), ['access', 'settings']);
 }
 
 export interface OutlineLesson {
@@ -103,10 +103,10 @@ export interface OutlineModule {
 }
 
 /** Modules with their lessons in order. Members only see published ones. */
-export function courseOutline(app: App, courseId: string, opts: { publishedOnly?: boolean } = {}): OutlineModule[] {
+export async function courseOutline(app: App, courseId: string, opts: { publishedOnly?: boolean } = {}): Promise<OutlineModule[]> {
   const pub = opts.publishedOnly ? ' AND published = 1' : '';
-  const modules = app.db.all<OutlineModule>(`SELECT * FROM course_modules WHERE course_id = ?${pub} ORDER BY position, created_at`, courseId);
-  const lessons = parseRows(app.db.all<OutlineLesson>(`SELECT * FROM course_lessons WHERE course_id = ?${pub} ORDER BY position, created_at`, courseId), ['downloads', 'chapters']);
+  const modules = (await app.db.all<OutlineModule>(`SELECT * FROM course_modules WHERE course_id = ?${pub} ORDER BY position, created_at`, courseId));
+  const lessons = parseRows((await app.db.all<OutlineLesson>(`SELECT * FROM course_lessons WHERE course_id = ?${pub} ORDER BY position, created_at`, courseId)), ['downloads', 'chapters']);
   return modules.map((m) => ({ ...m, lessons: lessons.filter((l) => l.module_id === m.id) }));
 }
 
@@ -128,11 +128,11 @@ export function isUnlocked(enrolledAt: string, moduleDrip: number, lessonDrip: n
  * belongs to one – everybody in a cohort follows the same calendar, a late joiner finds the earlier lessons open – else the day
  * they were enrolled.
  */
-export function dripOrigin(app: App, enrollment: { enrolled_at: string; cohort_id?: string | null; location_id?: string }): string {
+export async function dripOrigin(app: App, enrollment: { enrolled_at: string; cohort_id?: string | null; location_id?: string }): Promise<string> {
   if (!enrollment.cohort_id) return enrollment.enrolled_at;
-  const c = app.db.get<{ starts_at: string; location_id: string }>('SELECT starts_at, location_id FROM course_cohorts WHERE id = ?', enrollment.cohort_id);
+  const c = (await app.db.get<{ starts_at: string; location_id: string }>('SELECT starts_at, location_id FROM course_cohorts WHERE id = ?', enrollment.cohort_id));
   if (!c?.starts_at) return enrollment.enrolled_at;
-  const tz = app.location(c.location_id)?.timezone || 'Europe/Berlin';
+  const tz = (await app.location(c.location_id))?.timezone || 'Europe/Berlin';
   try {
     return zonedToUtc(c.starts_at, '00:00', tz).toISOString();
   } catch {
@@ -148,21 +148,22 @@ export function computeProgress(lessonIds: string[], completed: Iterable<string>
   return { done, total, percent: total ? Math.round((done / total) * 100) : 0 };
 }
 
-export function completedLessonIds(app: App, enrollmentId: string): Set<string> {
-  return new Set(app.db.all<{ lesson_id: string }>('SELECT lesson_id FROM course_progress WHERE enrollment_id = ? AND completed_at IS NOT NULL', enrollmentId).map((r) => r.lesson_id));
+export async function completedLessonIds(app: App, enrollmentId: string): Promise<Set<string>> {
+  return new Set((await app.db.all<{ lesson_id: string }>('SELECT lesson_id FROM course_progress WHERE enrollment_id = ? AND completed_at IS NOT NULL', enrollmentId)).map((r) => r.lesson_id));
 }
 
-export function enrollmentProgress(app: App, enrollment: Record<string, any>, outline = courseOutline(app, enrollment.course_id, { publishedOnly: true })) {
-  return computeProgress(flatLessons(outline).map((l) => l.id), completedLessonIds(app, enrollment.id));
+export async function enrollmentProgress(app: App, enrollment: Record<string, any>, outline?: OutlineModule[]) {
+  const resolved = outline ?? (await courseOutline(app, enrollment.course_id, { publishedOnly: true }));
+  return computeProgress(flatLessons(resolved).map((l) => l.id), (await completedLessonIds(app, enrollment.id)));
 }
 
-export function getEnrollment(app: App, courseId: string, contactId: string) {
-  return app.db.get('SELECT * FROM course_enrollments WHERE course_id = ? AND contact_id = ?', courseId, contactId);
+export async function getEnrollment(app: App, courseId: string, contactId: string) {
+  return (await app.db.get('SELECT * FROM course_enrollments WHERE course_id = ? AND contact_id = ?', courseId, contactId));
 }
 
 /** The member portal's address for a sub-account (its own slug when set). */
-export function portalUrl(app: App, locationId: string): string {
-  const slug = app.db.get<{ slug: string | null }>('SELECT slug FROM course_portals WHERE location_id = ?', locationId)?.slug;
+export async function portalUrl(app: App, locationId: string): Promise<string> {
+  const slug = (await app.db.get<{ slug: string | null }>('SELECT slug FROM course_portals WHERE location_id = ?', locationId))?.slug;
   return `${app.baseUrl()}/portal/${encodeURIComponent(slug || locationId)}`;
 }
 
@@ -172,21 +173,21 @@ const SOURCE_LABEL: Record<string, string> = { manual: 'manual', tag: 'tag', wor
  * Gives a contact access to a course. Re-granting revoked access restores it with the old progress.
  * Emits course.enrolled (trigger „Kurszugang erhalten“) and optionally sends the welcome email.
  */
-export function grantAccess(app: App, locationId: string, courseId: string, contactId: string, source = 'manual', ref = '') {
-  const course = getCourse(app, locationId, courseId);
+export async function grantAccess(app: App, locationId: string, courseId: string, contactId: string, source = 'manual', ref = '') {
+  const course = (await getCourse(app, locationId, courseId));
   if (!course) throw new Error('Course not found');
-  const contact = getContact(app, locationId, contactId);
+  const contact = (await getContact(app, locationId, contactId));
   if (!contact) throw new Error('Contact not found');
-  const cur = getEnrollment(app, courseId, contactId);
+  const cur = (await getEnrollment(app, courseId, contactId));
   let changed: 'created' | 'reactivated' | null = null;
   if (!cur) {
-    app.db.insert('course_enrollments', { id: id(), location_id: locationId, course_id: courseId, contact_id: contactId, status: 'active', source, source_ref: ref, enrolled_at: now(), created_at: now() });
+    await app.db.insert('course_enrollments', { id: id(), location_id: locationId, course_id: courseId, contact_id: contactId, status: 'active', source, source_ref: ref, enrolled_at: now(), created_at: now() });
     changed = 'created';
   } else if (cur.status !== 'active') {
-    app.db.run(`UPDATE course_enrollments SET status = 'active', source = ?, source_ref = ?, revoked_at = NULL WHERE id = ?`, source, ref, cur.id);
+    await app.db.run(`UPDATE course_enrollments SET status = 'active', source = ?, source_ref = ?, revoked_at = NULL WHERE id = ?`, source, ref, cur.id);
     changed = 'reactivated';
   }
-  const enrollment = getEnrollment(app, courseId, contactId)!;
+  const enrollment = (await getEnrollment(app, courseId, contactId))!;
   if (changed) {
     logActivity(app, locationId, contactId, 'course.enrolled', `Course access “${course.title}” ${changed === 'created' ? 'granted' : 'restored'} (${SOURCE_LABEL[source] ?? source})`);
     app.events.emit(locationId, 'course.enrolled', { contactId, courseId, course: { id: course.id, title: course.title, slug: course.slug }, source });
@@ -195,20 +196,20 @@ export function grantAccess(app: App, locationId: string, courseId: string, cont
   return { enrollment, changed };
 }
 
-export function revokeAccess(app: App, locationId: string, courseId: string, contactId: string, why = ''): boolean {
-  const cur = getEnrollment(app, courseId, contactId);
+export async function revokeAccess(app: App, locationId: string, courseId: string, contactId: string, why = ''): Promise<boolean> {
+  const cur = (await getEnrollment(app, courseId, contactId));
   if (!cur || cur.status !== 'active' || cur.location_id !== locationId) return false;
-  app.db.run(`UPDATE course_enrollments SET status = 'revoked', revoked_at = ? WHERE id = ?`, now(), cur.id);
-  const course = getCourse(app, locationId, courseId);
+  await app.db.run(`UPDATE course_enrollments SET status = 'revoked', revoked_at = ? WHERE id = ?`, now(), cur.id);
+  const course = (await getCourse(app, locationId, courseId));
   logActivity(app, locationId, contactId, 'course.revoked', `Course access “${course?.title ?? ''}” revoked${why ? ` (${why})` : ''}`);
   app.events.emit(locationId, 'course.access_revoked', { contactId, courseId, course: course ? { id: course.id, title: course.title } : undefined });
   return true;
 }
 
 async function sendWelcome(app: App, locationId: string, course: any, contactId: string) {
-  const contact = getContact(app, locationId, contactId);
+  const contact = (await getContact(app, locationId, contactId));
   if (!contact?.email) return;
-  const vars = { contact: contactVars(contact), course: { id: course.id, title: course.title, slug: course.slug }, location: app.location(locationId), portal_url: portalUrl(app, locationId) };
+  const vars = { contact: contactVars(contact), course: { id: course.id, title: course.title, slug: course.slug }, location: (await app.location(locationId)), portal_url: portalUrl(app, locationId) };
   try {
     await sendToContact(app, locationId, {
       contactId,
@@ -225,13 +226,13 @@ async function sendWelcome(app: App, locationId: string, course: any, contactId:
 }
 
 /** A contact's courses with progress (contact page, MCP). */
-export function contactEnrollments(app: App, locationId: string, contactId: string) {
-  const rows = app.db.all(
+export async function contactEnrollments(app: App, locationId: string, contactId: string) {
+  const rows = (await app.db.all(
     `SELECT e.*, c.title AS course_title, c.slug AS course_slug, c.status AS course_status, c.cover_image
      FROM course_enrollments e JOIN courses c ON c.id = e.course_id
      WHERE e.location_id = ? AND e.contact_id = ? ORDER BY e.enrolled_at DESC`,
     locationId,
     contactId,
-  );
+  ));
   return rows.map((e) => ({ ...e, progress: enrollmentProgress(app, e) }));
 }

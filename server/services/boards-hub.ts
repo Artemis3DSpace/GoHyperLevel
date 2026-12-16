@@ -31,25 +31,25 @@ export class BoardsHub {
   private subs = new Map<string, BoardSub>();
   private timer: NodeJS.Timeout | undefined;
   /** Re-checks that a stream's person may still look at its board (set by the module). */
-  revalidate: (s: BoardSub) => boolean = () => true;
+  revalidate: (s: BoardSub) => Promise<boolean> | boolean = () => true;
 
   private ensureTimer() {
     if (this.timer) return;
-    this.timer = setInterval(() => this.heartbeat(), HEARTBEAT);
+    this.timer = setInterval(() => void this.heartbeat(), HEARTBEAT);
     this.timer.unref();
   }
 
   /** Closes streams that are dead, stuck, whose login ended or whose person lost the right to be here. */
-  sweep() {
+  async sweep() {
     for (const s of [...this.subs.values()]) {
       if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(s);
       // signed out, session revoked or expired, access taken: closed for good (`bye` – the browser does not reconnect)
-      else if (s.alive?.() === false || !this.revalidate(s)) this.drop(s, 'signed_out');
+      else if (s.alive?.() === false || !(await this.revalidate(s))) this.drop(s, 'signed_out');
     }
   }
 
-  private heartbeat() {
-    this.sweep();
+  private async heartbeat() {
+    await this.sweep();
     for (const s of this.subs.values()) s.stream.write(': ping\n\n');
     if (!this.subs.size && this.timer) {
       clearInterval(this.timer);
@@ -99,10 +99,10 @@ export class BoardsHub {
   }
 
   /** Sends an event to every stream of a board (optionally only those the filter accepts). */
-  publish(boardId: string, event: string, data: unknown, to: (s: BoardSub) => boolean = () => true) {
+  async publish(boardId: string, event: string, data: unknown, to: (s: BoardSub) => Promise<boolean> | boolean = () => true) {
     const chunk = `event: ${event}\ndata: ${JSON.stringify(data)}\n\n`;
     for (const s of [...this.subs.values()]) {
-      if (s.boardId !== boardId || !to(s)) continue;
+      if (s.boardId !== boardId || !(await to(s))) continue;
       if (s.stream.destroyed || s.stream.writableLength > 2_000_000) this.drop(s);
       else s.stream.write(chunk);
     }

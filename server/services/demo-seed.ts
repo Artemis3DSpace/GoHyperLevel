@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import type { Ctx, User } from '../core/http.js';
 import { hashPassword, id, now } from '../core/util.js';
@@ -99,20 +100,20 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
   };
   const ymd = (d: number) => inDays(d, 12).slice(0, 10);
 
-  let user = app.db.get('SELECT * FROM users WHERE email = ?', email);
+  let user = (await app.db.get('SELECT * FROM users WHERE email = ?', email));
   if (!user) {
     const row = { id: id(), email, name: opts.name || 'Alex Demo', password_hash: hashPassword(password), role: 'admin', locations: [], created_at: now() };
-    app.db.insert('users', row);
-    user = app.db.get('SELECT * FROM users WHERE id = ?', row.id);
+    await app.db.insert('users', row);
+    user = (await app.db.get('SELECT * FROM users WHERE id = ?', row.id));
   }
   if (!user) throw new Error('Demo-Login konnte nicht angelegt werden');
   // The shared demo login is already "set up": no first-run offer of the starter profiles (modules/appearance.ts).
-  app.db.run('INSERT INTO user_prefs (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', user.id, JSON.stringify({ asked: true }), now());
+  await app.db.run('INSERT INTO user_prefs (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', user.id, JSON.stringify({ asked: true }), now());
   const me: User = { id: user.id, email: user.email, name: user.name, role: 'admin', locations: [], permissions: null };
   const result: DemoSeedResult = { userId: me.id, email, password, locations: [], ok: 0, failed: [] };
 
   // Idempotent: a database that already holds the demo sub-accounts is not seeded twice.
-  const existing = PLANS.map((p) => app.db.get<{ id: string; name: string }>('SELECT id, name FROM locations WHERE name = ?', p.name));
+  const existing = (await asyncMap(PLANS, async (p) => (await app.db.get<{ id: string; name: string }>('SELECT id, name FROM locations WHERE name = ?', p.name))));
   if (existing.every(Boolean)) return { ...result, locations: existing as { id: string; name: string }[] };
 
   const ctxFor = (locationId: string): Ctx =>
@@ -185,7 +186,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
       const tag = await call('POST', '/api/tags', { name });
       if (tag?.id) await call('PATCH', `/api/tags/${tag.id}`, { color });
     }
-    const haveFields = new Set(app.db.all<{ key: string }>('SELECT key FROM custom_fields WHERE location_id = ?', L).map((f) => f.key));
+    const haveFields = new Set((await app.db.all<{ key: string }>('SELECT key FROM custom_fields WHERE location_id = ?', L)).map((f) => f.key));
     for (const [i, f] of plan.fields.entries()) if (!haveFields.has(f.key)) await call('POST', '/api/custom-fields', { key: f.key, label: f.label, type: f.type, options: f.options ?? [], position: i });
     for (const [name, value] of plan.values) await call('POST', '/api/custom-values', { name, value, folder: 'Allgemein' });
 
@@ -302,7 +303,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     // --- forms & submissions -------------------------------------------------------------------
     const form = await call('POST', '/api/forms', { name: plan.form });
     if (form?.id) {
-      const f = app.db.get('SELECT * FROM forms WHERE id = ?', form.id);
+      const f = (await app.db.get('SELECT * FROM forms WHERE id = ?', form.id));
       if (f) {
         f.fields = JSON.parse(f.fields);
         f.settings = JSON.parse(f.settings);
@@ -311,8 +312,8 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
         for (let i = 0; i < 10; i++) {
           const first = FIRST[(i * 5 + 3 + pi) % FIRST.length];
           const last = LAST[(i * 3 + 17 + pi) % LAST.length];
-          await step('form submit', () =>
-            submitForm(app, f, { first_name: first, last_name: last, email: `${ascii(first)}.${ascii(last)}.anfrage${pi}${i}@example.org`, phone: '', message: msgs[i % msgs.length], consent: 'ja', _utm_source: pick(['google', 'instagram', 'newsletter']), _utm_medium: pick(['cpc', 'social', 'email']) }),
+          await step('form submit', async () =>
+            (await submitForm(app, f, { first_name: first, last_name: last, email: `${ascii(first)}.${ascii(last)}.anfrage${pi}${i}@example.org`, phone: '', message: msgs[i % msgs.length], consent: 'ja', _utm_source: pick(['google', 'instagram', 'newsletter']), _utm_medium: pick(['cpc', 'social', 'email']) })),
           );
         }
       }
@@ -371,7 +372,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     for (const [i, [subject, channel, body]] of threads.entries()) {
       const c = contact(i * 2 + 1);
       await step('inbound message', () => receiveMessage(app, L, { channel, from: channel === 'email' ? c.email : c.phone, subject, body, name: `${c.first_name} ${c.last_name}` }));
-      if (i % 2 === 0) await step('reply', () => sendToContact(app, L, { contactId: c.id, channel, subject: `Re: ${subject}`, body: `Hello ${c.first_name},\n\ndanke fuer deine Message – wir kuemmern uns today darum.\n\nBest regards\n${plan.name}`, userId: me.id }));
+      if (i % 2 === 0) await step('reply', async () => (await sendToContact(app, L, { contactId: c.id, channel, subject: `Re: ${subject}`, body: `Hello ${c.first_name},\n\ndanke fuer deine Message – wir kuemmern uns today darum.\n\nBest regards\n${plan.name}`, userId: me.id })));
     }
     await seedInboxExtras(k);
 
@@ -394,7 +395,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     const reviewCount = plan.key === 'physio' || plan.key === 'shop' ? 24 : 18;
     for (let i = 0; i < reviewCount; i++) {
       const req = await call('POST', '/api/reviews/request', { contact_id: contact(i + 4).id, channel: 'email' });
-      const tokenValue = req?.token ?? app.db.get('SELECT token FROM review_requests WHERE location_id = ? ORDER BY created_at DESC LIMIT 1', L)?.token;
+      const tokenValue = req?.token ?? (await app.db.get('SELECT token FROM review_requests WHERE location_id = ? ORDER BY created_at DESC LIMIT 1', L))?.token;
       if (tokenValue && i < reviewCount - 1) {
         const comments = ['Very friendly and competent!', 'Fast, reliable, great advice.', 'Helped me a lot.', 'All great, happy to return.', 'A bit of waiting, otherwise great.', 'Klare Referral!', 'Gladly again – the whole team is great.', 'Fair, honest and punctual.'];
         // mostly five stars, a few fours and one three: an average of about 4.7
@@ -448,7 +449,7 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
     for (const key of plan.reports) await call('POST', `/api/reports/templates/${key}`, {});
 
     // --- spread the history over the last twelve months -------------------------------------------
-    await step('backdate', () => backdate(app, L, base, rand, dated));
+    await step('backdate', async () => (await backdate(app, L, base, rand, dated)));
     // conversations of the last days (dated by themselves), then the bookkeeping books the invoices with their final dates
     await seedThreads(k);
     await seedCreditNotes(k);
@@ -464,65 +465,66 @@ export async function seedDemo(app: App, opts: DemoSeedOptions = {}): Promise<De
  * companies over the last year (more of them recently – the business grows), the rest over weeks or months. Rows whose dates
  * the history set explicitly (`dated`: deals, tickets, reviews …) and the messages of sent campaigns keep them.
  */
-function backdate(app: App, locationId: string, base: Date, rand: () => number, dated: Set<string>) {
+async function backdate(app: App, locationId: string, base: Date, rand: () => number, dated: Set<string>) {
   const db = app.db;
   const iso = (daysBack: number) => new Date(base.getTime() - daysBack * 864e5 - Math.floor(rand() * 8 * 3600e3)).toISOString();
-  const hasColumn = (table: string, column: string) => db.all(`PRAGMA table_info(${table})`).some((c: any) => c.name === column);
+  const hasColumn = async (table: string, column: string) => (await db.tableColumns(table)).includes(column);
   /**
    * The rows in the order they were made, the first the oldest: evenly spread over `maxDays` (stratified, so the last 30 days
    * always hold their fair share). bias > 1 puts more rows into the recent past (the business grows, charts look busier).
    */
-  const spread = (table: string, maxDays: number, extra: string[] = [], bias = 1) => {
-    if (!hasColumn(table, 'created_at') || !hasColumn(table, 'location_id')) return;
-    const rows = db.all(`SELECT id FROM ${table} WHERE location_id = ? ORDER BY rowid`, locationId).filter((r: any) => !dated.has(r.id));
+  const spread = async (table: string, maxDays: number, extra: string[] = [], bias = 1) => {
+    if (!(await hasColumn(table, 'created_at')) || !(await hasColumn(table, 'location_id'))) return;
+    const rows = (await db.all(`SELECT id FROM ${table} WHERE location_id = ? ORDER BY ctid`, locationId)).filter((r: any) => !dated.has(r.id));
     for (const [i, row] of rows.entries()) {
       const t = iso(Math.floor(Math.pow(1 - (i + rand()) / rows.length, bias) * maxDays));
-      const cols = ['created_at', ...extra.filter((c) => hasColumn(table, c))];
-      db.run(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map(() => t), row.id);
+      const cols = ['created_at'];
+      for (const c of extra) if (await hasColumn(table, c)) cols.push(c);
+      await db.run(`UPDATE ${table} SET ${cols.map((c) => `${c} = ?`).join(', ')} WHERE id = ?`, ...cols.map(() => t), row.id);
     }
   };
-  db.tx(() => {
-    spread('contacts', 365, ['updated_at'], 1.7);
-    spread('companies', 365, ['updated_at'], 1.4);
-    spread('notes', 60, ['updated_at'], 1.3);
-    spread('form_submissions', 60, [], 1.4);
-    spread('tickets', 20, ['updated_at']);
-    spread('review_requests', 330, [], 1.3);
+  await db.tx(async () => {
+    await spread('contacts', 365, ['updated_at'], 1.7);
+    await spread('companies', 365, ['updated_at'], 1.4);
+    await spread('notes', 60, ['updated_at'], 1.3);
+    await spread('form_submissions', 60, [], 1.4);
+    await spread('tickets', 20, ['updated_at']);
+    await spread('review_requests', 330, [], 1.3);
     // Open deals were created over the last two months, closed ones within the last weeks (the history's deals are dated already).
-    for (const o of db.all('SELECT id, status FROM opportunities WHERE location_id = ?', locationId)) {
+    for (const o of (await db.all('SELECT id, status FROM opportunities WHERE location_id = ?', locationId))) {
       if (dated.has(o.id)) continue;
       const created = iso(10 + Math.floor(rand() * 75));
       const updated = o.status === 'open' ? created : iso(Math.floor(rand() * 40));
-      db.run('UPDATE opportunities SET created_at = ?, updated_at = ? WHERE id = ?', created, updated, o.id);
+      await db.run('UPDATE opportunities SET created_at = ?, updated_at = ? WHERE id = ?', created, updated, o.id);
     }
-    for (const inv of db.all('SELECT id, status, issued_at, finalised_at FROM invoices WHERE location_id = ?', locationId)) {
+    for (const inv of (await db.all('SELECT id, status, issued_at, finalised_at FROM invoices WHERE location_id = ?', locationId))) {
       // finalised invoices keep the date they were created with (the database refuses to move it)
       const frozen = !!inv.finalised_at;
       const issued = frozen ? inv.issued_at : iso(5 + Math.floor(rand() * 55));
-      db.run(`UPDATE invoices SET created_at = ?${hasColumn('invoices', 'issued_at') && !frozen ? ', issued_at = ?' : ''} WHERE id = ?`, ...(hasColumn('invoices', 'issued_at') && !frozen ? [issued, issued] : [issued]), inv.id);
+      await db.run(`UPDATE invoices SET created_at = ?${(await hasColumn('invoices', 'issued_at')) && !frozen ? ', issued_at = ?' : ''} WHERE id = ?`, ...((await hasColumn('invoices', 'issued_at')) && !frozen ? [issued, issued] : [issued]), inv.id);
       if (inv.status === 'paid') {
         // an invoice paid through a payment keeps that payment's date (payments cannot be moved); the draw happens either way, so the rest of the demo stays the same
         const paidAt = new Date(Math.min(Date.parse(issued) + (2 + Math.floor(rand() * 10)) * 864e5, base.getTime())).toISOString();
-        if (!db.get(`SELECT 1 FROM invoice_payments WHERE invoice_id = ? AND kind = 'payment'`, inv.id)) db.run('UPDATE invoices SET paid_at = ? WHERE id = ?', paidAt, inv.id);
+        if (!(await db.get(`SELECT 1 FROM invoice_payments WHERE invoice_id = ? AND kind = 'payment'`, inv.id))) await db.run('UPDATE invoices SET paid_at = ? WHERE id = ?', paidAt, inv.id);
       }
     }
     // Appointments were booked a few days before they take place (the dashboard counts what was booked recently).
-    for (const a of db.all('SELECT id, start_at FROM appointments WHERE location_id = ?', locationId)) {
+    for (const a of (await db.all('SELECT id, start_at FROM appointments WHERE location_id = ?', locationId))) {
       const booked = Math.min(Date.parse(a.start_at) - (1 + Math.floor(rand() * 12)) * 864e5, base.getTime() - Math.floor(rand() * 5 * 3600e3));
-      db.run('UPDATE appointments SET created_at = ? WHERE id = ?', new Date(booked).toISOString(), a.id);
+      await db.run('UPDATE appointments SET created_at = ? WHERE id = ?', new Date(booked).toISOString(), a.id);
     }
     // Inbox: every conversation happened on one day (most of them recently), its messages a little apart; campaign mails keep their send date.
-    const sentMails = new Set(db.all('SELECT r.message_id AS m FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id WHERE c.location_id = ? AND r.message_id IS NOT NULL', locationId).map((r: any) => r.m));
-    for (const c of db.all('SELECT id FROM conversations WHERE location_id = ?', locationId)) {
+    const sentMails = new Set((await db.all('SELECT r.message_id AS m FROM campaign_recipients r JOIN campaigns c ON c.id = r.campaign_id WHERE c.location_id = ? AND r.message_id IS NOT NULL', locationId)).map((r: any) => r.m));
+    for (const c of (await db.all('SELECT id FROM conversations WHERE location_id = ?', locationId))) {
       const day = Math.floor(Math.pow(rand(), 2.4) * 75);
       let at = base.getTime() - day * 864e5 - Math.floor(rand() * 10 * 3600e3);
-      for (const m of db.all('SELECT id FROM messages WHERE conversation_id = ? ORDER BY rowid', c.id)) {
+      for (const m of (await db.all('SELECT id FROM messages WHERE conversation_id = ? ORDER BY rowid', c.id))) {
         if (sentMails.has(m.id)) continue;
-        db.run('UPDATE messages SET created_at = ? WHERE id = ?', new Date(Math.min(at, base.getTime())).toISOString(), m.id);
+        await db.run('UPDATE messages SET created_at = ? WHERE id = ?', new Date(Math.min(at, base.getTime())).toISOString(), m.id);
         at += (20 + Math.floor(rand() * 160)) * 60e3;
       }
-      const last = db.get('SELECT MAX(created_at) t FROM messages WHERE conversation_id = ?', c.id)?.t;
-      if (last) db.run('UPDATE conversations SET last_message_at = ? WHERE id = ?', last, c.id);
+      const last = (await db.get('SELECT MAX(created_at) t FROM messages WHERE conversation_id = ?', c.id))?.t;
+      if (last) await db.run('UPDATE conversations SET last_message_at = ? WHERE id = ?', last, c.id);
     }
   });
 }

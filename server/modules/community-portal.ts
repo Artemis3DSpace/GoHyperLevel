@@ -1,3 +1,4 @@
+import { asyncFilter, asyncFlatMap, asyncForEach, asyncMap, asyncReplace, asyncSome } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { HttpError, redirect, text, type Ctx, type RawResult } from '../core/http.js';
@@ -52,11 +53,11 @@ import type { Member, Portal } from './portal.js';
  */
 
 interface Kit {
-  resolve(key: string): Portal | undefined;
-  memberOf(ctx: Ctx, p: Portal): Member | undefined;
-  page(p: Portal, opts: { title: string; body: string; member?: Member; status?: number; head?: string }): RawResult;
-  loginPage(p: Portal, opts?: { error?: string; status?: number; next?: string }): RawResult;
-  notFoundPage(p: Portal, m?: Member): RawResult;
+  resolve(key: string): Promise<Portal | undefined> | Portal | undefined;
+  memberOf(ctx: Ctx, p: Portal): Promise<Member | undefined> | Member | undefined;
+  page(p: Portal, opts: { title: string; body: string; member?: Member; status?: number; head?: string }): Promise<RawResult> | RawResult;
+  loginPage(p: Portal, opts?: { error?: string; status?: number; next?: string }): Promise<RawResult> | RawResult;
+  notFoundPage(p: Portal, m?: Member): Promise<RawResult> | RawResult;
   unknownPortal(): RawResult;
   sameOrigin(ctx: Ctx): boolean;
 }
@@ -269,10 +270,10 @@ export const communityPortalModule: Module = {
     const fileUrl = (p: Portal, fid: string) => `${cbase(p)}/files/${encodeURIComponent(fid)}`;
 
     const profilesById = new Map<string, Profile>();
-    const profile = (p: Portal, contactId: string): Profile | undefined => {
+    const profile = async (p: Portal, contactId: string): Promise<Profile | undefined> => {
       const key = `${p.locationId}:${contactId}`;
       if (!profilesById.has(key)) {
-        const pr = profileOf(app, p.locationId, contactId);
+        const pr = (await profileOf(app, p.locationId, contactId));
         if (!pr) return undefined;
         profilesById.set(key, pr);
       }
@@ -283,26 +284,26 @@ export const communityPortalModule: Module = {
       const img = pr?.avatar_file_id ? `<img class="av ${size}" src="${fileUrl(p, pr.avatar_file_id)}" alt="">` : `<span class="av ${size}" style="background:${color}" aria-hidden="true">${escapeHtml(initials(name))}</span>`;
       return `<span class="avw">${img}${level ? `<span class="lv" title="Level ${level}">${level}</span>` : ''}</span>`;
     };
-    const levelOf = (g: any, contactId: string | null) => (contactId ? levelFor(memberPoints(app, g.id, contactId), groupSettings(g).levels) : 0);
-    const authorBits = (p: Portal, g: any, row: { contact_id: string | null; author_name: string }) => {
-      const pr = row.contact_id ? profile(p, row.contact_id) : undefined;
+    const levelOf = async (g: any, contactId: string | null) => (contactId ? levelFor((await memberPoints(app, g.id, contactId)), groupSettings(g).levels) : 0);
+    const authorBits = async (p: Portal, g: any, row: { contact_id: string | null; author_name: string }) => {
+      const pr = row.contact_id ? (await profile(p, row.contact_id)) : undefined;
       const name = pr?.display_name || row.author_name || 'Mitglied';
       const nameHtml = pr ? `<a class="nm" href="${cbase(p)}/u/${encodeURIComponent(pr.handle)}">${escapeHtml(name)}</a>` : `<strong>${escapeHtml(name)}</strong>`;
-      return { name, nameHtml, avatar: (size = '') => avatar(p, name, pr, size, row.contact_id ? levelOf(g, row.contact_id) : 0), team: !row.contact_id };
+      return { name, nameHtml, avatar: async (size = '') => avatar(p, name, pr, size, row.contact_id ? (await levelOf(g, row.contact_id)) : 0), team: !row.contact_id };
     };
 
     /** Markdown for community text: members can't embed outside images; @handles become links. */
-    const renderText = (p: Portal, src: string, byMember: boolean) => {
+    const renderText = async (p: Portal, src: string, byMember: boolean) => {
       const out = renderMarkdown(byMember ? stripMarkdownImages(src) : src, { embeds: true });
-      return out.replace(/(^|[\s>(])@([a-z0-9][a-z0-9-]{1,39})\b/gi, (m, pre, handle) => {
-        const pr = db.get<Profile>('SELECT * FROM community_profiles WHERE location_id = ? AND handle = ?', p.locationId, handle.toLowerCase());
+      return asyncReplace(out, /(^|[\s>(])@([a-z0-9][a-z0-9-]{1,39})\b/gi, async (m, pre, handle) => {
+        const pr = (await db.get<Profile>('SELECT * FROM community_profiles WHERE location_id = ? AND handle = ?', p.locationId, handle.toLowerCase()));
         return pr ? `${pre}<a class="mention" href="${cbase(p)}/u/${encodeURIComponent(pr.handle)}">@${escapeHtml(pr.display_name)}</a>` : m;
       });
     };
 
-    const frame = (p: Portal, m: Member, title: string, body: string, status = 200, opts: { scripts?: string[]; head?: string; frameSrc?: string[]; permissions?: string } = {}): RawResult => {
+    const frame = async (p: Portal, m: Member, title: string, body: string, status = 200, opts: { scripts?: string[]; head?: string; frameSrc?: string[]; permissions?: string } = {}): Promise<RawResult> => {
       const scripts = [...ui.scripts, ...(opts.scripts ?? [])].map((src) => `<script src="${escapeHtml(src)}" defer></script>`).join('');
-      const r = kit().page(p, { title, body, member: m, status, head: `${CSS}${ui.head.map((fn) => fn(p)).join('')}${opts.head ?? ''}<script src="/portal-community.js" defer></script>${scripts}` });
+      const r = await kit().page(p, { title, body, member: m, status, head: `${CSS}${(await asyncMap(ui.head, (fn) => fn(p))).join('')}${opts.head ?? ''}<script src="/portal-community.js" defer></script>${scripts}` });
       // The portal allows no scripts; community pages load our own files (and talk to this server only).
       const frameSrc = opts.frameSrc?.length ? ` ${opts.frameSrc.join(' ')}` : '';
       r.headers['content-security-policy'] = String(r.headers['content-security-policy'])
@@ -315,20 +316,20 @@ export const communityPortalModule: Module = {
       frame(p, m, 'Hinweis', `<div class="panel empty"><h1>${status === 403 ? 'Kein Zugang' : 'Hinweis'}</h1><p class="muted">${escapeHtml(msg)}</p><a class="btn" href="${cbase(p)}">Zur Community</a></div>`, status);
 
     /** Looks up the portal and member; members without a session go to the login. */
-    const withMember = (ctx: Ctx, fn: (p: Portal, m: Member) => RawResult | Promise<RawResult>) => {
+    const withMember = async (ctx: Ctx, fn: (p: Portal, m: Member) => RawResult | Promise<RawResult>) => {
       const k = kit();
-      const p = k.resolve(ctx.params.p);
+      const p = await k.resolve(ctx.params.p);
       if (!p) return k.unknownPortal();
-      const m = k.memberOf(ctx, p);
+      const m = await k.memberOf(ctx, p);
       if (!m) return ctx.method === 'GET' ? k.loginPage(p, { status: 401, next: ctx.path }) : redirect(p.base, 303);
       if (ctx.method !== 'GET' && (!k.sameOrigin(ctx) || !safeEqual(ctx.body?.csrf, csrf(m)))) return errorPage(p, m, 'Die Seite war zu lange offen. Bitte neu laden und noch einmal versuchen.', 403);
       return fn(p, m);
     };
     /** …and the group, if the member may see it (first visit = joining). */
-    const withGroup = (ctx: Ctx, fn: (p: Portal, m: Member, g: any) => RawResult | Promise<RawResult>) =>
-      withMember(ctx, (p, m) => {
-        const g = parseJson(db.get(`SELECT * FROM community_groups WHERE location_id = ? AND slug = ?`, p.locationId, ctx.params.group), ['access', 'settings']);
-        const a = g ? groupAccess(app, g, m.contact) : 'none';
+    const withGroup = async (ctx: Ctx, fn: (p: Portal, m: Member, g: any) => RawResult | Promise<RawResult>) =>
+      (await withMember(ctx, async (p, m) => {
+        const g = parseJson((await db.get(`SELECT * FROM community_groups WHERE location_id = ? AND slug = ?`, p.locationId, ctx.params.group)), ['access', 'settings']);
+        const a = g ? (await groupAccess(app, g, m.contact)) : 'none';
         if (a === 'banned') return errorPage(p, m, 'Du wurdest aus dieser Gruppe ausgeschlossen. Bei Fragen wende dich an das Team.', 403);
         if (a !== 'ok' || !g) return kit().notFoundPage(p, m);
         joinGroup(app, g, m.contact);
@@ -337,7 +338,7 @@ export const communityPortalModule: Module = {
         touchActive(app, g as { id: string; location_id: string }, m.contact.id);
         for (const fn of ui.visit) fn(app, g, m.contact.id);
         return fn(p, m, g);
-      });
+      }));
     const back = (p: Portal, v: unknown, fallback: string) => {
       const s = String(v ?? '');
       return s.startsWith(`${cbase(p)}/`) && /^[\w\-/%.?=&#]+$/.test(s) && !s.includes('//') && !s.includes('..') ? s : fallback;
@@ -353,86 +354,86 @@ export const communityPortalModule: Module = {
       return v ? [String(v)] : [];
     };
 
-    const unreadBell = (p: Portal, m: Member) => db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_notifications WHERE location_id = ? AND contact_id = ? AND read_at IS NULL', p.locationId, m.contact.id)!.n;
-    const joinedAt = (g: any, contactId: string) => db.get('SELECT joined_at FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId)?.joined_at ?? new Date().toISOString();
+    const unreadBell = async (p: Portal, m: Member) => (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_notifications WHERE location_id = ? AND contact_id = ? AND read_at IS NULL', p.locationId, m.contact.id))!.n;
+    const joinedAt = async (g: any, contactId: string) => (await db.get('SELECT joined_at FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId))?.joined_at ?? new Date().toISOString();
     /** Posts with activity the member hasn't seen yet (since joining), per channel. */
-    const unreadByChannel = (g: any, contactId: string): Map<string, number> =>
+    const unreadByChannel = async (g: any, contactId: string): Promise<Map<string, number>> =>
       new Map(
-        db
+        (await db
           .all<{ channel_id: string; n: number }>(
             `SELECT p.channel_id, COUNT(*) AS n FROM community_posts p LEFT JOIN community_reads r ON r.post_id = p.id AND r.contact_id = ?
              WHERE p.group_id = ? AND p.status = 'visible' AND p.last_activity_at > COALESCE(r.read_at, ?) GROUP BY p.channel_id`,
             contactId,
             g.id,
-            joinedAt(g, contactId),
-          )
+            (await joinedAt(g, contactId)),
+          ))
           .map((r) => [r.channel_id, r.n]),
       );
-    const unreadInGroup = (g: any, contactId: string) => [...unreadByChannel(g, contactId).values()].reduce((a, b) => a + b, 0);
+    const unreadInGroup = async (g: any, contactId: string) => [...(await unreadByChannel(g, contactId)).values()].reduce((a, b) => a + b, 0);
 
     // --- portal hooks: top bar, start page, login ---------------------------------------------
     app.services.portalHead = [...(app.services.portalHead ?? []), () => HEAD_CSS];
     app.services.portalHeader = [
       ...(app.services.portalHeader ?? []),
-      (p: Portal, m: Member) => {
-        if (!accessibleGroups(app, p.locationId, m.contact).length) return '';
-        const n = unreadBell(p, m);
+      async (p: Portal, m: Member) => {
+        if (!(await accessibleGroups(app, p.locationId, m.contact)).length) return '';
+        const n = (await unreadBell(p, m));
         return `<a class="pn-link" href="${cbase(p)}">${I.users}<span>Community</span></a><a class="pn-bell" href="${cbase(p)}/notifications" aria-label="Benachrichtigungen${n ? ` (${n} neu)` : ''}">${I.bell}${n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</a>`;
       },
     ];
     app.services.portalDashboard = [
       ...(app.services.portalDashboard ?? []),
-      (p: Portal, m: Member) => {
-        const groups = accessibleGroups(app, p.locationId, m.contact);
+      async (p: Portal, m: Member) => {
+        const groups = (await accessibleGroups(app, p.locationId, m.contact));
         if (!groups.length) return '';
-        return `<section class="cm-dash"><h2>${I.users} Community</h2><div class="cm-groups">${groups.map((g) => groupCard(p, m, g)).join('')}</div></section>`;
+        return `<section class="cm-dash"><h2>${I.users} Community</h2><div class="cm-groups">${(await asyncMap(groups, (g) => groupCard(p, m, g))).join('')}</div></section>`;
       },
     ];
     app.services.portalMemberCheck = [
       ...(app.services.portalMemberCheck ?? []),
-      (loc: string, cid: string) => {
-        const c = getContact(app, loc, cid);
+      async (loc: string, cid: string) => {
+        const c = (await getContact(app, loc, cid));
         return !!c && isPortalMember(app, loc, c);
       },
     ];
 
-    const groupCard = (p: Portal, m: Member, g: any) => {
-      const members = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id)!.n;
-      const unread = db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, m.contact.id) ? unreadInGroup(g, m.contact.id) : 0;
+    const groupCard = async (p: Portal, m: Member, g: any) => {
+      const members = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id))!.n;
+      const unread = (await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, m.contact.id)) ? (await unreadInGroup(g, m.contact.id)) : 0;
       const cover = g.cover_image ? ` style="background-image:url('${escapeHtml(String(g.cover_image).replace(/['()\\\s<>"]/g, (c) => `%${c.charCodeAt(0).toString(16)}`))}')"` : '';
       return `<a class="cm-group" href="${gHref(p, g)}"><div class="cv"${cover}>${g.cover_image ? '' : escapeHtml(initials(g.name).slice(0, 1))}</div><div class="b"><h3>${escapeHtml(g.name)}${unread ? `<span class="cm-n">${unread} neu</span>` : ''}</h3>${g.description ? `<p class="muted small" style="margin:0">${escapeHtml(excerptOf(stripMarkdown(g.description), 140))}</p>` : ''}<span class="muted small">${I.users} ${members} ${members === 1 ? 'Mitglied' : 'Mitglieder'}</span></div></a>`;
     };
 
     // --- group page parts -------------------------------------------------------------------------
-    const channelsOf = (g: any) => db.all('SELECT * FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id);
-    const tabs = (p: Portal, m: Member, g: any, on: string) => {
-      const evs = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_events WHERE group_id = ? AND ends_at >= ?', g.id, new Date().toISOString())!.n;
+    const channelsOf = async (g: any) => (await db.all('SELECT * FROM community_channels WHERE group_id = ? ORDER BY position, created_at', g.id));
+    const tabs = async (p: Portal, m: Member, g: any, on: string) => {
+      const evs = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_events WHERE group_id = ? AND ends_at >= ?', g.id, new Date().toISOString()))!.n;
       const t: [string, string, string][] = [
         ['feed', gHref(p, g), `${I.chat} Community`],
         ['events', `${gHref(p, g)}/events`, `${I.cal} Kalender${evs ? ` <span class="cm-n">${evs}</span>` : ''}`],
         ['members', `${gHref(p, g)}/members`, `${I.users} Mitglieder`],
         ['leaderboard', `${gHref(p, g)}/leaderboard`, `${I.trophy} Rangliste`],
-        ...ui.tabs.flatMap((fn) => fn(p, m, g).map((x): [string, string, string] => [x.key, x.href, x.label])),
+        ...(await asyncFlatMap(ui.tabs, async (fn) => (await fn(p, m, g)).map((x): [string, string, string] => [x.key, x.href, x.label]))),
       ];
       return `<nav class="cm-tabs">${t.map(([k, href, label]) => `<a href="${href}" class="${k === on ? 'on' : ''}">${label}</a>`).join('')}</nav>`;
     };
-    const head = (p: Portal, g: any) => {
-      const members = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id)!.n;
+    const head = async (p: Portal, g: any) => {
+      const members = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id))!.n;
       const cover = g.cover_image ? ` style="background-image:url('${escapeHtml(String(g.cover_image).replace(/['()\\\s<>"]/g, (c) => `%${c.charCodeAt(0).toString(16)}`))}')"` : '';
       return `<div class="cm-head"><div class="cm-cover"${cover}>${g.cover_image ? '' : escapeHtml(initials(g.name).slice(0, 1))}</div><div><h1>${escapeHtml(g.name)}</h1><div class="cm-stats"><span>${I.users} ${members} ${members === 1 ? 'Mitglied' : 'Mitglieder'}</span><a class="cm-link" href="${cbase(p)}">Alle Gruppen</a></div></div></div>`;
     };
-    const meCard = (p: Portal, m: Member, g: any) => {
+    const meCard = async (p: Portal, m: Member, g: any) => {
       const s = groupSettings(g);
-      const pts = memberPoints(app, g.id, m.contact.id);
+      const pts = (await memberPoints(app, g.id, m.contact.id));
       const lvl = levelFor(pts, s.levels);
       const nxt = nextLevel(pts, s.levels);
       const cur = s.levels[lvl - 1]?.points ?? 0;
       const pct = nxt ? Math.round(((pts - cur) / Math.max(1, nxt.missing + pts - cur)) * 100) : 100;
-      const pr = ensureProfile(app, p.locationId, m.contact);
+      const pr = (await ensureProfile(app, p.locationId, m.contact));
       return `<div class="cm-box"><div class="cm-me">${avatar(p, pr.display_name, pr, '', lvl)}<div style="flex:1;min-width:0"><strong>${escapeHtml(s.levels[lvl - 1]?.name ?? `Level ${lvl}`)}</strong><div class="muted small">${pts} Punkte${nxt ? ` · noch ${nxt.missing} bis ${escapeHtml(nxt.name)}` : ' · höchstes Level'}</div><div class="bar"><i style="width:${pct}%"></i></div></div></div><p class="small" style="margin:10px 0 0"><a href="${cbase(p)}/u/${encodeURIComponent(pr.handle)}">Mein Profil</a> · <a href="${cbase(p)}/profile">Bearbeiten</a></p></div>`;
     };
-    const upcoming = (p: Portal, g: any, limit = 3) => {
-      const evs = db.all('SELECT * FROM community_events WHERE group_id = ? AND ends_at >= ? ORDER BY starts_at LIMIT ?', g.id, new Date().toISOString(), limit);
+    const upcoming = async (p: Portal, g: any, limit = 3) => {
+      const evs = (await db.all('SELECT * FROM community_events WHERE group_id = ? AND ends_at >= ? ORDER BY starts_at LIMIT ?', g.id, new Date().toISOString(), limit));
       if (!evs.length) return '';
       return `<div class="cm-box"><h3>Nächste Termine</h3>${evs
         .map((e) => `<a class="cm-mev" href="${gHref(p, g)}/events#e-${escapeHtml(e.id)}"><span class="d">${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: undefined, day: '2-digit', month: undefined, year: undefined, hour: undefined, minute: undefined }))}<small>${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: undefined, day: undefined, month: 'short', year: undefined, hour: undefined, minute: undefined }))}</small></span><span><strong>${escapeHtml(e.title)}</strong><br><span class="muted small">${escapeHtml(formatInTz(e.starts_at, tz(p), { weekday: 'short', day: undefined, month: undefined, year: undefined }))} Uhr</span></span></a>`)
@@ -441,23 +442,23 @@ export const communityPortalModule: Module = {
 
     const roleIn = (g: any, contactId: string) => roleOf(app, g.id, contactId);
     /** Channels this member may not open (tier, level …) with the reason. Team roles see everything. */
-    const closedFor = (g: any, contactId: string): Map<string, string> => {
-      const role = roleIn(g, contactId);
+    const closedFor = async (g: any, contactId: string): Promise<Map<string, string>> => {
+      const role = (await roleIn(g, contactId));
       const out = new Map<string, string>();
       if (CAN.moderate(role)) return out;
-      for (const fn of ui.closedChannels) for (const [cid, why] of fn(g, contactId, role)) out.set(cid, why);
+      for (const fn of ui.closedChannels) for (const [cid, why] of (await fn(g, contactId, role))) out.set(cid, why);
       return out;
     };
 
-    const postCard = (p: Portal, m: Member, g: any, post: any, ch: any, unread: boolean, backTo: string) => {
-      const a = authorBits(p, g, post);
-      const liked = !!db.get('SELECT 1 FROM community_likes WHERE target_id = ? AND contact_id = ?', post.id, m.contact.id);
+    const postCard = async (p: Portal, m: Member, g: any, post: any, ch: any, unread: boolean, backTo: string) => {
+      const a = (await authorBits(p, g, post));
+      const liked = !!(await db.get('SELECT 1 FROM community_likes WHERE target_id = ? AND contact_id = ?', post.id, m.contact.id));
       const excerpt = excerptOf(stripMarkdown(post.body), 260);
       const imgs = (post.images ?? []).slice(0, 3);
       const own = post.contact_id === m.contact.id;
-      const extras = ui.postExtras.map((h) => h.card?.(p, m, g, post) ?? '').join('');
+      const extras = (await asyncMap(ui.postExtras, (h) => h.card?.(p, m, g, post) ?? '')).join('');
       return `<article class="cm-post${post.pinned ? ' pinned' : ''}" id="post-${escapeHtml(post.id)}">
-<div class="cm-meta">${a.avatar()}<div class="who2">${a.nameHtml}${a.team ? ' <span class="cm-tag">Team</span>' : ''}<br>${when(p, post.created_at)}${ch ? ` · <a class="cm-link" href="${gHref(p, g)}?ch=${encodeURIComponent(ch.slug)}">${escapeHtml(`${ch.emoji ? `${ch.emoji} ` : ''}${ch.name}`)}</a>` : ''}</div><div class="flags">${post.pinned ? `<span class="cm-tag" title="Angeheftet">${I.pin}<span class="tx"> Angeheftet</span></span>` : ''}${unread ? '<span class="cm-tag new">Neu</span>' : ''}</div></div>
+<div class="cm-meta">${(await a.avatar())}<div class="who2">${a.nameHtml}${a.team ? ' <span class="cm-tag">Team</span>' : ''}<br>${when(p, post.created_at)}${ch ? ` · <a class="cm-link" href="${gHref(p, g)}?ch=${encodeURIComponent(ch.slug)}">${escapeHtml(`${ch.emoji ? `${ch.emoji} ` : ''}${ch.name}`)}</a>` : ''}</div><div class="flags">${post.pinned ? `<span class="cm-tag" title="Angeheftet">${I.pin}<span class="tx"> Angeheftet</span></span>` : ''}${unread ? '<span class="cm-tag new">Neu</span>' : ''}</div></div>
 <a class="cm-title" href="${postHref(p, g, post.id)}">${escapeHtml(post.title)}</a>
 ${excerpt ? `<p class="cm-excerpt">${escapeHtml(excerpt)}</p>` : ''}
 ${extras}
@@ -466,14 +467,14 @@ ${imgs.length ? `<a class="cm-thumbs" href="${postHref(p, g, post.id)}">${imgs.m
 </article>`;
     };
 
-    const composer = (p: Portal, m: Member, g: any, chans: any[], current: any, opts: { error?: string; draft?: any } = {}) => {
-      const role = roleIn(g, m.contact.id);
+    const composer = async (p: Portal, m: Member, g: any, chans: any[], current: any, opts: { error?: string; draft?: any } = {}) => {
+      const role = (await roleIn(g, m.contact.id));
       const writable = chans.filter((c) => !c.admin_only || CAN.writeAnnouncements(role));
       if (!writable.length) return '';
-      const pr = ensureProfile(app, p.locationId, m.contact);
+      const pr = (await ensureProfile(app, p.locationId, m.contact));
       const d = opts.draft ?? {};
       const sel = d.channel_id || (current && writable.some((c) => c.id === current.id) ? current.id : writable[0].id);
-      const extras = ui.postExtras.map((h) => h.fields?.(p, m, g, d) ?? '').join('');
+      const extras = (await asyncMap(ui.postExtras, (h) => h.fields?.(p, m, g, d) ?? '')).join('');
       return `<details class="cm-compose"${opts.error || d.title ? ' open' : ''}><summary>${avatar(p, pr.display_name, pr, 's')}<span class="ph">Schreib etwas …</span></summary>
 <form class="cm-form" method="post" action="${gHref(p, g)}/posts">${tokenInput(m)}
 ${opts.error ? `<div class="cm-err" role="alert">${escapeHtml(opts.error)}</div>` : ''}
@@ -488,22 +489,22 @@ ${extras}
 </form></details>`;
     };
 
-    const groupPage = (p: Portal, m: Member, g: any, q: URLSearchParams, opts: { error?: string; draft?: any; status?: number } = {}) => {
-      const chans = channelsOf(g);
-      const closed = closedFor(g, m.contact.id);
+    const groupPage = async (p: Portal, m: Member, g: any, q: URLSearchParams, opts: { error?: string; draft?: any; status?: number } = {}) => {
+      const chans = (await channelsOf(g));
+      const closed = (await closedFor(g, m.contact.id));
       const current = chans.find((c) => c.slug === q.get('ch'));
-      const filters = ui.feedFilters.flatMap((fn) => fn(p, m, g));
+      const filters = (await asyncFlatMap(ui.feedFilters, (fn) => fn(p, m, g)));
       const filter = filters.find((f) => f.key === q.get('f') && f.where);
       const page = Math.max(1, Math.floor(Number(q.get('page')) || 1));
       const open = chans.filter((c) => !closed.has(c.id));
       const lockedHere = current && closed.has(current.id);
       const where = `group_id = ? AND status = 'visible'${current ? ' AND channel_id = ?' : ''}${closed.size ? ` AND channel_id NOT IN (${[...closed.keys()].map(() => '?').join(',')})` : ''}${filter ? ` AND (${filter.where})` : ''}`;
       const args = [g.id, ...(current ? [current.id] : []), ...closed.keys()];
-      const total = lockedHere ? 0 : db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_posts WHERE ${where}`, ...args)!.n;
-      const posts = lockedHere ? [] : parseRows(db.all(`SELECT * FROM community_posts WHERE ${where} ORDER BY pinned DESC, last_activity_at DESC LIMIT ? OFFSET ?`, ...args, PER_PAGE, (page - 1) * PER_PAGE), ['images']);
-      const unread = unreadByChannel(g, m.contact.id);
+      const total = lockedHere ? 0 : (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM community_posts WHERE ${where}`, ...args))!.n;
+      const posts = lockedHere ? [] : parseRows((await db.all(`SELECT * FROM community_posts WHERE ${where} ORDER BY pinned DESC, last_activity_at DESC LIMIT ? OFFSET ?`, ...args, PER_PAGE, (page - 1) * PER_PAGE)), ['images']);
+      const unread = (await unreadByChannel(g, m.contact.id));
       const since = joinedAt(g, m.contact.id);
-      const reads = new Map(posts.length ? db.all<{ post_id: string; read_at: string }>(`SELECT post_id, read_at FROM community_reads WHERE contact_id = ? AND post_id IN (${posts.map(() => '?').join(',')})`, m.contact.id, ...posts.map((x) => x.id)).map((r) => [r.post_id, r.read_at]) : []);
+      const reads = new Map(posts.length ? (await db.all<{ post_id: string; read_at: string }>(`SELECT post_id, read_at FROM community_reads WHERE contact_id = ? AND post_id IN (${posts.map(() => '?').join(',')})`, m.contact.id, ...posts.map((x) => x.id))).map((r) => [r.post_id, r.read_at]) : []);
       const byId = new Map(chans.map((c) => [c.id, c]));
       const qs = (extra: Record<string, string>) => new URLSearchParams({ ...(current ? { ch: current.slug } : {}), ...(filter ? { f: filter.key } : {}), ...extra }).toString();
       const here = `${gHref(p, g)}${qs(page > 1 ? { page: String(page) } : {}) ? `?${qs(page > 1 ? { page: String(page) } : {})}` : ''}`;
@@ -526,33 +527,33 @@ ${extras}
       const feed = lockedHere
         ? `<div class="cm-box cm-empty"><p><strong>🔒 Dieser Kanal ist für dich noch gesperrt.</strong></p><p class="small">${escapeHtml(closed.get(current.id) ?? '')}</p></div>`
         : posts.length
-          ? posts.map((post) => postCard(p, m, g, post, current ? null : byId.get(post.channel_id), post.contact_id !== m.contact.id && post.last_activity_at > (reads.get(post.id) ?? since), here)).join('')
+          ? (await asyncMap(posts, (post) => postCard(p, m, g, post, current ? null : byId.get(post.channel_id), post.contact_id !== m.contact.id && post.last_activity_at > (reads.get(post.id) ?? since), here))).join('')
           : `<div class="cm-box cm-empty"><p><strong>Noch keine Beiträge${current ? ' in diesem Kanal' : filter ? ' mit diesem Filter' : ''}.</strong></p><p class="small">Schreib den ersten – zum Beispiel eine kurze Vorstellung.</p></div>`;
       const about = g.description ? `<div class="cm-box"><h3>Über die Gruppe</h3><div class="prose small">${renderMarkdown(g.description)}</div></div>` : '';
       const chips = `<nav class="cm-chips" aria-label="Kanäle">${[chLink(null, ''), ...chans.map((c) => chLink(c, ''))].join('')}</nav>`;
       const filterBar = filters.length ? `<nav class="cm-filter" aria-label="Beiträge filtern"><a href="${gHref(p, g)}${current ? `?ch=${encodeURIComponent(current.slug)}` : ''}" class="${filter ? '' : 'on'}">Alle</a>${filters.map((f) => `<a href="${gHref(p, g)}?${new URLSearchParams({ ...(current ? { ch: current.slug } : {}), f: f.key })}" class="${filter?.key === f.key ? 'on' : ''}">${f.label}</a>`).join('')}</nav>` : '';
-      const top = ui.feedTop.map((fn) => fn(p, m, g, q)).join('');
-      const side = ui.side.map((fn) => fn(p, m, g)).join('');
-      return frame(
+      const top = (await asyncMap(ui.feedTop, (fn) => fn(p, m, g, q))).join('');
+      const side = (await asyncMap(ui.side, (fn) => fn(p, m, g))).join('');
+      return (await frame(
         p,
         m,
         current ? `${current.name} · ${g.name}` : g.name,
-        `${head(p, g)}${tabs(p, m, g, 'feed')}
+        `${(await head(p, g))}${(await tabs(p, m, g, 'feed'))}
 <div class="cm-grid"><section>
 ${chips}${top}
 ${current?.description ? `<p class="muted" style="margin:0 0 12px">${escapeHtml(current.description)}</p>` : ''}
-${lockedHere ? '' : current?.admin_only && !CAN.writeAnnouncements(roleIn(g, m.contact.id)) ? '<p class="cm-hint" style="margin:0 0 12px">In diesem Kanal schreibt nur das Team.</p>' : composer(p, m, g, open, current && !lockedHere ? current : null, opts)}
+${lockedHere ? '' : current?.admin_only && !CAN.writeAnnouncements((await roleIn(g, m.contact.id))) ? '<p class="cm-hint" style="margin:0 0 12px">In diesem Kanal schreibt nur das Team.</p>' : composer(p, m, g, open, current && !lockedHere ? current : null, opts)}
 ${filterBar}${feed}${pager}
-</section><aside class="cm-side"><nav class="cm-box cm-chlist" aria-label="Kanäle">${sideList}</nav>${meCard(p, m, g)}${side}${upcoming(p, g)}${about}</aside></div>`,
+</section><aside class="cm-side"><nav class="cm-box cm-chlist" aria-label="Kanäle">${sideList}</nav>${(await meCard(p, m, g))}${side}${(await upcoming(p, g))}${about}</aside></div>`,
         opts.status,
-      );
+      ));
     };
 
     // --- post page --------------------------------------------------------------------------------
-    const commentHtml = (p: Portal, m: Member, g: any, post: any, c: any, replies: any[] = []): string => {
-      const a = authorBits(p, g, c);
+    const commentHtml = async (p: Portal, m: Member, g: any, post: any, c: any, replies: any[] = []): Promise<string> => {
+      const a = (await authorBits(p, g, c));
       const own = c.contact_id === m.contact.id;
-      const liked = !!db.get('SELECT 1 FROM community_likes WHERE target_id = ? AND contact_id = ?', c.id, m.contact.id);
+      const liked = !!(await db.get('SELECT 1 FROM community_likes WHERE target_id = ? AND contact_id = ?', c.id, m.contact.id));
       const here = `${postHref(p, g, post.id)}#c-${c.id}`;
       const like = own || a.team ? (c.like_count ? `<span class="cm-link">${I.heart} ${c.like_count}</span>` : '') : `<form method="post" action="${gHref(p, g)}/c/${encodeURIComponent(c.id)}/like">${tokenInput(m)}<input type="hidden" name="back" value="${escapeHtml(here)}"><button class="cm-link" style="${liked ? 'color:#e11d48;font-weight:700' : ''}" aria-pressed="${liked}">${I.heart} ${liked ? 'Gefällt dir' : 'Gefällt mir'}${c.like_count ? ` · ${c.like_count}` : ''}</button></form>`;
       const reply = !c.parent_id
@@ -563,20 +564,20 @@ ${filterBar}${feed}${pager}
         : a.team
           ? ''
           : `<details class="cm-report"><summary class="cm-link">${I.flag} Melden</summary><form class="cm-mini" method="post" action="${gHref(p, g)}/c/${encodeURIComponent(c.id)}/report">${tokenInput(m)}<input class="cm-in" type="text" name="reason" maxlength="500" placeholder="Was stimmt nicht? (optional)" aria-label="Grund"><div><button class="btn ghost">Ans Team melden</button></div></form></details>`;
-      const role = c.contact_id ? roleIn(g, c.contact_id) : null;
+      const role = c.contact_id ? (await roleIn(g, c.contact_id)) : null;
       const roleTag = role ? `<span class="cm-tag">${role === 'admin' ? 'Admin' : 'Moderator'}</span>` : '';
-      const modTools = ui.commentActions.map((fn) => fn(p, m, g, post, c, csrf(m))).join('');
-      const self = `<div class="cm-c" id="c-${escapeHtml(c.id)}">${a.avatar('s')}<div class="bd"><div class="bubble"><div class="hd">${a.nameHtml}${a.team ? '<span class="cm-tag">Team</span>' : ''}${roleTag}<span>· ${when(p, c.created_at)}</span></div><div class="prose">${renderText(p, c.body, !a.team)}</div></div><div class="ft">${like}${reply}${tools}${modTools}</div></div></div>`;
-      return replies.length ? `${self}<div class="cm-replies">${replies.map((r): string => commentHtml(p, m, g, post, r)).join('')}</div>` : self;
+      const modTools = (await asyncMap(ui.commentActions, (fn) => fn(p, m, g, post, c, csrf(m)))).join('');
+      const self = `<div class="cm-c" id="c-${escapeHtml(c.id)}">${(await a.avatar('s'))}<div class="bd"><div class="bubble"><div class="hd">${a.nameHtml}${a.team ? '<span class="cm-tag">Team</span>' : ''}${roleTag}<span>· ${when(p, c.created_at)}</span></div><div class="prose">${await renderText(p, c.body, !a.team)}</div></div><div class="ft">${like}${reply}${tools}${modTools}</div></div></div>`;
+      return replies.length ? `${self}<div class="cm-replies">${(await asyncMap(replies, async (r): Promise<string> => (await commentHtml(p, m, g, post, r)))).join('')}</div>` : self;
     };
 
-    const postPage = (p: Portal, m: Member, g: any, post: any, opts: { error?: string; notice?: string; draft?: string; status?: number } = {}) => {
-      const ch = db.get('SELECT * FROM community_channels WHERE id = ?', post.channel_id);
-      const a = authorBits(p, g, post);
+    const postPage = async (p: Portal, m: Member, g: any, post: any, opts: { error?: string; notice?: string; draft?: string; status?: number } = {}) => {
+      const ch = (await db.get('SELECT * FROM community_channels WHERE id = ?', post.channel_id));
+      const a = (await authorBits(p, g, post));
       const own = post.contact_id === m.contact.id;
-      const liked = !!db.get('SELECT 1 FROM community_likes WHERE target_id = ? AND contact_id = ?', post.id, m.contact.id);
-      const following = !!db.get('SELECT 1 FROM community_follows WHERE post_id = ? AND contact_id = ?', post.id, m.contact.id);
-      const comments = db.all(`SELECT * FROM community_comments WHERE post_id = ? AND status = 'visible' ORDER BY created_at`, post.id);
+      const liked = !!(await db.get('SELECT 1 FROM community_likes WHERE target_id = ? AND contact_id = ?', post.id, m.contact.id));
+      const following = !!(await db.get('SELECT 1 FROM community_follows WHERE post_id = ? AND contact_id = ?', post.id, m.contact.id));
+      const comments = (await db.all(`SELECT * FROM community_comments WHERE post_id = ? AND status = 'visible' ORDER BY created_at`, post.id));
       const top = comments.filter((c) => !c.parent_id);
       const kids = (cid: string) => comments.filter((c) => c.parent_id === cid);
       const imgs: string[] = post.images ?? [];
@@ -586,7 +587,7 @@ ${own ? `<span class="cm-btn">${I.heart} ${post.like_count}</span>` : `<form met
 <form method="post" action="${here}/follow">${tokenInput(m)}<button class="cm-btn f${following ? ' on' : ''}" aria-pressed="${following}" title="Bei neuen Kommentaren benachrichtigt werden">${I.bell} ${following ? 'Du folgst' : 'Folgen'}</button></form>
 <span class="sp"></span>
 ${own ? `<a class="cm-link" href="${here}/edit">Bearbeiten</a><form method="post" action="${here}/delete" data-confirm="Beitrag mit allen Kommentaren löschen?">${tokenInput(m)}<button class="cm-link">Löschen</button></form>` : a.team ? '' : `<details class="cm-report"><summary class="cm-link">${I.flag} Melden</summary><form class="cm-mini" method="post" action="${here}/report">${tokenInput(m)}<input class="cm-in" type="text" name="reason" maxlength="500" placeholder="Was stimmt nicht? (optional)" aria-label="Grund"><div><button class="btn ghost">Ans Team melden</button></div></form></details>`}
-${ui.postActions.map((fn) => fn(p, m, g, post, csrf(m))).join('')}
+${(await asyncMap(ui.postActions, (fn) => fn(p, m, g, post, csrf(m)))).join('')}
 </div>`;
       return frame(
         p,
@@ -596,10 +597,10 @@ ${ui.postActions.map((fn) => fn(p, m, g, post, csrf(m))).join('')}
 <div class="crumb"><a href="${gHref(p, g)}">${escapeHtml(g.name)}</a>${ch ? ` / <a href="${gHref(p, g)}?ch=${encodeURIComponent(ch.slug)}">${escapeHtml(ch.name)}</a>` : ''}</div>
 <div class="cm-grid"><section>
 <article class="cm-post cm-full">
-<div class="cm-meta">${a.avatar()}<div class="who2">${a.nameHtml}${a.team ? ' <span class="cm-tag">Team</span>' : ''}${post.contact_id && roleIn(g, post.contact_id) ? ` <span class="cm-tag">${roleIn(g, post.contact_id) === 'admin' ? 'Admin' : 'Moderator'}</span>` : ''}<br>${when(p, post.created_at)}${post.edited_at ? ' · bearbeitet' : ''}</div><div class="flags">${post.pinned ? `<span class="cm-tag">${I.pin} Angeheftet</span>` : ''}</div></div>
+<div class="cm-meta">${(await a.avatar())}<div class="who2">${a.nameHtml}${a.team ? ' <span class="cm-tag">Team</span>' : ''}${post.contact_id && (await roleIn(g, post.contact_id)) ? ` <span class="cm-tag">${(await roleIn(g, post.contact_id)) === 'admin' ? 'Admin' : 'Moderator'}</span>` : ''}<br>${when(p, post.created_at)}${post.edited_at ? ' · bearbeitet' : ''}</div><div class="flags">${post.pinned ? `<span class="cm-tag">${I.pin} Angeheftet</span>` : ''}</div></div>
 <h1>${escapeHtml(post.title)}</h1>
-${post.body ? `<div class="prose">${renderText(p, post.body, !a.team)}</div>` : ''}
-${ui.postExtras.map((h) => h.full?.(p, m, g, post) ?? '').join('')}
+${post.body ? `<div class="prose">${await renderText(p, post.body, !a.team)}</div>` : ''}
+${(await asyncMap(ui.postExtras, (h) => h.full?.(p, m, g, post) ?? '')).join('')}
 ${imgs.length ? `<div class="cm-gallery${imgs.length === 1 ? ' one' : ''}">${imgs.map((f) => `<a href="${fileUrl(p, f)}" target="_blank" rel="noopener"><img src="${fileUrl(p, f)}" alt="Bild zum Beitrag" loading="lazy"></a>`).join('')}</div>` : ''}
 ${actions}
 </article>
@@ -607,9 +608,9 @@ ${actions}
 <form class="cm-mini" method="post" action="${here}/comments" style="margin-bottom:6px">${tokenInput(m)}
 ${opts.error ? `<div class="cm-err" role="alert">${escapeHtml(opts.error)}</div>` : ''}
 <textarea class="cm-in" name="body" required maxlength="5000" placeholder="Schreib einen Kommentar … (@name erwähnt jemanden)" aria-label="Kommentar">${escapeHtml(opts.draft ?? '')}</textarea><div><button class="btn">Kommentieren</button></div></form>
-${top.map((c) => commentHtml(p, m, g, post, c, kids(c.id))).join('')}
+${(await asyncMap(top, (c) => commentHtml(p, m, g, post, c, kids(c.id)))).join('')}
 </section>
-</section><aside class="cm-side">${meCard(p, m, g)}${upcoming(p, g)}</aside></div>`,
+</section><aside class="cm-side">${(await meCard(p, m, g))}${(await upcoming(p, g))}</aside></div>`,
         opts.status,
       );
     };
@@ -622,52 +623,52 @@ ${top.map((c) => commentHtml(p, m, g, post, c, kids(c.id))).join('')}
     });
 
     router.get('/portal/:p/community', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const groups = accessibleGroups(app, p.locationId, m.contact);
+      withMember(ctx, async (p, m) => {
+        const groups = (await accessibleGroups(app, p.locationId, m.contact));
         if (groups.length === 1) return redirect(gHref(p, groups[0]));
         return frame(
           p,
           m,
           'Community',
           `<div class="crumb"><a href="${p.base}">Start</a></div><h1>Community</h1><p class="muted">Tausch dich mit den anderen Mitgliedern aus.</p>
-${groups.length ? `<div class="cm-groups" style="margin-top:18px">${groups.map((g) => groupCard(p, m, g)).join('')}</div>` : '<div class="panel empty"><h2>Noch keine Gruppe für dich</h2><p class="muted">Sobald du Zugang zu einer Community-Gruppe hast, erscheint sie hier.</p></div>'}`,
+${groups.length ? `<div class="cm-groups" style="margin-top:18px">${(await asyncMap(groups, (g) => groupCard(p, m, g))).join('')}</div>` : '<div class="panel empty"><h2>Noch keine Gruppe für dich</h2><p class="muted">Sobald du Zugang zu einer Community-Gruppe hast, erscheint sie hier.</p></div>'}`,
         );
       }),
     );
 
-    router.get('/portal/:p/community/g/:group', 'public', (ctx) => withGroup(ctx, (p, m, g) => groupPage(p, m, g, ctx.query)));
+    router.get('/portal/:p/community/g/:group', 'public', (ctx) => withGroup(ctx, async (p, m, g) => (await groupPage(p, m, g, ctx.query))));
 
     router.post('/portal/:p/community/g/:group/posts', 'public', (ctx) =>
-      withGroup(ctx, (p, m, g) => {
+      withGroup(ctx, async (p, m, g) => {
         const b = ctx.body ?? {};
-        const ch = db.get('SELECT * FROM community_channels WHERE id = ? AND group_id = ?', String(b.channel_id ?? ''), g.id);
+        const ch = (await db.get('SELECT * FROM community_channels WHERE id = ? AND group_id = ?', String(b.channel_id ?? ''), g.id));
         // The draft keeps everything the form held (the extensions' fields too), so a refused post is not lost.
         const draft = { ...Object.fromEntries(Object.entries(b).filter(([k]) => k !== 'csrf' && !k.startsWith('image')).map(([k, v]) => [k, typeof v === 'string' ? v.slice(0, 20000) : v])), title: String(b.title ?? '').slice(0, 200), body: String(b.body ?? '').slice(0, 20000), channel_id: ch?.id };
-        if (!ch) return groupPage(p, m, g, new URLSearchParams(), { error: 'Bitte einen Kanal wählen.', draft, status: 400 });
+        if (!ch) return (await groupPage(p, m, g, new URLSearchParams(), { error: 'Bitte einen Kanal wählen.', draft, status: 400 }));
         try {
-          if (closedFor(g, m.contact.id).has(ch.id)) throw new HttpError(403, 'Dieser Kanal ist für dich noch gesperrt.');
+          if ((await closedFor(g, m.contact.id)).has(ch.id)) throw new HttpError(403, 'Dieser Kanal ist für dich noch gesperrt.');
           const prepared = ui.postExtras.map((h) => h.fromForm?.(ctx, g, m));
-          const post = createPost(app, g, ch, { kind: 'member', contact: m.contact }, { title: b.title, body: b.body, images: formAll(ctx, 'image') }, { bypassLock: CAN.writeAnnouncements(roleIn(g, m.contact.id)) });
-          ui.postExtras.forEach((h, i) => h.attach?.(post, g, prepared[i], 'member'));
+          const post = (await createPost(app, g, ch, { kind: 'member', contact: m.contact }, { title: b.title, body: b.body, images: formAll(ctx, 'image') }, { bypassLock: CAN.writeAnnouncements((await roleIn(g, m.contact.id))) }));
+          (await asyncForEach(ui.postExtras, (h, i) => h.attach?.(post, g, prepared[i], 'member')));
           return redirect(postHref(p, g, post.id), 303);
         } catch (e) {
           const f = fail(e);
-          return groupPage(p, m, g, new URLSearchParams({ ch: ch.slug }), { error: f.msg, draft, status: f.status });
+          return (await groupPage(p, m, g, new URLSearchParams({ ch: ch.slug }), { error: f.msg, draft, status: f.status }));
         }
       }),
     );
 
     const withPost = (ctx: Ctx, fn: (p: Portal, m: Member, g: any, post: any) => RawResult | Promise<RawResult>) =>
-      withGroup(ctx, (p, m, g) => {
-        const post = getPost(app, g.id, ctx.params.post);
-        if (!post || post.status !== 'visible' || closedFor(g, m.contact.id).has(post.channel_id)) return kit().notFoundPage(p, m);
+      withGroup(ctx, async (p, m, g) => {
+        const post = (await getPost(app, g.id, ctx.params.post));
+        if (!post || post.status !== 'visible' || (await closedFor(g, m.contact.id)).has(post.channel_id)) return kit().notFoundPage(p, m);
         return fn(p, m, g, post);
       });
     const withComment = (ctx: Ctx, fn: (p: Portal, m: Member, g: any, c: any, post: any) => RawResult | Promise<RawResult>) =>
-      withGroup(ctx, (p, m, g) => {
-        const c = db.get(`SELECT * FROM community_comments WHERE id = ? AND group_id = ? AND status = 'visible'`, ctx.params.comment, g.id);
-        const post = c && getPost(app, g.id, c.post_id);
-        if (!c || !post || post.status !== 'visible' || closedFor(g, m.contact.id).has(post.channel_id)) return kit().notFoundPage(p, m);
+      withGroup(ctx, async (p, m, g) => {
+        const c = (await db.get(`SELECT * FROM community_comments WHERE id = ? AND group_id = ? AND status = 'visible'`, ctx.params.comment, g.id));
+        const post = c && (await getPost(app, g.id, c.post_id));
+        if (!c || !post || post.status !== 'visible' || (await closedFor(g, m.contact.id)).has(post.channel_id)) return kit().notFoundPage(p, m);
         return fn(p, m, g, c, post);
       });
 
@@ -679,9 +680,9 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${groups.map((
       }),
     );
     router.post('/portal/:p/community/g/:group/p/:post/comments', 'public', (ctx) =>
-      withPost(ctx, (p, m, g, post) => {
+      withPost(ctx, async (p, m, g, post) => {
         try {
-          const c = addComment(app, g, post, { kind: 'member', contact: m.contact }, { body: ctx.body?.body, parent_id: ctx.body?.parent_id });
+          const c = (await addComment(app, g, post, { kind: 'member', contact: m.contact }, { body: ctx.body?.body, parent_id: ctx.body?.parent_id }));
           return redirect(`${postHref(p, g, post.id)}#c-${c.id}`, 303);
         } catch (e) {
           const f = fail(e);
@@ -716,9 +717,9 @@ ${groups.length ? `<div class="cm-groups" style="margin-top:18px">${groups.map((
       }),
     );
     router.post('/portal/:p/community/g/:group/p/:post/report', 'public', (ctx) =>
-      withPost(ctx, (p, m, g, post) => {
+      withPost(ctx, async (p, m, g, post) => {
         try {
-          const r = report(app, g, 'post', post, m.contact.id, ctx.body?.reason);
+          const r = (await report(app, g, 'post', post, m.contact.id, ctx.body?.reason));
           return redirect(r.hidden ? `${gHref(p, g)}` : `${postHref(p, g, post.id)}?gemeldet=1`, 303);
         } catch (e) {
           return errorPage(p, m, fail(e).msg, 400);
@@ -780,10 +781,10 @@ ${error ? `<div class="cm-err" role="alert">${escapeHtml(error)}</div>` : ''}
 
     // --- calendar, members, leaderboard -------------------------------------------------------
     router.get('/portal/:p/community/g/:group/events', 'public', (ctx) =>
-      withGroup(ctx, (p, m, g) => {
+      withGroup(ctx, async (p, m, g) => {
         const nowIso = new Date().toISOString();
-        const next = db.all('SELECT * FROM community_events WHERE group_id = ? AND ends_at >= ? ORDER BY starts_at LIMIT 100', g.id, nowIso);
-        const past = db.all('SELECT * FROM community_events WHERE group_id = ? AND ends_at < ? ORDER BY starts_at DESC LIMIT 20', g.id, nowIso);
+        const next = (await db.all('SELECT * FROM community_events WHERE group_id = ? AND ends_at >= ? ORDER BY starts_at LIMIT 100', g.id, nowIso));
+        const past = (await db.all('SELECT * FROM community_events WHERE group_id = ? AND ends_at < ? ORDER BY starts_at DESC LIMIT 20', g.id, nowIso));
         const ev = (e: any) => {
           const live = e.starts_at <= nowIso && e.ends_at >= nowIso;
           const day = formatInTz(e.starts_at, tz(p), { weekday: undefined, day: 'numeric', month: undefined, year: undefined, hour: undefined, minute: undefined });
@@ -795,14 +796,14 @@ ${error ? `<div class="cm-err" role="alert">${escapeHtml(error)}</div>` : ''}
           p,
           m,
           `Kalender · ${g.name}`,
-          `${head(p, g)}${tabs(p, m, g, 'events')}<div style="max-width:820px">${next.length ? next.map(ev).join('') : '<div class="cm-box cm-empty"><p><strong>Gerade keine Termine geplant.</strong></p><p class="small">Neue Termine erscheinen hier – und auf Wunsch in deinen Benachrichtigungen.</p></div>'}
+          `${(await head(p, g))}${(await tabs(p, m, g, 'events'))}<div style="max-width:820px">${next.length ? next.map(ev).join('') : '<div class="cm-box cm-empty"><p><strong>Gerade keine Termine geplant.</strong></p><p class="small">Neue Termine erscheinen hier – und auf Wunsch in deinen Benachrichtigungen.</p></div>'}
 ${past.length ? `<details style="margin-top:18px"><summary class="muted" style="cursor:pointer">Vergangene Termine (${past.length})</summary><div style="margin-top:12px;opacity:.75">${past.map(ev).join('')}</div></details>` : ''}</div>`,
         );
       }),
     );
     router.get('/portal/:p/community/g/:group/events/:id/ics', 'public', (ctx) =>
-      withGroup(ctx, (p, m, g) => {
-        const e = db.get('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.id, g.id);
+      withGroup(ctx, async (p, m, g) => {
+        const e = (await db.get('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.id, g.id));
         if (!e) return kit().notFoundPage(p, m);
         const r = text(icsFeed(g.name, [{ id: e.id, start_at: e.starts_at, end_at: e.ends_at, title: e.title, description: [e.description, e.link].filter(Boolean).join('\n\n') }]), 'text/calendar; charset=utf-8');
         r.headers['content-disposition'] = 'attachment; filename="termin.ics"';
@@ -811,17 +812,17 @@ ${past.length ? `<details style="margin-top:18px"><summary class="muted" style="
     );
 
     router.get('/portal/:p/community/g/:group/members', 'public', (ctx) =>
-      withGroup(ctx, (p, m, g) => {
-        const ext = extOf(app, g.id);
+      withGroup(ctx, async (p, m, g) => {
+        const ext = (await extOf(app, g.id));
         const s = groupSettings(g);
         const q = String(ctx.query.get('q') ?? '').slice(0, 60);
         const minLevel = Math.min(Math.max(Math.floor(Number(ctx.query.get('level')) || 1), 1), s.levels.length);
         const sort = ['active', 'points', 'new'].includes(String(ctx.query.get('sort'))) ? String(ctx.query.get('sort')) : 'active';
         const onlyOnline = ctx.query.get('online') === '1' && ext.online.enabled;
         const view = ctx.query.get('view') === 'map' && ext.map.enabled ? 'map' : 'list';
-        if (!ext.directory.enabled && !CAN.moderate(roleIn(g, m.contact.id)))
-          return frame(p, m, `Mitglieder · ${g.name}`, `${head(p, g)}${tabs(p, m, g, 'members')}<div class="cm-box cm-empty">Das Mitgliederverzeichnis ist in dieser Gruppe ausgeschaltet.</div>`);
-        const all = db.all<any>(
+        if (!ext.directory.enabled && !CAN.moderate((await roleIn(g, m.contact.id))))
+          return frame(p, m, `Mitglieder · ${g.name}`, `${(await head(p, g))}${(await tabs(p, m, g, 'members'))}<div class="cm-box cm-empty">Das Mitgliederverzeichnis ist in dieser Gruppe ausgeschaltet.</div>`);
+        const all = (await db.all<any>(
           `SELECT m.contact_id, m.joined_at, m.last_seen_at, pr.display_name, pr.handle, pr.bio, pr.avatar_file_id, pe.headline, pe.city, pe.country, COALESCE(pe.show_on_map, 0) AS show_on_map,
              (SELECT COALESCE(SUM(points), 0) FROM community_points WHERE group_id = m.group_id AND contact_id = m.contact_id) AS points
            FROM community_members m JOIN community_profiles pr ON pr.location_id = m.location_id AND pr.contact_id = m.contact_id
@@ -830,9 +831,9 @@ ${past.length ? `<details style="margin-top:18px"><summary class="muted" style="
            ORDER BY ${sort === 'points' ? 'points DESC, m.joined_at' : sort === 'new' ? 'm.joined_at DESC' : 'm.last_seen_at DESC'} LIMIT 1500`,
           g.id,
           ...(q ? [`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`] : []),
-        );
-        const online = ext.online.enabled ? onlineIds(app, p.locationId, all.map((r) => r.contact_id)) : new Set<string>();
-        const roles = new Map(db.all<{ contact_id: string; role: string }>('SELECT contact_id, role FROM community_roles WHERE group_id = ?', g.id).map((r) => [r.contact_id, r.role]));
+        ));
+        const online = ext.online.enabled ? (await onlineIds(app, p.locationId, all.map((r) => r.contact_id))) : new Set<string>();
+        const roles = new Map((await db.all<{ contact_id: string; role: string }>('SELECT contact_id, role FROM community_roles WHERE group_id = ?', g.id)).map((r) => [r.contact_id, r.role]));
         const rows = all.filter((r) => levelFor(r.points, s.levels) >= minLevel && (!onlyOnline || online.has(r.contact_id)));
         const nOnline = ext.online.enabled ? all.filter((r) => online.has(r.contact_id)).length : 0;
         const since = (iso: string) => escapeHtml(formatInTz(iso, tz(p), { weekday: undefined, day: undefined, month: 'long', year: 'numeric', hour: undefined, minute: undefined }));
@@ -862,49 +863,47 @@ ${geo.countries.length ? `<div class="cm-box" style="margin-top:12px"><h3>Nach L
           p,
           m,
           `Mitglieder · ${g.name}`,
-          `${head(p, g)}${tabs(p, m, g, 'members')}<div class="cm-row" style="margin-bottom:6px"><span class="muted grow">${all.length} ${all.length === 1 ? 'Mitglied' : 'Mitglieder'}${ext.online.enabled ? ` · <span class="dot on"></span> ${nOnline} online` : ''}</span>${seg}</div>${toolbar}${content}`,
+          `${(await head(p, g))}${(await tabs(p, m, g, 'members'))}<div class="cm-row" style="margin-bottom:6px"><span class="muted grow">${all.length} ${all.length === 1 ? 'Mitglied' : 'Mitglieder'}${ext.online.enabled ? ` · <span class="dot on"></span> ${nOnline} online` : ''}</span>${seg}</div>${toolbar}${content}`,
         );
       }),
     );
 
     router.get('/portal/:p/community/g/:group/leaderboard', 'public', (ctx) =>
-      withGroup(ctx, (p, m, g) => {
-        const monthly = extOf(app, g.id).leaderboard.reset === 'monthly';
+      withGroup(ctx, async (p, m, g) => {
+        const monthly = (await extOf(app, g.id)).leaderboard.reset === 'monthly';
         const period = (['week', 'month', 'all', ...(monthly ? ['last'] : [])].includes(String(ctx.query.get('period'))) ? ctx.query.get('period') : 'month') as BoardPeriod;
         const s = groupSettings(g);
-        const rows = boardOf(app, g, period, 30);
-        const mine = memberPoints(app, g.id, m.contact.id);
+        const rows = (await boardOf(app, g, period, 30));
+        const mine = (await memberPoints(app, g.id, m.contact.id));
         const myLvl = levelFor(mine, s.levels);
-        const total = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id)!.n;
-        const atLevel = (i: number) => {
-          const all = db.all<{ pts: number }>(`SELECT (SELECT COALESCE(SUM(points), 0) FROM community_points WHERE group_id = m.group_id AND contact_id = m.contact_id) AS pts FROM community_members m WHERE m.group_id = ? AND m.banned_at IS NULL`, g.id);
+        const total = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id))!.n;
+        const atLevel = async (i: number) => {
+          const all = (await db.all<{ pts: number }>(`SELECT (SELECT COALESCE(SUM(points), 0) FROM community_points WHERE group_id = m.group_id AND contact_id = m.contact_id) AS pts FROM community_members m WHERE m.group_id = ? AND m.banned_at IS NULL`, g.id));
           return all.filter((r) => levelFor(r.pts, s.levels) === i + 1).length;
         };
         const medal = ['🥇', '🥈', '🥉'];
         const seg = (k: string, l: string) => `<a class="${period === k ? 'on' : ''}" href="${gHref(p, g)}/leaderboard?period=${k}">${l}</a>`;
-        const unlock = (lvl: number) => s.level_unlocks.filter((u) => u.level === lvl).map((u) => db.get('SELECT title FROM courses WHERE id = ?', u.course_id)?.title).filter(Boolean);
+        const unlock = async (lvl: number) => (await asyncMap(s.level_unlocks.filter((u) => u.level === lvl), async (u) => (await db.get('SELECT title FROM courses WHERE id = ?', u.course_id))?.title)).filter(Boolean);
         return frame(
           p,
           m,
           `Rangliste · ${g.name}`,
-          `${head(p, g)}${tabs(p, m, g, 'leaderboard')}
+          `${(await head(p, g))}${(await tabs(p, m, g, 'leaderboard'))}
 <div class="cm-grid"><section><div class="cm-box">
 <div class="cm-seg">${seg('week', '7 Tage')}${seg('month', monthly ? 'Dieser Monat' : '30 Tage')}${monthly ? seg('last', 'Letzter Monat') : ''}${seg('all', 'Gesamt')}</div>
-${rows.length ? `<ol class="cm-lb">${rows
-            .map((r, i) => {
-              const pr = profile(p, r.contact_id);
+${rows.length ? `<ol class="cm-lb">${(await asyncMap(rows, async (r, i) => {
+              const pr = (await profile(p, r.contact_id));
               const name = pr?.display_name ?? 'Mitglied';
-              return `<li class="${r.contact_id === m.contact.id ? 'me' : ''}"><span class="r${i < 3 ? ' top' : ''}">${i < 3 ? medal[i] : i + 1}</span>${avatar(p, name, pr, 's', levelFor(memberPoints(app, g.id, r.contact_id), s.levels))}<a href="${pr ? `${cbase(p)}/u/${encodeURIComponent(pr.handle)}` : '#'}" style="color:inherit;text-decoration:none;font-weight:600">${escapeHtml(name)}</a><span class="p">+${r.points}</span></li>`;
-            })
+              return `<li class="${r.contact_id === m.contact.id ? 'me' : ''}"><span class="r${i < 3 ? ' top' : ''}">${i < 3 ? medal[i] : i + 1}</span>${avatar(p, name, pr, 's', levelFor((await memberPoints(app, g.id, r.contact_id)), s.levels))}<a href="${pr ? `${cbase(p)}/u/${encodeURIComponent(pr.handle)}` : '#'}" style="color:inherit;text-decoration:none;font-weight:600">${escapeHtml(name)}</a><span class="p">+${r.points}</span></li>`;
+            }))
             .join('')}</ol>` : '<p class="cm-empty">In diesem Zeitraum hat noch niemand Punkte gesammelt.</p>'}
 <p class="cm-hint" style="margin:12px 0 0">Punkte gibt es für Beiträge (${s.points.post}), Kommentare (${s.points.comment}) und jedes „Gefällt mir“, das du bekommst (${s.points.like}).</p>
 </div></section>
-<aside class="cm-side">${meCard(p, m, g)}<div class="cm-box"><h3>Levels</h3><div class="cm-lvls">${s.levels
-            .map((l, i) => {
-              const n = atLevel(i);
-              const u = unlock(i + 1);
+<aside class="cm-side">${(await meCard(p, m, g))}<div class="cm-box"><h3>Levels</h3><div class="cm-lvls">${(await asyncMap(s.levels, async (l, i) => {
+              const n = (await atLevel(i));
+              const u = (await unlock(i + 1));
               return `<div class="${myLvl === i + 1 ? 'on' : ''}"><b>${escapeHtml(l.name)}</b><span class="muted small">ab ${l.points} Punkten · ${total ? Math.round((n / total) * 100) : 0} %</span>${u.length ? `<br><span class="small">🔓 ${escapeHtml(u.join(', '))}</span>` : ''}</div>`;
-            })
+            }))
             .join('')}</div></div></aside></div>`,
         );
       }),
@@ -912,44 +911,44 @@ ${rows.length ? `<ol class="cm-lb">${rows
 
     // --- profiles ----------------------------------------------------------------------------------
     router.get('/portal/:p/community/u/:handle', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const pr = db.get<Profile>('SELECT * FROM community_profiles WHERE location_id = ? AND handle = ?', p.locationId, String(ctx.params.handle).toLowerCase());
-        const them = pr && getContact(app, p.locationId, pr.contact_id);
+      withMember(ctx, async (p, m) => {
+        const pr = (await db.get<Profile>('SELECT * FROM community_profiles WHERE location_id = ? AND handle = ?', p.locationId, String(ctx.params.handle).toLowerCase()));
+        const them = pr && (await getContact(app, p.locationId, pr.contact_id));
         // Only people who share a group with the viewer can be looked at.
-        const mine = accessibleGroups(app, p.locationId, m.contact);
-        const shared = them ? mine.filter((g) => db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NULL', g.id, them.id)) : [];
+        const mine = (await accessibleGroups(app, p.locationId, m.contact));
+        const shared = them ? (await asyncFilter(mine, async (g) => (await db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ? AND banned_at IS NULL', g.id, them.id)))) : [];
         if (!pr || !them || (!shared.length && them.id !== m.contact.id)) return kit().notFoundPage(p, m);
         const posts = shared.length
-          ? db.all(`SELECT * FROM community_posts WHERE contact_id = ? AND status = 'visible' AND group_id IN (${shared.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 30`, them.id, ...shared.map((g) => g.id)).filter((x) => !closedFor(shared.find((g) => g.id === x.group_id), m.contact.id).has(x.channel_id)).slice(0, 10)
+          ? (await asyncFilter((await db.all(`SELECT * FROM community_posts WHERE contact_id = ? AND status = 'visible' AND group_id IN (${shared.map(() => '?').join(',')}) ORDER BY created_at DESC LIMIT 30`, them.id, ...shared.map((g) => g.id))), async (x) => !(await closedFor(shared.find((g) => g.id === x.group_id), m.contact.id)).has(x.channel_id))).slice(0, 10)
           : [];
         const groups = new Map(shared.map((g) => [g.id, g]));
         const self = them.id === m.contact.id;
-        const pe = profileExt(app, p.locationId, them.id);
-        const joined = db.get<{ at: string }>(`SELECT MIN(joined_at) AS at FROM community_members WHERE contact_id = ? AND group_id IN (${(shared.length ? shared : [{ id: '' }]).map(() => '?').join(',')})`, them.id, ...(shared.length ? shared.map((g) => g.id) : ['']))?.at;
-        const roleNames = shared.map((g) => roleIn(g, them.id)).filter(Boolean);
-        const canDm = !self && shared.some((g) => extOf(app, g.id).dms.enabled);
-        const online = !self && shared.some((g) => extOf(app, g.id).online.enabled) && onlineIds(app, p.locationId, [them.id]).has(them.id);
+        const pe = (await profileExt(app, p.locationId, them.id));
+        const joined = (await db.get<{ at: string }>(`SELECT MIN(joined_at) AS at FROM community_members WHERE contact_id = ? AND group_id IN (${(shared.length ? shared : [{ id: '' }]).map(() => '?').join(',')})`, them.id, ...(shared.length ? shared.map((g) => g.id) : [''])))?.at;
+        const roleNames = (await asyncMap(shared, (g) => roleIn(g, them.id))).filter(Boolean);
+        const canDm = !self && (await asyncSome(shared, async (g) => (await extOf(app, g.id)).dms.enabled));
+        const online = !self && (await asyncSome(shared, async (g) => (await extOf(app, g.id)).online.enabled)) && (await onlineIds(app, p.locationId, [them.id])).has(them.id);
         const meta = [joined ? `Mitglied seit ${escapeHtml(formatInTz(joined, tz(p), { weekday: undefined, day: undefined, month: 'long', year: 'numeric', hour: undefined, minute: undefined }))}` : '', pe.city || pe.country ? `${escapeHtml([pe.city, pe.country].filter(Boolean).join(', '))}` : ''].filter(Boolean);
         const links = pe.links.length ? `<p class="cm-links">${pe.links.map((l) => `<a href="${escapeHtml(l.url)}" target="_blank" rel="nofollow ugc noopener noreferrer">${escapeHtml(l.label)} ↗</a>`).join('')}</p>` : '';
-        const extra = ui.profileView.map((fn) => fn(p, m, shared, them, pr)).join('');
+        const extra = (await asyncMap(ui.profileView, (fn) => fn(p, m, shared, them, pr))).join('');
         return frame(
           p,
           m,
           pr.display_name,
           `<div class="cm-prof">${avatar(p, pr.display_name, pr, 'l')}<div><h1>${escapeHtml(pr.display_name)}${roleNames.includes('admin') ? ' <span class="cm-tag">Admin</span>' : roleNames.includes('moderator') ? ' <span class="cm-tag">Moderator</span>' : ''}</h1><div class="muted">@${escapeHtml(pr.handle)}${pe.headline ? ` · ${escapeHtml(pe.headline)}` : ''}${online ? ' · <span class="dot on"></span> online' : ''}</div>${pr.bio ? `<p style="margin:8px 0 0;white-space:pre-line">${escapeHtml(pr.bio)}</p>` : ''}${meta.length ? `<p class="muted small" style="margin:6px 0 0">${meta.join(' · ')}</p>` : ''}${links}<p style="margin:10px 0 0;display:flex;gap:8px;flex-wrap:wrap">${self ? `<a class="btn ghost" href="${cbase(p)}/profile">Profil bearbeiten</a>` : ''}${canDm ? `<a class="btn" href="${cbase(p)}/messages/${encodeURIComponent(pr.handle)}">${I.chat} Nachricht schreiben</a>` : ''}</p></div></div>
 ${extra}<div class="cm-grid"><section><h2>Beiträge</h2>${posts.length ? posts.map((x) => `<a class="cm-post" style="display:block;text-decoration:none;color:inherit" href="${postHref(p, groups.get(x.group_id), x.id)}"><div class="muted small">${escapeHtml(groups.get(x.group_id)?.name ?? '')} · ${relTime(x.created_at)}</div><strong style="font-size:17px">${escapeHtml(x.title)}</strong><p class="cm-excerpt">${escapeHtml(excerptOf(stripMarkdown(x.body), 160))}</p></a>`).join('') : '<p class="muted">Noch keine Beiträge.</p>'}</section>
-<aside class="cm-side"><div class="cm-box"><h3>Gruppen</h3>${shared.map((g) => {
-            const pts = memberPoints(app, g.id, them.id);
+<aside class="cm-side"><div class="cm-box"><h3>Gruppen</h3>${(await asyncMap(shared, async (g) => {
+            const pts = (await memberPoints(app, g.id, them.id));
             const s = groupSettings(g);
             const l = levelFor(pts, s.levels);
             return `<p style="margin:0 0 8px"><a href="${gHref(p, g)}">${escapeHtml(g.name)}</a><br><span class="muted small">${escapeHtml(s.levels[l - 1]?.name ?? `Level ${l}`)} · ${pts} Punkte</span></p>`;
-          }).join('') || '<p class="muted small">Noch in keiner Gruppe.</p>'}</div></aside></div>`,
+          })).join('') || '<p class="muted small">Noch in keiner Gruppe.</p>'}</div></aside></div>`,
         );
       }),
     );
 
-    const profileForm = (p: Portal, m: Member, opts: { error?: string; notice?: string; status?: number } = {}) => {
-      const pr = ensureProfile(app, p.locationId, m.contact);
+    const profileForm = async (p: Portal, m: Member, opts: { error?: string; notice?: string; status?: number } = {}) => {
+      const pr = (await ensureProfile(app, p.locationId, m.contact));
       return frame(
         p,
         m,
@@ -962,7 +961,7 @@ ${opts.error ? `<div class="cm-err" role="alert">${escapeHtml(opts.error)}</div>
 <label for="dn">Anzeigename</label><input id="dn" type="text" name="display_name" maxlength="60" required value="${escapeHtml(pr.display_name)}">
 <span class="cm-hint">Andere erwähnen dich mit <strong>@${escapeHtml(pr.handle)}</strong>. Deine E-Mail-Adresse sieht niemand.</span>
 <label for="bio">Über mich</label><textarea id="bio" name="bio" maxlength="500" rows="4" placeholder="Ein, zwei Sätze über dich">${escapeHtml(pr.bio)}</textarea>
-${ui.profileEdit.map((fn) => fn(p, m)).join('')}
+${(await asyncMap(ui.profileEdit, (fn) => fn(p, m))).join('')}
 <label class="small" style="font-weight:500;color:var(--text)"><input type="hidden" name="digest" value="0"><input type="checkbox" name="digest" value="1"${pr.digest ? ' checked' : ''}> Tägliche E-Mail mit meinen ungelesenen Benachrichtigungen</label>
 <div class="cm-row"><a class="btn ghost" href="${cbase(p)}/u/${encodeURIComponent(pr.handle)}">Ansehen</a><span class="grow"></span><button class="btn">Speichern</button></div>
 </form></div>`,
@@ -971,11 +970,11 @@ ${ui.profileEdit.map((fn) => fn(p, m)).join('')}
     };
     router.get('/portal/:p/community/profile', 'public', (ctx) => withMember(ctx, (p, m) => profileForm(p, m)));
     router.post('/portal/:p/community/profile', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
+      withMember(ctx, async (p, m) => {
         const b = ctx.body ?? {};
         try {
           const digest = formAll(ctx, 'digest');
-          updateProfile(app, p.locationId, m.contact as Contact, { display_name: b.display_name, bio: b.bio, digest: digest.length ? digest.includes('1') : undefined, avatar: formAll(ctx, 'avatar')[0], remove_avatar: b.remove_avatar === '1' });
+          await updateProfile(app, p.locationId, m.contact as Contact, { display_name: b.display_name, bio: b.bio, digest: digest.length ? digest.includes('1') : undefined, avatar: formAll(ctx, 'avatar')[0], remove_avatar: b.remove_avatar === '1' });
           for (const fn of ui.profileSave) fn(p, m, b, (name) => formAll(ctx, name));
           profilesById.clear();
           return profileForm(p, m, { notice: 'Gespeichert.' });
@@ -988,33 +987,33 @@ ${ui.profileEdit.map((fn) => fn(p, m)).join('')}
 
     // --- notifications ------------------------------------------------------------------------------
     router.get('/portal/:p/community/notifications', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const rows = db.all(
+      withMember(ctx, async (p, m) => {
+        const rows = (await db.all(
           `SELECT n.*, g.name AS group_name FROM community_notifications n LEFT JOIN community_groups g ON g.id = n.group_id
            WHERE n.location_id = ? AND n.contact_id = ? ORDER BY n.created_at DESC LIMIT 60`,
           p.locationId,
           m.contact.id,
-        );
+        ));
         const unread = rows.filter((r) => !r.read_at).length;
-        const icon = (k: string) => ui.notificationIcon.map((fn) => fn(k)).find(Boolean) ?? (k === 'like' ? I.heart : k === 'event' ? I.cal : k === 'level' ? I.trophy : k === 'announcement' ? I.pin : I.chat);
+        const icon = async (k: string) => (await asyncMap(ui.notificationIcon, (fn) => fn(k))).find(Boolean) ?? (k === 'like' ? I.heart : k === 'event' ? I.cal : k === 'level' ? I.trophy : k === 'announcement' ? I.pin : I.chat);
         return frame(
           p,
           m,
           'Benachrichtigungen',
           `<div class="crumb"><a href="${cbase(p)}">Community</a></div><div class="cm-row" style="margin-bottom:14px;max-width:760px"><h1 class="grow" style="margin:0">Benachrichtigungen</h1>${unread ? `<form method="post" action="${cbase(p)}/notifications/read">${tokenInput(m)}<button class="btn ghost">Alle als gelesen markieren</button></form>` : ''}</div>
-<div class="cm-box" style="padding:0;max-width:760px;overflow:hidden">${rows.length ? `<ul class="cm-notes">${rows.map((n) => `<li><a class="${n.read_at ? '' : 'un'}" href="${cbase(p)}/notifications/${encodeURIComponent(n.id)}"><span class="ic">${icon(n.kind)}</span><span><strong>${escapeHtml(n.text)}</strong><br><span class="muted small">${n.group_name ? `${escapeHtml(n.group_name)} · ` : ''}${relTime(n.created_at)}</span></span></a></li>`).join('')}</ul>` : '<p class="cm-empty">Noch keine Benachrichtigungen. Wenn jemand auf deine Beiträge antwortet oder dich erwähnt, siehst du es hier.</p>'}</div>
+<div class="cm-box" style="padding:0;max-width:760px;overflow:hidden">${rows.length ? `<ul class="cm-notes">${(await asyncMap(rows, async (n) => `<li><a class="${n.read_at ? '' : 'un'}" href="${cbase(p)}/notifications/${encodeURIComponent(n.id)}"><span class="ic">${(await icon(n.kind))}</span><span><strong>${escapeHtml(n.text)}</strong><br><span class="muted small">${n.group_name ? `${escapeHtml(n.group_name)} · ` : ''}${relTime(n.created_at)}</span></span></a></li>`)).join('')}</ul>` : '<p class="cm-empty">Noch keine Benachrichtigungen. Wenn jemand auf deine Beiträge antwortet oder dich erwähnt, siehst du es hier.</p>'}</div>
 <p class="cm-hint">Die tägliche Zusammenfassung per E-Mail stellst du in deinem <a href="${cbase(p)}/profile">Profil</a> ein.</p>`,
         );
       }),
     );
     router.get('/portal/:p/community/notifications/:id', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const n = db.get('SELECT * FROM community_notifications WHERE id = ? AND location_id = ? AND contact_id = ?', ctx.params.id, p.locationId, m.contact.id);
+      withMember(ctx, async (p, m) => {
+        const n = (await db.get('SELECT * FROM community_notifications WHERE id = ? AND location_id = ? AND contact_id = ?', ctx.params.id, p.locationId, m.contact.id));
         if (!n) return redirect(`${cbase(p)}/notifications`);
-        db.run('UPDATE community_notifications SET read_at = COALESCE(read_at, ?) WHERE id = ?', new Date().toISOString(), n.id);
-        const hooked = ui.notificationTarget.map((fn) => fn(p, n)).find(Boolean);
+        await db.run('UPDATE community_notifications SET read_at = COALESCE(read_at, ?) WHERE id = ?', new Date().toISOString(), n.id);
+        const hooked = (await (await asyncMap(ui.notificationTarget, (fn) => fn(p, n))).find(Boolean));
         if (hooked) return redirect(hooked);
-        const g = n.group_id && db.get('SELECT slug FROM community_groups WHERE id = ?', n.group_id);
+        const g = n.group_id && (await db.get('SELECT slug FROM community_groups WHERE id = ?', n.group_id));
         if (g && n.post_id) return redirect(`${postHref(p, g, n.post_id)}${n.comment_id ? `#c-${n.comment_id}` : ''}`);
         if (g && n.kind === 'event') return redirect(`${gHref(p, g)}/events`);
         if (g && n.kind === 'level') return redirect(`${gHref(p, g)}/leaderboard`);
@@ -1022,8 +1021,8 @@ ${ui.profileEdit.map((fn) => fn(p, m)).join('')}
       }),
     );
     router.post('/portal/:p/community/notifications/read', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        db.run('UPDATE community_notifications SET read_at = ? WHERE location_id = ? AND contact_id = ? AND read_at IS NULL', new Date().toISOString(), p.locationId, m.contact.id);
+      withMember(ctx, async (p, m) => {
+        await db.run('UPDATE community_notifications SET read_at = ? WHERE location_id = ? AND contact_id = ? AND read_at IS NULL', new Date().toISOString(), p.locationId, m.contact.id);
         return redirect(`${cbase(p)}/notifications`, 303);
       }),
     );
@@ -1062,14 +1061,14 @@ ${ui.profileEdit.map((fn) => fn(p, m)).join('')}
     // --- images -------------------------------------------------------------------------------------
     /** Avatars for any member of this portal; post images only for members of that group. */
     router.get('/portal/:p/community/files/:id', 'public', (ctx) =>
-      withMember(ctx, (p, m) => {
-        const f = db.get<{ file: string; mime: string; group_id: string | null; kind: string }>('SELECT * FROM community_files WHERE id = ? AND location_id = ?', ctx.params.id, p.locationId);
+      withMember(ctx, async (p, m) => {
+        const f = (await db.get<{ file: string; mime: string; group_id: string | null; kind: string }>('SELECT * FROM community_files WHERE id = ? AND location_id = ?', ctx.params.id, p.locationId));
         if (!f) return kit().notFoundPage(p, m);
         if (f.kind === 'post') {
-          const g = parseJson(db.get('SELECT * FROM community_groups WHERE id = ?', f.group_id), ['access', 'settings']);
-          if (!g || groupAccess(app, g, m.contact) !== 'ok') return kit().notFoundPage(p, m);
+          const g = parseJson((await db.get('SELECT * FROM community_groups WHERE id = ?', f.group_id)), ['access', 'settings']);
+          if (!g || (await groupAccess(app, g, m.contact)) !== 'ok') return kit().notFoundPage(p, m);
         }
-        return fileResponse(app, f) ?? kit().notFoundPage(p, m);
+        return fileResponse(app, f) ?? (await kit().notFoundPage(p, m));
       }),
     );
   },

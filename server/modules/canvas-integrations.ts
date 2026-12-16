@@ -212,11 +212,11 @@ export const canvasIntegrationsModule: Module = {
 
     // --- sticky notes → tasks / deals (replaced by live cards) ------------------------------------------
     router.post('/api/canvas/:id/convert', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const b = ctx.body ?? {};
       const to = b.to === 'deal' ? 'deal' : b.to === 'task' ? 'task' : '';
       if (!to) throw bad('to: task oder deal');
-      const els = boardElements(app, board.id);
+      const els = (await boardElements(app, board.id));
       const sel = pick(els, b.element_ids).filter((e) => (e.text ?? '').trim());
       if (!sel.length) throw bad('Bitte Notizen oder Formen mit Text auswählen');
       if (sel.length > 50) throw bad('Höchstens 50 auf einmal');
@@ -239,16 +239,16 @@ export const canvasIntegrationsModule: Module = {
           list.push({ op: 'delete', id: e.id }, { op: 'add', element: { type: 'card', card: { kind: to, id: rec.id }, x: e.x, y: e.y, w, h, z: e.z, frameId: e.frameId ?? undefined, name: title } });
         }
       }
-      const r = list.length ? applyOps(app, ctx, board, list, { clientId: b.clientId }) : null;
+      const r = list.length ? (await applyOps(app, ctx, board, list, { clientId: b.clientId })) : null;
       return result(board, { created, seq: r?.seq ?? board.seq });
     });
 
     // --- workflow → diagram -----------------------------------------------------------------------------------
     router.post('/api/canvas/:id/workflow-diagram', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const wfId = str(ctx.body?.workflow_id, 'workflow_id', { required: true, max: 64 });
       const wf = await callRoute(app, ctx, 'GET', `/api/workflows/${encodeURIComponent(wfId)}`);
-      const els = boardElements(app, board.id);
+      const els = (await boardElements(app, board.id));
       const g = workflowGraph(wf);
       const origin = ctx.body?.x !== undefined ? { x: Number(ctx.body.x) || 0, y: Number(ctx.body.y) || 0 } : freeSpot(els);
       const built = buildGraph({ nodes: g.nodes.map((n) => ({ ...n, group: 'wf' })), edges: g.edges, groups: [{ id: 'wf', title: `Workflow: ${wf.name}` }], layout: 'flow', direction: 'down', style: 'flowchart' }, () => id(12), origin);
@@ -258,15 +258,15 @@ export const canvasIntegrationsModule: Module = {
         frame.meta = { workflowId: wf.id };
         frame.y -= 10;
       }
-      const r = applyOps(app, ctx, board, liftZ(els, built.elements).map((e) => ({ op: 'add', element: e })), { clientId: ctx.body?.clientId });
+      const r = (await applyOps(app, ctx, board, liftZ(els, built.elements).map((e) => ({ op: 'add', element: e })), { clientId: ctx.body?.clientId }));
       return result(board, { seq: r.seq, workflow: { id: wf.id, name: wf.name, status: wf.status }, frame_id: frame?.id, created: r.elements.length });
     });
 
     // --- flowchart → draft workflow ------------------------------------------------------------------------------
     router.post('/api/canvas/:id/workflow-draft', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id));
       const b = ctx.body ?? {};
-      const els = boardElements(app, board.id);
+      const els = (await boardElements(app, board.id));
       let scope = Array.isArray(b.element_ids) && b.element_ids.length ? pick(els, b.element_ids) : els;
       if (isId(b.frame_id)) scope = els.filter((e) => e.frameId === b.frame_id);
       const { trigger, steps, notes } = flowchartToWorkflow(scope);
@@ -283,15 +283,15 @@ export const canvasIntegrationsModule: Module = {
 
     // --- frames → funnel pages ----------------------------------------------------------------------------------------
     router.post('/api/canvas/:id/funnel-pages', 'location', async (ctx) => {
-      const { board } = loadBoard(app, ctx, ctx.params.id, 'edit');
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, 'edit'));
       const b = ctx.body ?? {};
-      const els = boardElements(app, board.id);
+      const els = (await boardElements(app, board.id));
       let frames = els.filter((e) => e.type === 'frame' && !e.hidden);
       if (Array.isArray(b.frame_ids) && b.frame_ids.length) frames = pick(frames, b.frame_ids);
       if (!frames.length) throw bad('Keine Rahmen gefunden – lege Rahmen (z. B. „Mobile 390“) für jede Seite an');
       if (frames.length > 20) throw bad('Höchstens 20 Seiten auf einmal');
       frames.sort((p, q) => p.x - q.x || p.y - q.y);
-      const base = app.baseUrl();
+      const base = (await app.baseUrl());
       let funnelId = isId(b.funnel_id) ? b.funnel_id : '';
       let firstPage: string | undefined;
       if (!funnelId) {
@@ -309,7 +309,7 @@ export const canvasIntegrationsModule: Module = {
         pages.push({ frame_id: fr.id, page_id: p.id, name, url: p.url });
       }
       // frames remember their page
-      applyOps(app, ctx, board, pages.map((p) => ({ op: 'update', id: p.frame_id, props: { link: `/app/funnels/${funnelId}`, meta: { funnelId, funnelPageId: p.page_id } } })), { force: true });
+      await applyOps(app, ctx, board, pages.map((p) => ({ op: 'update', id: p.frame_id, props: { link: `/app/funnels/${funnelId}`, meta: { funnelId, funnelPageId: p.page_id } } })), { force: true });
       return result(board, { funnel_id: funnelId, url: `/app/funnels/${funnelId}`, pages });
     });
 
@@ -317,8 +317,8 @@ export const canvasIntegrationsModule: Module = {
     router.post('/api/canvas/:id/ai', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const mode = ['draw', 'explain', 'tasks', 'tidy'].includes(b.mode) ? String(b.mode) : 'draw';
-      const { board } = loadBoard(app, ctx, ctx.params.id, mode === 'explain' ? 'view' : 'edit');
-      const els = boardElements(app, board.id);
+      const { board } = (await loadBoard(app, ctx, ctx.params.id, mode === 'explain' ? 'view' : 'edit'));
+      const els = (await boardElements(app, board.id));
       const sel = pick(els, b.ids);
       const userId = ctx.user?.id ?? null;
       const run = async (user: string, schema: Record<string, unknown>, maxTokens = 4000): Promise<any> => {
@@ -337,7 +337,7 @@ export const canvasIntegrationsModule: Module = {
         for (const e of g.edges) indeg.set(e.to, (indeg.get(e.to) ?? 0) + 1);
         const tree = g.edges.length > 0 && [...indeg.values()].every((v) => v <= 1);
         const kind = b.kind && ['flow', 'tree', 'mindmap', 'radial', 'grid'].includes(b.kind) ? b.kind : !g.edges.length ? 'grid' : tree ? 'tree' : 'flow';
-        const r = applyOps(app, ctx, board, relayoutOps(els, sel.length > 1 ? sel.map((e) => e.id) : undefined, { kind, direction: kind === 'flow' ? 'right' : undefined }), { clientId: b.clientId });
+        const r = (await applyOps(app, ctx, board, relayoutOps(els, sel.length > 1 ? sel.map((e) => e.id) : undefined, { kind, direction: kind === 'flow' ? 'right' : undefined }), { clientId: b.clientId }));
         return result(board, { mode, kind, seq: r.seq, changed: r.elements.length, summary: `Layout aufgeräumt (${kind === 'grid' ? 'Raster' : kind === 'tree' ? 'Baum' : 'Fluss'})` });
       }
       if (mode === 'explain' || mode === 'tasks') {
@@ -350,10 +350,10 @@ export const canvasIntegrationsModule: Module = {
           let seq = board.seq;
           let created: string[] = [];
           if (b.place !== false && ctx.scope !== 'read') {
-            const { access } = loadBoard(app, ctx, board.id);
+            const { access } = (await loadBoard(app, ctx, board.id));
             if (access !== 'view') {
               const pos = besideSelection(els, scope);
-              const r = applyOps(app, ctx, board, [{ op: 'add', element: { type: 'sticky', x: pos.x, y: pos.y, w: 320, h: Math.min(520, 120 + text.split('\n').length * 34), text, fill: '#e5dbff', fontSize: 16, align: 'left', valign: 'top', meta: { ai: 'explain' } } }], { clientId: b.clientId });
+              const r = (await applyOps(app, ctx, board, [{ op: 'add', element: { type: 'sticky', x: pos.x, y: pos.y, w: 320, h: Math.min(520, 120 + text.split('\n').length * 34), text, fill: '#e5dbff', fontSize: 16, align: 'left', valign: 'top', meta: { ai: 'explain' } } }], { clientId: b.clientId }));
               seq = r.seq;
               created = r.elements.map((e) => e.id);
             }
@@ -366,7 +366,7 @@ export const canvasIntegrationsModule: Module = {
         const list: OpIn[] = [];
         const pos = besideSelection(els, scope);
         // "In N days" counts from today in the sub-account's time zone (the UTC date is still yesterday after midnight in Berlin).
-        const today = ymdInTz(new Date(), app.location(ctx.locationId)?.timezone || 'Europe/Berlin');
+        const today = ymdInTz(new Date(), (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin');
         for (const [i, t] of tasks.entries()) {
           const due = Number(t.due_in_days) >= 0 ? `${addDaysYmd(today, Math.trunc(Number(t.due_in_days)))}T00:00:00.000Z` : null;
           const rec = await callRoute(app, ctx, 'POST', '/api/tasks', { title: String(t.title ?? '').slice(0, 200) || 'Aufgabe', description: String(t.description ?? '').slice(0, 5000), due_at: due });
@@ -374,7 +374,7 @@ export const canvasIntegrationsModule: Module = {
           const [w, h] = CARD_SIZE.task;
           list.push({ op: 'add', element: { type: 'card', card: { kind: 'task', id: rec.id }, x: pos.x + (i % 3) * (w + 24), y: pos.y + Math.floor(i / 3) * (h + 24), w, h, name: rec.title } });
         }
-        const r = list.length ? applyOps(app, ctx, board, list, { clientId: b.clientId }) : null;
+        const r = list.length ? (await applyOps(app, ctx, board, list, { clientId: b.clientId })) : null;
         return result(board, { mode, tasks: created, seq: r?.seq ?? board.seq, summary: `${created.length} Aufgaben angelegt` });
       }
       // draw
@@ -394,7 +394,7 @@ export const canvasIntegrationsModule: Module = {
         list = graphOps(els, { ...spec, sketch: !!b.sketch }, { x: origin.x, y: origin.y + 70 }).ops;
       }
       if (d.title) list.unshift({ op: 'add', element: { type: 'text', x: origin.x, y: origin.y, text: String(d.title).slice(0, 200), fontSize: 30, bold: true, meta: { ai: 'draw' } } });
-      const r = applyOps(app, ctx, board, list, { clientId: b.clientId });
+      const r = (await applyOps(app, ctx, board, list, { clientId: b.clientId }));
       return result(board, { mode, kind: d.kind, seq: r.seq, created: r.elements.map((e) => e.id), summary: String(d.summary ?? d.title ?? '') });
     });
   },

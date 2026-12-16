@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import type { App, LocationRow } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { id, now, slugify, token } from '../core/util.js';
@@ -75,9 +76,9 @@ export interface SnapshotApplyCtx {
  */
 export interface SnapshotPart {
   key: string;
-  export(app: App, locationId: string, only?: SnapshotScope): Record<string, any>[];
-  prepare?(app: App, items: Record<string, any>[], maps: Maps): void;
-  apply(app: App, locationId: string, items: Record<string, any>[], ctx: SnapshotApplyCtx): void;
+  export(app: App, locationId: string, only?: SnapshotScope): Promise<Record<string, any>[]> | Record<string, any>[];
+  prepare?(app: App, items: Record<string, any>[], maps: Maps): Promise<void> | void;
+  apply(app: App, locationId: string, items: Record<string, any>[], ctx: SnapshotApplyCtx): Promise<void> | void;
 }
 
 const snapshotParts = (app: App): SnapshotPart[] => app.services.snapshotParts ?? [];
@@ -110,26 +111,26 @@ function blockRefs(funnels: SnapshotData['funnels']) {
   return { forms, calendars };
 }
 
-export function exportSnapshot(app: App, locationId: string, only?: SnapshotScope): SnapshotData {
+export async function exportSnapshot(app: App, locationId: string, only?: SnapshotScope): Promise<SnapshotData> {
   const db = app.db;
-  const all = <T = any>(sql: string, json: string[]) => parseRows(db.all(sql, locationId), json) as T[];
+  const all = async <T = any>(sql: string, json: string[]) => parseRows((await db.all(sql, locationId)), json) as T[];
 
-  let funnels = all<any>('SELECT * FROM funnels WHERE location_id = ? ORDER BY created_at', ['settings']).map((f) => ({
+  let funnels = (await asyncMap((await all<any>('SELECT * FROM funnels WHERE location_id = ? ORDER BY created_at', ['settings'])), async (f) => ({
     id: f.id,
     name: f.name,
     slug: f.slug,
     kind: f.kind,
     settings: f.settings,
-    pages: parseRows(db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', f.id), ['blocks', 'seo']).map((p) => ({
+    pages: parseRows((await db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', f.id)), ['blocks', 'seo']).map((p) => ({
       name: p.name,
       slug: p.slug,
       position: p.position,
       blocks: p.blocks,
       seo: p.seo,
     })),
-  }));
-  let forms = all<any>('SELECT * FROM forms WHERE location_id = ? ORDER BY created_at', ['fields', 'settings']).map((f) => ({ id: f.id, name: f.name, kind: f.kind, fields: f.fields, settings: f.settings }));
-  let calendars = all<any>('SELECT * FROM calendars WHERE location_id = ? ORDER BY created_at', ['availability', 'settings']).map((c) => ({
+  })));
+  let forms = (await all<any>('SELECT * FROM forms WHERE location_id = ? ORDER BY created_at', ['fields', 'settings'])).map((f) => ({ id: f.id, name: f.name, kind: f.kind, fields: f.fields, settings: f.settings }));
+  let calendars = (await all<any>('SELECT * FROM calendars WHERE location_id = ? ORDER BY created_at', ['availability', 'settings'])).map((c) => ({
     id: c.id,
     name: c.name,
     slug: c.slug,
@@ -157,13 +158,13 @@ export function exportSnapshot(app: App, locationId: string, only?: SnapshotScop
 
   return {
     version: 1,
-    custom_fields: all<any>('SELECT * FROM custom_fields WHERE location_id = ? ORDER BY position', ['options']).map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options, position: f.position })),
-    tags: db.all('SELECT name FROM tags WHERE location_id = ? ORDER BY name', locationId).map((t) => t.name),
-    pipelines: all<any>('SELECT * FROM pipelines WHERE location_id = ? ORDER BY created_at', ['stages']).map((p) => ({ id: p.id, name: p.name, stages: p.stages })),
+    custom_fields: (await all<any>('SELECT * FROM custom_fields WHERE location_id = ? ORDER BY position', ['options'])).map((f) => ({ key: f.key, label: f.label, type: f.type, options: f.options, position: f.position })),
+    tags: (await db.all('SELECT name FROM tags WHERE location_id = ? ORDER BY name', locationId)).map((t) => t.name),
+    pipelines: (await all<any>('SELECT * FROM pipelines WHERE location_id = ? ORDER BY created_at', ['stages'])).map((p) => ({ id: p.id, name: p.name, stages: p.stages })),
     calendars,
     forms,
     funnels,
-    workflows: all<any>('SELECT * FROM workflows WHERE location_id = ? ORDER BY created_at', ['trigger', 'steps', 'settings']).map((w) => ({
+    workflows: (await all<any>('SELECT * FROM workflows WHERE location_id = ? ORDER BY created_at', ['trigger', 'steps', 'settings'])).map((w) => ({
       id: w.id,
       name: w.name,
       status: w.status,
@@ -171,8 +172,8 @@ export function exportSnapshot(app: App, locationId: string, only?: SnapshotScop
       steps: w.steps,
       settings: w.settings,
     })),
-    templates: db.all('SELECT name, channel, subject, body, is_html, design, body_text FROM templates WHERE location_id = ? ORDER BY name', locationId).map((t) => ({ ...t, design: t.design ? JSON.parse(t.design) : undefined })) as any,
-    products: db.all('SELECT id, name, description, price_cents, currency, tax_rate, recurring FROM products WHERE location_id = ? ORDER BY name', locationId) as any,
+    templates: (await db.all('SELECT name, channel, subject, body, is_html, design, body_text FROM templates WHERE location_id = ? ORDER BY name', locationId)).map((t) => ({ ...t, design: t.design ? JSON.parse(t.design) : undefined })) as any,
+    products: (await db.all('SELECT id, name, description, price_cents, currency, tax_rate, recurring FROM products WHERE location_id = ? ORDER BY name', locationId)) as any,
     ...extras(),
   };
 }
@@ -209,7 +210,7 @@ export function validateSnapshot(d: any): SnapshotData {
 }
 
 function uniqueSlug(app: App, table: 'calendars' | 'funnels', base: string, prefix: string) {
-  const taken = (s: string) => !!app.db.get(`SELECT id FROM ${table} WHERE slug = ?`, s);
+  const taken = async (s: string) => !!(await app.db.get(`SELECT id FROM ${table} WHERE slug = ?`, s));
   const first = slugify(base);
   if (!taken(first)) return first;
   const withPrefix = slugify(`${prefix}-${base}`);
@@ -218,18 +219,18 @@ function uniqueSlug(app: App, table: 'calendars' | 'funnels', base: string, pref
   return slug;
 }
 
-export function applySnapshot(app: App, locationId: string, data: SnapshotData, opts: { activateWorkflows?: boolean } = {}) {
+export async function applySnapshot(app: App, locationId: string, data: SnapshotData, opts: { activateWorkflows?: boolean } = {}) {
   const db = app.db;
-  const loc = app.location(locationId);
+  const loc = (await app.location(locationId));
   if (!loc) throw new Error('Sub-Account nicht gefunden');
   const maps: Maps = { forms: new Map(), calendars: new Map(), pipelines: new Map(), workflows: new Map(), calendarSlugs: new Map(), products: new Map(), funnels: new Map() };
   const created: Record<string, any> & { funnels: { id: string; slug: string; name: string }[]; calendars: { id: string; slug: string }[]; forms: string[]; workflows: string[] } = { funnels: [], calendars: [], forms: [], workflows: [] };
   const parts = snapshotParts(app).filter((p) => Array.isArray(data[p.key]));
   const items = (p: SnapshotPart) => data[p.key] as Record<string, any>[];
 
-  db.tx(() => {
+  await db.tx(async () => {
     for (const f of data.custom_fields) {
-      db.run(
+      await db.run(
         'INSERT OR IGNORE INTO custom_fields (id, location_id, key, label, type, options, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
         id(),
         locationId,
@@ -246,7 +247,7 @@ export function applySnapshot(app: App, locationId: string, data: SnapshotData, 
     for (const p of data.pipelines) {
       const nid = id();
       maps.pipelines.set(p.id, nid);
-      db.insert('pipelines', { id: nid, location_id: locationId, name: String(p.name), stages: p.stages, created_at: now() });
+      await db.insert('pipelines', { id: nid, location_id: locationId, name: String(p.name), stages: p.stages, created_at: now() });
     }
     for (const c of data.calendars) {
       const nid = id();
@@ -261,7 +262,7 @@ export function applySnapshot(app: App, locationId: string, data: SnapshotData, 
     for (const p of parts) p.prepare?.(app, items(p), maps);
 
     for (const c of data.calendars) {
-      db.insert('calendars', {
+      await db.insert('calendars', {
         id: maps.calendars.get(c.id),
         location_id: locationId,
         name: String(c.name),
@@ -281,11 +282,11 @@ export function applySnapshot(app: App, locationId: string, data: SnapshotData, 
       });
     }
     for (const f of data.forms) {
-      db.insert('forms', { id: maps.forms.get(f.id), location_id: locationId, name: String(f.name), kind: f.kind === 'survey' ? 'survey' : 'form', fields: f.fields ?? [], settings: remapRefs(f.settings ?? {}, maps), created_at: now(), updated_at: now() });
+      await db.insert('forms', { id: maps.forms.get(f.id), location_id: locationId, name: String(f.name), kind: f.kind === 'survey' ? 'survey' : 'form', fields: f.fields ?? [], settings: remapRefs(f.settings ?? {}, maps), created_at: now(), updated_at: now() });
       created.forms.push(maps.forms.get(f.id)!);
     }
     for (const w of data.workflows) {
-      db.insert('workflows', {
+      await db.insert('workflows', {
         id: maps.workflows.get(w.id),
         location_id: locationId,
         name: String(w.name),
@@ -305,9 +306,9 @@ export function applySnapshot(app: App, locationId: string, data: SnapshotData, 
       const fid = id();
       const slug = uniqueSlug(app, 'funnels', f.slug || f.name, loc.name);
       if (f.id) maps.funnels.set(f.id, fid);
-      db.insert('funnels', { id: fid, location_id: locationId, name: String(f.name), slug, kind: f.kind === 'website' ? 'website' : 'funnel', settings: f.settings ?? {}, created_at: now(), updated_at: now() });
-      f.pages.forEach((p, i) =>
-        db.insert('funnel_pages', {
+      await db.insert('funnels', { id: fid, location_id: locationId, name: String(f.name), slug, kind: f.kind === 'website' ? 'website' : 'funnel', settings: f.settings ?? {}, created_at: now(), updated_at: now() });
+      (await asyncForEach(f.pages, async (p, i) =>
+        (await db.insert('funnel_pages', {
           id: id(),
           location_id: locationId,
           funnel_id: fid,
@@ -318,8 +319,7 @@ export function applySnapshot(app: App, locationId: string, data: SnapshotData, 
           seo: p.seo ?? {},
           created_at: now(),
           updated_at: now(),
-        }),
-      );
+        }))));
       created.funnels.push({ id: fid, slug, name: f.name });
     }
     for (const t of data.templates) {
@@ -330,10 +330,10 @@ export function applySnapshot(app: App, locationId: string, data: SnapshotData, 
       } catch {
         /* unusable design: keep the plain body */
       }
-      db.insert('templates', { id: id(), location_id: locationId, name: String(t.name), channel: t.channel === 'sms' ? 'sms' : 'email', subject: t.subject ?? '', body: t.body ?? '', is_html: t.is_html ? 1 : 0, created_at: now(), updated_at: now(), ...design });
+      await db.insert('templates', { id: id(), location_id: locationId, name: String(t.name), channel: t.channel === 'sms' ? 'sms' : 'email', subject: t.subject ?? '', body: t.body ?? '', is_html: t.is_html ? 1 : 0, created_at: now(), updated_at: now(), ...design });
     }
     for (const p of data.products) {
-      db.insert('products', { id: (p.id && maps.products.get(p.id)) || id(), location_id: locationId, name: String(p.name), description: p.description ?? '', price_cents: Number(p.price_cents) || 0, currency: p.currency || 'EUR', tax_rate: p.tax_rate ?? null, recurring: p.recurring ?? null, active: 1, created_at: now() });
+      await db.insert('products', { id: (p.id && maps.products.get(p.id)) || id(), location_id: locationId, name: String(p.name), description: p.description ?? '', price_cents: Number(p.price_cents) || 0, currency: p.currency || 'EUR', tax_rate: p.tax_rate ?? null, recurring: p.recurring ?? null, active: 1, created_at: now() });
     }
     for (const p of parts) p.apply(app, locationId, items(p), { loc, maps, created });
   });

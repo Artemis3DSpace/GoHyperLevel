@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 /**
  * Living Boards: reading the data of a board's widgets for one viewer. Each widget runs on its own: a widget that
  * fails, is locked or has nothing to show never breaks the board. The viewer's rights decide everything – the widget
@@ -30,8 +31,8 @@ export function denial(app: App, ctx: Ctx, path: string): string | null {
   }
 }
 
-export function widgetCtx(app: App, ctx: Ctx): WidgetCtx {
-  const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+export async function widgetCtx(app: App, ctx: Ctx): Promise<WidgetCtx> {
+  const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
   return {
     app,
     ctx,
@@ -59,7 +60,7 @@ export async function widgetData(app: App, ctx: Ctx, w: WidgetInst, reg: WidgetR
     if (why) return done({ kind: 'locked', reason: why });
   }
   try {
-    const view = await def.data(widgetCtx(app, ctx), w.config);
+    const view = await def.data((await widgetCtx(app, ctx)), w.config);
     return done(view);
   } catch (e) {
     if (e instanceof HttpError) {
@@ -76,7 +77,7 @@ export async function widgetData(app: App, ctx: Ctx, w: WidgetInst, reg: WidgetR
 export async function boardData(app: App, ctx: Ctx, spec: BoardSpec, reg: WidgetRegistry, ids?: string[]): Promise<Record<string, WidgetData>> {
   const list = spec.widgets.filter((w) => !ids || ids.includes(w.id));
   const out: Record<string, WidgetData> = {};
-  const results = await Promise.all(list.map((w) => widgetData(app, ctx, w, reg)));
+  const results = await Promise.all((await asyncMap(list, async (w) => (await widgetData(app, ctx, w, reg)))));
   list.forEach((w, i) => (out[w.id] = results[i]));
   return out;
 }

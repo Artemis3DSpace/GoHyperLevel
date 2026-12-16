@@ -37,33 +37,33 @@ export const teamCalPublicModule: Module = {
     const base = (s: string) => `${app.baseUrl()}${s}`;
 
     // --- the booking page -------------------------------------------------------------------------------------------
-    app.services.teamcalPage = (cal: CalendarRow, embed: boolean) => {
+    app.services.teamcalPage = async (cal: CalendarRow, embed: boolean) => {
       if (!hasConfig(app, cal.id)) return undefined;
-      const cfg = getConfig(app, cal.id);
-      return needsTeamPage(cfg) ? bookingPage(app, cal, cfg, { embed }) : undefined;
+      const cfg = (await getConfig(app, cal.id));
+      return needsTeamPage(cfg) ? (await bookingPage(app, cal, cfg, { embed })) : undefined;
     };
 
-    const activeCal = (slug: string): CalendarRow => {
-      const cal = getCalendarBySlug(app, slug);
+    const activeCal = async (slug: string): Promise<CalendarRow> => {
+      const cal = (await getCalendarBySlug(app, slug));
       if (!cal) throw notFound();
       return cal;
     };
 
     /** A calendar with several meeting lengths: the row with the length the visitor chose (one of the offered ones). */
-    const withDuration = (cal: CalendarRow, raw: unknown): CalendarRow => {
+    const withDuration = async (cal: CalendarRow, raw: unknown): Promise<CalendarRow> => {
       if (raw === undefined || raw === null || raw === '') return cal;
       const n = Math.round(Number(raw));
       if (n === cal.duration) return cal;
-      if (!durationChoices(cal.duration, getConfig(app, cal.id)).includes(n)) throw bad('Diese Dauer gibt es bei diesem Termin nicht');
+      if (!durationChoices(cal.duration, (await getConfig(app, cal.id))).includes(n)) throw bad('Diese Dauer gibt es bei diesem Termin nicht');
       return { ...cal, duration: n };
     };
-    router.get('/api/public/team-calendars/:slug/slots', 'public', (ctx) => {
-      const cal = withDuration(activeCal(ctx.params.slug), ctx.query.get('duration'));
-      return slotsPayload(cal, ctx.query.get('from'), num(ctx.query.get('days'), 7));
+    router.get('/api/public/team-calendars/:slug/slots', 'public', async (ctx) => {
+      const cal = (await withDuration((await activeCal(ctx.params.slug)), ctx.query.get('duration')));
+      return (await slotsPayload(cal, ctx.query.get('from'), num(ctx.query.get('days'), 7)));
     });
 
-    function slotsPayload(cal: CalendarRow, fromParam: string | null, daysParam: number, except?: string) {
-      const cfg = getConfig(app, cal.id);
+    async function slotsPayload(cal: CalendarRow, fromParam: string | null, daysParam: number, except?: string) {
+      const cfg = (await getConfig(app, cal.id));
       const today = ymdInTz(new Date(), cal.timezone);
       let from = /^\d{4}-\d\d-\d\d$/.test(fromParam ?? '') ? fromParam! : today;
       if (from < today) from = today;
@@ -71,12 +71,12 @@ export const teamCalPublicModule: Module = {
       const out = [];
       for (let i = 0; i < days; i++) {
         const d = addDaysYmd(from, i);
-        const day = slotsOfDay(app, cal, cfg, d, new Date(), except);
+        const day = (await slotsOfDay(app, cal, cfg, d, new Date(), except));
         if (day) out.push({ date: d, slots: day.slots.map((s) => s.start), full: day.full, left: day.left });
         else {
-          let busy = busyFor(app, cal, d);
+          let busy = (await busyFor(app, cal, d));
           if (except) {
-            const a = db.get<{ start_at: string; end_at: string }>('SELECT start_at, end_at FROM appointments WHERE id = ?', except);
+            const a = (await db.get<{ start_at: string; end_at: string }>('SELECT start_at, end_at FROM appointments WHERE id = ?', except));
             if (a) busy = busy.filter((b) => !(b.start_at === a.start_at && b.end_at === a.end_at));
           }
           out.push({ date: d, slots: computeSlots(cal, d, busy), full: [], left: {} });
@@ -94,7 +94,7 @@ export const teamCalPublicModule: Module = {
 
     router.post('/api/public/team-calendars/:slug/book', 'public', async (ctx) => {
       const b = ctx.body ?? {};
-      const cal = withDuration(activeCal(ctx.params.slug), b.duration);
+      const cal = (await withDuration((await activeCal(ctx.params.slug)), b.duration));
       if (String(b.website ?? '').trim()) throw bad('Das hat nicht geklappt – bitte noch einmal versuchen');
       if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Buchungsversuche – bitte in ein paar Minuten noch einmal');
       const meta: Record<string, string> = {};
@@ -106,19 +106,19 @@ export const teamCalPublicModule: Module = {
     });
 
     // --- paying -----------------------------------------------------------------------------------------------------
-    router.get('/book/paid/:token', 'public', (ctx) => {
-      const hold = holdBy(app, 'token', ctx.params.token);
+    router.get('/book/paid/:token', 'public', async (ctx) => {
+      const hold = (await holdBy(app, 'token', ctx.params.token));
       if (!hold) return html(messagePage('Nicht gefunden', 'Diese Buchung gibt es nicht (mehr).'), 404);
-      const cal = calendarById(app, hold.calendar_id);
+      const cal = (await calendarById(app, hold.calendar_id));
       if (!cal) return html(messagePage('Nicht gefunden', 'Diesen Kalender gibt es nicht mehr.'), 404);
       const sid = String(ctx.query.get('session_id') ?? '');
       return html(paidPage(app, hold, cal, ctx.query.get('cancelled') === '1', /^cs_[A-Za-z0-9_]+$/.test(sid) ? sid : ''));
     });
 
     router.get('/api/public/team-calendars/hold/:token', 'public', async (ctx) => {
-      let hold = holdBy(app, 'token', ctx.params.token);
+      let hold = (await holdBy(app, 'token', ctx.params.token));
       if (!hold) throw notFound();
-      const cal = calendarById(app, hold.calendar_id);
+      const cal = (await calendarById(app, hold.calendar_id));
       if (!cal) throw notFound();
       const sid = String(ctx.query.get('session_id') ?? '');
       // Back from Stripe before the webhook: ask Stripe once in a while whether the session was paid.
@@ -128,65 +128,65 @@ export const teamCalPublicModule: Module = {
         const s = await fetchSession(app, hold.location_id, sid);
         if (s && s.metadata?.teamcal_hold === hold.id && (s.payment_status === 'paid' || s.payment_status === 'no_payment_required')) {
           await completeHold(app, hold.id, s);
-          hold = holdBy(app, 'id', hold.id)!;
+          hold = (await holdBy(app, 'id', hold.id))!;
         }
       }
-      const appt = hold.appointment_id ? db.get<any>('SELECT manage_token, meeting_url FROM appointments WHERE id = ?', hold.appointment_id) : undefined;
+      const appt = hold.appointment_id ? (await db.get<any>('SELECT manage_token, meeting_url FROM appointments WHERE id = ?', hold.appointment_id)) : undefined;
       if (hold.status === 'paid' && appt) return { status: 'confirmed', slug: cal.slug, manageUrl: base(`/book/manage/${appt.manage_token}`), icsUrl: `/book/ics/${appt.manage_token}`, meetingUrl: appt.meeting_url || '' };
       return { status: hold.status === 'paid' ? 'pending' : hold.status, slug: cal.slug, checkoutUrl: hold.status === 'pending' && hold.session_url ? hold.session_url : '', expiresAt: hold.expires_at };
     });
 
     // --- the page of a booked appointment ------------------------------------------------------------------------------
-    const apptOf = (tokenValue: string) => {
-      const a = db.get<any>('SELECT * FROM appointments WHERE manage_token = ?', tokenValue);
+    const apptOf = async (tokenValue: string) => {
+      const a = (await db.get<any>('SELECT * FROM appointments WHERE manage_token = ?', tokenValue));
       if (!a) throw notFound();
-      const cal = calendarById(app, a.calendar_id);
+      const cal = (await calendarById(app, a.calendar_id));
       if (!cal) throw notFound();
       return { a, cal };
     };
-    app.services.teamcalManagePage = (a: any, cal: CalendarRow) => {
+    app.services.teamcalManagePage = async (a: any, cal: CalendarRow) => {
       if (!hasConfig(app, cal.id)) return undefined;
       const hostIds = parseJsonSafe<string[]>(a.host_ids, []);
-      const hosts = hostNames(app, hostIds.length ? hostIds : a.assignee_id ? [a.assignee_id] : []).map((h) => h.name);
-      return managePage(app, a, cal, getConfig(app, cal.id), hosts);
+      const hosts = (await hostNames(app, hostIds.length ? hostIds : a.assignee_id ? [a.assignee_id] : [])).map((h) => h.name);
+      return managePage(app, a, cal, (await getConfig(app, cal.id)), hosts);
     };
 
-    router.get('/api/public/team-calendars/manage/:token/slots', 'public', (ctx) => {
-      const { a, cal } = apptOf(ctx.params.token);
+    router.get('/api/public/team-calendars/manage/:token/slots', 'public', async (ctx) => {
+      const { a, cal } = (await apptOf(ctx.params.token));
       // A booking with one of several lengths is moved with its own length.
       const own = Math.round((Date.parse(a.end_at) - Date.parse(a.start_at)) / 60_000);
-      const sized = own !== cal.duration && durationChoices(cal.duration, getConfig(app, cal.id)).includes(own) ? { ...cal, duration: own } : cal;
-      return slotsPayload(sized, ctx.query.get('from'), num(ctx.query.get('days'), 7), a.id);
+      const sized = own !== cal.duration && durationChoices(cal.duration, (await getConfig(app, cal.id))).includes(own) ? { ...cal, duration: own } : cal;
+      return (await slotsPayload(sized, ctx.query.get('from'), num(ctx.query.get('days'), 7), a.id));
     });
     router.post('/api/public/team-calendars/manage/:token/cancel', 'public', async (ctx) => {
-      const { a } = apptOf(ctx.params.token);
+      const { a } = (await apptOf(ctx.params.token));
       return cancelAppointment(app, a, { by: 'customer', reason: String(ctx.body?.reason ?? '') });
     });
     router.post('/api/public/team-calendars/manage/:token/reschedule', 'public', async (ctx) => {
-      const { a } = apptOf(ctx.params.token);
+      const { a } = (await apptOf(ctx.params.token));
       if (throttled(ctx.ip, 30)) throw new HttpError(429, 'Zu viele Versuche – bitte in ein paar Minuten noch einmal');
       const next = await rescheduleAppointment(app, a, String(ctx.body?.start ?? ''), { by: 'customer' });
       return { ok: true, start_at: next.start_at };
     });
 
     // --- routing forms ------------------------------------------------------------------------------------------------
-    router.get('/book/r/:slug', 'public', (ctx) => {
-      const r = db.get<any>('SELECT * FROM teamcal_routes WHERE slug = ? AND active = 1', ctx.params.slug);
+    router.get('/book/r/:slug', 'public', async (ctx) => {
+      const r = (await db.get<any>('SELECT * FROM teamcal_routes WHERE slug = ? AND active = 1', ctx.params.slug));
       if (!r) return html(messagePage('Nicht gefunden', 'Dieses Formular gibt es nicht (mehr).'), 404);
       const options = parseJsonSafe<{ id: string; label: string; calendar_id: string }[]>(r.options, []);
       const slugs: Record<string, string> = {};
       for (const o of options) {
-        const c = db.get<{ slug: string }>('SELECT slug FROM calendars WHERE id = ? AND location_id = ? AND active = 1', o.calendar_id, r.location_id);
+        const c = (await db.get<{ slug: string }>('SELECT slug FROM calendars WHERE id = ? AND location_id = ? AND active = 1', o.calendar_id, r.location_id));
         if (c) slugs[o.calendar_id] = c.slug;
       }
       return html(routingPage({ ...r, options: options.filter((o) => slugs[o.calendar_id]) }, slugs, ctx.query.get('embed') === '1'));
     });
 
     // --- waiting list ------------------------------------------------------------------------------------------------
-    router.get('/book/waitlist/:token', 'public', (ctx) => {
-      const w = db.get<any>('SELECT * FROM teamcal_waitlist WHERE token = ?', ctx.params.token);
+    router.get('/book/waitlist/:token', 'public', async (ctx) => {
+      const w = (await db.get<any>('SELECT * FROM teamcal_waitlist WHERE token = ?', ctx.params.token));
       if (!w) return html(messagePage('Nicht gefunden', 'Dieses Angebot gibt es nicht.'), 404);
-      const cal = calendarById(app, w.calendar_id);
+      const cal = (await calendarById(app, w.calendar_id));
       if (!cal) return html(messagePage('Nicht gefunden', 'Diesen Kalender gibt es nicht mehr.'), 404);
       const state = w.status === 'booked' ? 'booked' : w.status === 'offered' && (!w.offer_expires_at || w.offer_expires_at > new Date().toISOString()) ? 'offer' : 'expired';
       return html(waitlistPage(app, w, cal, state));

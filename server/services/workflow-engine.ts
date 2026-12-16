@@ -210,13 +210,13 @@ export function evalConditions(step: Step, vars: Record<string, any>): boolean {
 }
 
 /** Extra filters every trigger accepts in its config: `filters` (field checks, `filters_match` all|any) and `filter_expression`. */
-export function triggerFiltersPass(app: App, trigger: { type: string; config?: Record<string, any> }, e: AppEvent): boolean {
+export async function triggerFiltersPass(app: App, trigger: { type: string; config?: Record<string, any> }, e: AppEvent): Promise<boolean> {
   const c = trigger.config ?? {};
   const filters = Array.isArray(c.filters) ? c.filters.filter((f: any) => f && f.field) : [];
   const expr = typeof c.filter_expression === 'string' ? c.filter_expression.trim() : '';
   if (!filters.length && !expr) return true;
-  const contact = e.data.contactId ? getContact(app, e.locationId, e.data.contactId) : undefined;
-  const vars = { contact: contactVars(contact), location: app.location(e.locationId), event: e.data, var: {} };
+  const contact = e.data.contactId ? (await getContact(app, e.locationId, e.data.contactId)) : undefined;
+  const vars = { contact: contactVars(contact), location: (await app.location(e.locationId)), event: e.data, var: {} };
   return evalConditions({ id: 'filter', type: 'filter', conditions: filters, match: c.filters_match === 'any' ? 'any' : 'all', expression: expr }, vars);
 }
 
@@ -429,12 +429,12 @@ export interface ExecResult {
   next_run_at: string | null;
 }
 
-function varsFor(app: App, run: RunState, contactOverride?: Record<string, any>) {
-  const contact = contactOverride ?? getContact(app, run.location_id, run.contact_id);
+async function varsFor(app: App, run: RunState, contactOverride?: Record<string, any>) {
+  const contact = contactOverride ?? (await getContact(app, run.location_id, run.contact_id));
   const event = run.event ?? {};
   return {
     contact: contactVars(contact as any),
-    location: app.location(run.location_id),
+    location: (await app.location(run.location_id)),
     event,
     appointment: event.appointment,
     opportunity: event.opportunity,
@@ -449,9 +449,9 @@ function varsFor(app: App, run: RunState, contactOverride?: Record<string, any>)
  * Sets contact fields (standard fields, `custom.<key>`, `dnd`) for a run's contact and announces the change as
  * `contact.updated` (with `changed`, `viaWorkflow`), so "Feld geändert" triggers and webhooks see it. Returns the fields changed.
  */
-export function applyContactFields(app: App, run: { location_id: string; contact_id: string; workflow_id?: string; event?: Record<string, any> }, fields: Record<string, unknown>): string[] {
+export async function applyContactFields(app: App, run: { location_id: string; contact_id: string; workflow_id?: string; event?: Record<string, any> }, fields: Record<string, unknown>): Promise<string[]> {
   const loc = run.location_id;
-  const c = getContact(app, loc, run.contact_id);
+  const c = (await getContact(app, loc, run.contact_id));
   if (!c) throw new Error('Contact not found');
   const patch: Record<string, any> = {};
   let custom: Record<string, any> | undefined;
@@ -477,18 +477,18 @@ export function applyContactFields(app: App, run: { location_id: string; contact
     } else throw new Error(field ? `Unknown field ${field}` : 'No field chosen');
   }
   if (!changed.length) return [];
-  app.db.update('contacts', c.id, { ...patch, ...(custom ? { custom } : {}), updated_at: now() });
-  app.events.emit(loc, 'contact.updated', { contactId: c.id, contact: getContact(app, loc, c.id), changed, previous: c, viaWorkflow: run.workflow_id, wfDepth: Number(run.event?.wfDepth ?? 0) + 1 });
+  await app.db.update('contacts', c.id, { ...patch, ...(custom ? { custom } : {}), updated_at: now() });
+  app.events.emit(loc, 'contact.updated', { contactId: c.id, contact: (await getContact(app, loc, c.id)), changed, previous: c, viaWorkflow: run.workflow_id, wfDepth: Number(run.event?.wfDepth ?? 0) + 1 });
   return changed;
 }
 
-export function startWorkflow(app: App, wf: any, contactId: string, event: Record<string, any> = {}) {
-  if (!getContact(app, wf.location_id, contactId)) return null;
+export async function startWorkflow(app: App, wf: any, contactId: string, event: Record<string, any> = {}) {
+  if (!(await getContact(app, wf.location_id, contactId))) return null;
   if (!wf.settings?.allow_reentry) {
-    const prior = app.db.get('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, contactId);
+    const prior = (await app.db.get('SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ?', wf.id, contactId));
     if (prior) return null;
   } else {
-    const active = app.db.get(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ? AND status IN ('active','waiting')`, wf.id, contactId);
+    const active = (await app.db.get(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND contact_id = ? AND status IN ('active','waiting')`, wf.id, contactId));
     if (active) return null;
   }
   const run = {
@@ -504,7 +504,7 @@ export function startWorkflow(app: App, wf: any, contactId: string, event: Recor
     created_at: now(),
     updated_at: now(),
   };
-  app.db.insert('workflow_runs', run);
+  await app.db.insert('workflow_runs', run);
   logActivity(app, wf.location_id, contactId, 'workflow.started', `Workflow “${wf.name}” started`);
   return run.id;
 }
@@ -522,15 +522,15 @@ const liveRuns = (app: App) => {
 
 /** Runs a workflow run from its cursor until it waits, finishes or fails. */
 export async function processRun(app: App, runId: string): Promise<void> {
-  const run = parseJson(app.db.get('SELECT * FROM workflow_runs WHERE id = ?', runId), ['cursor', 'event', 'log', 'vars']) as RunState | undefined;
+  const run = parseJson((await app.db.get('SELECT * FROM workflow_runs WHERE id = ?', runId)), ['cursor', 'event', 'log', 'vars']) as RunState | undefined;
   if (!run || !['active', 'waiting'].includes((run as any).status)) return;
-  const wf = parseJson(app.db.get('SELECT * FROM workflows WHERE id = ?', run.workflow_id), ['steps', 'trigger', 'settings']);
+  const wf = parseJson((await app.db.get('SELECT * FROM workflows WHERE id = ?', run.workflow_id)), ['steps', 'trigger', 'settings']);
   if (!wf || wf.status !== 'active') {
-    app.db.update('workflow_runs', run.id, { status: 'stopped', updated_at: now() });
+    await app.db.update('workflow_runs', run.id, { status: 'stopped', updated_at: now() });
     return;
   }
   // Claim the run so a concurrent tick doesn't process it twice.
-  const claimed = app.db.run(`UPDATE workflow_runs SET status = 'running', updated_at = ? WHERE id = ? AND status IN ('active','waiting')`, now(), run.id).changes;
+  const claimed = (await app.db.run(`UPDATE workflow_runs SET status = 'running', updated_at = ? WHERE id = ? AND status IN ('active','waiting')`, now(), run.id)).changes;
   if (!claimed) return;
   if (!run.vars || typeof run.vars !== 'object') run.vars = {};
   const live = liveRuns(app);
@@ -538,13 +538,13 @@ export async function processRun(app: App, runId: string): Promise<void> {
   let res: ExecResult;
   try {
     // After every action the progress is saved (and the run's heartbeat with it); the log follows at the end of the pass.
-    const checkpoint = (cursor: Cursor) =>
-      app.db.run(`UPDATE workflow_runs SET cursor = ?, vars = ?, contact_id = ?, updated_at = ? WHERE id = ? AND status = 'running'`, JSON.stringify(cursor), JSON.stringify(run.vars), run.contact_id, now(), run.id);
+    const checkpoint = async (cursor: Cursor) =>
+      (await app.db.run(`UPDATE workflow_runs SET cursor = ?, vars = ?, contact_id = ?, updated_at = ? WHERE id = ? AND status = 'running'`, JSON.stringify(cursor), JSON.stringify(run.vars), run.contact_id, now(), run.id));
     res = await execute(app, run, wf, { checkpoint });
   } finally {
     live.delete(run.id);
   }
-  app.db.update('workflow_runs', run.id, { status: res.status, cursor: run.cursor, log: run.log.slice(-200), vars: run.vars, next_run_at: res.next_run_at, contact_id: run.contact_id, updated_at: now() });
+  await app.db.update('workflow_runs', run.id, { status: res.status, cursor: run.cursor, log: run.log.slice(-200), vars: run.vars, next_run_at: res.next_run_at, contact_id: run.contact_id, updated_at: now() });
   // A long run (a loop over hundreds of items) used its pass budget: carry on right away, after other work had its turn.
   if (res.status === 'active') setImmediate(() => void processRun(app, run.id).catch((e) => console.error('[workflow]', (e as Error).message)));
 }
@@ -616,7 +616,7 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
   const cap = Math.min(20_000, Math.max(10, Number(wf.settings?.max_steps) || MAX_RUN_STEPS));
   let cursor: Cursor | null = run.cursor;
   const log = run.log;
-  const tz = app.location(run.location_id)?.timezone || 'Europe/Berlin';
+  const tz = (await app.location(run.location_id))?.timezone || 'Europe/Berlin';
   // Tests move the clock with app.services.wfxNow.
   const clock = () => opts.now ?? (app.services.wfxNow ? new Date(Number(app.services.wfxNow())) : new Date());
   const done = (status: ExecResult['status'], next: string | null = null): ExecResult => {
@@ -635,7 +635,7 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
       cursor = null;
       return done('completed');
     }
-    const vars = varsFor(app, run, opts.contact);
+    const vars = (await varsFor(app, run, opts.contact));
     if (!vars.contact || !(vars.contact as any).id) return done('stopped');
     const total = Number(run.vars._steps ?? 0) + 1;
     run.vars._steps = total;
@@ -704,7 +704,7 @@ export async function execute(app: App, run: RunState, wf: any, opts: ExecOption
       if (out.fields && !dry) applyContactFields(app, run, out.fields);
       if (out.contact_id && out.contact_id !== run.contact_id) {
         run.contact_id = out.contact_id;
-        if (!dry) app.db.run('UPDATE workflow_runs SET contact_id = ? WHERE id = ?', out.contact_id, run.id);
+        if (!dry) await app.db.run('UPDATE workflow_runs SET contact_id = ? WHERE id = ?', out.contact_id, run.id);
       }
       const set = out.vars || out.fields ? { ...(out.vars ? { vars: out.vars } : {}), ...(out.fields ? { fields: out.fields } : {}) } : undefined;
       log.push({ at: now(), step: step.id, type: step.type, result: out.result, input: clipLog(input), ...(out.output !== undefined ? { output: clipLog(out.output) } : {}), ...(set ? { set: clipLog(set, 800) } : {}), ms: Date.now() - started, ...(dry ? { dry: true } : {}) });
@@ -779,25 +779,25 @@ async function runAction(app: App, run: RunState, step: Step, vars: Record<strin
       return `${field} = ${value}`;
     }
     case 'set_dnd':
-      app.db.update('contacts', cid, { dnd: step.value ? 1 : 0, updated_at: now() });
+      await app.db.update('contacts', cid, { dnd: step.value ? 1 : 0, updated_at: now() });
       return step.value ? 'DND on' : 'DND off';
     case 'create_opportunity': {
-      const o = createOpportunity(app, loc, { pipeline_id: step.pipeline_id, stage_id: step.stage_id, contact_id: cid, name: t(step.name) || undefined, value: Number(t(step.value)) || 0, expected_close_date: t(step.expected_close_in_days) ? addDaysYmd(ymdInTz(new Date(), app.location(loc)?.timezone ?? 'Europe/Berlin'), Math.round(Number(t(step.expected_close_in_days)) || 0)) : undefined, currency: step.currency || undefined, source: 'Workflow' });
+      const o = (await createOpportunity(app, loc, { pipeline_id: step.pipeline_id, stage_id: step.stage_id, contact_id: cid, name: t(step.name) || undefined, value: Number(t(step.value)) || 0, expected_close_date: t(step.expected_close_in_days) ? addDaysYmd(ymdInTz(new Date(), (await app.location(loc))?.timezone ?? 'Europe/Berlin'), Math.round(Number(t(step.expected_close_in_days)) || 0)) : undefined, currency: step.currency || undefined, source: 'Workflow' }));
       return o.id;
     }
     case 'move_opportunity': {
-      const p = getPipeline(app, loc, step.pipeline_id);
+      const p = (await getPipeline(app, loc, step.pipeline_id));
       if (!p) throw new Error('Pipeline not found');
-      const opp = app.db.get(`SELECT * FROM opportunities WHERE contact_id = ? AND pipeline_id = ? AND status = 'open' ORDER BY updated_at DESC`, cid, p.id);
+      const opp = (await app.db.get(`SELECT * FROM opportunities WHERE contact_id = ? AND pipeline_id = ? AND status = 'open' ORDER BY updated_at DESC`, cid, p.id));
       if (!opp) {
         if (step.create_if_missing === false) return 'no opportunity';
-        return createOpportunity(app, loc, { pipeline_id: p.id, stage_id: step.stage_id, contact_id: cid, source: 'Workflow' }).id;
+        return (await createOpportunity(app, loc, { pipeline_id: p.id, stage_id: step.stage_id, contact_id: cid, source: 'Workflow' })).id;
       }
       updateOpportunity(app, loc, opp.id, { stage_id: step.stage_id });
       return opp.id;
     }
     case 'set_opportunity_status': {
-      const opp = app.db.get(`SELECT * FROM opportunities WHERE contact_id = ? ${step.pipeline_id ? 'AND pipeline_id = ?' : ''} ORDER BY updated_at DESC`, cid, ...(step.pipeline_id ? [step.pipeline_id] : []));
+      const opp = (await app.db.get(`SELECT * FROM opportunities WHERE contact_id = ? ${step.pipeline_id ? 'AND pipeline_id = ?' : ''} ORDER BY updated_at DESC`, cid, ...(step.pipeline_id ? [step.pipeline_id] : [])));
       if (!opp) return 'no opportunity';
       // A lost deal needs a reason: the step's own (it may use variables), otherwise one that says "automation".
       updateOpportunity(app, loc, opp.id, { status: step.status, ...(step.status === 'lost' ? { lost_reason: t(step.lost_reason) || AUTO_LOST_REASON } : {}) });
@@ -805,12 +805,12 @@ async function runAction(app: App, run: RunState, step: Step, vars: Record<strin
     }
     case 'create_task': {
       const due = step.due_in_days !== undefined && step.due_in_days !== '' ? new Date(Date.now() + Number(step.due_in_days) * 864e5).toISOString() : null;
-      app.db.insert('tasks', { id: id(), location_id: loc, contact_id: cid, title: t(step.title) || 'Task', description: t(step.description), due_at: due, assigned_to: step.assigned_to || null, done: 0, created_at: now() });
+      await app.db.insert('tasks', { id: id(), location_id: loc, contact_id: cid, title: t(step.title) || 'Task', description: t(step.description), due_at: due, assigned_to: step.assigned_to || null, done: 0, created_at: now() });
       return 'Task created';
     }
     case 'add_note':
       // Modules add columns to the note (notes-plus: title, colour, pinned) through app.services.noteExtras.
-      app.db.insert('notes', { id: id(), location_id: loc, contact_id: cid, body: t(step.body), user_id: null, created_at: now(), ...(app.services.noteExtras?.(step, t) ?? {}) });
+      await app.db.insert('notes', { id: id(), location_id: loc, contact_id: cid, body: t(step.body), user_id: null, created_at: now(), ...(app.services.noteExtras?.(step, t) ?? {}) });
       return 'Note created';
     case 'notify':
       await notifyTeam(app, loc, t(step.subject) || 'Notification', t(step.body), t(step.to) || undefined);
@@ -831,14 +831,14 @@ async function runAction(app: App, run: RunState, step: Step, vars: Record<strin
       await sendReviewRequest(app, loc, cid, step.channel === 'sms' ? 'sms' : 'email');
       return 'Review request sent';
     case 'add_to_workflow': {
-      const other = parseJson(app.db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', step.workflow_id, loc), ['steps', 'trigger', 'settings']);
+      const other = parseJson((await app.db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', step.workflow_id, loc)), ['steps', 'trigger', 'settings']);
       if (!other || other.status !== 'active') throw new Error('Target workflow not active');
-      const rid = startWorkflow(app, other, cid, run.event ?? {});
+      const rid = (await startWorkflow(app, other, cid, run.event ?? {}));
       if (rid) setImmediate(() => void processRun(app, rid));
       return rid ? 'started' : 'already enrolled';
     }
     case 'remove_from_workflow':
-      app.db.run(`UPDATE workflow_runs SET status = 'stopped', updated_at = ? WHERE workflow_id = ? AND contact_id = ? AND status IN ('active','waiting')`, now(), step.workflow_id, cid);
+      await app.db.run(`UPDATE workflow_runs SET status = 'stopped', updated_at = ? WHERE workflow_id = ? AND contact_id = ? AND status IN ('active','waiting')`, now(), step.workflow_id, cid);
       return 'removed';
     default: {
       // Actions contributed by other modules (e.g. social_post from the social planner).
@@ -856,25 +856,25 @@ export function installWorkflowEngine(app: App) {
     if (!contactId || e.type === 'manual' || e.type === 'webhook') return;
     // Events a workflow caused itself (a field it set) do not chain on forever.
     if (Number(e.data.wfDepth ?? 0) >= 4) return;
-    const flows = parseRows(app.db.all(`SELECT * FROM workflows WHERE location_id = ? AND status = 'active'`, e.locationId), ['steps', 'trigger', 'settings']);
+    const flows = parseRows((await app.db.all(`SELECT * FROM workflows WHERE location_id = ? AND status = 'active'`, e.locationId)), ['steps', 'trigger', 'settings']);
     for (const wf of flows) {
       if (e.data.viaWorkflow && e.data.viaWorkflow === wf.id) continue;
       if (!triggerMatches(wf.trigger ?? { type: '' }, e, app.services.workflowTriggerFilters)) continue;
-      if (!triggerFiltersPass(app, wf.trigger ?? { type: '' }, e)) continue;
-      const rid = startWorkflow(app, wf, contactId, e.data);
+      if (!(await triggerFiltersPass(app, wf.trigger ?? { type: '' }, e))) continue;
+      const rid = (await startWorkflow(app, wf, contactId, e.data));
       if (rid) await processRun(app, rid);
     }
   });
   app.onTick(async () => {
-    const due = app.db.all(`SELECT id FROM workflow_runs WHERE status = 'waiting' AND next_run_at <= ? ORDER BY next_run_at LIMIT 200`, now());
+    const due = (await app.db.all(`SELECT id FROM workflow_runs WHERE status = 'waiting' AND next_run_at <= ? ORDER BY next_run_at LIMIT 200`, now()));
     for (const r of due) await processRun(app, r.id);
     // Runs left 'running' by a crash get picked up again five minutes after their last step – never one this process is still
     // executing (a step may take longer than that). They go on after the last step that finished (see the checkpoint).
     const live = liveRuns(app);
-    for (const r of app.db.all<{ id: string }>(`SELECT id FROM workflow_runs WHERE status = 'running' AND updated_at < ?`, new Date(Date.now() - 5 * 6e4).toISOString())) {
-      if (!live.has(r.id)) app.db.run(`UPDATE workflow_runs SET status = 'active' WHERE id = ? AND status = 'running'`, r.id);
+    for (const r of (await app.db.all<{ id: string }>(`SELECT id FROM workflow_runs WHERE status = 'running' AND updated_at < ?`, new Date(Date.now() - 5 * 6e4).toISOString()))) {
+      if (!live.has(r.id)) await app.db.run(`UPDATE workflow_runs SET status = 'active' WHERE id = ? AND status = 'running'`, r.id);
     }
-    const stale = app.db.all(`SELECT id FROM workflow_runs WHERE status = 'active' AND updated_at < ? LIMIT 50`, new Date(Date.now() - 6e4).toISOString());
+    const stale = (await app.db.all(`SELECT id FROM workflow_runs WHERE status = 'active' AND updated_at < ? LIMIT 50`, new Date(Date.now() - 6e4).toISOString()));
     for (const r of stale) await processRun(app, r.id);
   });
 }

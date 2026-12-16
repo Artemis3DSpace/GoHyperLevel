@@ -15,8 +15,8 @@ import { registerActionMeta, requireText, rowsOf, text, tzOf, type ActionMeta, t
  */
 
 /** An optional due date for task tools: a date text, or "in N days". */
-function dueOf(app: App, run: any, step: any, vars: Record<string, any>): Date | null {
-  const tz = tzOf(app, run.location_id);
+async function dueOf(app: App, run: any, step: any, vars: Record<string, any>): Promise<Date | null> {
+  const tz = (await tzOf(app, run.location_id));
   const raw = text(step.due, vars).trim();
   if (raw) {
     const d = parseDate(raw, tz);
@@ -267,7 +267,7 @@ export const connectorAppsWorkModule: Module = {
           const list = text(step.list_id, vars).trim() || cfg.default_list_id;
           if (!list) throw new Error('List missing (in step or default list)');
           const name = requireText(text(step.name, vars), 'Card title');
-          const due = dueOf(a, run, step, vars);
+          const due = (await dueOf(a, run, step, vars));
           const r = await appCall(a, loc(run), cfg, trelloSpec, { method: 'POST', path: '/cards', query: { idList: list, name: name.slice(0, 16000), desc: text(step.desc, vars).slice(0, 16000), due: due?.toISOString(), idLabels: text(step.labels, vars).replace(/\s+/g, ''), pos: step.pos === 'bottom' ? 'bottom' : 'top' } });
           const out = setVars({ result: `Trello card created: ${name.slice(0, 50)}`, output: { id: r.data?.id, url: r.data?.shortUrl } }, { trello_card_id: r.data?.id, trello_card_url: r.data?.shortUrl });
           return saveResult(out, step, r.data?.shortUrl);
@@ -303,9 +303,9 @@ export const connectorAppsWorkModule: Module = {
           const project = text(step.project_gid, vars).trim() || cfg.default_project_gid;
           if (!project && !cfg.workspace_gid) throw new Error('Project or workspace missing');
           const name = requireText(text(step.name, vars), 'Task title');
-          const due = dueOf(a, run, step, vars);
+          const due = (await dueOf(a, run, step, vars));
           const data: Record<string, unknown> = { name: name.slice(0, 1000), notes: text(step.notes, vars).slice(0, 60_000), ...(project ? { projects: [project] } : { workspace: cfg.workspace_gid }) };
-          if (due) data.due_on = ymdInTz(due, tzOf(a, run.location_id));
+          if (due) data.due_on = ymdInTz(due, (await tzOf(a, run.location_id)));
           const who = text(step.assignee, vars).trim();
           if (who) data.assignee = who;
           const r = await appCall(a, loc(run), cfg, asanaSpec, { method: 'POST', path: '/tasks', body: { data } });
@@ -343,7 +343,7 @@ export const connectorAppsWorkModule: Module = {
           const list = text(step.list_id, vars).trim() || cfg.default_list_id;
           if (!list || !/^\d{3,20}$/.test(list)) throw new Error('List missing or invalid (digits only)');
           const name = requireText(text(step.name, vars), 'Task title');
-          const due = dueOf(a, run, step, vars);
+          const due = (await dueOf(a, run, step, vars));
           const body: Record<string, unknown> = { name: name.slice(0, 1000), description: text(step.description, vars).slice(0, 60_000) };
           if (due) (body.due_date = due.getTime()), (body.due_date_time = true);
           const prio = Number(step.priority);
@@ -420,7 +420,7 @@ export const connectorAppsWorkModule: Module = {
     const notion = async (a: App, token: string, method: string, path: string, body?: unknown) =>
       readJson(await connectorFetch(a)(`https://api.notion.com/v1${path}`, { method, headers: { authorization: `Bearer ${token}`, 'notion-version': NOTION_VERSION, 'content-type': 'application/json' }, body: body === undefined ? undefined : JSON.stringify(body), timeoutMs: 20_000, maxBytes: 1024 * 1024 }), 'Notion');
     const notionCreate = async (run: any, step: any, vars: Record<string, any>) => {
-      const cfg = app.services.connectorConfig?.(run.location_id, 'notion') as ConnectorConfig | null;
+      const cfg = (await app.services.connectorConfig?.(run.location_id, 'notion')) as ConnectorConfig | null;
       if (!cfg?.token) throw new Error('Notion is not configured in this sub-account (Apps → Direct connections → Notion).');
       const dbId = notionPageId(text(step.database_id, vars));
       if (!dbId) throw new Error('Database link or ID missing or invalid');
@@ -487,15 +487,15 @@ export const connectorAppsWorkModule: Module = {
 
     // ---- Google Calendar event (through a connected Google calendar) ------------------------------
     /** Google calendar connections of the sub-account's team members (they belong to people, not to the sub-account). */
-    const calendarConnections = (locationId: string) => {
-      const users = teamOf(app, locationId);
+    const calendarConnections = async (locationId: string) => {
+      const users = (await teamOf(app, locationId));
       if (!users.length) return [];
-      return app.db.all<any>(`SELECT id, account_email, account_name, status FROM oauth_connections WHERE provider = 'google' AND purpose = 'calendar' AND status = 'ok' AND user_id IN (${users.map(() => '?').join(',')}) ORDER BY created_at`, ...users.map((u) => u.id));
+      return (await app.db.all<any>(`SELECT id, account_email, account_name, status FROM oauth_connections WHERE provider = 'google' AND purpose = 'calendar' AND status = 'ok' AND user_id IN (${users.map(() => '?').join(',')}) ORDER BY created_at`, ...users.map((u) => u.id)));
     };
-    app.router.get('/api/connector-apps/google-calendars', 'location', (ctx) => calendarConnections(ctx.locationId).map((c) => ({ id: c.id, account_email: c.account_email, status: c.status })));
+    app.router.get('/api/connector-apps/google-calendars', 'location', async (ctx) => (await calendarConnections(ctx.locationId)).map((c) => ({ id: c.id, account_email: c.account_email, status: c.status })));
     meta(appMeta('Google Calendar', { type: 'gcal_create_event', label: 'Google Calendar: create event', summary: 'Creates an appointment in Google Calendar (linked calendar or Nango).', doc: 'Uses a linked Google Calendar (Settings → My Account → Google or Outlook Calendar) – if there is only one, that is used. Calendar ID ‘primary’ = main calendar. Time: in X hours/days or on a specific date, plus duration in minutes. If the step is repeated with the same details (repeat after an error), no second event is created. If there is one participant, Google sends the invitation by email. After that, {{var.gcal_event_url}}.', icon: 'calendars', needs: 'Settings → My Account → Google or Outlook Calendar (Google) or Nango integration', keywords: 'google calendar appointment event meeting', fields: [{ key: 'connection_id', label: 'Connection', type: 'text', help: 'Blank = the only connected Google account' }, { key: 'nango_integration', label: 'Or Nango integration', type: 'text', placeholder: 'google-calendar' }, { key: 'calendar_id', label: 'Calendar ID', type: 'text', default: 'primary' }, { key: 'title', label: 'Title', type: 'text', default: 'Appointment with {{contact.name}}', required: true }, { key: 'description', label: 'Description', type: 'textarea' }, { key: 'location', label: 'Location / Link', type: 'text' }, ...WHEN_FIELDS, { key: 'attendee', label: 'Participant (email, optional)', type: 'text', placeholder: '{{contact.email}}' }], provides: ['var.gcal_event_url', 'var.gcal_event_id'], sample: { title: 'Appointment with {{contact.name}}', when: 'in', amount: 2, unit: 'days', time: '10:00', duration: 45 } }));
     const gcalCreate = async (run: any, step: any, vars: Record<string, any>) => {
-      const { start, end } = whenOf(app, run.location_id, step, vars);
+      const { start, end } = (await whenOf(app, run.location_id, step, vars));
       const calId = text(step.calendar_id, vars).trim() || 'primary';
       const attendee = text(step.attendee, vars).trim();
       // The id makes a retry create the same event, not a second one (Google ids: a–v and 0–9).
@@ -507,7 +507,7 @@ export const connectorAppsWorkModule: Module = {
         const r = await appCall(app, run.location_id, { nango_integration: String(step.nango_integration) }, { name: 'Google Calendar', base: () => '', nangoPrefix: '/calendar/v3' }, { method: 'POST', path, query: { sendUpdates: body.attendees ? 'all' : 'none' }, body, accept: [409] });
         data = r.data;
       } else {
-        const conns = calendarConnections(run.location_id);
+        const conns = (await calendarConnections(run.location_id));
         const wanted = text(step.connection_id, vars).trim();
         const conn = wanted ? conns.find((c) => c.id === wanted) : conns.length === 1 ? conns[0] : undefined;
         if (!conn) throw new Error(conns.length > 1 ? 'Several Google accounts – please select one' : 'No Google Calendar connected (Settings → My Account → Google or Outlook Calendar) – or specify a Nango integration');

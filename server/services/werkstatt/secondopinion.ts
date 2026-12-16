@@ -28,19 +28,19 @@ export interface SecondState {
   done: boolean;
 }
 
-export function secondState(app: App, locationId: string, v: VersionRow, user?: Pick<User, 'role'>): SecondState {
+export async function secondState(app: App, locationId: string, v: VersionRow, user?: Pick<User, 'role'>): Promise<SecondState> {
   const pro = proProblem(app, 'second_opinion');
-  const policy = loadPolicy(app);
+  const policy = (await loadPolicy(app));
   const routed = app.services.aiConnections?.textProvider?.(locationId, 'werkstatt_review2') as { model: string } | null | undefined;
   const model = routed?.model ?? '';
-  const done = reviewsOf(app, v.id).some((r) => r.kind === 'second_opinion');
+  const done = (await reviewsOf(app, v.id)).some((r) => r.kind === 'second_opinion');
   const base = { pro: !pro, model, done };
   if (pro) return { ...base, available: false, reason: pro, required: false };
   if (!routed) return { ...base, available: false, reason: 'No second model has yet been set up for the second opinion: Settings → AI provider → under ‘Workshop: Second opinion’, select a different top-tier model.', required: false };
-  const gate = gateProblem(app, locationId, 'werkstatt_review2', user);
+  const gate = (await gateProblem(app, locationId, 'werkstatt_review2', user));
   if (gate) return { ...base, available: false, reason: gate, required: false };
   const writer = bareModel(v.meta?.ai?.model ?? '');
-  const first = reviewsOf(app, v.id).find((r) => r.kind === 'review' || !r.kind);
+  const first = (await reviewsOf(app, v.id)).find((r) => r.kind === 'review' || !r.kind);
   const same = [writer, bareModel(first?.model ?? '')].find((m) => m && m === bareModel(model));
   if (same) return { ...base, available: false, reason: `The second opinion must be a different model from the one that wrote or initially checked the plugin (“${model}”). Under ‘AI provider’ for ‘Workshop: Second Opinion’, select a different top-tier model.`, required: policy.second_opinion };
   return { ...base, available: true, reason: '', required: policy.second_opinion };

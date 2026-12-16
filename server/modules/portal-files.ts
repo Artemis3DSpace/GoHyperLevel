@@ -167,8 +167,8 @@ export const portalFilesModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    const settingsOf = (loc: string): PortalFileSettings => {
-      const raw = db.get<{ settings: string }>('SELECT settings FROM portal_file_settings WHERE location_id = ?', loc)?.settings;
+    const settingsOf = async (loc: string): Promise<PortalFileSettings> => {
+      const raw = (await db.get<{ settings: string }>('SELECT settings FROM portal_file_settings WHERE location_id = ?', loc))?.settings;
       try {
         return cleanSettings(raw ? JSON.parse(raw) : {});
       } catch {
@@ -192,80 +192,80 @@ export const portalFilesModule: Module = {
     };
 
     /** The member's own files: always by sub-account AND contact id, never a "nur für mich" file. */
-    const filesOf = (loc: string, contactId: string) =>
-      db.all<any>(
+    const filesOf = async (loc: string, contactId: string) =>
+      (await db.all<any>(
         `SELECT d.id, d.name, d.mime, d.size, d.created_at, f.source, f.shared_at, f.downloads, f.last_download_at
          FROM portal_files f JOIN contact_documents d ON d.id = f.doc_id
          WHERE f.location_id = ? AND f.contact_id = ? AND f.shared = 1 AND d.location_id = f.location_id AND d.contact_id = f.contact_id AND d.private = 0
          ORDER BY COALESCE(f.shared_at, f.created_at) DESC LIMIT 300`,
         loc,
         contactId,
-      );
-    const hasShared = (loc: string, cid: string) =>
-      !!db.get(`SELECT 1 AS x FROM portal_files f JOIN contact_documents d ON d.id = f.doc_id WHERE f.location_id = ? AND f.contact_id = ? AND f.shared = 1 AND f.source = 'team' AND d.private = 0 LIMIT 1`, loc, cid);
+      ));
+    const hasShared = async (loc: string, cid: string) =>
+      !!(await db.get(`SELECT 1 AS x FROM portal_files f JOIN contact_documents d ON d.id = f.doc_id WHERE f.location_id = ? AND f.contact_id = ? AND f.shared = 1 AND f.source = 'team' AND d.private = 0 LIMIT 1`, loc, cid));
 
     // --- the team side -------------------------------------------------------------------------------------------------
     const isAdmin = (ctx: Ctx) => ctx.user?.role === 'admin' || (!ctx.user && !!ctx.viaApiKey);
     /** The contact, if the person may see it (sub-account + record access) – same rule as its documents. */
-    const contactOf = (ctx: Ctx, contactId: string) => {
-      const scope = scopeClause(accessOf(app, ctx), 'contacts', 'c');
-      const c = db.get<{ id: string }>(`SELECT c.id FROM contacts c WHERE c.id = ? AND c.location_id = ?${scope ? ` AND ${scope.sql}` : ''}`, contactId, ctx.locationId, ...((scope?.params ?? []) as string[]));
+    const contactOf = async (ctx: Ctx, contactId: string) => {
+      const scope = scopeClause((await accessOf(app, ctx)), 'contacts', 'c');
+      const c = (await db.get<{ id: string }>(`SELECT c.id FROM contacts c WHERE c.id = ? AND c.location_id = ?${scope ? ` AND ${scope.sql}` : ''}`, contactId, ctx.locationId, ...((scope?.params ?? []) as string[])));
       if (!c) throw notFound('Kontakt nicht gefunden');
       return c;
     };
-    const teamList = (ctx: Ctx, contactId: string) => {
-      contactOf(ctx, contactId);
-      const files = db
+    const teamList = async (ctx: Ctx, contactId: string) => {
+      await contactOf(ctx, contactId);
+      const files = (await db
         .all<any>(
           `SELECT d.id AS doc_id, d.name, d.mime, d.size, d.note_id, f.source, f.shared, f.shared_at, f.created_at, f.downloads, f.last_download_at, u.name AS shared_by_name
            FROM portal_files f JOIN contact_documents d ON d.id = f.doc_id LEFT JOIN users u ON u.id = f.shared_by
            WHERE f.location_id = ? AND f.contact_id = ? AND d.private = 0 ORDER BY COALESCE(f.shared_at, f.created_at) DESC`,
           ctx.locationId,
           contactId,
-        )
+        ))
         .map((r) => ({ ...r, shared: !!r.shared, url: `/api/contacts/${encodeURIComponent(contactId)}/documents/${r.doc_id}` }));
-      const s = settingsOf(ctx.locationId);
-      return { files, portal_url: `${portalUrl(app, ctx.locationId)}/documents`, uploads: s.uploads };
+      const s = (await settingsOf(ctx.locationId));
+      return { files, portal_url: `${(await portalUrl(app, ctx.locationId))}/documents`, uploads: s.uploads };
     };
 
-    router.get('/api/contacts/:id/portal-files', 'location', (ctx) => teamList(ctx, ctx.params.id));
+    router.get('/api/contacts/:id/portal-files', 'location', async (ctx) => (await teamList(ctx, ctx.params.id)));
 
-    router.put('/api/contacts/:id/documents/:docId/portal', 'location', (ctx) => {
-      const c = contactOf(ctx, ctx.params.id);
-      const d = db.get<any>('SELECT id, private, created_by FROM contact_documents WHERE id = ? AND contact_id = ? AND location_id = ?', ctx.params.docId, c.id, ctx.locationId);
+    router.put('/api/contacts/:id/documents/:docId/portal', 'location', async (ctx) => {
+      const c = (await contactOf(ctx, ctx.params.id));
+      const d = (await db.get<any>('SELECT id, private, created_by FROM contact_documents WHERE id = ? AND contact_id = ? AND location_id = ?', ctx.params.docId, c.id, ctx.locationId));
       // A "nur für mich" file of someone else does not exist for this person; one's own private file cannot be shared.
       if (!d || (d.private && !isAdmin(ctx) && d.created_by !== ctx.user?.id)) throw notFound('Datei nicht gefunden');
       const shared = ctx.body?.shared !== false && ctx.body?.shared !== 0 && ctx.body?.shared !== '0';
       if (shared && d.private) throw bad('„Nur für mich“-Dateien lassen sich nicht im Portal freigeben');
-      const row = db.get<any>('SELECT * FROM portal_files WHERE doc_id = ?', d.id);
+      const row = (await db.get<any>('SELECT * FROM portal_files WHERE doc_id = ?', d.id));
       if (shared) {
-        if (row) db.run('UPDATE portal_files SET shared = 1, shared_at = ?, shared_by = ? WHERE doc_id = ?', now(), ctx.user?.id ?? null, d.id);
-        else db.insert('portal_files', { doc_id: d.id, location_id: ctx.locationId, contact_id: c.id, source: 'team', shared: 1, shared_by: ctx.user?.id ?? null, created_at: now(), shared_at: now() });
+        if (row) await db.run('UPDATE portal_files SET shared = 1, shared_at = ?, shared_by = ? WHERE doc_id = ?', now(), ctx.user?.id ?? null, d.id);
+        else await db.insert('portal_files', { doc_id: d.id, location_id: ctx.locationId, contact_id: c.id, source: 'team', shared: 1, shared_by: ctx.user?.id ?? null, created_at: now(), shared_at: now() });
         if (!row?.shared) logActivity(app, ctx.locationId, c.id, 'portal.file_shared', 'Datei im Kundenportal freigegeben', { document_id: d.id });
       } else if (row) {
-        db.run('UPDATE portal_files SET shared = 0 WHERE doc_id = ?', d.id);
+        await db.run('UPDATE portal_files SET shared = 0 WHERE doc_id = ?', d.id);
       }
-      return teamList(ctx, c.id);
+      return (await teamList(ctx, c.id));
     });
 
-    router.get('/api/portal-files/settings', 'location', (ctx) => ({ ...settingsOf(ctx.locationId), max_file_mb: DOC_MAX / MB, categories: Object.keys(CATEGORIES), portal_url: `${portalUrl(app, ctx.locationId)}/documents` }));
-    router.put('/api/portal-files/settings', 'location', (ctx) => {
+    router.get('/api/portal-files/settings', 'location', async (ctx) => ({ ...(await settingsOf(ctx.locationId)), max_file_mb: DOC_MAX / MB, categories: Object.keys(CATEGORIES), portal_url: `${(await portalUrl(app, ctx.locationId))}/documents` }));
+    router.put('/api/portal-files/settings', 'location', async (ctx) => {
       if (!isAdmin(ctx) && !(ctx.user && mayUseArea(ctx.user, ctx.locationId, 'settings'))) throw new HttpError(403, 'Nur Admins und Personen mit Zugriff auf die Einstellungen');
-      const next = cleanSettings(ctx.body ?? {}, settingsOf(ctx.locationId));
-      db.run('INSERT INTO portal_file_settings (location_id, settings, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET settings = excluded.settings, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
-      return { ...next, max_file_mb: DOC_MAX / MB, categories: Object.keys(CATEGORIES), portal_url: `${portalUrl(app, ctx.locationId)}/documents` };
+      const next = cleanSettings(ctx.body ?? {}, (await settingsOf(ctx.locationId)));
+      await db.run('INSERT INTO portal_file_settings (location_id, settings, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET settings = excluded.settings, updated_at = excluded.updated_at', ctx.locationId, JSON.stringify(next), now());
+      return { ...next, max_file_mb: DOC_MAX / MB, categories: Object.keys(CATEGORIES), portal_url: `${(await portalUrl(app, ctx.locationId))}/documents` };
     });
 
     // --- the portal side -----------------------------------------------------------------------------------------------
     app.services.portalHead = [...(app.services.portalHead ?? []), () => HEAD];
     app.services.portalHeader = [
       ...(app.services.portalHeader ?? []),
-      (p: Portal, m: Member) => (hasShared(p.locationId, m.contact.id) || settingsOf(p.locationId).uploads ? `<a class="pf-link" href="${base(p)}" aria-label="Meine Dateien">${ICON}<span>Meine Dateien</span></a>` : ''),
+      async (p: Portal, m: Member) => ((await hasShared(p.locationId, m.contact.id)) || (await settingsOf(p.locationId)).uploads ? `<a class="pf-link" href="${base(p)}" aria-label="Meine Dateien">${ICON}<span>Meine Dateien</span></a>` : ''),
     ];
     app.services.portalDashboard = [
       ...(app.services.portalDashboard ?? []),
-      (p: Portal, m: Member) => {
-        const fresh = filesOf(p.locationId, m.contact.id).filter((f) => f.source === 'team' && !f.downloads);
+      async (p: Portal, m: Member) => {
+        const fresh = (await filesOf(p.locationId, m.contact.id)).filter((f) => f.source === 'team' && !f.downloads);
         if (!fresh.length) return '';
         const list = fresh.slice(0, 3).map((f) => `<div class="pf-row"><div><div class="n">${escapeHtml(f.name)}</div><div class="pf-st">${size(f.size)}</div></div><a class="btn ghost" href="${base(p)}/${encodeURIComponent(f.id)}">Herunterladen</a></div>`).join('');
         return `<section class="pf-dash"><h2>${ICON} Neue Dateien für dich (${fresh.length})</h2>${list}<a href="${base(p)}">Alle Dateien</a></section>`;
@@ -282,20 +282,20 @@ export const portalFilesModule: Module = {
       return prevLimit?.(method, path, req, cookies);
     };
 
-    const withMember = (ctx: Ctx, fn: (k: Kit, p: Portal, m: Member) => RawResult) => {
+    const withMember = async (ctx: Ctx, fn: (k: Kit, p: Portal, m: Member) => Promise<RawResult> | RawResult) => {
       const k = kit();
-      const p = k.resolve(ctx.params.p);
+      const p = await k.resolve(ctx.params.p);
       if (!p) return k.unknownPortal();
-      const m = k.memberOf(ctx, p);
+      const m = await k.memberOf(ctx, p);
       if (!m) return ctx.method === 'GET' ? k.loginPage(p, { status: 401, next: ctx.path }) : redirect(p.base, 303);
       return fn(k, p, m);
     };
 
     router.get('/portal/:p/documents', 'public', (ctx) =>
-      withMember(ctx, (k, p, m) => {
+      withMember(ctx, async (k, p, m) => {
         const tz = p.loc.timezone || 'Europe/Berlin';
-        const s = settingsOf(p.locationId);
-        const files = filesOf(p.locationId, m.contact.id);
+        const s = (await settingsOf(p.locationId));
+        const files = (await filesOf(p.locationId, m.contact.id));
         const row = (f: any) =>
           `<div class="pf-row"><div><div class="n">${escapeHtml(f.name)}</div><div class="pf-st">${size(f.size)} · ${escapeHtml(day(f.shared_at || f.created_at, tz))}</div></div><a class="btn ghost" href="${base(p)}/${encodeURIComponent(f.id)}" download>Herunterladen</a></div>`;
         const team = files.filter((f) => f.source === 'team');
@@ -304,7 +304,7 @@ export const portalFilesModule: Module = {
         const notice = ctx.query.get('ok') === '1' ? '<div class="notice">Danke – deine Datei ist angekommen.</div>' : err ? `<div class="pf-err" role="alert">${escapeHtml(err)}</div>` : '';
         let upload = '';
         if (s.uploads) {
-          const used = customerBytes(p.locationId, m.contact.id);
+          const used = (await customerBytes(p.locationId, m.contact.id));
           const left = Math.max(0, s.quota_mb * MB - used);
           const accept = s.types.map((t) => ACCEPT[t]).join(',');
           upload = `<section class="pf-up"><h2 class="pf-h">${ICON} Datei an uns senden</h2>
@@ -320,18 +320,18 @@ ${mine.length ? `<h2 style="margin-top:28px">Von dir gesendet</h2>${mine.map(row
     );
 
     router.get('/portal/:p/documents/:docId', 'public', (ctx) =>
-      withMember(ctx, (k, p, m) => {
-        const d = db.get<any>(
+      withMember(ctx, async (k, p, m) => {
+        const d = (await db.get<any>(
           `SELECT d.id, d.name, d.mime, f.downloads, f.source, (SELECT b.data FROM contact_document_blobs b WHERE b.doc_id = d.id) AS data
            FROM portal_files f JOIN contact_documents d ON d.id = f.doc_id
            WHERE f.doc_id = ? AND f.location_id = ? AND f.contact_id = ? AND f.shared = 1 AND d.location_id = f.location_id AND d.contact_id = f.contact_id AND d.private = 0`,
           ctx.params.docId,
           p.locationId,
           m.contact.id,
-        );
+        ));
         if (!d?.data) return k.notFoundPage(p, m);
-        db.run('UPDATE portal_files SET downloads = downloads + 1, last_download_at = ? WHERE doc_id = ?', now(), d.id);
-        if (!d.downloads && d.source === 'team') logActivity(app, p.locationId, m.contact.id, 'portal.file_downloaded', `Datei im Kundenportal geöffnet: ${d.name}`, { document_id: d.id });
+        await db.run('UPDATE portal_files SET downloads = downloads + 1, last_download_at = ? WHERE doc_id = ?', now(), d.id);
+        if (!d.downloads && d.source === 'team') await logActivity(app, p.locationId, m.contact.id, 'portal.file_downloaded', `Datei im Kundenportal geöffnet: ${d.name}`, { document_id: d.id });
         return {
           __raw: true,
           status: 200,
@@ -349,13 +349,13 @@ ${mine.length ? `<h2 style="margin-top:28px">Von dir gesendet</h2>${mine.map(row
       }),
     );
 
-    const customerBytes = (loc: string, cid: string) =>
-      db.get<{ s: number }>(`SELECT COALESCE(SUM(d.size), 0) AS s FROM portal_files f JOIN contact_documents d ON d.id = f.doc_id WHERE f.location_id = ? AND f.contact_id = ? AND f.source = 'customer'`, loc, cid)!.s;
+    const customerBytes = async (loc: string, cid: string) =>
+      (await db.get<{ s: number }>(`SELECT COALESCE(SUM(d.size), 0) AS s FROM portal_files f JOIN contact_documents d ON d.id = f.doc_id WHERE f.location_id = ? AND f.contact_id = ? AND f.source = 'customer'`, loc, cid))!.s;
 
     router.post('/portal/:p/documents', 'public', (ctx) =>
-      withMember(ctx, (k, p, m) => {
+      withMember(ctx, async (k, p, m) => {
         const back = (code: string) => redirect(`${base(p)}?${code === 'ok' ? 'ok=1' : `error=${code}`}`, 303);
-        const s = settingsOf(p.locationId);
+        const s = (await settingsOf(p.locationId));
         if (!s.uploads) return back('off');
         let form: ReturnType<typeof parseMultipart>;
         try {
@@ -381,26 +381,26 @@ ${mine.length ? `<h2 style="margin-top:28px">Von dir gesendet</h2>${mine.map(row
         const loc = p.locationId;
         const cid = m.contact.id;
         const since = new Date(Date.now() - 864e5).toISOString();
-        if (db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM portal_files WHERE location_id = ? AND contact_id = ? AND source = 'customer' AND created_at > ?`, loc, cid, since)!.n >= UPLOADS_PER_DAY) return back('count');
-        if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?', cid)!.n >= PER_CONTACT) return back('count');
-        if (customerBytes(loc, cid) + file.data.length > s.quota_mb * MB) return back('quota');
+        if ((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM portal_files WHERE location_id = ? AND contact_id = ? AND source = 'customer' AND created_at > ?`, loc, cid, since))!.n >= UPLOADS_PER_DAY) return back('count');
+        if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM contact_documents WHERE contact_id = ?', cid))!.n >= PER_CONTACT) return back('count');
+        if ((await customerBytes(loc, cid)) + file.data.length > s.quota_mb * MB) return back('quota');
         const cap = docsCap();
-        if (cap !== null && db.get<{ s: number }>('SELECT COALESCE(SUM(size), 0) AS s FROM contact_documents WHERE location_id = ?', loc)!.s + file.data.length > cap) return back('quota');
+        if (cap !== null && (await db.get<{ s: number }>('SELECT COALESCE(SUM(size), 0) AS s FROM contact_documents WHERE location_id = ?', loc))!.s + file.data.length > cap) return back('quota');
         const docId = id();
         const at = now();
-        db.tx(() => {
-          db.insert('contact_documents', { id: docId, location_id: loc, contact_id: cid, note_id: null, name, mime, size: file.data.length, private: 0, created_by: null, created_at: at });
-          db.insert('contact_document_blobs', { doc_id: docId, data: file.data });
-          db.insert('portal_files', { doc_id: docId, location_id: loc, contact_id: cid, source: 'customer', shared: 1, shared_by: null, created_at: at, shared_at: at });
+        await db.tx(async () => {
+          await db.insert('contact_documents', { id: docId, location_id: loc, contact_id: cid, note_id: null, name, mime, size: file.data.length, private: 0, created_by: null, created_at: at });
+          await db.insert('contact_document_blobs', { doc_id: docId, data: file.data });
+          await db.insert('portal_files', { doc_id: docId, location_id: loc, contact_id: cid, source: 'customer', shared: 1, shared_by: null, created_at: at, shared_at: at });
         });
-        logActivity(app, loc, cid, 'portal.file_uploaded', `Datei im Kundenportal hochgeladen: ${name}`, { document_id: docId, size: file.data.length });
+        await logActivity(app, loc, cid, 'portal.file_uploaded', `Datei im Kundenportal hochgeladen: ${name}`, { document_id: docId, size: file.data.length });
         app.events.emit(loc, 'portal.file_uploaded', { contactId: cid, documentId: docId, name, mime, size: file.data.length });
         if (s.notify) {
-          const c = getContact(app, loc, cid);
+          const c = (await getContact(app, loc, cid));
           const who = [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || 'Ein Kunde';
           const owner = c?.assigned_to ? [String(c.assigned_to)] : [];
-          const to = owner.length ? owner : membersWhere(app, loc, (u) => u.role === 'admin').slice(0, 5);
-          for (const userId of to) notifyMember(app, { locationId: loc, userId, kind: 'portal_file', title: `${who} hat eine Datei gesendet`, body: name, link: `/app/contacts/${cid}`, ref: `portal-file:${docId}`, area: 'contacts' });
+          const to = owner.length ? owner : (await membersWhere(app, loc, (u) => u.role === 'admin')).slice(0, 5);
+          for (const userId of to) await notifyMember(app, { locationId: loc, userId, kind: 'portal_file', title: `${who} hat eine Datei gesendet`, body: name, link: `/app/contacts/${cid}`, ref: `portal-file:${docId}`, area: 'contacts' });
         }
         return back('ok');
       }),

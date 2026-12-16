@@ -41,14 +41,14 @@ export const consentBannerModule: Module = {
   register(app: App) {
     const { db, router } = app;
 
-    const settingsOf = (locationId: string): CmpSettings => cleanCmp(app.location(locationId)?.settings.cmp);
-    const save = (locationId: string, next: CmpSettings) => {
-      const loc = app.location(locationId)!;
-      db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, cmp: next }).value), locationId);
+    const settingsOf = async (locationId: string): Promise<CmpSettings> => cleanCmp((await app.location(locationId))?.settings.cmp);
+    const save = async (locationId: string, next: CmpSettings) => {
+      const loc = (await app.location(locationId))!;
+      await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealSettings(app, { ...loc.settings, cmp: next }).value), locationId);
     };
 
-    const choiceOf = (ctx: Ctx, locationId: string): Choice => {
-      const c = parseChoice(ctx.cookies[CMP_COOKIE], settingsOf(locationId).version);
+    const choiceOf = async (ctx: Ctx, locationId: string): Promise<Choice> => {
+      const c = parseChoice(ctx.cookies[CMP_COOKIE], (await settingsOf(locationId)).version);
       // Global Privacy Control without a decision: nothing optional until the visitor says otherwise.
       return c;
     };
@@ -57,22 +57,22 @@ export const consentBannerModule: Module = {
     // --- what the other modules ask --------------------------------------------------------------------------------------
     app.services.cmp = {
       settings: settingsOf,
-      active: (locationId: string) => settingsOf(locationId).enabled,
+      active: async (locationId: string) => (await settingsOf(locationId)).enabled,
       choiceOf,
       /** The attribution module: may it set its first-party cookie? (statistics or marketing allowed). */
-      attributionConsent: (ctx: Ctx, locationId: string) => (gpc(ctx) && !parseChoice(ctx.cookies[CMP_COOKIE], settingsOf(locationId).version).decided ? 'denied' : attributionConsent(choiceOf(ctx, locationId))),
+      attributionConsent: async (ctx: Ctx, locationId: string) => (gpc(ctx) && !parseChoice(ctx.cookies[CMP_COOKIE], (await settingsOf(locationId)).version).decided ? 'denied' : attributionConsent((await choiceOf(ctx, locationId)))),
     };
 
     // --- finding the sub-account of a public page ----------------------------------------------------------------------------
-    const locate = (path: string): string | undefined => {
+    const locate = async (path: string): Promise<string | undefined> => {
       let m: RegExpMatchArray | null;
-      if ((m = path.match(/^\/p\/([^/]+)/))) return db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE slug = ?', m[1])?.location_id;
-      if ((m = path.match(/^\/f\/([^/]+)$/))) return db.get<{ location_id: string }>('SELECT location_id FROM forms WHERE id = ?', m[1])?.location_id;
-      if ((m = path.match(/^\/book\/([^/]+)$/))) return db.get<{ location_id: string }>('SELECT location_id FROM calendars WHERE slug = ?', m[1])?.location_id;
+      if ((m = path.match(/^\/p\/([^/]+)/))) return (await db.get<{ location_id: string }>('SELECT location_id FROM funnels WHERE slug = ?', m[1]))?.location_id;
+      if ((m = path.match(/^\/f\/([^/]+)$/))) return (await db.get<{ location_id: string }>('SELECT location_id FROM forms WHERE id = ?', m[1]))?.location_id;
+      if ((m = path.match(/^\/book\/([^/]+)$/))) return (await db.get<{ location_id: string }>('SELECT location_id FROM calendars WHERE slug = ?', m[1]))?.location_id;
       if ((m = path.match(/^\/buy\/([^/]+)(?:\/danke)?$/)))
-        return (db.get<{ location_id: string }>('SELECT location_id FROM products WHERE id = ?', m[1]) ?? db.get<{ location_id: string }>('SELECT p.location_id FROM products p JOIN stripe_product_links l ON l.product_id = p.id WHERE l.slug = ?', m[1].toLowerCase()))?.location_id;
-      if ((m = path.match(/^\/c\/([^/]+)(?:\/join)?$/))) return db.get<{ location_id: string }>('SELECT location_id FROM community_pages WHERE slug = ?', m[1])?.location_id;
-      if ((m = path.match(/^\/portal\/([^/]+)/))) return db.get<{ location_id: string }>('SELECT location_id FROM course_portals WHERE slug = ? OR location_id = ?', m[1], m[1])?.location_id ?? (app.location(m[1]) ? m[1] : undefined);
+        return ((await db.get<{ location_id: string }>('SELECT location_id FROM products WHERE id = ?', m[1])) ?? (await db.get<{ location_id: string }>('SELECT p.location_id FROM products p JOIN stripe_product_links l ON l.product_id = p.id WHERE l.slug = ?', m[1].toLowerCase())))?.location_id;
+      if ((m = path.match(/^\/c\/([^/]+)(?:\/join)?$/))) return (await db.get<{ location_id: string }>('SELECT location_id FROM community_pages WHERE slug = ?', m[1]))?.location_id;
+      if ((m = path.match(/^\/portal\/([^/]+)/))) return (await db.get<{ location_id: string }>('SELECT location_id FROM course_portals WHERE slug = ? OR location_id = ?', m[1], m[1]))?.location_id ?? ((await app.location(m[1])) ? m[1] : undefined);
       return undefined;
     };
 
@@ -96,7 +96,7 @@ export const consentBannerModule: Module = {
     };
 
     /** Applies ?pghl_cmp=… : cookie, log, redirect back. Returns false for anything that is not a banner action. */
-    const decide = (ctx: Ctx, r: RawResult, locationId: string, s: CmpSettings, current: Choice): boolean => {
+    const decide = async (ctx: Ctx, r: RawResult, locationId: string, s: CmpSettings, current: Choice): Promise<boolean> => {
       const action = ctx.query.get('pghl_cmp');
       if (!action || action === 'open') return false;
       // Only a visitor's own navigation counts: not an <img>, <script> or <iframe> of another site pointing here.
@@ -127,7 +127,7 @@ export const consentBannerModule: Module = {
       ctx.setCookie(CONSENT_COOKIE, granted.statistics || granted.marketing ? '1' : '0', { maxAge: 365 * 86400, httpOnly: false });
       if (!granted.statistics && !granted.marketing) ctx.setCookie(VISITOR_COOKIE, '', { maxAge: 0 });
       if (!logLimited(ctx.ip)) {
-        db.insert('cmp_log', { id: id(), location_id: locationId, cid, version: s.version, choice, statistics: +granted.statistics, marketing: +granted.marketing, external_media: +granted.external_media, page: `${ctx.req.headers.host ?? ''}${ctx.url.pathname}`.slice(0, 300), ip_net: ipNetwork(ctx.ip), ua_digest: uaHash(ctx.req.headers['user-agent']), created_at: now() });
+        await db.insert('cmp_log', { id: id(), location_id: locationId, cid, version: s.version, choice, statistics: +granted.statistics, marketing: +granted.marketing, external_media: +granted.external_media, page: `${ctx.req.headers.host ?? ''}${ctx.url.pathname}`.slice(0, 300), ip_net: ipNetwork(ctx.ip), ua_digest: uaHash(ctx.req.headers['user-agent']), created_at: now() });
       }
       r.status = 303;
       r.headers = { location: backUrl(ctx), 'cache-control': 'no-store' };
@@ -138,14 +138,14 @@ export const consentBannerModule: Module = {
     // --- the page ------------------------------------------------------------------------------------------------------------
     app.services.htmlTransforms = [
       ...(app.services.htmlTransforms ?? []),
-      (ctx: Ctx, r: RawResult) => {
+      async (ctx: Ctx, r: RawResult) => {
         if (ctx.query.get('embed') === '1' || String(ctx.req.headers['sec-fetch-dest'] ?? '') === 'iframe') return;
-        const locationId = locate(ctx.path);
+        const locationId = (await locate(ctx.path));
         if (!locationId) return;
-        const s = settingsOf(locationId);
+        const s = (await settingsOf(locationId));
         if (!s.enabled) return;
-        const current = choiceOf(ctx, locationId);
-        if (decide(ctx, r, locationId, s, current)) return;
+        const current = (await choiceOf(ctx, locationId));
+        if ((await decide(ctx, r, locationId, s, current))) return;
         const open = ctx.query.get('pghl_cmp') === 'open';
         const back = backUrl(ctx);
         const sep = back.includes('?') ? '&' : '?';
@@ -175,13 +175,13 @@ export const consentBannerModule: Module = {
     ];
 
     // --- the visitor became a contact: the choice goes into the ledger (channel "Tracking") ---------------------------------
-    app.services.consent.linkCmp = (ctx: Ctx | undefined, locationId: string, contactId: string) => {
+    app.services.consent.linkCmp = async (ctx: Ctx | undefined, locationId: string, contactId: string) => {
       if (!ctx) return;
       try {
-        const s = settingsOf(locationId);
+        const s = (await settingsOf(locationId));
         const c = parseChoice(ctx.cookies[CMP_COOKIE], s.version);
         if (!s.enabled || !c.decided) return;
-        const events = eventsOf(app, contactId, 'tracking');
+        const events = (await eventsOf(app, contactId, 'tracking'));
         const last = (p: string): EventRow | undefined => [...events].reverse().find((e) => e.purpose === p && (e.action === 'granted' || e.action === 'revoked'));
         for (const p of OPTIONAL) {
           const was = last(p);
@@ -200,10 +200,10 @@ export const consentBannerModule: Module = {
     const writable = (ctx: Ctx) => {
       if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
     };
-    router.get('/api/cmp/settings', 'location', (ctx) => ({ settings: settingsOf(ctx.locationId), defaults: DEFAULT_CMP, reopen_link: '<a href="#cookie-settings">Cookie-Einstellungen</a>' }));
-    router.put('/api/cmp/settings', 'location', (ctx) => {
+    router.get('/api/cmp/settings', 'location', async (ctx) => ({ settings: (await settingsOf(ctx.locationId)), defaults: DEFAULT_CMP, reopen_link: '<a href="#cookie-settings">Cookie-Einstellungen</a>' }));
+    router.put('/api/cmp/settings', 'location', async (ctx) => {
       writable(ctx);
-      const cur = settingsOf(ctx.locationId);
+      const cur = (await settingsOf(ctx.locationId));
       const b = ctx.body ?? {};
       const merged = {
         ...cur,
@@ -219,34 +219,34 @@ export const consentBannerModule: Module = {
       save(ctx.locationId, next);
       return { settings: next };
     });
-    router.post('/api/cmp/reask', 'location', (ctx) => {
+    router.post('/api/cmp/reask', 'location', async (ctx) => {
       writable(ctx);
-      const cur = settingsOf(ctx.locationId);
+      const cur = (await settingsOf(ctx.locationId));
       const next = { ...cur, version: cur.version + 1 };
       save(ctx.locationId, next);
       return { settings: next };
     });
     /** The editor's preview: a page with the banner as the posted draft would show it. */
-    router.post('/api/cmp/preview', 'location', (ctx) => {
-      const draft = cleanCmp({ ...settingsOf(ctx.locationId), ...(ctx.body?.settings ?? {}), enabled: true });
+    router.post('/api/cmp/preview', 'location', async (ctx) => {
+      const draft = cleanCmp({ ...(await settingsOf(ctx.locationId)), ...(ctx.body?.settings ?? {}), enabled: true });
       const r = html(previewHtml(draft, { decided: false, stale: false, granted: { statistics: false, marketing: false, external_media: false }, cid: '' }));
       r.headers['content-security-policy'] = "default-src 'none'; style-src 'unsafe-inline'; img-src data:; frame-ancestors 'self'";
       r.headers['cache-control'] = 'no-store';
       return r;
     });
-    router.get('/api/cmp/log', 'location', (ctx) => {
+    router.get('/api/cmp/log', 'location', async (ctx) => {
       const limit = Math.min(Math.max(num(ctx.query.get('limit'), 100), 1), 500);
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
-      const stats = db.all<{ choice: string; n: number }>('SELECT choice, COUNT(*) n FROM cmp_log WHERE location_id = ? AND created_at >= ? GROUP BY choice', ctx.locationId, since);
-      return { rows: db.all('SELECT id, cid, version, choice, statistics, marketing, external_media, page, ip_net, created_at FROM cmp_log WHERE location_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', ctx.locationId, limit), last_30_days: Object.fromEntries(stats.map((x) => [x.choice, Number(x.n)])) };
+      const stats = (await db.all<{ choice: string; n: number }>('SELECT choice, COUNT(*) n FROM cmp_log WHERE location_id = ? AND created_at >= ? GROUP BY choice', ctx.locationId, since));
+      return { rows: (await db.all('SELECT id, cid, version, choice, statistics, marketing, external_media, page, ip_net, created_at FROM cmp_log WHERE location_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', ctx.locationId, limit)), last_30_days: Object.fromEntries(stats.map((x) => [x.choice, Number(x.n)])) };
     });
 
     // Proof of consent is kept for three years, then it goes.
     let cleaned = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - cleaned < 6 * 3600_000) return;
       cleaned = Date.now();
-      db.run('DELETE FROM cmp_log WHERE created_at < ?', new Date(Date.now() - 3 * 365 * 864e5).toISOString());
+      await db.run('DELETE FROM cmp_log WHERE created_at < ?', new Date(Date.now() - 3 * 365 * 864e5).toISOString());
     });
   },
 };

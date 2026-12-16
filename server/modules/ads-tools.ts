@@ -181,10 +181,10 @@ export const adsToolsModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
     // --- AI suggestions for the wizard ---------------------------------------------------------------------------
-    const pageText = (locationId: string, funnelId: string, pageId: string) => {
-      const f = app.db.get('SELECT id, name FROM funnels WHERE id = ? AND location_id = ?', funnelId, locationId);
+    const pageText = async (locationId: string, funnelId: string, pageId: string) => {
+      const f = (await app.db.get('SELECT id, name FROM funnels WHERE id = ? AND location_id = ?', funnelId, locationId));
       if (!f) return '';
-      const p = pageId ? app.db.get('SELECT * FROM funnel_pages WHERE id = ? AND funnel_id = ?', pageId, f.id) : app.db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', f.id);
+      const p = pageId ? (await app.db.get('SELECT * FROM funnel_pages WHERE id = ? AND funnel_id = ?', pageId, f.id)) : (await app.db.get('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', f.id));
       const blocks: any[] = p ? parseJson({ ...p }, ['blocks']).blocks : [];
       const parts: string[] = [`Funnel: ${f.name}`, p ? `Seite: ${p.name}` : ''];
       for (const b of Array.isArray(blocks) ? blocks : []) {
@@ -213,7 +213,7 @@ export const adsToolsModule: Module = {
       const platform = b.platform === 'google' ? 'google' : 'meta';
       const goal = (GOALS as readonly string[]).includes(b.goal) ? b.goal : 'leads';
       const brief = str(b.brief, 'Beschreibung', { max: 1500 });
-      const page = b.funnel_id ? pageText(ctx.locationId, String(b.funnel_id), String(b.page_id ?? '')) : '';
+      const page = b.funnel_id ? (await pageText(ctx.locationId, String(b.funnel_id), String(b.page_id ?? ''))) : '';
       if (!brief && !page) throw bad('Bitte kurz beschreiben, was beworben wird – oder eine Funnel-Seite wählen');
       const count = Math.min(Math.max(Math.round(Number(b.count ?? 5)) || 5, 1), 8);
       const meta = platform === 'meta';
@@ -240,7 +240,7 @@ export const adsToolsModule: Module = {
     const loc = (ctx: any) => bodyLocation(app, ctx, ctx.query.get('location') ?? ctx.body?.location_id);
 
     router.get('/api/mobile/ads', 'user', async (ctx) => {
-      const l = loc(ctx);
+      const l = (await loc(ctx));
       const r = await callRoute(app, ctx, 'GET', '/api/ads/campaigns', { locationId: l.id });
       return {
         location_id: l.id,
@@ -251,14 +251,14 @@ export const adsToolsModule: Module = {
     });
     router.post('/api/mobile/ads/:ref/status', 'user', async (ctx) => {
       ctx.skipAfterWrite = true;
-      const l = loc(ctx);
+      const l = (await loc(ctx));
       return callRoute(app, ctx, 'POST', `/api/ads/campaigns/${encodeURIComponent(ctx.params.ref)}/status`, { locationId: l.id, body: { status: ctx.body?.status, confirm: ctx.body?.confirm === true } });
     });
-    router.get('/api/mobile/ads/approvals', 'user', async (ctx) => callRoute(app, ctx, 'GET', '/api/ads/approvals', { locationId: loc(ctx).id }));
+    router.get('/api/mobile/ads/approvals', 'user', async (ctx) => callRoute(app, ctx, 'GET', '/api/ads/approvals', { locationId: (await loc(ctx)).id }));
     router.post('/api/mobile/ads/approvals/:id/:decision', 'user', async (ctx) => {
       ctx.skipAfterWrite = true;
       if (ctx.params.decision !== 'approve' && ctx.params.decision !== 'reject') throw notFound();
-      return callRoute(app, ctx, 'POST', `/api/ads/approvals/${encodeURIComponent(ctx.params.id)}/${ctx.params.decision}`, { locationId: loc(ctx).id, body: {} });
+      return callRoute(app, ctx, 'POST', `/api/ads/approvals/${encodeURIComponent(ctx.params.id)}/${ctx.params.decision}`, { locationId: (await loc(ctx)).id, body: {} });
     });
 
   },

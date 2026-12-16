@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, str, type Ctx, type Handler } from '../core/http.js';
 import { jsonForScript, messagePage, publicPage } from '../core/page.js';
@@ -121,9 +122,9 @@ export const contractSignersModule: Module = {
     registerTriggers(app, [TRIGGER]);
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...CONTRACT_SIGNER_TOOLS];
 
-    const contractOf = (locationId: string, cid: string) => db.get<any>('SELECT * FROM contracts WHERE id = ? AND location_id = ?', cid, locationId);
-    const runOf = (cid: string) => db.get<{ mode: string }>('SELECT mode FROM contract_sign_runs WHERE contract_id = ?', cid);
-    const signersOf = (cid: string) => db.all<Signer>('SELECT * FROM contract_signers WHERE contract_id = ? ORDER BY position', cid);
+    const contractOf = async (locationId: string, cid: string) => (await db.get<any>('SELECT * FROM contracts WHERE id = ? AND location_id = ?', cid, locationId));
+    const runOf = async (cid: string) => (await db.get<{ mode: string }>('SELECT mode FROM contract_sign_runs WHERE contract_id = ?', cid));
+    const signersOf = async (cid: string) => (await db.all<Signer>('SELECT * FROM contract_signers WHERE contract_id = ? ORDER BY position', cid));
     const signerUrl = (s: Signer) => `${app.baseUrl()}/sign/${s.token}`;
     const contractUrl = (c: any) => `${app.baseUrl()}/s/${c.public_token}`;
     const signerOut = (s: Signer) => {
@@ -134,15 +135,15 @@ export const contractSignersModule: Module = {
       const { signature: _s, ...rest } = c;
       return { ...rest, url: contractUrl(c) };
     };
-    function overview(c: any) {
-      const run = runOf(c.id);
-      const list = signersOf(c.id);
+    async function overview(c: any) {
+      const run = (await runOf(c.id));
+      const list = (await signersOf(c.id));
       return { contract_id: c.id, status: c.status, mode: run?.mode ?? null, signers: list.map(signerOut), signed: list.filter((s) => s.status === 'signed').length, total: list.length };
     }
 
     /** Invites one signer by e-mail: through the contact's conversation when the address belongs to a contact, else as a plain mail. */
     async function invite(c: any, s: Signer, input: { subject?: string; body?: string; userId?: string } = {}) {
-      const loc = app.location(c.location_id)!;
+      const loc = (await app.location(c.location_id))!;
       const [first, ...rest] = s.name.split(/\s+/);
       const person = { first_name: first ?? '', last_name: rest.join(' '), name: s.name, full_name: s.name, email: s.email };
       const vars = { contact: person, signer: { ...person, role: s.role, position: s.position }, location: loc, contract: { title: c.title, url: signerUrl(s) } };
@@ -152,7 +153,7 @@ export const contractSignersModule: Module = {
           'Hello {{signer.first_name}},\n\nplease read and sign “{{contract.title}}” as {{signer.role|signer}}:\n{{contract.url}}\n\nKind regards\n{{location.name}}',
         vars,
       );
-      const contact = db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND lower(email) = ? LIMIT 1', c.location_id, s.email);
+      const contact = (await db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND lower(email) = ? LIMIT 1', c.location_id, s.email));
       let result: { status: string; error?: string };
       try {
         if (contact) {
@@ -165,15 +166,15 @@ export const contractSignersModule: Module = {
       } catch (e) {
         result = { status: 'failed', error: (e as Error).message };
       }
-      db.run(`UPDATE contract_signers SET status = CASE WHEN status = 'waiting' THEN 'invited' ELSE status END, invited_at = ? WHERE id = ?`, now(), s.id);
+      await db.run(`UPDATE contract_signers SET status = CASE WHEN status = 'waiting' THEN 'invited' ELSE status END, invited_at = ? WHERE id = ?`, now(), s.id);
       if (contact) logActivity(app, c.location_id, contact.id, 'contract.sent', `Contract “${c.title}” sent for signature${s.role ? ` (${s.role})` : ''}`);
       return result;
     }
 
     /** Who is invited next: in order the first one still waiting (if nobody is signing), in parallel everybody waiting. */
     async function inviteDue(c: any, input: { subject?: string; body?: string; userId?: string } = {}) {
-      const run = runOf(c.id);
-      const list = signersOf(c.id);
+      const run = (await runOf(c.id));
+      const list = (await signersOf(c.id));
       const due = run?.mode === 'parallel' ? list.filter((s) => s.status === 'waiting') : list.some((s) => ACTIVE.has(s.status)) ? [] : list.filter((s) => s.status === 'waiting').slice(0, 1);
       const results = [];
       for (const s of due) results.push(await invite(c, s, input));
@@ -181,13 +182,13 @@ export const contractSignersModule: Module = {
     }
 
     // --- staff: the signers of a contract ------------------------------------------------------------------------------------
-    router.get('/api/contracts/:id/signers', 'location', (ctx) => {
-      const c = contractOf(ctx.locationId, ctx.params.id);
+    router.get('/api/contracts/:id/signers', 'location', async (ctx) => {
+      const c = (await contractOf(ctx.locationId, ctx.params.id));
       if (!c || c.kind !== 'contract') throw notFound();
       return overview(c);
     });
-    router.put('/api/contracts/:id/signers', 'location', (ctx) => {
-      const c = contractOf(ctx.locationId, ctx.params.id);
+    router.put('/api/contracts/:id/signers', 'location', async (ctx) => {
+      const c = (await contractOf(ctx.locationId, ctx.params.id));
       if (!c || c.kind !== 'contract') throw notFound();
       if (c.status !== 'draft') throw bad('After sending, the signers cannot be changed');
       const raw = ctx.body.signers;
@@ -204,19 +205,19 @@ export const contractSignersModule: Module = {
         seen.add(email);
         return { role: str(x.role, `Unterzeichner ${i + 1}: Rolle`, { max: 80 }), name, email };
       });
-      db.tx(() => {
-        db.run('DELETE FROM contract_signers WHERE contract_id = ?', c.id);
-        db.run('DELETE FROM contract_sign_runs WHERE contract_id = ?', c.id);
+      await db.tx(async () => {
+        await db.run('DELETE FROM contract_signers WHERE contract_id = ?', c.id);
+        await db.run('DELETE FROM contract_sign_runs WHERE contract_id = ?', c.id);
         if (!clean.length) return;
-        db.insert('contract_sign_runs', { contract_id: c.id, location_id: c.location_id, mode, updated_at: now() });
-        clean.forEach((s, i) => db.insert('contract_signers', { id: id(), location_id: c.location_id, contract_id: c.id, position: i + 1, ...s, token: token(24), status: 'waiting', created_at: now() }));
+        await db.insert('contract_sign_runs', { contract_id: c.id, location_id: c.location_id, mode, updated_at: now() });
+        (await asyncForEach(clean, async (s, i) => (await db.insert('contract_signers', { id: id(), location_id: c.location_id, contract_id: c.id, position: i + 1, ...s, token: token(24), status: 'waiting', created_at: now() }))));
       });
       return overview(c);
     });
     router.post('/api/contracts/:id/signers/:sid/remind', 'location', async (ctx) => {
-      const c = contractOf(ctx.locationId, ctx.params.id);
+      const c = (await contractOf(ctx.locationId, ctx.params.id));
       if (!c || c.kind !== 'contract') throw notFound();
-      const s = db.get<Signer>('SELECT * FROM contract_signers WHERE id = ? AND contract_id = ?', ctx.params.sid, c.id);
+      const s = (await db.get<Signer>('SELECT * FROM contract_signers WHERE id = ? AND contract_id = ?', ctx.params.sid, c.id));
       if (!s) throw notFound('Unterzeichner nicht gefunden');
       if (!['sent', 'viewed'].includes(c.status) || !ACTIVE.has(s.status)) throw bad('Diese Person ist gerade nicht mit Unterschreiben dran');
       return { ...overview(c), message: await invite(c, s, { userId: ctx.user?.id }) };
@@ -229,35 +230,35 @@ export const contractSignersModule: Module = {
       if (ctx.body.channel === 'sms') throw bad('Contracts with several signers are sent by email');
       const input = { subject: str(ctx.body.subject, 'Betreff', { max: 300 }), body: str(ctx.body.body, 'Nachricht', { max: 20_000 }), userId: ctx.user?.id };
       if (c.status === 'draft') {
-        const loc = app.location(c.location_id)!;
-        const contact = c.contact_id ? getContact(app, c.location_id, c.contact_id) : undefined;
+        const loc = (await app.location(c.location_id))!;
+        const contact = c.contact_id ? (await getContact(app, c.location_id, c.contact_id)) : undefined;
         const vars = { contact: contactVars(contact), location: loc, contract: { title: c.title, url: contractUrl(c) } };
-        db.update('contracts', c.id, { content: render(c.content, vars), title: render(c.title, vars), status: 'sent', sent_at: now(), updated_at: now() });
+        await db.update('contracts', c.id, { content: render(c.content, vars), title: render(c.title, vars), status: 'sent', sent_at: now(), updated_at: now() });
       }
-      const fresh = contractOf(c.location_id, c.id);
+      const fresh = (await contractOf(c.location_id, c.id));
       let results = await inviteDue(fresh, input);
       // Sent again: remind whoever is signing right now.
-      if (!results.length) for (const s of signersOf(c.id).filter((x) => ACTIVE.has(x.status))) results.push(await invite(fresh, s, input));
-      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.sent', `Contract “${c.title}” sent to ${signersOf(c.id).length} signers`);
+      if (!results.length) for (const s of (await signersOf(c.id)).filter((x) => ACTIVE.has(x.status))) results.push(await invite(fresh, s, input));
+      if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.sent', `Contract “${c.title}” sent to ${(await signersOf(c.id)).length} signers`);
       const failed = results.find((r) => r.status === 'failed');
-      return { ...contractOut(contractOf(c.location_id, c.id)), message: failed ? { status: 'failed', error: failed.error } : { status: results[0]?.status ?? 'sent' }, signers: overview(fresh) };
+      return { ...contractOut((await contractOf(c.location_id, c.id))), message: failed ? { status: 'failed', error: failed.error } : { status: results[0]?.status ?? 'sent' }, signers: overview(fresh) };
     }
 
     const wrap: Record<string, (ctx: Ctx, next: Handler) => unknown> = {
-      'POST /api/contracts/:id/send': (ctx, next) => {
-        const c = contractOf(ctx.locationId, ctx.params.id);
-        return c && c.kind === 'contract' && runOf(c.id) ? startRun(ctx, c) : next(ctx);
+      'POST /api/contracts/:id/send': async (ctx, next) => {
+        const c = (await contractOf(ctx.locationId, ctx.params.id));
+        return c && c.kind === 'contract' && (await runOf(c.id)) ? startRun(ctx, c) : next(ctx);
       },
-      'GET /s/:token': (ctx, next) => {
-        const c = db.get<any>('SELECT * FROM contracts WHERE public_token = ?', ctx.params.token);
-        return c && c.kind === 'contract' && c.status !== 'draft' && runOf(c.id) ? html(page(c)) : next(ctx);
+      'GET /s/:token': async (ctx, next) => {
+        const c = (await db.get<any>('SELECT * FROM contracts WHERE public_token = ?', ctx.params.token));
+        return c && c.kind === 'contract' && c.status !== 'draft' && (await runOf(c.id)) ? html((await page(c))) : next(ctx);
       },
       'POST /api/public/contracts/:token/sign': (ctx, next) => refuseSingle(ctx, next),
       'POST /api/public/contracts/:token/decline': (ctx, next) => refuseSingle(ctx, next),
     };
-    function refuseSingle(ctx: Ctx, next: Handler) {
-      const c = db.get<any>('SELECT id FROM contracts WHERE public_token = ?', ctx.params.token);
-      if (c && runOf(c.id)) throw new HttpError(409, 'This contract is signed via each signer’s personal link');
+    async function refuseSingle(ctx: Ctx, next: Handler) {
+      const c = (await db.get<any>('SELECT id FROM contracts WHERE public_token = ?', ctx.params.token));
+      if (c && (await runOf(c.id))) throw new HttpError(409, 'This contract is signed via each signer’s personal link');
       return next(ctx);
     }
     router.wrappers.push((route, next) => {
@@ -266,26 +267,26 @@ export const contractSignersModule: Module = {
     });
 
     // --- public: one link per signer --------------------------------------------------------------------------------------------
-    const byToken = (tok: string) => {
-      const s = db.get<Signer>('SELECT * FROM contract_signers WHERE token = ?', tok);
-      const c = s ? db.get<any>('SELECT * FROM contracts WHERE id = ?', s.contract_id) : undefined;
+    const byToken = async (tok: string) => {
+      const s = (await db.get<Signer>('SELECT * FROM contract_signers WHERE token = ?', tok));
+      const c = s ? (await db.get<any>('SELECT * FROM contracts WHERE id = ?', s.contract_id)) : undefined;
       return s && c && c.kind === 'contract' && c.status !== 'draft' ? { s, c } : undefined;
     };
 
-    router.get('/sign/:token', 'public', (ctx) => {
-      const found = byToken(ctx.params.token);
+    router.get('/sign/:token', 'public', async (ctx) => {
+      const found = (await byToken(ctx.params.token));
       if (!found) return html(messagePage('Nicht gefunden', 'Diesen Link gibt es nicht.'), 404);
       const { s, c } = found;
       if (s.status === 'invited' && ['sent', 'viewed'].includes(c.status)) {
-        db.run(`UPDATE contract_signers SET status = 'viewed', viewed_at = ? WHERE id = ? AND status = 'invited'`, now(), s.id);
-        if (c.status === 'sent') db.run(`UPDATE contracts SET status = 'viewed', viewed_at = ? WHERE id = ? AND status = 'sent'`, now(), c.id);
+        await db.run(`UPDATE contract_signers SET status = 'viewed', viewed_at = ? WHERE id = ? AND status = 'invited'`, now(), s.id);
+        if (c.status === 'sent') await db.run(`UPDATE contracts SET status = 'viewed', viewed_at = ? WHERE id = ? AND status = 'sent'`, now(), c.id);
         if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.viewed', `Contract “${c.title}” opened by ${s.name}${s.role ? ` (${s.role})` : ''}`);
       }
-      return html(page(db.get<any>('SELECT * FROM contracts WHERE id = ?', c.id), db.get<Signer>('SELECT * FROM contract_signers WHERE id = ?', s.id)));
+      return html((await page((await db.get<any>('SELECT * FROM contracts WHERE id = ?', c.id)), (await db.get<Signer>('SELECT * FROM contract_signers WHERE id = ?', s.id)))));
     });
 
-    const open = (tok: string) => {
-      const found = byToken(tok);
+    const open = async (tok: string) => {
+      const found = (await byToken(tok));
       if (!found) throw notFound();
       if (!['sent', 'viewed'].includes(found.c.status)) throw new HttpError(409, 'This contract is already finished');
       if (found.s.status === 'waiting') throw new HttpError(409, 'Du bist noch nicht an der Reihe – wir schicken dir eine E-Mail, sobald du unterschreiben kannst');
@@ -294,18 +295,18 @@ export const contractSignersModule: Module = {
     };
 
     router.post('/api/public/sign/:token', 'public', async (ctx) => {
-      const { s, c } = open(ctx.params.token);
+      const { s, c } = (await open(ctx.params.token));
       const name = str(ctx.body.name, 'Name', { required: true, max: 200 });
       if (!ctx.body.agree) throw bad('Please agree to the signature');
       if (!isSignatureImage(ctx.body.signature)) throw bad('Signature missing');
       const at = now();
       const hash = sha256(`${c.title}\n\n${c.content}`);
-      const done = db.run(
+      const done = (await db.run(
         `UPDATE contract_signers SET status = 'signed', signed_at = ?, signed_name = ?, signature = ?, ip = ?, ua = ?, content_hash = ? WHERE id = ? AND status IN ('invited','viewed')`,
         at, name, ctx.body.signature, ctx.ip, String(ctx.req.headers['user-agent'] ?? '').slice(0, 300), hash, s.id,
-      ).changes;
+      )).changes;
       if (!done) throw new HttpError(409, 'Du hast schon geantwortet');
-      const list = signersOf(c.id);
+      const list = (await signersOf(c.id));
       const remaining = list.filter((x) => x.status !== 'signed').length;
       if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.signer_signed', `Contract “${c.title}”: ${name}${s.role ? ` (${s.role})` : ''} signed`);
       app.events.emit(c.location_id, 'contract.signer_signed', { contactId: c.contact_id, contract: { id: c.id, title: c.title }, signer: { role: s.role, name, email: s.email, position: s.position }, remaining });
@@ -314,11 +315,11 @@ export const contractSignersModule: Module = {
       return { ok: true, remaining };
     });
 
-    router.post('/api/public/sign/:token/decline', 'public', (ctx) => {
-      const { s, c } = open(ctx.params.token);
+    router.post('/api/public/sign/:token/decline', 'public', async (ctx) => {
+      const { s, c } = (await open(ctx.params.token));
       const reason = str(ctx.body.reason, 'Grund', { max: 2000 });
-      db.run(`UPDATE contract_signers SET status = 'declined', decline_reason = ?, ip = ?, signed_at = ? WHERE id = ?`, reason, ctx.ip, now(), s.id);
-      db.run(`UPDATE contracts SET status = 'declined', signed_at = ?, decline_reason = ?, signer_name = ?, signer_email = ?, signer_ip = ?, updated_at = ? WHERE id = ?`, now(), reason, s.name, s.email, ctx.ip, now(), c.id);
+      await db.run(`UPDATE contract_signers SET status = 'declined', decline_reason = ?, ip = ?, signed_at = ? WHERE id = ?`, reason, ctx.ip, now(), s.id);
+      await db.run(`UPDATE contracts SET status = 'declined', signed_at = ?, decline_reason = ?, signer_name = ?, signer_email = ?, signer_ip = ?, updated_at = ? WHERE id = ?`, now(), reason, s.name, s.email, ctx.ip, now(), c.id);
       if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.declined', `Contract “${c.title}” declined by ${s.name}${s.role ? ` (${s.role})` : ''}`);
       void notifyTeam(app, c.location_id, `Contract declined: ${c.title}`, `${s.name}${s.role ? ` (${s.role})` : ''} declined.\nReason: ${reason || '–'}\n\n${contractUrl(c)}`);
       app.events.emit(c.location_id, 'contract.declined', { contactId: c.contact_id, contract: { id: c.id, title: c.title }, signer: { role: s.role, name: s.name, email: s.email } });
@@ -330,14 +331,14 @@ export const contractSignersModule: Module = {
       const at = now();
       const names = list.map((x) => `${x.signed_name || x.name}${x.role ? ` (${x.role})` : ''}`).join(', ');
       const last = list[list.length - 1];
-      const ok = db.run(
+      const ok = (await db.run(
         `UPDATE contracts SET status = 'signed', signed_at = ?, signer_name = ?, signer_email = ?, signer_ip = ?, signer_ua = ?, signature = ?, content_hash = ?, updated_at = ? WHERE id = ? AND status IN ('sent','viewed')`,
         at, names.slice(0, 1000), list[0].email, last.ip, last.ua, list[0].signature, sha256(`${c.title}\n\n${c.content}`), at, c.id,
-      ).changes;
+      )).changes;
       if (!ok) return;
       if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'contract.signed', `Contract “${c.title}” signed by everyone`);
       void notifyTeam(app, c.location_id, `Contract signed: ${c.title}`, `All ${list.length} signers have signed “${c.title}”: ${names}.\n\n${contractUrl(c)}`);
-      const loc = app.location(c.location_id)!;
+      const loc = (await app.location(c.location_id))!;
       for (const s of list) {
         const text = `Hello ${s.signed_name || s.name},\n\n“${c.title}” is now signed by everyone. You can view the contract with all signatures and save it as a PDF:\n${signerUrl(s)}\n\nKind regards\n${loc.name}`;
         try {
@@ -350,10 +351,10 @@ export const contractSignersModule: Module = {
     }
 
     // --- the page: the document, who signs in which order, and (for the signer whose turn it is) the signature pad ---------------
-    function page(c: any, me?: Signer) {
-      const loc = app.location(c.location_id)!;
-      const list = signersOf(c.id);
-      const run = runOf(c.id);
+    async function page(c: any, me?: Signer) {
+      const loc = (await app.location(c.location_id))!;
+      const list = (await signersOf(c.id));
+      const run = (await runOf(c.id));
       const when = (v: string | null) => (v ? `${formatInTz(v, loc.timezone, { weekday: undefined })} Uhr` : '');
       const state = (s: Signer) =>
         s.status === 'signed' ? `Unterschrieben am ${when(s.signed_at)}` : s.status === 'declined' ? 'Abgelehnt' : ACTIVE.has(s.status) ? 'Ist dran' : run?.mode === 'parallel' ? 'Offen' : 'Wartet';
@@ -432,23 +433,23 @@ export const contractSignersModule: Module = {
     // (kept like the contract itself), the rows of contracts that were never signed go. --------------------------------------------
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = normalizeEmail(contact.email);
         if (!email) return;
-        db.run(`DELETE FROM contract_signers WHERE location_id = ? AND email = ? AND contract_id IN (SELECT id FROM contracts WHERE status != 'signed')`, loc, email);
+        await db.run(`DELETE FROM contract_signers WHERE location_id = ? AND email = ? AND contract_id IN (SELECT id FROM contracts WHERE status != 'signed')`, loc, email);
       },
     ];
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = normalizeEmail(contact.email);
         if (!email) return {};
-        const rows = db.all(
+        const rows = (await db.all(
           `SELECT k.title, s.role, s.name, s.email, s.status, s.invited_at, s.viewed_at, s.signed_at, s.signed_name, s.ip, s.content_hash
            FROM contract_signers s JOIN contracts k ON k.id = s.contract_id WHERE s.location_id = ? AND s.email = ? ORDER BY s.created_at`,
           loc,
           email,
-        );
+        ));
         return rows.length ? { 'contract_signers (E-Mail)': rows } : {};
       },
     ];

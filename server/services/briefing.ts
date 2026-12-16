@@ -236,12 +236,12 @@ const workflowErrors: Collector = async ({ app, ctx, L, now }) => {
   // the automations area decides; the count itself is one small query (there is no list of failed runs across workflows)
   if (denial(app, ctx, '/api/workflows')) return null;
   const since = new Date(now.getTime() - 24 * 3600_000).toISOString();
-  const rows = app.db.all<{ name: string; n: number; id: string }>(
+  const rows = (await app.db.all<{ name: string; n: number; id: string }>(
     `SELECT w.id, w.name, COUNT(*) AS n FROM workflow_runs r JOIN workflows w ON w.id = r.workflow_id
      WHERE w.location_id = ? AND r.status = 'failed' AND r.updated_at >= ? GROUP BY w.id ORDER BY n DESC LIMIT 5`,
     ctx.locationId,
     since,
-  );
+  ));
   const n = rows.reduce((s, r) => s + Number(r.n), 0);
   if (!n) return null;
   const top = rows[0];
@@ -361,7 +361,7 @@ export function rulesSay(hotspots: Hotspot[], next: NextStep[], o: { lang: Lang;
 /** All signals for one viewer (each read with their rights; a refused or failing one adds nothing), ranked. */
 export async function collectBriefing(app: App, ctx: Ctx, o: { lang: Lang; now?: Date; name?: string }): Promise<BriefingCore> {
   const now = o.now ?? new Date();
-  const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+  const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
   const L = (de: string, en: string) => (o.lang === 'en' ? en : de);
   const env: Env = { app, ctx, lang: o.lang, tz, now, L, get: (path) => callRoute(app, ctx, 'GET', path, {}, { quiet: true }) };
   const found = await Promise.all(

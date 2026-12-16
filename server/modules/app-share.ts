@@ -13,7 +13,7 @@ export const appShareModule: Module = {
     app.router.post('/api/mobile/share', 'user', async (ctx: Ctx) => {
       ctx.skipAfterWrite = true;
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const link = str(b.url, 'url', { max: 2000 });
       if (link && !/^https?:\/\//i.test(link)) throw bad('url muss mit http(s):// beginnen');
       const note = str(b.text, 'text', { max: 5000 });

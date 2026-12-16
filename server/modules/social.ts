@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str } from '../core/http.js';
 import { render } from '../core/template.js';
@@ -39,8 +40,8 @@ export const CONNECTABLE = ['x', 'linkedin', 'linkedin-page', 'facebook', 'insta
 
 const TTL = { integrations: 120_000, posts: 60_000, analytics: 30 * 60_000 };
 
-export function postizConfig(app: App): PostizConfig | null {
-  const row = app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'postiz');
+export async function postizConfig(app: App): Promise<PostizConfig | null> {
+  const row = (await app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'postiz'));
   const v = row ? JSON.parse(row.value) : {};
   const url = v.url || process.env.PGHL_POSTIZ_URL || '';
   const api_key = v.api_key || process.env.PGHL_POSTIZ_KEY || '';
@@ -94,39 +95,39 @@ export const socialModule: Module = {
     const dropCache = (prefix: string) => {
       for (const k of cache.keys()) if (k.startsWith(prefix)) cache.delete(k);
     };
-    const cfgOrFail = () => {
-      const c = postizConfig(app);
+    const cfgOrFail = async () => {
+      const c = (await postizConfig(app));
       if (!c) throw new HttpError(409, 'Social Planner is not connected yet (Agency → Integrations)');
       return c;
     };
 
     /** All Postiz channels; hands newly connected ones to the sub-account that started the connection. */
     const allChannels = async (fresh = false): Promise<any[]> => {
-      const cfg = cfgOrFail();
+      const cfg = (await cfgOrFail());
       if (fresh) dropCache('integrations');
       const list: any[] = await cached('integrations', TTL.integrations, () => postiz(cfg, 'GET', '/integrations'));
-      const assigned = new Set(db.all('SELECT integration_id FROM social_channels').map((r) => r.integration_id));
+      const assigned = new Set((await db.all('SELECT integration_id FROM social_channels')).map((r) => r.integration_id));
       const since = new Date(Date.now() - 60 * 60_000).toISOString();
-      db.run('DELETE FROM social_connects WHERE created_at < ?', since);
-      for (const c of db.all('SELECT * FROM social_connects ORDER BY created_at')) {
+      await db.run('DELETE FROM social_connects WHERE created_at < ?', since);
+      for (const c of (await db.all('SELECT * FROM social_connects ORDER BY created_at'))) {
         const known = new Set(JSON.parse(c.known));
         const added = list.find((i) => !assigned.has(i.id) && !known.has(i.id) && i.identifier === c.provider);
         if (!added) continue;
-        db.run('INSERT OR IGNORE INTO social_channels (integration_id, location_id, assigned_at) VALUES (?, ?, ?)', added.id, c.location_id, now());
-        db.run('DELETE FROM social_connects WHERE id = ?', c.id);
+        await db.run('INSERT OR IGNORE INTO social_channels (integration_id, location_id, assigned_at) VALUES (?, ?, ?)', added.id, c.location_id, now());
+        await db.run('DELETE FROM social_connects WHERE id = ?', c.id);
         assigned.add(added.id);
       }
       return list;
     };
     const channelsOf = async (locationId: string, fresh = false) => {
       const list = await allChannels(fresh);
-      const mine = new Set(db.all('SELECT integration_id FROM social_channels WHERE location_id = ?', locationId).map((r) => r.integration_id));
+      const mine = new Set((await db.all('SELECT integration_id FROM social_channels WHERE location_id = ?', locationId)).map((r) => r.integration_id));
       return list
         .filter((i) => mine.has(i.id))
         .map((i) => ({ id: i.id, name: i.name, identifier: i.identifier, picture: i.picture, profile: i.profile, disabled: !!i.disabled, supported: !!PROVIDERS[i.identifier], video: !!VIDEO_PROVIDERS[i.identifier] || (!!PROVIDERS[i.identifier] && i.identifier !== 'gmb'), limit: PROVIDERS[i.identifier]?.limit ?? VIDEO_PROVIDERS[i.identifier]?.limit ?? null, label: PROVIDERS[i.identifier]?.label ?? VIDEO_PROVIDERS[i.identifier]?.label ?? i.identifier }));
     };
     const postsBetween = async (from: string, to: string, fresh = false): Promise<any[]> => {
-      const cfg = cfgOrFail();
+      const cfg = (await cfgOrFail());
       const key = `posts:${from}:${to}`;
       if (fresh) cache.delete(key);
       const r = await cached(key, TTL.posts, () => postiz(cfg, 'GET', `/posts?startDate=${encodeURIComponent(from)}&endDate=${encodeURIComponent(to)}`));
@@ -140,7 +141,7 @@ export const socialModule: Module = {
      * YouTube title. `thread`: follow-up parts posted as replies (an X thread).
      */
     const createPost = async (locationId: string, input: { integrationIds: string[]; content: string; type: string; date?: string; uploadIds?: string[]; userId?: string; source?: string; mediaUrls?: string[]; video?: boolean; title?: string; thread?: string[] }) => {
-      const cfg = cfgOrFail();
+      const cfg = (await cfgOrFail());
       const type = ['now', 'schedule', 'draft'].includes(input.type) ? input.type : 'schedule';
       const content = String(input.content ?? '').trim();
       if (!content) throw bad('Text missing');
@@ -170,11 +171,11 @@ export const socialModule: Module = {
         if (!Number.isNaN(d.getTime())) date = d.toISOString();
       }
       // Images: only this sub-account's own uploads, handed to Postiz by URL.
-      const uploads = (input.uploadIds ?? []).slice(0, 4).map((u) => {
-        const row = db.get(`SELECT * FROM uploads WHERE id = ? AND location_id = ? AND mime LIKE 'image/%'`, String(u), locationId);
+      const uploads = (await asyncMap((input.uploadIds ?? []).slice(0, 4), async (u) => {
+        const row = (await db.get(`SELECT * FROM uploads WHERE id = ? AND location_id = ? AND mime LIKE 'image/%'`, String(u), locationId));
         if (!row) throw bad('Image not found');
         return `${app.baseUrl()}/uploads/${row.file}`;
-      });
+      }));
       if (input.mediaUrls?.length) uploads.push(...input.mediaUrls.slice(0, 4));
       for (const c of chosen) if (PROVIDERS[c.identifier]?.needsImage && !uploads.length) throw bad(`${c.label} needs an image`);
       const title = String(input.title ?? '').trim().slice(0, 100) || content.slice(0, 100);
@@ -206,7 +207,7 @@ export const socialModule: Module = {
         user_id: input.userId ?? null,
         created_at: now(),
       };
-      db.insert('social_posts', row);
+      await db.insert('social_posts', row);
       dropCache('posts:');
       return row;
     };
@@ -228,15 +229,15 @@ export const socialModule: Module = {
 
     // --- agency: connection + which channel belongs to which client -------------------
     router.get('/api/agency/social', 'admin', async () => {
-      const row = db.get('SELECT value FROM agency_settings WHERE key = ?', 'postiz');
+      const row = (await db.get('SELECT value FROM agency_settings WHERE key = ?', 'postiz'));
       const saved = row ? JSON.parse(row.value) : {};
-      const cfg = postizConfig(app);
+      const cfg = (await postizConfig(app));
       const out: any = { url: saved.url || process.env.PGHL_POSTIZ_URL || '', key_set: !!cfg, connected: false, channels: [] };
       if (!cfg) return out;
       try {
         const list = await allChannels(true);
         const owners = new Map<string, string[]>();
-        for (const r of db.all('SELECT integration_id, location_id FROM social_channels')) owners.set(r.integration_id, [...(owners.get(r.integration_id) ?? []), r.location_id]);
+        for (const r of (await db.all('SELECT integration_id, location_id FROM social_channels'))) owners.set(r.integration_id, [...(owners.get(r.integration_id) ?? []), r.location_id]);
         out.connected = true;
         out.channels = list.map((i) => ({ id: i.id, name: i.name, identifier: i.identifier, picture: i.picture, profile: i.profile, disabled: !!i.disabled, supported: !!PROVIDERS[i.identifier], location_ids: owners.get(i.id) ?? [], location_id: owners.get(i.id)?.[0] ?? null }));
       } catch (e) {
@@ -245,7 +246,7 @@ export const socialModule: Module = {
       return out;
     });
     router.patch('/api/agency/social', 'admin', async (ctx) => {
-      const row = db.get('SELECT value FROM agency_settings WHERE key = ?', 'postiz');
+      const row = (await db.get('SELECT value FROM agency_settings WHERE key = ?', 'postiz'));
       const cur = row ? JSON.parse(row.value) : {};
       const next = { ...cur };
       if (ctx.body.url !== undefined) {
@@ -258,22 +259,22 @@ export const socialModule: Module = {
         const ok = await postiz<any>({ url: next.url, api_key: next.api_key }, 'GET', '/is-connected');
         if (!ok?.connected) throw bad('Postiz reports: key not connected');
       }
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'postiz', JSON.stringify(next));
+      await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'postiz', JSON.stringify(next));
       cache.clear();
       return { ok: true, url: next.url ?? '', key_set: !!(next.url && next.api_key) };
     });
-    router.put('/api/agency/social/channels/:id', 'admin', (ctx) => {
+    router.put('/api/agency/social/channels/:id', 'admin', async (ctx) => {
       // location_ids replaces the whole list; location_id (single) stays supported.
       const ids: string[] = Array.isArray(ctx.body.location_ids) ? ctx.body.location_ids.map(String) : ctx.body.location_id ? [String(ctx.body.location_id)] : [];
-      for (const l of ids) if (!app.location(l)) throw notFound('Sub-account not found');
-      db.run('DELETE FROM social_channels WHERE integration_id = ?', ctx.params.id);
-      for (const l of new Set(ids)) db.run('INSERT INTO social_channels (integration_id, location_id, assigned_at) VALUES (?, ?, ?)', ctx.params.id, l, now());
+      for (const l of ids) if (!(await app.location(l))) throw notFound('Sub-account not found');
+      await db.run('DELETE FROM social_channels WHERE integration_id = ?', ctx.params.id);
+      for (const l of new Set(ids)) await db.run('INSERT INTO social_channels (integration_id, location_id, assigned_at) VALUES (?, ?, ?)', ctx.params.id, l, now());
       return { ok: true, location_ids: [...new Set(ids)] };
     });
 
     // --- the planner of one sub-account ------------------------------------------------
     router.get('/api/social', 'location', async (ctx) => {
-      const cfg = postizConfig(app);
+      const cfg = (await postizConfig(app));
       if (!cfg) return { configured: false, channels: [], providers: PROVIDERS, connectable: CONNECTABLE };
       return {
         configured: true,
@@ -307,7 +308,7 @@ export const socialModule: Module = {
       }),
     );
     router.delete('/api/social/posts/:id', 'location', async (ctx) => {
-      const cfg = cfgOrFail();
+      const cfg = (await cfgOrFail());
       const at = new Date(ctx.query.get('date') || '');
       if (Number.isNaN(at.getTime())) throw bad("The post's date is missing");
       const mine = new Set((await channelsOf(ctx.locationId)).map((c) => c.id));
@@ -320,7 +321,7 @@ export const socialModule: Module = {
       return { ok: true };
     });
     router.get('/api/social/analytics/:integration', 'location', async (ctx) => {
-      const cfg = cfgOrFail();
+      const cfg = (await cfgOrFail());
       if (!(await channelsOf(ctx.locationId)).some((c) => c.id === ctx.params.integration)) throw notFound('Channel not found');
       const days = [7, 30, 90].includes(Number(ctx.query.get('days'))) ? Number(ctx.query.get('days')) : 30;
       return cached(`analytics:${ctx.params.integration}:${days}`, TTL.analytics, () => postiz(cfg, 'GET', `/analytics/${encodeURIComponent(ctx.params.integration)}?date=${days}`));
@@ -328,12 +329,12 @@ export const socialModule: Module = {
     // Connect a new channel: Postiz hands out the platform's login link; the new channel is then
     // assigned to this sub-account automatically (see allChannels).
     router.post('/api/social/connect/:provider', 'location', async (ctx) => {
-      const cfg = cfgOrFail();
+      const cfg = (await cfgOrFail());
       if (!CONNECTABLE.includes(ctx.params.provider)) throw bad('This platform cannot be connected here');
       const known = (await allChannels(true)).map((i) => i.id);
       const r = await postiz<any>(cfg, 'GET', `/social/${encodeURIComponent(ctx.params.provider)}`);
       if (!r?.url) throw new HttpError(502, 'Postiz did not return a login link');
-      db.insert('social_connects', { id: id(), location_id: ctx.locationId, provider: ctx.params.provider, known, created_at: now() });
+      await db.insert('social_connects', { id: id(), location_id: ctx.locationId, provider: ctx.params.provider, known, created_at: now() });
       return { url: r.url };
     });
   },

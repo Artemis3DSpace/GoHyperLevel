@@ -46,31 +46,31 @@ export const maskCode = (code: string) => `••••-${code.slice(-4)}`;
 /** A hold outlives every payment it waits for (a bank transfer through Mollie takes days); lapsed sessions release it earlier. */
 const HOLD_MINUTES = 30 * 24 * 60;
 
-export const cardById = (app: App, locationId: string, cardId: string) => app.db.get<GiftCard>('SELECT * FROM gift_cards WHERE id = ? AND location_id = ?', cardId, locationId);
-export const cardByCode = (app: App, locationId: string, code: string) => app.db.get<GiftCard>('SELECT * FROM gift_cards WHERE location_id = ? AND code = ?', locationId, normCode(code));
-const held = (app: App, cardId: string, except = '') => Number(app.db.get<{ n: number }>('SELECT COALESCE(SUM(amount_cents), 0) AS n FROM gift_card_holds WHERE card_id = ? AND expires_at > ? AND ref != ?', cardId, now(), except)?.n ?? 0);
+export const cardById = async (app: App, locationId: string, cardId: string) => (await app.db.get<GiftCard>('SELECT * FROM gift_cards WHERE id = ? AND location_id = ?', cardId, locationId));
+export const cardByCode = async (app: App, locationId: string, code: string) => (await app.db.get<GiftCard>('SELECT * FROM gift_cards WHERE location_id = ? AND code = ?', locationId, normCode(code)));
+const held = async (app: App, cardId: string, except = '') => Number((await app.db.get<{ n: number }>('SELECT COALESCE(SUM(amount_cents), 0) AS n FROM gift_card_holds WHERE card_id = ? AND expires_at > ? AND ref != ?', cardId, now(), except))?.n ?? 0);
 const expired = (c: Pick<GiftCard, 'expires_at'>) => !!c.expires_at && c.expires_at < now();
 /** What can still be spent: the balance minus what running checkouts hold. */
-export const available = (app: App, c: GiftCard, exceptRef = '') => Math.max(0, c.balance_cents - held(app, c.id, exceptRef));
+export const available = async (app: App, c: GiftCard, exceptRef = '') => Math.max(0, c.balance_cents - (await held(app, c.id, exceptRef)));
 
 /** Writes a ledger line and keeps the card's balance in step (one transaction). */
-export function ledger(app: App, c: Pick<GiftCard, 'id' | 'location_id'>, kind: 'issue' | 'redeem' | 'refund' | 'adjust', amount: number, ref: { type?: string; id?: string; note?: string; by?: string | null } = {}) {
-  app.db.tx(() => {
-    app.db.insert('gift_card_ledger', { id: id(), location_id: c.location_id, card_id: c.id, kind, amount_cents: Math.round(amount), ref_type: ref.type ?? '', ref_id: ref.id ?? '', note: String(ref.note ?? '').slice(0, 300), created_by: ref.by ?? null, created_at: now() });
-    const sum = Number(app.db.get<{ n: number }>('SELECT COALESCE(SUM(amount_cents), 0) AS n FROM gift_card_ledger WHERE card_id = ?', c.id)?.n ?? 0);
+export async function ledger(app: App, c: Pick<GiftCard, 'id' | 'location_id'>, kind: 'issue' | 'redeem' | 'refund' | 'adjust', amount: number, ref: { type?: string; id?: string; note?: string; by?: string | null } = {}) {
+  await app.db.tx(async () => {
+    await app.db.insert('gift_card_ledger', { id: id(), location_id: c.location_id, card_id: c.id, kind, amount_cents: Math.round(amount), ref_type: ref.type ?? '', ref_id: ref.id ?? '', note: String(ref.note ?? '').slice(0, 300), created_by: ref.by ?? null, created_at: now() });
+    const sum = Number((await app.db.get<{ n: number }>('SELECT COALESCE(SUM(amount_cents), 0) AS n FROM gift_card_ledger WHERE card_id = ?', c.id))?.n ?? 0);
     if (sum < 0) throw new HttpError(409, 'The gift card balance is not enough');
-    app.db.run('UPDATE gift_cards SET balance_cents = ?, updated_at = ? WHERE id = ?', sum, now(), c.id);
+    await app.db.run('UPDATE gift_cards SET balance_cents = ?, updated_at = ? WHERE id = ?', sum, now(), c.id);
   });
 }
 
 /** Why a code cannot pay, or the card. */
-export function usable(app: App, locationId: string, code: string, currency?: string): GiftCard {
-  const c = code ? cardByCode(app, locationId, code) : undefined;
+export async function usable(app: App, locationId: string, code: string, currency?: string): Promise<GiftCard> {
+  const c = code ? (await cardByCode(app, locationId, code)) : undefined;
   if (!c) throw bad('This gift card code does not exist');
   if (c.status !== 'active') throw bad('This gift card is blocked');
   if (expired(c)) throw bad('This gift card has expired');
   if (currency && c.currency !== currency) throw bad(`This gift card is only valid in ${c.currency}`);
-  if (available(app, c) <= 0) throw bad('This gift card has no balance left');
+  if ((await available(app, c)) <= 0) throw bad('This gift card has no balance left');
   return c;
 }
 
@@ -78,41 +78,41 @@ export function usable(app: App, locationId: string, code: string, currency?: st
  * Holds up to `max` on the card for the payment `ref`. `minRest`: what is left to pay must be 0 or at least this (the providers'
  * minimum), so the hold is lowered a little when the rest would be smaller.
  */
-export function hold(app: App, locationId: string, code: string, max: number, ref: string, currency?: string, minRest = 0): { card_id: string; amount: number } {
-  return app.db.tx(() => {
-    const c = usable(app, locationId, code, currency);
-    let amount = Math.min(available(app, c, ref), Math.max(0, Math.round(max)));
+export async function hold(app: App, locationId: string, code: string, max: number, ref: string, currency?: string, minRest = 0): Promise<{ card_id: string; amount: number }> {
+  return (await app.db.tx(async () => {
+    const c = (await usable(app, locationId, code, currency));
+    let amount = Math.min((await available(app, c, ref)), Math.max(0, Math.round(max)));
     const rest = max - amount;
     if (rest > 0 && rest < minRest) amount = Math.max(0, max - minRest);
     if (amount <= 0) throw bad('This gift card cannot be redeemed for such a small amount');
-    app.db.run('DELETE FROM gift_card_holds WHERE ref = ?', ref);
-    app.db.insert('gift_card_holds', { ref, location_id: locationId, card_id: c.id, amount_cents: amount, expires_at: new Date(Date.now() + HOLD_MINUTES * 60_000).toISOString(), created_at: now() });
+    await app.db.run('DELETE FROM gift_card_holds WHERE ref = ?', ref);
+    await app.db.insert('gift_card_holds', { ref, location_id: locationId, card_id: c.id, amount_cents: amount, expires_at: new Date(Date.now() + HOLD_MINUTES * 60_000).toISOString(), created_at: now() });
     return { card_id: c.id, amount };
-  });
+  }));
 }
 
 /** The payment `ref` is complete: what it held becomes a redemption in the ledger (idempotent – a second call finds no hold). */
-export function commit(app: App, ref: string, refType: string, refId: string): number {
-  return app.db.tx(() => {
-    const h = app.db.get<{ card_id: string; location_id: string; amount_cents: number }>('SELECT * FROM gift_card_holds WHERE ref = ?', ref);
+export async function commit(app: App, ref: string, refType: string, refId: string): Promise<number> {
+  return (await app.db.tx(async () => {
+    const h = (await app.db.get<{ card_id: string; location_id: string; amount_cents: number }>('SELECT * FROM gift_card_holds WHERE ref = ?', ref));
     if (!h) return 0;
-    app.db.run('DELETE FROM gift_card_holds WHERE ref = ?', ref);
+    await app.db.run('DELETE FROM gift_card_holds WHERE ref = ?', ref);
     // A hold that ran out still pays: the money was promised to this checkout (a balance spent meanwhile makes ledger() refuse).
-    ledger(app, { id: h.card_id, location_id: h.location_id }, 'redeem', -h.amount_cents, { type: refType, id: refId, note: `Payment ${ref}` });
+    await ledger(app, { id: h.card_id, location_id: h.location_id }, 'redeem', -h.amount_cents, { type: refType, id: refId, note: `Payment ${ref}` });
     return h.amount_cents;
-  });
+  }));
 }
 
-export const release = (app: App, ref: string) => void app.db.run('DELETE FROM gift_card_holds WHERE ref = ?', ref);
+export const release = async (app: App, ref: string) => void (await app.db.run('DELETE FROM gift_card_holds WHERE ref = ?', ref));
 
 /** Redeems right away (an invoice that exists already): hold + commit. Returns the amount taken. */
-export function redeem(app: App, locationId: string, code: string, max: number, refType: string, refId: string, currency?: string): { card: GiftCard; amount: number } {
-  return app.db.tx(() => {
+export async function redeem(app: App, locationId: string, code: string, max: number, refType: string, refId: string, currency?: string): Promise<{ card: GiftCard; amount: number }> {
+  return (await app.db.tx(async () => {
     const ref = `direct-${id(12)}`;
-    const h = hold(app, locationId, code, max, ref, currency);
+    const h = (await hold(app, locationId, code, max, ref, currency));
     commit(app, ref, refType, refId);
-    return { card: cardById(app, locationId, h.card_id)!, amount: h.amount };
-  });
+    return { card: (await cardById(app, locationId, h.card_id))!, amount: h.amount };
+  }));
 }
 
 export interface IssueInput {
@@ -131,13 +131,13 @@ export interface IssueInput {
 }
 
 /** A new card with its first ledger line. */
-export function issue(app: App, locationId: string, o: IssueInput): GiftCard {
+export async function issue(app: App, locationId: string, o: IssueInput): Promise<GiftCard> {
   const amount = Math.round(o.amount_cents);
   if (!Number.isInteger(amount) || amount < 100 || amount > 1_000_000_00) throw bad('Amount: €1 to €1,000,000');
   const currency = /^[A-Z]{3}$/.test(o.currency ?? '') ? o.currency! : 'EUR';
   let code = o.code ? normCode(o.code) : '';
   if (code && !/^[A-Z0-9-]{6,32}$/.test(code)) throw bad('Code: 6 to 32 letters and digits');
-  if (code && cardByCode(app, locationId, code)) throw bad('This code already exists');
+  if (code && (await cardByCode(app, locationId, code))) throw bad('This code already exists');
   for (let i = 0; !code || cardByCode(app, locationId, code); i++) code = newCode();
   const t = now();
   const card: GiftCard = {
@@ -159,11 +159,11 @@ export function issue(app: App, locationId: string, o: IssueInput): GiftCard {
     created_at: t,
     updated_at: t,
   };
-  app.db.tx(() => {
-    app.db.insert('gift_cards', card);
-    ledger(app, card, 'issue', amount, { type: o.order_id ? 'store_order' : 'manual', id: o.order_id ?? '', note: o.note ?? '', by: o.by ?? null });
+  await app.db.tx(async () => {
+    await app.db.insert('gift_cards', card);
+    await ledger(app, card, 'issue', amount, { type: o.order_id ? 'store_order' : 'manual', id: o.order_id ?? '', note: o.note ?? '', by: o.by ?? null });
   });
-  return cardById(app, locationId, card.id)!;
+  return (await cardById(app, locationId, card.id))!;
 }
 
 /** The text of the mail with the code (buyer or recipient). */

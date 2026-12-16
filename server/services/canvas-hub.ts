@@ -46,26 +46,26 @@ export class CanvasHub {
   private presence = new Map<string, Map<string, Viewer>>();
   private timer: NodeJS.Timeout | undefined;
   /** Re-checks that a stream's person may still look at the board (set by the module). */
-  revalidate: (board: string, s: CanvasSub) => boolean = () => true;
+  revalidate: (board: string, s: CanvasSub) => Promise<boolean> | boolean = () => true;
 
   private ensureTimer() {
     if (this.timer) return;
-    this.timer = setInterval(() => this.heartbeat(), 20_000);
+    this.timer = setInterval(() => void this.heartbeat(), 20_000);
     this.timer.unref();
   }
 
   /** Closes streams that are dead, stuck, whose login ended or whose person lost access to the board. */
-  sweep() {
+  async sweep() {
     for (const [board, subs] of [...this.subs])
       for (const s of [...subs.values()]) {
         if (s.stream.destroyed || s.stream.writableLength > 1_000_000) this.drop(board, s.clientId, s);
         // signed out, session revoked or expired, access taken: closed for good (`bye` – the browser does not reconnect)
-        else if (s.alive?.() === false || !this.revalidate(board, s)) this.drop(board, s.clientId, s, 'signed_out');
+        else if (s.alive?.() === false || !(await this.revalidate(board, s))) this.drop(board, s.clientId, s, 'signed_out');
       }
   }
 
-  private heartbeat() {
-    this.sweep();
+  private async heartbeat() {
+    await this.sweep();
     const t = Date.now();
     for (const [board, subs] of this.subs) for (const s of subs.values()) this.write(board, s, ': ping\n\n');
     for (const [board, list] of this.presence)

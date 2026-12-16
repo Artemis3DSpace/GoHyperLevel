@@ -96,25 +96,25 @@ export const messageTriggersModule: Module = {
       'message.team_reply': (c: Record<string, any>, d: Record<string, any>) => (!c.channel || c.channel === d.message?.channel) && (!c.user_id || c.user_id === d.userId),
     };
 
-    const userName = (id: string | null | undefined) => (id ? (db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', id)?.name ?? '') : '');
+    const userName = async (id: string | null | undefined) => (id ? ((await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', id))?.name ?? '') : '');
 
     /** Empties the queue: one event per message (plus the team-reply event for people). */
     let draining = false;
-    function drain() {
-      if (draining || !db.get('SELECT 1 AS x FROM message_outbound_queue LIMIT 1')) return;
+    async function drain() {
+      if (draining || !(await db.get('SELECT 1 AS x FROM message_outbound_queue LIMIT 1'))) return;
       draining = true;
       try {
         for (let round = 0; round < 10; round++) {
-          const batch = db.all<{ message_id: string; location_id: string }>('SELECT message_id, location_id FROM message_outbound_queue ORDER BY queued_at LIMIT 200');
+          const batch = (await db.all<{ message_id: string; location_id: string }>('SELECT message_id, location_id FROM message_outbound_queue ORDER BY queued_at LIMIT 200'));
           if (!batch.length) break;
-          db.run(`DELETE FROM message_outbound_queue WHERE message_id IN (${batch.map(() => '?').join(',')})`, ...batch.map((b) => b.message_id));
+          await db.run(`DELETE FROM message_outbound_queue WHERE message_id IN (${batch.map(() => '?').join(',')})`, ...batch.map((b) => b.message_id));
           for (const b of batch) {
-            const m = db.get<any>('SELECT id, conversation_id, contact_id, channel, direction, subject, body, status, source, user_id, created_at FROM messages WHERE id = ?', b.message_id);
+            const m = (await db.get<any>('SELECT id, conversation_id, contact_id, channel, direction, subject, body, status, source, user_id, created_at FROM messages WHERE id = ?', b.message_id));
             if (!m) continue;
-            const contact = getContact(app, b.location_id, m.contact_id);
+            const contact = (await getContact(app, b.location_id, m.contact_id));
             if (!contact) continue;
             const sender = senderOf(m);
-            const data = { contactId: m.contact_id, contact, message: m, sender, userId: m.user_id ?? null, userName: userName(m.user_id), ...(sender === 'workflow' ? { wfDepth: 3 } : {}) };
+            const data = { contactId: m.contact_id, contact, message: m, sender, userId: m.user_id ?? null, userName: (await userName(m.user_id)), ...(sender === 'workflow' ? { wfDepth: 3 } : {}) };
             app.events.emit(b.location_id, 'message.outbound', data);
             if (sender === 'user') app.events.emit(b.location_id, 'message.team_reply', data);
           }
@@ -125,8 +125,8 @@ export const messageTriggersModule: Module = {
         draining = false;
       }
     }
-    app.afterWrite.push(() => drain());
-    app.onTick(() => drain());
+    app.afterWrite.push(async () => (await drain()));
+    app.onTick(async () => (await drain()));
     app.services.drainOutboundMessages = drain;
   },
 };

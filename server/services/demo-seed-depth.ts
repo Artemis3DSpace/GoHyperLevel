@@ -55,9 +55,9 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
     const e = await k.call('POST', `/api/courses/${course.id}/enrollments`, { contact_id: c.id });
     if (e?.id) members.push({ id: c.id, name: nameOf(c), enrollment: e.id, i });
   }
-  const ordered = db.all<{ id: string }>('SELECT l.id FROM course_lessons l JOIN course_modules m ON m.id = l.module_id WHERE l.course_id = ? ORDER BY m.position, l.position', course.id);
-  await k.step('course progress', () =>
-    db.tx(() => {
+  const ordered = (await db.all<{ id: string }>('SELECT l.id FROM course_lessons l JOIN course_modules m ON m.id = l.module_id WHERE l.course_id = ? ORDER BY m.position, l.position', course.id));
+  await k.step('course progress', async () =>
+    (await db.tx(async () => {
       for (const m of members) {
         const enrolled = todayMs(k) - (6 + ((m.i * 11 + index * 17) % 150)) * DAY;
         const share = PROGRESS[(m.i + index) % PROGRESS.length];
@@ -66,10 +66,10 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
         let t = enrolled + DAY;
         for (const [li, l] of ordered.slice(0, done).entries()) {
           t += (0.3 + k.rand() * 2.5) * DAY;
-          db.insert('course_progress', { enrollment_id: m.enrollment, lesson_id: l.id, completed_at: iso(Math.min(t, todayMs(k))), last_viewed_at: iso(Math.min(t, todayMs(k))) });
+          await db.insert('course_progress', { enrollment_id: m.enrollment, lesson_id: l.id, completed_at: iso(Math.min(t, todayMs(k))), last_viewed_at: iso(Math.min(t, todayMs(k))) });
           if (li === done - 1) m.last = { lesson: l.id, at: Math.min(t, todayMs(k)) };
         }
-        db.run(
+        await db.run(
           'UPDATE course_enrollments SET enrolled_at = ?, created_at = ?, started_at = ?, completed_at = ?, last_lesson_id = ?, last_seen_at = ? WHERE id = ?',
           iso(enrolled),
           iso(enrolled),
@@ -85,9 +85,9 @@ async function seedCourse(k: Kit, cp: CoursePlan, index: number) {
         const m = members.filter((x) => PROGRESS[(x.i + index) % PROGRESS.length] >= 0.65)[ri];
         if (!m) continue;
         const at = iso(todayMs(k) - (4 + ri * 23) * DAY);
-        db.insert('course_reviews', { id: id(), location_id: k.L, course_id: course.id, contact_id: m.id, author_name: m.name, rating, title, body: text, status: 'published', reply: '', replied_at: null, created_at: at, updated_at: at });
+        await db.insert('course_reviews', { id: id(), location_id: k.L, course_id: course.id, contact_id: m.id, author_name: m.name, rating, title, body: text, status: 'published', reply: '', replied_at: null, created_at: at, updated_at: at });
       }
-    }),
+    })),
   );
   return { id: course.id as string, members };
 }
@@ -113,12 +113,12 @@ const SOURCES = ['google (Search)', 'direct', 'instagram', 'newsletter', 'referr
 const hex = (k: Kit, n: number) => Array.from({ length: n }, () => Math.floor(k.rand() * 16).toString(16)).join('');
 
 /** Visits per day for the last 60 days (growing, quieter at weekends) and conversions on the last page of the funnel. */
-function seedTraffic(k: Kit, funnelId: string, daily: number, flow: number[], conversion: 'form' | 'booking' | 'purchase') {
+async function seedTraffic(k: Kit, funnelId: string, daily: number, flow: number[], conversion: 'form' | 'booking' | 'purchase') {
   const db = k.app.db;
-  const pages = db.all<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', funnelId);
+  const pages = (await db.all<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at', funnelId));
   if (!pages.length) return;
   const views = new Map<string, number>();
-  db.tx(() => {
+  await db.tx(async () => {
     for (let back = 59; back >= 0; back--) {
       const day = k.ymd(-back);
       const weekend = [0, 6].includes(new Date(k.inDays(-back, 12)).getDay());
@@ -135,35 +135,35 @@ function seedTraffic(k: Kit, funnelId: string, daily: number, flow: number[], co
           reached = p;
           const n = 1 + (k.rand() < 0.2 ? 1 : 0);
           views.set(pages[p].id, (views.get(pages[p].id) ?? 0) + n);
-          db.insert('site_hits', { funnel_id: funnelId, location_id: k.L, page_id: pages[p].id, visitor, day, views: n, seconds: int(k, 12, 220), scroll: int(k, 15, 100), device, source, first_at: first, last_at: first });
+          await db.insert('site_hits', { funnel_id: funnelId, location_id: k.L, page_id: pages[p].id, visitor, day, views: n, seconds: int(k, 12, 220), scroll: int(k, 15, 100), device, source, first_at: first, last_at: first });
         }
         const isLast = reached === pages.length - 1;
         if (isLast && k.rand() < (pages.length === 1 ? 0.14 : conversion === 'purchase' ? 0.25 : 0.55)) {
           const cents = conversion === 'purchase' ? pickOf(k, [1690, 3900, 14900, 3180]) : 0;
-          db.insert('site_conversions', { id: id(), location_id: k.L, funnel_id: funnelId, page_id: pages[reached].id, kind: conversion, ref_id: '', amount_cents: cents, currency: 'EUR', day, created_at: first });
+          await db.insert('site_conversions', { id: id(), location_id: k.L, funnel_id: funnelId, page_id: pages[reached].id, kind: conversion, ref_id: '', amount_cents: cents, currency: 'EUR', day, created_at: first });
         }
       }
     }
-    for (const [pageId, n] of views) db.run('UPDATE funnel_pages SET views = ? WHERE id = ?', n, pageId);
+    for (const [pageId, n] of views) await db.run('UPDATE funnel_pages SET views = ? WHERE id = ?', n, pageId);
   });
 }
 
 /** A landing page, a booking page and a webinar funnel besides the website and funnel the seed already made – all with visits. */
 export async function seedSites(k: Kit) {
-  const formId = k.app.db.get<{ id: string }>('SELECT id FROM forms WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L)?.id ?? '';
-  const calendar = k.app.db.get<{ slug: string }>('SELECT slug FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L)?.slug ?? '';
+  const formId = (await k.app.db.get<{ id: string }>('SELECT id FROM forms WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L))?.id ?? '';
+  const calendar = (await k.app.db.get<{ slug: string }>('SELECT slug FROM calendars WHERE location_id = ? ORDER BY created_at LIMIT 1', k.L))?.slug ?? '';
   const traffic = new Map<string, { daily: number; flow: number[]; conversion: 'form' | 'booking' | 'purchase' }>();
   for (const sp of SITE_PLANS[k.plan.key] ?? []) {
     const f = await k.call('POST', '/api/funnels', { name: sp.name, template: sp.template });
     if (!f?.id) continue;
     if (sp.pages) {
-      const first = k.app.db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position LIMIT 1', f.id);
+      const first = (await k.app.db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position LIMIT 1', f.id));
       const [head, ...rest] = sp.pages;
       if (first) await k.call('PATCH', `/api/funnel-pages/${first.id}`, { name: head.name, slug: head.slug, blocks: head.blocks });
       for (const p of rest) await k.call('POST', `/api/funnels/${f.id}/pages`, { name: p.name, slug: p.slug, blocks: p.blocks });
     }
     // forms and calendars of the sub-account in the blocks that wait for them
-    for (const p of k.app.db.all<{ id: string; blocks: string }>('SELECT id, blocks FROM funnel_pages WHERE funnel_id = ?', f.id)) {
+    for (const p of (await k.app.db.all<{ id: string; blocks: string }>('SELECT id, blocks FROM funnel_pages WHERE funnel_id = ?', f.id))) {
       const blocks = JSON.parse(p.blocks) as any[];
       let changed = false;
       for (const b of blocks) {
@@ -175,7 +175,7 @@ export async function seedSites(k: Kit) {
     traffic.set(f.id, { daily: sp.traffic, flow: sp.flow, conversion: sp.conversion });
   }
   // the website and the funnel from the main seed get visits too
-  for (const f of k.app.db.all<{ id: string; kind: string }>('SELECT id, kind FROM funnels WHERE location_id = ?', k.L)) {
+  for (const f of (await k.app.db.all<{ id: string; kind: string }>('SELECT id, kind FROM funnels WHERE location_id = ?', k.L))) {
     if (traffic.has(f.id)) continue;
     traffic.set(f.id, f.kind === 'website' ? { daily: 26, flow: [0.3, 0.12, 0.1, 0.08], conversion: 'form' } : { daily: 9, flow: [0.35, 0.8], conversion: 'form' });
   }
@@ -204,19 +204,19 @@ export async function seedCampaigns(k: Kit) {
     });
     if (!c?.id) continue;
     await k.call('POST', `/api/campaigns/${c.id}/send`, {});
-    await k.step('campaign results', () =>
-      db.tx(() => {
+    await k.step('campaign results', async () =>
+      (await db.tx(async () => {
         const sentAt = k.inDays(-sp.back, 10);
-        db.run('UPDATE campaigns SET created_at = ?, started_at = ?, sent_at = ?, updated_at = ? WHERE id = ?', new Date(Date.parse(sentAt) - 2 * DAY).toISOString(), sentAt, sentAt, sentAt, c.id);
-        for (const [i, r] of db.all<{ contact_id: string; message_id: string | null }>('SELECT contact_id, message_id FROM campaign_recipients WHERE campaign_id = ?', c.id).entries()) {
+        await db.run('UPDATE campaigns SET created_at = ?, started_at = ?, sent_at = ?, updated_at = ? WHERE id = ?', new Date(Date.parse(sentAt) - 2 * DAY).toISOString(), sentAt, sentAt, sentAt, c.id);
+        for (const [i, r] of (await db.all<{ contact_id: string; message_id: string | null }>('SELECT contact_id, message_id FROM campaign_recipients WHERE campaign_id = ?', c.id)).entries()) {
           const at = new Date(Date.parse(sentAt) + i * 1500).toISOString();
-          db.run('UPDATE campaign_recipients SET sent_at = ? WHERE campaign_id = ? AND contact_id = ?', at, c.id, r.contact_id);
+          await db.run('UPDATE campaign_recipients SET sent_at = ? WHERE campaign_id = ? AND contact_id = ?', at, c.id, r.contact_id);
           if (!r.message_id) continue;
           const opened = k.rand() < sp.open;
           const clicked = opened && k.rand() < sp.click / sp.open;
-          db.run('UPDATE messages SET created_at = ?, opened_at = ?, clicked_at = ? WHERE id = ?', at, opened ? new Date(Date.parse(at) + int(k, 4, 900) * 60e3).toISOString() : null, clicked ? new Date(Date.parse(at) + int(k, 8, 1500) * 60e3).toISOString() : null, r.message_id);
+          await db.run('UPDATE messages SET created_at = ?, opened_at = ?, clicked_at = ? WHERE id = ?', at, opened ? new Date(Date.parse(at) + int(k, 4, 900) * 60e3).toISOString() : null, clicked ? new Date(Date.parse(at) + int(k, 8, 1500) * 60e3).toISOString() : null, r.message_id);
         }
-      }),
+      })),
     );
   }
   const scheduled = await k.call('POST', '/api/campaigns', { name: 'Adventsaktion', channel: 'email', subject: 'Unser Advents-Angebot', body: 'Hello {{contact.first_name|du}},\n\nnur bis Weihnachten: unser Advents-Angebot …', filter: { tags: [tags[0]] } });
@@ -228,9 +228,9 @@ export async function seedCampaigns(k: Kit) {
 /** Run history of the active workflows: most completed, some waiting, a few stopped. */
 export async function seedWorkflowRuns(k: Kit) {
   const db = k.app.db;
-  await k.step('workflow runs', () =>
-    db.tx(() => {
-      for (const [wi, w] of db.all<{ id: string; steps: string }>(`SELECT id, steps FROM workflows WHERE location_id = ? AND status = 'active'`, k.L).entries()) {
+  await k.step('workflow runs', async () =>
+    (await db.tx(async () => {
+      for (const [wi, w] of (await db.all<{ id: string; steps: string }>(`SELECT id, steps FROM workflows WHERE location_id = ? AND status = 'active'`, k.L)).entries()) {
         const steps = JSON.parse(w.steps || '[]') as unknown[];
         const n = 18 + ((wi * 13) % 40);
         for (let i = 0; i < n; i++) {
@@ -239,7 +239,7 @@ export async function seedWorkflowRuns(k: Kit) {
           const at = iso(todayMs(k) - back * DAY - int(k, 0, 600) * 60e3);
           const roll = k.rand();
           const status = back < 3 && roll < 0.5 ? 'waiting' : roll < 0.93 ? 'completed' : 'stopped';
-          db.insert('workflow_runs', {
+          await db.insert('workflow_runs', {
             id: id(),
             workflow_id: w.id,
             location_id: k.L,
@@ -254,7 +254,7 @@ export async function seedWorkflowRuns(k: Kit) {
           });
         }
       }
-    }),
+    })),
   );
 }
 
@@ -295,9 +295,9 @@ const CSAT_COMMENTS: Record<number, string[]> = {
  * Puts a ticket on the timeline: created `back` days ago, the first reply inside the SLA (in 7 % of the cases a little late), solved
  * or closed some time later – or still open –, and a customer rating (CSAT) for most of the solved ones. The SLA dates move with it.
  */
-function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answered' | 'done', closed: boolean) {
+async function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answered' | 'done', closed: boolean) {
   const db = k.app.db;
-  const row = db.get<any>('SELECT * FROM tickets WHERE id = ?', ticketId);
+  const row = (await db.get<any>('SELECT * FROM tickets WHERE id = ?', ticketId));
   if (!row) return;
   const created = todayMs(k) - back * DAY - int(k, 0, 480) * 60e3;
   const shift = created - Date.parse(row.created_at);
@@ -310,7 +310,7 @@ function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answ
   const resolvedAt = mode !== 'done' ? null : Math.min(Math.max(late ? dueRes + int(k, 1, 6) * 3600e3 : created + (dueRes - created) * (0.2 + k.rand() * 0.65), (firstAt ?? created) + 5 * 60e3), todayMs(k));
   const rated = mode === 'done' && k.rand() < 0.72;
   const score = rated ? pickOf(k, [5, 5, 5, 5, 5, 5, 5, 5, 4, 4, 4, 3]) : null;
-  db.run(
+  await db.run(
     `UPDATE tickets SET created_at = ?, updated_at = ?, first_response_due_at = ?, first_response_warn_at = ?, resolution_due_at = ?, resolution_warn_at = ?, first_response_at = ?, resolved_at = ?, closed_at = ?,
        last_agent_at = ?, last_customer_at = ?, sla_first_state = ?, sla_resolution_state = ?, csat_sent_at = ?, csat_score = ?, csat_comment = ?, csat_at = ? WHERE id = ?`,
     iso(created),
@@ -332,14 +332,14 @@ function dateTicket(k: Kit, ticketId: string, back: number, mode: 'open' | 'answ
     score && resolvedAt ? iso(Math.min(resolvedAt + int(k, 2, 40) * 3600e3, todayMs(k))) : null,
     ticketId,
   );
-  db.run('UPDATE ticket_events SET created_at = ? WHERE ticket_id = ?', iso(created + 5 * 60e3), ticketId);
+  await db.run('UPDATE ticket_events SET created_at = ? WHERE ticket_id = ?', iso(created + 5 * 60e3), ticketId);
   k.dated.add(ticketId);
 }
 
 /** Tickets of the last three months: most solved or closed, the first reply in time, a customer rating (CSAT); the freshest still open. */
 export async function seedSupportHistory(k: Kit) {
   // the few tickets the main seed made are the newest ones: answered and in progress, or just arrived
-  for (const [i, t] of k.app.db.all<{ id: string }>('SELECT id FROM tickets WHERE location_id = ? ORDER BY created_at', k.L).entries()) {
+  for (const [i, t] of (await k.app.db.all<{ id: string }>('SELECT id FROM tickets WHERE location_id = ? ORDER BY created_at', k.L)).entries()) {
     const answered = i % 2 === 0;
     if (answered) await k.call('POST', `/api/tickets/${t.id}/reply`, { body: 'Danke fuer deine Message – ich kuemmere mich darum und melde mich today noch mit dem Ergebnis.', status: 'in_bearbeitung' });
     await k.step('ticket dates', () => dateTicket(k, t.id, answered ? 1 + (i % 3) : 0, answered ? 'answered' : 'open', false));
@@ -404,20 +404,20 @@ export async function seedKnowledge(k: Kit) {
     else services.chatRate = rate;
   }
   // the conversations took place over the last days, the wiki grew over the last weeks
-  await k.step('knowledge dates', () => {
+  await k.step('knowledge dates', async () => {
     const db = k.app.db;
-    db.tx(() => {
-      for (const [ci, ch] of db.all<{ id: string }>('SELECT id FROM teamchat_channels WHERE location_id = ? ORDER BY created_at', k.L).entries()) {
+    await db.tx(async () => {
+      for (const [ci, ch] of (await db.all<{ id: string }>('SELECT id FROM teamchat_channels WHERE location_id = ? ORDER BY created_at', k.L)).entries()) {
         let at = todayMs(k) - (5 - ci) * DAY - 2 * 3600e3;
-        for (const m of db.all<{ id: string }>('SELECT id FROM teamchat_messages WHERE channel_id = ? ORDER BY rowid', ch.id)) {
-          db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', iso(Math.min(at, k.nowMs)), m.id);
+        for (const m of (await db.all<{ id: string }>('SELECT id FROM teamchat_messages WHERE channel_id = ? ORDER BY rowid', ch.id))) {
+          await db.run('UPDATE teamchat_messages SET created_at = ? WHERE id = ?', iso(Math.min(at, k.nowMs)), m.id);
           at += int(k, 12, 200) * 60e3;
         }
-        db.run('UPDATE teamchat_channels SET created_at = ?, last_message_at = (SELECT MAX(created_at) FROM teamchat_messages WHERE channel_id = ?) WHERE id = ?', iso(todayMs(k) - (40 + ci * 9) * DAY), ch.id, ch.id);
+        await db.run('UPDATE teamchat_channels SET created_at = ?, last_message_at = (SELECT MAX(created_at) FROM teamchat_messages WHERE channel_id = ?) WHERE id = ?', iso(todayMs(k) - (40 + ci * 9) * DAY), ch.id, ch.id);
       }
-      for (const [pi, p] of db.all<{ id: string }>('SELECT id FROM wiki_pages WHERE location_id = ? ORDER BY rowid', k.L).entries()) {
+      for (const [pi, p] of (await db.all<{ id: string }>('SELECT id FROM wiki_pages WHERE location_id = ? ORDER BY rowid', k.L)).entries()) {
         const created = iso(todayMs(k) - (70 - pi * 9) * DAY);
-        db.run('UPDATE wiki_pages SET created_at = ?, updated_at = ? WHERE id = ?', created, iso(Date.parse(created) + int(k, 1, 20) * DAY), p.id);
+        await db.run('UPDATE wiki_pages SET created_at = ?, updated_at = ? WHERE id = ?', created, iso(Date.parse(created) + int(k, 1, 20) * DAY), p.id);
       }
     });
   });

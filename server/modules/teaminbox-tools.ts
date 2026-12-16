@@ -128,7 +128,7 @@ export const teamInboxToolsModule: Module = {
 
     // The queue of all sub-accounts the login may read (or one: ?location=).
     router.get('/api/mobile/inbox/queue', 'user', async (ctx) => {
-      const locs = scope(app, ctx, 'conversations');
+      const locs = (await scope(app, ctx, 'conversations'));
       const limit = clampLimit(ctx.query.get('limit'), 20, 50);
       const view = String(ctx.query.get('view') ?? 'open');
       const rows: any[] = [];
@@ -141,13 +141,13 @@ export const teamInboxToolsModule: Module = {
     });
 
     router.get('/api/mobile/conversations/:id/team', 'user', async (ctx) => {
-      const loc = ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden'));
       const s = await callRoute<any>(app, ctx, 'GET', base(ctx.params.id), { locationId: loc.id });
       return { ...s, location_id: loc.id, location_name: loc.name };
     });
 
     router.get('/api/mobile/inbox/people', 'user', async (ctx) => {
-      const locs = scope(app, ctx, 'conversations');
+      const locs = (await scope(app, ctx, 'conversations'));
       const out: any[] = [];
       for (const loc of locs) {
         const m = await callRoute<any>(app, ctx, 'GET', '/api/inbox/meta', { locationId: loc.id });
@@ -158,7 +158,7 @@ export const teamInboxToolsModule: Module = {
 
     router.post('/api/mobile/conversations/:id/assign', 'user', async (ctx) => {
       relay(ctx);
-      const loc = ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden'));
       const b = ctx.body ?? {};
       if (b.user_id === undefined && b.team_id === undefined) throw bad('user_id (oder „me“, null) oder team_id angeben');
       return callRoute(app, ctx, 'POST', `${base(ctx.params.id)}/assign`, { locationId: loc.id, body: { ...(b.user_id !== undefined ? { user_id: b.user_id } : {}), ...(b.team_id !== undefined ? { team_id: b.team_id } : {}) } });
@@ -166,7 +166,7 @@ export const teamInboxToolsModule: Module = {
 
     router.post('/api/mobile/conversations/:id/status', 'user', async (ctx) => {
       relay(ctx);
-      const loc = ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden'));
       const b = ctx.body ?? {};
       if (b.status === undefined && b.snooze_until === undefined && b.priority === undefined) throw bad('status, snooze_until oder priority angeben');
       let r: any;
@@ -177,7 +177,7 @@ export const teamInboxToolsModule: Module = {
 
     router.post('/api/mobile/conversations/:id/notes', 'user', async (ctx) => {
       relay(ctx);
-      const loc = ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'conversations', ctx.params.id, 'Konversation nicht gefunden'));
       return callRoute(app, ctx, 'POST', `${base(ctx.params.id)}/notes`, { locationId: loc.id, body: { body: str(ctx.body?.body, 'Notiz', { required: true, max: 10_000 }) } });
     });
   },

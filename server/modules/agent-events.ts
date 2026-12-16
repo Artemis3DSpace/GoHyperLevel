@@ -30,11 +30,11 @@ export interface AgentEventInput {
 
 const clip = (v: unknown, n: number) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : undefined);
 
-export function recordAgentEvent(app: App, locationId: string, e: AgentEventInput) {
+export async function recordAgentEvent(app: App, locationId: string, e: AgentEventInput) {
   if (!locationId || locationId.startsWith('_')) return;
   // The callers clip their texts; anything still oversized is dropped rather than cut into broken JSON.
   const json = JSON.stringify(e.data);
-  app.db.run(
+  await app.db.run(
     'INSERT INTO agent_events (location_id, type, area, user_id, data, at) VALUES (?, ?, ?, ?, ?, ?)',
     locationId,
     e.type,
@@ -44,7 +44,7 @@ export function recordAgentEvent(app: App, locationId: string, e: AgentEventInpu
     now(),
   );
   // Housekeeping every few hundred entries instead of a timer.
-  if (++written % 250 === 0) app.db.run('DELETE FROM agent_events WHERE at < ?', new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString());
+  if (++written % 250 === 0) await app.db.run('DELETE FROM agent_events WHERE at < ?', new Date(Date.now() - KEEP_DAYS * 86_400_000).toISOString());
 }
 let written = 0;
 
@@ -103,13 +103,13 @@ export const agentEventsModule: Module = {
   register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
-    app.services.recordAgentEvent = (loc: string, e: AgentEventInput) => recordAgentEvent(app, loc, e);
+    app.services.recordAgentEvent = async (loc: string, e: AgentEventInput) => (await recordAgentEvent(app, loc, e));
 
-    app.events.on('message.inbound', (e) => {
+    app.events.on('message.inbound', async (e) => {
       const m = (e.data.message ?? {}) as Record<string, any>;
       const c = (e.data.contact ?? {}) as Record<string, any>;
       const name = [c.first_name, c.last_name].filter(Boolean).join(' ') || c.name || c.email || c.phone || '';
-      recordAgentEvent(app, e.locationId, {
+      await recordAgentEvent(app, e.locationId, {
         type: 'message.inbound',
         area: 'conversations',
         data: {
@@ -125,13 +125,13 @@ export const agentEventsModule: Module = {
     });
 
     for (const kind of ['task.created', 'task.updated', 'task.assigned', 'task.commented', 'task.completed']) {
-      app.events.on(kind, (e) => {
+      app.events.on(kind, async (e) => {
         const t = (e.data.task ?? {}) as Record<string, any>;
         if (!t.id || !hasAgentTag(t.tags)) return;
         // Internal reshuffles (dependencies, dates moved by the plan) are no news for an agent.
         if (kind === 'task.updated' && Array.isArray(e.data.changed) && e.data.changed.every((c: string) => ['dependencies', 'dates', 'position', 'sort'].includes(c))) return;
         const comment = (e.data.comment ?? {}) as Record<string, any>;
-        recordAgentEvent(app, e.locationId, {
+        await recordAgentEvent(app, e.locationId, {
           type: 'task.agent',
           area: 'tasks',
           data: {
@@ -149,10 +149,10 @@ export const agentEventsModule: Module = {
       });
     }
 
-    router.get('/api/events', 'location', (ctx) => {
+    router.get('/api/events', 'location', async (ctx) => {
       const loc = ctx.locationId!;
       const sinceRaw = ctx.query.get('since') ?? '';
-      const latest = Number(db.get<{ s: number | null }>('SELECT MAX(seq) AS s FROM agent_events WHERE location_id = ?', loc)?.s ?? 0);
+      const latest = Number((await db.get<{ s: number | null }>('SELECT MAX(seq) AS s FROM agent_events WHERE location_id = ?', loc))?.s ?? 0);
       if (sinceRaw === 'latest') return { events: [], cursor: String(latest), more: false };
       if (sinceRaw && !/^\d{1,15}$/.test(sinceRaw)) throw bad('since: Cursor aus der letzten Antwort oder "latest"');
       const since = Number(sinceRaw || 0);
@@ -167,13 +167,13 @@ export const agentEventsModule: Module = {
       let more = false;
       // Rows the caller may not see still move the cursor, so a restricted agent never re-reads them.
       for (let after = since; ; ) {
-        const rows = db.all<{ seq: number; type: string; area: string | null; user_id: string | null; data: string; at: string }>(
+        const rows = (await db.all<{ seq: number; type: string; area: string | null; user_id: string | null; data: string; at: string }>(
           `SELECT * FROM agent_events WHERE location_id = ? AND seq > ?${types.length ? ` AND type IN (${types.map(() => '?').join(',')})` : ''} ORDER BY seq LIMIT ?`,
           loc,
           after,
           ...types,
           limit + 1,
-        );
+        ));
         if (!rows.length) break;
         for (const r of rows) {
           if (events.length === limit) {

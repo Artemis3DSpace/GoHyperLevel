@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App } from '../core/app.js';
@@ -79,18 +80,18 @@ export function cleanBadge(input: any, cur: Partial<Badge> = {}) {
   return out;
 }
 
-export function badgesOf(app: App, groupId: string): Badge[] {
-  return app.db.all<any>('SELECT * FROM community_badges WHERE group_id = ? ORDER BY position, created_at', groupId).map((r) => parseJson(r, ['rule']) as Badge);
+export async function badgesOf(app: App, groupId: string): Promise<Badge[]> {
+  return (await app.db.all<any>('SELECT * FROM community_badges WHERE group_id = ? ORDER BY position, created_at', groupId)).map((r) => parseJson(r, ['rule']) as Badge);
 }
 
-export function badgeById(app: App, locationId: string, badgeId: string): Badge | undefined {
-  const r = app.db.get<any>('SELECT * FROM community_badges WHERE id = ? AND location_id = ?', badgeId, locationId);
+export async function badgeById(app: App, locationId: string, badgeId: string): Promise<Badge | undefined> {
+  const r = (await app.db.get<any>('SELECT * FROM community_badges WHERE id = ? AND location_id = ?', badgeId, locationId));
   return r ? (parseJson(r, ['rule']) as Badge) : undefined;
 }
 
 /** The number a rule counts for a member (before comparing it with the badge's value). */
-export function statOf(app: App, g: { id: string; location_id: string }, contactId: string, type: RuleType): number {
-  const n = (sql: string, ...p: any[]) => app.db.get<{ n: number }>(sql, ...p)?.n ?? 0;
+export async function statOf(app: App, g: { id: string; location_id: string }, contactId: string, type: RuleType): Promise<number> {
+  const n = async (sql: string, ...p: any[]) => (await app.db.get<{ n: number }>(sql, ...p))?.n ?? 0;
   switch (type) {
     case 'points':
       return memberPoints(app, g.id, contactId);
@@ -109,13 +110,13 @@ export function statOf(app: App, g: { id: string; location_id: string }, contact
     case 'challenges':
       return n('SELECT COUNT(*) AS n FROM community_challenge_members m JOIN community_challenges c ON c.id = m.challenge_id WHERE c.group_id = ? AND m.contact_id = ? AND m.completed_at IS NOT NULL', g.id, contactId);
     case 'days': {
-      const j = app.db.get<{ joined_at: string }>('SELECT joined_at FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId)?.joined_at;
+      const j = (await app.db.get<{ joined_at: string }>('SELECT joined_at FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId))?.joined_at;
       return j ? Math.max(0, Math.floor((Date.now() - Date.parse(j)) / 864e5)) : 0;
     }
     case 'streak': {
-      const tz = app.location(g.location_id)?.timezone || 'Europe/Berlin';
+      const tz = (await app.location(g.location_id))?.timezone || 'Europe/Berlin';
       const today = ymdInTz(new Date(), tz);
-      const days = new Set(app.db.all<{ day: string }>('SELECT day FROM community_active_days WHERE group_id = ? AND contact_id = ? AND day >= ?', g.id, contactId, addDaysYmd(today, -400)).map((r) => r.day));
+      const days = new Set((await app.db.all<{ day: string }>('SELECT day FROM community_active_days WHERE group_id = ? AND contact_id = ? AND day >= ?', g.id, contactId, addDaysYmd(today, -400))).map((r) => r.day));
       let day = days.has(today) ? today : addDaysYmd(today, -1);
       let run = 0;
       while (days.has(day)) {
@@ -135,22 +136,22 @@ export interface Earned {
   reason: string;
 }
 
-export function earnedBy(app: App, groupIds: string[], contactId: string): Earned[] {
+export async function earnedBy(app: App, groupIds: string[], contactId: string): Promise<Earned[]> {
   if (!groupIds.length) return [];
-  return app.db
+  return (await app.db
     .all<any>(
       `SELECT b.*, a.awarded_at, a.reason FROM community_badge_awards a JOIN community_badges b ON b.id = a.badge_id
        WHERE a.contact_id = ? AND b.group_id IN (${groupIds.map(() => '?').join(',')}) ORDER BY a.awarded_at DESC`,
       contactId,
       ...groupIds,
-    )
+    ))
     .map((r) => ({ badge: parseJson(r, ['rule']) as Badge, awarded_at: r.awarded_at, reason: r.reason }));
 }
 
 /** Gives a badge once. Notifies the member, logs it, pays the bonus points and starts workflows. */
-export function awardBadge(app: App, g: any, contactId: string, badge: Badge, by = '', reason = ''): boolean {
-  if (!app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId)) throw new HttpError(409, 'Diese Person ist kein Mitglied der Gruppe');
-  const r = app.db.run('INSERT OR IGNORE INTO community_badge_awards (badge_id, contact_id, location_id, group_id, awarded_at, awarded_by, reason) VALUES (?, ?, ?, ?, ?, ?, ?)', badge.id, contactId, g.location_id, g.id, now(), by, reason.slice(0, 300));
+export async function awardBadge(app: App, g: any, contactId: string, badge: Badge, by = '', reason = ''): Promise<boolean> {
+  if (!(await app.db.get('SELECT 1 FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId))) throw new HttpError(409, 'Diese Person ist kein Mitglied der Gruppe');
+  const r = (await app.db.run('INSERT OR IGNORE INTO community_badge_awards (badge_id, contact_id, location_id, group_id, awarded_at, awarded_by, reason) VALUES (?, ?, ?, ?, ?, ?, ?)', badge.id, contactId, g.location_id, g.id, now(), by, reason.slice(0, 300)));
   if (!r.changes) return false;
   logActivity(app, g.location_id, contactId, 'community.badge', `Abzeichen „${badge.name}“ erhalten (${g.name})`);
   if (badge.points) award(app, g, contactId, badge.points, 'badge', badge.id);
@@ -159,23 +160,23 @@ export function awardBadge(app: App, g: any, contactId: string, badge: Badge, by
   return true;
 }
 
-export function revokeBadge(app: App, badge: Badge, contactId: string): boolean {
-  return app.db.run('DELETE FROM community_badge_awards WHERE badge_id = ? AND contact_id = ?', badge.id, contactId).changes > 0;
+export async function revokeBadge(app: App, badge: Badge, contactId: string): Promise<boolean> {
+  return (await app.db.run('DELETE FROM community_badge_awards WHERE badge_id = ? AND contact_id = ?', badge.id, contactId)).changes > 0;
 }
 
 /** Checks the rule badges of a group for one member and awards what is due. */
-export function evaluateBadges(app: App, g: any, contactId: string): Badge[] {
-  const badges = badgesOf(app, g.id).filter((b) => b.rule.type !== 'manual');
+export async function evaluateBadges(app: App, g: any, contactId: string): Promise<Badge[]> {
+  const badges = (await badgesOf(app, g.id)).filter((b) => b.rule.type !== 'manual');
   if (!badges.length) return [];
-  const have = new Set(app.db.all<{ badge_id: string }>('SELECT badge_id FROM community_badge_awards WHERE contact_id = ? AND group_id = ?', contactId, g.id).map((r) => r.badge_id));
+  const have = new Set((await app.db.all<{ badge_id: string }>('SELECT badge_id FROM community_badge_awards WHERE contact_id = ? AND group_id = ?', contactId, g.id)).map((r) => r.badge_id));
   const cache = new Map<RuleType, number>();
   const got: Badge[] = [];
   for (const b of badges) {
     if (have.has(b.id)) continue;
-    if (!cache.has(b.rule.type)) cache.set(b.rule.type, statOf(app, g, contactId, b.rule.type));
+    if (!cache.has(b.rule.type)) cache.set(b.rule.type, (await statOf(app, g, contactId, b.rule.type)));
     if ((cache.get(b.rule.type) ?? 0) >= b.rule.value) {
       try {
-        if (awardBadge(app, g, contactId, b, '', 'Automatisch')) got.push(b);
+        if ((await awardBadge(app, g, contactId, b, '', 'Automatisch'))) got.push(b);
       } catch {
         /* not a member (any more) */
       }
@@ -241,8 +242,8 @@ export function cleanPerk(input: any, levels: Level[], cur: Partial<Perk> = {}) 
   return out;
 }
 
-export function perksOf(app: App, groupId: string): Perk[] {
-  return app.db.all<Perk>('SELECT * FROM community_perks WHERE group_id = ? ORDER BY level, created_at', groupId);
+export async function perksOf(app: App, groupId: string): Promise<Perk[]> {
+  return (await app.db.all<Perk>('SELECT * FROM community_perks WHERE group_id = ? ORDER BY level, created_at', groupId));
 }
 
 const FILE_TYPES: Record<string, string> = {
@@ -315,32 +316,32 @@ export interface ChannelRule {
   tier_ids: string[];
 }
 
-export function channelRules(app: App, groupId: string): ChannelRule[] {
-  return app.db.all<any>('SELECT * FROM community_channel_rules WHERE group_id = ?', groupId).map((r) => parseJson(r, ['tier_ids']) as ChannelRule);
+export async function channelRules(app: App, groupId: string): Promise<ChannelRule[]> {
+  return (await app.db.all<any>('SELECT * FROM community_channel_rules WHERE group_id = ?', groupId)).map((r) => parseJson(r, ['tier_ids']) as ChannelRule);
 }
 
-export function cleanRule(app: App, g: { id: string; location_id: string }, input: any): { min_level: number; tier_ids: string[] } {
+export async function cleanRule(app: App, g: { id: string; location_id: string }, input: any): Promise<{ min_level: number; tier_ids: string[] }> {
   const levels = groupSettings(g as any).levels.length || 9;
   const lvl = Math.round(Number(input?.min_level ?? 1));
   if (!Number.isFinite(lvl) || lvl < 1 || lvl > Math.max(levels, 9)) throw bad(`Level: 1 bis ${levels}`);
   const tiers: string[] = Array.isArray(input?.tier_ids) ? [...new Set<string>(input.tier_ids.map(String))] : [];
   if (tiers.length) {
-    const ok = new Set(app.db.all<{ id: string }>('SELECT id FROM community_tiers WHERE group_id = ?', g.id).map((r) => r.id));
+    const ok = new Set((await app.db.all<{ id: string }>('SELECT id FROM community_tiers WHERE group_id = ?', g.id)).map((r) => r.id));
     for (const t of tiers) if (!ok.has(t)) throw bad('Eine der Stufen gehört nicht zu dieser Gruppe');
   }
   return { min_level: lvl, tier_ids: tiers };
 }
 
 /** channel id → why this member can't open it (levels and tiers). */
-export function closedByRules(app: App, g: { id: string }, contactId: string): Map<string, string> {
+export async function closedByRules(app: App, g: { id: string }, contactId: string): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const rules = channelRules(app, g.id).filter((r) => r.min_level > 1 || r.tier_ids.length);
+  const rules = (await channelRules(app, g.id)).filter((r) => r.min_level > 1 || r.tier_ids.length);
   if (!rules.length) return out;
-  const lvl = app.db.get<{ level: number }>('SELECT level FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId)?.level ?? 1;
-  const tier = app.db.get<{ tier_id: string | null }>('SELECT tier_id FROM community_memberships WHERE group_id = ? AND contact_id = ?', g.id, contactId)?.tier_id ?? '';
+  const lvl = (await app.db.get<{ level: number }>('SELECT level FROM community_members WHERE group_id = ? AND contact_id = ?', g.id, contactId))?.level ?? 1;
+  const tier = (await app.db.get<{ tier_id: string | null }>('SELECT tier_id FROM community_memberships WHERE group_id = ? AND contact_id = ?', g.id, contactId))?.tier_id ?? '';
   for (const r of rules) {
     if (r.tier_ids.length && !r.tier_ids.includes(tier)) {
-      const names = r.tier_ids.map((t) => app.db.get<{ name: string }>('SELECT name FROM community_tiers WHERE id = ?', t)?.name).filter(Boolean);
+      const names = (await asyncMap(r.tier_ids, async (t) => (await app.db.get<{ name: string }>('SELECT name FROM community_tiers WHERE id = ?', t))?.name)).filter(Boolean);
       out.set(r.channel_id, `Dieser Kanal gehört zu ${names.length > 1 ? 'den Stufen' : 'der Stufe'} ${names.map((n) => `„${n}“`).join(', ')}.`);
     } else if (lvl < r.min_level) {
       out.set(r.channel_id, `Dieser Kanal öffnet sich ab Level ${r.min_level}. Du bist auf Level ${lvl} – sammle Punkte mit Beiträgen, Kommentaren und Check-ins.`);
@@ -351,7 +352,7 @@ export function closedByRules(app: App, g: { id: string }, contactId: string): M
 
 // --- the calendar-month leaderboard ----------------------------------------------------------------------------------------
 
-const tzOf = (app: App, locationId: string) => app.location(locationId)?.timezone || 'Europe/Berlin';
+const tzOf = async (app: App, locationId: string) => (await app.location(locationId))?.timezone || 'Europe/Berlin';
 
 export const monthKeyOf = (at: Date, tz: string) => ymdInTz(at, tz).slice(0, 7);
 export function shiftMonth(key: string, by: number): string {
@@ -364,8 +365,8 @@ export const monthStart = (key: string, tz: string) => zonedToUtc(`${key}-01`, '
 export const MONTHS_DE = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 export const monthLabel = (key: string) => `${MONTHS_DE[Number(key.slice(5, 7)) - 1]} ${key.slice(0, 4)}`;
 
-export function boardBetween(app: App, groupId: string, from: Date, to: Date, limit = 50) {
-  return app.db.all<{ contact_id: string; points: number }>(
+export async function boardBetween(app: App, groupId: string, from: Date, to: Date, limit = 50) {
+  return (await app.db.all<{ contact_id: string; points: number }>(
     `SELECT p.contact_id, SUM(p.points) AS points FROM community_points p
      JOIN community_members m ON m.group_id = p.group_id AND m.contact_id = p.contact_id AND m.banned_at IS NULL
      WHERE p.group_id = ? AND p.created_at >= ? AND p.created_at < ? GROUP BY p.contact_id HAVING SUM(p.points) > 0 ORDER BY points DESC, MIN(p.created_at) LIMIT ?`,
@@ -373,15 +374,15 @@ export function boardBetween(app: App, groupId: string, from: Date, to: Date, li
     from.toISOString(),
     to.toISOString(),
     limit,
-  );
+  ));
 }
 
 export type BoardPeriod = 'week' | 'month' | 'all' | 'last';
 
 /** The ranking for a tab of the leaderboard page: with the monthly reset "month" is the calendar month and "last" the one before. */
-export function boardOf(app: App, g: { id: string; location_id: string }, period: BoardPeriod, limit = 30) {
+export async function boardOf(app: App, g: { id: string; location_id: string }, period: BoardPeriod, limit = 30) {
   if (period === 'last') {
-    const tz = tzOf(app, g.location_id);
+    const tz = (await tzOf(app, g.location_id));
     const key = shiftMonth(monthKeyOf(new Date(), tz), -1);
     return boardBetween(app, g.id, monthStart(key, tz), monthStart(shiftMonth(key, 1), tz), limit);
   }
@@ -389,32 +390,31 @@ export function boardOf(app: App, g: { id: string; location_id: string }, period
 }
 
 /** Writes the final ranking of finished months (once) and tells the top three. */
-export function archiveMonths(app: App, at = new Date()): number {
+export async function archiveMonths(app: App, at = new Date()): Promise<number> {
   let n = 0;
-  for (const g of app.db.all<any>(`SELECT g.* FROM community_groups g JOIN community_ext e ON e.group_id = g.id WHERE g.status = 'active' AND json_extract(e.settings, '$.leaderboard.reset') = 'monthly'`)) {
-    const tz = tzOf(app, g.location_id);
+  for (const g of (await app.db.all<any>(`SELECT g.* FROM community_groups g JOIN community_ext e ON e.group_id = g.id WHERE g.status = 'active' AND json_extract(e.settings, '$.leaderboard.reset') = 'monthly'`))) {
+    const tz = (await tzOf(app, g.location_id));
     const last = shiftMonth(monthKeyOf(at, tz), -1);
-    if (app.db.get('SELECT 1 FROM community_leaderboard_archive WHERE group_id = ? AND month = ?', g.id, last)) continue;
-    const rows = boardBetween(app, g.id, monthStart(last, tz), monthStart(shiftMonth(last, 1), tz), 10);
-    app.db.run('INSERT OR IGNORE INTO community_leaderboard_archive (group_id, location_id, month, rows, created_at) VALUES (?, ?, ?, ?, ?)', g.id, g.location_id, last, JSON.stringify(rows), now());
+    if ((await app.db.get('SELECT 1 FROM community_leaderboard_archive WHERE group_id = ? AND month = ?', g.id, last))) continue;
+    const rows = (await boardBetween(app, g.id, monthStart(last, tz), monthStart(shiftMonth(last, 1), tz), 10));
+    await app.db.run('INSERT OR IGNORE INTO community_leaderboard_archive (group_id, location_id, month, rows, created_at) VALUES (?, ?, ?, ?, ?)', g.id, g.location_id, last, JSON.stringify(rows), now());
     n++;
-    rows.slice(0, 3).forEach((r, i) => notify(app, g, [r.contact_id], { kind: 'level', text: `${['🥇', '🥈', '🥉'][i]} Platz ${i + 1} im ${monthLabel(last)} – ${r.points} Punkte. Glückwunsch!` }));
+    (await asyncForEach(rows.slice(0, 3), (r, i) => notify(app, g, [r.contact_id], { kind: 'level', text: `${['🥇', '🥈', '🥉'][i]} Platz ${i + 1} im ${monthLabel(last)} – ${r.points} Punkte. Glückwunsch!` })));
   }
   return n;
 }
 
-export function archiveOf(app: App, groupId: string) {
-  return app.db.all<any>('SELECT month, rows, created_at FROM community_leaderboard_archive WHERE group_id = ? ORDER BY month DESC LIMIT 24', groupId).map((r) => parseJson(r, ['rows']));
+export async function archiveOf(app: App, groupId: string) {
+  return (await app.db.all<any>('SELECT month, rows, created_at FROM community_leaderboard_archive WHERE group_id = ? ORDER BY month DESC LIMIT 24', groupId)).map((r) => parseJson(r, ['rows']));
 }
 
 /** What opens at a level: courses, channels, perks – for the overview boxes. */
-export function unlocksAt(app: App, g: any, level: number): { courses: string[]; channels: string[]; perks: Perk[] } {
+export async function unlocksAt(app: App, g: any, level: number): Promise<{ courses: string[]; channels: string[]; perks: Perk[] }> {
   const s = groupSettings(g);
-  const courses = s.level_unlocks.filter((u) => u.level === level).map((u) => app.db.get<{ title: string }>('SELECT title FROM courses WHERE id = ?', u.course_id)?.title).filter((x): x is string => !!x);
-  const channels = channelRules(app, g.id)
-    .filter((r) => r.min_level === level)
-    .map((r) => app.db.get<{ name: string; emoji: string }>('SELECT name, emoji FROM community_channels WHERE id = ?', r.channel_id))
+  const courses = (await asyncMap(s.level_unlocks.filter((u) => u.level === level), async (u) => (await app.db.get<{ title: string }>('SELECT title FROM courses WHERE id = ?', u.course_id))?.title)).filter((x): x is string => !!x);
+  const channels = (await asyncMap((await channelRules(app, g.id))
+    .filter((r) => r.min_level === level), async (r) => (await app.db.get<{ name: string; emoji: string }>('SELECT name, emoji FROM community_channels WHERE id = ?', r.channel_id))))
     .filter((c): c is { name: string; emoji: string } => !!c)
     .map((c) => `${c.emoji ? `${c.emoji} ` : ''}${c.name}`);
-  return { courses, channels, perks: perksOf(app, g.id).filter((p) => p.level === level) };
+  return { courses, channels, perks: (await perksOf(app, g.id)).filter((p) => p.level === level) };
 }

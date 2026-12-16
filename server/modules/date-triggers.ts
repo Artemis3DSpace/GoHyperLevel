@@ -22,16 +22,16 @@ export function occurrenceToday(base: string, offsetDays: number, yearly: boolea
 }
 
 export async function runDateTriggers(app: Parameters<Module['register']>[0], at = new Date()) {
-  const flows = parseRows(app.db.all(`SELECT * FROM workflows WHERE status = 'active' AND json_extract(trigger, '$.type') = 'date.reached'`), ['steps', 'trigger', 'settings']);
+  const flows = parseRows((await app.db.all(`SELECT * FROM workflows WHERE status = 'active' AND json_extract(trigger, '$.type') = 'date.reached'`)), ['steps', 'trigger', 'settings']);
   let started = 0;
   for (const wf of flows) {
     const c = wf.trigger.config ?? {};
     const field = String(c.field || 'date_of_birth');
-    const loc = app.location(wf.location_id);
+    const loc = (await app.location(wf.location_id));
     if (!loc) continue;
     const tz = loc.timezone || 'Europe/Berlin';
     const time = /^\d{2}:\d{2}$/.test(c.time ?? '') ? c.time : '09:00';
-    const seen = app.db.get<{ at: string }>('SELECT at FROM date_trigger_seen WHERE workflow_id = ?', wf.id)?.at;
+    const seen = (await app.db.get<{ at: string }>('SELECT at FROM date_trigger_seen WHERE workflow_id = ?', wf.id))?.at;
     const days = dueDays(at, tz, time, seen, wf.updated_at);
     const yearly = c.yearly ?? field === 'date_of_birth';
     const key = field.startsWith('custom.') ? field.slice(7) : null;
@@ -40,8 +40,8 @@ export async function runDateTriggers(app: Parameters<Module['register']>[0], at
         ? []
         : parseRows(
             key
-              ? app.db.all(`SELECT * FROM contacts WHERE location_id = ? AND COALESCE(json_extract(custom, ?), '') != ''`, wf.location_id, `$.${key}`)
-              : app.db.all(`SELECT * FROM contacts WHERE location_id = ? AND COALESCE(date_of_birth, '') != ''`, wf.location_id),
+              ? (await app.db.all(`SELECT * FROM contacts WHERE location_id = ? AND COALESCE(json_extract(custom, ?), '') != ''`, wf.location_id, `$.${key}`))
+              : (await app.db.all(`SELECT * FROM contacts WHERE location_id = ? AND COALESCE(date_of_birth, '') != ''`, wf.location_id)),
             ['tags', 'custom'],
           );
     for (const { day, late } of days) {
@@ -53,17 +53,17 @@ export async function runDateTriggers(app: Parameters<Module['register']>[0], at
         const occ = base && occurrenceToday(base, Number(c.offset_days) || 0, !!yearly, day);
         if (!occ) continue;
         // one run per contact and occurrence (the date in its year) – also when a day is caught up
-        const fresh = app.db.run('INSERT OR IGNORE INTO date_trigger_fires (workflow_id, contact_id, occurrence, created_at) VALUES (?, ?, ?, ?)', wf.id, contact.id, occ, at.toISOString()).changes;
+        const fresh = (await app.db.run('INSERT OR IGNORE INTO date_trigger_fires (workflow_id, contact_id, occurrence, created_at) VALUES (?, ?, ?, ?)', wf.id, contact.id, occ, at.toISOString())).changes;
         if (!fresh) continue;
         // Yearly triggers must be able to start again next year.
-        const rid = startWorkflow(app, yearly ? { ...wf, settings: { ...wf.settings, allow_reentry: true } } : wf, contact.id, { date: occ, field, ...(late ? { late_days: late } : {}) });
+        const rid = (await startWorkflow(app, yearly ? { ...wf, settings: { ...wf.settings, allow_reentry: true } } : wf, contact.id, { date: occ, field, ...(late ? { late_days: late } : {}) }));
         if (rid) {
           started++;
           await processRun(app, rid);
         }
       }
     }
-    app.db.run('INSERT INTO date_trigger_seen (workflow_id, at) VALUES (?, ?) ON CONFLICT(workflow_id) DO UPDATE SET at = excluded.at', wf.id, at.toISOString());
+    await app.db.run('INSERT INTO date_trigger_seen (workflow_id, at) VALUES (?, ?) ON CONFLICT(workflow_id) DO UPDATE SET at = excluded.at', wf.id, at.toISOString());
   }
   return started;
 }
@@ -97,7 +97,7 @@ export const dateTriggersModule: Module = {
       // plenty – without this the table grew by one row per contact, workflow and year for ever.
       if (Date.now() - pruned > 864e5) {
         pruned = Date.now();
-        app.db.run('DELETE FROM date_trigger_fires WHERE created_at < ?', new Date(Date.now() - 400 * 864e5).toISOString());
+        await app.db.run('DELETE FROM date_trigger_fires WHERE created_at < ?', new Date(Date.now() - 400 * 864e5).toISOString());
       }
     });
   },

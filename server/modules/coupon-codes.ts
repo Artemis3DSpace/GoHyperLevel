@@ -29,9 +29,9 @@ export interface IssueInput {
   workflowId?: string | null;
 }
 
-export function issueCodes(app: App, locationId: string, i: IssueInput): { codes: string[]; expires_at: string | null; product: { id: string; name: string } } {
+export async function issueCodes(app: App, locationId: string, i: IssueInput): Promise<{ codes: string[]; expires_at: string | null; product: { id: string; name: string } }> {
   const { db } = app;
-  const p = db.get<any>('SELECT id, name, recurring FROM products WHERE id = ? AND location_id = ?', i.productId, locationId);
+  const p = (await db.get<any>('SELECT id, name, recurring FROM products WHERE id = ? AND location_id = ?', i.productId, locationId));
   if (!p) throw notFound('Produkt nicht gefunden');
   if (p.recurring) throw bad('Rabattcodes gehen nur für Einmal-Produkte');
   const value = Math.round(i.value);
@@ -46,16 +46,16 @@ export function issueCodes(app: App, locationId: string, i: IssueInput): { codes
     .toUpperCase()
     .replace(/[^A-Z0-9]/g, '')
     .slice(0, 12);
-  if (i.contactId && !getContact(app, locationId, i.contactId)) throw notFound('Kontakt nicht gefunden');
+  if (i.contactId && !(await getContact(app, locationId, i.contactId))) throw notFound('Kontakt nicht gefunden');
   const codes: string[] = [];
-  db.tx(() => {
+  await db.tx(async () => {
     for (let n = 0; n < count; n++) {
       let code = '';
-      for (let tries = 0; tries < 20 && (!code || db.get('SELECT 1 FROM buy_coupons WHERE product_id = ? AND code = ?', p.id, code)); tries++)
+      for (let tries = 0; tries < 20 && (!code || (await db.get('SELECT 1 FROM buy_coupons WHERE product_id = ? AND code = ?', p.id, code))); tries++)
         code = `${prefix ? `${prefix}-` : ''}${Array.from({ length: 8 }, () => ALPHABET[randomInt(ALPHABET.length)]).join('')}`;
       const cid = id();
-      db.insert('buy_coupons', { id: cid, location_id: locationId, product_id: p.id, code, kind: i.kind, value, max_uses: 1, expires_at: expires, active: 1, created_at: now() });
-      db.insert('coupon_issues', { id: id(), location_id: locationId, coupon_id: cid, contact_id: i.contactId ?? null, source: i.source, workflow_id: i.workflowId ?? null, created_at: now() });
+      await db.insert('buy_coupons', { id: cid, location_id: locationId, product_id: p.id, code, kind: i.kind, value, max_uses: 1, expires_at: expires, active: 1, created_at: now() });
+      await db.insert('coupon_issues', { id: id(), location_id: locationId, coupon_id: cid, contact_id: i.contactId ?? null, source: i.source, workflow_id: i.workflowId ?? null, created_at: now() });
       codes.push(code);
     }
   });
@@ -112,9 +112,9 @@ export const couponCodesModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...COUPON_TOOLS];
 
-    router.post('/api/coupon-codes', 'location', (ctx) => {
+    router.post('/api/coupon-codes', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      return issueCodes(app, ctx.locationId, {
+      return (await issueCodes(app, ctx.locationId, {
         productId: str(b.product_id, 'Produkt', { required: true, max: 64 }),
         kind: b.kind === 'amount' ? 'amount' : 'percent',
         value: num(b.value, 0),
@@ -123,18 +123,18 @@ export const couponCodesModule: Module = {
         count: num(b.count, 1),
         contactId: b.contact_id ? String(b.contact_id) : null,
         source: b.source === 'mcp' ? 'mcp' : 'api',
-      });
+      }));
     });
-    router.get('/api/coupon-codes', 'location', (ctx) => {
+    router.get('/api/coupon-codes', 'location', async (ctx) => {
       const product = ctx.query.get('product_id');
-      return db.all(
+      return (await db.all(
         `SELECT c.id, c.code, c.kind, c.value, c.uses, c.max_uses, c.expires_at, c.active, c.product_id, p.name AS product_name, i.contact_id, i.source, i.workflow_id, i.created_at,
                 k.first_name, k.last_name, k.email
          FROM coupon_issues i JOIN buy_coupons c ON c.id = i.coupon_id JOIN products p ON p.id = c.product_id LEFT JOIN contacts k ON k.id = i.contact_id
          WHERE i.location_id = ? ${product ? 'AND c.product_id = ?' : ''} ORDER BY i.created_at DESC LIMIT 1000`,
         ctx.locationId,
         ...(product ? [product] : []),
-      ).map((r: any) => ({ ...r, active: !!r.active, used: r.uses >= (r.max_uses ?? 1) }));
+      )).map((r: any) => ({ ...r, active: !!r.active, used: r.uses >= (r.max_uses ?? 1) }));
     });
 
     const step: ActionDef = {
@@ -156,9 +156,9 @@ export const couponCodesModule: Module = {
         keywords: 'gutschein rabatt code coupon einmalig persönlich geburtstag rückgewinnung',
         sample: { product_id: '', kind: 'percent', value: 10, valid_days: 30, prefix: 'DANKE' },
       },
-      run: (run, s, vars) => {
+      run: async (run, s, vars) => {
         if (!run.contact_id) throw new Error('Kein Kontakt im Lauf');
-        const r = issueCodes(app, run.location_id, {
+        const r = (await issueCodes(app, run.location_id, {
           productId: String(s.product_id ?? ''),
           kind: s.kind === 'amount' ? 'amount' : 'percent',
           value: Number(text(s.value, vars)),
@@ -167,8 +167,8 @@ export const couponCodesModule: Module = {
           contactId: run.contact_id,
           source: 'workflow',
           workflowId: run.workflow_id,
-        });
-        const loc = app.location(run.location_id);
+        }));
+        const loc = (await app.location(run.location_id));
         const expires = r.expires_at ? new Date(r.expires_at).toLocaleDateString('de-DE', { timeZone: loc?.timezone || 'Europe/Berlin' }) : '';
         return { result: `Code ${r.codes[0]} für „${r.product.name}“`, vars: { coupon_code: r.codes[0], coupon_expires: expires } };
       },

@@ -25,7 +25,7 @@ export const helpdeskSlaModule: Module = {
     /** One pass over running timers; exported for tests via app.services.helpdeskSlaTick. */
     const tick = async (at = new Date()) => {
       const iso = at.toISOString();
-      const rows = db.all(
+      const rows = (await db.all(
         `SELECT * FROM tickets WHERE status_kind IN ('new','open','waiting') AND merged_into IS NULL AND (
            (first_response_at IS NULL AND first_response_warn_at <= ? AND sla_first_state = '') OR
            (first_response_at IS NULL AND first_response_due_at <= ? AND sla_first_state != 'breached') OR
@@ -36,7 +36,7 @@ export const helpdeskSlaModule: Module = {
         iso,
         iso,
         iso,
-      );
+      ));
       const out: { ticketId: string; kind: string; type: string }[] = [];
       for (const t of rows) {
         const changes: [kind: 'first_response' | 'resolution', type: 'warning' | 'breached', due: string][] = [];
@@ -49,14 +49,14 @@ export const helpdeskSlaModule: Module = {
           else if (t.resolution_warn_at && t.resolution_warn_at <= iso && !t.sla_resolution_state) changes.push(['resolution', 'warning', t.resolution_due_at]);
         }
         if (!changes.length) continue;
-        const s = loadHelpdeskSettings(app, t.location_id);
+        const s = (await loadHelpdeskSettings(app, t.location_id));
         for (const [kind, type, due] of changes) {
           const col = kind === 'first_response' ? 'sla_first_state' : 'sla_resolution_state';
           // Claim the transition so a parallel tick can't fire it twice.
-          if (!db.run(`UPDATE tickets SET ${col} = ? WHERE id = ? AND ${col} != ?${type === 'warning' ? ` AND ${col} = ''` : ''}`, type, t.id, type).changes) continue;
+          if (!(await db.run(`UPDATE tickets SET ${col} = ? WHERE id = ? AND ${col} != ?${type === 'warning' ? ` AND ${col} = ''` : ''}`, type, t.id, type)).changes) continue;
           const label = `${KIND_LABEL[kind]}: SLA ${type === 'warning' ? 'due soon' : 'breached'}`;
           addTicketEvent(app, t, type === 'warning' ? 'sla_warning' : 'sla_breached', { body: label, data: { kind, due } });
-          const fresh = getTicketRow(app, t.location_id, t.id);
+          const fresh = (await getTicketRow(app, t.location_id, t.id));
           app.events.emit(t.location_id, `sla.${type}`, { contactId: fresh.contact_id, ticketId: fresh.id, ticket: ticketBrief(app, fresh), slaKind: kind, dueAt: due });
           out.push({ ticketId: t.id, kind, type });
           if (type === 'warning' && fresh.owner_id) {
@@ -66,13 +66,13 @@ export const helpdeskSlaModule: Module = {
           // Built-in escalation (more via workflows on sla.breached).
           if (s.sla.raise_priority_on_breach && fresh.priority !== 'dringend') {
             const p = raisePriority(fresh.priority);
-            db.run('UPDATE tickets SET priority = ?, updated_at = ? WHERE id = ?', p, now(), fresh.id);
+            await db.run('UPDATE tickets SET priority = ?, updated_at = ? WHERE id = ?', p, now(), fresh.id);
             addTicketEvent(app, fresh, 'priority', { body: `Priority: ${PRIORITY_LABELS[fresh.priority as keyof typeof PRIORITY_LABELS] ?? fresh.priority} → ${PRIORITY_LABELS[p] ?? p} (SLA breached)`, data: { from: fresh.priority, to: p, via: 'sla' } });
           }
-          if (s.sla.breach_team_id && fresh.team_id !== s.sla.breach_team_id && db.get('SELECT 1 FROM helpdesk_teams WHERE id = ? AND location_id = ?', s.sla.breach_team_id, t.location_id)) {
+          if (s.sla.breach_team_id && fresh.team_id !== s.sla.breach_team_id && (await db.get('SELECT 1 FROM helpdesk_teams WHERE id = ? AND location_id = ?', s.sla.breach_team_id, t.location_id))) {
             updateTicket(app, t.location_id, fresh.id, { team_id: s.sla.breach_team_id, owner_id: 'round_robin' }, { via: 'sla' });
           }
-          const owner = fresh.owner_id ? db.get('SELECT id, email FROM users WHERE id = ?', fresh.owner_id) : undefined;
+          const owner = fresh.owner_id ? (await db.get('SELECT id, email FROM users WHERE id = ?', fresh.owner_id)) : undefined;
           if (s.sla.notify_owner) {
             const text = `${label}\n\n#${fresh.number} ${fresh.subject}\n${app.baseUrl()}/app/tickets/${fresh.id}`;
             if (owner?.email) await notifyTeam(app, t.location_id, `SLA breached: Ticket #${fresh.number}`, text, owner.email).catch(() => undefined);
@@ -86,20 +86,20 @@ export const helpdeskSlaModule: Module = {
       return out;
     };
     app.services.helpdeskSlaTick = tick;
-    app.onTick(() => tick().then(() => undefined));
+    app.onTick(async () => tick().then(() => undefined));
 
     // --- dashboard -----------------------------------------------------------------------------------
-    router.get('/api/helpdesk/dashboard', 'location', (ctx) => {
+    router.get('/api/helpdesk/dashboard', 'location', async (ctx) => {
       const loc = ctx.locationId;
       const days = Math.min(365, Math.max(7, Math.round(num(ctx.query.get('days'), 30))));
-      const tz = validTz(app.location(loc)?.timezone || 'Europe/Berlin');
+      const tz = validTz((await app.location(loc))?.timezone || 'Europe/Berlin');
       const today = ymdInTz(new Date(), tz);
       const startYmd = addDaysYmd(today, -(days - 1));
       const from = zonedToUtc(startYmd, '00:00', tz).toISOString();
       const at = now();
-      const pipelines = ticketPipelines(app, loc);
+      const pipelines = (await ticketPipelines(app, loc));
       const stageName = new Map(pipelines.flatMap((p) => p.stages.map((s) => [`${p.id}:${s.id}`, s.name] as const)));
-      const openRows = db.all(`SELECT pipeline_id, stage_id, priority, owner_id, COUNT(*) AS n FROM tickets WHERE location_id = ? AND status_kind IN ('new','open','waiting') AND merged_into IS NULL GROUP BY pipeline_id, stage_id, priority, owner_id`, loc);
+      const openRows = (await db.all(`SELECT pipeline_id, stage_id, priority, owner_id, COUNT(*) AS n FROM tickets WHERE location_id = ? AND status_kind IN ('new','open','waiting') AND merged_into IS NULL GROUP BY pipeline_id, stage_id, priority, owner_id`, loc));
       const byStatus = new Map<string, number>();
       const byPriority: Record<string, number> = Object.fromEntries(PRIORITIES.map((p) => [p, 0]));
       const byOwner = new Map<string, number>();
@@ -111,15 +111,15 @@ export const helpdeskSlaModule: Module = {
         byOwner.set(r.owner_id ?? '', (byOwner.get(r.owner_id ?? '') ?? 0) + r.n);
         openTotal += r.n;
       }
-      const agents = new Map(agentsOf(app, loc).map((a) => [a.id, a.name]));
-      const count = (sql: string, ...p: any[]) => db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM tickets t WHERE t.location_id = ? AND ${sql}`, loc, ...p)!.n;
+      const agents = new Map((await agentsOf(app, loc)).map((a) => [a.id, a.name]));
+      const count = async (sql: string, ...p: any[]) => (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM tickets t WHERE t.location_id = ? AND ${sql}`, loc, ...p))!.n;
       const sqlNow = (s: string) => s.replace(/@now/g, '?');
       const nowParams = (s: string) => (s.match(/@now/g) ?? []).map(() => at);
       const openSql = `t.status_kind IN ('new','open','waiting') AND t.merged_into IS NULL`;
       const breached = count(`${openSql} AND ${sqlNow(SLA_BREACHED_SQL)}`, ...nowParams(SLA_BREACHED_SQL));
       const warning = count(`${openSql} AND NOT ${sqlNow(SLA_BREACHED_SQL)} AND ${sqlNow(SLA_WARNING_SQL)}`, ...nowParams(SLA_BREACHED_SQL), ...nowParams(SLA_WARNING_SQL));
 
-      const period = db.all(`SELECT created_at, first_response_at, first_response_due_at, resolved_at, resolution_due_at, sla_first_state, sla_resolution_state, csat_score FROM tickets WHERE location_id = ? AND merged_into IS NULL AND created_at >= ?`, loc, from);
+      const period = (await db.all(`SELECT created_at, first_response_at, first_response_due_at, resolved_at, resolution_due_at, sla_first_state, sla_resolution_state, csat_score FROM tickets WHERE location_id = ? AND merged_into IS NULL AND created_at >= ?`, loc, from));
       const minutes = (a: string, b: string) => (Date.parse(b) - Date.parse(a)) / 60000;
       const avg = (xs: number[]) => (xs.length ? Math.round(xs.reduce((s, x) => s + x, 0) / xs.length) : null);
       const firstTimes = period.filter((r) => r.first_response_at).map((r) => minutes(r.created_at, r.first_response_at));
@@ -135,7 +135,7 @@ export const helpdeskSlaModule: Module = {
         return { met, missed, pct: met + missed ? Math.round((met / (met + missed)) * 100) : null };
       };
       // Backlog per day: tickets open at the end of each local day.
-      const life = db.all(`SELECT created_at, resolved_at FROM tickets WHERE location_id = ? AND merged_into IS NULL AND (resolved_at IS NULL OR resolved_at >= ?)`, loc, from);
+      const life = (await db.all(`SELECT created_at, resolved_at FROM tickets WHERE location_id = ? AND merged_into IS NULL AND (resolved_at IS NULL OR resolved_at >= ?)`, loc, from));
       const trend = [] as { day: string; created: number; resolved: number; backlog: number }[];
       for (let i = 0; i < days; i++) {
         const day = addDaysYmd(startYmd, i);
@@ -148,7 +148,7 @@ export const helpdeskSlaModule: Module = {
           backlog: life.filter((r) => r.created_at < end && (!r.resolved_at || r.resolved_at >= end)).length,
         });
       }
-      const csatRows = db.all(`SELECT csat_score FROM tickets WHERE location_id = ? AND csat_score IS NOT NULL AND csat_at >= ?`, loc, from);
+      const csatRows = (await db.all(`SELECT csat_score FROM tickets WHERE location_id = ? AND csat_score IS NOT NULL AND csat_at >= ?`, loc, from));
       const dist = [1, 2, 3, 4, 5].map((s) => csatRows.filter((r) => r.csat_score === s).length);
       return {
         days,
@@ -171,13 +171,13 @@ export const helpdeskSlaModule: Module = {
     });
 
     /** Who has how much: open, overdue, urgent per person (and unassigned). */
-    router.get('/api/helpdesk/workload', 'location', (ctx) => {
+    router.get('/api/helpdesk/workload', 'location', async (ctx) => {
       const loc = ctx.locationId;
       const at = now();
       const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
       const breachedSql = SLA_BREACHED_SQL.replace(/@now/g, '?');
       const nBreach = (SLA_BREACHED_SQL.match(/@now/g) ?? []).length;
-      const rows = db.all(
+      const rows = (await db.all(
         `SELECT t.owner_id,
            SUM(CASE WHEN t.status_kind IN ('new','open','waiting') THEN 1 ELSE 0 END) AS open,
            SUM(CASE WHEN t.status_kind = 'waiting' THEN 1 ELSE 0 END) AS waiting,
@@ -188,11 +188,11 @@ export const helpdeskSlaModule: Module = {
         ...Array(nBreach).fill(at),
         weekAgo,
         loc,
-      );
+      ));
       const byOwner = new Map(rows.map((r) => [r.owner_id ?? '', r]));
       const zero = { open: 0, waiting: 0, urgent: 0, overdue: 0, resolved_week: 0 };
-      const teams = db.all('SELECT id, name, members FROM helpdesk_teams WHERE location_id = ?', loc);
-      const people = agentsOf(app, loc).map((a) => {
+      const teams = (await db.all('SELECT id, name, members FROM helpdesk_teams WHERE location_id = ?', loc));
+      const people = (await agentsOf(app, loc)).map((a) => {
         const r = byOwner.get(a.id) ?? zero;
         return { owner_id: a.id, name: a.name, email: a.email, teams: teams.filter((tm) => JSON.parse(tm.members || '[]').includes(a.id)).map((tm) => tm.name), open: r.open ?? 0, waiting: r.waiting ?? 0, urgent: r.urgent ?? 0, overdue: r.overdue ?? 0, resolved_week: r.resolved_week ?? 0 };
       });

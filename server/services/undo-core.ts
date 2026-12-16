@@ -68,12 +68,12 @@ const fkCache = new WeakMap<Db, Map<string, Fk[]>>();
 
 const ident = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
-export function tableMeta(db: Db, table: string): TableMeta {
+export async function tableMeta(db: Db, table: string): Promise<TableMeta> {
   let m = metaCache.get(db);
   if (!m) metaCache.set(db, (m = new Map()));
   let t = m.get(table);
   if (!t) {
-    const info = db.all<{ name: string; pk: number }>(`PRAGMA table_info(${ident(table)})`);
+    const info = await db.tableInfo(table);
     t = { cols: info.map((c) => c.name), pk: info.filter((c) => c.pk > 0).sort((a, b) => a.pk - b.pk).map((c) => c.name) };
     m.set(table, t);
   }
@@ -81,13 +81,13 @@ export function tableMeta(db: Db, table: string): TableMeta {
 }
 
 /** Tables that point at `table` with a foreign key (and what happens to them when a row is deleted). */
-export function fkChildren(db: Db, table: string): Fk[] {
+export async function fkChildren(db: Db, table: string): Promise<Fk[]> {
   let m = fkCache.get(db);
   if (!m) {
     m = new Map();
     fkCache.set(db, m);
-    for (const { name } of db.all<{ name: string }>(`SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%'`)) {
-      for (const fk of db.all<{ table: string; from: string; to: string | null; on_delete: string }>(`PRAGMA foreign_key_list(${ident(name)})`)) {
+    for (const { name } of await db.all<{ name: string }>('SELECT tablename AS name FROM pg_tables WHERE schemaname = ?', db.schema)) {
+      for (const fk of await db.foreignKeyList(name)) {
         const list = m.get(fk.table) ?? [];
         list.push({ child: name, from: fk.from, to: fk.to, onDelete: String(fk.on_delete).toUpperCase() });
         m.set(fk.table, list);
@@ -131,7 +131,7 @@ export const NEVER_KEEP = new Set(['member_sessions', 'member_login_tokens', 'se
  * The rows the database removes (CASCADE) or detaches (SET NULL) when `rows` of `table` are deleted,
  * found by walking the foreign keys breadth first (so parents come before their children).
  */
-export function collectKids(db: Db, table: string, rows: Row[], skip: Set<string> = NEVER_KEEP): { kids: Record<string, Row[]>; nulls: NullRef[] } {
+export async function collectKids(db: Db, table: string, rows: Row[], skip: Set<string> = NEVER_KEEP): Promise<{ kids: Record<string, Row[]>; nulls: NullRef[] }> {
   const kids: Record<string, Row[]> = {};
   const nulls: NullRef[] = [];
   const seen = new Map<string, Set<string>>();
@@ -143,24 +143,24 @@ export function collectKids(db: Db, table: string, rows: Row[], skip: Set<string
     s.add(k);
     return true;
   };
-  for (const r of rows) mark(table, tableMeta(db, table).pk, r);
+  for (const r of rows) mark(table, (await tableMeta(db, table)).pk, r);
   let total = 0;
   let bytes = 0;
   let level: { table: string; rows: Row[] }[] = [{ table, rows }];
   while (level.length) {
     const next: { table: string; rows: Row[] }[] = [];
     for (const { table: parent, rows: prows } of level) {
-      const parentPk = tableMeta(db, parent).pk;
-      for (const fk of fkChildren(db, parent)) {
+      const parentPk = (await tableMeta(db, parent)).pk;
+      for (const fk of (await fkChildren(db, parent))) {
         if (skip.has(fk.child) || (fk.onDelete !== 'CASCADE' && fk.onDelete !== 'SET NULL')) continue;
         const refCol = fk.to ?? parentPk[0];
         const vals = [...new Set(prows.map((r) => r[refCol]).filter((v) => v !== null && v !== undefined))];
         if (!vals.length) continue;
-        const cm = tableMeta(db, fk.child);
+        const cm = (await tableMeta(db, fk.child));
         for (const part of chunks(vals)) {
           const marks = part.map(() => '?').join(',');
           if (fk.onDelete === 'CASCADE') {
-            const found = db.all(`SELECT * FROM ${ident(fk.child)} WHERE ${ident(fk.from)} IN (${marks})`, ...(part as any[]));
+            const found = (await db.all(`SELECT * FROM ${ident(fk.child)} WHERE ${ident(fk.from)} IN (${marks})`, ...(part as any[])));
             const fresh = found.filter((r) => mark(fk.child, cm.pk, r));
             if (!fresh.length) continue;
             total += fresh.length;
@@ -170,7 +170,7 @@ export function collectKids(db: Db, table: string, rows: Row[], skip: Set<string
             next.push({ table: fk.child, rows: fresh });
           } else {
             const idCols = cm.pk.length ? cm.pk : ['rowid'];
-            const found = db.all(`SELECT ${idCols.map(ident).join(', ')}, ${ident(fk.from)} AS __v FROM ${ident(fk.child)} WHERE ${ident(fk.from)} IN (${marks})`, ...(part as any[]));
+            const found = (await db.all(`SELECT ${idCols.map(ident).join(', ')}, ${ident(fk.from)} AS __v FROM ${ident(fk.child)} WHERE ${ident(fk.from)} IN (${marks})`, ...(part as any[])));
             total += found.length;
             if (total > LIMITS.rows) throw new TooBig();
             for (const r of found) nulls.push({ table: fk.child, pk: Object.fromEntries(idCols.map((c) => [c, r[c]])), col: fk.from, value: r.__v });
@@ -186,50 +186,50 @@ export function collectKids(db: Db, table: string, rows: Row[], skip: Set<string
 // --- writing rows back ------------------------------------------------------------------------------------------
 
 /** Insert the row, or update it when its key exists (never REPLACE: that would delete – and cascade – first). */
-export function upsertRow(db: Db, table: string, row: Row, only?: string[]) {
-  const meta = tableMeta(db, table);
+export async function upsertRow(db: Db, table: string, row: Row, only?: string[]) {
+  const meta = (await tableMeta(db, table));
   const cols = Object.keys(row).filter((c) => meta.cols.includes(c) && (!only || only.includes(c) || meta.pk.includes(c)));
   if (!cols.length) return;
   const values = cols.map((c) => (row[c] === undefined ? null : row[c])) as any[];
   const sets = cols.filter((c) => !meta.pk.includes(c));
   const conflict = meta.pk.length ? ` ON CONFLICT(${meta.pk.map(ident).join(', ')}) DO ${sets.length ? `UPDATE SET ${sets.map((c) => `${ident(c)} = excluded.${ident(c)}`).join(', ')}` : 'NOTHING'}` : '';
-  db.run(`INSERT INTO ${ident(table)} (${cols.map(ident).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})${conflict}`, ...values);
+  await db.run(`INSERT INTO ${ident(table)} (${cols.map(ident).join(', ')}) VALUES (${cols.map(() => '?').join(', ')})${conflict}`, ...values);
 }
 
 /** Sets some columns of an existing row (found by its primary key). */
-export function updateRow(db: Db, table: string, row: Row, cols: string[]) {
-  const meta = tableMeta(db, table);
+export async function updateRow(db: Db, table: string, row: Row, cols: string[]) {
+  const meta = (await tableMeta(db, table));
   const sets = cols.filter((c) => meta.cols.includes(c) && !meta.pk.includes(c));
   if (!sets.length || !meta.pk.length) return;
-  db.run(`UPDATE ${ident(table)} SET ${sets.map((c) => `${ident(c)} = ?`).join(', ')} WHERE ${meta.pk.map((c) => `${ident(c)} = ?`).join(' AND ')}`, ...(sets.map((c) => row[c] ?? null) as any[]), ...(meta.pk.map((c) => row[c]) as any[]));
+  await db.run(`UPDATE ${ident(table)} SET ${sets.map((c) => `${ident(c)} = ?`).join(', ')} WHERE ${meta.pk.map((c) => `${ident(c)} = ?`).join(' AND ')}`, ...(sets.map((c) => row[c] ?? null) as any[]), ...(meta.pk.map((c) => row[c]) as any[]));
 }
 
 /** Puts a part (a small related set) back: `replace` makes the set exactly the snapshotted one, `patch` sets columns of existing rows. */
-export function applyPart(db: Db, part: PartData, where: { sql: string; params: unknown[] } | undefined) {
+export async function applyPart(db: Db, part: PartData, where: { sql: string; params: unknown[] } | undefined) {
   if (part.mode === 'patch') {
-    const meta = tableMeta(db, part.table);
+    const meta = (await tableMeta(db, part.table));
     for (const raw of part.rows) {
       const row = decodeRow(raw);
       const sets = (part.cols ?? Object.keys(row)).filter((c) => !part.pk.includes(c) && meta.cols.includes(c));
       if (!sets.length) continue;
-      db.run(`UPDATE ${ident(part.table)} SET ${sets.map((c) => `${ident(c)} = ?`).join(', ')} WHERE ${part.pk.map((c) => `${ident(c)} = ?`).join(' AND ')}`, ...(sets.map((c) => row[c] ?? null) as any[]), ...(part.pk.map((c) => row[c]) as any[]));
+      await db.run(`UPDATE ${ident(part.table)} SET ${sets.map((c) => `${ident(c)} = ?`).join(', ')} WHERE ${part.pk.map((c) => `${ident(c)} = ?`).join(' AND ')}`, ...(sets.map((c) => row[c] ?? null) as any[]), ...(part.pk.map((c) => row[c]) as any[]));
     }
     return;
   }
   const keep = new Set(part.rows.map((r) => keyOf(r, part.pk)));
   if (where) {
-    for (const cur of db.all(`SELECT * FROM ${ident(part.table)} WHERE ${where.sql}`, ...(where.params as any[]))) if (!keep.has(keyOf(encodeRow(cur), part.pk))) db.run(`DELETE FROM ${ident(part.table)} WHERE ${part.pk.map((c) => `${ident(c)} = ?`).join(' AND ')}`, ...(part.pk.map((c) => cur[c]) as any[]));
+    for (const cur of (await db.all(`SELECT * FROM ${ident(part.table)} WHERE ${where.sql}`, ...(where.params as any[])))) if (!keep.has(keyOf(encodeRow(cur), part.pk))) await db.run(`DELETE FROM ${ident(part.table)} WHERE ${part.pk.map((c) => `${ident(c)} = ?`).join(' AND ')}`, ...(part.pk.map((c) => cur[c]) as any[]));
   }
   for (const raw of part.rows) upsertRow(db, part.table, decodeRow(raw));
 }
 
 /** Rows a delete took along go back (parents first; foreign keys are checked at the end of the transaction). */
-export function applyKids(db: Db, snap: Snapshot) {
+export async function applyKids(db: Db, snap: Snapshot) {
   for (const [table, rows] of Object.entries(snap.kids ?? {})) for (const row of rows) upsertRow(db, table, decodeRow(row));
   for (const n of snap.nulls ?? []) {
     const cols = Object.keys(n.pk);
     // Only where nothing else has been linked in the meantime.
-    db.run(`UPDATE ${ident(n.table)} SET ${ident(n.col)} = ? WHERE ${cols.map((c) => `${ident(c)} = ?`).join(' AND ')} AND ${ident(n.col)} IS NULL`, ...([n.value, ...cols.map((c) => n.pk[c])] as any[]));
+    await db.run(`UPDATE ${ident(n.table)} SET ${ident(n.col)} = ? WHERE ${cols.map((c) => `${ident(c)} = ?`).join(' AND ')} AND ${ident(n.col)} IS NULL`, ...([n.value, ...cols.map((c) => n.pk[c])] as any[]));
   }
 }
 

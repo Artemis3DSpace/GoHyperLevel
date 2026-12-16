@@ -29,9 +29,9 @@ export const bookingMultiModule: Module = {
       const b = ctx.body ?? {};
       if (String(b.website ?? '').trim()) throw bad('Das hat nicht geklappt – bitte noch einmal versuchen');
       if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Buchungsversuche – bitte in ein paar Minuten noch einmal');
-      const base = getCalendarBySlug(app, ctx.params.slug);
+      const base = (await getCalendarBySlug(app, ctx.params.slug));
       if (!base) throw notFound();
-      const cfg = getConfig(app, base.id);
+      const cfg = (await getConfig(app, base.id));
       const max = multiAllowed(cfg);
       if (max < 2) throw bad('Bei diesem Termin geht nur eine Zeit pro Buchung');
       let cal: CalendarRow = base;

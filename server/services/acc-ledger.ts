@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { HttpError, bad, notFound } from '../core/http.js';
 import { ymdInTz } from '../core/time.js';
@@ -39,8 +40,8 @@ export const defaultSettings = (standard: Standard = 'skr03'): AccSettings => ({
   receipts: { auto_extract: true, allowed_senders: [] },
 });
 
-export function getSettings(app: App, locationId: string): AccSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM acc_settings WHERE location_id = ?', locationId);
+export async function getSettings(app: App, locationId: string): Promise<AccSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM acc_settings WHERE location_id = ?', locationId));
   let saved: any = {};
   try {
     saved = row ? JSON.parse(row.data) : {};
@@ -60,8 +61,8 @@ export function getSettings(app: App, locationId: string): AccSettings {
   };
 }
 
-export function saveSettings(app: App, locationId: string, s: AccSettings) {
-  app.db.run(
+export async function saveSettings(app: App, locationId: string, s: AccSettings) {
+  await app.db.run(
     `INSERT INTO acc_settings (location_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`,
     locationId,
     JSON.stringify(s),
@@ -83,10 +84,10 @@ export interface AccountRow {
 }
 
 /** Seeds the chart of accounts of `standard` (idempotent: existing numbers are kept). */
-export function seedChart(app: App, locationId: string, standard: Standard): number {
+export async function seedChart(app: App, locationId: string, standard: Standard): Promise<number> {
   let n = 0;
   for (const a of CHARTS[standard]) {
-    const r = app.db.run(
+    const r = (await app.db.run(
       `INSERT OR IGNORE INTO acc_accounts (id, location_id, number, name, type, kind, auto_tax, grp, active, custom, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`,
       id(),
       locationId,
@@ -97,13 +98,13 @@ export function seedChart(app: App, locationId: string, standard: Standard): num
       a.auto ?? '',
       a.grp ?? '',
       now(),
-    );
+    ));
     n += r.changes;
   }
   return n;
 }
 
-export const chartMap = (app: App, locationId: string): Map<string, AccountRow> => new Map(app.db.all<AccountRow>('SELECT * FROM acc_accounts WHERE location_id = ?', locationId).map((a) => [a.number, a]));
+export const chartMap = async (app: App, locationId: string): Promise<Map<string, AccountRow>> => new Map((await app.db.all<AccountRow>('SELECT * FROM acc_accounts WHERE location_id = ?', locationId)).map((a) => [a.number, a]));
 
 // --- types of the journal ---------------------------------------------------
 
@@ -201,8 +202,8 @@ export const periodOf = (date: string) => date.slice(0, 7);
  * Today's date in the sub-account's time zone (what the bookkeeper's calendar shows). The UTC date is yesterday between 00:00 and 02:00 in
  * Berlin: a booking made at 00:30 on the 1st landed in the previous month – possibly one that is already locked.
  */
-export function todayYmd(app?: App, locationId?: string): string {
-  const tz = app && locationId ? app.location(locationId)?.timezone : undefined;
+export async function todayYmd(app?: App, locationId?: string): Promise<string> {
+  const tz = app && locationId ? (await app.location(locationId))?.timezone : undefined;
   try {
     return ymdInTz(new Date(), tz || 'UTC');
   } catch {
@@ -318,16 +319,16 @@ export const entryHash = (prev: string, e: Parameters<typeof canonical>[0]) => s
 
 // --- periods (Festschreibung) -------------------------------------------------------
 
-export function lockedPeriod(app: App, locationId: string, date: string): boolean {
-  return !!app.db.get('SELECT 1 FROM acc_periods WHERE location_id = ? AND period = ? AND locked_at IS NOT NULL', locationId, periodOf(date));
+export async function lockedPeriod(app: App, locationId: string, date: string): Promise<boolean> {
+  return !!(await app.db.get('SELECT 1 FROM acc_periods WHERE location_id = ? AND period = ? AND locked_at IS NOT NULL', locationId, periodOf(date)));
 }
 
 /** The date an entry about `docDate` is booked on: that date, or – when its month is locked – the first day of the next open month. */
-export function bookingDate(app: App, locationId: string, docDate: string): string {
+export async function bookingDate(app: App, locationId: string, docDate: string): Promise<string> {
   if (!lockedPeriod(app, locationId, docDate)) return docDate;
-  const today = todayYmd(app, locationId);
+  const today = (await todayYmd(app, locationId));
   let d = docDate > today ? docDate : today;
-  for (let i = 0; i < 60 && lockedPeriod(app, locationId, d); i++) {
+  for (let i = 0; i < 60 && (await lockedPeriod(app, locationId, d)); i++) {
     const [y, m] = periodOf(d).split('-').map(Number);
     d = new Date(Date.UTC(y, m, 1)).toISOString().slice(0, 10);
   }
@@ -347,16 +348,16 @@ export function monthRange(from: string, to: string): string[] {
 }
 
 /** Locks every month from the earliest unlocked one with entries through `through` (YYYY-MM). Irreversible. */
-export function lockThrough(app: App, locationId: string, through: string, user: { id: string | null; name: string }): string[] {
+export async function lockThrough(app: App, locationId: string, through: string, user: { id: string | null; name: string }): Promise<string[]> {
   if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(through)) throw bad('Monat als JJJJ-MM angeben');
-  const first = app.db.get<{ p: string | null }>(`SELECT MIN(period) AS p FROM acc_entries WHERE location_id = ?`, locationId)?.p;
+  const first = (await app.db.get<{ p: string | null }>(`SELECT MIN(period) AS p FROM acc_entries WHERE location_id = ?`, locationId))?.p;
   const start = first && first < through ? first : through;
   const locked: string[] = [];
-  txn(app, () => {
+  txn(app, async () => {
     for (const p of monthRange(start, through)) {
-      if (app.db.get('SELECT 1 FROM acc_periods WHERE location_id = ? AND period = ? AND locked_at IS NOT NULL', locationId, p)) continue;
+      if ((await app.db.get('SELECT 1 FROM acc_periods WHERE location_id = ? AND period = ? AND locked_at IS NOT NULL', locationId, p))) continue;
       const at = now();
-      app.db.run(
+      await app.db.run(
         `INSERT INTO acc_periods (id, location_id, period, locked_at, locked_by, locked_by_name) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(location_id, period) DO UPDATE SET locked_at = excluded.locked_at, locked_by = excluded.locked_by, locked_by_name = excluded.locked_by_name`,
         id(),
@@ -372,9 +373,9 @@ export function lockThrough(app: App, locationId: string, through: string, user:
   });
   return locked;
 }
-export function listPeriods(app: App, locationId: string, year: number) {
-  const locked = new Map(app.db.all<{ period: string; locked_at: string; locked_by_name: string }>('SELECT period, locked_at, locked_by_name FROM acc_periods WHERE location_id = ? AND locked_at IS NOT NULL', locationId).map((r) => [r.period, r]));
-  const counts = new Map(app.db.all<{ period: string; n: number }>(`SELECT period, COUNT(*) AS n FROM acc_entries WHERE location_id = ? AND period LIKE ? GROUP BY period`, locationId, `${year}-%`).map((r) => [r.period, r.n]));
+export async function listPeriods(app: App, locationId: string, year: number) {
+  const locked = new Map((await app.db.all<{ period: string; locked_at: string; locked_by_name: string }>('SELECT period, locked_at, locked_by_name FROM acc_periods WHERE location_id = ? AND locked_at IS NOT NULL', locationId)).map((r) => [r.period, r]));
+  const counts = new Map((await app.db.all<{ period: string; n: number }>(`SELECT period, COUNT(*) AS n FROM acc_entries WHERE location_id = ? AND period LIKE ? GROUP BY period`, locationId, `${year}-%`)).map((r) => [r.period, r.n]));
   return Array.from({ length: 12 }, (_, i) => {
     const period = `${year}-${String(i + 1).padStart(2, '0')}`;
     const l = locked.get(period);
@@ -385,8 +386,8 @@ export function listPeriods(app: App, locationId: string, year: number) {
 // --- audit trail ------------------------------------------------------------------------
 
 /** Append-only audit trail of the accounting (kept for good, unlike the general audit log). */
-export function trail(app: App, locationId: string, user: { id?: string | null; name?: string } | null, action: string, entryId: string | null, detail = '') {
-  app.db.run('INSERT INTO acc_audit (id, location_id, at, user_id, actor, action, entry_id, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id(), locationId, now(), user?.id ?? null, (user?.name ?? 'System').slice(0, 200), action.slice(0, 80), entryId, detail.slice(0, 500));
+export async function trail(app: App, locationId: string, user: { id?: string | null; name?: string } | null, action: string, entryId: string | null, detail = '') {
+  await app.db.run('INSERT INTO acc_audit (id, location_id, at, user_id, actor, action, entry_id, detail) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', id(), locationId, now(), user?.id ?? null, (user?.name ?? 'System').slice(0, 200), action.slice(0, 80), entryId, detail.slice(0, 500));
 }
 
 // --- posting ------------------------------------------------------------------------
@@ -401,28 +402,28 @@ function rowOut(row: any, lines: Line[]): EntryRow {
   return { ...row, postings, lines };
 }
 
-export function getEntry(app: App, locationId: string, entryId: string): EntryRow | undefined {
-  const row = app.db.get('SELECT * FROM acc_entries WHERE id = ? AND location_id = ?', entryId, locationId);
+export async function getEntry(app: App, locationId: string, entryId: string): Promise<EntryRow | undefined> {
+  const row = (await app.db.get('SELECT * FROM acc_entries WHERE id = ? AND location_id = ?', entryId, locationId));
   if (!row) return undefined;
-  return rowOut(row, app.db.all<Line>('SELECT account, side, cents, tax_code, is_tax, text FROM acc_lines WHERE entry_id = ? AND location_id = ? ORDER BY line_no', entryId, locationId));
+  return rowOut(row, (await app.db.all<Line>('SELECT account, side, cents, tax_code, is_tax, text FROM acc_lines WHERE entry_id = ? AND location_id = ? ORDER BY line_no', entryId, locationId)));
 }
 
-export function entryBySourceKey(app: App, locationId: string, key: string): EntryRow | undefined {
-  const row = app.db.get<{ id: string }>('SELECT id FROM acc_entries WHERE location_id = ? AND source_key = ?', locationId, key);
+export async function entryBySourceKey(app: App, locationId: string, key: string): Promise<EntryRow | undefined> {
+  const row = (await app.db.get<{ id: string }>('SELECT id FROM acc_entries WHERE location_id = ? AND source_key = ?', locationId, key));
   return row ? getEntry(app, locationId, row.id) : undefined;
 }
 
-export function requireEnabled(app: App, locationId: string): AccSettings {
-  const s = getSettings(app, locationId);
+export async function requireEnabled(app: App, locationId: string): Promise<AccSettings> {
+  const s = (await getSettings(app, locationId));
   if (!s.enabled) throw new HttpError(409, 'Die Buchhaltung ist noch nicht eingerichtet – bitte zuerst den Kontenrahmen wählen (Buchhaltung → Einstellungen).');
   return s;
 }
 
 /** Posts one entry. Idempotent per `source_key`. Throws German errors; nothing is written when a check fails. */
-export function postEntry(app: App, locationId: string, input: EntryInput): { entry: EntryRow; created: boolean } {
-  const settings = requireEnabled(app, locationId);
+export async function postEntry(app: App, locationId: string, input: EntryInput): Promise<{ entry: EntryRow; created: boolean }> {
+  const settings = (await requireEnabled(app, locationId));
   if (input.source_key) {
-    const existing = entryBySourceKey(app, locationId, input.source_key);
+    const existing = (await entryBySourceKey(app, locationId, input.source_key));
     if (existing) return { entry: existing, created: false };
   }
   const date = cleanDate(input.date, 'Buchungsdatum');
@@ -433,23 +434,23 @@ export function postEntry(app: App, locationId: string, input: EntryInput): { en
   if (!Array.isArray(input.postings) || !input.postings.length) throw bad('Mindestens eine Buchung');
   if (input.postings.length > 200) throw bad('Zu viele Buchungszeilen (höchstens 200)');
   if (date < '2000-01-01' || date > '2100-12-31') throw bad('Buchungsdatum außerhalb des erlaubten Bereichs');
-  if (lockedPeriod(app, locationId, date)) throw new HttpError(409, `Der Zeitraum ${periodOf(date)} ist festgeschrieben – gebucht werden kann nur in offenen Monaten (Korrekturen per Storno).`);
-  const chart = chartMap(app, locationId);
+  if ((await lockedPeriod(app, locationId, date))) throw new HttpError(409, `Der Zeitraum ${periodOf(date)} ist festgeschrieben – gebucht werden kann nur in offenen Monaten (Korrekturen per Storno).`);
+  const chart = (await chartMap(app, locationId));
   const postings = input.postings.map((p) => normalizePosting(p, chart, settings.mapping));
   const lines = postings.flatMap((p) => expandPosting(p, settings.mapping));
   for (const l of lines) if (!chart.get(l.account)) throw bad(`Konto ${l.account} fehlt im Kontenrahmen`);
   const bal = balance(lines);
   if (!bal.balanced) throw bad('Die Buchung ist nicht ausgeglichen (Soll ≠ Haben)');
   const user = { id: input.user_id ?? null, name: input.actor ?? 'System' };
-  return txn(app, () => {
-    const last = app.db.get<{ seq: number; hash: string }>('SELECT seq, hash FROM acc_entries WHERE location_id = ? ORDER BY seq DESC LIMIT 1', locationId);
+  return (await txn(app, async () => {
+    const last = (await app.db.get<{ seq: number; hash: string }>('SELECT seq, hash FROM acc_entries WHERE location_id = ? ORDER BY seq DESC LIMIT 1', locationId));
     const seq = (last?.seq ?? 0) + 1;
     const number = `B-${String(seq).padStart(6, '0')}`;
     const prev = last?.hash ?? '';
     const base = { seq, number, date, doc_date: docDate, text, doc_ref: String(input.doc_ref ?? '').trim().slice(0, 60), source_key: input.source_key ?? null, postings, lines };
     const hash = entryHash(prev, base);
     const entryId = id();
-    app.db.run(
+    await app.db.run(
       `INSERT INTO acc_entries (id, location_id, seq, number, date, doc_date, due_date, period, text, doc_ref, source, source_id, source_key, postings, currency, party_name, contact_id, receipt_id, document_id, reverses_id, prev_hash, hash, created_by, created_at)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'EUR', ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
       entryId,
@@ -476,19 +477,19 @@ export function postEntry(app: App, locationId: string, input: EntryInput): { en
       input.user_id ?? null,
       now(),
     );
-    lines.forEach((l, i) => app.db.run('INSERT INTO acc_lines (id, entry_id, location_id, line_no, account, side, cents, tax_code, is_tax, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id(), entryId, locationId, i + 1, l.account, l.side, l.cents, l.tax_code, l.is_tax, l.text));
-    trail(app, locationId, user, input.reverses_id ? 'entry.storno' : 'entry.post', entryId, `${number} ${text}`.slice(0, 200));
-    return { entry: getEntry(app, locationId, entryId)!, created: true };
-  });
+    (await asyncForEach(lines, async (l, i) => (await app.db.run('INSERT INTO acc_lines (id, entry_id, location_id, line_no, account, side, cents, tax_code, is_tax, text) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)', id(), entryId, locationId, i + 1, l.account, l.side, l.cents, l.tax_code, l.is_tax, l.text))));
+    await trail(app, locationId, user, input.reverses_id ? 'entry.storno' : 'entry.post', entryId, `${number} ${text}`.slice(0, 200));
+    return { entry: (await getEntry(app, locationId, entryId))!, created: true };
+  }));
 }
 
 /** Cancels an entry by a counter-entry on `date` (default: today, or the first open day). The original stays untouched. */
-export function stornoEntry(app: App, locationId: string, entryId: string, opts: { date?: string; reason?: string; user?: { id: string | null; name: string } } = {}): EntryRow {
-  const orig = getEntry(app, locationId, entryId);
+export async function stornoEntry(app: App, locationId: string, entryId: string, opts: { date?: string; reason?: string; user?: { id: string | null; name: string } } = {}): Promise<EntryRow> {
+  const orig = (await getEntry(app, locationId, entryId));
   if (!orig) throw notFound('Buchung nicht gefunden');
   if (orig.reversed_by) throw bad('Diese Buchung wurde schon storniert');
   if (orig.reverses_id) throw bad('Eine Storno-Buchung lässt sich nicht erneut stornieren – bitte neu buchen');
-  const date = opts.date ? cleanDate(opts.date, 'Stornodatum') : bookingDate(app, locationId, todayYmd(app, locationId));
+  const date = opts.date ? cleanDate(opts.date, 'Stornodatum') : (await bookingDate(app, locationId, (await todayYmd(app, locationId))));
   const reason = String(opts.reason ?? '').trim().slice(0, 120);
   const postings: PostingIn[] = orig.postings.map((p) => ({
     // Same tax code and amounts, sides swapped: the expansion yields exactly the opposite lines.
@@ -500,8 +501,8 @@ export function stornoEntry(app: App, locationId: string, entryId: string, opts:
     tax_cents: p.tax_cents,
     text: p.text,
   }));
-  const { entry } = txn(app, () => {
-    const out = postEntry(app, locationId, {
+  const { entry } = (await txn(app, async () => {
+    const out = (await postEntry(app, locationId, {
       date,
       doc_date: orig.doc_date,
       due_date: orig.due_date,
@@ -516,21 +517,21 @@ export function stornoEntry(app: App, locationId: string, entryId: string, opts:
       reverses_id: orig.id,
       user_id: opts.user?.id ?? null,
       actor: opts.user?.name,
-    });
-    app.db.run('UPDATE acc_entries SET reversed_by = ? WHERE id = ? AND location_id = ? AND reversed_by IS NULL', out.entry.id, orig.id, locationId);
+    }));
+    await app.db.run('UPDATE acc_entries SET reversed_by = ? WHERE id = ? AND location_id = ? AND reversed_by IS NULL', out.entry.id, orig.id, locationId);
     return out;
-  });
+  }));
   return entry;
 }
 
 /** Recomputes the hash chain: any entry changed behind the application's back shows up. */
-export function verifyChain(app: App, locationId: string): { ok: boolean; checked: number; broken_at: string | null; reason: string } {
+export async function verifyChain(app: App, locationId: string): Promise<{ ok: boolean; checked: number; broken_at: string | null; reason: string }> {
   let prev = '';
   let checked = 0;
-  const rows = app.db.all<any>('SELECT * FROM acc_entries WHERE location_id = ? ORDER BY seq', locationId);
+  const rows = (await app.db.all<any>('SELECT * FROM acc_entries WHERE location_id = ? ORDER BY seq', locationId));
   let expectSeq = 1;
   for (const r of rows) {
-    const lines = app.db.all<Line>('SELECT account, side, cents, tax_code, is_tax FROM acc_lines WHERE entry_id = ? AND location_id = ? ORDER BY line_no', r.id, locationId);
+    const lines = (await app.db.all<Line>('SELECT account, side, cents, tax_code, is_tax FROM acc_lines WHERE entry_id = ? AND location_id = ? ORDER BY line_no', r.id, locationId));
     let postings: unknown = [];
     try {
       postings = JSON.parse(r.postings);
@@ -549,6 +550,6 @@ export function verifyChain(app: App, locationId: string): { ok: boolean; checke
 }
 
 /** Runs `fn` in a transaction – or inside the one that is already open (nested postings, e.g. a storno). */
-export const txn = <T>(app: App, fn: () => T): T => (app.db.raw.isTransaction ? fn() : app.db.tx(fn));
+export const txn = async <T>(app: App, fn: () => Promise<T> | T): Promise<T> => (app.db.inTransaction ? await fn() : (await app.db.tx(fn)));
 
 export const MAPPING_FIELD_KEYS: readonly string[] = MAPPING_KEYS;

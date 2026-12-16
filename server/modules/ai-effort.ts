@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -45,8 +46,8 @@ export interface EffortChoice {
   source: 'location' | 'agency' | 'builtin';
 }
 export type AiEffortService = {
-  forCap: (locationId: string, cap: EffortCap) => EffortChoice;
-  forPurpose: (locationId: string, purpose: string) => EffortChoice;
+  forCap: (locationId: string, cap: EffortCap) => Promise<EffortChoice>;
+  forPurpose: (locationId: string, purpose: string) => Promise<EffortChoice>;
 };
 
 export const aiEffortModule: Module = {
@@ -54,9 +55,9 @@ export const aiEffortModule: Module = {
   migrations: [['001-init', `CREATE TABLE ai_effort (scope TEXT PRIMARY KEY, data TEXT NOT NULL DEFAULT '{}', updated_at TEXT NOT NULL);`]],
   register(app) {
     const { db, router } = app;
-    const load = (scope: string): EffortSettings => {
+    const load = async (scope: string): Promise<EffortSettings> => {
       try {
-        const row = db.get<{ data: string }>('SELECT data FROM ai_effort WHERE scope = ?', scope);
+        const row = (await db.get<{ data: string }>('SELECT data FROM ai_effort WHERE scope = ?', scope));
         const v = row ? JSON.parse(row.data) : {};
         const caps: Partial<Record<EffortCap, Effort>> = {};
         for (const [k, e] of Object.entries(v.caps ?? {})) if (isEffortCap(k) && isEffort(e)) caps[k] = e;
@@ -65,12 +66,12 @@ export const aiEffortModule: Module = {
         return { caps: {} };
       }
     };
-    const save = (scope: string, s: EffortSettings) =>
-      db.run('INSERT INTO ai_effort (scope, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(scope) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', scope, JSON.stringify(s), now());
+    const save = async (scope: string, s: EffortSettings) =>
+      (await db.run('INSERT INTO ai_effort (scope, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(scope) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', scope, JSON.stringify(s), now()));
 
-    const forCap = (locationId: string, cap: EffortCap): EffortChoice => {
-      const own = locationId ? load(locationId) : { caps: {} as EffortSettings['caps'] };
-      const ag = load(AGENCY);
+    const forCap = async (locationId: string, cap: EffortCap): Promise<EffortChoice> => {
+      const own = locationId ? (await load(locationId)) : { caps: {} as EffortSettings['caps'] };
+      const ag = (await load(AGENCY));
       let effort: Effort = DEFAULT_EFFORT;
       let source: EffortChoice['source'] = 'builtin';
       const pick: [Effort | undefined, EffortChoice['source']][] = [
@@ -88,35 +89,35 @@ export const aiEffortModule: Module = {
       const strict = isStrictCap(cap);
       return { cap, effort: strict ? atLeast(effort, 'high') : effort, strict, source };
     };
-    const service: AiEffortService = { forCap, forPurpose: (loc, purpose) => forCap(loc, capOfPurpose(purpose)) };
+    const service: AiEffortService = { forCap, forPurpose: async (loc, purpose) => (await forCap(loc, capOfPurpose(purpose))) };
     app.services.aiEffort = service;
 
-    const view = (locationId: string) => {
-      const own = load(locationId);
-      const ag = load(AGENCY);
+    const view = async (locationId: string) => {
+      const own = (await load(locationId));
+      const ag = (await load(AGENCY));
       return {
         efforts: EFFORTS.map((id) => ({ id, label: EFFORT_LABELS[id] })),
         builtin_default: DEFAULT_EFFORT,
         default: own.default ?? ag.default ?? DEFAULT_EFFORT,
         own: { default: own.default ?? null },
         agency: { default: ag.default ?? null },
-        caps: EFFORT_CAPS.map((c) => {
-          const eff = forCap(locationId, c.id);
+        caps: (await asyncMap(EFFORT_CAPS, async (c) => {
+          const eff = (await forCap(locationId, c.id));
           return { id: c.id, label: c.label, strict: eff.strict, effective: eff.effort, source: eff.source, own: own.caps?.[c.id] ?? null, agency: ag.caps?.[c.id] ?? null };
-        }),
+        })),
         strict_min: 'high',
         note: EFFORT_COST_NOTE,
       };
     };
 
     router.get('/api/ai-effort', 'location', (ctx) => view(ctx.locationId));
-    router.put('/api/ai-effort', 'location', (ctx) => {
+    router.put('/api/ai-effort', 'location', async (ctx) => {
       if (!ctx.user) throw new HttpError(403, 'Nur mit Anmeldung');
       const b = ctx.body ?? {};
       const agency = b.scope === 'agency';
       if (agency && ctx.user.role !== 'admin') throw new HttpError(403, 'Die Denkstufe der Agentur ändert nur ein Admin.');
       const scope = agency ? AGENCY : ctx.locationId;
-      const cur = load(scope);
+      const cur = (await load(scope));
       const next: EffortSettings = { ...(cur.default ? { default: cur.default } : {}), caps: { ...(cur.caps ?? {}) } };
       const level = (v: unknown, what: string): Effort | null => {
         if (v === '' || v === null) return null;

@@ -96,15 +96,15 @@ export const undoToolsModule: Module = {
     };
 
     /** My recent changes across the sub-accounts I can open (or `?location=<id>`), newest first – the data of an undo snackbar. */
-    router.get('/api/mobile/undo/recent', 'user', (ctx) => {
+    router.get('/api/mobile/undo/recent', 'user', async (ctx) => {
       const limit = clampLimit(ctx.query.get('limit'), 20, 100);
       const want = ctx.query.get('location');
-      const locs = visibleLocations(app, ctx).filter((l) => !want || want === 'all' || l.id === want);
+      const locs = (await visibleLocations(app, ctx)).filter((l) => !want || want === 'all' || l.id === want);
       const out: any[] = [];
       for (const l of locs) {
         const sub: Ctx = { ...ctx, locationId: l.id };
         const q = new URLSearchParams({ limit: String(limit) });
-        const r = journal.list(sub, q);
+        const r = (await journal.list(sub, q));
         for (const i of r.items) out.push({ ...i, location_id: l.id, location_name: l.name });
       }
       out.sort((a, b) => String(b.at).localeCompare(String(a.at)));
@@ -115,7 +115,7 @@ export const undoToolsModule: Module = {
     router.post('/api/mobile/undo/:id', 'user', async (ctx) => {
       relay(ctx);
       const id = String(ctx.params.id);
-      const loc = ownLocation(app, ctx, 'undo_entries', id, 'Entry not found');
+      const loc = (await ownLocation(app, ctx, 'undo_entries', id, 'Entry not found'));
       const b = ctx.body ?? {};
       if (b.force !== undefined && typeof b.force !== 'boolean') throw bad('force: true or false');
       return callRoute(app, ctx, 'POST', `/api/undo/${encodeURIComponent(id)}`, { locationId: loc.id, body: { force: b.force === true, single: b.single === true } });

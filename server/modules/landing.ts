@@ -168,12 +168,12 @@ export const landingModule: Module = {
       return qrCache.get(url)!;
     };
 
-    const brand = () => {
-      const n = getBranding(app).name;
+    const brand = async () => {
+      const n = (await getBranding(app)).name;
       return n && n !== 'HyperLevel' ? n : PRODUCT;
     };
-    const prices = () => {
-      const s = cloudEnabled(app) ? cloudSettings(app) : defaultSettings({});
+    const prices = async () => {
+      const s = cloudEnabled(app) ? (await cloudSettings(app)) : defaultSettings({});
       return { prices: { solo: s.prices.solo ?? PLAN_INFO.solo.price_month_cents, team: s.prices.team ?? PLAN_INFO.team.price_month_cents, agency: s.prices.agency ?? PLAN_INFO.agency.price_month_cents }, yearly: s.yearly_discount_percent };
     };
     const legal = () =>
@@ -184,7 +184,7 @@ export const landingModule: Module = {
     const page = async (ctx: Ctx, kind: PageKind, lang: Lang): Promise<RawResult> => {
       if (!onLandingHost(ctx)) return redirect('/app');
       void refreshStars();
-      const base = app.baseUrl().replace(/\/$/, '');
+      const base = (await app.baseUrl()).replace(/\/$/, '');
       const m = matrix();
       const mix = mixTools(m);
       const q = ctx.query;
@@ -194,13 +194,13 @@ export const landingModule: Module = {
         ? { input: parseCalc(q), mode: (q.get('m') === 'hl' || !mix.length ? 'hl' : 'mix') as 'mix' | 'hl', mix: q.getAll('t').filter((t) => keys.has(t)), shared: true }
         : defaultCalc(mix);
       const apk = app.services.mobileAppInfo?.() as { version_name: string; size: number; sha256: string } | null | undefined;
-      const p = prices();
+      const p = (await prices());
       const home = pagePath('home', lang);
       const waitlist = app.services.cloudWaitlist?.enabled() ? app.services.cloudWaitlist.view({ lang, back: home, plan: q.get('plan'), state: q.get('wl'), utm: q.get('utm_source') }) : undefined;
       const d: LandingData = {
         kind,
         lang,
-        brand: brand(),
+        brand: (await brand()),
         base,
         prices: p.prices,
         yearlyDiscount: p.yearly,
@@ -226,17 +226,17 @@ export const landingModule: Module = {
     };
 
     for (const method of ['GET', 'HEAD']) {
-      for (const [kind, lang] of ROUTES) router.add(method, pagePath(kind, lang), 'public', (ctx) => page(ctx, kind, lang));
+      for (const [kind, lang] of ROUTES) router.add(method, pagePath(kind, lang), 'public', async (ctx) => (await page(ctx, kind, lang)));
       // Old or guessed English addresses.
       router.add(method, '/en', 'public', (ctx) => (onLandingHost(ctx) ? redirect('/', 301) : redirect('/app')));
-      router.add(method, '/sitemap.xml', 'public', (ctx) => {
+      router.add(method, '/sitemap.xml', 'public', async (ctx) => {
         if (!onLandingHost(ctx)) throw notFound();
-        const base = app.baseUrl().replace(/\/$/, '');
+        const base = (await app.baseUrl()).replace(/\/$/, '');
         return { __raw: true, status: 200, headers: { 'content-type': 'application/xml; charset=utf-8', 'cache-control': 'public, max-age=3600' }, body: sitemapXml(base, cloudEnabled(app) ? ['/cloud'] : []) } satisfies RawResult;
       });
     }
     // robots.txt (modules/root-files.ts) names the sitemap.
-    app.services.robotsExtra = [...((app.services.robotsExtra as (() => string[])[] | undefined) ?? []), () => [`Sitemap: ${app.baseUrl().replace(/\/$/, '')}/sitemap.xml`]];
+    app.services.robotsExtra = [...((app.services.robotsExtra as (() => string[])[] | undefined) ?? []), async () => [`Sitemap: ${(await app.baseUrl()).replace(/\/$/, '')}/sitemap.xml`]];
     app.services.landing = { refreshStars, stats, matrix };
   },
 };

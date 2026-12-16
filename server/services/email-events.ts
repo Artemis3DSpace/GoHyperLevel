@@ -54,17 +54,17 @@ const prefetching = (h: Hit['headers']) => ['purpose', 'sec-purpose', 'x-purpose
  * Classifies and stores one hit. Returns the verdict, or undefined when the mail is unknown (the pixel and the link
  * still answer – nothing is recorded). Never throws for the caller's sake: the route wraps it anyway.
  */
-export function recordHit(app: App, hit: Hit): { verdict: Verdict; reason: Reason } | undefined {
+export async function recordHit(app: App, hit: Hit): Promise<{ verdict: Verdict; reason: Reason } | undefined> {
   const { db } = app;
-  const m = db.get<{ id: string; location_id: string; contact_id: string | null; created_at: string }>('SELECT id, location_id, contact_id, created_at FROM messages WHERE id = ?', hit.messageId);
+  const m = (await db.get<{ id: string; location_id: string; contact_id: string | null; created_at: string }>('SELECT id, location_id, contact_id, created_at FROM messages WHERE id = ?', hit.messageId));
   if (!m) return undefined;
   // A leaked pixel address must not fill the table: after this many events a mail records nothing more.
-  if (Number(db.get('SELECT COUNT(*) AS n FROM email_events WHERE message_id = ?', m.id)?.n ?? 0) >= MAX_EVENTS_PER_MESSAGE) return undefined;
+  if (Number((await db.get('SELECT COUNT(*) AS n FROM email_events WHERE message_id = ?', m.id))?.n ?? 0) >= MAX_EVENTS_PER_MESSAGE) return undefined;
   const atMs = Date.now();
   const ua = header(hit.headers, 'user-agent');
   const otherLinks =
     hit.kind === 'click' && hit.linkId
-      ? Number(db.get(`SELECT COUNT(DISTINCT link_id) AS n FROM email_events WHERE message_id = ? AND kind = 'click' AND link_id != ? AND at >= ?`, m.id, hit.linkId, new Date(atMs - BURST_WINDOW_MS).toISOString())?.n ?? 0)
+      ? Number((await db.get(`SELECT COUNT(DISTINCT link_id) AS n FROM email_events WHERE message_id = ? AND kind = 'click' AND link_id != ? AND at >= ?`, m.id, hit.linkId, new Date(atMs - BURST_WINDOW_MS).toISOString()))?.n ?? 0)
       : 0;
   const v = classifyHit({
     kind: hit.kind,
@@ -78,7 +78,7 @@ export function recordHit(app: App, hit: Hit): { verdict: Verdict; reason: Reaso
     otherLinksInBurst: otherLinks,
   });
   const row: EventRow = { id: id(), location_id: m.location_id, message_id: m.id, contact_id: m.contact_id, link_id: hit.linkId ?? null, kind: hit.kind, at: new Date(atMs).toISOString(), classification: v.verdict };
-  db.insert('email_events', { ...row, method: hit.method.toUpperCase().slice(0, 8), ua_class: uaClass(ua), ua_hash: uaHash(ua), ip_prefix: ipPrefix(hit.ip), reason: v.reason, applied: 0 });
+  await db.insert('email_events', { ...row, method: hit.method.toUpperCase().slice(0, 8), ua_class: uaClass(ua), ua_hash: uaHash(ua), ip_prefix: ipPrefix(hit.ip), reason: v.reason, applied: 0 });
   if (v.verdict !== 'human') {
     applyMachine(app, row);
     // The earlier click(s) of this burst were judged alone and are still waiting: they were the scanner too.
@@ -89,44 +89,44 @@ export function recordHit(app: App, hit: Hit): { verdict: Verdict; reason: Reaso
 }
 
 /** Counts a machine event (never touches opened_at / clicked_at, the activity log or any trigger). */
-function applyMachine(app: App, e: EventRow) {
+async function applyMachine(app: App, e: EventRow) {
   const { db } = app;
-  if (!db.run('UPDATE email_events SET applied = 1 WHERE id = ? AND applied = 0', e.id).changes) return;
-  if (e.kind === 'open') db.run('UPDATE messages SET machine_open_count = machine_open_count + 1 WHERE id = ?', e.message_id);
+  if (!(await db.run('UPDATE email_events SET applied = 1 WHERE id = ? AND applied = 0', e.id)).changes) return;
+  if (e.kind === 'open') await db.run('UPDATE messages SET machine_open_count = machine_open_count + 1 WHERE id = ?', e.message_id);
   else {
-    db.run('UPDATE messages SET machine_click_count = machine_click_count + 1 WHERE id = ?', e.message_id);
-    if (e.link_id) db.run('UPDATE tracked_links SET machine_clicks = machine_clicks + 1 WHERE id = ?', e.link_id);
+    await db.run('UPDATE messages SET machine_click_count = machine_click_count + 1 WHERE id = ?', e.message_id);
+    if (e.link_id) await db.run('UPDATE tracked_links SET machine_clicks = machine_clicks + 1 WHERE id = ?', e.link_id);
   }
 }
 
 /** Pending human clicks of this mail inside the burst window become scanner clicks. */
-function rejudgePending(app: App, messageId: string, atMs: number) {
+async function rejudgePending(app: App, messageId: string, atMs: number) {
   const { db } = app;
-  const pending = db.all<EventRow>(`SELECT * FROM email_events WHERE message_id = ? AND kind = 'click' AND applied = 0 AND classification = 'human' AND at >= ?`, messageId, new Date(atMs - BURST_WINDOW_MS).toISOString());
+  const pending = (await db.all<EventRow>(`SELECT * FROM email_events WHERE message_id = ? AND kind = 'click' AND applied = 0 AND classification = 'human' AND at >= ?`, messageId, new Date(atMs - BURST_WINDOW_MS).toISOString()));
   for (const e of pending) {
-    db.run(`UPDATE email_events SET classification = 'scanner', reason = 'link-burst' WHERE id = ? AND applied = 0`, e.id);
+    await db.run(`UPDATE email_events SET classification = 'scanner', reason = 'link-burst' WHERE id = ? AND applied = 0`, e.id);
     applyMachine(app, { ...e, classification: 'scanner' });
   }
 }
 
 /** A person's open or click: counters, activity log, workflow trigger. Idempotent (claims the row first). */
-function applyHuman(app: App, e: EventRow) {
+async function applyHuman(app: App, e: EventRow) {
   const { db } = app;
-  if (!db.run(`UPDATE email_events SET applied = 1 WHERE id = ? AND applied = 0 AND classification = 'human'`, e.id).changes) return;
-  const msg = db.get<{ opened_at: string | null; clicked_at: string | null }>('SELECT opened_at, clicked_at FROM messages WHERE id = ?', e.message_id);
+  if (!(await db.run(`UPDATE email_events SET applied = 1 WHERE id = ? AND applied = 0 AND classification = 'human'`, e.id)).changes) return;
+  const msg = (await db.get<{ opened_at: string | null; clicked_at: string | null }>('SELECT opened_at, clicked_at FROM messages WHERE id = ?', e.message_id));
   if (!msg) return;
   if (e.kind === 'open') {
-    db.run('UPDATE messages SET open_count = open_count + 1, opened_at = COALESCE(opened_at, ?) WHERE id = ?', e.at, e.message_id);
+    await db.run('UPDATE messages SET open_count = open_count + 1, opened_at = COALESCE(opened_at, ?) WHERE id = ?', e.at, e.message_id);
     if (!msg.opened_at && e.contact_id) {
       logActivity(app, e.location_id, e.contact_id, 'email.opened', 'E-Mail geöffnet');
       app.events.emit(e.location_id, 'email.opened', { contactId: e.contact_id, messageId: e.message_id });
     }
     return;
   }
-  const link = e.link_id ? db.get<{ url: string }>('SELECT url FROM tracked_links WHERE id = ?', e.link_id) : undefined;
-  if (e.link_id) db.run('UPDATE tracked_links SET clicks = clicks + 1 WHERE id = ?', e.link_id);
+  const link = e.link_id ? (await db.get<{ url: string }>('SELECT url FROM tracked_links WHERE id = ?', e.link_id)) : undefined;
+  if (e.link_id) await db.run('UPDATE tracked_links SET clicks = clicks + 1 WHERE id = ?', e.link_id);
   // A click also proves the open (images are often blocked).
-  db.run('UPDATE messages SET click_count = click_count + 1, clicked_at = COALESCE(clicked_at, ?), opened_at = COALESCE(opened_at, ?) WHERE id = ?', e.at, e.at, e.message_id);
+  await db.run('UPDATE messages SET click_count = click_count + 1, clicked_at = COALESCE(clicked_at, ?), opened_at = COALESCE(opened_at, ?) WHERE id = ?', e.at, e.at, e.message_id);
   if (e.contact_id && link) {
     logActivity(app, e.location_id, e.contact_id, 'email.clicked', `Link geklickt: ${link.url.slice(0, 120)}`);
     app.events.emit(e.location_id, 'email.clicked', { contactId: e.contact_id, messageId: e.message_id, url: link.url, first: !msg.clicked_at });
@@ -134,9 +134,9 @@ function applyHuman(app: App, e: EventRow) {
 }
 
 /** Applies the human clicks whose hold is over (all of them with `force`, for tests and shutdown). Returns how many. */
-export function commitClicks(app: App, force = false): number {
+export async function commitClicks(app: App, force = false): Promise<number> {
   const { db } = app;
-  const due = db.all<EventRow>(`SELECT * FROM email_events WHERE applied = 0 AND classification = 'human' AND kind = 'click' AND at <= ? ORDER BY at LIMIT 500`, new Date(force ? Date.now() + 1000 : Date.now() - HOLD_MS).toISOString());
+  const due = (await db.all<EventRow>(`SELECT * FROM email_events WHERE applied = 0 AND classification = 'human' AND kind = 'click' AND at <= ? ORDER BY at LIMIT 500`, new Date(force ? Date.now() + 1000 : Date.now() - HOLD_MS).toISOString()));
   for (const e of due) applyHuman(app, e);
   return due.length;
 }
@@ -145,11 +145,11 @@ const timers = new WeakMap<App, NodeJS.Timeout>();
 /** One timer per app: when the hold of the oldest waiting click is over, commit; then again for the next. The tick is the backstop (restart). */
 function scheduleCommit(app: App, delayMs = HOLD_MS + 100) {
   if (timers.has(app)) return;
-  const t = setTimeout(() => {
+  const t = setTimeout(async () => {
     timers.delete(app);
     try {
       commitClicks(app);
-      const next = app.db.get<{ at: string | null }>(`SELECT MIN(at) AS at FROM email_events WHERE applied = 0 AND classification = 'human' AND kind = 'click'`)?.at;
+      const next = (await app.db.get<{ at: string | null }>(`SELECT MIN(at) AS at FROM email_events WHERE applied = 0 AND classification = 'human' AND kind = 'click'`))?.at;
       if (next) scheduleCommit(app, Math.max(100, Date.parse(next) + HOLD_MS + 100 - Date.now()));
     } catch {
       /* the app is shutting down; the next tick (or start) commits what is left */
@@ -160,21 +160,21 @@ function scheduleCommit(app: App, delayMs = HOLD_MS + 100) {
 }
 
 /** Old events go (the counters on the message stay): 13 months of history is plenty to see what a scanner did. */
-export function pruneEvents(app: App): number {
+export async function pruneEvents(app: App): Promise<number> {
   const { db } = app;
   const cutoff = new Date(Date.now() - RETENTION_DAYS * 864e5).toISOString();
-  let n = db.run('DELETE FROM email_events WHERE at < ?', cutoff).changes;
+  let n = (await db.run('DELETE FROM email_events WHERE at < ?', cutoff)).changes;
   // Links of mails that were never sent (a send that failed after the mail was prepared). Only the last few days are looked at:
   // every link passes this window about 48 times, and checking all old links every hour read the whole table for nothing.
-  n += db.run('DELETE FROM tracked_links WHERE created_at < ? AND created_at >= ? AND message_id NOT IN (SELECT id FROM messages)', new Date(Date.now() - 864e5).toISOString(), new Date(Date.now() - 4 * 864e5).toISOString()).changes;
+  n += (await db.run('DELETE FROM tracked_links WHERE created_at < ? AND created_at >= ? AND message_id NOT IN (SELECT id FROM messages)', new Date(Date.now() - 864e5).toISOString(), new Date(Date.now() - 4 * 864e5).toISOString())).changes;
   return n;
 }
 
 /** Machine hits of some mails by reason, for "+N maschinell" and its tooltip. */
-export function machineBreakdown(app: App, where: string, ...args: (string | number | null)[]): { reason: string; label: string; verdict: Verdict; count: number }[] {
-  const rows = app.db.all<{ reason: Reason; classification: Verdict; n: number }>(
+export async function machineBreakdown(app: App, where: string, ...args: (string | number | null)[]): Promise<{ reason: string; label: string; verdict: Verdict; count: number }[]> {
+  const rows = (await app.db.all<{ reason: Reason; classification: Verdict; n: number }>(
     `SELECT e.reason, e.classification, COUNT(*) AS n FROM email_events e WHERE e.classification != 'human' AND ${where} GROUP BY e.reason, e.classification ORDER BY n DESC`,
     ...args,
-  );
+  ));
   return rows.map((r) => ({ reason: r.reason, label: REASON_LABEL[r.reason] ?? r.reason, verdict: r.classification, count: Number(r.n) }));
 }

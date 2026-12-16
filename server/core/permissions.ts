@@ -32,14 +32,14 @@ export type Permission = keyof typeof PERMISSIONS;
  * Cloud mode: the operator's admin logins belong to no customer's team – they are left out of people pickers, assignments and
  * notification audiences of a customer's sub-account (modules/cloud.ts sets app.services.hideUser). Without cloud mode: never hidden.
  */
-export const hiddenUser = (app: { services: Record<string, any> }, u: { role?: any }, locationId: string): boolean => app.services.hideUser?.(u, locationId) === true;
+export const hiddenUser = async (app: { services: Record<string, any> }, u: { role?: any }, locationId: string): Promise<boolean> => (await app.services.hideUser?.(u, locationId)) === true;
 
 /**
  * Cloud mode: the operator's lists of sub-accounts (/api/me, agency overview and projects, /api/locations) leave out customers
  * that have not opened their account for support (modules/cloud.ts sets app.services.hiddenLocations). Without cloud mode: unchanged.
  */
-export const visibleLocations = <T>(app: { services: Record<string, any> }, u: { role?: any } | undefined, list: T[]): T[] => {
-  const hidden = u ? (app.services.hiddenLocations?.(u) as Set<string> | undefined) : undefined;
+export const visibleLocations = async <T>(app: { services: Record<string, any> }, u: { role?: any } | undefined, list: T[]): Promise<T[]> => {
+  const hidden = u ? ((await app.services.hiddenLocations?.(u)) as Set<string> | undefined) : undefined;
   return hidden?.size ? list.filter((l) => !hidden.has(String((l as { id?: unknown }).id))) : list;
 };
 

@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { App } from '../core/app.js';
 import type { Ctx } from '../core/http.js';
 import { parseJson } from '../core/db.js';
@@ -16,15 +17,14 @@ type Who = Pick<Ctx, 'locationId' | 'user' | 'via'>;
 const BOX = (mb: MailboxRow) => ({ id: mb.id, name: mb.name, address: mb.shared_address || mb.address, provider: mb.provider, scope: mb.scope, track_engagement: !!mb.track_engagement });
 
 /** Mappings of the non-draft mail of a conversation in this sub-account, with the direction and time of each message. */
-function threadMaps(app: App, conversationId: string, locationId: string) {
-  return app.db
+async function threadMaps(app: App, conversationId: string, locationId: string) {
+  return (await asyncMap((await app.db
     .all<any>(
       `SELECT mm.mailbox_id, mm.remote_id, m.direction, m.created_at FROM mailbox_messages mm JOIN messages m ON m.id = mm.message_id
        WHERE mm.conversation_id = ? AND mm.location_id = ? AND mm.folder NOT IN ('drafts', 'deleted', 'trash', 'spam') ORDER BY m.created_at DESC`,
       conversationId,
       locationId,
-    )
-    .map((r) => ({ map: getMap(app, r.mailbox_id, r.remote_id)!, direction: r.direction as string, at: r.created_at as string }));
+    )), async (r) => ({ map: (await getMap(app, r.mailbox_id, r.remote_id))!, direction: r.direction as string, at: r.created_at as string })));
 }
 
 export type ConversationAction = { kind: 'archive'; archive: boolean } | { kind: 'labels'; add: string[]; remove: string[] } | { kind: 'read'; read: boolean } | { kind: 'star'; starred: boolean };
@@ -33,16 +33,16 @@ export type ConversationAction = { kind: 'archive'; archive: boolean } | { kind:
  * Applies an action to the mail of a conversation. Only mailboxes the caller may change (modify access) are
  * touched; `mailboxId` narrows it to one. Returns the mailboxes whose outbox should be flushed.
  */
-export function actOnConversation(app: App, who: Who, conversationId: string, action: ConversationAction, mailboxId?: string): { changed: number; mailboxes: string[] } {
+export async function actOnConversation(app: App, who: Who, conversationId: string, action: ConversationAction, mailboxId?: string): Promise<{ changed: number; mailboxes: string[] }> {
   const usable = new Map<string, MailboxRow | null>();
-  const mayChange = (id: string) => {
+  const mayChange = async (id: string) => {
     if (!usable.has(id)) {
-      const mb = getMailbox(app, id);
+      const mb = (await getMailbox(app, id));
       usable.set(id, mb && mayUseMailbox(who, mb, 'modify') ? mb : null);
     }
     return !!usable.get(id);
   };
-  const items = threadMaps(app, conversationId, who.locationId).filter((i) => (!mailboxId || i.map.mailbox_id === mailboxId) && mayChange(i.map.mailbox_id));
+  const items = (await asyncFilter((await threadMaps(app, conversationId, who.locationId)), async (i) => (!mailboxId || i.map.mailbox_id === mailboxId) && (await mayChange(i.map.mailbox_id))));
   const picks: { map: MapRow; change: MsgChange }[] = [];
   if (action.kind === 'archive') {
     for (const i of items) if (i.map.folder === (action.archive ? 'inbox' : 'archive')) picks.push({ map: i.map, change: { archived: action.archive } });
@@ -52,12 +52,12 @@ export function actOnConversation(app: App, who: Who, conversationId: string, ac
     if (action.read) for (const i of items) if (i.map.unread) picks.push({ map: i.map, change: { read: true } });
     // "Mark as unread" brings back the newest mail we received.
     if (!action.read) {
-      const latest = items.find((i) => i.direction === 'in' && !i.map.unread);
+      const latest = (await items.find((i) => i.direction === 'in' && !i.map.unread));
       if (latest) picks.push({ map: latest.map, change: { read: false } });
     }
   } else if (action.kind === 'star') {
     if (action.starred) {
-      const latest = items.find((i) => !i.map.starred);
+      const latest = (await items.find((i) => !i.map.starred));
       if (latest && !items.some((i) => i.map.starred)) picks.push({ map: latest.map, change: { starred: true } });
     } else for (const i of items) if (i.map.starred) picks.push({ map: i.map, change: { starred: false } });
   }
@@ -74,13 +74,13 @@ export function actOnConversation(app: App, who: Who, conversationId: string, ac
 export const FOLDER_FILTERS = ['inbox', 'archive', 'sent', 'drafts', 'all'];
 
 /** `?mailbox=<id|any>&folder=inbox|archive|sent|drafts|all&label=<id>` on GET /api/conversations. */
-export function conversationFilter(app: App, ctx: Ctx, where: string[], params: unknown[]) {
+export async function conversationFilter(app: App, ctx: Ctx, where: string[], params: unknown[]) {
   const mailbox = ctx.query.get('mailbox');
   if (!mailbox) return;
   const cond: string[] = ['mm.conversation_id = v.id', 'mm.location_id = v.location_id'];
   const args: unknown[] = [];
   if (mailbox !== 'any') {
-    if (!usableMailbox(app, ctx, mailbox, 'read')) {
+    if (!(await usableMailbox(app, ctx, mailbox, 'read'))) {
       where.push('0');
       return;
     }
@@ -104,10 +104,10 @@ export function conversationFilter(app: App, ctx: Ctx, where: string[], params: 
 const rank = ['inbox', 'drafts', 'archive', 'sent', 'other', 'deleted'];
 
 /** id → name of the labels of these mailboxes (cached by the sync; Graph categories are their own names). */
-export function labelNames(app: App, mailboxIds: string[]): Record<string, string> {
+export async function labelNames(app: App, mailboxIds: string[]): Promise<Record<string, string>> {
   if (!mailboxIds.length) return {};
   const out: Record<string, string> = {};
-  for (const r of app.db.all<{ state: string }>(`SELECT state FROM mailboxes WHERE id IN (${mailboxIds.map(() => '?').join(',')})`, ...mailboxIds)) {
+  for (const r of (await app.db.all<{ state: string }>(`SELECT state FROM mailboxes WHERE id IN (${mailboxIds.map(() => '?').join(',')})`, ...mailboxIds))) {
     try {
       Object.assign(out, JSON.parse(r.state).labels ?? {});
     } catch {
@@ -118,17 +118,17 @@ export function labelNames(app: App, mailboxIds: string[]): Record<string, strin
 }
 
 /** Adds `mail: { mailboxes, folder, labels }` to the conversations that have mailbox mail (folder badges in the list). */
-export function decorateConversations(app: App, who: Who, rows: any[]): any[] {
+export async function decorateConversations(app: App, who: Who, rows: any[]): Promise<any[]> {
   if (!rows.length) return rows;
   const ids = rows.map((r) => r.id as string);
-  const maps = app.db.all<any>(
+  const maps = (await app.db.all<any>(
     `SELECT conversation_id, mailbox_id, folder, labels FROM mailbox_messages WHERE location_id = ? AND conversation_id IN (${ids.map(() => '?').join(',')})`,
     who.locationId,
     ...ids,
-  );
+  ));
   if (!maps.length) return rows;
-  const visible = new Map(visibleMailboxes(app, who).map((mb) => [mb.id, mb]));
-  const names = labelNames(app, [...new Set(maps.map((m) => m.mailbox_id as string))]);
+  const visible = new Map((await visibleMailboxes(app, who)).map((mb) => [mb.id, mb]));
+  const names = (await labelNames(app, [...new Set(maps.map((m) => m.mailbox_id as string))]));
   const by = new Map<string, any[]>();
   for (const m of maps) by.set(m.conversation_id, [...(by.get(m.conversation_id) ?? []), m]);
   return rows.map((r) => {
@@ -142,11 +142,11 @@ export function decorateConversations(app: App, who: Who, rows: any[]): any[] {
 }
 
 /** Per-message mail info for the thread: attachments, labels, flags, which mailbox. */
-export function decorateMessages(app: App, who: Who, conversationId: string, rows: any[]): any[] {
-  const maps = app.db.all<any>('SELECT * FROM mailbox_messages WHERE conversation_id = ? AND location_id = ?', conversationId, who.locationId).map((m) => parseJson(m, ['labels', 'attachments', 'addrs']));
+export async function decorateMessages(app: App, who: Who, conversationId: string, rows: any[]): Promise<any[]> {
+  const maps = (await app.db.all<any>('SELECT * FROM mailbox_messages WHERE conversation_id = ? AND location_id = ?', conversationId, who.locationId)).map((m) => parseJson(m, ['labels', 'attachments', 'addrs']));
   if (!maps.length) return rows;
-  const visible = new Map(visibleMailboxes(app, who).map((mb) => [mb.id, mb]));
-  const names = labelNames(app, [...new Set(maps.map((m) => m.mailbox_id as string))]);
+  const visible = new Map((await visibleMailboxes(app, who)).map((mb) => [mb.id, mb]));
+  const names = (await labelNames(app, [...new Set(maps.map((m) => m.mailbox_id as string))]));
   return rows.map((r) => {
     const mine = maps.filter((m) => m.message_id === r.id);
     if (!mine.length) return r;
@@ -171,9 +171,9 @@ export function decorateMessages(app: App, who: Who, conversationId: string, row
 }
 
 /** What the thread panel needs: usable mailboxes, reply suggestions and the labels to pick from. */
-export function threadInfo(app: App, who: Who, conversationId: string) {
-  const mailboxes = visibleMailboxes(app, who).filter((mb) => mb.enabled && mayUseMailbox(who, mb, 'read'));
-  const maps = app.db.all<any>('SELECT mailbox_id, folder, unread, starred FROM mailbox_messages WHERE conversation_id = ? AND location_id = ?', conversationId, who.locationId);
+export async function threadInfo(app: App, who: Who, conversationId: string) {
+  const mailboxes = (await visibleMailboxes(app, who)).filter((mb) => mb.enabled && mayUseMailbox(who, mb, 'read'));
+  const maps = (await app.db.all<any>('SELECT mailbox_id, folder, unread, starred FROM mailbox_messages WHERE conversation_id = ? AND location_id = ?', conversationId, who.locationId));
   const used = [...new Set(maps.map((m) => m.mailbox_id as string))];
   return {
     mailboxes: mailboxes.map((mb) => ({ ...BOX(mb), access: mb.access, can_send: mayUseMailbox(who, mb, 'send'), can_modify: mayUseMailbox(who, mb, 'modify'), in_thread: used.includes(mb.id) })),

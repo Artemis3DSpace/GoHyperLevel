@@ -28,11 +28,11 @@ export const backofficeMobileModule: Module = {
      */
     async function each<T>(ctx: Ctx, fn: (loc: Loc) => Promise<T>): Promise<{ loc: Loc; data: T }[]> {
       const want = String(ctx.query.get('location') ?? '').trim() || 'all';
-      const visible = visibleLocations(app, ctx);
+      const visible = (await visibleLocations(app, ctx));
       if (want !== 'all') {
         const loc = visible.find((l) => l.id === want);
         if (!loc) {
-          if (!app.db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-Account nicht gefunden');
+          if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
           throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
         }
         return [{ loc, data: await fn(loc) }];
@@ -71,7 +71,7 @@ export const backofficeMobileModule: Module = {
     router.post('/api/mobile/receipts', 'user', async (ctx) => {
       relay(ctx);
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const mime = /^data:([\w/+.-]+);base64,/.exec(String(b.data ?? ''))?.[1] ?? '';
       const ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp', 'image/heic': 'heic', 'application/pdf': 'pdf' } as Record<string, string>)[mime] ?? 'jpg';
       const name = str(b.name, 'Dateiname', { max: 200 }) || `Beleg-${new Date().toISOString().slice(0, 10)}.${ext}`;
@@ -98,7 +98,7 @@ export const backofficeMobileModule: Module = {
     router.post('/api/mobile/absences', 'user', async (ctx) => {
       relay(ctx);
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const { location_id, ...rest } = b;
       void location_id;
       const a = await callRoute(app, ctx, 'POST', '/api/me/hr/absences', { locationId: loc.id, body: rest });
@@ -107,7 +107,7 @@ export const backofficeMobileModule: Module = {
 
     router.post('/api/mobile/absences/:id/cancel', 'user', async (ctx) => {
       relay(ctx);
-      const loc = ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Antrag nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Antrag nicht gefunden'));
       const a = await callRoute(app, ctx, 'POST', `/api/me/hr/absences/${encodeURIComponent(ctx.params.id)}/cancel`, { locationId: loc.id, body: {} });
       return { ...a, ...tag(loc) };
     });
@@ -127,7 +127,7 @@ export const backofficeMobileModule: Module = {
     /** `{decision: approved|rejected, note?}` – only the manager of the employee (HR decides in the web app). */
     router.post('/api/mobile/absences/:id/decide', 'user', async (ctx) => {
       relay(ctx);
-      const loc = ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Antrag nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'hr_absences', ctx.params.id, 'Antrag nicht gefunden'));
       const a = await callRoute(app, ctx, 'POST', `/api/me/hr/absences/${encodeURIComponent(ctx.params.id)}/decide`, { locationId: loc.id, body: { decision: ctx.body?.decision, note: ctx.body?.note } });
       return { ...a, ...tag(loc) };
     });

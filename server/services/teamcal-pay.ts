@@ -42,7 +42,7 @@ export interface HoldRow {
   paid_at: string | null;
 }
 
-export const holdBy = (app: App, col: 'id' | 'token' | 'session_id', v: string): HoldRow | undefined => parseJson(app.db.get<HoldRow>(`SELECT * FROM teamcal_holds WHERE ${col} = ?`, v), ['host_ids', 'contact', 'answers', 'meta']);
+export const holdBy = async (app: App, col: 'id' | 'token' | 'session_id', v: string): Promise<HoldRow | undefined> => parseJson((await app.db.get<HoldRow>(`SELECT * FROM teamcal_holds WHERE ${col} = ?`, v)), ['host_ids', 'contact', 'answers', 'meta']);
 
 const stripeFail = (e: unknown) => (e instanceof StripeError ? new HttpError(e.status === 401 ? 400 : 502, `Stripe: ${e.message}`) : e);
 
@@ -53,7 +53,7 @@ export async function startHold(
   cfg: TeamCalConfig,
   o: { start: Date; picked: Picked; contact: HoldRow['contact']; notes: string; answers: Answer[]; meta: Record<string, string> },
 ): Promise<HoldRow> {
-  const key: string = app.services.stripeKey?.(cal.location_id) ?? '';
+  const key: string = (await app.services.stripeKey?.(cal.location_id)) ?? '';
   // The payment registry (modules/pay-registry.ts): with PayPal/Mollie or gift cards in play the buyer gets the pay page to choose.
   const registry = app.services.payRegistry;
   const viaRegistry = !!registry?.choiceNeeded(cal.location_id) && registry.ready(cal.location_id).length > 0;
@@ -87,7 +87,7 @@ export async function startHold(
     created_at: now(),
     paid_at: null,
   };
-  app.db.insert('teamcal_holds', hold);
+  await app.db.insert('teamcal_holds', hold);
   const base = app.baseUrl();
   const title = cfg.payment.title || cal.name;
   const when = `${formatInTz(hold.start_at, cal.timezone)} (${cal.timezone})`;
@@ -109,10 +109,10 @@ export async function startHold(
         cancelUrl: `${base}/book/paid/${hold.token}?cancelled=1`,
       });
       const url: string = registry.pageUrl(s);
-      app.db.run('UPDATE teamcal_holds SET session_id = ?, session_url = ? WHERE id = ?', s.id, url, hold.id);
+      await app.db.run('UPDATE teamcal_holds SET session_id = ?, session_url = ? WHERE id = ?', s.id, url, hold.id);
       return { ...hold, session_id: s.id, session_url: url };
     } catch (e) {
-      app.db.run(`UPDATE teamcal_holds SET status = 'cancelled' WHERE id = ?`, hold.id);
+      await app.db.run(`UPDATE teamcal_holds SET status = 'cancelled' WHERE id = ?`, hold.id);
       throw e;
     }
   }
@@ -136,17 +136,17 @@ export async function startHold(
       { idempotencyKey: `teamcal-hold-${hold.id}` },
     );
     if (!session?.id || !session?.url) throw new HttpError(502, 'Stripe hat keine Bezahlseite geliefert');
-    app.db.run('UPDATE teamcal_holds SET session_id = ?, session_url = ? WHERE id = ?', session.id, session.url, hold.id);
+    await app.db.run('UPDATE teamcal_holds SET session_id = ?, session_url = ? WHERE id = ?', session.id, session.url, hold.id);
     return { ...hold, session_id: session.id, session_url: session.url };
   } catch (e) {
-    app.db.run(`UPDATE teamcal_holds SET status = 'cancelled' WHERE id = ?`, hold.id);
+    await app.db.run(`UPDATE teamcal_holds SET status = 'cancelled' WHERE id = ?`, hold.id);
     throw stripeFail(e);
   }
 }
 
 /** Asks Stripe whether a session was paid (the customer is back on the confirmation page and the webhook has not arrived). */
 export async function fetchSession(app: App, locationId: string, sessionId: string): Promise<any | null> {
-  const key: string = app.services.stripeKey?.(locationId) ?? '';
+  const key: string = (await app.services.stripeKey?.(locationId)) ?? '';
   if (!key || !/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return null;
   try {
     return await stripeRequest(key, 'GET', `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`);
@@ -158,8 +158,8 @@ export async function fetchSession(app: App, locationId: string, sessionId: stri
 /** Sends the money back (whole payment). Throws a German message; the idempotency key makes a retry safe. */
 export async function refundPayment(app: App, locationId: string, paymentIntent: string, idem: string): Promise<{ id: string }> {
   // Paid through the payment registry (PayPal, Mollie, gift card …): everything back there, the gift-card part onto the card.
-  if (paymentIntent.startsWith('ps_') && app.services.payRegistry) return app.services.payRegistry.refundAll(paymentIntent);
-  const key: string = app.services.stripeKey?.(locationId) ?? '';
+  if (paymentIntent.startsWith('ps_') && app.services.payRegistry) return (await app.services.payRegistry.refundAll(paymentIntent));
+  const key: string = (await app.services.stripeKey?.(locationId)) ?? '';
   if (!key) throw new HttpError(409, 'Stripe ist nicht eingerichtet – die Erstattung muss im Stripe-Dashboard erfolgen');
   try {
     const r = await stripeRequest(key, 'POST', '/v1/refunds', { payment_intent: paymentIntent, reason: 'requested_by_customer', metadata: { location_id: locationId } }, { idempotencyKey: idem });
@@ -171,8 +171,8 @@ export async function refundPayment(app: App, locationId: string, paymentIntent:
 
 /** Ends the Checkout page of a hold nobody paid (the money can no longer arrive for a slot that is released). */
 export async function expireSession(app: App, locationId: string, sessionId: string): Promise<void> {
-  if (sessionId.startsWith('ps_')) return void app.services.payRegistry?.lapse(sessionId, 'expired');
-  const key: string = app.services.stripeKey?.(locationId) ?? '';
+  if (sessionId.startsWith('ps_')) return void (await app.services.payRegistry?.lapse(sessionId, 'expired'));
+  const key: string = (await app.services.stripeKey?.(locationId)) ?? '';
   if (!key || !sessionId) return;
   try {
     await stripeRequest(key, 'POST', `/v1/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {});

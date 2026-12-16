@@ -65,12 +65,12 @@ CREATE INDEX store_orders_contact ON store_orders(contact_id);
 `;
 
 const ORDER_JSON = ['address', 'items', 'invoice_items', 'shipping', 'meta'];
-export const loadOrder = (app: App, locationId: string, orderId: string): any => parseJson(app.db.get('SELECT * FROM store_orders WHERE id = ? AND location_id = ?', orderId, locationId), ORDER_JSON);
+export const loadOrder = async (app: App, locationId: string, orderId: string): Promise<any> => parseJson((await app.db.get('SELECT * FROM store_orders WHERE id = ? AND location_id = ?', orderId, locationId)), ORDER_JSON);
 /** User text that goes into a mail template: no {{placeholders}} of its own. */
 const plain = (v: unknown) => String(v ?? '').replace(/[{}]/g, '');
 const money = (c: number, cur: string) => centsToMoney(c, cur);
 
-export const orderUrl = (app: App, o: { location_id: string; token: string }) => `${app.baseUrl()}/store/${encodeURIComponent(storeKey(app, o.location_id))}/order/${o.token}`;
+export const orderUrl = async (app: App, o: { location_id: string; token: string }) => `${app.baseUrl()}/store/${encodeURIComponent((await storeKey(app, o.location_id)))}/order/${o.token}`;
 
 export function orderOut(app: App, o: any) {
   return {
@@ -125,30 +125,30 @@ export const storeModule: Module = {
     const filters = (app.services.workflowTriggerFilters ?? {}) as Record<string, (c: Record<string, any>, d: Record<string, any>) => boolean>;
     filters['store.order_placed'] = filters['store.order_paid'] = (c, d) => !c.product_id || (Array.isArray(d.productIds) && d.productIds.includes(c.product_id));
     app.services.workflowTriggerFilters = filters;
-    const mine = (ctx: Ctx) => {
-      const o = loadOrder(app, ctx.locationId, ctx.params.id);
+    const mine = async (ctx: Ctx) => {
+      const o = (await loadOrder(app, ctx.locationId, ctx.params.id));
       if (!o) throw notFound('Order not found');
       return o;
     };
     const event = (o: any) => ({ id: o.id, number: o.number, total_cents: o.total_cents, currency: o.currency, items: o.items, status: o.status, fulfilment: o.fulfilment, carrier_label: CARRIERS.find(([k]) => k === o.carrier)?.[1] ?? o.carrier, tracking_number: o.tracking_number, tracking_url: o.tracking_url, status_url: orderUrl(app, o) });
 
     // --- settings ---------------------------------------------------------------------------------------------------------------
-    const settingsOut = (loc: string) => {
-      const s = settingsOf(app, loc);
-      const key = storeKey(app, loc);
-      const stats = db.get<{ open: number; paid: number; revenue: number }>(
+    const settingsOut = async (loc: string) => {
+      const s = (await settingsOf(app, loc));
+      const key = (await storeKey(app, loc));
+      const stats = (await db.get<{ open: number; paid: number; revenue: number }>(
         `SELECT SUM(status = 'paid' AND fulfilment IN ('unfulfilled', 'processing')) AS open, SUM(status = 'paid') AS paid, COALESCE(SUM(CASE WHEN status = 'paid' THEN total_cents - refunded_cents ELSE 0 END), 0) AS revenue FROM store_orders WHERE location_id = ?`,
         loc,
-      );
-      return { ...s, key, checkout_url: `${app.baseUrl()}/store/${encodeURIComponent(key)}/checkout`, providers: app.services.payRegistry?.ready(loc) ?? [], stats: { to_ship: stats?.open ?? 0, paid: stats?.paid ?? 0, revenue_cents: stats?.revenue ?? 0 }, carriers: CARRIERS, country_names: COUNTRY_NAMES };
+      ));
+      return { ...s, key, checkout_url: `${app.baseUrl()}/store/${encodeURIComponent(key)}/checkout`, providers: (await app.services.payRegistry?.ready(loc)) ?? [], stats: { to_ship: stats?.open ?? 0, paid: stats?.paid ?? 0, revenue_cents: stats?.revenue ?? 0 }, carriers: CARRIERS, country_names: COUNTRY_NAMES };
     };
     router.get('/api/store/settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/store/settings', 'location', (ctx) => {
-      const next = cleanSettings(ctx.body ?? {}, settingsOf(app, ctx.locationId));
+    router.put('/api/store/settings', 'location', async (ctx) => {
+      const next = cleanSettings(ctx.body ?? {}, (await settingsOf(app, ctx.locationId)));
       if (ctx.body?.slug !== undefined && ctx.body.slug !== '' && !next.slug) throw bad('Short name: 3–60 characters, lowercase letters, digits and hyphens');
-      if (next.slug && db.get('SELECT 1 AS x FROM store_settings WHERE slug = ? AND location_id != ?', next.slug, ctx.locationId)) throw bad('This short name is already taken');
+      if (next.slug && (await db.get('SELECT 1 AS x FROM store_settings WHERE slug = ? AND location_id != ?', next.slug, ctx.locationId))) throw bad('This short name is already taken');
       if (!next.countries.length) throw bad('At least one delivery country');
-      db.run(
+      await db.run(
         `INSERT INTO store_settings (location_id, data, slug, updated_at) VALUES (?, ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, slug = excluded.slug, updated_at = excluded.updated_at`,
         ctx.locationId, JSON.stringify(next), next.slug || null, now(),
       );
@@ -157,25 +157,25 @@ export const storeModule: Module = {
 
     // --- products (the store fields of the CRM products) --------------------------------------------------------------------------
     router.get('/api/store/products', 'location', (ctx) => catalog(app, ctx.locationId));
-    router.put('/api/store/products/:id', 'location', (ctx) => {
-      const p = db.get<{ id: string; name: string; recurring: string | null }>('SELECT id, name, recurring FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.put('/api/store/products/:id', 'location', async (ctx) => {
+      const p = (await db.get<{ id: string; name: string; recurring: string | null }>('SELECT id, name, recurring FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!p) throw notFound('Product not found');
       const b = ctx.body ?? {};
-      const cur = parseJson(db.get<any>('SELECT * FROM store_products WHERE product_id = ?', p.id), ['images', 'collection_ids', 'variant_prices']);
+      const cur = parseJson((await db.get<any>('SELECT * FROM store_products WHERE product_id = ?', p.id)), ['images', 'collection_ids', 'variant_prices']);
       const published = b.published === undefined ? !!cur?.published : !!b.published;
       if (published && p.recurring) throw bad('Subscription products are only available via buy links (Stripe subscription), not in the basket');
       const slug = b.slug !== undefined ? slugify(String(b.slug)) : (cur?.slug ?? slugify(p.name));
-      if (slug && db.get('SELECT 1 AS x FROM store_products WHERE location_id = ? AND slug = ? AND product_id != ?', ctx.locationId, slug, p.id)) throw bad('Another product already uses this short name');
+      if (slug && (await db.get('SELECT 1 AS x FROM store_products WHERE location_id = ? AND slug = ? AND product_id != ?', ctx.locationId, slug, p.id))) throw bad('Another product already uses this short name');
       const images = b.images !== undefined ? (Array.isArray(b.images) ? b.images : []).map((x: unknown) => String(x).trim()).filter((x: string) => /^(https:\/\/|\/uploads)/.test(x) && x.length < 1000).slice(0, 12) : (cur?.images ?? []);
       const collections = b.collection_ids !== undefined ? (Array.isArray(b.collection_ids) ? b.collection_ids.map(String) : []) : (cur?.collection_ids ?? []);
-      for (const c of collections) if (!db.get('SELECT 1 AS x FROM store_collections WHERE id = ? AND location_id = ?', c, ctx.locationId)) throw bad('This collection does not exist');
+      for (const c of collections) if (!(await db.get('SELECT 1 AS x FROM store_collections WHERE id = ? AND location_id = ?', c, ctx.locationId))) throw bad('This collection does not exist');
       const prices: Record<string, number> = {};
       const rawPrices = b.variant_prices !== undefined ? b.variant_prices : (cur?.variant_prices ?? {});
       for (const [k, v] of Object.entries(rawPrices && typeof rawPrices === 'object' ? rawPrices : {})) {
         if (v === '' || v === null || v === undefined) continue;
         const n = Math.round(Number(v));
         if (!Number.isInteger(n) || n < 0) throw bad('Invalid variant price');
-        if (db.get('SELECT 1 AS x FROM inv_articles WHERE id = ? AND location_id = ?', k, ctx.locationId)) prices[k] = n;
+        if ((await db.get('SELECT 1 AS x FROM inv_articles WHERE id = ? AND location_id = ?', k, ctx.locationId))) prices[k] = n;
       }
       const kind = b.kind !== undefined ? (['physical', 'digital', 'gift_card'].includes(b.kind) ? b.kind : 'physical') : (cur?.kind ?? 'physical');
       const row = {
@@ -192,41 +192,41 @@ export const storeModule: Module = {
         allow_backorder: b.allow_backorder !== undefined ? (b.allow_backorder ? 1 : 0) : (cur?.allow_backorder ?? 0),
         updated_at: now(),
       };
-      db.run('DELETE FROM store_products WHERE product_id = ?', p.id);
-      db.insert('store_products', row);
-      return catalog(app, ctx.locationId).find((x) => x.id === p.id);
+      await db.run('DELETE FROM store_products WHERE product_id = ?', p.id);
+      await db.insert('store_products', row);
+      return (await catalog(app, ctx.locationId)).find((x) => x.id === p.id);
     });
 
     // --- collections --------------------------------------------------------------------------------------------------------------
-    router.get('/api/store/collections', 'location', (ctx) => db.all('SELECT * FROM store_collections WHERE location_id = ? ORDER BY position, name', ctx.locationId));
-    const cleanCollection = (loc: string, b: any, curId = '') => {
+    router.get('/api/store/collections', 'location', async (ctx) => (await db.all('SELECT * FROM store_collections WHERE location_id = ? ORDER BY position, name', ctx.locationId)));
+    const cleanCollection = async (loc: string, b: any, curId = '') => {
       const name = str(b.name, 'Name', { required: true, max: 80 });
       const slug = slugify(b.slug || name);
       if (!slug) throw bad('Short name is missing');
-      if (db.get('SELECT 1 AS x FROM store_collections WHERE location_id = ? AND slug = ? AND id != ?', loc, slug, curId)) throw bad('A collection already uses this short name');
+      if ((await db.get('SELECT 1 AS x FROM store_collections WHERE location_id = ? AND slug = ? AND id != ?', loc, slug, curId))) throw bad('A collection already uses this short name');
       return { name, slug, description: str(b.description, 'Description', { max: 1000 }), position: Math.round(num(b.position, 0)) };
     };
-    router.post('/api/store/collections', 'location', (ctx) => {
+    router.post('/api/store/collections', 'location', async (ctx) => {
       const row = { id: id(), location_id: ctx.locationId, ...cleanCollection(ctx.locationId, ctx.body ?? {}), created_at: now(), updated_at: now() };
-      db.insert('store_collections', row);
+      await db.insert('store_collections', row);
       return row;
     });
-    router.patch('/api/store/collections/:id', 'location', (ctx) => {
-      const cur = db.get<any>('SELECT * FROM store_collections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/store/collections/:id', 'location', async (ctx) => {
+      const cur = (await db.get<any>('SELECT * FROM store_collections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cur) throw notFound('Collection not found');
-      db.update('store_collections', cur.id, { ...cleanCollection(ctx.locationId, { ...cur, ...(ctx.body ?? {}) }, cur.id), updated_at: now() }, ctx.locationId);
-      return db.get('SELECT * FROM store_collections WHERE id = ?', cur.id);
+      await db.update('store_collections', cur.id, { ...cleanCollection(ctx.locationId, { ...cur, ...(ctx.body ?? {}) }, cur.id), updated_at: now() }, ctx.locationId);
+      return (await db.get('SELECT * FROM store_collections WHERE id = ?', cur.id));
     });
-    router.delete('/api/store/collections/:id', 'location', (ctx) => {
-      db.tx(() => {
-        db.run('DELETE FROM store_collections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
-        db.run(`UPDATE store_products SET collection_ids = (SELECT COALESCE(json_group_array(value), '[]') FROM json_each(store_products.collection_ids) WHERE value != ?) WHERE location_id = ? AND instr(collection_ids, ?) > 0`, ctx.params.id, ctx.locationId, ctx.params.id);
+    router.delete('/api/store/collections/:id', 'location', async (ctx) => {
+      await db.tx(async () => {
+        await db.run('DELETE FROM store_collections WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+        await db.run(`UPDATE store_products SET collection_ids = (SELECT COALESCE(json_group_array(value), '[]') FROM json_each(store_products.collection_ids) WHERE value != ?) WHERE location_id = ? AND instr(collection_ids, ?) > 0`, ctx.params.id, ctx.locationId, ctx.params.id);
       });
       return { ok: true };
     });
 
     // --- orders -----------------------------------------------------------------------------------------------------------------------
-    router.get('/api/store/orders', 'location', (ctx) => {
+    router.get('/api/store/orders', 'location', async (ctx) => {
       const where = ['location_id = ?'];
       const args: string[] = [ctx.locationId];
       const st = ctx.query.get('status');
@@ -236,14 +236,14 @@ export const storeModule: Module = {
       else if (ful && (FULFILMENT as readonly string[]).includes(ful)) (where.push('fulfilment = ?'), args.push(ful));
       const q = String(ctx.query.get('q') ?? '').trim().slice(0, 80);
       if (q) (where.push('(number LIKE ? OR email LIKE ? OR name LIKE ? OR tracking_number LIKE ?)'), args.push(`%${q}%`, `%${q}%`, `%${q}%`, `%${q}%`));
-      const rows = parseRows(db.all(`SELECT * FROM store_orders WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ${clampLimit(ctx.query.get('limit'), 100, 500)}`, ...args), ORDER_JSON);
+      const rows = parseRows((await db.all(`SELECT * FROM store_orders WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ${clampLimit(ctx.query.get('limit'), 100, 500)}`, ...args)), ORDER_JSON);
       return rows.map((o) => orderOut(app, o));
     });
-    router.get('/api/store/orders/:id', 'location', (ctx) => {
-      const o = mine(ctx);
-      const inv = o.invoice_id ? db.get<any>('SELECT id, number, status, total_cents, paid_cents, public_token FROM invoices WHERE id = ? AND location_id = ?', o.invoice_id, ctx.locationId) : null;
+    router.get('/api/store/orders/:id', 'location', async (ctx) => {
+      const o = (await mine(ctx));
+      const inv = o.invoice_id ? (await db.get<any>('SELECT id, number, status, total_cents, paid_cents, public_token FROM invoices WHERE id = ? AND location_id = ?', o.invoice_id, ctx.locationId)) : null;
       const pay = o.pay_session_id ? app.services.payRegistry?.get(o.pay_session_id) : undefined;
-      const cards = db.all('SELECT id, code, initial_cents, balance_cents, currency, recipient_email FROM gift_cards WHERE order_id = ? AND location_id = ?', o.id, ctx.locationId);
+      const cards = (await db.all('SELECT id, code, initial_cents, balance_cents, currency, recipient_email FROM gift_cards WHERE order_id = ? AND location_id = ?', o.id, ctx.locationId));
       return {
         ...orderOut(app, o),
         invoice: inv ? { id: inv.id, number: inv.number, status: inv.status, total_cents: inv.total_cents, url: `${app.baseUrl()}/i/${inv.public_token}` } : null,
@@ -252,7 +252,7 @@ export const storeModule: Module = {
       };
     });
     router.patch('/api/store/orders/:id', 'location', async (ctx) => {
-      const o = mine(ctx);
+      const o = (await mine(ctx));
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = { updated_at: now() };
       if (b.carrier !== undefined) patch.carrier = CARRIERS.some(([k]) => k === b.carrier) ? b.carrier : '';
@@ -277,11 +277,11 @@ export const storeModule: Module = {
         if (b.fulfilment === 'delivered') patch.delivered_at = now();
         if (b.fulfilment === 'cancelled' && o.status === 'pending') {
           patch.status = 'cancelled';
-          if (o.pay_session_id) app.services.payRegistry?.lapse(o.pay_session_id, 'cancelled');
+          if (o.pay_session_id) await app.services.payRegistry?.lapse(o.pay_session_id, 'cancelled');
         }
       }
-      db.update('store_orders', o.id, patch, ctx.locationId);
-      const next = loadOrder(app, ctx.locationId, o.id);
+      await db.update('store_orders', o.id, patch, ctx.locationId);
+      const next = (await loadOrder(app, ctx.locationId, o.id));
       let mail: { status: string } | null = null;
       if (shipped) {
         if (o.contact_id) logActivity(app, ctx.locationId, o.contact_id, 'store.order_shipped', `Order ${o.number} shipped${tracking ? ` (${tracking})` : ''}`);
@@ -291,7 +291,7 @@ export const storeModule: Module = {
       return { ...orderOut(app, next), mail };
     });
     router.post('/api/store/orders/:id/refund', 'location', async (ctx) => {
-      const o = mine(ctx);
+      const o = (await mine(ctx));
       if (o.status !== 'paid') throw new HttpError(409, 'Only paid orders can be refunded');
       const reg = app.services.payRegistry;
       if (!o.pay_session_id || !reg) throw new HttpError(409, 'There is no online payment for this order');
@@ -299,15 +299,15 @@ export const storeModule: Module = {
       const r = partial ? { ...(await reg.refund(o.pay_session_id, Math.round(num(ctx.body.amount_cents)))), gift_cents: 0 } : await reg.refundAll(o.pay_session_id);
       const back = r.amount_cents + r.gift_cents;
       const full = !partial;
-      db.run(`UPDATE store_orders SET refunded_cents = refunded_cents + ?, status = CASE WHEN ? THEN 'refunded' ELSE status END, fulfilment = CASE WHEN ? AND fulfilment IN ('unfulfilled', 'processing') THEN 'cancelled' ELSE fulfilment END, updated_at = ? WHERE id = ?`, back, full ? 1 : 0, full ? 1 : 0, now(), o.id);
+      await db.run(`UPDATE store_orders SET refunded_cents = refunded_cents + ?, status = CASE WHEN ? THEN 'refunded' ELSE status END, fulfilment = CASE WHEN ? AND fulfilment IN ('unfulfilled', 'processing') THEN 'cancelled' ELSE fulfilment END, updated_at = ? WHERE id = ?`, back, full ? 1 : 0, full ? 1 : 0, now(), o.id);
       // Gift cards this order sold and nobody used yet are switched off with a full refund.
-      if (full) db.run(`UPDATE gift_cards SET status = 'disabled', updated_at = ? WHERE order_id = ? AND location_id = ? AND balance_cents = initial_cents`, now(), o.id, ctx.locationId);
+      if (full) await db.run(`UPDATE gift_cards SET status = 'disabled', updated_at = ? WHERE order_id = ? AND location_id = ? AND balance_cents = initial_cents`, now(), o.id, ctx.locationId);
       if (o.contact_id) logActivity(app, ctx.locationId, o.contact_id, 'payment.refunded', `Order ${o.number}: ${money(back, o.currency)} refunded`);
       app.events.emit(ctx.locationId, 'payment.refunded', { contactId: o.contact_id ?? null, orderId: o.id, invoiceId: o.invoice_id ?? null, amount_cents: back, currency: o.currency, full });
-      return { ...orderOut(app, loadOrder(app, ctx.locationId, o.id)), refund: r, hint: 'The invoice remains in place – issue a credit note or cancellation invoice to correct VAT.' };
+      return { ...orderOut(app, (await loadOrder(app, ctx.locationId, o.id))), refund: r, hint: 'The invoice remains in place – issue a credit note or cancellation invoice to correct VAT.' };
     });
     router.post('/api/store/orders/:id/resend', 'location', async (ctx) => {
-      const o = mine(ctx);
+      const o = (await mine(ctx));
       if (o.status !== 'paid' || !o.invoice_id) throw new HttpError(409, 'The confirmation is only available once the order is paid');
       await confirmationMail(o);
       return { ok: true };
@@ -319,18 +319,18 @@ export const storeModule: Module = {
 
     async function confirmationMail(o: any) {
       if (!o.contact_id || !o.invoice_id) return;
-      const inv = parseJson(db.get('SELECT * FROM invoices WHERE id = ?', o.invoice_id), ['items']);
+      const inv = parseJson((await db.get('SELECT * FROM invoices WHERE id = ?', o.invoice_id)), ['items']);
       if (!inv) return;
       await sendInvoice(app, o.location_id, inv, {
         subject: `Your order ${o.number} – thank you!`,
-        body: `Hello {{contact.first_name|}},\n\nthank you for your order ${o.number} with {{location.name}}. Payment has been received.\n\n${lineText(o)}\n${o.shipping?.name ? `\nDelivery address:\n${addressText(o)}\n` : ''}\nYour invoice: {{invoice.url}}\nOrder status: ${orderUrl(app, o)}\n\nKind regards\n{{location.name}}`,
+        body: `Hello {{contact.first_name|}},\n\nthank you for your order ${o.number} with {{location.name}}. Payment has been received.\n\n${lineText(o)}\n${o.shipping?.name ? `\nDelivery address:\n${addressText(o)}\n` : ''}\nYour invoice: {{invoice.url}}\nOrder status: ${(await orderUrl(app, o))}\n\nKind regards\n{{location.name}}`,
       });
     }
     async function shippedMail(o: any) {
       const carrier = CARRIERS.find(([k]) => k === o.carrier)?.[1] ?? '';
-      const c = getContact(app, o.location_id, o.contact_id);
-      const body = `Hello ${plain(c?.first_name ?? '')},\n\nyour order ${o.number} is on its way.${carrier || o.tracking_number ? `\n${carrier ? `Shipped with ${carrier}` : 'Tracking number'}${o.tracking_number ? `${carrier ? ', tracking number' : ''}: ${o.tracking_number}` : ''}` : ''}${o.tracking_url ? `\nTrack parcel: ${o.tracking_url}` : ''}\n\nOrder status: ${orderUrl(app, o)}\n\nKind regards\n${app.location(o.location_id)?.name ?? ''}`;
-      return sendToContact(app, o.location_id, { contactId: o.contact_id, channel: 'email', subject: `Your order ${o.number} is on its way`, body, source: 'Online store', purpose: 'transactional', ignoreDnd: true });
+      const c = (await getContact(app, o.location_id, o.contact_id));
+      const body = `Hello ${plain(c?.first_name ?? '')},\n\nyour order ${o.number} is on its way.${carrier || o.tracking_number ? `\n${carrier ? `Shipped with ${carrier}` : 'Tracking number'}${o.tracking_number ? `${carrier ? ', tracking number' : ''}: ${o.tracking_number}` : ''}` : ''}${o.tracking_url ? `\nTrack parcel: ${o.tracking_url}` : ''}\n\nOrder status: ${(await orderUrl(app, o))}\n\nKind regards\n${(await app.location(o.location_id))?.name ?? ''}`;
+      return (await sendToContact(app, o.location_id, { contactId: o.contact_id, channel: 'email', subject: `Your order ${o.number} is on its way`, body, source: 'Online store', purpose: 'transactional', ignoreDnd: true }));
     }
 
     /**
@@ -339,43 +339,43 @@ export const storeModule: Module = {
      * that fails (e.g. strict pre-check in the invoice settings) never loses the order: it is paid, the invoice stays a draft and
      * the team is told.
      */
-    function completeOrder(s: PaySession, received: number) {
-      const o = loadOrder(app, s.location_id, s.ref_id);
+    async function completeOrder(s: PaySession, received: number) {
+      const o = (await loadOrder(app, s.location_id, s.ref_id));
       if (!o || o.status === 'paid' || o.status === 'refunded') return;
       const loc = s.location_id;
       const via = app.services.payRegistry?.label(s.provider) ?? s.provider;
       if (received + s.gift_cents < o.total_cents) {
-        db.run(`UPDATE store_orders SET meta = json_set(meta, '$.payment_mismatch', ?), updated_at = ? WHERE id = ?`, `${money(received + s.gift_cents, o.currency)} instead of ${money(o.total_cents, o.currency)}`, now(), o.id);
+        await db.run(`UPDATE store_orders SET meta = json_set(meta, '$.payment_mismatch', ?), updated_at = ? WHERE id = ?`, `${money(received + s.gift_cents, o.currency)} instead of ${money(o.total_cents, o.currency)}`, now(), o.id);
         void notifyTeam(app, loc, `Order ${o.number}: amount mismatch`, `For order ${o.number}, ${money(received + s.gift_cents, o.currency)} was received instead of ${money(o.total_cents, o.currency)} (${via}). Please check.`).catch(() => undefined);
         return;
       }
       let invoiceId: string | null = null;
       let invoiceError = '';
       try {
-        invoiceId = createInvoice(app, loc, { kind: 'invoice', contact_id: o.contact_id, title: `Order ${o.number}`, items: o.invoice_items, currency: o.currency, tax_mode: o.tax_mode, buyer_vat_id: o.meta?.vat_id || undefined, notes: `Online store order ${o.number}. Paid via ${via}. Thank you for your purchase!` }).id;
-        if (s.gift_cents > 0 && s.gift_card_id) app.services.giftCards?.payInvoice(loc, invoiceId, s.gift_card_id, s.gift_cents, s.id);
+        invoiceId = (await createInvoice(app, loc, { kind: 'invoice', contact_id: o.contact_id, title: `Order ${o.number}`, items: o.invoice_items, currency: o.currency, tax_mode: o.tax_mode, buyer_vat_id: o.meta?.vat_id || undefined, notes: `Online store order ${o.number}. Paid via ${via}. Thank you for your purchase!` })).id;
+        if (s.gift_cents > 0 && s.gift_card_id) await app.services.giftCards?.payInvoice(loc, invoiceId, s.gift_card_id, s.gift_cents, s.id);
         if (received > 0) bookInvoicePayment(app, loc, invoiceId, { amount: received, currency: s.currency, via, note: s.capture_ref || s.provider_ref });
       } catch (e) {
         invoiceError = (e as Error).message;
         console.error('[store] invoice', invoiceError);
       }
-      db.run(
+      await db.run(
         `UPDATE store_orders SET status = 'paid', paid_at = ?, invoice_id = ?, provider = ?, pay_session_id = ?, meta = json_set(meta, '$.invoice_error', ?), updated_at = ? WHERE id = ?`,
         now(), invoiceId, s.provider, s.id, invoiceError, now(), o.id,
       );
-      if (o.cart_id) db.run(`UPDATE store_carts SET status = 'ordered', order_id = ?, updated_at = ? WHERE id = ?`, o.id, now(), o.cart_id);
-      const paid = loadOrder(app, loc, o.id);
+      if (o.cart_id) await db.run(`UPDATE store_carts SET status = 'ordered', order_id = ?, updated_at = ? WHERE id = ?`, o.id, now(), o.cart_id);
+      const paid = (await loadOrder(app, loc, o.id));
       // Goods out of stock (once per invoice and article – the inventory's own listener on invoice.paid finds them done).
       if (invoiceId) {
         try {
-          issueForInvoice(app, loc, { id: invoiceId, number: db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ?', invoiceId)?.number ?? o.number, items: o.invoice_items });
+          issueForInvoice(app, loc, { id: invoiceId, number: (await db.get<{ number: string }>('SELECT number FROM invoices WHERE id = ?', invoiceId))?.number ?? o.number, items: o.invoice_items });
         } catch (e) {
           console.error('[store] stock', (e as Error).message);
         }
       }
       // Gift cards the order sold: one card per unit, valid as set in the store settings.
       const gc = app.services.giftCards;
-      const settings = settingsOf(app, loc);
+      const settings = (await settingsOf(app, loc));
       const recipient = paid.meta?.gift_recipient ?? {};
       for (const l of paid.items.filter((x: any) => x.kind === 'gift_card')) {
         for (let i = 0; i < l.qty && gc; i++) {
@@ -404,14 +404,14 @@ export const storeModule: Module = {
       else void confirmationMail(paid).catch((e) => console.error('[store] confirmation', (e as Error).message));
     }
     registerPayPurpose(app, 'store_order', {
-      settle: (_a, s, received) => completeOrder(s, received),
-      lapse: (_a, s) => void db.run(`UPDATE store_orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND location_id = ? AND status = 'pending'`, now(), s.ref_id, s.location_id),
+      settle: async (_a, s, received) => (await completeOrder(s, received)),
+      lapse: async (_a, s) => void (await db.run(`UPDATE store_orders SET status = 'cancelled', updated_at = ? WHERE id = ? AND location_id = ? AND status = 'pending'`, now(), s.ref_id, s.location_id)),
     });
-    app.services.store = { orderOut: (o: any) => orderOut(app, o), loadOrder: (loc: string, oid: string) => loadOrder(app, loc, oid), orderUrl: (o: any) => orderUrl(app, o) };
+    app.services.store = { orderOut: (o: any) => orderOut(app, o), loadOrder: async (loc: string, oid: string) => (await loadOrder(app, loc, oid)), orderUrl: (o: any) => orderUrl(app, o) };
 
     // --- abandoned carts: the existing trigger checkout.abandoned (modules/mk-abandoned.ts) ----------------------------------------------
-    app.onTick(() => {
-      const due = db.all<any>(`SELECT c.*, s.data AS settings FROM store_carts c JOIN store_settings s ON s.location_id = c.location_id WHERE c.status = 'open' AND c.email != '' AND c.reminded_at IS NULL AND c.updated_at < ? AND c.items != '[]' LIMIT 100`, new Date(Date.now() - 15 * 60_000).toISOString());
+    app.onTick(async () => {
+      const due = (await db.all<any>(`SELECT c.*, s.data AS settings FROM store_carts c JOIN store_settings s ON s.location_id = c.location_id WHERE c.status = 'open' AND c.email != '' AND c.reminded_at IS NULL AND c.updated_at < ? AND c.items != '[]' LIMIT 100`, new Date(Date.now() - 15 * 60_000).toISOString()));
       for (const cart of due) {
         try {
           abandoned(cart);
@@ -420,22 +420,22 @@ export const storeModule: Module = {
         }
       }
     });
-    function abandoned(cart: any) {
+    async function abandoned(cart: any) {
       const loc = cart.location_id;
-      const settings = settingsOf(app, loc);
+      const settings = (await settingsOf(app, loc));
       if (Date.parse(cart.updated_at) > Date.now() - settings.abandon_minutes * 60_000) return;
-      db.run('UPDATE store_carts SET reminded_at = ? WHERE id = ?', now(), cart.id);
+      await db.run('UPDATE store_carts SET reminded_at = ? WHERE id = ?', now(), cart.id);
       if (!settings.enabled) return;
-      let contactId: string | null = cart.contact_id ?? db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', loc, cart.email)?.id ?? null;
-      if (!contactId && mkSettings(app, loc).abandoned.create_contacts) contactId = upsertContact(app, loc, { email: cart.email }, { source: 'Online store: abandoned cart' }).contact.id;
+      let contactId: string | null = cart.contact_id ?? (await db.get<{ id: string }>('SELECT id FROM contacts WHERE location_id = ? AND email = ?', loc, cart.email))?.id ?? null;
+      if (!contactId && (await mkSettings(app, loc)).abandoned.create_contacts) contactId = (await upsertContact(app, loc, { email: cart.email }, { source: 'Online store: abandoned cart' })).contact.id;
       if (!contactId) return;
       // Ordered and paid meanwhile (another cart, another device): nothing to remind.
-      if (db.get(`SELECT 1 AS x FROM store_orders WHERE location_id = ? AND contact_id = ? AND status = 'paid' AND created_at >= ? LIMIT 1`, loc, contactId, cart.created_at)) return;
+      if ((await db.get(`SELECT 1 AS x FROM store_orders WHERE location_id = ? AND contact_id = ? AND status = 'paid' AND created_at >= ? LIMIT 1`, loc, contactId, cart.created_at))) return;
       const items: { product_id: string; qty: number }[] = JSON.parse(cart.items);
-      const products = catalog(app, loc, { publishedOnly: true });
+      const products = (await catalog(app, loc, { publishedOnly: true }));
       const first = products.find((p) => p.id === items[0]?.product_id);
       const amount = items.reduce((n, it) => n + (products.find((p) => p.id === it.product_id)?.net_cents ?? 0) * (Number(it.qty) || 1), 0);
-      const recovery = `${app.baseUrl()}/store/${encodeURIComponent(storeKey(app, loc))}/checkout?cart=${encodeURIComponent(cart.id)}`;
+      const recovery = `${app.baseUrl()}/store/${encodeURIComponent((await storeKey(app, loc)))}/checkout?cart=${encodeURIComponent(cart.id)}`;
       addTags(app, loc, contactId, [ABANDONED_TAG]);
       logActivity(app, loc, contactId, 'checkout.abandoned', `Online store cart abandoned${first ? `: ${first.name}` : ''}`);
       app.events.emit(loc, 'checkout.abandoned', {
@@ -454,36 +454,36 @@ export const storeModule: Module = {
     // --- snapshots: store settings, collections and the products' store fields --------------------------------------------------------------
     const part: SnapshotPart = {
       key: 'store',
-      export: (_a, loc, only) => {
+      export: async (_a, loc, only) => {
         if (only) return [];
-        const s = settingsOf(app, loc);
+        const s = (await settingsOf(app, loc));
         const items: Record<string, any>[] = [{ type: 'settings', data: { ...s, slug: '', enabled: false } }];
-        for (const c of db.all<any>('SELECT * FROM store_collections WHERE location_id = ? ORDER BY position, name', loc)) items.push({ type: 'collection', id: c.id, name: c.name, slug: c.slug, description: c.description, position: c.position });
-        for (const p of parseRows(db.all<any>('SELECT * FROM store_products WHERE location_id = ?', loc), ['images', 'collection_ids'])) items.push({ type: 'product', product_id: p.product_id, published: p.published, slug: p.slug, kind: p.kind, images: p.images, weight_g: p.weight_g, collection_ids: p.collection_ids, position: p.position, allow_backorder: p.allow_backorder });
+        for (const c of (await db.all<any>('SELECT * FROM store_collections WHERE location_id = ? ORDER BY position, name', loc))) items.push({ type: 'collection', id: c.id, name: c.name, slug: c.slug, description: c.description, position: c.position });
+        for (const p of parseRows((await db.all<any>('SELECT * FROM store_products WHERE location_id = ?', loc)), ['images', 'collection_ids'])) items.push({ type: 'product', product_id: p.product_id, published: p.published, slug: p.slug, kind: p.kind, images: p.images, weight_g: p.weight_g, collection_ids: p.collection_ids, position: p.position, allow_backorder: p.allow_backorder });
         return items;
       },
       prepare: (_a, items, maps) => {
         maps.storeCollections = new Map();
         for (const it of items) if (it.type === 'collection' && typeof it.id === 'string') maps.storeCollections.set(it.id, id());
       },
-      apply: (_a, loc, items, c) => {
+      apply: async (_a, loc, items, c) => {
         let n = 0;
         for (const it of items.slice(0, 2000)) {
           if (it.type === 'settings') {
-            const s = cleanSettings(it.data ?? {}, settingsOf(app, loc));
-            db.run(`INSERT INTO store_settings (location_id, data, slug, updated_at) VALUES (?, ?, NULL, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, loc, JSON.stringify({ ...s, slug: '', enabled: false }), now());
+            const s = cleanSettings(it.data ?? {}, (await settingsOf(app, loc)));
+            await db.run(`INSERT INTO store_settings (location_id, data, slug, updated_at) VALUES (?, ?, NULL, ?) ON CONFLICT(location_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at`, loc, JSON.stringify({ ...s, slug: '', enabled: false }), now());
           } else if (it.type === 'collection') {
             const nid = c.maps.storeCollections?.get(it.id) ?? id();
             const slug = slugify(String(it.slug || it.name || 'collection'));
-            if (db.get('SELECT 1 AS x FROM store_collections WHERE location_id = ? AND slug = ?', loc, slug)) continue;
-            db.insert('store_collections', { id: nid, location_id: loc, name: String(it.name ?? 'Collection').slice(0, 80), slug, description: String(it.description ?? '').slice(0, 1000), position: Number(it.position) || 0, created_at: now(), updated_at: now() });
+            if ((await db.get('SELECT 1 AS x FROM store_collections WHERE location_id = ? AND slug = ?', loc, slug))) continue;
+            await db.insert('store_collections', { id: nid, location_id: loc, name: String(it.name ?? 'Collection').slice(0, 80), slug, description: String(it.description ?? '').slice(0, 1000), position: Number(it.position) || 0, created_at: now(), updated_at: now() });
           } else if (it.type === 'product') {
             const pid = c.maps.products?.get(String(it.product_id));
-            if (!pid || !db.get('SELECT 1 AS x FROM products WHERE id = ? AND location_id = ?', pid, loc)) continue;
+            if (!pid || !(await db.get('SELECT 1 AS x FROM products WHERE id = ? AND location_id = ?', pid, loc))) continue;
             const cols = (Array.isArray(it.collection_ids) ? it.collection_ids : []).map((x: string) => c.maps.storeCollections?.get(x)).filter(Boolean);
             const slug = slugify(String(it.slug ?? '')) || pid;
-            db.run('DELETE FROM store_products WHERE product_id = ?', pid);
-            db.insert('store_products', { product_id: pid, location_id: loc, published: it.published ? 1 : 0, slug: db.get('SELECT 1 AS x FROM store_products WHERE location_id = ? AND slug = ?', loc, slug) ? pid : slug, kind: ['physical', 'digital', 'gift_card'].includes(it.kind) ? it.kind : 'physical', images: Array.isArray(it.images) ? it.images.slice(0, 12) : [], weight_g: Math.max(0, Number(it.weight_g) || 0), collection_ids: cols, variant_prices: {}, position: Number(it.position) || 0, allow_backorder: it.allow_backorder ? 1 : 0, updated_at: now() });
+            await db.run('DELETE FROM store_products WHERE product_id = ?', pid);
+            await db.insert('store_products', { product_id: pid, location_id: loc, published: it.published ? 1 : 0, slug: (await db.get('SELECT 1 AS x FROM store_products WHERE location_id = ? AND slug = ?', loc, slug)) ? pid : slug, kind: ['physical', 'digital', 'gift_card'].includes(it.kind) ? it.kind : 'physical', images: Array.isArray(it.images) ? it.images.slice(0, 12) : [], weight_g: Math.max(0, Number(it.weight_g) || 0), collection_ids: cols, variant_prices: {}, position: Number(it.position) || 0, allow_backorder: it.allow_backorder ? 1 : 0, updated_at: now() });
             n++;
           }
         }
@@ -495,21 +495,21 @@ export const storeModule: Module = {
     // --- DSGVO: orders are business records (amounts, invoice link) – the person's data in them goes, the carts go entirely ----------------
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = String(contact.email ?? '').trim().toLowerCase();
-        db.run(
+        await db.run(
           `UPDATE store_orders SET contact_id = NULL, email = '', name = '', phone = '', address = json_object('country', json_extract(address, '$.country')), note = '', meta = json_remove(meta, '$.gift_recipient', '$.vat_id'), updated_at = ? WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`,
           now(), loc, contact.id, email, email,
         );
-        db.run(`DELETE FROM store_carts WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`, loc, contact.id, email, email);
+        await db.run(`DELETE FROM store_carts WHERE location_id = ? AND (contact_id = ? OR (? != '' AND lower(email) = ?))`, loc, contact.id, email, email);
       },
     ];
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = String(contact.email ?? '').trim().toLowerCase();
         if (!email) return {};
-        const rows = db.all('SELECT number, email, name, phone, address, items, total_cents, currency, status, fulfilment, tracking_number, created_at FROM store_orders WHERE location_id = ? AND lower(email) = ? AND (contact_id IS NULL OR contact_id != ?)', loc, email, contact.id);
+        const rows = (await db.all('SELECT number, email, name, phone, address, items, total_cents, currency, status, fulfilment, tracking_number, created_at FROM store_orders WHERE location_id = ? AND lower(email) = ? AND (contact_id IS NULL OR contact_id != ?)', loc, email, contact.id));
         return rows.length ? { 'store_orders (email)': rows } : {};
       },
     ];

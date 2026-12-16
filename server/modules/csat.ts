@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { smartListById, type ListReader } from '../services/smart-lists.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
@@ -78,9 +79,9 @@ export const csatModule: Module = {
   register(app) {
     const { db, router } = app;
     const secret = app.config.secret;
-    const colorOf = (loc: string) => {
-      const l = app.location(loc);
-      return loadHelpdeskSettings(app, loc).help_center.color || l?.settings?.branding?.color || '#2563eb';
+    const colorOf = async (loc: string) => {
+      const l = (await app.location(loc));
+      return (await loadHelpdeskSettings(app, loc)).help_center.color || l?.settings?.branding?.color || '#2563eb';
     };
 
     // --- CSAT ------------------------------------------------------------------------------------
@@ -93,15 +94,15 @@ export const csatModule: Module = {
 
     /** Sends the CSAT request for a solved ticket (email with five buttons, or SMS with the link). */
     const sendCsat = async (loc: string, ticketId: string, force = false) => {
-      const t = getTicketRow(app, loc, ticketId);
+      const t = (await getTicketRow(app, loc, ticketId));
       if (!t || !t.contact_id || t.merged_into) return { status: 'skipped', reason: 'no contact' };
       if (csatSending.has(t.id)) {
         if (force) throw new HttpError(409, 'The survey is currently being sent');
         return { status: 'skipped', reason: 'currently sending' };
       }
       if (t.csat_sent_at && !force) return { status: 'skipped', reason: 'already sent' };
-      const s = loadHelpdeskSettings(app, loc);
-      const contact = getContact(app, loc, t.contact_id);
+      const s = (await loadHelpdeskSettings(app, loc));
+      const contact = (await getContact(app, loc, t.contact_id));
       if (!contact) return { status: 'skipped', reason: 'no contact' };
       const pref = s.csat.channel === 'auto' ? (t.channel === 'sms' || t.channel === 'whatsapp' ? 'sms' : 'email') : s.csat.channel;
       const channel = pref === 'email' && contact.email ? 'email' : contact.phone ? 'sms' : contact.email ? 'email' : '';
@@ -109,29 +110,29 @@ export const csatModule: Module = {
       // A satisfaction survey is advertising in German law (BGH VI ZR 225/17), like the NPS: "Do not disturb", a withdrawal or a
       // missing consent (under the sub-account's policy) means no survey – also when it is sent again by hand.
       if (contact.dnd) return { status: 'skipped', reason: 'Contact has Do Not Disturb active' };
-      const verdict = app.services.consent?.allowMarketing?.(loc, contact, channel) as { allow: boolean; reason: string } | undefined;
+      const verdict = (await app.services.consent?.allowMarketing?.(loc, contact, channel)) as { allow: boolean; reason: string } | undefined;
       if (verdict && !verdict.allow) return { status: 'skipped', reason: verdict.reason };
       const link = csatLink(t.id);
-      const textBody = renderTicketText(app, t, s.csat.body, null, { csat_link: link });
+      const textBody = (await renderTicketText(app, t, s.csat.body, null, { csat_link: link }));
       let body = textBody;
       let isHtml = false;
       if (channel === 'email') {
         const marker = '\u0000CSAT\u0000';
         const buttons = `<table role="presentation" cellspacing="0" cellpadding="0" style="margin:14px 0"><tr>${FACES.map((f, i) => `<td style="padding:0 4px"><a href="${escapeHtml(link)}?s=${i + 1}" title="${CSAT_LABELS[i]}" style="display:inline-block;width:48px;height:48px;line-height:48px;text-align:center;font-size:28px;text-decoration:none;border:1px solid #e5e7eb;border-radius:12px">${f}</a></td>`).join('')}</tr></table>`;
-        body = textToHtml(renderTicketText(app, t, s.csat.body, null, { csat_link: marker })).replace(marker, buttons);
+        body = textToHtml((await renderTicketText(app, t, s.csat.body, null, { csat_link: marker }))).replace(marker, buttons);
         isHtml = true;
       }
       // Claimed before the send (on the row as it is now, not the copy read above): the ticket solved again while the survey is
       // on its way – reopened by the customer's answer, solved by the agent – or the delayed job finds it asked already.
       const claim = now();
-      if (!db.run(`UPDATE tickets SET csat_sent_at = ?, csat_due_at = NULL WHERE id = ? ${force ? '' : 'AND csat_sent_at IS NULL'}`, claim, t.id).changes) return { status: 'skipped', reason: 'already sent' };
+      if (!(await db.run(`UPDATE tickets SET csat_sent_at = ?, csat_due_at = NULL WHERE id = ? ${force ? '' : 'AND csat_sent_at IS NULL'}`, claim, t.id)).changes) return { status: 'skipped', reason: 'already sent' };
       csatSending.add(t.id);
       let msg;
       try {
-        msg = await sendToContact(app, loc, { contactId: contact.id, channel, subject: renderTicketText(app, t, s.csat.subject), body, text: channel === 'email' ? textBody : undefined, isHtml, source: 'Satisfaction (CSAT)', purpose: 'marketing', bulk: true });
+        msg = await sendToContact(app, loc, { contactId: contact.id, channel, subject: (await renderTicketText(app, t, s.csat.subject)), body, text: channel === 'email' ? textBody : undefined, isHtml, source: 'Satisfaction (CSAT)', purpose: 'marketing', bulk: true });
       } catch (e) {
         // nothing went out: the survey may be asked again later
-        db.run('UPDATE tickets SET csat_sent_at = ?, csat_due_at = ? WHERE id = ? AND csat_sent_at = ?', t.csat_sent_at ?? null, t.csat_due_at ?? null, t.id, claim);
+        await db.run('UPDATE tickets SET csat_sent_at = ?, csat_due_at = ? WHERE id = ? AND csat_sent_at = ?', t.csat_sent_at ?? null, t.csat_due_at ?? null, t.id, claim);
         throw e;
       } finally {
         csatSending.delete(t.id);
@@ -144,56 +145,56 @@ export const csatModule: Module = {
     app.events.on('ticket.status_changed', async (e) => {
       if (e.data.kind !== 'resolved' && e.data.kind !== 'closed') return;
       if (e.data.previousKind === 'resolved' || e.data.previousKind === 'closed') return;
-      const t = getTicketRow(app, e.locationId, e.data.ticketId);
+      const t = (await getTicketRow(app, e.locationId, e.data.ticketId));
       if (!t || t.csat_sent_at || t.csat_due_at || !t.contact_id || t.merged_into) return;
-      const s = loadHelpdeskSettings(app, e.locationId);
+      const s = (await loadHelpdeskSettings(app, e.locationId));
       if (!s.csat.enabled) return;
-      if (s.csat.delay_min > 0) db.run('UPDATE tickets SET csat_due_at = ? WHERE id = ?', new Date(Date.now() + s.csat.delay_min * 60_000).toISOString(), t.id);
+      if (s.csat.delay_min > 0) await db.run('UPDATE tickets SET csat_due_at = ? WHERE id = ?', new Date(Date.now() + s.csat.delay_min * 60_000).toISOString(), t.id);
       else await sendCsat(e.locationId, t.id);
     });
 
     app.onTick(async () => {
-      const due = db.all(`SELECT id, location_id FROM tickets WHERE csat_due_at <= ? AND csat_sent_at IS NULL AND status_kind IN ('resolved','closed') LIMIT ?`, now(), PER_TICK);
+      const due = (await db.all(`SELECT id, location_id FROM tickets WHERE csat_due_at <= ? AND csat_sent_at IS NULL AND status_kind IN ('resolved','closed') LIMIT ?`, now(), PER_TICK));
       for (const t of due) {
         // One that may not go out (no address, "Nicht stören", no consent) is not tried again on every tick.
-        if ((await sendCsat(t.location_id, t.id)).status === 'skipped') db.run('UPDATE tickets SET csat_due_at = NULL WHERE id = ? AND csat_sent_at IS NULL', t.id);
+        if ((await sendCsat(t.location_id, t.id)).status === 'skipped') await db.run('UPDATE tickets SET csat_due_at = NULL WHERE id = ? AND csat_sent_at IS NULL', t.id);
       }
       // A ticket that was reopened before the delay ran out doesn't get asked.
-      db.run(`UPDATE tickets SET csat_due_at = NULL WHERE csat_due_at IS NOT NULL AND status_kind IN ('new','open','waiting')`);
+      await db.run(`UPDATE tickets SET csat_due_at = NULL WHERE csat_due_at IS NOT NULL AND status_kind IN ('new','open','waiting')`);
       await npsTick();
     });
 
-    const ticketFromToken = (tok: string) => {
+    const ticketFromToken = async (tok: string) => {
       const [tid, sig] = String(tok ?? '').split('.');
       if (!tid || !sig || !verifySig(secret, `csat:${tid}`, sig)) return undefined;
-      return parseJson(db.get('SELECT * FROM tickets WHERE id = ?', tid), ['tags']);
+      return parseJson((await db.get('SELECT * FROM tickets WHERE id = ?', tid)), ['tags']);
     };
     const invalid = () => surveyPage('Invalid link', '<h1>Invalid link</h1><p class="muted">This survey link is not (or no longer) valid.</p>', '#2563eb', 404);
-    const csatForm = (t: any, pre: number, err = '') => {
-      const loc = app.location(t.location_id);
+    const csatForm = async (t: any, pre: number, err = '') => {
+      const loc = (await app.location(t.location_id));
       return surveyPage(
         'How satisfied were you?',
         `<h1>How satisfied were you with our help?</h1><p class="muted">Ticket #${t.number}: ${escapeHtml(t.subject)} · ${escapeHtml(loc?.settings?.branding?.name || loc?.name || '')}</p>
 <form method="post"><div class="scale" role="radiogroup" aria-label="Satisfaction">${FACES.map((f, i) => `<label><input type="radio" name="score" value="${i + 1}"${pre === i + 1 ? ' checked' : ''} required><span><b aria-hidden="true">${f}</b>${CSAT_LABELS[i]}</span></label>`).join('')}</div>
 ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted" style="display:block;margin:14px 0 6px">Anything else you would like to tell us? (optional)</label><textarea id="c" name="comment" maxlength="2000">${escapeHtml(t.csat_comment || '')}</textarea><button>Submit</button></form>`,
-        colorOf(t.location_id),
+        (await colorOf(t.location_id)),
       );
     };
     // Opening the link only shows the form (mail scanners that follow links don't vote).
-    router.get('/survey/csat/:token', 'public', (ctx) => {
-      const t = ticketFromToken(ctx.params.token);
+    router.get('/survey/csat/:token', 'public', async (ctx) => {
+      const t = (await ticketFromToken(ctx.params.token));
       if (!t) return invalid();
       const s = Math.round(num(ctx.query.get('s'), t.csat_score ?? 0));
       return csatForm(t, s >= 1 && s <= 5 ? s : 0);
     });
-    router.post('/survey/csat/:token', 'public', (ctx) => {
-      const t = ticketFromToken(ctx.params.token);
+    router.post('/survey/csat/:token', 'public', async (ctx) => {
+      const t = (await ticketFromToken(ctx.params.token));
       if (!t) return invalid();
       const score = Math.round(num(ctx.body?.score, 0));
       if (score < 1 || score > 5) return csatForm(t, 0, 'Please choose a rating.');
       const comment = String(ctx.body?.comment ?? '').trim().slice(0, 2000);
       const first = t.csat_score === null || t.csat_score === undefined;
-      db.run('UPDATE tickets SET csat_score = ?, csat_comment = ?, csat_at = ? WHERE id = ?', score, comment, now(), t.id);
+      await db.run('UPDATE tickets SET csat_score = ?, csat_comment = ?, csat_at = ? WHERE id = ?', score, comment, now(), t.id);
       addTicketEvent(app, t, 'csat', { body: comment, data: { score, label: CSAT_LABELS[score - 1], updated: !first } });
       if (t.contact_id) {
         logActivity(app, t.location_id, t.contact_id, 'csat.received', `Satisfaction on ticket #${t.number}: ${score}/5`, { ticketId: t.id, score });
@@ -201,10 +202,10 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
       }
       return redirect(`/survey/csat/${encodeURIComponent(ctx.params.token)}/danke`, 303);
     });
-    router.get('/survey/csat/:token/danke', 'public', (ctx) => {
-      const t = ticketFromToken(ctx.params.token);
+    router.get('/survey/csat/:token/danke', 'public', async (ctx) => {
+      const t = (await ticketFromToken(ctx.params.token));
       if (!t) return invalid();
-      return surveyPage('Thank you!', `<div class="ok"><div class="big">${FACES[(t.csat_score ?? 3) - 1] ?? '🙂'}</div><h1>Thank you for your feedback!</h1><p class="muted">This helps us improve.</p></div>`, colorOf(t.location_id));
+      return surveyPage('Thank you!', `<div class="ok"><div class="big">${FACES[(t.csat_score ?? 3) - 1] ?? '🙂'}</div><h1>Thank you for your feedback!</h1><p class="muted">This helps us improve.</p></div>`, (await colorOf(t.location_id)));
     });
 
     router.post('/api/surveys/csat/:ticketId/send', 'location', async (ctx) => {
@@ -212,30 +213,30 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
       return sendCsat(ctx.locationId, ctx.params.ticketId, true);
     });
 
-    const csatSummary = (loc: string, from: string) => {
-      const rows = db.all('SELECT csat_score AS s FROM tickets WHERE location_id = ? AND csat_score IS NOT NULL AND csat_at >= ?', loc, from);
-      const sent = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tickets WHERE location_id = ? AND csat_sent_at >= ?', loc, from)!.n;
+    const csatSummary = async (loc: string, from: string) => {
+      const rows = (await db.all('SELECT csat_score AS s FROM tickets WHERE location_id = ? AND csat_score IS NOT NULL AND csat_at >= ?', loc, from));
+      const sent = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM tickets WHERE location_id = ? AND csat_sent_at >= ?', loc, from))!.n;
       const dist = [1, 2, 3, 4, 5].map((v) => rows.filter((r) => r.s === v).length);
       return { count: rows.length, sent, response_rate: sent ? Math.round((rows.length / sent) * 100) : null, avg: rows.length ? Math.round((rows.reduce((a, r) => a + r.s, 0) / rows.length) * 10) / 10 : null, distribution: dist, satisfied_pct: rows.length ? Math.round(((dist[3] + dist[4]) / rows.length) * 100) : null };
     };
-    router.get('/api/surveys/csat', 'location', (ctx) => {
+    router.get('/api/surveys/csat', 'location', async (ctx) => {
       const days = Math.min(730, Math.max(1, Math.round(num(ctx.query.get('days'), 90))));
       const from = new Date(Date.now() - days * 864e5).toISOString();
       const score = Math.round(num(ctx.query.get('score'), 0));
-      const list = db.all(
+      const list = (await db.all(
         `SELECT t.id, t.number, t.subject, t.csat_score, t.csat_comment, t.csat_at, t.owner_id, t.contact_id, c.first_name, c.last_name, c.email, (SELECT name FROM users u WHERE u.id = t.owner_id) AS owner_name
          FROM tickets t LEFT JOIN contacts c ON c.id = t.contact_id WHERE t.location_id = ? AND t.csat_score IS NOT NULL AND t.csat_at >= ? ${score ? 'AND t.csat_score = ?' : ''} ORDER BY t.csat_at DESC LIMIT 500`,
         ctx.locationId,
         from,
         ...(score ? [score] : []),
-      );
+      ));
       return { summary: csatSummary(ctx.locationId, from), responses: list };
     });
 
     // --- NPS -------------------------------------------------------------------------------------
     const npsToken = (campaignId: string, contactId: string) => `${campaignId}.${contactId}.${sign(secret, `nps:${campaignId}:${contactId}`)}`;
-    const npsStats = (loc: string, from?: string, campaignId?: string) => {
-      const rows = db.all(`SELECT score FROM nps_responses WHERE location_id = ? ${from ? 'AND updated_at >= ?' : ''} ${campaignId ? 'AND campaign_id = ?' : ''}`, loc, ...(from ? [from] : []), ...(campaignId ? [campaignId] : []));
+    const npsStats = async (loc: string, from?: string, campaignId?: string) => {
+      const rows = (await db.all(`SELECT score FROM nps_responses WHERE location_id = ? ${from ? 'AND updated_at >= ?' : ''} ${campaignId ? 'AND campaign_id = ?' : ''}`, loc, ...(from ? [from] : []), ...(campaignId ? [campaignId] : [])));
       const promoters = rows.filter((r) => r.score >= 9).length;
       const detractors = rows.filter((r) => r.score <= 6).length;
       return { count: rows.length, promoters, passives: rows.length - promoters - detractors, detractors, score: rows.length ? Math.round(((promoters - detractors) / rows.length) * 100) : null };
@@ -264,56 +265,56 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
       }
       return out;
     };
-    const audience = (loc: string, c: any, who: ListReader) => {
+    const audience = async (loc: string, c: any, who: ListReader) => {
       let f: any = {};
       if (c.smart_list_id) {
         // A deleted list – or another person's private one – selects nobody (never everybody).
-        const sl = smartListById(app, loc, c.smart_list_id, who);
+        const sl = (await smartListById(app, loc, c.smart_list_id, who));
         if (!sl) throw bad('Unknown Smart List');
         f = sl.filter;
       }
       const tags: string[] = JSON.parse(c.tags || '[]');
       if (!c.smart_list_id && !tags.length) throw bad('Please choose tags or a Smart List');
-      return findContacts(app, loc, { tags: f.tags ?? [], anyTags: [...(f.anyTags ?? []), ...tags], excludeTags: f.excludeTags ?? [], q: f.q ?? '', limit: 20_000, extra: f }).contacts.filter((x) => !x.dnd);
+      return (await findContacts(app, loc, { tags: f.tags ?? [], anyTags: [...(f.anyTags ?? []), ...tags], excludeTags: f.excludeTags ?? [], q: f.q ?? '', limit: 20_000, extra: f })).contacts.filter((x) => !x.dnd);
     };
-    const campaignOut = (c: any) => ({
+    const campaignOut = async (c: any) => ({
       ...parseJson(c, ['tags']),
       stats: npsStats(c.location_id, undefined, c.id),
-      sends: db.get(`SELECT COUNT(*) AS total, SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed FROM nps_sends WHERE campaign_id = ?`, c.id),
+      sends: (await db.get(`SELECT COUNT(*) AS total, SUM(CASE WHEN status IN ('pending', 'sending') THEN 1 ELSE 0 END) AS pending, SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END) AS failed FROM nps_sends WHERE campaign_id = ?`, c.id)),
     });
-    router.get('/api/surveys/nps', 'location', (ctx) => db.all('SELECT * FROM nps_campaigns WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId).map(campaignOut));
-    router.post('/api/surveys/nps', 'location', (ctx) => {
+    router.get('/api/surveys/nps', 'location', async (ctx) => (await asyncMap((await db.all('SELECT * FROM nps_campaigns WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)), campaignOut)));
+    router.post('/api/surveys/nps', 'location', async (ctx) => {
       const row = { id: id(), location_id: ctx.locationId, channel: 'email', tags: [], status: 'draft', created_at: now(), updated_at: now(), ...campaignIn({ ...ctx.body, __loc: ctx.locationId }, null, ctx) };
-      db.insert('nps_campaigns', row);
-      return campaignOut(db.get('SELECT * FROM nps_campaigns WHERE id = ?', row.id));
+      await db.insert('nps_campaigns', row);
+      return campaignOut((await db.get('SELECT * FROM nps_campaigns WHERE id = ?', row.id)));
     });
-    router.patch('/api/surveys/nps/:id', 'location', (ctx) => {
-      const c = db.get('SELECT * FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/surveys/nps/:id', 'location', async (ctx) => {
+      const c = (await db.get('SELECT * FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound();
-      db.update('nps_campaigns', c.id, { ...campaignIn(ctx.body ?? {}, c, ctx), updated_at: now() }, ctx.locationId);
-      return campaignOut(db.get('SELECT * FROM nps_campaigns WHERE id = ?', c.id));
+      await db.update('nps_campaigns', c.id, { ...campaignIn(ctx.body ?? {}, c, ctx), updated_at: now() }, ctx.locationId);
+      return campaignOut((await db.get('SELECT * FROM nps_campaigns WHERE id = ?', c.id)));
     });
-    router.delete('/api/surveys/nps/:id', 'location', (ctx) => {
-      db.run('DELETE FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/surveys/nps/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
     /** Queues everyone in the audience who hasn't been asked in this campaign; the scheduler sends in batches. */
-    router.post('/api/surveys/nps/:id/send', 'location', (ctx) => {
-      const c = db.get('SELECT * FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.post('/api/surveys/nps/:id/send', 'location', async (ctx) => {
+      const c = (await db.get('SELECT * FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound();
-      const people = audience(ctx.locationId, c, ctx);
+      const people = (await audience(ctx.locationId, c, ctx));
       let queued = 0;
-      for (const p of people) queued += db.run('INSERT OR IGNORE INTO nps_sends (campaign_id, contact_id) VALUES (?, ?)', c.id, p.id).changes;
-      db.update('nps_campaigns', c.id, { status: 'sending', sent_at: c.sent_at ?? now(), updated_at: now() }, ctx.locationId);
+      for (const p of people) queued += (await db.run('INSERT OR IGNORE INTO nps_sends (campaign_id, contact_id) VALUES (?, ?)', c.id, p.id)).changes;
+      await db.update('nps_campaigns', c.id, { status: 'sending', sent_at: c.sent_at ?? now(), updated_at: now() }, ctx.locationId);
       return { queued, audience: people.length };
     });
-    router.get('/api/surveys/nps/:id/responses', 'location', (ctx) => {
-      const c = db.get('SELECT * FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/surveys/nps/:id/responses', 'location', async (ctx) => {
+      const c = (await db.get('SELECT * FROM nps_campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound();
-      return db.all(
+      return (await db.all(
         `SELECT r.*, k.first_name, k.last_name, k.email FROM nps_responses r JOIN contacts k ON k.id = r.contact_id WHERE r.campaign_id = ? ORDER BY r.updated_at DESC LIMIT 1000`,
         c.id,
-      );
+      ));
     });
     router.get('/api/surveys/summary', 'location', (ctx) => {
       const days = Math.min(730, Math.max(1, Math.round(num(ctx.query.get('days'), 90))));
@@ -322,19 +323,19 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
     });
 
     const npsTick = async () => {
-      const sending = db.all(`SELECT * FROM nps_campaigns WHERE status = 'sending'`);
+      const sending = (await db.all(`SELECT * FROM nps_campaigns WHERE status = 'sending'`));
       for (const c of sending) {
-        const loc = app.location(c.location_id);
+        const loc = (await app.location(c.location_id));
         if (!loc) continue;
         // A send the process did not live to write down (restart, crash): the provider may well have taken it – not sent again.
-        db.run(`UPDATE nps_sends SET status = 'failed', error = ? WHERE campaign_id = ? AND status = 'sending' AND sent_at < ?`, NPS_INTERRUPTED, c.id, new Date(Date.now() - NPS_SENDING_STALE_MS).toISOString());
-        const pending = db.all(`SELECT * FROM nps_sends WHERE campaign_id = ? AND status = 'pending' LIMIT ?`, c.id, PER_TICK);
+        await db.run(`UPDATE nps_sends SET status = 'failed', error = ? WHERE campaign_id = ? AND status = 'sending' AND sent_at < ?`, NPS_INTERRUPTED, c.id, new Date(Date.now() - NPS_SENDING_STALE_MS).toISOString());
+        const pending = (await db.all(`SELECT * FROM nps_sends WHERE campaign_id = ? AND status = 'pending' LIMIT ?`, c.id, PER_TICK));
         for (const p of pending) {
           // Claimed before the send (sent_at = the claim's time while 'sending'): a second run at the same time skips this recipient.
-          if (!db.run(`UPDATE nps_sends SET status = 'sending', sent_at = ? WHERE campaign_id = ? AND contact_id = ? AND status = 'pending'`, now(), c.id, p.contact_id).changes) continue;
-          const contact = getContact(app, c.location_id, p.contact_id);
+          if (!(await db.run(`UPDATE nps_sends SET status = 'sending', sent_at = ? WHERE campaign_id = ? AND contact_id = ? AND status = 'pending'`, now(), c.id, p.contact_id)).changes) continue;
+          const contact = (await getContact(app, c.location_id, p.contact_id));
           if (!contact) {
-            db.run(`UPDATE nps_sends SET status = 'skipped' WHERE campaign_id = ? AND contact_id = ?`, c.id, p.contact_id);
+            await db.run(`UPDATE nps_sends SET status = 'skipped' WHERE campaign_id = ? AND contact_id = ?`, c.id, p.contact_id);
             continue;
           }
           const link = `${app.baseUrl()}/survey/nps/${npsToken(c.id, contact.id)}`;
@@ -345,46 +346,46 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
           } catch (e) {
             msg = { status: 'failed', error: (e as Error).message.slice(0, 300) };
           }
-          db.run(`UPDATE nps_sends SET status = ?, error = ?, sent_at = ? WHERE campaign_id = ? AND contact_id = ?`, msg.status === 'failed' ? 'failed' : 'sent', msg.error ?? '', now(), c.id, contact.id);
+          await db.run(`UPDATE nps_sends SET status = ?, error = ?, sent_at = ? WHERE campaign_id = ? AND contact_id = ?`, msg.status === 'failed' ? 'failed' : 'sent', msg.error ?? '', now(), c.id, contact.id);
         }
         // Done when nothing waits and nothing is on its way (a run at the same time may still be sending its share).
-        if (!db.get(`SELECT 1 FROM nps_sends WHERE campaign_id = ? AND status IN ('pending', 'sending') LIMIT 1`, c.id)) db.run(`UPDATE nps_campaigns SET status = 'sent', updated_at = ? WHERE id = ?`, now(), c.id);
+        if (!(await db.get(`SELECT 1 FROM nps_sends WHERE campaign_id = ? AND status IN ('pending', 'sending') LIMIT 1`, c.id))) await db.run(`UPDATE nps_campaigns SET status = 'sent', updated_at = ? WHERE id = ?`, now(), c.id);
       }
     };
     app.services.npsTick = npsTick;
 
-    const npsFromToken = (tok: string) => {
+    const npsFromToken = async (tok: string) => {
       const [cid, kid, sig] = String(tok ?? '').split('.');
       if (!cid || !kid || !sig || !verifySig(secret, `nps:${cid}:${kid}`, sig)) return undefined;
-      const c = db.get('SELECT * FROM nps_campaigns WHERE id = ?', cid);
-      const contact = c && getContact(app, c.location_id, kid);
+      const c = (await db.get('SELECT * FROM nps_campaigns WHERE id = ?', cid));
+      const contact = c && (await getContact(app, c.location_id, kid));
       return c && contact ? { c, contact } : undefined;
     };
-    const npsForm = (x: { c: any; contact: any }, pre: number | null, err = '') => {
-      const prev = db.get('SELECT * FROM nps_responses WHERE campaign_id = ? AND contact_id = ?', x.c.id, x.contact.id);
+    const npsForm = async (x: { c: any; contact: any }, pre: number | null, err = '') => {
+      const prev = (await db.get('SELECT * FROM nps_responses WHERE campaign_id = ? AND contact_id = ?', x.c.id, x.contact.id));
       const sel = pre ?? prev?.score ?? null;
       return surveyPage(
         x.c.name,
         `<h1>${escapeHtml(x.c.question)}</h1><p class="muted">0 = not at all likely, 10 = extremely likely</p>
 <form method="post"><div class="scale nps" role="radiogroup" aria-label="Rating 0 to 10">${Array.from({ length: 11 }, (_, i) => `<label><input type="radio" name="score" value="${i}"${sel === i ? ' checked' : ''} required><span><b>${i}</b></span></label>`).join('')}</div>
 ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted" style="display:block;margin:14px 0 6px">What is the main reason for your score? (optional)</label><textarea id="c" name="comment" maxlength="2000">${escapeHtml(prev?.comment ?? '')}</textarea><button>Submit</button></form>`,
-        colorOf(x.c.location_id),
+        (await colorOf(x.c.location_id)),
       );
     };
-    router.get('/survey/nps/:token', 'public', (ctx) => {
-      const x = npsFromToken(ctx.params.token);
+    router.get('/survey/nps/:token', 'public', async (ctx) => {
+      const x = (await npsFromToken(ctx.params.token));
       if (!x) return invalid();
       const s = ctx.query.get('s');
       return npsForm(x, s !== null && /^(10|\d)$/.test(s) ? Number(s) : null);
     });
-    router.post('/survey/nps/:token', 'public', (ctx: Ctx) => {
-      const x = npsFromToken(ctx.params.token);
+    router.post('/survey/nps/:token', 'public', async (ctx: Ctx) => {
+      const x = (await npsFromToken(ctx.params.token));
       if (!x) return invalid();
       const raw = String(ctx.body?.score ?? '');
       if (!/^(10|\d)$/.test(raw)) return npsForm(x, null, 'Please choose a value from 0 to 10.');
       const score = Number(raw);
       const comment = String(ctx.body?.comment ?? '').trim().slice(0, 2000);
-      db.run(
+      await db.run(
         `INSERT INTO nps_responses (id, location_id, campaign_id, contact_id, score, comment, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(campaign_id, contact_id) DO UPDATE SET score = excluded.score, comment = excluded.comment, updated_at = excluded.updated_at`,
         id(),
@@ -398,13 +399,13 @@ ${err ? `<p class="err">${escapeHtml(err)}</p>` : ''}<label for="c" class="muted
       );
       logActivity(app, x.c.location_id, x.contact.id, 'nps.received', `NPS "${x.c.name}": ${score}/10`, { campaignId: x.c.id, score });
       app.events.emit(x.c.location_id, 'nps.received', { contactId: x.contact.id, campaignId: x.c.id, score, comment });
-      return surveyPage('Thank you!', `<div class="ok"><div class="big">🙏</div><h1>Thank you for your reply!</h1><p class="muted">You gave a score of ${score} out of 10.</p></div>`, colorOf(x.c.location_id));
+      return surveyPage('Thank you!', `<div class="ok"><div class="big">🙏</div><h1>Thank you for your reply!</h1><p class="muted">You gave a score of ${score} out of 10.</p></div>`, (await colorOf(x.c.location_id)));
     });
 
     // Rows for the contact page (latest answers first).
-    app.services.surveysOfContact = (loc: string, contactId: string) => ({
-      csat: db.all('SELECT id, number, subject, csat_score, csat_comment, csat_at FROM tickets WHERE location_id = ? AND contact_id = ? AND csat_score IS NOT NULL ORDER BY csat_at DESC LIMIT 20', loc, contactId),
-      nps: parseRows(db.all('SELECT r.score, r.comment, r.updated_at, c.name AS campaign FROM nps_responses r JOIN nps_campaigns c ON c.id = r.campaign_id WHERE r.location_id = ? AND r.contact_id = ? ORDER BY r.updated_at DESC LIMIT 20', loc, contactId), []),
+    app.services.surveysOfContact = async (loc: string, contactId: string) => ({
+      csat: (await db.all('SELECT id, number, subject, csat_score, csat_comment, csat_at FROM tickets WHERE location_id = ? AND contact_id = ? AND csat_score IS NOT NULL ORDER BY csat_at DESC LIMIT 20', loc, contactId)),
+      nps: parseRows((await db.all('SELECT r.score, r.comment, r.updated_at, c.name AS campaign FROM nps_responses r JOIN nps_campaigns c ON c.id = r.campaign_id WHERE r.location_id = ? AND r.contact_id = ? ORDER BY r.updated_at DESC LIMIT 20', loc, contactId)), []),
     });
   },
 };

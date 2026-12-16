@@ -196,9 +196,9 @@ export function dataActions(app: App): ActionDef[] {
       ],
       sample: { op: 'add', input: 'now', amount: 3, unit: 'business_days', save_to: 'var.faellig' },
     },
-    run: (run, step, vars, fc) => {
+    run: async (run, step, vars, fc) => {
       try {
-        const tz = tzOrDefault(step.tz || tzOf(app, run.location_id));
+        const tz = tzOrDefault(step.tz || (await tzOf(app, run.location_id)));
         const op = String(step.op ?? 'add');
         const v = dateOp(op, resolve(step.input, vars) ?? 'now', {
           amount: Number(text(step.amount, vars)) || 0,
@@ -255,12 +255,12 @@ export function dataActions(app: App): ActionDef[] {
       ],
       sample: { operation: 'multiply', a: '{{contact.custom.menge}}', b: '{{contact.custom.preis}}', digits: 2, save_to: 'var.summe' },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const op = String(step.operation ?? 'add');
       let value: number;
       try {
         if (op === 'formula') {
-          const r = evaluate(requireText(step.formula, 'Formula'), { contact: vars.contact, event: vars.event, var: vars.var, location: { name: vars.location?.name } }, { tz: tzOf(app, run.location_id) });
+          const r = evaluate(requireText(step.formula, 'Formula'), { contact: vars.contact, event: vars.event, var: vars.var, location: { name: vars.location?.name } }, { tz: (await tzOf(app, run.location_id)) });
           value = parseNumber(r.value);
         } else {
           // an empty value counts as 0 (a counter that was never set starts at 0)
@@ -611,11 +611,11 @@ export function dataActions(app: App): ActionDef[] {
       ],
       sample: { code: 'contact.custom.budget > 1000 ? "vip" : "standard"', save_to: 'var.segment' },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const source = requireText(step.code, 'Code');
       let r;
       try {
-        r = evaluate(source, { contact: vars.contact, event: vars.event, var: vars.var, location: { name: vars.location?.name, timezone: vars.location?.timezone } }, { tz: tzOf(app, run.location_id) });
+        r = evaluate(source, { contact: vars.contact, event: vars.event, var: vars.var, location: { name: vars.location?.name, timezone: vars.location?.timezone } }, { tz: (await tzOf(app, run.location_id)) });
       } catch (e) {
         return fail(e);
       }
@@ -628,18 +628,18 @@ export function dataActions(app: App): ActionDef[] {
   });
 
   // --- find ---------------------------------------------------------------------------------------
-  const lookupContact = (loc: string, by: string, value: string, key: string): any | undefined => {
+  const lookupContact = async (loc: string, by: string, value: string, key: string): Promise<any | undefined> => {
     const v = value.trim();
     if (!v) return undefined;
     let row: any;
-    if (by === 'email') row = db.get('SELECT * FROM contacts WHERE location_id = ? AND email = ? ORDER BY created_at LIMIT 1', loc, normalizeEmail(v));
-    else if (by === 'phone') row = db.get('SELECT * FROM contacts WHERE location_id = ? AND phone = ? ORDER BY created_at LIMIT 1', loc, normalizePhone(v));
-    else if (by === 'name') row = db.get(`SELECT * FROM contacts WHERE location_id = ? AND lower(trim(first_name || ' ' || last_name)) = ? ORDER BY created_at LIMIT 1`, loc, v.toLowerCase().replace(/\s+/g, ' '));
-    else if (by === 'company') row = db.get('SELECT * FROM contacts WHERE location_id = ? AND lower(company) = ? ORDER BY created_at LIMIT 1', loc, v.toLowerCase());
+    if (by === 'email') row = (await db.get('SELECT * FROM contacts WHERE location_id = ? AND email = ? ORDER BY created_at LIMIT 1', loc, normalizeEmail(v)));
+    else if (by === 'phone') row = (await db.get('SELECT * FROM contacts WHERE location_id = ? AND phone = ? ORDER BY created_at LIMIT 1', loc, normalizePhone(v)));
+    else if (by === 'name') row = (await db.get(`SELECT * FROM contacts WHERE location_id = ? AND lower(trim(first_name || ' ' || last_name)) = ? ORDER BY created_at LIMIT 1`, loc, v.toLowerCase().replace(/\s+/g, ' ')));
+    else if (by === 'company') row = (await db.get('SELECT * FROM contacts WHERE location_id = ? AND lower(company) = ? ORDER BY created_at LIMIT 1', loc, v.toLowerCase()));
     else if (by === 'custom') {
       if (!/^[\w-]{1,60}$/.test(key)) throw new Error('Invalid field key');
-      row = db.get(`SELECT * FROM contacts WHERE location_id = ? AND json_extract(custom, ?) = ? ORDER BY created_at LIMIT 1`, loc, `$.${key}`, v);
-    } else if (by === 'id') row = db.get('SELECT * FROM contacts WHERE location_id = ? AND id = ?', loc, v);
+      row = (await db.get(`SELECT * FROM contacts WHERE location_id = ? AND json_extract(custom, ?) = ? ORDER BY created_at LIMIT 1`, loc, `$.${key}`, v));
+    } else if (by === 'id') row = (await db.get('SELECT * FROM contacts WHERE location_id = ? AND id = ?', loc, v));
     else throw new Error(`Unknown search ${by}`);
     return row ? parseJson(row, ['tags', 'custom']) : undefined;
   };
@@ -668,8 +668,8 @@ export function dataActions(app: App): ActionDef[] {
       provides: ['var.contact_found', 'var.found_contact'],
       sample: { by: 'email', value: '{{event.payload.email}}', switch_contact: true },
     },
-    run: (run, step, vars) => {
-      const c = lookupContact(run.location_id, String(step.by ?? 'email'), text(step.value, vars), text(step.custom_key, vars));
+    run: async (run, step, vars) => {
+      const c = (await lookupContact(run.location_id, String(step.by ?? 'email'), text(step.value, vars), text(step.custom_key, vars)));
       if (!c) {
         if (step.on_missing === 'end') return { result: 'No contact found – process terminated', end: true, vars: { contact_found: false, found_contact: null } };
         return { result: 'No contact found', vars: { contact_found: false, found_contact: null } };
@@ -703,11 +703,11 @@ export function dataActions(app: App): ActionDef[] {
       provides: ['var.contact_found', 'var.contact_created', 'var.found_contact'],
       sample: { by: 'email', value: '{{event.payload.email}}', rows: [{ field: 'first_name', value: '{{event.payload.name}}' }], tags: ['webhook'] },
     },
-    run: (run, step, vars) => {
+    run: async (run, step, vars) => {
       const loc = run.location_id;
       const by = String(step.by ?? 'email');
       const value = text(step.value, vars);
-      const found = lookupContact(loc, by, value, text(step.custom_key, vars));
+      const found = (await lookupContact(loc, by, value, text(step.custom_key, vars)));
       const input: Record<string, any> = {};
       const custom: Record<string, string> = {};
       for (const r of rowsOf<{ field: string; value: string }>(step.rows, ['field'])) {
@@ -722,12 +722,12 @@ export function dataActions(app: App): ActionDef[] {
       const tags = Array.isArray(step.tags) ? step.tags.map(String) : [];
       if (found) {
         let c = found;
-        if (step.update_existing && Object.keys(input).length) c = upsertContact(app, loc, { ...input, id: found.id }, { source: 'Workflow' }).contact;
+        if (step.update_existing && Object.keys(input).length) c = (await upsertContact(app, loc, { ...input, id: found.id }, { source: 'Workflow' })).contact;
         const row = contactRow(c);
         return { result: `Found: ${row.name || row.email}`, vars: { contact_found: true, contact_created: false, found_contact: row }, output: row, ...(step.switch_contact !== false ? { contact_id: c.id } : {}) };
       }
       if (!input.email && !input.phone && !input.first_name && !input.last_name && !input.company) throw new Error('Details are missing to create it (email, phone or name)');
-      const { contact } = upsertContact(app, loc, input, { source: 'Workflow', tags });
+      const { contact } = (await upsertContact(app, loc, input, { source: 'Workflow', tags }));
       const row = contactRow(contact);
       return { result: `Created: ${row.name || row.email}`, vars: { contact_found: false, contact_created: true, found_contact: row }, output: row, ...(step.switch_contact !== false ? { contact_id: contact.id } : {}) };
     },
@@ -751,15 +751,15 @@ export function dataActions(app: App): ActionDef[] {
       provides: ['var.deal_found', 'var.deal'],
       sample: { status: 'open', which: 'newest' },
     },
-    run: (run, step) => {
+    run: async (run, step) => {
       const where = ['contact_id = ?', 'location_id = ?'];
       const params: any[] = [run.contact_id, run.location_id];
       if (step.pipeline_id) (where.push('pipeline_id = ?'), params.push(step.pipeline_id));
       if (step.status && step.status !== 'any') (where.push('status = ?'), params.push(step.status));
       const order = step.which === 'oldest' ? 'created_at ASC' : step.which === 'highest' ? 'value DESC, created_at DESC' : 'created_at DESC';
-      const o = db.get<any>(`SELECT * FROM opportunities WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 1`, ...params);
+      const o = (await db.get<any>(`SELECT * FROM opportunities WHERE ${where.join(' AND ')} ORDER BY ${order} LIMIT 1`, ...params));
       if (!o) return { result: 'No deal found', vars: { deal_found: false, deal: null } };
-      const pipe = parseJson(db.get<any>('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', o.pipeline_id, run.location_id), ['stages']);
+      const pipe = parseJson((await db.get<any>('SELECT * FROM pipelines WHERE id = ? AND location_id = ?', o.pipeline_id, run.location_id)), ['stages']);
       const stage = pipe?.stages?.find((s: any) => s.id === o.stage_id);
       const deal = { id: o.id, name: o.name, value: o.value, status: o.status, pipeline_id: o.pipeline_id, pipeline_name: pipe?.name ?? '', stage_id: o.stage_id, stage_name: stage?.name ?? '', created_at: o.created_at };
       return { result: `Deal “${o.name}” (${o.value} €, ${stage?.name ?? o.status})`, vars: { deal_found: true, deal }, output: deal };

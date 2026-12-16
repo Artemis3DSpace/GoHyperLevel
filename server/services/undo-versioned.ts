@@ -30,13 +30,13 @@ const json = <T>(v: unknown, fallback: T): T => {
 const F = (label: string, fmt?: FieldSpec['fmt']): FieldSpec => ({ label, fmt });
 const sha = (v: unknown) => createHash('sha1').update(canonical(v)).digest('hex').slice(0, 24);
 
-export function registerVersionedEntities(app: App, undo: Journal) {
+export async function registerVersionedEntities(app: App, undo: Journal) {
   const { db } = app;
 
   // --- workflows ----------------------------------------------------------------------------------------------------
   const wfv = () => app.services.workflowVersions as { hashOf: (w: { trigger: unknown; steps: unknown; settings: unknown }) => string; snapshot: (loc: string, w: any, ctx: any, note?: string) => void } | undefined;
   const STATUS: Record<string, string> = { draft: 'Draft', active: 'active', paused: 'paused' };
-  const wfBase = tableEntity(app, {
+  const wfBase = (await tableEntity(app, {
     noun: 'Automation',
     plural: 'Automations',
     area: 'workflows',
@@ -46,15 +46,15 @@ export function registerVersionedEntities(app: App, undo: Journal) {
     volatile: ['updated_at'],
     fields: { name: F('Name'), status: F('Status', (v) => STATUS[String(v)] ?? String(v)), _version: F('Version', (v) => (v ? `Version ${v}` : 'Draft')) },
     verb: (b, a) => (!a ? 'deleted' : b && b.row.status !== a.row.status ? (a.row.status === 'active' ? 'activated' : a.row.status === 'paused' ? 'paused' : 'set to draft') : undefined),
-  });
+  }));
   const workflow: UndoEntity = {
     ...wfBase,
-    snapshot(id, ctx, mode) {
-      const s = wfBase.snapshot(id, ctx, mode);
+    async snapshot(id, ctx, mode) {
+      const s = (await wfBase.snapshot(id, ctx, mode));
       const hasher = wfv();
       if (!s || mode === 'deep' || !hasher) return s;
       const hash = hasher.hashOf({ trigger: json(s.row.trigger, {}), steps: json(s.row.steps, []), settings: json(s.row.settings, {}) });
-      const ver = db.get<{ version: number }>('SELECT version FROM workflow_versions WHERE workflow_id = ? AND hash = ? ORDER BY version DESC LIMIT 1', id, hash);
+      const ver = (await db.get<{ version: number }>('SELECT version FROM workflow_versions WHERE workflow_id = ? AND hash = ? ORDER BY version DESC LIMIT 1', id, hash));
       // The content lives in the version history: the entry keeps only which version it was.
       if (ver) {
         const { trigger: _t, steps: _s, settings: _x, ...rest } = s.row;
@@ -62,16 +62,16 @@ export function registerVersionedEntities(app: App, undo: Journal) {
       } else s.row = { ...s.row, _hash: hash };
       return s;
     },
-    restore(target, ctx, current) {
+    async restore(target, ctx, current) {
       let t = target;
       if (t && !('steps' in t.row) && t.row._hash) {
-        const ver = db.get<Row>('SELECT * FROM workflow_versions WHERE workflow_id = ? AND hash = ? ORDER BY version DESC LIMIT 1', t.id, t.row._hash as string);
+        const ver = (await db.get<Row>('SELECT * FROM workflow_versions WHERE workflow_id = ? AND hash = ? ORDER BY version DESC LIMIT 1', t.id, t.row._hash as string));
         if (!ver) throw new HttpError(409, 'The earlier version is no longer in the automation version history (keeps the last 50 versions)');
         t = { ...t, row: { ...t.row, trigger: ver.trigger, steps: ver.steps, settings: ver.settings } };
       }
       wfBase.restore(t, ctx, current);
       // The restore is a version of its own, so the version history tells the story.
-      const w = t && db.get<Row>('SELECT * FROM workflows WHERE id = ?', t.id);
+      const w = t && (await db.get<Row>('SELECT * FROM workflows WHERE id = ?', t.id));
       if (w) wfv()?.snapshot(ctx.locationId, { id: w.id, name: w.name, trigger: json(w.trigger, {}), steps: json(w.steps, []), settings: json(w.settings, {}) }, ctx, 'Restored (Undo)');
     },
   };
@@ -80,33 +80,33 @@ export function registerVersionedEntities(app: App, undo: Journal) {
   undo.track({ method: 'DELETE', pattern: '/api/workflows/:id', entity: 'workflow', notice: 'Runs currently waiting on a step come back with it and continue.' });
 
   // --- wiki ------------------------------------------------------------------------------------------------------------
-  const wikiTable = !!db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'wiki_pages'`);
+  const wikiTable = !!(await db.get(`SELECT 1 AS x FROM sqlite_master WHERE type = 'table' AND name = 'wiki_pages'`));
   const wiki: UndoEntity = {
     noun: 'Wiki page',
     plural: 'Wiki pages',
     area: 'wiki',
     volatile: ['updated_at', 'version', 'updated_by', 'updated_by_name', 'text', 'position', 'kb_version'],
     fields: { title: F('Title'), body: F('Content', (v) => `${String(v ?? '').length.toLocaleString('en-GB')} characters`), icon: F('Icon'), trashed_at: F('In trash since', 'datetime') },
-    snapshot(id, ctx) {
-      const row = db.get<Row>('SELECT id, location_id, space_id, parent_id, position, title, icon, body, trashed_at FROM wiki_pages WHERE id = ?' + (ctx?.locationId ? ' AND location_id = ?' : ''), id, ...(ctx?.locationId ? [ctx.locationId] : []));
+    async snapshot(id, ctx) {
+      const row = (await db.get<Row>('SELECT id, location_id, space_id, parent_id, position, title, icon, body, trashed_at FROM wiki_pages WHERE id = ?' + (ctx?.locationId ? ' AND location_id = ?' : ''), id, ...(ctx?.locationId ? [ctx.locationId] : [])));
       return row ? { v: 1, entity: 'wiki_pages', id, row: encodeRow(row) } : null;
     },
     label: (s) => `Wiki page “${clip(s.row.title, 60)}”`,
     verb: (b, a) => (!a ? 'deleted' : b && !b.row.trashed_at && a.row.trashed_at ? 'moved to trash' : b?.row.trashed_at && !a.row.trashed_at ? 'restored' : undefined),
-    restore(target, ctx, current) {
+    async restore(target, ctx, current) {
       if (!target || !current) return;
       let loaded;
       try {
-        loaded = loadPage(app, ctx, target.id, 'edit', { trashed: true });
+        loaded = await loadPage(app, ctx, target.id, 'edit', { trashed: true });
       } catch (e) {
         if (e instanceof HttpError && e.status === 404) throw new HttpError(410, 'The wiki page was permanently deleted');
         throw e;
       }
       const { page, space } = loaded;
-      if (current.row.trashed_at && !target.row.trashed_at) restorePage(app, page);
-      else if (!current.row.trashed_at && target.row.trashed_at) trashPage(app, page);
-      const now = db.get<Row>('SELECT * FROM wiki_pages WHERE id = ?', target.id) as any;
-      if (now && (now.title !== target.row.title || now.body !== target.row.body || now.icon !== target.row.icon)) updatePage(app, ctx, now, space, { title: target.row.title as string, body: target.row.body as string, icon: target.row.icon as string }, { force: true, note: 'Restored (Undo)' });
+      if (current.row.trashed_at && !target.row.trashed_at) await restorePage(app, page);
+      else if (!current.row.trashed_at && target.row.trashed_at) await trashPage(app, page);
+      const now = (await db.get<Row>('SELECT * FROM wiki_pages WHERE id = ?', target.id)) as any;
+      if (now && (now.title !== target.row.title || now.body !== target.row.body || now.icon !== target.row.icon)) await updatePage(app, ctx, now, space, { title: target.row.title as string, body: target.row.body as string, icon: target.row.icon as string }, { force: true, note: 'Restored (Undo)' });
     },
   };
   if (wikiTable) {
@@ -118,7 +118,7 @@ export function registerVersionedEntities(app: App, undo: Journal) {
 
   // --- canvas -----------------------------------------------------------------------------------------------------------
   const boardVolatile = ['updated_at', 'seq', 'element_count', 'last_snapshot_at', 'updated_by'];
-  const boardBase = tableEntity(app, {
+  const boardBase = (await tableEntity(app, {
     noun: 'Canvas board',
     plural: 'Canvas boards',
     area: 'canvas',
@@ -128,31 +128,31 @@ export function registerVersionedEntities(app: App, undo: Journal) {
     volatile: boardVolatile,
     keep: boardVolatile,
     fields: { name: F('Name'), description: F('Description'), team_access: F('Team access'), settings: F('Settings', 'json'), _hash: F('Content', () => 'Elements changed') },
-  });
-  const content = (id: string) => sha(db.all<{ id: string; version: number; deleted: number }>('SELECT id, version, deleted FROM canvas_elements WHERE board_id = ? ORDER BY id', id).map((e) => [e.id, e.version, e.deleted]));
+  }));
+  const content = async (id: string) => sha((await db.all<{ id: string; version: number; deleted: number }>('SELECT id, version, deleted FROM canvas_elements WHERE board_id = ? ORDER BY id', id)).map((e) => [e.id, e.version, e.deleted]));
   /** The board's elements are identified by their versions; "before" a change by an agent or key a snapshot of them is secured. */
   const withContent = (mode: 'meta' | 'content'): UndoEntity => ({
     ...boardBase,
-    snapshot(id, ctx, m) {
-      const s = boardBase.snapshot(id, ctx, m);
+    async snapshot(id, ctx, m) {
+      const s = (await boardBase.snapshot(id, ctx, m));
       if (!s || m === 'deep') return s;
       s.row = { ...s.row, _hash: content(id) };
       if (mode === 'content' && m === 'before') {
-        const board = db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', id)!;
-        const same = db.get<{ id: string }>('SELECT id FROM canvas_snapshots WHERE board_id = ? AND seq = ? ORDER BY created_at DESC LIMIT 1', id, board.seq);
-        const snapId = same?.id ?? (board.element_count || db.get('SELECT 1 AS x FROM canvas_elements WHERE board_id = ? LIMIT 1', id) ? createSnapshot(app, id, `Before edit by ${ctx ? canvasActor(app, ctx).name : 'Undo'}`, true, ctx ? canvasActor(app, ctx) : ({ name: 'Undo' } as any)).id : undefined);
+        const board = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ?', id))!;
+        const same = (await db.get<{ id: string }>('SELECT id FROM canvas_snapshots WHERE board_id = ? AND seq = ? ORDER BY created_at DESC LIMIT 1', id, board.seq));
+        const snapId = same?.id ?? (board.element_count || (await db.get('SELECT 1 AS x FROM canvas_elements WHERE board_id = ? LIMIT 1', id)) ? (await createSnapshot(app, id, `Before edit by ${ctx ? (await canvasActor(app, ctx)).name : 'Undo'}`, true, ctx ? (await canvasActor(app, ctx)) : ({ name: 'Undo' } as any))).id : undefined);
         if (snapId) s.extra = { snapshot_id: snapId };
       }
       return s;
     },
-    restore(target, ctx, current) {
+    async restore(target, ctx, current) {
       boardBase.restore(target, ctx, current);
       const snapId = target?.extra?.snapshot_id as string | undefined;
       if (!target || !snapId) return;
-      const board = db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', target.id, ctx.locationId);
+      const board = (await db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', target.id, ctx.locationId));
       if (!board) return;
-      if (!db.get('SELECT 1 AS x FROM canvas_snapshots WHERE id = ?', snapId)) throw new HttpError(409, 'The saved board version is no longer available (version history keeps the last 30 automatic backups)');
-      restoreSnapshot(app, ctx, board, snapId);
+      if (!(await db.get('SELECT 1 AS x FROM canvas_snapshots WHERE id = ?', snapId))) throw new HttpError(409, 'The saved board version is no longer available (version history keeps the last 30 automatic backups)');
+      await restoreSnapshot(app, ctx, board, snapId);
     },
     verb: (b, a) => (!a ? 'deleted' : mode === 'content' ? 'edited' : undefined),
   });

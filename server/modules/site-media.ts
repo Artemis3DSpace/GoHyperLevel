@@ -113,7 +113,7 @@ export const siteMediaModule: Module = {
       const w = Number(ctx.params.w);
       const file = uploadFileOf(`/uploads/${ctx.params.file}`);
       if (!file || !(OPT_WIDTHS as readonly number[]).includes(w)) throw notFound();
-      const row = db.get('SELECT file, mime FROM uploads WHERE file = ?', file);
+      const row = (await db.get('SELECT file, mime FROM uploads WHERE file = ?', file));
       const source = join(uploadDir, file);
       if (!row || !/^image\/(png|jpeg|webp)$/.test(row.mime) || !existsSync(source)) throw notFound();
       const original = () => redirect(`${app.baseUrl()}/uploads/${file}`, 302);

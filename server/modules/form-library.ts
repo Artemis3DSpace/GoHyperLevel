@@ -38,21 +38,22 @@ export const formLibraryModule: Module = {
       return t;
     });
     /** Opens a template as a new form of this sub-account. A payment template needs one of the sub-account's products. */
-    router.post('/api/forms/templates/:tid/use', 'location', (ctx) => {
+    router.post('/api/forms/templates/:tid/use', 'location', async (ctx) => {
       const t = templateById(ctx.params.tid);
       if (!t) throw notFound('Vorlage nicht gefunden');
       const productId = str(ctx.body?.product_id, 'Produkt', { max: 60 });
       if (t.needs_product) {
         if (!productId) throw bad('Bitte ein Produkt wählen, das bezahlt werden soll');
-        if (!db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', productId, ctx.locationId)) throw bad('Produkt nicht gefunden');
+        if (!(await db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', productId, ctx.locationId))) throw bad('Produkt nicht gefunden');
       }
       const draft = t.fields.map((f) => (f.type === 'payment' ? { ...f, product_id: productId } : { ...f }));
       const settings = { submit_text: 'Submit', thank_you: 'Thank you! We will get back to you shortly.', tags: [], notify_team: true, ...t.settings, mode: t.mode };
-      const fields = cleanFields(draft, { mode: t.mode, productOk: (pid) => !!db.get('SELECT id FROM products WHERE id = ? AND location_id = ?', pid, ctx.locationId) });
+      const productIds = new Set((await db.all<{ id: string }>('SELECT id FROM products WHERE location_id = ?', ctx.locationId)).map((r) => r.id));
+      const fields = cleanFields(draft, { mode: t.mode, productOk: (pid) => productIds.has(pid) });
       const cleaned = cleanFormSettings(settings, fields);
       if (cleaned.theme) cleaned.theme = cleanTheme(cleaned.theme);
       const row = { id: id(), location_id: ctx.locationId, name: str(ctx.body?.name, 'Name', { max: 120 }) || t.name, kind: t.kind, fields, settings: cleaned, created_at: now(), updated_at: now() };
-      db.insert('forms', row);
+      await db.insert('forms', row);
       return { id: row.id, name: row.name, url: `${app.baseUrl()}/f/${row.id}` };
     });
 
@@ -63,19 +64,19 @@ export const formLibraryModule: Module = {
     }));
 
     // --- Cloudflare Turnstile ----------------------------------------------------------------------------------------------------------------
-    const status = (loc: string) => {
-      const row = db.get<{ site_key: string; hint: string; updated_at: string }>('SELECT site_key, hint, updated_at FROM form_captcha WHERE location_id = ?', loc);
-      return { configured: !!captchaKeys(app, loc), site_key: row?.site_key ?? '', secret_hint: row?.hint ?? '', updated_at: row?.updated_at ?? null, forms: db.all<any>('SELECT settings FROM forms WHERE location_id = ?', loc).filter((f) => (parseJson(f, ['settings']) as any).settings?.captcha?.enabled).length };
+    const status = async (loc: string) => {
+      const row = (await db.get<{ site_key: string; hint: string; updated_at: string }>('SELECT site_key, hint, updated_at FROM form_captcha WHERE location_id = ?', loc));
+      return { configured: !!(await captchaKeys(app, loc)), site_key: row?.site_key ?? '', secret_hint: row?.hint ?? '', updated_at: row?.updated_at ?? null, forms: (await db.all<any>('SELECT settings FROM forms WHERE location_id = ?', loc)).filter((f) => (parseJson(f, ['settings']) as any).settings?.captcha?.enabled).length };
     };
-    router.get('/api/forms/captcha', 'location', (ctx) => status(ctx.locationId));
-    router.put('/api/forms/captcha', 'location', (ctx) => {
+    router.get('/api/forms/captcha', 'location', async (ctx) => (await status(ctx.locationId)));
+    router.put('/api/forms/captcha', 'location', async (ctx) => {
       const site = str(ctx.body?.site_key, 'Site Key', { required: true, max: 200 });
       const secret = str(ctx.body?.secret_key, 'Secret Key', { max: 200 });
       if (!KEY.test(site)) throw bad('Der Site Key sieht nicht richtig aus (er steht im Cloudflare-Dashboard unter Turnstile)');
-      const cur = db.get<{ secret_sealed: string; hint: string }>('SELECT secret_sealed, hint FROM form_captcha WHERE location_id = ?', ctx.locationId);
+      const cur = (await db.get<{ secret_sealed: string; hint: string }>('SELECT secret_sealed, hint FROM form_captcha WHERE location_id = ?', ctx.locationId));
       if (!secret && !cur) throw bad('Bitte auch den Secret Key eintragen');
       if (secret && !KEY.test(secret)) throw bad('Der Secret Key sieht nicht richtig aus');
-      db.run(
+      await db.run(
         'INSERT INTO form_captcha (location_id, site_key, secret_sealed, hint, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(location_id) DO UPDATE SET site_key = excluded.site_key, secret_sealed = excluded.secret_sealed, hint = excluded.hint, updated_at = excluded.updated_at',
         ctx.locationId,
         site,
@@ -83,18 +84,18 @@ export const formLibraryModule: Module = {
         secret ? hint(secret) : cur!.hint,
         now(),
       );
-      return status(ctx.locationId);
+      return (await status(ctx.locationId));
     });
     /** Without keys no form can be protected: switching the keys off switches the protection off on every form. */
-    router.delete('/api/forms/captcha', 'location', (ctx) => {
-      db.tx(() => {
-        db.run('DELETE FROM form_captcha WHERE location_id = ?', ctx.locationId);
-        for (const f of db.all<any>('SELECT id, settings FROM forms WHERE location_id = ?', ctx.locationId)) {
+    router.delete('/api/forms/captcha', 'location', async (ctx) => {
+      await db.tx(async () => {
+        await db.run('DELETE FROM form_captcha WHERE location_id = ?', ctx.locationId);
+        for (const f of (await db.all<any>('SELECT id, settings FROM forms WHERE location_id = ?', ctx.locationId))) {
           const s = (parseJson(f, ['settings']) as any).settings ?? {};
-          if (s.captcha?.enabled) db.run('UPDATE forms SET settings = ? WHERE id = ?', JSON.stringify({ ...s, captcha: { enabled: false } }), f.id);
+          if (s.captcha?.enabled) await db.run('UPDATE forms SET settings = ? WHERE id = ?', JSON.stringify({ ...s, captcha: { enabled: false } }), f.id);
         }
       });
-      return status(ctx.locationId);
+      return (await status(ctx.locationId));
     });
   },
 };

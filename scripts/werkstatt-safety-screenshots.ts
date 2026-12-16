@@ -58,7 +58,7 @@ const data = mkdtempSync(join(tmpdir(), 'gohigh-wk2-'));
 mkdirSync(outDir, { recursive: true });
 
 const config = { ...loadConfig({ ...process.env, PGHL_DATA_DIR: data, PORT: String(port), PGHL_TICK_MS: '0', PGHL_BACKUPS: '0', PGHL_DEMO_MODE: '0', PGHL_WEB_DIR: join(root, 'dist-web') }), host: '127.0.0.1', tickMs: 0, demoMode: false };
-const instance = createApp(config, MODULES);
+const instance = await createApp(config, MODULES);
 const { app } = instance;
 installOutboundGuard();
 await seedDemo(app, demoCredentials());

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, redirect } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -69,8 +70,8 @@ export const communityGrowthModule: Module = {
     const { db, router } = app;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
-    const mustGroup = (loc: string, gid: string) => {
-      const g = getGroup(app, loc, gid);
+    const mustGroup = async (loc: string, gid: string) => {
+      const g = (await getGroup(app, loc, gid));
       if (!g) throw notFound('Gruppe nicht gefunden');
       return g as unknown as { id: string; location_id: string; name: string; slug: string; [k: string]: any };
     };
@@ -94,46 +95,46 @@ export const communityGrowthModule: Module = {
     ];
 
     // --- the welcome ------------------------------------------------------------------------------------------------------------
-    app.events.on('community.member_joined', (e) => {
-      const g = e.data.groupId ? getGroup(app, e.locationId, String(e.data.groupId)) : undefined;
+    app.events.on('community.member_joined', async (e) => {
+      const g = e.data.groupId ? (await getGroup(app, e.locationId, String(e.data.groupId))) : undefined;
       if (g && e.data.contactId) welcomeMember(app, g, String(e.data.contactId));
     });
 
     // --- admin API: analytics ----------------------------------------------------------------------------------------------------
-    router.get('/api/community/groups/:id/analytics', 'location', (ctx) => analytics(app, mustGroup(ctx.locationId, ctx.params.id), Number(ctx.query.get('days') ?? 30)));
-    router.get('/api/community/overview', 'location', (ctx) => {
+    router.get('/api/community/groups/:id/analytics', 'location', async (ctx) => analytics(app, (await mustGroup(ctx.locationId, ctx.params.id)), Number(ctx.query.get('days') ?? 30)));
+    router.get('/api/community/overview', 'location', async (ctx) => {
       const days = Number(ctx.query.get('days') ?? 30);
-      return db.all<any>(`SELECT * FROM community_groups WHERE location_id = ? AND status = 'active' ORDER BY position, created_at`, ctx.locationId).map((g) => {
-        const a = analytics(app, g, days);
+      return (await asyncMap((await db.all<any>(`SELECT * FROM community_groups WHERE location_id = ? AND status = 'active' ORDER BY position, created_at`, ctx.locationId)), async (g) => {
+        const a = (await analytics(app, g, days));
         return { group_id: g.id, name: g.name, members: a.totals.members, new_in_range: a.totals.new_in_range, mrr_cents: a.revenue.mrr_cents, currency: a.revenue.currency, dau_avg: a.totals.dau_avg, engagement_rate: a.totals.engagement_rate, pending_requests: a.requests.pending };
-      });
+      }));
     });
 
     // --- admin API: broadcasts ----------------------------------------------------------------------------------------------------
     const broadcastOut = (b: any) => ({ ...b, channels: JSON.parse(b.channels || '[]'), segment: JSON.parse(b.segment || '{}') });
-    router.get('/api/community/groups/:id/broadcasts', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      return { channels: BROADCAST_CHANNELS, broadcasts: db.all<any>('SELECT * FROM community_broadcasts WHERE group_id = ? ORDER BY created_at DESC LIMIT 100', g.id).map(broadcastOut) };
+    router.get('/api/community/groups/:id/broadcasts', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      return { channels: BROADCAST_CHANNELS, broadcasts: (await db.all<any>('SELECT * FROM community_broadcasts WHERE group_id = ? ORDER BY created_at DESC LIMIT 100', g.id)).map(broadcastOut) };
     });
-    router.post('/api/community/groups/:id/broadcasts/preview', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      const people = segmentContacts(app, g, cleanSegment(app, g, ctx.body?.segment));
+    router.post('/api/community/groups/:id/broadcasts/preview', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      const people = (await segmentContacts(app, g, (await cleanSegment(app, g, ctx.body?.segment))));
       const raw = app.services.contactPushRaw as { devices(loc: string, cid: string): number } | undefined;
       return { members: people.length, email: people.filter((p) => p.email && !p.dnd).length, push: raw ? people.filter((p) => raw.devices(g.location_id, p.id) > 0).length : 0 };
     });
     router.post('/api/community/groups/:id/broadcasts', 'location', async (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      const input = cleanBroadcast(app, g, ctx.body);
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      const input = await cleanBroadcast(app, g, ctx.body);
       const r = await sendBroadcast(app, g, input, ctx.user?.name ?? 'Team');
       return r;
     });
-    router.delete('/api/community/broadcasts/:bid', 'location', (ctx) => {
-      const b = db.get<any>('SELECT * FROM community_broadcasts WHERE id = ? AND location_id = ?', ctx.params.bid, ctx.locationId);
+    router.delete('/api/community/broadcasts/:bid', 'location', async (ctx) => {
+      const b = (await db.get<any>('SELECT * FROM community_broadcasts WHERE id = ? AND location_id = ?', ctx.params.bid, ctx.locationId));
       if (!b) throw notFound('Rundschreiben nicht gefunden');
       if (b.status !== 'scheduled') throw bad('Nur geplante Rundschreiben lassen sich zurücknehmen');
-      db.run('DELETE FROM community_broadcast_queue WHERE broadcast_id = ?', b.id);
-      if (b.campaign_id) db.run(`UPDATE campaigns SET status = 'draft' WHERE id = ? AND status = 'scheduled'`, b.campaign_id);
-      db.run(`UPDATE community_broadcasts SET status = 'canceled' WHERE id = ?`, b.id);
+      await db.run('DELETE FROM community_broadcast_queue WHERE broadcast_id = ?', b.id);
+      if (b.campaign_id) await db.run(`UPDATE campaigns SET status = 'draft' WHERE id = ? AND status = 'scheduled'`, b.campaign_id);
+      await db.run(`UPDATE community_broadcasts SET status = 'canceled' WHERE id = ?`, b.id);
       return { ok: true };
     });
     app.onTick(async () => void (await runDueBroadcasts(app)));
@@ -142,41 +143,41 @@ export const communityGrowthModule: Module = {
     const kit = () => app.services.affiliateKit as
       | { programOf(pid: string, loc: string): any; forContact(pid: string, cid: string): any; signUp(p: any, i: { name: string; email: string }): any; linkOf(p: any, a: any): string; statsOf(aid: string): any; portalUrl(p: any): string }
       | undefined;
-    router.get('/api/community/groups/:id/affiliate', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      const pid = extOf(app, g.id).affiliate.program_id;
+    router.get('/api/community/groups/:id/affiliate', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      const pid = (await extOf(app, g.id)).affiliate.program_id;
       const p = pid ? kit()?.programOf(pid, g.location_id) : undefined;
       return {
-        program: p ? { id: p.id, name: p.name, commission_type: p.commission_type, commission_value: p.commission_value, landing_url: p.landing_url, active: !!p.active, signup_url: `${kit()?.portalUrl(p)}/join`, affiliates: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM affiliates WHERE program_id = ?', p.id)!.n } : null,
-        programs: db.all<any>('SELECT id, name, commission_type, commission_value, active FROM affiliate_programs WHERE location_id = ? ORDER BY name', g.location_id),
-        landing_url: `${app.baseUrl()}/c/${db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ?', g.id)?.slug ?? ''}`,
+        program: p ? { id: p.id, name: p.name, commission_type: p.commission_type, commission_value: p.commission_value, landing_url: p.landing_url, active: !!p.active, signup_url: `${kit()?.portalUrl(p)}/join`, affiliates: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM affiliates WHERE program_id = ?', p.id))!.n } : null,
+        programs: (await db.all<any>('SELECT id, name, commission_type, commission_value, active FROM affiliate_programs WHERE location_id = ? ORDER BY name', g.location_id)),
+        landing_url: `${app.baseUrl()}/c/${(await db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ?', g.id))?.slug ?? ''}`,
       };
     });
     /** Links the group to a program and points the program's links at the community's public page. */
-    router.put('/api/community/groups/:id/affiliate', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
+    router.put('/api/community/groups/:id/affiliate', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const pid = String(ctx.body?.program_id ?? '');
       if (pid) {
         const p = kit()?.programOf(pid, g.location_id);
         if (!p) throw notFound('Partnerprogramm nicht gefunden');
-        const page = db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ? AND enabled = 1', g.id);
-        if (ctx.body?.point_links && page) db.run('UPDATE affiliate_programs SET landing_url = ? WHERE id = ?', `${app.baseUrl()}/c/${page.slug}`, p.id);
+        const page = (await db.get<{ slug: string }>('SELECT slug FROM community_pages WHERE group_id = ? AND enabled = 1', g.id));
+        if (ctx.body?.point_links && page) await db.run('UPDATE affiliate_programs SET landing_url = ? WHERE id = ?', `${app.baseUrl()}/c/${page.slug}`, p.id);
       }
-      saveExt(app, g, { ...extOf(app, g.id), affiliate: { program_id: pid } });
+      saveExt(app, g, { ...(await extOf(app, g.id)), affiliate: { program_id: pid } });
       return { program_id: pid };
     });
 
     // --- member pages: checklist, "Start here", partner ----------------------------------------------------------------------------
-    ui.feedTop.push((p, m, g) => {
+    ui.feedTop.push(async (p, m, g) => {
       const k = kitOf(app);
       const gh = k.gHref(p, g);
-      const ext = extOf(app, g.id);
+      const ext = (await extOf(app, g.id));
       const parts: string[] = [];
-      const sp = ext.start_here.post_id ? db.get<{ id: string; title: string; status: string }>('SELECT id, title, status FROM community_posts WHERE id = ? AND group_id = ?', ext.start_here.post_id, g.id) : undefined;
-      if (sp && sp.status === 'visible' && !db.get('SELECT 1 FROM community_reads WHERE post_id = ? AND contact_id = ?', sp.id, m.contact.id)) {
+      const sp = ext.start_here.post_id ? (await db.get<{ id: string; title: string; status: string }>('SELECT id, title, status FROM community_posts WHERE id = ? AND group_id = ?', ext.start_here.post_id, g.id)) : undefined;
+      if (sp && sp.status === 'visible' && !(await db.get('SELECT 1 FROM community_reads WHERE post_id = ? AND contact_id = ?', sp.id, m.contact.id))) {
         parts.push(`<div class="cm-box cm-start"><span style="font-size:30px" aria-hidden="true">📌</span><div class="grow"><strong>${escapeHtml(ext.start_here.label)}</strong><div class="muted small">${escapeHtml(sp.title)}</div></div><a class="btn" href="${k.postHref(p, g, sp.id)}">Los geht’s</a></div>`);
       }
-      const cl = checklistOf(app, g, m.contact.id, { profile: `${k.cbase(p)}/profile`, compose: `${gh}#schreiben`, start: sp ? k.postHref(p, g, sp.id) : gh, challenges: `${gh}/challenges`, feed: gh });
+      const cl = (await checklistOf(app, g, m.contact.id, { profile: `${k.cbase(p)}/profile`, compose: `${gh}#schreiben`, start: sp ? k.postHref(p, g, sp.id) : gh, challenges: `${gh}/challenges`, feed: gh }));
       if (cl && cl.window_open && !cl.dismissed && cl.done < cl.total) {
         const csrf = k.tokenInput(m);
         parts.push(`<div class="cm-box cm-onb"><div class="cm-row"><h3 class="grow">So startest du <span class="muted small">· ${cl.done} von ${cl.total}</span></h3><form method="post" action="${gh}/checklist/dismiss">${csrf}<button class="x" title="Checkliste ausblenden" aria-label="Checkliste ausblenden">Ausblenden</button></form></div><div class="bar"><i style="width:${Math.round((cl.done / cl.total) * 100)}%"></i></div><ul>${cl.items
@@ -192,25 +193,25 @@ export const communityGrowthModule: Module = {
       }),
     );
     router.post('/portal/:p/community/g/:group/checklist/:item/done', 'public', (ctx) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
-        const it = extOf(app, g.id).welcome.checklist.items.find((x) => x.id === ctx.params.item && x.kind === 'custom');
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
+        const it = (await extOf(app, g.id)).welcome.checklist.items.find((x) => x.id === ctx.params.item && x.kind === 'custom');
         if (!it) return kitOf(app).errorPage(p, m, 'Diesen Punkt gibt es nicht.', 404);
         markChecklist(app, g as any, m.contact.id, it.id);
         return redirect(kitOf(app).gHref(p, g), 303);
       }),
     );
 
-    const partnerProgram = (g: any) => {
-      const pid = extOf(app, g.id).affiliate.program_id;
+    const partnerProgram = async (g: any) => {
+      const pid = (await extOf(app, g.id)).affiliate.program_id;
       const p = pid ? kit()?.programOf(pid, g.location_id) : undefined;
       return p && p.active ? p : undefined;
     };
-    ui.tabs.push((p, _m, g) => (partnerProgram(g) ? [{ key: 'partner', href: `${kitOf(app).gHref(p, g)}/partner`, label: '🤝 Partner' }] : []));
+    ui.tabs.push(async (p, _m, g) => ((await partnerProgram(g)) ? [{ key: 'partner', href: `${kitOf(app).gHref(p, g)}/partner`, label: '🤝 Partner' }] : []));
     const money = (c: number, cur = 'EUR') => new Intl.NumberFormat('de-DE', { style: 'currency', currency: cur }).format(c / 100);
     const partnerPage = (ctx: any, flash = '') =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
         const k = kitOf(app);
-        const prog = partnerProgram(g);
+        const prog = (await partnerProgram(g));
         if (!prog) return k.errorPage(p, m, 'Hier gibt es kein Partnerprogramm.', 404);
         const aff = kit()!.forContact(prog.id, m.contact.id);
         const s = aff ? kit()!.statsOf(aff.id) : undefined;
@@ -226,13 +227,13 @@ export const communityGrowthModule: Module = {
       });
     router.get('/portal/:p/community/g/:group/partner', 'public', (ctx) => partnerPage(ctx));
     router.post('/portal/:p/community/g/:group/partner', 'public', (ctx) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
         const k = kitOf(app);
-        const prog = partnerProgram(g);
+        const prog = (await partnerProgram(g));
         if (!prog) return k.errorPage(p, m, 'Hier gibt es kein Partnerprogramm.', 404);
         if (!ctx.body?.accept) return k.errorPage(p, m, 'Bitte bestätige die Bedingungen.', 400);
         if (!kit()!.forContact(prog.id, m.contact.id)) {
-          const c = getContact(app, g.location_id, m.contact.id)!;
+          const c = (await getContact(app, g.location_id, m.contact.id))!;
           try {
             kit()!.signUp(prog, { name: [c.first_name, c.last_name].filter(Boolean).join(' '), email: c.email });
           } catch (e) {

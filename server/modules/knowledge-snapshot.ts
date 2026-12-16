@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { id, now, slugify } from '../core/util.js';
@@ -38,28 +39,28 @@ const json = <T>(v: unknown, fallback: T): T => {
 const s = (v: unknown, max: number) => String(v ?? '').slice(0, max);
 
 /** The location's first admin – owner of copied agents (an agent needs an owner; it is shared with the whole sub-account). */
-const ownerFor = (app: App, locationId: string): string | null =>
-  app.db.get<{ id: string }>("SELECT id FROM users WHERE role = 'admin' ORDER BY rowid LIMIT 1")?.id ??
-  app.db.all<{ id: string; locations: string }>('SELECT id, locations FROM users ORDER BY rowid').find((u) => json<string[]>(u.locations, []).includes(locationId))?.id ??
+const ownerFor = async (app: App, locationId: string): Promise<string | null> =>
+  (await app.db.get<{ id: string }>("SELECT id FROM users WHERE role = 'admin' ORDER BY rowid LIMIT 1"))?.id ??
+  (await app.db.all<{ id: string; locations: string }>('SELECT id, locations FROM users ORDER BY rowid')).find((u) => json<string[]>(u.locations, []).includes(locationId))?.id ??
   null;
 
 const pct = (a: number, b: number) => (b ? Math.round((a / b) * 1000) / 10 : 0);
 const euro = (cents: number) => `${Math.round(cents / 100).toLocaleString('de-DE')} €`;
 
 /** The "Learnings" page: what worked, by numbers – read by people and by agents (wiki is agent knowledge). */
-export function learningsMarkdown(app: App, locationId: string): string {
+export async function learningsMarkdown(app: App, locationId: string): Promise<string> {
   const db = app.db;
-  const loc = app.location(locationId);
+  const loc = (await app.location(locationId));
   const lines: string[] = [`Status ${new Date().toISOString().slice(0, 10)} · from “${loc?.name ?? 'Sub-Account'}”. Generated when the snapshot was created – facts, not opinions.`, ''];
 
-  const camps = db.all<{ id: string; name: string; subject: string; sent: number; opened: number; clicked: number }>(
+  const camps = (await db.all<{ id: string; name: string; subject: string; sent: number; opened: number; clicked: number }>(
     `SELECT c.id, c.name, c.subject,
        (SELECT COUNT(*) FROM campaign_recipients r WHERE r.campaign_id = c.id AND r.status = 'sent') AS sent,
        (SELECT COUNT(*) FROM campaign_recipients r JOIN messages m ON m.id = r.message_id WHERE r.campaign_id = c.id AND m.opened_at IS NOT NULL) AS opened,
        (SELECT COUNT(*) FROM campaign_recipients r JOIN messages m ON m.id = r.message_id WHERE r.campaign_id = c.id AND m.clicked_at IS NOT NULL) AS clicked
      FROM campaigns c WHERE c.location_id = ? AND c.channel = 'email' AND c.status IN ('sent', 'sending')`,
     locationId,
-  ).filter((c) => c.sent >= 20);
+  )).filter((c) => c.sent >= 20);
   lines.push('## E-Mail: Betreffzeilen, die geöffnet wurden', '');
   if (camps.length) {
     const top = [...camps].sort((a, b) => b.opened / b.sent - a.opened / a.sent).slice(0, 5);
@@ -69,12 +70,12 @@ export function learningsMarkdown(app: App, locationId: string): string {
   } else lines.push('No email campaigns with at least 20 recipients yet.');
   lines.push('');
 
-  const sources = db.all<{ source: string; n: number; won: number; won_value: number }>(
+  const sources = (await db.all<{ source: string; n: number; won: number; won_value: number }>(
     `SELECT COALESCE(NULLIF(c.source, ''), 'unbekannt') AS source, COUNT(DISTINCT c.id) AS n,
        COUNT(DISTINCT CASE WHEN o.status = 'won' THEN o.id END) AS won, COALESCE(SUM(CASE WHEN o.status = 'won' THEN o.value END), 0) AS won_value
      FROM contacts c LEFT JOIN opportunities o ON o.contact_id = c.id WHERE c.location_id = ? GROUP BY 1 ORDER BY won_value DESC, n DESC LIMIT 8`,
     locationId,
-  );
+  ));
   lines.push('## Lead-Quellen: woher die Kunden kommen', '');
   if (sources.length) {
     lines.push('| Source | Contacts | Deals won | Revenue generated |', '|---|---|---|---|');
@@ -82,12 +83,12 @@ export function learningsMarkdown(app: App, locationId: string): string {
   } else lines.push('No contacts yet.');
   lines.push('');
 
-  const channels = db.all<{ channel: string; inbound: number; outbound: number }>(
+  const channels = (await db.all<{ channel: string; inbound: number; outbound: number }>(
     `SELECT channel, SUM(direction = 'in') AS inbound, SUM(direction = 'out') AS outbound FROM messages
      WHERE location_id = ? AND created_at >= ? GROUP BY channel ORDER BY inbound DESC LIMIT 8`,
     locationId,
     new Date(Date.now() - 180 * 864e5).toISOString(),
-  );
+  ));
   lines.push('## Kanäle: wo Kunden antworten (letzte 180 Tage)', '');
   if (channels.length) {
     lines.push('| Channel | Incoming | Outgoing | Response rate |', '|---|---|---|---|');
@@ -98,7 +99,7 @@ export function learningsMarkdown(app: App, locationId: string): string {
 }
 
 /** Makes a wiki page (indexed for search) – the snapshot copy has no request, so the wiki store's createPage does not fit. */
-function insertPage(app: App, locationId: string, spaceId: string, parentId: string | null, p: { title: string; icon?: string; body: string; position?: number }): string {
+async function insertPage(app: App, locationId: string, spaceId: string, parentId: string | null, p: { title: string; icon?: string; body: string; position?: number }): Promise<string> {
   const page: PageRow = {
     id: id(),
     location_id: locationId,
@@ -120,39 +121,39 @@ function insertPage(app: App, locationId: string, spaceId: string, parentId: str
     created_at: now(),
     updated_at: now(),
   } as PageRow;
-  app.db.insert('wiki_pages', page as unknown as Record<string, unknown>);
+  await app.db.insert('wiki_pages', page as unknown as Record<string, unknown>);
   indexPage(app, page);
   return page.id;
 }
 
-function insertSpace(app: App, locationId: string, sp: { name: string; icon?: string; description?: string; team_access?: string; position?: number }): string {
+async function insertSpace(app: App, locationId: string, sp: { name: string; icon?: string; description?: string; team_access?: string; position?: number }): Promise<string> {
   const row = { id: id(), location_id: locationId, name: s(sp.name, 120) || 'Wissen', icon: s(sp.icon, 16), description: s(sp.description, 2000), team_access: ['edit', 'view', 'none'].includes(String(sp.team_access)) ? sp.team_access : 'edit', owner_id: null, owner_name: '', position: Number(sp.position) || 0, created_at: now(), updated_at: now() };
-  app.db.insert('wiki_spaces', row);
+  await app.db.insert('wiki_spaces', row);
   return row.id;
 }
 
 export function knowledgeParts(app: App): SnapshotPart[] {
   const db = app.db;
-  const has = (table: string) => !!db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", table);
+  const has = async (table: string) => !!(await db.get("SELECT name FROM sqlite_master WHERE type = 'table' AND name = ?", table));
 
   const agents: SnapshotPart = {
     key: 'knowledge_agents',
-    export: (_a, loc, only) =>
-      only || !has('agents')
+    export: async (_a, loc, only) =>
+      only || !(await has('agents'))
         ? []
-        : db
-            .all('SELECT * FROM agents WHERE location_id = ? ORDER BY name LIMIT ?', loc, MAX.agents)
+        : (await db
+            .all('SELECT * FROM agents WHERE location_id = ? ORDER BY name LIMIT ?', loc, MAX.agents))
             .map((a) => ({ id: a.id, name: a.name, emoji: a.emoji, color: a.color, description: a.description, instructions: a.instructions, model: a.model, tools: json(a.tools, null), mode: a.mode, confirm_sensitive: a.confirm_sensitive, knowledge: json(a.knowledge, {}), starters: json(a.starters, []), web_fetch: a.web_fetch, max_steps: a.max_steps, memory: a.memory, template: a.template })),
     prepare: (_a, items, maps) => {
       maps.agents = new Map(items.map((a) => [String(a.id), id()]));
     },
-    apply: (_a, loc, items, c) => {
-      const owner = ownerFor(app, loc);
+    apply: async (_a, loc, items, c) => {
+      const owner = (await ownerFor(app, loc));
       if (!owner || !has('agents')) return void (c.created.knowledge_agents = 0);
       let n = 0;
       for (const a of items.slice(0, MAX.agents)) {
         const k = a.knowledge && typeof a.knowledge === 'object' ? a.knowledge : {};
-        db.insert('agents', {
+        await db.insert('agents', {
           id: c.maps.agents?.get(String(a.id)) ?? id(),
           location_id: loc,
           owner_id: owner,
@@ -187,16 +188,16 @@ export function knowledgeParts(app: App): SnapshotPart[] {
 
   const memory: SnapshotPart = {
     key: 'knowledge_memory',
-    export: (_a, loc, only) => {
+    export: async (_a, loc, only) => {
       if (only) return [];
       const out: Record<string, any>[] = [];
-      if (has('agents') && has('agent_memory'))
-        for (const m of db.all("SELECT m.agent_key, m.text FROM agent_memory m JOIN agents a ON a.id = m.agent_key AND a.location_id = m.location_id WHERE m.location_id = ? ORDER BY m.created_at LIMIT ?", loc, MAX.memory))
+      if ((await has('agents')) && (await has('agent_memory')))
+        for (const m of (await db.all("SELECT m.agent_key, m.text FROM agent_memory m JOIN agents a ON a.id = m.agent_key AND a.location_id = m.location_id WHERE m.location_id = ? ORDER BY m.created_at LIMIT ?", loc, MAX.memory)))
           out.push({ agent_id: m.agent_key, text: m.text });
-      if (has('cognee_memories')) for (const m of db.all('SELECT text FROM cognee_memories WHERE location_id = ? ORDER BY created_at LIMIT ?', loc, MAX.memory)) out.push({ text: m.text });
+      if ((await has('cognee_memories'))) for (const m of (await db.all('SELECT text FROM cognee_memories WHERE location_id = ? ORDER BY created_at LIMIT ?', loc, MAX.memory))) out.push({ text: m.text });
       return out;
     },
-    apply: (_a, loc, items, c) => {
+    apply: async (_a, loc, items, c) => {
       let n = 0;
       for (const m of items.slice(0, MAX.memory * 2)) {
         const text = s(m.text, 4000).trim();
@@ -204,10 +205,10 @@ export function knowledgeParts(app: App): SnapshotPart[] {
         if (m.agent_id) {
           const agent = c.maps.agents?.get(String(m.agent_id));
           if (!agent || !has('agent_memory')) continue;
-          db.insert('agent_memory', { id: id(), location_id: loc, agent_key: agent, text, created_by: null, created_at: now() });
+          await db.insert('agent_memory', { id: id(), location_id: loc, agent_key: agent, text, created_by: null, created_at: now() });
         } else {
           if (!has('cognee_memories')) continue;
-          db.insert('cognee_memories', { id: id(), location_id: loc, text, created_by: null, created_by_name: 'Snapshot', created_at: now(), updated_at: now() });
+          await db.insert('cognee_memories', { id: id(), location_id: loc, text, created_by: null, created_by_name: 'Snapshot', created_at: now(), updated_at: now() });
         }
         n++;
       }
@@ -217,20 +218,20 @@ export function knowledgeParts(app: App): SnapshotPart[] {
 
   const wiki: SnapshotPart = {
     key: 'knowledge_wiki',
-    export: (_a, loc, only) => {
+    export: async (_a, loc, only) => {
       if (only || !has('wiki_spaces')) return [];
-      const spaces = db.all('SELECT * FROM wiki_spaces WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.spaces);
+      const spaces = (await db.all('SELECT * FROM wiki_spaces WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.spaces));
       let left = MAX.pages;
-      return spaces.map((sp) => {
-        const pages = db.all('SELECT id, parent_id, position, title, icon, body FROM wiki_pages WHERE space_id = ? AND trashed_at IS NULL ORDER BY position LIMIT ?', sp.id, Math.max(0, left));
+      return (await asyncMap(spaces, async (sp) => {
+        const pages = (await db.all('SELECT id, parent_id, position, title, icon, body FROM wiki_pages WHERE space_id = ? AND trashed_at IS NULL ORDER BY position LIMIT ?', sp.id, Math.max(0, left)));
         left -= pages.length;
         return { name: sp.name, icon: sp.icon, description: sp.description, team_access: sp.team_access, position: sp.position, pages };
-      });
+      }));
     },
-    apply: (_a, loc, items, c) => {
+    apply: async (_a, loc, items, c) => {
       let n = 0;
       for (const sp of items.slice(0, MAX.spaces)) {
-        const spaceId = insertSpace(app, loc, sp as any);
+        const spaceId = (await insertSpace(app, loc, sp as any));
         const pages: any[] = Array.isArray(sp.pages) ? sp.pages : [];
         const newIds = new Map<string, string>();
         // parents before children: a page whose parent is not copied yet waits for the next round (12 levels at most)
@@ -240,7 +241,7 @@ export function knowledgeParts(app: App): SnapshotPart[] {
           for (const p of rest) {
             if (p.parent_id && !newIds.has(p.parent_id) && pages.some((x) => x.id === p.parent_id)) next.push(p);
             else {
-              newIds.set(p.id, insertPage(app, loc, spaceId, p.parent_id ? (newIds.get(p.parent_id) ?? null) : null, p));
+              newIds.set(p.id, (await insertPage(app, loc, spaceId, p.parent_id ? (newIds.get(p.parent_id) ?? null) : null, p)));
               n++;
             }
           }
@@ -253,30 +254,30 @@ export function knowledgeParts(app: App): SnapshotPart[] {
 
   const kb: SnapshotPart = {
     key: 'knowledge_kb',
-    export: (_a, loc, only) => {
+    export: async (_a, loc, only) => {
       if (only || !has('kb_articles')) return [];
-      const cats = db.all('SELECT id, name, slug, description, position FROM kb_categories WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.categories);
-      const arts = parseRows(db.all('SELECT category_id, title, slug, body, excerpt, tags, position FROM kb_articles WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.articles), ['tags']);
+      const cats = (await db.all('SELECT id, name, slug, description, position FROM kb_categories WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.categories));
+      const arts = parseRows((await db.all('SELECT category_id, title, slug, body, excerpt, tags, position FROM kb_articles WHERE location_id = ? ORDER BY position LIMIT ?', loc, MAX.articles)), ['tags']);
       return [...cats.map((x) => ({ type: 'category', ...x })), ...arts.map((x) => ({ type: 'article', ...x }))];
     },
-    apply: (_a, loc, items, c) => {
+    apply: async (_a, loc, items, c) => {
       const cats = new Map<string, string>();
-      const slug = (table: 'kb_categories' | 'kb_articles', base: string) => {
+      const slug = async (table: 'kb_categories' | 'kb_articles', base: string) => {
         const first = slugify(base) || 'artikel';
         for (let i = 1; ; i++) {
           const cand = i === 1 ? first : `${first}-${i}`;
-          if (!db.get(`SELECT id FROM ${table} WHERE location_id = ? AND slug = ?`, loc, cand)) return cand;
+          if (!(await db.get(`SELECT id FROM ${table} WHERE location_id = ? AND slug = ?`, loc, cand))) return cand;
         }
       };
       let n = 0;
       for (const x of items.filter((i) => i.type === 'category').slice(0, MAX.categories)) {
         const row = { id: id(), location_id: loc, name: s(x.name, 120) || 'Kategorie', slug: slug('kb_categories', x.slug || x.name), description: s(x.description, 2000), position: Number(x.position) || 0, created_at: now(), updated_at: now() };
-        db.insert('kb_categories', row);
+        await db.insert('kb_categories', row);
         cats.set(String(x.id), row.id);
       }
       for (const x of items.filter((i) => i.type === 'article').slice(0, MAX.articles)) {
         // drafts: a copied help centre is checked before it goes public under the new brand
-        db.insert('kb_articles', { id: id(), location_id: loc, category_id: cats.get(String(x.category_id)) ?? null, title: s(x.title, 200) || 'Artikel', slug: slug('kb_articles', x.slug || x.title), body: s(x.body, 200_000), excerpt: s(x.excerpt, 500), status: 'draft', tags: JSON.stringify(Array.isArray(x.tags) ? x.tags : []), seo: '{}', position: Number(x.position) || 0, created_at: now(), updated_at: now() });
+        await db.insert('kb_articles', { id: id(), location_id: loc, category_id: cats.get(String(x.category_id)) ?? null, title: s(x.title, 200) || 'Artikel', slug: slug('kb_articles', x.slug || x.title), body: s(x.body, 200_000), excerpt: s(x.excerpt, 500), status: 'draft', tags: JSON.stringify(Array.isArray(x.tags) ? x.tags : []), seo: '{}', position: Number(x.position) || 0, created_at: now(), updated_at: now() });
         n++;
       }
       c.created.knowledge_kb = n;
@@ -286,9 +287,9 @@ export function knowledgeParts(app: App): SnapshotPart[] {
   const learnings: SnapshotPart = {
     key: 'knowledge_learnings',
     export: (_a, loc, only) => (only ? [] : [{ title: 'Learnings', icon: '📈', body: learningsMarkdown(app, loc) }]),
-    apply: (_a, loc, items, c) => {
+    apply: async (_a, loc, items, c) => {
       if (!items.length || !has('wiki_spaces')) return void (c.created.knowledge_learnings = 0);
-      const spaceId = insertSpace(app, loc, { name: 'Learnings', icon: '📈', description: 'What worked in the original sub-account – starting values for this market.' });
+      const spaceId = (await insertSpace(app, loc, { name: 'Learnings', icon: '📈', description: 'What worked in the original sub-account – starting values for this market.' }));
       for (const p of items.slice(0, 20)) insertPage(app, loc, spaceId, null, p as any);
       c.created.knowledge_learnings = Math.min(items.length, 20);
     },
@@ -341,7 +342,7 @@ const TRANSLATE_SCHEMA = { type: 'object', properties: { texts: { type: 'array',
  */
 export async function translateKnowledge(app: App, d: SnapshotData, locationId: string, language: string, userId: string | null): Promise<number> {
   if (!app.services.aiRun) throw new Error('Der KI-Assistent ist auf diesem Server nicht verfügbar');
-  const why: string | null = app.services.aiReady?.(locationId) ?? null;
+  const why: string | null = (await app.services.aiReady?.(locationId)) ?? null;
   if (why) throw new Error(`${why} (Einstellungen → KI-Assistent)`);
   const texts = knowledgeTexts(d);
   const batches: (typeof texts)[] = [];

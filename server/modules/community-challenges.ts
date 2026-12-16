@@ -1,3 +1,4 @@
+import { asyncFilter, asyncFind, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, notFound, redirect } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -92,13 +93,13 @@ export const communityChallengesModule: Module = {
     const { db, router } = app;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
-    const mustGroup = (loc: string, gid: string) => {
-      const g = getGroup(app, loc, gid);
+    const mustGroup = async (loc: string, gid: string) => {
+      const g = (await getGroup(app, loc, gid));
       if (!g) throw notFound('Gruppe nicht gefunden');
       return g as unknown as { id: string; location_id: string; name: string; [k: string]: any };
     };
-    const mustChallenge = (loc: string, cid: string) => {
-      const c = challengeById(app, loc, cid);
+    const mustChallenge = async (loc: string, cid: string) => {
+      const c = (await challengeById(app, loc, cid));
       if (!c) throw notFound('Challenge nicht gefunden');
       return c;
     };
@@ -112,98 +113,97 @@ export const communityChallengesModule: Module = {
     });
 
     // --- admin API --------------------------------------------------------------------------------------------------------------
-    const out = (c: Challenge, withTasks = false) => ({
+    const out = async (c: Challenge, withTasks = false) => ({
       ...rowOut(c),
       days: totalDays(c),
-      phase: phaseOf(app, c),
+      phase: (await phaseOf(app, c)),
       ...challengeCounts(app, c.id),
-      ...(withTasks ? { tasks: tasksOf(app, c.id), board: challengeBoard(app, c.id, 20).map((r) => ({ ...r, name: nameOf(c.location_id, r.contact_id) })) } : {}),
+      ...(withTasks ? { tasks: tasksOf(app, c.id), board: (await asyncMap((await challengeBoard(app, c.id, 20)), async (r) => ({ ...r, name: (await nameOf(c.location_id, r.contact_id)) }))) } : {}),
     });
-    const nameOf = (loc: string, cid: string) => db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', loc, cid)?.display_name ?? 'Mitglied';
-    const saveTasks = (c: Challenge, input: unknown) => {
+    const nameOf = async (loc: string, cid: string) => (await db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', loc, cid))?.display_name ?? 'Mitglied';
+    const saveTasks = async (c: Challenge, input: unknown) => {
       const tasks = cleanTasks(input, totalDays(c));
-      db.tx(() => {
-        db.run('DELETE FROM community_challenge_tasks WHERE challenge_id = ?', c.id);
-        for (const t of tasks) db.insert('community_challenge_tasks', { id: id(), challenge_id: c.id, ...t });
+      await db.tx(async () => {
+        await db.run('DELETE FROM community_challenge_tasks WHERE challenge_id = ?', c.id);
+        for (const t of tasks) await db.insert('community_challenge_tasks', { id: id(), challenge_id: c.id, ...t });
       });
     };
-    router.get('/api/community/groups/:id/challenges', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      return db.all<Challenge>('SELECT * FROM community_challenges WHERE group_id = ? ORDER BY starts_on DESC LIMIT 200', g.id).map((c) => out(c));
+    router.get('/api/community/groups/:id/challenges', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      return (await asyncMap((await db.all<Challenge>('SELECT * FROM community_challenges WHERE group_id = ? ORDER BY starts_on DESC LIMIT 200', g.id)), async (c) => (await out(c))));
     });
-    router.post('/api/community/groups/:id/challenges', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
+    router.post('/api/community/groups/:id/challenges', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
       const f = cleanChallenge(app, g, ctx.body);
       const row = { id: id(), location_id: ctx.locationId, group_id: g.id, description: '', emoji: '🔥', status: 'draft', points_checkin: null, points_complete: null, badge_id: null, require_note: 0, reminder_hour: 18, last_reminder_day: '', ...f, created_at: now(), updated_at: now() };
-      db.insert('community_challenges', row);
-      const c = mustChallenge(ctx.locationId, row.id);
-      if (ctx.body?.tasks !== undefined) saveTasks(c, ctx.body.tasks);
-      return out(c, true);
+      await db.insert('community_challenges', row);
+      const c = (await mustChallenge(ctx.locationId, row.id));
+      if (ctx.body?.tasks !== undefined) await saveTasks(c, ctx.body.tasks);
+      return (await out(c, true));
     });
-    router.get('/api/community/challenges/:cid', 'location', (ctx) => out(mustChallenge(ctx.locationId, ctx.params.cid), true));
-    router.patch('/api/community/challenges/:cid', 'location', (ctx) => {
-      const cur = mustChallenge(ctx.locationId, ctx.params.cid);
-      const g = mustGroup(ctx.locationId, cur.group_id);
-      db.update('community_challenges', cur.id, { ...cleanChallenge(app, g, ctx.body, cur), updated_at: now() });
-      const c = mustChallenge(ctx.locationId, cur.id);
-      if (ctx.body?.tasks !== undefined) saveTasks(c, ctx.body.tasks);
-      else db.run('DELETE FROM community_challenge_tasks WHERE challenge_id = ? AND day > ?', c.id, totalDays(c));
-      return out(c, true);
+    router.get('/api/community/challenges/:cid', 'location', async (ctx) => (await out((await mustChallenge(ctx.locationId, ctx.params.cid)), true)));
+    router.patch('/api/community/challenges/:cid', 'location', async (ctx) => {
+      const cur = (await mustChallenge(ctx.locationId, ctx.params.cid));
+      const g = (await mustGroup(ctx.locationId, cur.group_id));
+      await db.update('community_challenges', cur.id, { ...cleanChallenge(app, g, ctx.body, cur), updated_at: now() });
+      const c = (await mustChallenge(ctx.locationId, cur.id));
+      if (ctx.body?.tasks !== undefined) await saveTasks(c, ctx.body.tasks);
+      else await db.run('DELETE FROM community_challenge_tasks WHERE challenge_id = ? AND day > ?', c.id, totalDays(c));
+      return (await out(c, true));
     });
-    router.delete('/api/community/challenges/:cid', 'location', (ctx) => {
-      const c = mustChallenge(ctx.locationId, ctx.params.cid);
-      db.run('DELETE FROM community_challenges WHERE id = ?', c.id);
+    router.delete('/api/community/challenges/:cid', 'location', async (ctx) => {
+      const c = (await mustChallenge(ctx.locationId, ctx.params.cid));
+      await db.run('DELETE FROM community_challenges WHERE id = ?', c.id);
       return { ok: true };
     });
-    router.get('/api/community/challenges/:cid/participants', 'location', (ctx) => {
-      const c = mustChallenge(ctx.locationId, ctx.params.cid);
-      return db
-        .all<any>(`SELECT p.*, k.email FROM community_challenge_members p JOIN contacts k ON k.id = p.contact_id WHERE p.challenge_id = ? ORDER BY p.checkins DESC, p.joined_at LIMIT 1000`, c.id)
-        .map((r) => ({ contact_id: r.contact_id, name: nameOf(c.location_id, r.contact_id), email: r.email, joined_at: r.joined_at, checkins: r.checkins, streak: r.streak, best_streak: r.best_streak, completed_at: r.completed_at }));
+    router.get('/api/community/challenges/:cid/participants', 'location', async (ctx) => {
+      const c = (await mustChallenge(ctx.locationId, ctx.params.cid));
+      return (await asyncMap((await db
+        .all<any>(`SELECT p.*, k.email FROM community_challenge_members p JOIN contacts k ON k.id = p.contact_id WHERE p.challenge_id = ? ORDER BY p.checkins DESC, p.joined_at LIMIT 1000`, c.id)), async (r) => ({ contact_id: r.contact_id, name: (await nameOf(c.location_id, r.contact_id)), email: r.email, joined_at: r.joined_at, checkins: r.checkins, streak: r.streak, best_streak: r.best_streak, completed_at: r.completed_at })));
     });
 
     // --- member pages -------------------------------------------------------------------------------------------------------------
-    const visibleIn = (gid: string) => db.all<Challenge>(`SELECT * FROM community_challenges WHERE group_id = ? AND status != 'draft' ORDER BY starts_on DESC LIMIT 100`, gid);
-    ui.tabs.push((p, _m, g) => (visibleIn(g.id).length ? [{ key: 'challenges', href: `${kitOf(app).gHref(p, g)}/challenges`, label: '🔥 Challenges' }] : []));
+    const visibleIn = async (gid: string) => (await db.all<Challenge>(`SELECT * FROM community_challenges WHERE group_id = ? AND status != 'draft' ORDER BY starts_on DESC LIMIT 100`, gid));
+    ui.tabs.push(async (p, _m, g) => ((await visibleIn(g.id)).length ? [{ key: 'challenges', href: `${kitOf(app).gHref(p, g)}/challenges`, label: '🔥 Challenges' }] : []));
 
     const range = (c: Challenge) => {
       const f = (ymd: string) => formatInTz(`${ymd}T12:00:00Z`, 'UTC', { weekday: undefined, hour: undefined, minute: undefined, year: undefined, day: 'numeric', month: 'short' });
       return `${f(c.starts_on)} – ${f(c.ends_on)}`;
     };
-    const card = (p: PortalCtx, m: PortalMember, g: any, c: Challenge) => {
+    const card = async (p: PortalCtx, m: PortalMember, g: any, c: Challenge) => {
       const kit = kitOf(app);
-      const me = participantOf(app, c.id, m.contact.id);
-      const phase = phaseOf(app, c);
-      const counts = challengeCounts(app, c.id);
+      const me = (await participantOf(app, c.id, m.contact.id));
+      const phase = (await phaseOf(app, c));
+      const counts = (await challengeCounts(app, c.id));
       const pct = me ? Math.min(100, Math.round((me.checkins / Math.max(1, c.goal_days)) * 100)) : 0;
-      const today = todayOf(app, c.location_id);
+      const today = (await todayOf(app, c.location_id));
       const label = me?.completed_at ? 'Geschafft 🎉' : phase === 'upcoming' ? `Startet am ${range(c).split(' – ')[0]}` : phase === 'over' ? 'Beendet' : me ? (me.last_day === today ? 'Heute erledigt ✓' : 'Heute einchecken') : 'Mitmachen';
       return `<a class="cm-chc" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(c.id)}"><span class="em">${escapeHtml(c.emoji || '🔥')}</span><h3>${escapeHtml(c.title)}</h3><div class="muted small">${escapeHtml(range(c))} · ${totalDays(c)} Tage · ${counts.members} ${counts.members === 1 ? 'Teilnehmer' : 'Teilnehmer'}</div>${me ? `<div class="bar"><i style="width:${pct}%"></i></div><div class="muted small">${me.checkins} von ${c.goal_days} Tagen${me.streak > 1 ? ` · 🔥 ${me.streak} in Folge` : ''}</div>` : ''}<span class="btn${me && me.last_day === today ? ' ghost' : ''}" style="align-self:flex-start">${label}</span></a>`;
     };
 
     router.get('/portal/:p/community/g/:group/challenges', 'public', (ctx) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
-        const all = visibleIn(g.id);
-        const by = (phase: string) => all.filter((c) => c.status === 'active' && phaseOf(app, c) === phase);
-        const over = all.filter((c) => c.status === 'archived' || phaseOf(app, c) === 'over').slice(0, 12);
-        const sec = (title: string, list: Challenge[]) => (list.length ? `<h2 style="margin:18px 0 10px">${title}</h2><div class="cm-chs">${list.map((c) => card(p, m, g, c)).join('')}</div>` : '');
-        return kit.frame(p, m, `Challenges · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'challenges')}${sec('Läuft gerade', by('running'))}${sec('Startet bald', by('upcoming'))}${sec('Beendet', over)}${all.length ? '' : '<div class="cm-box cm-empty"><p><strong>Gerade läuft keine Challenge.</strong></p></div>'}`);
+        const all = (await visibleIn(g.id));
+        const by = async (phase: string) => (await asyncFilter(all, async (c) => c.status === 'active' && (await phaseOf(app, c)) === phase));
+        const over = (await asyncFilter(all, async (c) => c.status === 'archived' || (await phaseOf(app, c)) === 'over')).slice(0, 12);
+        const sec = async (title: string, list: Challenge[]) => (list.length ? `<h2 style="margin:18px 0 10px">${title}</h2><div class="cm-chs">${(await asyncMap(list, (c) => card(p, m, g, c))).join('')}</div>` : '');
+        return kit.frame(p, m, `Challenges · ${g.name}`, `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'challenges')}${(await sec('Läuft gerade', (await by('running'))))}${(await sec('Startet bald', (await by('upcoming'))))}${(await sec('Beendet', over))}${all.length ? '' : '<div class="cm-box cm-empty"><p><strong>Gerade läuft keine Challenge.</strong></p></div>'}`);
       }),
     );
 
-    const detail = (p: PortalCtx, m: PortalMember, g: any, c: Challenge, flash: { ok?: string; error?: string } = {}, status = 200) => {
+    const detail = async (p: PortalCtx, m: PortalMember, g: any, c: Challenge, flash: { ok?: string; error?: string } = {}, status = 200) => {
       const kit = kitOf(app);
-      const me = participantOf(app, c.id, m.contact.id);
-      const phase = phaseOf(app, c);
-      const today = todayOf(app, c.location_id);
+      const me = (await participantOf(app, c.id, m.contact.id));
+      const phase = (await phaseOf(app, c));
+      const today = (await todayOf(app, c.location_id));
       const dayNo = phase === 'running' ? daysBetween(c.starts_on, today) + 1 : 0;
-      const tasks = new Map(tasksOf(app, c.id).map((t) => [t.day, t]));
+      const tasks = new Map((await tasksOf(app, c.id)).map((t) => [t.day, t]));
       const task = dayNo ? tasks.get(dayNo) : undefined;
-      const board = challengeBoard(app, c.id, 15);
-      const rank = me && me.checkins ? challengeBoard(app, c.id, 5000).findIndex((r) => r.contact_id === m.contact.id) + 1 : 0;
-      const counts = challengeCounts(app, c.id);
-      const notes = db.all<any>(`SELECT k.contact_id, k.note, k.day, k.checked_at FROM community_challenge_checkins k JOIN community_members cm ON cm.group_id = ? AND cm.contact_id = k.contact_id AND cm.banned_at IS NULL WHERE k.challenge_id = ? AND k.note != '' ORDER BY k.checked_at DESC LIMIT 12`, g.id, c.id);
+      const board = (await challengeBoard(app, c.id, 15));
+      const rank = me && me.checkins ? (await challengeBoard(app, c.id, 5000)).findIndex((r) => r.contact_id === m.contact.id) + 1 : 0;
+      const counts = (await challengeCounts(app, c.id));
+      const notes = (await db.all<any>(`SELECT k.contact_id, k.note, k.day, k.checked_at FROM community_challenge_checkins k JOIN community_members cm ON cm.group_id = ? AND cm.contact_id = k.contact_id AND cm.banned_at IS NULL WHERE k.challenge_id = ? AND k.note != '' ORDER BY k.checked_at DESC LIMIT 12`, g.id, c.id));
       const doneToday = !!me && me.last_day === today;
       const csrf = kit.tokenInput(m);
       const base = `${kit.gHref(p, g)}/challenges/${encodeURIComponent(c.id)}`;
@@ -226,7 +226,7 @@ ${flash.ok ? `<div class="cm-ok" role="status">${escapeHtml(flash.ok)}</div>` : 
 <div class="cm-box"><h1 style="margin:0 0 4px">${escapeHtml(c.emoji || '🔥')} ${escapeHtml(c.title)}</h1><div class="muted small">${escapeHtml(range(c))} · ${totalDays(c)} Tage · Ziel: ${c.goal_days} Check-ins${dayNo ? ` · heute ist Tag ${dayNo}` : ''}</div>
 ${c.description ? `<div class="prose" style="margin-top:10px">${kit.renderText(p, c.description, false)}</div>` : ''}</div>
 <div class="cm-box">${me ? `<div class="cm-pr"><div><b>${me.checkins}</b><span class="muted small">von ${c.goal_days} Tagen</span></div><div><b>${me.streak}</b><span class="muted small">in Folge</span></div>${rank ? `<div><b>#${rank}</b><span class="muted small">Platz</span></div>` : ''}</div>` : ''}
-<div class="cm-days" role="img" aria-label="Deine Tage">${dayStates(app, c, m.contact.id, today).map((d) => `<span class="cm-day ${d.state}" title="Tag ${d.n}: ${escapeHtml(tasks.get(d.n)?.title ?? '')}">${d.n}</span>`).join('')}</div>
+<div class="cm-days" role="img" aria-label="Deine Tage">${(await dayStates(app, c, m.contact.id, today)).map((d) => `<span class="cm-day ${d.state}" title="Tag ${d.n}: ${escapeHtml(tasks.get(d.n)?.title ?? '')}">${d.n}</span>`).join('')}</div>
 ${task ? `<div class="cm-task"><h3>Heute · Tag ${dayNo}: ${escapeHtml(task.title)}</h3>${task.body ? `<div class="prose small">${kit.renderText(p, task.body, false)}</div>` : ''}</div>` : ''}
 ${form}</div>
 ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => { const pr = kit.profile(p, n.contact_id); const name = pr?.display_name ?? 'Mitglied'; return `<div class="cm-note">${kit.avatar(p, name, pr, 's')}<div><strong>${escapeHtml(name)}</strong> <span class="muted small">· ${kit.when(p, n.checked_at)}</span><div class="prose small">${kit.renderText(p, n.note, true)}</div></div></div>`; }).join('')}</div>` : ''}
@@ -236,8 +236,8 @@ ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => 
     };
 
     const withChallenge = (ctx: any, fn: (p: PortalCtx, m: PortalMember, g: any, c: Challenge) => any) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
-        const c = challengeById(app, p.locationId, ctx.params.cid);
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
+        const c = (await challengeById(app, p.locationId, ctx.params.cid));
         if (!c || c.group_id !== g.id || (c.status === 'draft' && !CAN.moderate(kitOf(app).roleOf(g, m.contact.id)))) return kitOf(app).errorPage(p, m, 'Diese Challenge gibt es nicht.', 404);
         return fn(p, m, g, c);
       });
@@ -249,9 +249,9 @@ ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => 
       }),
     );
     router.post('/portal/:p/community/g/:group/challenges/:cid/join', 'public', (ctx) =>
-      withChallenge(ctx, (p, m, g, c) => {
+      withChallenge(ctx, async (p, m, g, c) => {
         try {
-          joinChallenge(app, g, c, m.contact.id);
+          await joinChallenge(app, g, c, m.contact.id);
         } catch (e) {
           if (e instanceof HttpError) return detail(p, m, g, c, { error: e.message }, e.status);
           throw e;
@@ -260,10 +260,10 @@ ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => 
       }),
     );
     router.post('/portal/:p/community/g/:group/challenges/:cid/checkin', 'public', (ctx) =>
-      withChallenge(ctx, (p, m, g, c) => {
+      withChallenge(ctx, async (p, m, g, c) => {
         let done = false;
         try {
-          done = checkIn(app, g, c, m.contact.id, ctx.body?.note).completed;
+          done = (await checkIn(app, g, c, m.contact.id, ctx.body?.note)).completed;
         } catch (e) {
           if (e instanceof HttpError) return detail(p, m, g, c, { error: e.message }, e.status);
           throw e;
@@ -273,21 +273,21 @@ ${notes.length ? `<div class="cm-box"><h3>Aus der Gruppe</h3>${notes.map((n) => 
     );
 
     // On the feed: a nudge for today's check-in, or a running challenge to join.
-    ui.feedTop.push((p, m, g) => {
+    ui.feedTop.push(async (p, m, g) => {
       const kit = kitOf(app);
-      const due = dueToday(app, g.id, m.contact.id)[0];
+      const due = (await dueToday(app, g.id, m.contact.id))[0];
       if (due) {
-        const day = daysBetween(due.starts_on, todayOf(app, due.location_id)) + 1;
+        const day = daysBetween(due.starts_on, (await todayOf(app, due.location_id))) + 1;
         return `<div class="cm-box cm-ch"><span style="font-size:28px">${escapeHtml(due.emoji || '🔥')}</span><div class="grow"><strong>Tag ${day} von ${totalDays(due)}: ${escapeHtml(due.title)}</strong><div class="muted small">Dein Check-in für heute wartet.</div></div><a class="btn" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(due.id)}">Einchecken</a></div>`;
       }
-      const open = visibleIn(g.id).find((c) => c.status === 'active' && phaseOf(app, c) === 'running' && !participantOf(app, c.id, m.contact.id));
+      const open = (await asyncFind((await visibleIn(g.id)), async (c) => c.status === 'active' && (await phaseOf(app, c)) === 'running' && !(await participantOf(app, c.id, m.contact.id))));
       if (!open) return '';
       return `<div class="cm-box cm-ch"><span style="font-size:28px">${escapeHtml(open.emoji || '🔥')}</span><div class="grow"><strong>${escapeHtml(open.title)}</strong><div class="muted small">Läuft gerade – mach mit!</div></div><a class="btn ghost" href="${kit.gHref(p, g)}/challenges/${encodeURIComponent(open.id)}">Ansehen</a></div>`;
     });
-    ui.notificationTarget.push((p, n) => {
+    ui.notificationTarget.push(async (p, n) => {
       if (n.kind !== 'challenge') return undefined;
-      const c = n.post_id ? db.get<Challenge>('SELECT * FROM community_challenges WHERE id = ? AND location_id = ?', n.post_id, p.locationId) : undefined;
-      const g = n.group_id ? db.get<any>('SELECT slug FROM community_groups WHERE id = ?', n.group_id) : undefined;
+      const c = n.post_id ? (await db.get<Challenge>('SELECT * FROM community_challenges WHERE id = ? AND location_id = ?', n.post_id, p.locationId)) : undefined;
+      const g = n.group_id ? (await db.get<any>('SELECT slug FROM community_groups WHERE id = ?', n.group_id)) : undefined;
       return c && g ? `${p.base}/community/g/${encodeURIComponent(g.slug)}/challenges/${encodeURIComponent(c.id)}` : undefined;
     });
     ui.notificationIcon.push((k) => (k === 'challenge' ? '🔥' : undefined));

@@ -72,8 +72,8 @@ export const formDraftsModule: Module = {
   ],
   register(app: App) {
     const { db, router } = app;
-    const formOf = (fid: string) => {
-      const f = db.get<{ id: string; location_id: string; name: string; fields: string; settings: string }>('SELECT id, location_id, name, fields, settings FROM forms WHERE id = ?', fid);
+    const formOf = async (fid: string) => {
+      const f = (await db.get<{ id: string; location_id: string; name: string; fields: string; settings: string }>('SELECT id, location_id, name, fields, settings FROM forms WHERE id = ?', fid));
       if (!f) return undefined;
       let settings: any = {};
       let fields: any[] = [];
@@ -85,13 +85,13 @@ export const formDraftsModule: Module = {
       }
       return { ...f, settings, fields };
     };
-    const enabled = (f: ReturnType<typeof formOf>) => !!f && f.settings?.save_progress === true;
+    const enabled = (f: Awaited<ReturnType<typeof formOf>>) => !!f && f.settings?.save_progress === true;
 
     router.wrappers.push((route, next) => {
       if (route.method !== 'GET' || route.pattern !== '/f/:id') return next;
       return async (ctx) => {
         const res = (await next(ctx)) as RawResult;
-        const f = formOf(ctx.params.id);
+        const f = (await formOf(ctx.params.id));
         if (!enabled(f) || !res || typeof res !== 'object' || !(res as any).__raw || res.status !== 200 || typeof res.body !== 'string' || !res.body.includes('</body>')) return res;
         return { ...res, body: res.body.replace('</body>', `${script(f!.id, keptNames(f!.fields))}</body>`) };
       };
@@ -99,7 +99,7 @@ export const formDraftsModule: Module = {
 
     router.post('/api/public/forms/:id/draft', 'public', async (ctx) => {
       if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Anfragen – bitte in ein paar Minuten noch einmal');
-      const f = formOf(ctx.params.id);
+      const f = (await formOf(ctx.params.id));
       if (!enabled(f)) throw notFound();
       const email = normalizeEmail(ctx.body?.email);
       if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(email)) throw bad('Bitte eine gültige E-Mail-Adresse angeben');
@@ -114,44 +114,44 @@ export const formDraftsModule: Module = {
       const json = JSON.stringify(data);
       if (json.length > MAX_BYTES) throw bad('Zu viele Angaben für einen Entwurf');
       const tok = token(24);
-      db.insert('form_drafts', { id: sha256(tok), location_id: f!.location_id, form_id: f!.id, email, data: json, created_at: now(), expires_at: new Date(Date.now() + DAYS * 86_400_000).toISOString() });
-      const loc = app.location(f!.location_id)!;
+      await db.insert('form_drafts', { id: sha256(tok), location_id: f!.location_id, form_id: f!.id, email, data: json, created_at: now(), expires_at: new Date(Date.now() + DAYS * 86_400_000).toISOString() });
+      const loc = (await app.location(f!.location_id))!;
       const title = f!.settings?.title || f!.name;
       const text = `Hallo,\n\nhier ist dein Link, um „${title}“ weiter auszufüllen – deine bisherigen Antworten sind gespeichert:\n${app.baseUrl()}/f/${f!.id}?resume=${tok}\n\nDer Link gilt ${DAYS} Tage. Wenn du das nicht angefordert hast, ignoriere diese E-Mail einfach.\n\nViele Grüße\n${loc.name}`;
       const r = await deliverEmail(loc, { to: email, subject: `Später weitermachen: ${title}`, text, html: textToHtml(text) });
       return { ok: true, status: r.status, expires_in_days: DAYS };
     });
-    const draftOf = (fid: string, tok: string) => db.get<any>('SELECT * FROM form_drafts WHERE id = ? AND form_id = ? AND expires_at > ?', sha256(tok), fid, now());
-    router.get('/api/public/forms/:id/draft/:token', 'public', (ctx) => {
-      const d = draftOf(ctx.params.id, ctx.params.token);
+    const draftOf = async (fid: string, tok: string) => (await db.get<any>('SELECT * FROM form_drafts WHERE id = ? AND form_id = ? AND expires_at > ?', sha256(tok), fid, now()));
+    router.get('/api/public/forms/:id/draft/:token', 'public', async (ctx) => {
+      const d = (await draftOf(ctx.params.id, ctx.params.token));
       if (!d) throw notFound('Dieser Link ist abgelaufen');
       return { data: JSON.parse(d.data), expires_at: d.expires_at };
     });
-    router.delete('/api/public/forms/:id/draft/:token', 'public', (ctx) => {
-      db.run('DELETE FROM form_drafts WHERE id = ? AND form_id = ?', sha256(ctx.params.token), ctx.params.id);
+    router.delete('/api/public/forms/:id/draft/:token', 'public', async (ctx) => {
+      await db.run('DELETE FROM form_drafts WHERE id = ? AND form_id = ?', sha256(ctx.params.token), ctx.params.id);
       return { ok: true };
     });
 
     let last = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - last < 3600_000) return;
       last = Date.now();
-      db.run('DELETE FROM form_drafts WHERE expires_at <= ?', now());
+      await db.run('DELETE FROM form_drafts WHERE expires_at <= ?', now());
     });
 
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = normalizeEmail(contact.email);
-        if (email) db.run('DELETE FROM form_drafts WHERE location_id = ? AND email = ?', loc, email);
+        if (email) await db.run('DELETE FROM form_drafts WHERE location_id = ? AND email = ?', loc, email);
       },
     ];
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_a: App, loc: string, contact: { id: string; email?: string }) => {
+      async (_a: App, loc: string, contact: { id: string; email?: string }) => {
         const email = normalizeEmail(contact.email);
         if (!email) return {};
-        const rows = db.all('SELECT d.email, d.data, d.created_at, d.expires_at, f.name AS form FROM form_drafts d JOIN forms f ON f.id = d.form_id WHERE d.location_id = ? AND d.email = ?', loc, email);
+        const rows = (await db.all('SELECT d.email, d.data, d.created_at, d.expires_at, f.name AS form FROM form_drafts d JOIN forms f ON f.id = d.form_id WHERE d.location_id = ? AND d.email = ?', loc, email));
         return rows.length ? { 'form_drafts (E-Mail)': rows } : {};
       },
     ];

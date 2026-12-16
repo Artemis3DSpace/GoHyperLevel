@@ -37,13 +37,13 @@ export const collabMobileModule: Module = {
     const chatOk = (ctx: Ctx, loc: string) => areaAllowed(app, inLoc(ctx, loc), '/api/team-chat');
 
     /** Sub-accounts to read: ?location=all (default) or one the person may open. */
-    const scope = (ctx: Ctx, ok: (c: Ctx, l: string) => boolean): Loc[] => {
+    const scope = async (ctx: Ctx, ok: (c: Ctx, l: string) => boolean): Promise<Loc[]> => {
       const want = String(ctx.query.get('location') ?? '').trim() || 'all';
-      const visible = visibleLocations(app, ctx);
+      const visible = (await visibleLocations(app, ctx));
       if (want !== 'all') {
         const l = visible.find((x) => x.id === want);
         if (!l) {
-          if (!db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-account not found');
+          if (!(await db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-account not found');
           throw new HttpError(403, 'No access to this sub-account');
         }
         if (!ok(ctx, l.id)) throw new HttpError(403, 'This area is not enabled for you or your plan');
@@ -53,29 +53,29 @@ export const collabMobileModule: Module = {
     };
 
     /** The sub-account to act in for a channel: its own, or – direct messages, agency channels – the first one that works. */
-    const ctxForChannel = (ctx: Ctx, channelId: string): { ctx: Ctx; ch: ChannelRow; loc: Loc } => {
-      const ch = db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE id = ?', channelId);
+    const ctxForChannel = async (ctx: Ctx, channelId: string): Promise<{ ctx: Ctx; ch: ChannelRow; loc: Loc }> => {
+      const ch = (await db.get<ChannelRow>('SELECT * FROM teamchat_channels WHERE id = ?', channelId));
       if (!ch) throw notFound('Channel not found');
-      const visible = visibleLocations(app, ctx).filter((l) => (ch.location_id ? l.id === ch.location_id : true) && chatOk(ctx, l.id));
+      const visible = (await visibleLocations(app, ctx)).filter((l) => (ch.location_id ? l.id === ch.location_id : true) && chatOk(ctx, l.id));
       for (const l of visible) {
         const c = inLoc(ctx, l.id);
-        if (channelAccess(app, c, ch)) return { ctx: c, ch, loc: l };
+        if ((await channelAccess(app, c, ch))) return { ctx: c, ch, loc: l };
       }
       throw notFound('Channel not found');
     };
 
     // --- chat --------------------------------------------------------------------------------------------
-    router.get('/api/mobile/chat/channels', 'user', (ctx) => {
+    router.get('/api/mobile/chat/channels', 'user', async (ctx) => {
       const seen = new Map<string, any>();
-      for (const l of scope(ctx, chatOk)) {
+      for (const l of (await scope(ctx, chatOk))) {
         const c = inLoc(ctx, l.id);
-        const list = visibleChannels(app, c);
-        const counts = unreadCounts(app, ctx.user!.id, list.map((x) => x.ch.id));
+        const list = (await visibleChannels(app, c));
+        const counts = (await unreadCounts(app, ctx.user!.id, list.map((x) => x.ch.id)));
         for (const { ch, role } of list) {
           if (seen.has(ch.id)) continue;
-          const me = memberOf(app, ch.id, ctx.user!.id);
+          const me = (await memberOf(app, ch.id, ctx.user!.id));
           const k = counts.get(ch.id) ?? { unread: 0, mentions: 0 };
-          const last = db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE channel_id = ? AND thread_id IS NULL AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1', ch.id);
+          const last = (await db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE channel_id = ? AND thread_id IS NULL AND deleted_at IS NULL ORDER BY created_at DESC LIMIT 1', ch.id));
           seen.set(ch.id, {
             id: ch.id,
             kind: ch.kind,
@@ -97,50 +97,50 @@ export const collabMobileModule: Module = {
       return [...seen.values()].sort((a, b) => String(b.last_message_at ?? '').localeCompare(String(a.last_message_at ?? '')));
     });
 
-    const mobileMessage = (m: ReturnType<typeof messageOut>[number]) => ({ ...m, files: m.files.map((f) => ({ ...f, url: `/api/mobile/chat/files/${f.id}` })) });
+    const mobileMessage = (m: Awaited<ReturnType<typeof messageOut>>[number]) => ({ ...m, files: m.files.map((f) => ({ ...f, url: `/api/mobile/chat/files/${f.id}` })) });
 
-    router.get('/api/mobile/chat/channels/:id/messages', 'user', (ctx) => {
-      const { ctx: c, ch } = ctxForChannel(ctx, ctx.params.id);
-      loadChannel(app, c, ch.id);
+    router.get('/api/mobile/chat/channels/:id/messages', 'user', async (ctx) => {
+      const { ctx: c, ch } = (await ctxForChannel(ctx, ctx.params.id));
+      await loadChannel(app, c, ch.id);
       const limit = clampLimit(ctx.query.get('limit'), 30, 100);
       const thread = ctx.query.get('thread');
       if (thread) {
-        const root = db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ? AND channel_id = ?', thread, ch.id);
+        const root = (await db.get<MessageRow>('SELECT * FROM teamchat_messages WHERE id = ? AND channel_id = ?', thread, ch.id));
         if (!root) throw notFound('Message not found');
-        const replies = db.all<MessageRow>('SELECT * FROM teamchat_messages WHERE thread_id = ? ORDER BY created_at, id LIMIT 200', root.id);
-        return { messages: messageOut(app, [root, ...replies]).map(mobileMessage), has_more: false };
+        const replies = (await db.all<MessageRow>('SELECT * FROM teamchat_messages WHERE thread_id = ? ORDER BY created_at, id LIMIT 200', root.id));
+        return { messages: (await messageOut(app, [root, ...replies])).map(mobileMessage), has_more: false };
       }
-      const before = ctx.query.get('before') ? db.get<MessageRow>('SELECT created_at, id FROM teamchat_messages WHERE id = ? AND channel_id = ?', String(ctx.query.get('before')), ch.id) : undefined;
-      const rows = db.all<MessageRow>(
+      const before = ctx.query.get('before') ? (await db.get<MessageRow>('SELECT created_at, id FROM teamchat_messages WHERE id = ? AND channel_id = ?', String(ctx.query.get('before')), ch.id)) : undefined;
+      const rows = (await db.all<MessageRow>(
         `SELECT * FROM teamchat_messages WHERE channel_id = ? AND thread_id IS NULL ${before ? 'AND (created_at < ? OR (created_at = ? AND id < ?))' : ''} ORDER BY created_at DESC, id DESC LIMIT ?`,
         ch.id,
         ...(before ? [before.created_at, before.created_at, before.id] : []),
         limit + 1,
-      );
-      return { messages: messageOut(app, rows.slice(0, limit).reverse()).map(mobileMessage), has_more: rows.length > limit };
+      ));
+      return { messages: (await messageOut(app, rows.slice(0, limit).reverse())).map(mobileMessage), has_more: rows.length > limit };
     });
 
-    router.post('/api/mobile/chat/channels/:id/messages', 'user', (ctx) => {
-      const { ctx: c, ch } = ctxForChannel(ctx, ctx.params.id);
-      loadChannel(app, c, ch.id, 'member');
+    router.post('/api/mobile/chat/channels/:id/messages', 'user', async (ctx) => {
+      const { ctx: c, ch } = (await ctxForChannel(ctx, ctx.params.id));
+      await loadChannel(app, c, ch.id, 'member');
       const b = ctx.body ?? {};
-      const { row, out, mentioned } = postMessage(app, c, ch, { body: String(b.body ?? ''), threadId: b.thread_id ? String(b.thread_id) : null });
-      notifyMessage(app, c, ch, row, mentioned);
+      const { row, out, mentioned } = (await postMessage(app, c, ch, { body: String(b.body ?? ''), threadId: b.thread_id ? String(b.thread_id) : null }));
+      await notifyMessage(app, c, ch, row, mentioned);
       return mobileMessage(out);
     });
 
-    router.post('/api/mobile/chat/channels/:id/read', 'user', (ctx) => {
-      const { ctx: c, ch } = ctxForChannel(ctx, ctx.params.id);
-      loadChannel(app, c, ch.id);
+    router.post('/api/mobile/chat/channels/:id/read', 'user', async (ctx) => {
+      const { ctx: c, ch } = (await ctxForChannel(ctx, ctx.params.id));
+      await loadChannel(app, c, ch.id);
       markRead(app, ch.id, ctx.user!.id);
       return { ok: true, channel_id: ch.id };
     });
 
-    router.get('/api/mobile/chat/files/:id', 'user', (ctx): RawResult => {
-      const f = db.get<any>('SELECT * FROM teamchat_files WHERE id = ?', ctx.params.id);
+    router.get('/api/mobile/chat/files/:id', 'user', async (ctx): Promise<RawResult> => {
+      const f = (await db.get<any>('SELECT * FROM teamchat_files WHERE id = ?', ctx.params.id));
       if (!f) throw notFound('File not found');
-      const { ctx: c } = ctxForChannel(ctx, f.channel_id);
-      loadChannel(app, c, f.channel_id);
+      const { ctx: c } = (await ctxForChannel(ctx, f.channel_id));
+      await loadChannel(app, c, f.channel_id);
       const p = filePath(app, f.file);
       if (!p || (!f.message_id && f.uploader_id !== ctx.user!.id)) throw notFound('File not found');
       const image = /^image\/(png|jpeg|gif|webp)$/.test(f.mime);
@@ -148,30 +148,30 @@ export const collabMobileModule: Module = {
     });
 
     // --- wiki (read) -----------------------------------------------------------------------------------------------
-    router.get('/api/mobile/wiki/pages', 'user', (ctx) => {
+    router.get('/api/mobile/wiki/pages', 'user', async (ctx) => {
       const q = String(ctx.query.get('q') ?? '').trim();
       const limit = clampLimit(ctx.query.get('limit'), 20, 50);
       const out: any[] = [];
-      for (const l of scope(ctx, wikiOk)) {
-        for (const h of searchPages(app, inLoc(ctx, l.id), q, { limit })) out.push({ id: h.id, title: h.title, icon: h.icon, space_name: h.space_name, location_id: l.id, location_name: l.name, updated_at: h.updated_at, snippet: markdownToText(h.snippet).replace(/[\u0001\u0002]/g, '').slice(0, 160) });
+      for (const l of (await scope(ctx, wikiOk))) {
+        for (const h of (await searchPages(app, inLoc(ctx, l.id), q, { limit }))) out.push({ id: h.id, title: h.title, icon: h.icon, space_name: h.space_name, location_id: l.id, location_name: l.name, updated_at: h.updated_at, snippet: markdownToText(h.snippet).replace(/[\u0001\u0002]/g, '').slice(0, 160) });
       }
       return out.sort((a, b) => String(b.updated_at).localeCompare(String(a.updated_at))).slice(0, limit);
     });
 
-    router.get('/api/mobile/wiki/pages/:id', 'user', (ctx) => {
-      const row = db.get<{ location_id: string }>('SELECT location_id FROM wiki_pages WHERE id = ?', ctx.params.id);
-      const loc = row && visibleLocations(app, ctx).find((l) => l.id === row.location_id);
+    router.get('/api/mobile/wiki/pages/:id', 'user', async (ctx) => {
+      const row = (await db.get<{ location_id: string }>('SELECT location_id FROM wiki_pages WHERE id = ?', ctx.params.id));
+      const loc = row && (await visibleLocations(app, ctx)).find((l) => l.id === row.location_id);
       // unknown, foreign or in an area the person lacks: the same "not found"
       if (!row || !loc || !wikiOk(ctx, loc.id)) throw notFound('Page not found');
       const c = inLoc(ctx, loc.id);
-      const { page, space } = loadPage(app, c, ctx.params.id) as { page: PageRow; space: SpaceRow };
+      const { page, space } = (await loadPage(app, c, ctx.params.id)) as { page: PageRow; space: SpaceRow };
       const r = renderMarkdown(page.body, { publicView: true, baseLevel: 2 });
       return {
         id: page.id,
         title: page.title,
         icon: page.icon,
         space_name: space.name,
-        path: [...pagePath(app, page).map((p) => p.title), page.title],
+        path: [...(await pagePath(app, page)).map((p) => p.title), page.title],
         markdown: page.body,
         html: r.html,
         text: page.text,

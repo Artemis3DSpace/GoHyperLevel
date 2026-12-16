@@ -46,8 +46,8 @@ export interface CatalogProduct {
   variants: Variant[];
 }
 
-export function settingsOf(app: App, locationId: string): StoreSettings {
-  const row = app.db.get<{ data: string }>('SELECT data FROM store_settings WHERE location_id = ?', locationId);
+export async function settingsOf(app: App, locationId: string): Promise<StoreSettings> {
+  const row = (await app.db.get<{ data: string }>('SELECT data FROM store_settings WHERE location_id = ?', locationId));
   let data: unknown = {};
   try {
     data = row ? JSON.parse(row.data) : {};
@@ -55,42 +55,42 @@ export function settingsOf(app: App, locationId: string): StoreSettings {
     data = {};
   }
   const s = cleanSettings(data, DEFAULT_SETTINGS);
-  if (!s.name) s.name = app.location(locationId)?.name ?? '';
+  if (!s.name) s.name = (await app.location(locationId))?.name ?? '';
   return s;
 }
 
 /** The store's key in public links: its short name, else the sub-account id. */
-export const storeKey = (app: App, locationId: string) => app.db.get<{ slug: string | null }>('SELECT slug FROM store_settings WHERE location_id = ?', locationId)?.slug || locationId;
+export const storeKey = async (app: App, locationId: string) => (await app.db.get<{ slug: string | null }>('SELECT slug FROM store_settings WHERE location_id = ?', locationId))?.slug || locationId;
 
 /** A public key (short name or sub-account id) → the sub-account of an enabled store. */
-export function storeByKey(app: App, key: string): { locationId: string; settings: StoreSettings } | undefined {
+export async function storeByKey(app: App, key: string): Promise<{ locationId: string; settings: StoreSettings } | undefined> {
   const k = String(key ?? '').slice(0, 80);
-  const row = app.db.get<{ location_id: string }>('SELECT location_id FROM store_settings WHERE slug = ?', k.toLowerCase()) ?? app.db.get<{ location_id: string }>('SELECT location_id FROM store_settings WHERE location_id = ?', k);
+  const row = (await app.db.get<{ location_id: string }>('SELECT location_id FROM store_settings WHERE slug = ?', k.toLowerCase())) ?? (await app.db.get<{ location_id: string }>('SELECT location_id FROM store_settings WHERE location_id = ?', k));
   if (!row) return undefined;
-  const settings = settingsOf(app, row.location_id);
+  const settings = (await settingsOf(app, row.location_id));
   return settings.enabled ? { locationId: row.location_id, settings } : undefined;
 }
 
 const num = (v: unknown) => (Number.isFinite(Number(v)) ? Number(v) : 0);
 
 /** The products of a sub-account with their store fields, articles, variants and stock. */
-export function catalog(app: App, locationId: string, o: { publishedOnly?: boolean } = {}): CatalogProduct[] {
+export async function catalog(app: App, locationId: string, o: { publishedOnly?: boolean } = {}): Promise<CatalogProduct[]> {
   const { db } = app;
-  const defaultTax = invoiceSettings(app, locationId).tax_rate;
-  const rows = db.all<any>(
+  const defaultTax = (await invoiceSettings(app, locationId)).tax_rate;
+  const rows = (await db.all<any>(
     `SELECT p.*, s.published, s.slug AS store_slug, s.kind, s.images, s.weight_g, s.collection_ids, s.variant_prices, s.position, s.allow_backorder
      FROM products p LEFT JOIN store_products s ON s.product_id = p.id
      WHERE p.location_id = ?${o.publishedOnly ? ' AND s.published = 1 AND p.active = 1 AND p.recurring IS NULL' : ''}
      ORDER BY COALESCE(s.position, 0), p.name`,
     locationId,
-  );
+  ));
   if (!rows.length) return [];
   // One query for every stock article of the sub-account that belongs to a product (directly or as a variant of one).
-  const arts = db.all<{ id: string; sku: string; name: string; variant: string; product_id: string | null; parent_id: string | null; track: number; qty: number }>(
+  const arts = (await db.all<{ id: string; sku: string; name: string; variant: string; product_id: string | null; parent_id: string | null; track: number; qty: number }>(
     `SELECT a.id, a.sku, a.name, a.variant, a.product_id, a.parent_id, a.track, COALESCE((SELECT SUM(st.qty) FROM inv_stock st WHERE st.article_id = a.id), 0) AS qty
      FROM inv_articles a WHERE a.location_id = ? AND a.active = 1 AND (a.product_id IS NOT NULL OR a.parent_id IS NOT NULL) ORDER BY a.sku`,
     locationId,
-  );
+  ));
   const byId = new Map(arts.map((a) => [a.id, a]));
   const mainOf = new Map<string, (typeof arts)[number]>();
   for (const a of arts) if (a.product_id && !a.parent_id && !mainOf.has(a.product_id)) mainOf.set(a.product_id, a);

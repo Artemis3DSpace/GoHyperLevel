@@ -42,19 +42,19 @@ export const formPaymentModule: Module = {
     app.services.workflowTriggerFilters = filters;
 
     /** The pending submission a token points at, if it is one of this product's. */
-    const pending = (token: unknown, product: { id: string; location_id: string }) => {
+    const pending = async (token: unknown, product: { id: string; location_id: string }) => {
       const t = openToken<{ s: string; l: string }>(app, 'fs', token);
       if (!t || t.l !== product.location_id) return undefined;
-      const sub = parseJson(db.get<any>('SELECT * FROM form_submissions WHERE id = ? AND location_id = ?', t.s, product.location_id), ['meta', 'data']);
+      const sub = parseJson((await db.get<any>('SELECT * FROM form_submissions WHERE id = ? AND location_id = ?', t.s, product.location_id)), ['meta', 'data']);
       return sub?.meta?.payment?.status === 'pending' && sub.meta.payment.product_id === product.id ? sub : undefined;
     };
 
     // The buy page carries the token on in a hidden field …
     app.services.buyPageHtml = [
       ...((app.services.buyPageHtml as unknown[] | undefined) ?? []),
-      (ctx: { query: URLSearchParams }, product: { id: string; location_id: string }) => {
+      async (ctx: { query: URLSearchParams }, product: { id: string; location_id: string }) => {
         const token = ctx.query.get('fs');
-        return token && pending(token, product) ? `<input type="hidden" name="_fs" value="${token.replace(/[^A-Za-z0-9._-]/g, '')}">` : '';
+        return token && (await pending(token, product)) ? `<input type="hidden" name="_fs" value="${token.replace(/[^A-Za-z0-9._-]/g, '')}">` : '';
       },
     ];
     // … and the checkout session remembers which submission it is for.
@@ -62,30 +62,30 @@ export const formPaymentModule: Module = {
       ...((app.services.buyCheckout as unknown[] | undefined) ?? []),
       async (ctx: { body?: any }, o: { product: { id: string; location_id: string }; meta: Record<string, any> }) => {
         const token = ctx.body?._fs;
-        const sub = token ? pending(token, o.product) : undefined;
+        const sub = token ? (await pending(token, o.product)) : undefined;
         if (sub) o.meta.form_submission = sub.id;
       },
     ];
 
-    app.events.on('product.purchased', (e) => {
+    app.events.on('product.purchased', async (e) => {
       const { contactId, productId, invoiceId } = e.data;
       let sub = e.data.metadata?.form_submission
-        ? parseJson(db.get<any>('SELECT * FROM form_submissions WHERE id = ? AND location_id = ?', String(e.data.metadata.form_submission), e.locationId), ['meta', 'data'])
+        ? parseJson((await db.get<any>('SELECT * FROM form_submissions WHERE id = ? AND location_id = ?', String(e.data.metadata.form_submission), e.locationId)), ['meta', 'data'])
         : undefined;
       // Without the token (the buyer opened the buy page another way): the newest open submission of this contact for this product.
       if (!sub && contactId && productId) {
-        sub = db
-          .all<any>(`SELECT * FROM form_submissions WHERE location_id = ? AND contact_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 20`, e.locationId, contactId, new Date(Date.now() - 7 * 864e5).toISOString())
+        sub = (await db
+          .all<any>(`SELECT * FROM form_submissions WHERE location_id = ? AND contact_id = ? AND created_at > ? ORDER BY created_at DESC LIMIT 20`, e.locationId, contactId, new Date(Date.now() - 7 * 864e5).toISOString()))
           .map((r) => parseJson(r, ['meta', 'data']))
           .find((r) => r.meta?.payment?.status === 'pending' && r.meta.payment.product_id === productId);
       }
       const pay = sub?.meta?.payment;
       if (!sub || !pay || pay.status !== 'pending' || pay.product_id !== productId) return;
       const meta = { ...sub.meta, payment: { ...pay, status: 'paid', paid_at: new Date().toISOString(), invoice_id: invoiceId ?? null } };
-      db.run('UPDATE form_submissions SET meta = ? WHERE id = ?', JSON.stringify(meta), sub.id);
+      await db.run('UPDATE form_submissions SET meta = ? WHERE id = ?', JSON.stringify(meta), sub.id);
       const answers = { ...sub.data };
       for (const [k, v] of Object.entries(answers)) if (typeof v === 'string' && v.endsWith('(Zahlung offen)')) answers[k] = v.replace('(Zahlung offen)', '(bezahlt)');
-      db.run('UPDATE form_submissions SET data = ? WHERE id = ?', JSON.stringify(answers), sub.id);
+      await db.run('UPDATE form_submissions SET data = ? WHERE id = ?', JSON.stringify(answers), sub.id);
       const cid = sub.contact_id ?? contactId;
       if (cid) logActivity(app, e.locationId, cid, 'form.paid', `Formular-Bestellung bezahlt: ${pay.product}`);
       app.events.emit(e.locationId, 'form.paid', { contactId: cid ?? null, formId: sub.form_id, submissionId: sub.id, productId, invoiceId: invoiceId ?? null, amount_cents: pay.amount_cents });

@@ -50,7 +50,7 @@ export interface ConnectorDef {
   actions?: Record<string, ConnectorAction>;
   /** Own setup panel instead of the field form (e.g. OAuth): status comes from `probe`. */
   custom?: boolean;
-  probe?: (app: App, loc: string, ctx: Ctx) => { status: 'ok' | 'partial' | 'missing' | 'info' | 'unavailable'; detail: string };
+  probe?: (app: App, loc: string, ctx: Ctx) => Promise<{ status: 'ok' | 'partial' | 'missing' | 'info' | 'unavailable'; detail: string }> | { status: 'ok' | 'partial' | 'missing' | 'info' | 'unavailable'; detail: string };
 }
 
 /** Registers a connector: definition, its workflow actions and a catalogue entry. */
@@ -59,7 +59,7 @@ export function registerConnector(app: App, def: ConnectorDef) {
   const wrapped: Record<string, (run: any, step: any, vars: Record<string, any>) => Promise<string | ActionOutcome>> = {};
   for (const [type, fn] of Object.entries(def.actions ?? {})) {
     wrapped[type] = async (run, step, vars) => {
-      const cfg: ConnectorConfig | null = app.services.connectorConfig?.(run.location_id, def.key) ?? null;
+      const cfg: ConnectorConfig | null = (await app.services.connectorConfig?.(run.location_id, def.key)) ?? null;
       if (!cfg) throw new Error(`${def.name} ist in diesem Sub-Account nicht eingerichtet (Apps → Direkt-Verbindungen).`);
       return fn(app, cfg, run, step, vars);
     };
@@ -69,9 +69,9 @@ export function registerConnector(app: App, def: ConnectorDef) {
     ...(app.services.catalogExtra ?? []),
     {
       entry: { key: `connector_${def.key}`, name: def.name, category: def.category, icon: def.icon, scope: 'location', setup: { location: 'apps/direct' }, description: def.description, credentials: def.credentials, guide: def.guide, docs: def.docs ?? 'docs/connectors.md' },
-      location: (ctx: Ctx, loc: string) => {
-        if (def.probe) return def.probe(app, loc, ctx);
-        const st = app.services.connectorStatus?.(loc, def.key);
+      location: async (ctx: Ctx, loc: string) => {
+        if (def.probe) return await def.probe(app, loc, ctx);
+        const st = (await app.services.connectorStatus?.(loc, def.key));
         return st ?? { status: 'unavailable', detail: 'Module not installed' };
       },
     },

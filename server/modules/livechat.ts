@@ -35,14 +35,14 @@ export const livechatModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    const settingsOf = (locId: string) => {
-      const loc = app.location(locId);
+    const settingsOf = async (locId: string) => {
+      const loc = (await app.location(locId));
       if (!loc) return undefined;
       return { loc, chat: { enabled: false, title: 'Questions? Write to us!', greeting: 'Hello 👋 How can we help?', color: '#2563eb', ask_email: true, ...(loc.settings.chat ?? {}) } };
     };
 
-    router.get('/chat/:loc/widget.js', 'public', (ctx) => {
-      const s = settingsOf(ctx.params.loc);
+    router.get('/chat/:loc/widget.js', 'public', async (ctx) => {
+      const s = (await settingsOf(ctx.params.loc));
       if (!s || !s.chat.enabled) return text('/* chat off */', 'text/javascript; charset=utf-8');
       const color = /^#[0-9a-f]{6}$/i.test(s.chat.color) ? s.chat.color : '#2563eb';
       const js = `(function(){if(window.__pghlChat)return;window.__pghlChat=1;
@@ -59,8 +59,8 @@ document.body.appendChild(f);document.body.appendChild(b);})();`;
       return r;
     });
 
-    router.get('/chat/:loc/frame', 'public', (ctx) => {
-      const s = settingsOf(ctx.params.loc);
+    router.get('/chat/:loc/frame', 'public', async (ctx) => {
+      const s = (await settingsOf(ctx.params.loc));
       if (!s || !s.chat.enabled) return html('<p>Chat is off.</p>', 404);
       const cfg = { loc: ctx.params.loc, greeting: s.chat.greeting, askEmail: !!s.chat.ask_email, page: ctx.query.get('page') ?? '', attr: ctx.query.get('a') ?? '', ref: ctx.query.get('r') ?? '' };
       const body = `
@@ -94,36 +94,36 @@ poll();setInterval(poll,4000);
       return html(publicPage({ title: s.chat.title, body, color: s.chat.color, embed: true, head: '<style>.wrap{padding:0!important;max-width:none}#who input,#f input{padding:9px 11px}#f button{padding:9px 14px;min-width:44px;min-height:44px}</style>' }));
     });
 
-    router.post('/api/public/chat/:loc/messages', 'public', (ctx) => {
+    router.post('/api/public/chat/:loc/messages', 'public', async (ctx) => {
       if (limited(ctx.ip)) throw new HttpError(429, 'Zu viele Nachrichten – kurz warten');
-      const s = settingsOf(ctx.params.loc);
+      const s = (await settingsOf(ctx.params.loc));
       if (!s || !s.chat.enabled) throw notFound();
       const body = str(ctx.body.body, 'Nachricht', { required: true, max: 4000 });
-      let visitor = ctx.body.visitor ? db.get('SELECT * FROM chat_visitors WHERE token = ? AND location_id = ?', String(ctx.body.visitor), s.loc.id) : undefined;
+      let visitor = ctx.body.visitor ? (await db.get('SELECT * FROM chat_visitors WHERE token = ? AND location_id = ?', String(ctx.body.visitor), s.loc.id)) : undefined;
       if (!visitor) {
         const email = str(ctx.body.email, 'E-Mail', { max: 200 });
         if (email && !/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw bad('Bitte eine gültige E-Mail angeben');
-        const { contact } = upsertContact(app, s.loc.id, { name: str(ctx.body.name, 'Name', { max: 120 }) || (email ? '' : 'Website-Besucher'), email }, { source: 'Live-Chat', tags: ['live-chat'], publicInput: true });
+        const { contact } = (await upsertContact(app, s.loc.id, { name: str(ctx.body.name, 'Name', { max: 120 }) || (email ? '' : 'Website-Besucher'), email }, { source: 'Live-Chat', tags: ['live-chat'], publicInput: true }));
         visitor = { token: token(18), location_id: s.loc.id, contact_id: contact.id, page: str(ctx.body.page, 'Seite', { max: 500 }), created_at: now() };
-        db.insert('chat_visitors', visitor);
+        await db.insert('chat_visitors', visitor);
         app.services.attribution?.capture(ctx, s.loc.id, contact.id, 'chat', { attr: ctx.body.attr, page: ctx.body.page, referrer: ctx.body.ref });
       }
-      const conversationId = getOrCreateConversation(app, s.loc.id, visitor.contact_id);
-      const wasQuiet = !db.get(`SELECT id FROM messages WHERE conversation_id = ? AND channel = 'chat' AND created_at > ?`, conversationId, new Date(Date.now() - 3600_000).toISOString());
+      const conversationId = (await getOrCreateConversation(app, s.loc.id, visitor.contact_id));
+      const wasQuiet = !(await db.get(`SELECT id FROM messages WHERE conversation_id = ? AND channel = 'chat' AND created_at > ?`, conversationId, new Date(Date.now() - 3600_000).toISOString()));
       const msg = { id: id(), location_id: s.loc.id, conversation_id: conversationId, contact_id: visitor.contact_id, channel: 'chat', direction: 'in', subject: '', body, status: 'received', error: '', source: 'Live-Chat', created_at: now() };
-      db.insert('messages', msg);
-      db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + 1 WHERE id = ?', msg.created_at, body.slice(0, 140), conversationId);
+      await db.insert('messages', msg);
+      await db.run('UPDATE conversations SET last_message_at = ?, last_message = ?, unread = unread + 1 WHERE id = ?', msg.created_at, body.slice(0, 140), conversationId);
       logActivity(app, s.loc.id, visitor.contact_id, 'chat.received', 'Chat-Nachricht');
       if (wasQuiet) void notifyTeam(app, s.loc.id, 'Neue Chat-Nachricht', `${body}\n\nAntworten: ${app.baseUrl()}/app/conversations`);
-      app.events.emit(s.loc.id, 'message.inbound', { contactId: visitor.contact_id, contact: db.get('SELECT * FROM contacts WHERE id = ?', visitor.contact_id), message: msg });
+      app.events.emit(s.loc.id, 'message.inbound', { contactId: visitor.contact_id, contact: (await db.get('SELECT * FROM contacts WHERE id = ?', visitor.contact_id)), message: msg });
       return { ok: true, visitor: visitor.token };
     });
 
-    router.get('/api/public/chat/:loc/messages', 'public', (ctx) => {
-      const v = db.get('SELECT * FROM chat_visitors WHERE token = ? AND location_id = ?', String(ctx.query.get('visitor') ?? ''), ctx.params.loc);
+    router.get('/api/public/chat/:loc/messages', 'public', async (ctx) => {
+      const v = (await db.get('SELECT * FROM chat_visitors WHERE token = ? AND location_id = ?', String(ctx.query.get('visitor') ?? ''), ctx.params.loc));
       if (!v) return { messages: [] };
       const after = ctx.query.get('after') || '';
-      const rows = db.all<{ id: string; direction: string; body: string; created_at: string }>(
+      const rows = (await db.all<{ id: string; direction: string; body: string; created_at: string }>(
         // Only from this visitor's own start: somebody who types a known address into the widget joins that contact, but never
         // reads the chats that happened before (docs/security-review-2026-10.md, O-2).
         `SELECT id, direction, body, created_at FROM messages WHERE contact_id = ? AND channel = 'chat' AND created_at > ? AND created_at >= ? ORDER BY created_at LIMIT ?`,
@@ -131,14 +131,14 @@ poll();setInterval(poll,4000);
         after,
         v.created_at,
         clampLimit(ctx.query.get('limit'), 200, 500),
-      );
+      ));
       // Interfaces under the bot's answers (A2UI 1.0, modules/a2ui.ts), e.g. the appointment picker.
       const ui: Map<string, unknown[]> = app.services.a2ui?.forMessages(rows.map((r) => r.id)) ?? new Map();
       return { messages: rows.map(({ id: mid, ...m }) => (ui.has(mid) ? { ...m, ui: ui.get(mid) } : m)) };
     });
 
-    router.get('/api/livechat', 'location', (ctx) => {
-      const s = settingsOf(ctx.locationId)!;
+    router.get('/api/livechat', 'location', async (ctx) => {
+      const s = (await settingsOf(ctx.locationId))!;
       return { ...s.chat, embed: `<script src="${app.baseUrl()}/chat/${ctx.locationId}/widget.js" async></script>` };
     });
   },

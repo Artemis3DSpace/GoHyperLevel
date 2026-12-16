@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { createReadStream, existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { App, Module } from '../core/app.js';
@@ -125,17 +126,17 @@ export const courseVideoModule: Module = {
       return prevLimit?.(method, path, req, cookies);
     };
 
-    const mustVideo = (loc: string, vid: string) => {
-      const v = getVideo(app, loc, vid);
+    const mustVideo = async (loc: string, vid: string) => {
+      const v = (await getVideo(app, loc, vid));
       if (!v) throw notFound('Video not found');
       return v;
     };
-    const lessonsUsing = (loc: string, vid: string) =>
-      db.all<{ id: string; title: string; course_id: string; course_title: string }>(
+    const lessonsUsing = async (loc: string, vid: string) =>
+      (await db.all<{ id: string; title: string; course_id: string; course_title: string }>(
         `SELECT l.id, l.title, l.course_id, c.title AS course_title FROM course_lessons l JOIN courses c ON c.id = l.course_id WHERE l.location_id = ? AND l.video_id = ? ORDER BY c.title, l.position`,
         loc,
         vid,
-      );
+      ));
     const out = (v: CourseVideo) => ({
       id: v.id,
       name: v.name,
@@ -150,10 +151,10 @@ export const courseVideoModule: Module = {
       ai_note: v.ai_note,
       created_at: v.created_at,
     });
-    const detail = (v: CourseVideo) => ({
+    const detail = async (v: CourseVideo) => ({
       ...out(v),
-      captions: captionsOf(app, v.id).map((c) => ({ id: c.id, lang: c.lang, label: c.label, source: c.source, created_at: c.created_at })),
-      lessons: lessonsUsing(v.location_id, v.id),
+      captions: (await captionsOf(app, v.id)).map((c) => ({ id: c.id, lang: c.lang, label: c.label, source: c.source, created_at: c.created_at })),
+      lessons: (await lessonsUsing(v.location_id, v.id)),
     });
 
     // --- admin: library, upload ---------------------------------------------------------------------------------------------------
@@ -165,20 +166,20 @@ export const courseVideoModule: Module = {
       url_ttl_min: Math.round(MEDIA_TTL_MS / 60_000),
       auto_hls: process.env.PGHL_COURSE_HLS === '1',
     }));
-    router.get('/api/courses/videos', 'location', (ctx) => db.all<CourseVideo>('SELECT * FROM course_videos WHERE location_id = ? ORDER BY created_at DESC LIMIT 500', ctx.locationId).map((v) => ({ ...out(v), lessons: lessonsUsing(ctx.locationId, v.id).length, captions: captionsOf(app, v.id).length })));
-    router.post('/api/courses/videos', 'location', (ctx) => {
-      const v = startUpload(app, ctx.locationId, String(ctx.body?.name ?? ''), Math.round(Number(ctx.body?.size)));
+    router.get('/api/courses/videos', 'location', async (ctx) => (await asyncMap((await db.all<CourseVideo>('SELECT * FROM course_videos WHERE location_id = ? ORDER BY created_at DESC LIMIT 500', ctx.locationId)), async (v) => ({ ...out(v), lessons: (await lessonsUsing(ctx.locationId, v.id)).length, captions: (await captionsOf(app, v.id)).length }))));
+    router.post('/api/courses/videos', 'location', async (ctx) => {
+      const v = (await startUpload(app, ctx.locationId, String(ctx.body?.name ?? ''), Math.round(Number(ctx.body?.size))));
       return { id: v.id, chunk_size: CHUNK, size: v.size, received: 0 };
     });
-    router.put('/api/courses/videos/:vid/upload', 'location', (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
-      const r = appendChunk(app, v, Number(ctx.query.get('offset') ?? v.received), ctx.rawBuffer ?? Buffer.alloc(0));
+    router.put('/api/courses/videos/:vid/upload', 'location', async (ctx) => {
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
+      const r = (await appendChunk(app, v, Number(ctx.query.get('offset') ?? v.received), ctx.rawBuffer ?? Buffer.alloc(0)));
       if (r.complete && v.status === 'open') background(afterUpload(app, v.location_id, v.id));
       return r;
     });
-    router.get('/api/courses/videos/:vid', 'location', (ctx) => detail(mustVideo(ctx.locationId, ctx.params.vid)));
-    router.patch('/api/courses/videos/:vid', 'location', (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
+    router.get('/api/courses/videos/:vid', 'location', async (ctx) => detail((await mustVideo(ctx.locationId, ctx.params.vid))));
+    router.patch('/api/courses/videos/:vid', 'location', async (ctx) => {
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       const patch: Record<string, any> = {};
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 200 });
       if (ctx.body?.duration_sec !== undefined) {
@@ -186,8 +187,8 @@ export const courseVideoModule: Module = {
         if (!Number.isFinite(d) || d < 0 || d > 86_400) throw bad('Invalid duration');
         patch.duration_sec = Math.round(d * 10) / 10;
       }
-      if (Object.keys(patch).length) db.update('course_videos', v.id, patch);
-      return detail(mustVideo(ctx.locationId, v.id));
+      if (Object.keys(patch).length) await db.update('course_videos', v.id, patch);
+      return detail((await mustVideo(ctx.locationId, v.id)));
     });
     router.delete('/api/courses/videos/:vid', 'location', (ctx) => {
       if (!removeVideo(app, ctx.locationId, ctx.params.vid)) throw notFound('Video not found');
@@ -195,20 +196,20 @@ export const courseVideoModule: Module = {
     });
 
     // --- admin: preview, poster ----------------------------------------------------------------------------------------------------
-    router.get('/api/courses/videos/:vid/file', 'location', (ctx) => {
-      const v = readyVideo(app, ctx.locationId, ctx.params.vid);
+    router.get('/api/courses/videos/:vid/file', 'location', async (ctx) => {
+      const v = (await readyVideo(app, ctx.locationId, ctx.params.vid));
       if (!v) throw notFound('Video not found');
       return streamFile(videoFile(app, v), ctx, mimeOfVideo(v.file));
     });
-    router.get('/api/courses/videos/:vid/poster', 'location', (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
+    router.get('/api/courses/videos/:vid/poster', 'location', async (ctx) => {
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       const f = posterFile(app, v);
       if (!v.poster || !existsSync(f)) throw notFound('No cover image');
       return { __raw: true, status: 200, headers: { 'content-type': IMG_MIME[v.poster.slice(v.poster.lastIndexOf('.'))] ?? 'image/jpeg', 'cache-control': 'private, no-cache', ...MEDIA_HEADERS }, body: readFileSync(f) } as RawResult;
     });
     /** `{at: seconds}` takes the frame with ffmpeg; `{data: "data:image/…;base64,…"}` is a picture of your own. */
     router.post('/api/courses/videos/:vid/poster', 'location', async (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       if (ctx.body?.data) {
         const m = /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(String(ctx.body.data));
         if (!m) throw bad('Please send a JPEG, PNG or WebP image');
@@ -217,46 +218,46 @@ export const courseVideoModule: Module = {
         if (!contentMatches(m[1], buf)) throw bad('Der Dateiinhalt passt nicht zum Bildtyp');
         const name = `${v.id}${POSTER_TYPES[m[1]]}`;
         writeFileSync(join(courseVideoDir(app), name), buf);
-        db.run('UPDATE course_videos SET poster = ? WHERE id = ?', name, v.id);
+        await db.run('UPDATE course_videos SET poster = ? WHERE id = ?', name, v.id);
       } else {
         if (!(await hasFfmpeg(app))) throw new HttpError(409, 'Without ffmpeg the cover image cannot be taken from the video – upload an image.');
         const at = Math.max(0, Number(ctx.body?.at) || 0);
         if (!(await makePoster(app, ctx.locationId, v.id, at))) throw new HttpError(502, 'ffmpeg could not take a frame from the video');
       }
-      return detail(mustVideo(ctx.locationId, v.id));
+      return detail((await mustVideo(ctx.locationId, v.id)));
     });
 
     // --- admin: captions -----------------------------------------------------------------------------------------------------------
-    router.post('/api/courses/videos/:vid/captions', 'location', (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
+    router.post('/api/courses/videos/:vid/captions', 'location', async (ctx) => {
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       const body = String(ctx.body?.vtt ?? ctx.body?.text ?? '');
       if (Buffer.byteLength(body) > CAPTION_MAX_BYTES) throw bad(`The caption file is larger than ${CAPTION_MAX_BYTES / 1024} KB`);
       const lang = cleanLang(ctx.body?.lang);
       saveCaption(app, v, lang, str(ctx.body?.label, 'Name', { max: 60 }) || langLabel(lang), body, 'upload');
       return detail(v);
     });
-    router.get('/api/courses/videos/:vid/captions/:cid', 'location', (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
-      const c = captionsOf(app, v.id).find((x) => x.id === ctx.params.cid);
+    router.get('/api/courses/videos/:vid/captions/:cid', 'location', async (ctx) => {
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
+      const c = (await captionsOf(app, v.id)).find((x) => x.id === ctx.params.cid);
       if (!c) throw notFound('Captions not found');
       return text(c.vtt, 'text/vtt; charset=utf-8');
     });
-    router.delete('/api/courses/videos/:vid/captions/:cid', 'location', (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
-      if (!db.run('DELETE FROM course_captions WHERE id = ? AND video_id = ?', ctx.params.cid, v.id).changes) throw notFound('Captions not found');
+    router.delete('/api/courses/videos/:vid/captions/:cid', 'location', async (ctx) => {
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
+      if (!(await db.run('DELETE FROM course_captions WHERE id = ? AND video_id = ?', ctx.params.cid, v.id)).changes) throw notFound('Captions not found');
       return detail(v);
     });
     router.post('/api/courses/videos/:vid/captions/ai', 'location', async (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       const run = await startTranscribe(app, ctx.locationId, v.id, cleanLang(ctx.body?.language ?? 'de'));
       background(run());
-      return { ...detail(mustVideo(ctx.locationId, v.id)), started: true };
+      return { ...detail((await mustVideo(ctx.locationId, v.id))), started: true };
     });
     router.post('/api/courses/videos/:vid/hls', 'location', async (ctx) => {
-      const v = mustVideo(ctx.locationId, ctx.params.vid);
+      const v = (await mustVideo(ctx.locationId, ctx.params.vid));
       const run = await startHls(app, ctx.locationId, v.id);
       background(run());
-      return { ...detail(mustVideo(ctx.locationId, v.id)), started: true };
+      return { ...detail((await mustVideo(ctx.locationId, v.id))), started: true };
     });
 
     // --- member: the player's files -------------------------------------------------------------------------------------------------
@@ -264,11 +265,11 @@ export const courseVideoModule: Module = {
      * Member, signed token and a running enrolment: all three must fit. A copied link is useless without the member's own session,
      * and a link from a foreign page is refused outright (no embedding on other sites).
      */
-    const memberMedia = (ctx: Ctx): { v: CourseVideo; contactId: string; token: string } | RawResult => {
+    const memberMedia = async (ctx: Ctx): Promise<{ v: CourseVideo; contactId: string; token: string } | RawResult> => {
       const kit = app.services.portalKit;
-      const p = kit?.resolve(ctx.params.p);
+      const p = await kit?.resolve(ctx.params.p);
       if (!p) return plain(404, 'Nicht gefunden');
-      const m = kit.memberOf(ctx, p);
+      const m = await kit.memberOf(ctx, p);
       if (!m) return plain(401, 'Please sign in');
       const site = String(ctx.req.headers['sec-fetch-site'] ?? '');
       if (site && site !== 'same-origin') return plain(403, 'Members’ area only');
@@ -283,21 +284,21 @@ export const courseVideoModule: Module = {
       const raw = String(ctx.query.get('t') ?? '');
       const tok = openMedia(app, raw);
       if (!tok || tok.v !== ctx.params.vid || tok.c !== m.contact.id || tok.l !== p.locationId) return plain(403, 'The link has expired – please reload the lesson');
-      const allowed = db.get(
+      const allowed = (await db.get(
         `SELECT 1 AS ok FROM course_lessons l JOIN courses c ON c.id = l.course_id JOIN course_enrollments e ON e.course_id = l.course_id
          WHERE l.video_id = ? AND l.location_id = ? AND l.published = 1 AND c.status = 'published' AND e.contact_id = ? AND e.status = 'active'`,
         tok.v,
         p.locationId,
         m.contact.id,
-      );
-      const v = allowed && readyVideo(app, p.locationId, tok.v);
+      ));
+      const v = allowed && (await readyVideo(app, p.locationId, tok.v));
       if (!v) return plain(404, 'Nicht gefunden');
       return { v, contactId: m.contact.id, token: raw };
     };
     const isRaw = (x: unknown): x is RawResult => !!x && typeof x === 'object' && (x as RawResult).__raw === true;
 
-    router.get('/portal/:p/media/:vid/:file', 'public', (ctx) => {
-      const got = memberMedia(ctx);
+    router.get('/portal/:p/media/:vid/:file', 'public', async (ctx) => {
+      const got = await memberMedia(ctx);
       if (isRaw(got)) return got;
       const { v } = got;
       const file = ctx.params.file;
@@ -309,14 +310,14 @@ export const courseVideoModule: Module = {
       }
       const cap = /^cap-([a-z]{2,3}(?:-[A-Za-z0-9]{2,8})?)\.vtt$/.exec(file);
       if (cap) {
-        const c = captionsOf(app, v.id).find((x) => x.lang === cap[1]);
+        const c = (await captionsOf(app, v.id)).find((x) => x.lang === cap[1]);
         if (!c) return plain(404, 'Nicht gefunden');
         return { __raw: true, status: 200, headers: { 'content-type': 'text/vtt; charset=utf-8', 'cache-control': 'private, max-age=300', ...MEDIA_HEADERS }, body: c.vtt };
       }
       return plain(404, 'Nicht gefunden');
     });
-    router.get('/portal/:p/media/:vid/hls/:name', 'public', (ctx) => {
-      const got = memberMedia(ctx);
+    router.get('/portal/:p/media/:vid/hls/:name', 'public', async (ctx) => {
+      const got = await memberMedia(ctx);
       if (isRaw(got)) return got;
       const { v, token } = got;
       const name = ctx.params.name;
@@ -335,14 +336,14 @@ export const courseVideoModule: Module = {
     // --- member: the player on the lesson page --------------------------------------------------------------------------------------
     app.services.lessonVideo = [
       ...((app.services.lessonVideo as unknown[] | undefined) ?? []),
-      (p: any, m: any, s: any, l: any): string | undefined => {
+      async (p: any, m: any, s: any, l: any): Promise<string | undefined> => {
         if (!l.video_id) return undefined;
-        const v = readyVideo(app, p.locationId, l.video_id);
+        const v = (await readyVideo(app, p.locationId, l.video_id));
         if (!v) return '<div class="panel empty"><p class="muted">This video is not available right now.</p></div>';
         const tok = signMedia(app, v.id, m.contact.id, p.locationId);
         const base = `${p.base}/media/${encodeURIComponent(v.id)}`;
         const q = `?t=${encodeURIComponent(tok)}`;
-        const pb = getPlayback(app, s.enrollment.id, l.id);
+        const pb = (await getPlayback(app, s.enrollment.id, l.id));
         return (
           PLAYER_CSS +
           playerHtml({
@@ -350,7 +351,7 @@ export const courseVideoModule: Module = {
             video: `${base}/video.mp4${q}`,
             hls: hlsReady(app, v) ? `${base}/hls/master.m3u8${q}` : undefined,
             poster: v.poster && existsSync(posterFile(app, v)) ? `${base}/poster.jpg${q}` : undefined,
-            captions: captionsOf(app, v.id).map((c) => ({ lang: c.lang, label: c.label, src: `${base}/cap-${encodeURIComponent(c.lang)}.vtt${q}` })),
+            captions: (await captionsOf(app, v.id)).map((c) => ({ lang: c.lang, label: c.label, src: `${base}/cap-${encodeURIComponent(c.lang)}.vtt${q}` })),
             chapters: Array.isArray(l.chapters) ? l.chapters : [],
             resume: resumeAt(pb),
             speed: pb.speed || 1,
@@ -371,9 +372,9 @@ export const courseVideoModule: Module = {
     app.services.lessonCompleteBlock = [...((app.services.lessonCompleteBlock as unknown[] | undefined) ?? []), blockManual];
     app.services.lessonExtras = [
       ...((app.services.lessonExtras as unknown[] | undefined) ?? []),
-      (_p: any, _m: any, s: any, l: any) => {
+      async (_p: any, _m: any, s: any, l: any) => {
         if (!rule(l)) return undefined;
-        const pb = getPlayback(app, s.enrollment.id, l.id);
+        const pb = (await getPlayback(app, s.enrollment.id, l.id));
         const done = s.done.has(l.id);
         const note = done ? '<span class="pill ok">✓ Done</span>' : `<span class="muted small">Watched: ${watchedPercent(pb)}% of ${l.complete_percent}% – the lesson completes itself.</span>`;
         return { html: `<p style="margin:22px 0 0">${note}</p>`, hideMark: true };
@@ -381,27 +382,29 @@ export const courseVideoModule: Module = {
     ];
 
     const reportLimit = limiter(120, 60_000);
-    router.post('/portal/:p/c/:course/:lesson/playback', 'public', (ctx) => {
+    router.post('/portal/:p/c/:course/:lesson/playback', 'public', async (ctx) => {
       const kit = app.services.portalKit;
       const course = app.services.courseKit;
-      const p = kit?.resolve(ctx.params.p);
+      const p = await kit?.resolve(ctx.params.p);
       if (!p || !course) return json({ error: 'Nicht gefunden' }, 404);
-      const m = kit.memberOf(ctx, p);
+      const m = await kit.memberOf(ctx, p);
       if (!m) return json({ error: 'Please sign in again' }, 401);
       // Only our own player may report: same origin and a header that a foreign page cannot add without our consent.
       if (!kit.sameOrigin(ctx) || ctx.req.headers['x-course-player'] !== '1') return json({ error: 'Anfrage abgelehnt' }, 403);
       if (reportLimit(m.contact.id)) return json({ error: 'Zu viele Meldungen' }, 429);
-      const s = course.seat(p, m.contact.id, ctx.params.course);
+      const s = await course.seat(p, m.contact.id, ctx.params.course);
       const l = s?.lessons.find((x: any) => x.id === ctx.params.lesson);
-      if (!s || !l || !l.video_id || !course.open(s, l)) return json({ error: 'Nicht gefunden' }, 404);
-      const v = readyVideo(app, p.locationId, l.video_id);
-      const prev = getPlayback(app, s.enrollment.id, l.id);
+      if (!s || !l || !l.video_id || !(await course.open(s, l))) return json({ error: 'Nicht gefunden' }, 404);
+      const v = (await readyVideo(app, p.locationId, l.video_id));
+      const prev = (await getPlayback(app, s.enrollment.id, l.id));
       const pb = applyPlayback(prev.updated_at ? prev : undefined, ctx.body ?? {}, { duration: v?.duration_sec });
-      savePlayback(app, s.enrollment.id, l.id, pb);
+      await savePlayback(app, s.enrollment.id, l.id, pb);
       let completed = s.done.has(l.id);
-      const otherBlocks = ((app.services.lessonCompleteBlock ?? []) as ((s: unknown, l: unknown) => boolean)[]).filter((fn) => fn !== blockManual);
-      if (!completed && rule(l) && isWatchedEnough(pb, l.complete_percent) && !otherBlocks.some((fn) => fn(s, l))) {
-        course.setDone(s, l, true);
+      const otherBlocks = ((app.services.lessonCompleteBlock ?? []) as ((s: unknown, l: unknown) => boolean | Promise<boolean>)[]).filter((fn) => fn !== blockManual);
+      let blocked = false;
+      for (const fn of otherBlocks) if (await fn(s, l)) { blocked = true; break; }
+      if (!completed && rule(l) && isWatchedEnough(pb, l.complete_percent) && !blocked) {
+        await course.setDone(s, l, true);
         completed = true;
       }
       return json({ ok: true, completed, watched_percent: watchedPercent(pb), position: pb.position_sec });
@@ -412,13 +415,13 @@ export const courseVideoModule: Module = {
     // GDPR access: the watch progress hangs on the enrollment (it is deleted with it on erase).
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_a: App, loc: string, c: { id: string }) => {
-        const rows = db.all(
+      async (_a: App, loc: string, c: { id: string }) => {
+        const rows = (await db.all(
           `SELECT pb.lesson_id, pb.position_sec, pb.watched_sec, pb.furthest_sec, pb.duration_sec, pb.speed, pb.updated_at
            FROM course_playback pb JOIN course_enrollments e ON e.id = pb.enrollment_id WHERE e.contact_id = ? AND e.location_id = ?`,
           c.id,
           loc,
-        );
+        ));
         return rows.length ? { course_playback: rows } : {};
       },
     ];

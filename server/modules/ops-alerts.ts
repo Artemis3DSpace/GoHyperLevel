@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import type { Ctx } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -65,35 +66,35 @@ export const opsAlertsModule: Module = {
     });
 
     // Unexpected server errors (the 500s with a request id) – chained in front of whoever records them (modules/feedback-capture.ts).
-    const prevError = app.services.serverError as ((e: unknown, ctx: Ctx, route?: unknown) => string | undefined) | undefined;
-    app.services.serverError = (e: unknown, ctx: Ctx, route?: unknown) => {
+    const prevError = app.services.serverError as ((e: unknown, ctx: Ctx, route?: unknown) => Promise<string | undefined> | string | undefined) | undefined;
+    app.services.serverError = async (e: unknown, ctx: Ctx, route?: unknown) => {
       errors.add();
-      return prevError?.(e, ctx, route);
+      return await prevError?.(e, ctx, route);
     };
 
-    const brand = () => getBranding(app).name || 'HyperLevel';
-    const admins = () => db.all<{ id: string; email: string }>(`SELECT id, email FROM users WHERE role = 'admin' ORDER BY created_at`);
-    const recipients = () => {
+    const brand = async () => (await getBranding(app)).name || 'HyperLevel';
+    const admins = async () => (await db.all<{ id: string; email: string }>(`SELECT id, email FROM users WHERE role = 'admin' ORDER BY created_at`));
+    const recipients = async () => {
       const env = String(process.env.PGHL_ALERT_EMAIL ?? '').split(/[\s,;]+/).filter((x) => /^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(x));
-      return env.length ? env : admins().map((a) => a.email).filter(Boolean);
+      return env.length ? env : (await admins()).map((a) => a.email).filter(Boolean);
     };
     /** Alert mails go out of the operator's oldest own sub-account (in cloud mode never a customer's). */
-    const sender = () => {
+    const sender = async () => {
       let row: { id: string } | undefined;
       try {
-        row = db.get<{ id: string }>('SELECT id FROM locations WHERE id NOT IN (SELECT location_id FROM cloud_locations) ORDER BY created_at LIMIT 1');
+        row = (await db.get<{ id: string }>('SELECT id FROM locations WHERE id NOT IN (SELECT location_id FROM cloud_locations) ORDER BY created_at LIMIT 1'));
       } catch {
-        row = db.get<{ id: string }>('SELECT id FROM locations ORDER BY created_at LIMIT 1');
+        row = (await db.get<{ id: string }>('SELECT id FROM locations ORDER BY created_at LIMIT 1'));
       }
-      return row ? app.location(row.id) : undefined;
+      return row ? (await app.location(row.id)) : undefined;
     };
 
     /** Sends one alert on every configured channel; never throws. Returns what each channel did. */
     async function send(a: Alert): Promise<Record<string, string>> {
       const result: Record<string, string> = {};
-      const subject = `${a.resolved ? '[Resolved]' : a.severity === 'critical' ? '[Alert]' : '[Notice]'} ${brand()}: ${a.title}`;
+      const subject = `${a.resolved ? '[Resolved]' : a.severity === 'critical' ? '[Alert]' : '[Notice]'} ${(await brand())}: ${a.title}`;
       const text = `${a.body}\n\nInstance: ${app.config.baseUrl}\nTime: ${new Date().toISOString()}\nStatus: ${app.config.baseUrl}/app/agency/system`;
-      const to = recipients();
+      const to = (await recipients());
       const loc = sender();
       if (to.length && loc) {
         try {
@@ -111,7 +112,7 @@ export const opsAlertsModule: Module = {
       } else result.email = to.length ? 'no sender' : 'no recipients';
       if (process.env.PGHL_ALERT_PUSH !== '0' && app.services.pushNotify) {
         try {
-          const r = await app.services.pushNotify({ userIds: admins().map((u) => u.id), kind: 'ops', title: subject.slice(0, 120), body: a.body, url: '/app/agency/system', tag: `ops-${a.key}`, urgency: a.severity === 'critical' && !a.resolved ? 'high' : 'normal' });
+          const r = await app.services.pushNotify({ userIds: (await admins()).map((u) => u.id), kind: 'ops', title: subject.slice(0, 120), body: a.body, url: '/app/agency/system', tag: `ops-${a.key}`, urgency: a.severity === 'critical' && !a.resolved ? 'high' : 'normal' });
           result.push = `${r?.sent ?? 0}`;
         } catch (e) {
           result.push = `Error: ${(e as Error).message.slice(0, 120)}`;
@@ -120,7 +121,7 @@ export const opsAlertsModule: Module = {
       const hook = String(process.env.PGHL_ALERT_WEBHOOK ?? '').trim();
       if (hook) {
         try {
-          const req = webhookRequest(hook, a, brand());
+          const req = webhookRequest(hook, a, (await brand()));
           const res = await (app.services.alertFetch ?? fetch)(req.url, { ...req.init, signal: AbortSignal.timeout(10_000) });
           result.webhook = res.ok ? 'ok' : `HTTP ${res.status}`;
         } catch (e) {
@@ -129,12 +130,12 @@ export const opsAlertsModule: Module = {
       }
       return result;
     }
-    const sentText = (r: Record<string, string>) => Object.entries(r).map(([k, v]) => `${k}: ${v}`).join(' · ');
+    const sentText = async (r: Record<string, string>) => (await asyncMap(Object.entries(r), ([k, v]) => `${k}: ${v}`)).join(' · ');
 
-    function health(at = Date.now()): HealthReport {
+    async function health(at = Date.now()): Promise<HealthReport> {
       let dbCheck: HealthReport['checks']['db'];
       try {
-        db.get('SELECT 1 AS x');
+        await db.get('SELECT 1 AS x');
         dbCheck = { status: 'ok', detail: 'Responding' };
       } catch (e) {
         dbCheck = { status: 'fail', detail: `Database not responding: ${(e as Error).message.slice(0, 120)}` };
@@ -152,22 +153,22 @@ export const opsAlertsModule: Module = {
 
     /** Opens, reminds or resolves the alert of one condition. */
     async function condition(key: string, failing: boolean, a: Omit<Alert, 'key'>) {
-      const open = db.get<AlertRow>(`SELECT * FROM ops_alerts WHERE key = ? AND status = 'firing' ORDER BY first_at DESC LIMIT 1`, key);
+      const open = (await db.get<AlertRow>(`SELECT * FROM ops_alerts WHERE key = ? AND status = 'firing' ORDER BY first_at DESC LIMIT 1`, key));
       if (failing && !open) {
         const row = { id: id(), key, severity: a.severity, title: a.title, body: a.body, status: 'firing', first_at: now(), last_sent_at: now(), resolved_at: null, sent: '' };
-        db.insert('ops_alerts', row);
-        db.run('UPDATE ops_alerts SET sent = ? WHERE id = ?', sentText(await send({ key, ...a })), row.id);
+        await db.insert('ops_alerts', row);
+        await db.run('UPDATE ops_alerts SET sent = ? WHERE id = ?', (await sentText(await send({ key, ...a }))), row.id);
       } else if (failing && open && Date.now() - Date.parse(open.last_sent_at ?? open.first_at) > REMIND_MS) {
-        db.run('UPDATE ops_alerts SET last_sent_at = ?, body = ? WHERE id = ?', now(), a.body, open.id);
-        db.run('UPDATE ops_alerts SET sent = ? WHERE id = ?', sentText(await send({ key, ...a, title: `${a.title} (still active)` })), open.id);
+        await db.run('UPDATE ops_alerts SET last_sent_at = ?, body = ? WHERE id = ?', now(), a.body, open.id);
+        await db.run('UPDATE ops_alerts SET sent = ? WHERE id = ?', (await sentText(await send({ key, ...a, title: `${a.title} (still active)` }))), open.id);
       } else if (!failing && open) {
-        db.run(`UPDATE ops_alerts SET status = 'resolved', resolved_at = ? WHERE id = ?`, now(), open.id);
+        await db.run(`UPDATE ops_alerts SET status = 'resolved', resolved_at = ? WHERE id = ?`, now(), open.id);
         await send({ key, severity: 'info', title: `${open.title} – resolved`, body: `Since ${open.first_at.slice(0, 16).replace('T', ' ')} UTC, now healthy again.`, resolved: true });
       }
     }
 
     async function evaluate(at = Date.now()): Promise<HealthReport> {
-      const r = health(at);
+      const r = (await health(at));
       const total = app.perf.snapshot().requests.total;
       totals.push({ at, total });
       while (totals.length > 10 && at - totals[0].at > 6 * 60_000) totals.shift();
@@ -192,21 +193,21 @@ export const opsAlertsModule: Module = {
 
     /** A one-off alert (restore test failed, abuse report, sending paused); the same key alerts at most every 6 h. */
     async function event(a: Alert): Promise<boolean> {
-      const recent = db.get<AlertRow>(`SELECT * FROM ops_alerts WHERE key = ? AND status = 'event' ORDER BY first_at DESC LIMIT 1`, a.key);
+      const recent = (await db.get<AlertRow>(`SELECT * FROM ops_alerts WHERE key = ? AND status = 'event' ORDER BY first_at DESC LIMIT 1`, a.key));
       if (recent && Date.now() - Date.parse(recent.first_at) < EVENT_DEDUPE_MS) return false;
       const row = { id: id(), key: a.key, severity: a.severity, title: a.title, body: a.body, status: 'event', first_at: now(), last_sent_at: now(), resolved_at: null, sent: '' };
-      db.insert('ops_alerts', row);
-      db.run('UPDATE ops_alerts SET sent = ? WHERE id = ?', sentText(await send(a)), row.id);
+      await db.insert('ops_alerts', row);
+      await db.run('UPDATE ops_alerts SET sent = ? WHERE id = ?', (await sentText(await send(a))), row.id);
       return true;
     }
     // Housekeeping: a year of alerts is plenty.
     let cleanedAt = 0;
     app.services.opsEveryMinute = [
       ...(app.services.opsEveryMinute ?? []),
-      () => {
+      async () => {
         if (Date.now() - cleanedAt < 864e5) return;
         cleanedAt = Date.now();
-        db.run(`DELETE FROM ops_alerts WHERE first_at < ? AND status != 'firing'`, new Date(Date.now() - 365 * 864e5).toISOString());
+        await db.run(`DELETE FROM ops_alerts WHERE first_at < ? AND status != 'firing'`, new Date(Date.now() - 365 * 864e5).toISOString());
       },
     ];
 
@@ -221,8 +222,8 @@ export const opsAlertsModule: Module = {
 
     app.router.wrappers.push((route, next) =>
       route.method === 'GET' && route.pattern === '/healthz'
-        ? (ctx) => {
-            const r = health();
+        ? async (ctx) => {
+            const r = (await health());
             const strict = ctx.query.get('strict') === '1';
             const failing = Object.entries(r.checks).filter(([, c]) => c.status === 'fail').map(([k]) => k);
             const status = r.status === 'fail' || (strict && failing.length) ? 503 : 200;
@@ -235,7 +236,7 @@ export const opsAlertsModule: Module = {
         : next,
     );
 
-    router.get('/api/admin/ops', 'admin', () => {
+    router.get('/api/admin/ops', 'admin', async () => {
       const hook = String(process.env.PGHL_ALERT_WEBHOOK ?? '').trim();
       let hookHost = '';
       try {
@@ -243,14 +244,14 @@ export const opsAlertsModule: Module = {
       } catch {
         hookHost = 'ungültige Adresse';
       }
-      const adminIds = admins().map((a) => a.id);
-      const pushDevices = adminIds.length ? Number(db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id IN (${adminIds.map(() => '?').join(',')})`, ...adminIds)?.n ?? 0) : 0;
+      const adminIds = (await admins()).map((a) => a.id);
+      const pushDevices = adminIds.length ? Number((await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id IN (${adminIds.map(() => '?').join(',')})`, ...adminIds))?.n ?? 0) : 0;
       return {
         health: health(),
         healthz: `${app.config.baseUrl}/healthz?strict=1`,
         channels: { email: recipients(), email_from_env: !!process.env.PGHL_ALERT_EMAIL, push: process.env.PGHL_ALERT_PUSH === '0' ? -1 : pushDevices, webhook: hookHost },
-        open: db.all<AlertRow>(`SELECT * FROM ops_alerts WHERE status = 'firing' ORDER BY first_at DESC`),
-        recent: db.all<AlertRow>(`SELECT * FROM ops_alerts ORDER BY first_at DESC LIMIT 30`),
+        open: (await db.all<AlertRow>(`SELECT * FROM ops_alerts WHERE status = 'firing' ORDER BY first_at DESC`)),
+        recent: (await db.all<AlertRow>(`SELECT * FROM ops_alerts ORDER BY first_at DESC LIMIT 30`)),
       };
     });
     router.post('/api/admin/ops/test-alert', 'admin', async () => ({ sent: await send({ key: 'test', severity: 'info', title: 'Test alert', body: 'This is how alerts look for this instance. Everything is fine.' }) }));

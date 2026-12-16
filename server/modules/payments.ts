@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { cached } from '../core/cache.js';
@@ -68,8 +69,8 @@ export function totals(items: LineItem[], mode: TaxMode = 'standard') {
   return { subtotal_cents: t.subtotal_cents, tax_cents: t.tax_cents, total_cents: t.total_cents };
 }
 
-export function invoiceSettings(app: App, locationId: string) {
-  const s = app.location(locationId)!.settings.invoices ?? {};
+export async function invoiceSettings(app: App, locationId: string) {
+  const s = (await app.location(locationId))!.settings.invoices ?? {};
   return {
     prefix: s.prefix ?? 'RE-',
     next: Number(s.next) || 1001,
@@ -89,7 +90,7 @@ export function invoiceSettings(app: App, locationId: string) {
 // --- what the API answers ---------------------------------------------------------------------------------------------------------
 
 /** An invoice as the API returns it: no snapshot blob, no draft placeholder number, state, open amount and links. */
-export function invoiceOut(app: App, inv: Inv, extra: Record<string, unknown> = {}) {
+export async function invoiceOut(app: App, inv: Inv, extra: Record<string, unknown> = {}) {
   const r = stripSnapshot(inv) as Record<string, any>;
   const state = docState(inv);
   const draft = isDraftNumber(inv.number);
@@ -104,7 +105,7 @@ export function invoiceOut(app: App, inv: Inv, extra: Record<string, unknown> = 
     doc_title: docTitle(inv as any),
     open_cents: open,
     // calendar days of the sub-account's zone; 0 on the due day and for anything that is not open
-    days_overdue: inv.kind === 'invoice' && inv.status === 'sent' && open > 0 ? daysOverdue(inv.due_at, new Date(), app.location(inv.location_id)?.timezone || 'Europe/Berlin') : 0,
+    days_overdue: inv.kind === 'invoice' && inv.status === 'sent' && open > 0 ? daysOverdue(inv.due_at, new Date(), (await app.location(inv.location_id))?.timezone || 'Europe/Berlin') : 0,
     url: `${app.baseUrl()}/i/${inv.public_token}`,
     pdf_url: `${app.baseUrl()}/i/${inv.public_token}/pdf`,
     ...extra,
@@ -113,10 +114,10 @@ export function invoiceOut(app: App, inv: Inv, extra: Record<string, unknown> = 
 
 // --- public page --------------------------------------------------------------------------------------------------------------------
 
-function invoiceHtml(app: App, inv: Inv) {
-  const loc = app.location(inv.location_id)!;
-  const s = invoiceSettings(app, inv.location_id);
-  const d: DocSnapshot = docOf(app, inv);
+async function invoiceHtml(app: App, inv: Inv) {
+  const loc = (await app.location(inv.location_id))!;
+  const s = (await invoiceSettings(app, inv.location_id));
+  const d: DocSnapshot = (await docOf(app, inv));
   const money = (v: number) => centsToMoney(v, d.currency);
   const isQuote = inv.kind === 'estimate';
   const credit = inv.kind === 'credit_note';
@@ -126,7 +127,7 @@ function invoiceHtml(app: App, inv: Inv) {
   const open = inv.kind === 'invoice' ? openCents(inv as any) : 0;
   const link = inv.payment_link || (s.paypal && open > 0 ? `https://www.paypal.me/${encodeURIComponent(s.paypal)}/${(open / 100).toFixed(2)}${d.currency}` : '');
   // Online payment offered by another module (Stripe Checkout button), when configured.
-  const online: string = !paid && !isQuote && !credit && !cancelled && open > 0 ? (app.services.invoicePayHtml?.(inv) ?? '') : '';
+  const online: string = !paid && !isQuote && !credit && !cancelled && open > 0 ? ((await app.services.invoicePayHtml?.(inv)) ?? '') : '';
   const code = !isQuote && !credit && !cancelled && open > 0 ? girocodeFor({ name: d.seller.name, iban: d.bank.iban, bic: d.bank.bic, amount_cents: open, remittance: `${title} ${d.number}`.trim(), currency: d.currency }) : null;
   const addr = [d.buyer.company || d.buyer.name, d.buyer.company ? d.buyer.name : '', d.buyer.street, [d.buyer.postal_code, d.buyer.city].filter(Boolean).join(' ')].filter(Boolean);
   const supply = d.supply_to ? `${deYmd(d.supply_from)} – ${deYmd(d.supply_to)}` : d.supply_auto ? 'corresponds to the invoice date' : deYmd(d.supply_from);
@@ -277,13 +278,13 @@ export function cleanLegalFields(input: Record<string, any>, current?: { tax_mod
 export type CreatedInvoice = Record<string, any> & { id: string; kind: 'invoice' | 'estimate'; number: string; contact_id: string | null; status: string; currency: string; subtotal_cents: number; tax_cents: number; total_cents: number; items: LineItem[] };
 
 /** Creates a draft invoice (no number yet – it is given out when the invoice is finalised) or a quote (numbered at once). */
-export function createInvoice(app: App, locationId: string, input: Record<string, any>): CreatedInvoice {
+export async function createInvoice(app: App, locationId: string, input: Record<string, any>): Promise<CreatedInvoice> {
   const db = app.db;
-  const s = invoiceSettings(app, locationId);
+  const s = (await invoiceSettings(app, locationId));
   const kind = input.kind === 'estimate' ? 'estimate' : 'invoice';
   const mode: TaxMode = isTaxMode(input.tax_mode) ? input.tax_mode : s.tax_mode;
   const items = cleanItems(input.items, s.tax_rate, mode);
-  if (input.contact_id && !getContact(app, locationId, input.contact_id)) throw bad('Kontakt nicht gefunden');
+  if (input.contact_id && !(await getContact(app, locationId, input.contact_id))) throw bad('Kontakt nicht gefunden');
   if (kind === 'invoice' && str(input.number, 'Nummer')) throw bad('Rechnungsnummern vergibt HyperLevel beim Festschreiben – fortlaufend und ohne Lücken');
   const legal = cleanLegalFields({ ...input, tax_mode: mode }, { tax_mode: mode, tax_note: '' });
   if (legal.tax_note === undefined) legal.tax_note = mode === 'standard' ? '' : TAX_MODES[mode].note;
@@ -321,17 +322,17 @@ export function createInvoice(app: App, locationId: string, input: Record<string
     row.skonto_days = null;
   }
   if (Array.isArray(row.deduct_ids) && row.deduct_ids.length) {
-    for (const pid of row.deduct_ids) if (!db.get('SELECT 1 AS x FROM invoices WHERE id = ? AND location_id = ? AND kind = \'invoice\'', pid, locationId)) throw bad('Eine abzuziehende Abschlagsrechnung gibt es nicht');
+    for (const pid of row.deduct_ids) if (!(await db.get('SELECT 1 AS x FROM invoices WHERE id = ? AND location_id = ? AND kind = \'invoice\'', pid, locationId))) throw bad('Eine abzuziehende Abschlagsrechnung gibt es nicht');
   }
-  db.tx(() => {
+  await db.tx(async () => {
     if (kind === 'estimate') {
       const manual = str(input.number, 'Nummer');
       if (manual) {
-        if (db.get('SELECT id FROM invoices WHERE location_id = ? AND number = ?', locationId, manual)) throw bad('Nummer schon vergeben');
+        if ((await db.get('SELECT id FROM invoices WHERE location_id = ? AND number = ?', locationId, manual))) throw bad('Nummer schon vergeben');
         row.number = manual;
       } else row.number = allocateNumber(app, locationId, 'estimate', issued);
     }
-    db.insert('invoices', row);
+    await db.insert('invoices', row);
     invAudit(app, locationId, row.id, 'invoice.created', kind === 'estimate' ? `Quote ${row.number}` : 'Draft created');
   });
   return { ...row, number: row.kind === 'invoice' ? '' : row.number } as CreatedInvoice;
@@ -366,7 +367,7 @@ const sendingDocs = new Set<string>();
  */
 export async function sendInvoice(app: App, locationId: string, inv0: { id?: string } | undefined, opts: SendOptions = {}): Promise<Inv> {
   if (!inv0?.id) throw notFound();
-  const inv = mustInvoice(app, locationId, inv0.id);
+  const inv = (await mustInvoice(app, locationId, inv0.id));
   if (sendingDocs.has(inv.id)) throw new HttpError(409, `${inv.kind === 'estimate' ? 'Das Angebot' : 'Das Dokument'} wird gerade gesendet – bitte einen Moment warten`);
   sendingDocs.add(inv.id);
   try {
@@ -379,12 +380,12 @@ export async function sendInvoice(app: App, locationId: string, inv0: { id?: str
 async function sendInvoiceNow(app: App, locationId: string, inv0: Inv, opts: SendOptions): Promise<Inv> {
   let inv = inv0;
   if (!inv.contact_id) throw bad('Rechnung hat keinen Kontakt');
-  const c = getContact(app, locationId, inv.contact_id);
+  const c = (await getContact(app, locationId, inv.contact_id));
   if (!c) throw bad('Kontakt nicht gefunden');
   const channel = opts.channel === 'sms' ? 'sms' : 'email';
   if (channel === 'email' && !c.email) throw bad('Kontakt hat keine E-Mail-Adresse');
   if (channel === 'sms' && !c.phone) throw bad('Kontakt hat keine Telefonnummer');
-  const loc = app.location(locationId)!;
+  const loc = (await app.location(locationId))!;
   const cfg = loc.settings.invoices ?? {};
   const actor = opts.actor ?? (opts.userId ? { id: opts.userId, name: 'Nutzer' } : { id: null, name: 'System' });
   const isQuote = inv.kind === 'estimate';
@@ -402,15 +403,15 @@ async function sendInvoiceNow(app: App, locationId: string, inv0: Inv, opts: Sen
   const attachments: { filename: string; content: string; contentType: string; encoding?: 'base64' }[] = [];
   if (channel === 'email' && opts.attach_pdf !== false && cfg.attach_pdf !== false) {
     // a module may hand the hybrid e-invoice PDF (ZUGFeRD) instead – it archives that copy itself
-    const hybrid: { pdf: Buffer; filename: string } | null = !isQuote && inv.finalised_at ? (app.services.invoiceMailPdf?.(inv, { actor, wanted: opts.attach_zugferd }) ?? null) : null;
-    const out = hybrid ?? invoicePdfOf(app, inv);
+    const hybrid: { pdf: Buffer; filename: string } | null = !isQuote && inv.finalised_at ? ((await app.services.invoiceMailPdf?.(inv, { actor, wanted: opts.attach_zugferd })) ?? null) : null;
+    const out = hybrid ?? (await invoicePdfOf(app, inv));
     attachments.push({ filename: out.filename, content: out.pdf.toString('base64'), contentType: 'application/pdf', encoding: 'base64' });
     if (!hybrid && !isQuote && inv.finalised_at) archiveFile(app, inv, 'pdf', { name: out.filename, mime: 'application/pdf', data: out.pdf }, actor);
   }
   const wantXml = opts.attach_xrechnung ?? (cfg.attach_xrechnung ? (cfg.einvoice_syntax === 'ubl' ? 'ubl' : 'cii') : false);
   if (channel === 'email' && wantXml && !isQuote) {
     try {
-      const out = einvoiceOf(app, inv, wantXml === 'ubl' ? 'ubl' : 'cii');
+      const out = (await einvoiceOf(app, inv, wantXml === 'ubl' ? 'ubl' : 'cii'));
       attachments.push({ filename: out.filename, content: out.xml, contentType: 'application/xml' });
       archiveEinvoice(app, inv, out, actor);
     } catch (e) {
@@ -424,16 +425,16 @@ async function sendInvoiceNow(app: App, locationId: string, inv0: Inv, opts: Sen
     if (!isQuote) invAudit(app, locationId, inv.id, 'invoice.send_failed', String(m.error).slice(0, 300), actor);
     throw bad(inv.finalised_at && !isQuote ? `The invoice is finalised (${inv.number}), but sending failed: ${m.error}` : m.error);
   }
-  app.db.run(`UPDATE invoices SET status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END, sent_at = ?, updated_at = ? WHERE id = ?`, now(), now(), inv.id);
+  await app.db.run(`UPDATE invoices SET status = CASE WHEN status = 'draft' THEN 'sent' ELSE status END, sent_at = ?, updated_at = ? WHERE id = ?`, now(), now(), inv.id);
   invAudit(app, locationId, inv.id, 'invoice.sent', `${channel === 'sms' ? 'SMS' : 'Email'} to ${channel === 'sms' ? c.phone : c.email}${attachments.length ? ` · Attachments: ${attachments.map((a) => a.filename).join(', ')}` : ''}`, actor);
   return mustInvoice(app, locationId, inv.id);
 }
 
 /** Finalising with the optional VIES check of the buyer's VAT ID (a setting). `idempotent`: an already final invoice is returned as it is. */
 export async function finaliseChecked(app: App, loc: string, invoiceId: string, o: { actor?: Actor; issued_at?: string; adopt?: boolean; idempotent?: boolean } = {}): Promise<{ invoice: Inv; warnings: string[] }> {
-  const inv = mustInvoice(app, loc, invoiceId);
+  const inv = (await mustInvoice(app, loc, invoiceId));
   if (o.idempotent && (inv.finalised_at || inv.kind === 'estimate')) return { invoice: inv, warnings: [] };
-  const cfg = app.location(loc)?.settings.invoices ?? {};
+  const cfg = (await app.location(loc))?.settings.invoices ?? {};
   const warnings: string[] = [];
   let vies: DocSnapshot['vies'] = null;
   if (cfg.vies_check && inv.buyer_vat_id && checkVatId(inv.buyer_vat_id).valid) {
@@ -458,13 +459,13 @@ export async function finaliseChecked(app: App, loc: string, invoiceId: string, 
  * Marks an invoice paid once (idempotent) – records the open amount as a payment – and fires invoice.paid for workflows and webhooks.
  * `paidAt`: when the money arrived (a bank statement line's booking day); default now.
  */
-export function markInvoicePaid(app: App, locationId: string, invoiceId: string, via = '', paidAt?: string): boolean {
-  const inv = loadInvoice(app, locationId, invoiceId);
+export async function markInvoicePaid(app: App, locationId: string, invoiceId: string, via = '', paidAt?: string): Promise<boolean> {
+  const inv = (await loadInvoice(app, locationId, invoiceId));
   if (!inv || inv.status === 'paid') return false;
   if (inv.kind === 'estimate' || inv.kind === 'credit_note') {
     // quotes carry a legacy "paid" flag, credit notes are settled by a refund: no payment row, no revenue event
     if (inv.kind === 'credit_note') ensureFinal(app, locationId, invoiceId, { actor: { id: null, name: via ? `Automatik (${via})` : 'System' }, adopt: inv.status !== 'draft' });
-    const r = app.db.run(`UPDATE invoices SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ? AND location_id = ? AND status != 'paid'`, now(), now(), invoiceId, locationId);
+    const r = (await app.db.run(`UPDATE invoices SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ? AND location_id = ? AND status != 'paid'`, now(), now(), invoiceId, locationId));
     return r.changes > 0 && inv.kind === 'estimate' ? emitPaid(app, locationId, invoiceId) : r.changes > 0;
   }
   if (inv.status === 'void') return false;
@@ -472,7 +473,7 @@ export function markInvoicePaid(app: App, locationId: string, invoiceId: string,
   const cur = ensureFinal(app, locationId, invoiceId, { actor, adopt: inv.status !== 'draft' });
   if (openCents(cur as any) <= 0) {
     // nothing open (credited / deducted in full): settle without a payment
-    const r = app.db.run(`UPDATE invoices SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ? AND status != 'paid'`, paidAt ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(paidAt) ? `${paidAt}T12:00:00.000Z` : paidAt).toISOString() : now(), now(), invoiceId);
+    const r = (await app.db.run(`UPDATE invoices SET status = 'paid', paid_at = COALESCE(paid_at, ?), updated_at = ? WHERE id = ? AND status != 'paid'`, paidAt ? new Date(/^\d{4}-\d{2}-\d{2}$/.test(paidAt) ? `${paidAt}T12:00:00.000Z` : paidAt).toISOString() : now(), now(), invoiceId));
     return r.changes > 0 ? emitPaid(app, locationId, invoiceId, via) : false;
   }
   try {
@@ -484,9 +485,9 @@ export function markInvoicePaid(app: App, locationId: string, invoiceId: string,
   }
 }
 
-function emitPaid(app: App, locationId: string, invoiceId: string, via = ''): boolean {
-  const inv = loadInvoice(app, locationId, invoiceId)!;
-  if (inv.contact_id) logActivity(app, locationId, inv.contact_id, 'invoice.paid', `Rechnung ${inv.number} bezahlt (${centsToMoney(inv.total_cents, inv.currency)})${via ? ` – ${via}` : ''}`);
+async function emitPaid(app: App, locationId: string, invoiceId: string, via = ''): Promise<boolean> {
+  const inv = (await loadInvoice(app, locationId, invoiceId))!;
+  if (inv.contact_id) await logActivity(app, locationId, inv.contact_id, 'invoice.paid', `Rechnung ${inv.number} bezahlt (${centsToMoney(inv.total_cents, inv.currency)})${via ? ` – ${via}` : ''}`);
   app.events.emit(locationId, 'invoice.paid', { contactId: inv.contact_id, invoice: stripSnapshot(inv), ...(via ? { via } : {}) });
   return true;
 }
@@ -495,12 +496,12 @@ function emitPaid(app: App, locationId: string, invoiceId: string, via = ''): bo
 export async function runRecurringInvoices(app: App, at = new Date()) {
   const db = app.db;
   const DUE = `recurring IS NOT NULL AND json_extract(recurring, '$.active') = 1 AND json_extract(recurring, '$.next_at') <= ?`;
-  const due = db.all<{ id: string }>(`SELECT id FROM invoices WHERE ${DUE}`, at.toISOString());
+  const due = (await db.all<{ id: string }>(`SELECT id FROM invoices WHERE ${DUE}`, at.toISOString()));
   const created: string[] = [];
   for (const { id: parentId } of due) {
     // Read each subscription when its turn comes: sending the invoices before it takes a while, and somebody may have ended,
     // paused or moved it meanwhile – an old copy would issue an invoice anyway and write the subscription back to life.
-    const parent = parseJson(db.get(`SELECT * FROM invoices WHERE id = ? AND ${DUE}`, parentId, at.toISOString()), ['items', 'recurring', 'deduct_ids']);
+    const parent = parseJson((await db.get(`SELECT * FROM invoices WHERE id = ? AND ${DUE}`, parentId, at.toISOString())), ['items', 'recurring', 'deduct_ids']);
     if (!parent) continue;
     const r: Recurring = parent.recurring;
     let next = r.next_at;
@@ -508,9 +509,9 @@ export async function runRecurringInvoices(app: App, at = new Date()) {
     const day = r.day ?? new Date(r.next_at).getUTCDate();
     while (next <= at.toISOString()) next = advanceDate(next, r.interval, day);
     const ended = !!r.end_at && next > r.end_at;
-    db.run('UPDATE invoices SET recurring = ? WHERE id = ?', JSON.stringify({ ...r, next_at: next, active: !ended, day }), parent.id);
+    await db.run('UPDATE invoices SET recurring = ? WHERE id = ?', JSON.stringify({ ...r, next_at: next, active: !ended, day }), parent.id);
     try {
-      const child = createInvoice(app, parent.location_id, {
+      const child = (await createInvoice(app, parent.location_id, {
         kind: 'invoice',
         contact_id: parent.contact_id,
         title: parent.title,
@@ -526,7 +527,7 @@ export async function runRecurringInvoices(app: App, at = new Date()) {
         buyer_ref: parent.buyer_ref,
         skonto_percent: parent.skonto_percent,
         skonto_days: parent.skonto_days,
-      });
+      }));
       created.push(child.id);
       if (r.auto_send && child.contact_id) await sendInvoice(app, parent.location_id, child);
       app.events.emit(parent.location_id, 'invoice.created', { contactId: child.contact_id, invoice: child, recurring: true });
@@ -541,7 +542,7 @@ export async function runRecurringInvoices(app: App, at = new Date()) {
 
 /** Columns the list needs (everything but the big snapshot). */
 let listCols = '';
-const LIST_COLS = (app: App) => (listCols ||= app.db.all<{ name: string }>('PRAGMA table_info(invoices)').filter((c) => c.name !== 'snapshot').map((c) => `i.${c.name}`).join(', '));
+const LIST_COLS = async (app: App) => (listCols ||= (await app.db.tableColumns('invoices')).filter((c) => c !== 'snapshot').map((c) => `i.${c}`).join(', '));
 
 export const paymentsModule: Module = {
   name: 'payments',
@@ -576,15 +577,15 @@ export const paymentsModule: Module = {
   ],
   register(app) {
     const { db, router } = app;
-    const refresh = (locationId: string, invoiceId: string) => {
+    const refresh = async (locationId: string, invoiceId: string) => {
       // an invoice another module flipped to "sent" behind the scenes is numbered and frozen before anyone looks at it
-      const raw = db.get<{ status: string; finalised_at: string | null; kind: string }>('SELECT status, finalised_at, kind FROM invoices WHERE id = ? AND location_id = ?', invoiceId, locationId);
+      const raw = (await db.get<{ status: string; finalised_at: string | null; kind: string }>('SELECT status, finalised_at, kind FROM invoices WHERE id = ? AND location_id = ?', invoiceId, locationId));
       if (raw && !raw.finalised_at && raw.kind !== 'estimate' && raw.status !== 'draft') adoptStragglers(app, locationId);
       return loadInvoice(app, locationId, invoiceId);
     };
 
-    router.get('/api/products', 'location', (ctx) => db.all('SELECT * FROM products WHERE location_id = ? ORDER BY name', ctx.locationId));
-    router.post('/api/products', 'location', (ctx) => {
+    router.get('/api/products', 'location', async (ctx) => (await db.all('SELECT * FROM products WHERE location_id = ? ORDER BY name', ctx.locationId)));
+    router.post('/api/products', 'location', async (ctx) => {
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -598,48 +599,48 @@ export const paymentsModule: Module = {
         active: 1,
         created_at: now(),
       };
-      db.insert('products', row);
+      await db.insert('products', row);
       return row;
     });
-    router.patch('/api/products/:id', 'location', (ctx) => {
+    router.patch('/api/products/:id', 'location', async (ctx) => {
       const patch: Record<string, any> = {};
       for (const k of ['name', 'description', 'payment_link']) if (ctx.body[k] !== undefined) patch[k] = String(ctx.body[k]);
       if (ctx.body.price_cents !== undefined) patch.price_cents = Math.round(num(ctx.body.price_cents));
       if (ctx.body.tax_rate !== undefined) patch.tax_rate = ctx.body.tax_rate === '' ? null : num(ctx.body.tax_rate);
       if (ctx.body.active !== undefined) patch.active = ctx.body.active ? 1 : 0;
-      if (!db.update('products', ctx.params.id, patch, ctx.locationId)) throw notFound();
-      return db.get('SELECT * FROM products WHERE id = ?', ctx.params.id);
+      if (!(await db.update('products', ctx.params.id, patch, ctx.locationId))) throw notFound();
+      return (await db.get('SELECT * FROM products WHERE id = ?', ctx.params.id));
     });
-    router.delete('/api/products/:id', 'location', (ctx) => {
-      db.run('DELETE FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/products/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM products WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
-    router.get('/api/invoices', 'location', (ctx) =>
-      cached(app, ctx, 10_000, () => {
+    router.get('/api/invoices', 'location', async (ctx) =>
+      (await cached(app, ctx, 10_000, async () => {
         const q = ctx.query.get('kind');
         const kind = q === 'estimate' ? 'estimate' : q === 'credit_note' ? 'credit_note' : 'invoice';
-        return parseRows(
-          db.all(
-            `SELECT ${LIST_COLS(app)}, c.first_name, c.last_name, c.email, c.company FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
+        return (await asyncMap(parseRows(
+          (await db.all(
+            `SELECT ${await LIST_COLS(app)}, c.first_name, c.last_name, c.email, c.company FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
              WHERE i.location_id = ? AND i.kind = ? ORDER BY i.created_at DESC LIMIT 1000`,
             ctx.locationId,
             kind,
-          ),
+          )),
           ['items', 'recurring', 'deduct_ids'],
-        ).map((r) => invoiceOut(app, { ...r, snapshot: null } as Inv));
-      }),
+        ), (r) => invoiceOut(app, { ...r, snapshot: null } as Inv)));
+      })),
     );
-    router.get('/api/invoices/:id', 'location', (ctx) => {
-      const i = refresh(ctx.locationId, ctx.params.id);
+    router.get('/api/invoices/:id', 'location', async (ctx) => {
+      const i = (await refresh(ctx.locationId, ctx.params.id));
       if (!i) throw notFound();
-      const children = db.all('SELECT id, number, status, issued_at, total_cents, currency FROM invoices WHERE parent_id = ? ORDER BY issued_at DESC', i.id);
+      const children = (await db.all('SELECT id, number, status, issued_at, total_cents, currency FROM invoices WHERE parent_id = ? ORDER BY issued_at DESC', i.id));
       const rel = (rows: any[]) => rows.map((r) => ({ ...r, number: isDraftNumber(r.number) ? '' : r.number }));
-      const credit_notes = rel(db.all(`SELECT id, number, status, credit_type, issued_at, total_cents, currency FROM invoices WHERE ref_id = ? AND kind = 'credit_note' ORDER BY created_at`, i.id));
-      const ref = i.ref_id ? rel(db.all('SELECT id, number, kind, status, issued_at, total_cents, currency FROM invoices WHERE id = ? AND location_id = ?', i.ref_id, ctx.locationId))[0] ?? null : null;
-      const converted = i.kind === 'estimate' ? rel(db.all(`SELECT id, number, status, inv_type, total_cents, currency FROM invoices WHERE ref_id = ? AND kind = 'invoice' ORDER BY created_at`, i.id)) : [];
-      const payments = db.all('SELECT * FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at', i.id);
-      const doc = docOf(app, i);
+      const credit_notes = rel((await db.all(`SELECT id, number, status, credit_type, issued_at, total_cents, currency FROM invoices WHERE ref_id = ? AND kind = 'credit_note' ORDER BY created_at`, i.id)));
+      const ref = i.ref_id ? rel((await db.all('SELECT id, number, kind, status, issued_at, total_cents, currency FROM invoices WHERE id = ? AND location_id = ?', i.ref_id, ctx.locationId)))[0] ?? null : null;
+      const converted = i.kind === 'estimate' ? rel((await db.all(`SELECT id, number, status, inv_type, total_cents, currency FROM invoices WHERE ref_id = ? AND kind = 'invoice' ORDER BY created_at`, i.id))) : [];
+      const payments = (await db.all('SELECT * FROM invoice_payments WHERE invoice_id = ? ORDER BY created_at', i.id));
+      const doc = (await docOf(app, i));
       return invoiceOut(app, i, {
         children,
         credit_notes,
@@ -647,16 +648,16 @@ export const paymentsModule: Module = {
         converted,
         payments,
         deductions: doc.deductions,
-        deduction_candidates: i.inv_type === 'final' && !i.finalised_at ? deductionCandidates(app, ctx.locationId, i).map((r: any) => ({ ...r, number: isDraftNumber(r.number) ? '' : r.number })) : [],
+        deduction_candidates: i.inv_type === 'final' && !i.finalised_at ? (await deductionCandidates(app, ctx.locationId, i)).map((r: any) => ({ ...r, number: isDraftNumber(r.number) ? '' : r.number })) : [],
         skonto: doc.skonto,
         totals: doc.totals,
         seller: doc.seller,
-        archive: db.all('SELECT id, kind, sha256, size, retention_until, created_at FROM invoice_documents WHERE invoice_id = ? ORDER BY created_at', i.id),
+        archive: (await db.all('SELECT id, kind, sha256, size, retention_until, created_at FROM invoice_documents WHERE invoice_id = ? ORDER BY created_at', i.id)),
       });
     });
-    router.post('/api/invoices', 'location', (ctx) => invoiceOut(app, mustInvoice(app, ctx.locationId, createInvoice(app, ctx.locationId, ctx.body ?? {}).id)));
+    router.post('/api/invoices', 'location', async (ctx) => invoiceOut(app, (await mustInvoice(app, ctx.locationId, (await createInvoice(app, ctx.locationId, ctx.body ?? {})).id))));
     router.patch('/api/invoices/:id', 'location', async (ctx) => {
-      let inv = refresh(ctx.locationId, ctx.params.id);
+      let inv = (await refresh(ctx.locationId, ctx.params.id));
       if (!inv) throw notFound();
       const actor = actorOf(ctx);
       const body = ctx.body ?? {};
@@ -664,14 +665,14 @@ export const paymentsModule: Module = {
       const patch: Record<string, any> = { updated_at: now() };
       const mode: TaxMode = isTaxMode(body.tax_mode) ? body.tax_mode : isTaxMode(inv.tax_mode) ? inv.tax_mode : 'standard';
       const refuse = (field: string) => new HttpError(409, `Festgeschriebene Rechnung ${inv!.number}: „${field}“ lässt sich nicht mehr ändern. Storniere die Rechnung und schreibe eine neue – nur Hinweistext, Fälligkeit, Zahlungslink und Abo lassen sich noch anpassen.`, { locked: true, field });
-      const lockedQuote = inv.kind === 'estimate' && (inv.status === 'accepted' || db.get('SELECT 1 AS x FROM invoices WHERE ref_id = ? LIMIT 1', inv.id));
+      const lockedQuote = inv.kind === 'estimate' && (inv.status === 'accepted' || (await db.get('SELECT 1 AS x FROM invoices WHERE ref_id = ? LIMIT 1', inv.id)));
       const frozen = locked || lockedQuote;
       const changed = (a: unknown, b: unknown) => JSON.stringify(a) !== JSON.stringify(b);
 
       if (body.items !== undefined) {
         // a credit note is edited like any document (positive quantities) and stored negative
         const given = inv.kind === 'credit_note' && Array.isArray(body.items) ? body.items.map((it: any) => ({ ...it, qty: Math.abs(Number(it?.qty ?? 1)) })) : body.items;
-        const clean = cleanItems(given, invoiceSettings(app, ctx.locationId).tax_rate, mode);
+        const clean = cleanItems(given, (await invoiceSettings(app, ctx.locationId)).tax_rate, mode);
         const items = inv.kind === 'credit_note' ? negateItems(clean) : clean;
         if (frozen) {
           if (changed(items, inv.items)) throw refuse('Positionen');
@@ -689,7 +690,7 @@ export const paymentsModule: Module = {
         const next = body.contact_id || null;
         if (frozen && next !== inv.contact_id) throw refuse('Kunde');
         if (!frozen) {
-          if (next && !getContact(app, ctx.locationId, next)) throw bad('Kontakt nicht gefunden');
+          if (next && !(await getContact(app, ctx.locationId, next))) throw bad('Kontakt nicht gefunden');
           patch.contact_id = next;
         }
       }
@@ -724,18 +725,18 @@ export const paymentsModule: Module = {
         if (inv.parent_id) throw bad('Das ist eine erzeugte Rechnung – das Abo steckt in der Vorlage');
         patch.recurring = cleanRecurring(body.recurring);
         if (patch.recurring === null) {
-          db.run('UPDATE invoices SET recurring = NULL WHERE id = ?', inv.id);
+          await db.run('UPDATE invoices SET recurring = NULL WHERE id = ?', inv.id);
           delete patch.recurring;
         }
       }
       // what changes on a final invoice goes into the trail
       const trail = locked ? ['notes', 'due_at', 'payment_link'].filter((k) => patch[k] !== undefined && String(patch[k] ?? '') !== String(inv![k] ?? '')) : [];
-      db.update('invoices', inv.id, patch);
+      await db.update('invoices', inv.id, patch);
       for (const k of trail) invAudit(app, ctx.locationId, inv.id, 'invoice.amended', `${k === 'notes' ? 'Hinweistext' : k === 'due_at' ? 'Fälligkeit' : 'Zahlungslink'} geändert: ${String(inv[k] ?? '').slice(0, 80)} → ${String(patch[k] ?? '').slice(0, 80)}`, actor);
 
       let extra: Record<string, unknown> = {};
       if (body.status !== undefined) {
-        inv = mustInvoice(app, ctx.locationId, inv.id);
+        inv = (await mustInvoice(app, ctx.locationId, inv.id));
         let action;
         try {
           action = actionFor(inv as any, String(body.status));
@@ -746,34 +747,34 @@ export const paymentsModule: Module = {
         if (action === 'finalise' || action === 'finalise_and_pay') {
           const fin = await finaliseChecked(app, ctx.locationId, inv.id, { actor });
           extra = { warnings: fin.warnings };
-          if (action === 'finalise_and_pay') markInvoicePaid(app, ctx.locationId, inv.id, '');
-        } else if (action === 'pay') markInvoicePaid(app, ctx.locationId, inv.id, '');
+          if (action === 'finalise_and_pay') await markInvoicePaid(app, ctx.locationId, inv.id, '');
+        } else if (action === 'pay') await markInvoicePaid(app, ctx.locationId, inv.id, '');
         else if (action === 'storno') {
-          const r = stornoInvoice(app, ctx.locationId, inv.id, { reason: str(body.reason, 'Grund', { max: 300 }), actor });
+          const r = (await stornoInvoice(app, ctx.locationId, inv.id, { reason: str(body.reason, 'Grund', { max: 300 }), actor }));
           extra = { storno: invoiceOut(app, r.storno) };
         } else if (action === 'discard') {
-          db.run(`UPDATE invoices SET status = 'void', updated_at = ? WHERE id = ? AND status IN ('draft', 'sent') AND finalised_at IS NULL`, now(), inv.id);
-          invAudit(app, ctx.locationId, inv.id, inv.kind === 'estimate' ? 'quote.discarded' : 'draft.discarded', '', actor);
+          await db.run(`UPDATE invoices SET status = 'void', updated_at = ? WHERE id = ? AND status IN ('draft', 'sent') AND finalised_at IS NULL`, now(), inv.id);
+          await invAudit(app, ctx.locationId, inv.id, inv.kind === 'estimate' ? 'quote.discarded' : 'draft.discarded', '', actor);
         } else if (action === 'accept' || action === 'send') {
-          db.run(`UPDATE invoices SET status = ?, updated_at = ? WHERE id = ?`, action === 'accept' ? 'accepted' : 'sent', now(), inv.id);
-          if (action === 'accept' && inv.contact_id) logActivity(app, ctx.locationId, inv.contact_id, 'estimate.accepted', `Angebot ${inv.number} angenommen`);
+          await db.run(`UPDATE invoices SET status = ?, updated_at = ? WHERE id = ?`, action === 'accept' ? 'accepted' : 'sent', now(), inv.id);
+          if (action === 'accept' && inv.contact_id) await logActivity(app, ctx.locationId, inv.contact_id, 'estimate.accepted', `Angebot ${inv.number} angenommen`);
         }
       }
-      return invoiceOut(app, mustInvoice(app, ctx.locationId, ctx.params.id), extra);
+      return invoiceOut(app, (await mustInvoice(app, ctx.locationId, ctx.params.id)), extra);
     });
-    router.delete('/api/invoices/:id', 'location', (ctx) => {
-      const inv = refresh(ctx.locationId, ctx.params.id);
+    router.delete('/api/invoices/:id', 'location', async (ctx) => {
+      const inv = (await refresh(ctx.locationId, ctx.params.id));
       if (!inv) throw notFound();
       if (inv.finalised_at) throw new HttpError(409, `Festgeschriebene Rechnungen werden nicht gelöscht (Aufbewahrungspflicht) – storniere ${inv.number} stattdessen`);
       if (inv.status !== 'draft') throw new HttpError(409, 'Nur Entwürfe löschen – sonst stornieren oder verwerfen');
-      db.tx(() => {
-        db.run('DELETE FROM invoices WHERE id = ?', inv.id);
+      await db.tx(async () => {
+        await db.run('DELETE FROM invoices WHERE id = ?', inv.id);
         invAudit(app, ctx.locationId, inv.id, 'draft.deleted', inv.title || 'ohne Titel', actorOf(ctx));
       });
       return { ok: true };
     });
     router.post('/api/invoices/:id/send', 'location', async (ctx) => {
-      const inv = refresh(ctx.locationId, ctx.params.id);
+      const inv = (await refresh(ctx.locationId, ctx.params.id));
       if (!inv) throw notFound();
       const b = ctx.body ?? {};
       const sent = await sendInvoice(app, ctx.locationId, inv, {
@@ -789,25 +790,25 @@ export const paymentsModule: Module = {
       return invoiceOut(app, sent);
     });
 
-    router.get('/api/subscriptions', 'location', (ctx) =>
+    router.get('/api/subscriptions', 'location', async (ctx) =>
       parseRows(
-        db.all(
+        (await db.all(
           `SELECT i.id, i.number, i.title, i.total_cents, i.currency, i.recurring, i.contact_id, c.first_name, c.last_name, c.company,
              (SELECT COUNT(*) FROM invoices x WHERE x.parent_id = i.id) AS issued
            FROM invoices i LEFT JOIN contacts c ON c.id = i.contact_id
            WHERE i.location_id = ? AND i.recurring IS NOT NULL ORDER BY json_extract(i.recurring, '$.next_at')`,
           ctx.locationId,
-        ),
+        )),
         ['recurring'],
       ).map((r: any) => ({ ...r, number: isDraftNumber(r.number) ? '' : r.number })),
     );
 
     app.onTick(() => runRecurringInvoices(app).then(() => undefined));
 
-    router.get('/i/:token', 'public', (ctx) => {
-      const inv = db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token);
+    router.get('/i/:token', 'public', async (ctx) => {
+      const inv = (await db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token));
       if (!inv || inv.status === 'draft') return html(messagePage('Not found', 'This document does not exist.'), 404);
-      return html(invoiceHtml(app, parseInv(inv)));
+      return html((await invoiceHtml(app, parseInv(inv))));
     });
     // The same document as a file: PDF and XRechnung from the public link (the token is the secret, like the page itself).
     const hits = new Map<string, number[]>();
@@ -819,33 +820,33 @@ export const paymentsModule: Module = {
       if (hits.size > 5000) hits.clear();
       return list.length > 40;
     };
-    router.get('/i/:token/pdf', 'public', (ctx) => {
-      const row = db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token);
+    router.get('/i/:token/pdf', 'public', async (ctx) => {
+      const row = (await db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token));
       if (!row || row.status === 'draft' || throttled(ctx.ip)) throw notFound();
-      const out = invoicePdfOf(app, parseInv(row));
+      const out = (await invoicePdfOf(app, parseInv(row)));
       return { __raw: true, status: 200, headers: { 'content-type': 'application/pdf', 'content-disposition': `inline; filename="${out.filename}"`, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' }, body: out.pdf };
     });
-    router.get('/i/:token/xml', 'public', (ctx) => {
-      const row = db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token);
+    router.get('/i/:token/xml', 'public', async (ctx) => {
+      const row = (await db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token));
       if (!row || row.status === 'draft' || throttled(ctx.ip)) throw notFound();
       const inv = parseInv(row);
       if (inv.kind === 'estimate') throw notFound();
       let out;
       try {
-        out = einvoiceOf(app, inv, ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');
+        out = await einvoiceOf(app, inv, ctx.query.get('syntax') === 'ubl' ? 'ubl' : 'cii');
       } catch {
         throw notFound();
       }
       return { __raw: true, status: 200, headers: { 'content-type': 'application/xml; charset=utf-8', 'content-disposition': `attachment; filename="${out.filename}"`, 'cache-control': 'private, no-store', 'x-robots-tag': 'noindex', 'x-content-type-options': 'nosniff' }, body: out.xml };
     });
-    router.post('/api/public/invoices/:token/accept', 'public', (ctx) => {
-      const inv = db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token);
+    router.post('/api/public/invoices/:token/accept', 'public', async (ctx) => {
+      const inv = (await db.get('SELECT * FROM invoices WHERE public_token = ?', ctx.params.token));
       if (!inv || inv.kind !== 'estimate' || inv.status === 'draft') throw notFound();
       if (inv.status !== 'accepted') {
-        db.run(`UPDATE invoices SET status = 'accepted', updated_at = ? WHERE id = ?`, now(), inv.id);
-        if (inv.contact_id) logActivity(app, inv.location_id, inv.contact_id, 'estimate.accepted', `Angebot ${inv.number} angenommen`);
-        app.events.emit(inv.location_id, 'estimate.accepted', { contactId: inv.contact_id, invoice: stripSnapshot(parseInv(db.get('SELECT * FROM invoices WHERE id = ?', inv.id))) });
-        invAudit(app, inv.location_id, inv.id, 'quote.accepted', 'online angenommen');
+        await db.run(`UPDATE invoices SET status = 'accepted', updated_at = ? WHERE id = ?`, now(), inv.id);
+        if (inv.contact_id) await logActivity(app, inv.location_id, inv.contact_id, 'estimate.accepted', `Angebot ${inv.number} angenommen`);
+        app.events.emit(inv.location_id, 'estimate.accepted', { contactId: inv.contact_id, invoice: stripSnapshot(parseInv((await db.get('SELECT * FROM invoices WHERE id = ?', inv.id)))) });
+        await invAudit(app, inv.location_id, inv.id, 'quote.accepted', 'online angenommen');
       }
       return { ok: true };
     });

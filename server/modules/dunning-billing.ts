@@ -69,11 +69,11 @@ export const dunningBillingModule: Module = {
   register(app) {
     const { db, router } = app;
 
-    const loc = (token: string) => {
+    const loc = async (token: string) => {
       const p = openToken<{ l: string; c: string }>(app, BILLING, token);
       if (!p) return undefined;
-      const contact = getContact(app, p.l, p.c);
-      const location = app.location(p.l);
+      const contact = (await getContact(app, p.l, p.c));
+      const location = (await app.location(p.l));
       return contact && location ? { p, contact, location } : undefined;
     };
 
@@ -103,17 +103,17 @@ export const dunningBillingModule: Module = {
       html('<!doctype html><html lang="en-GB"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Link expired</title><body style="font-family:system-ui;padding:40px 16px;max-width:520px;margin:0 auto;text-align:center"><h1>This link has expired</h1><p style="color:#64748b">Please ask us for a new link to manage your subscription.</p></body></html>', 410);
 
     // --- what the person has ----------------------------------------------------------------------------------------
-    const subscriptionIds = (l: string, contactId: string) => {
-      const plans = db.all<any>('SELECT * FROM plan_subscriptions WHERE location_id = ? AND contact_id = ?', l, contactId);
+    const subscriptionIds = async (l: string, contactId: string) => {
+      const plans = (await db.all<any>('SELECT * FROM plan_subscriptions WHERE location_id = ? AND contact_id = ?', l, contactId));
       const planIds = new Set(plans.map((p) => p.stripe_subscription));
-      const subs = db
-        .all<any>(`SELECT subscription, product_id, meta FROM stripe_checkouts WHERE location_id = ? AND contact_id = ? AND kind = 'product' AND subscription IS NOT NULL AND subscription != '' ORDER BY created_at DESC`, l, contactId)
+      const subs = (await db
+        .all<any>(`SELECT subscription, product_id, meta FROM stripe_checkouts WHERE location_id = ? AND contact_id = ? AND kind = 'product' AND subscription IS NOT NULL AND subscription != '' ORDER BY created_at DESC`, l, contactId))
         .filter((s) => !planIds.has(s.subscription));
       return { plans, subs };
     };
 
     async function views(l: string, contactId: string): Promise<View[]> {
-      const { plans, subs } = subscriptionIds(l, contactId);
+      const { plans, subs } = (await subscriptionIds(l, contactId));
       const connected = !!stripeKeyOf(app, l);
       const live = async (id: string): Promise<any | null> => {
         if (!connected) return null;
@@ -124,7 +124,7 @@ export const dunningBillingModule: Module = {
         }
       };
       const out: View[] = [];
-      const caseOf = (id: string) => db.get<any>(`SELECT id FROM dunning_cases WHERE location_id = ? AND stripe_subscription = ? AND status IN ('open', 'failed') ORDER BY created_at DESC LIMIT 1`, l, id);
+      const caseOf = async (id: string) => (await db.get<any>(`SELECT id FROM dunning_cases WHERE location_id = ? AND stripe_subscription = ? AND status IN ('open', 'failed') ORDER BY created_at DESC LIMIT 1`, l, id));
       const info = (s: any, base: Partial<View> & { id: string; name: string }): View => {
         const item = s?.items?.data?.[0];
         const end = Number(s?.current_period_end ?? item?.current_period_end ?? 0);
@@ -144,7 +144,7 @@ export const dunningBillingModule: Module = {
       };
       for (const p of plans) {
         const s = await live(p.stripe_subscription);
-        const name = db.get<any>('SELECT name FROM products WHERE id = ?', p.product_id)?.name ?? p.plan_name;
+        const name = (await db.get<any>('SELECT name FROM products WHERE id = ?', p.product_id))?.name ?? p.plan_name;
         const v = info(s, { id: p.stripe_subscription, name, plan: { label: p.plan_name || planLabel(p, p.currency), paid: p.paid_count, of: p.installments, access: p.access, status: p.status } });
         if (p.status === 'completed') Object.assign(v, { label: 'Paid off', tone: 'ok', next: '', open: false, cancelling: '' });
         out.push(v);
@@ -153,7 +153,7 @@ export const dunningBillingModule: Module = {
       for (const sub of subs) {
         if (seen.has(sub.subscription)) continue;
         seen.add(sub.subscription);
-        const p = db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', sub.product_id, l);
+        const p = (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', sub.product_id, l));
         const s = await live(sub.subscription);
         const v = info(s, { id: sub.subscription, name: p?.name ?? 'Subscription' });
         const ps = app.services.dunning.productSettings(l, sub.product_id);
@@ -161,20 +161,20 @@ export const dunningBillingModule: Module = {
           pause: ps.allow_pause && !!s && v.status !== 'canceled',
           cancel: ps.allow_cancel && !!s && v.status !== 'canceled',
           cancelNow: ps.cancel_mode === 'now',
-          switch: s && v.status !== 'canceled' ? ps.switch_to.map((id: string) => db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1 AND recurring IS NOT NULL', id, l)).filter(Boolean).map((t: any) => ({ id: t.id, name: t.name, price: `${money(app.services.stripeBuy?.grossOf(t).gross ?? t.price_cents, t.currency)} / ${t.recurring === 'year' ? 'year' : 'month'}` })) : [],
+          switch: s && v.status !== 'canceled' ? ps.switch_to.map(async (id: string) => (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1 AND recurring IS NOT NULL', id, l))).filter(Boolean).map((t: any) => ({ id: t.id, name: t.name, price: `${money(app.services.stripeBuy?.grossOf(t).gross ?? t.price_cents, t.currency)} / ${t.recurring === 'year' ? 'year' : 'month'}` })) : [],
         };
         out.push(v);
       }
       return out;
     }
 
-    const invoicesOf = (l: string, contactId: string) =>
-      db.all<any>(
+    const invoicesOf = async (l: string, contactId: string) =>
+      (await db.all<any>(
         `SELECT id, kind, number, title, total_cents, paid_cents, credited_cents, deducted_cents, currency, status, finalised_at, storno_id, issued_at, due_at, public_token
          FROM invoices WHERE location_id = ? AND contact_id = ? AND kind = 'invoice' AND status != 'draft' ORDER BY issued_at DESC LIMIT 50`,
         l,
         contactId,
-      );
+      ));
     /** The amount column: the total, and what is still open when a payment, a credit note or a deducted partial invoice took part of it. */
     const invoiceState = (i: any) => {
       const open = i.status === 'sent' ? openCents(i) : 0;
@@ -190,7 +190,7 @@ export const dunningBillingModule: Module = {
     const dateEn = (iso: string, tz: string) => (iso ? new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: tz }).format(new Date(iso)) : '');
 
     async function page(token: string, msg = ''): Promise<RawResult> {
-      const f = loc(token);
+      const f = (await loc(token));
       if (!f) return gone();
       const { contact, location, p } = f;
       const tz = location.timezone || 'Europe/Berlin';
@@ -217,7 +217,7 @@ export const dunningBillingModule: Module = {
           return `<section class="card"><div class="top"><div><h2 style="margin:0">${escapeHtml(v.name)}</h2>${meta.map((x) => `<div class="muted small">${escapeHtml(x)}</div>`).join('')}</div><span class="pill ${v.tone}">${escapeHtml(v.label)}</span></div>${v.status === 'canceled' && !v.plan ? '' : `<div class="acts">${acts.join('')}</div>`}</section>`;
         })
         .join('');
-      const inv = invoicesOf(p.l, contact.id);
+      const inv = (await invoicesOf(p.l, contact.id));
       const invRows = inv
         .map((i) => {
           const s = invoiceState(i);
@@ -239,8 +239,8 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
     });
 
     // --- card update -------------------------------------------------------------------------------------------------------
-    const ownedSub = (l: string, contactId: string, subId: string) => {
-      const { plans, subs } = subscriptionIds(l, contactId);
+    const ownedSub = async (l: string, contactId: string, subId: string) => {
+      const { plans, subs } = (await subscriptionIds(l, contactId));
       return plans.some((p) => p.stripe_subscription === subId) || subs.some((s) => s.subscription === subId);
     };
     const back = (token: string, code: string) => redirect(`/abo/${encodeURIComponent(token)}?m=${code}`, 303);
@@ -248,7 +248,7 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
     /** The card from a finished setup session becomes the default of the customer and the subscription; open invoices are paid. */
     async function applyNewCard(l: string, sessionId: string): Promise<boolean> {
       if (!/^cs_[A-Za-z0-9_]+$/.test(sessionId)) return false;
-      const claim = db.run('INSERT OR IGNORE INTO dunning_card_updates (session_id, location_id, subscription, at) VALUES (?, ?, ?, ?)', sessionId, l, '', now()).changes;
+      const claim = (await db.run('INSERT OR IGNORE INTO dunning_card_updates (session_id, location_id, subscription, at) VALUES (?, ?, ?, ?)', sessionId, l, '', now())).changes;
       if (!claim) return false;
       const s = await stripeCall<any>(app, l, 'GET', `/v1/checkout/sessions/${encodeURIComponent(sessionId)}`, { 'expand[]': 'setup_intent' });
       if (s.metadata?.location_id !== l || s.metadata?.purpose !== 'card_update' || s.mode !== 'setup') return false;
@@ -257,23 +257,23 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
       const customer = String(s.customer ?? '');
       const subId = String(s.metadata.subscription_id ?? '');
       if (!pm || !customer || !subId) return false;
-      db.run('UPDATE dunning_card_updates SET subscription = ? WHERE session_id = ?', subId, sessionId);
+      await db.run('UPDATE dunning_card_updates SET subscription = ? WHERE session_id = ?', subId, sessionId);
       await stripeCall(app, l, 'POST', `/v1/customers/${encodeURIComponent(customer)}`, { invoice_settings: { default_payment_method: pm } });
       await stripeCall(app, l, 'POST', `/v1/subscriptions/${encodeURIComponent(subId)}`, { default_payment_method: pm });
       const open = await stripeCall<any>(app, l, 'GET', '/v1/invoices', { subscription: subId, status: 'open', limit: 5 }).catch(() => ({ data: [] }));
       for (const inv of open.data ?? []) await stripeCall(app, l, 'POST', `/v1/invoices/${encodeURIComponent(inv.id)}/pay`, {}, { idempotencyKey: `card-update-pay-${sessionId}-${inv.id}` }).catch(() => undefined);
       const contactId = String(s.metadata.contact_id ?? '');
       if (contactId) logActivity(app, l, contactId, 'billing.card_updated', 'Payment method updated via billing management');
-      const c = db.get<any>(`SELECT id FROM dunning_cases WHERE location_id = ? AND stripe_subscription = ? AND status IN ('open','failed') ORDER BY created_at DESC LIMIT 1`, l, subId);
+      const c = (await db.get<any>(`SELECT id FROM dunning_cases WHERE location_id = ? AND stripe_subscription = ? AND status IN ('open','failed') ORDER BY created_at DESC LIMIT 1`, l, subId));
       if (c) app.services.dunning.caseEvent({ id: c.id, location_id: l }, 'card_updated', 'New payment method saved');
-      auditLog(app, undefined, l, 'billing.card_updated', 'Payment method updated (billing management)', subId, 'Customer');
+      await auditLog(app, undefined, l, 'billing.card_updated', 'Payment method updated (billing management)', subId, 'Customer');
       return true;
     }
     app.services.billingPage = { applyNewCard };
 
-    const post = (name: string, handler: (f: NonNullable<ReturnType<typeof loc>>, ctx: Ctx, subId: string) => Promise<string>) =>
+    const post = (name: string, handler: (f: NonNullable<Awaited<ReturnType<typeof loc>>>, ctx: Ctx, subId: string) => Promise<string>) =>
       router.post(`/abo/:token/${name}`, 'public', async (ctx) => {
-        const f = loc(ctx.params.token);
+        const f = (await loc(ctx.params.token));
         if (!f) return gone();
         if (!sameOrigin(ctx)) return back(ctx.params.token, 'failed');
         if (POST_LIMIT(ctx.ip)) return back(ctx.params.token, 'throttled');
@@ -318,13 +318,13 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
       return s?.url ? String(s.url) : 'failed';
     });
     router.get('/abo/:token/karte', 'public', async (ctx) => {
-      const f = loc(ctx.params.token);
+      const f = (await loc(ctx.params.token));
       if (!f) return gone();
       const sid = String(ctx.query.get('session_id') ?? '');
       let code = 'card_wait';
       try {
         if (await applyNewCard(f.p.l, sid)) code = 'card_ok';
-        else if (db.get('SELECT 1 FROM dunning_card_updates WHERE session_id = ?', sid)) code = 'card_ok';
+        else if ((await db.get('SELECT 1 FROM dunning_card_updates WHERE session_id = ?', sid))) code = 'card_ok';
       } catch (e) {
         console.error('[billing] Karte', (e as Error).message);
         code = 'failed';
@@ -333,59 +333,59 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
     });
 
     // --- pause, resume, cancel, switch (only as far as the product allows) ---------------------------------------------------
-    const productOf = (l: string, subId: string) => {
-      const row = db.get<any>(`SELECT product_id FROM stripe_checkouts WHERE location_id = ? AND subscription = ? AND kind = 'product' ORDER BY created_at LIMIT 1`, l, subId);
+    const productOf = async (l: string, subId: string) => {
+      const row = (await db.get<any>(`SELECT product_id FROM stripe_checkouts WHERE location_id = ? AND subscription = ? AND kind = 'product' ORDER BY created_at LIMIT 1`, l, subId));
       return row ? { id: String(row.product_id), settings: app.services.dunning.productSettings(l, row.product_id) } : undefined;
     };
-    const guarded = (l: string, subId: string, what: 'pause' | 'cancel') => {
-      const pr = productOf(l, subId);
+    const guarded = async (l: string, subId: string, what: 'pause' | 'cancel') => {
+      const pr = (await productOf(l, subId));
       if (!pr) return undefined;
       return (what === 'pause' ? pr.settings.allow_pause : pr.settings.allow_cancel) ? pr : undefined;
     };
-    const note = (f: { p: { l: string }; contact: { id: string } }, action: string, summary: string, subId: string) => {
+    const note = async (f: { p: { l: string }; contact: { id: string } }, action: string, summary: string, subId: string) => {
       logActivity(app, f.p.l, f.contact.id, `billing.${action}`, summary);
-      auditLog(app, undefined, f.p.l, `billing.${action}`, summary, subId, 'Kunde');
+      await auditLog(app, undefined, f.p.l, `billing.${action}`, summary, subId, 'Kunde');
     };
 
     post('pause', async (f, _ctx, subId) => {
-      if (!guarded(f.p.l, subId, 'pause')) return 'denied';
+      if (!(await guarded(f.p.l, subId, 'pause'))) return 'denied';
       await stripeCall(app, f.p.l, 'POST', `/v1/subscriptions/${encodeURIComponent(subId)}`, { pause_collection: { behavior: 'void' } });
-      note(f, 'paused', 'Subscription paused via billing management', subId);
+      await note(f, 'paused', 'Subscription paused via billing management', subId);
       return 'paused';
     });
     post('resume', async (f, _ctx, subId) => {
-      if (!guarded(f.p.l, subId, 'pause')) return 'denied';
+      if (!(await guarded(f.p.l, subId, 'pause'))) return 'denied';
       await stripeCall(app, f.p.l, 'POST', `/v1/subscriptions/${encodeURIComponent(subId)}`, { pause_collection: '' });
-      note(f, 'resumed', 'Subscription resumed via billing management', subId);
+      await note(f, 'resumed', 'Subscription resumed via billing management', subId);
       return 'resumed';
     });
     post('cancel', async (f, _ctx, subId) => {
-      const pr = guarded(f.p.l, subId, 'cancel');
+      const pr = (await guarded(f.p.l, subId, 'cancel'));
       if (!pr) return 'denied';
       if (pr.settings.cancel_mode === 'now') await stripeCall(app, f.p.l, 'DELETE', `/v1/subscriptions/${encodeURIComponent(subId)}`);
       else await stripeCall(app, f.p.l, 'POST', `/v1/subscriptions/${encodeURIComponent(subId)}`, { cancel_at_period_end: true });
-      note(f, 'canceled', `Subscription cancelled via billing management (${pr.settings.cancel_mode === 'now' ? 'immediately' : 'at period end'})`, subId);
+      await note(f, 'canceled', `Subscription cancelled via billing management (${pr.settings.cancel_mode === 'now' ? 'immediately' : 'at period end'})`, subId);
       app.events.emit(f.p.l, 'billing.cancel_requested', { contactId: f.contact.id, subscription: subId, productId: pr.id, immediate: pr.settings.cancel_mode === 'now' });
       return 'canceled';
     });
     post('uncancel', async (f, _ctx, subId) => {
-      if (!guarded(f.p.l, subId, 'cancel')) return 'denied';
+      if (!(await guarded(f.p.l, subId, 'cancel'))) return 'denied';
       await stripeCall(app, f.p.l, 'POST', `/v1/subscriptions/${encodeURIComponent(subId)}`, { cancel_at_period_end: false, cancel_at: '' });
-      note(f, 'uncanceled', 'Cancellation withdrawn via billing management', subId);
+      await note(f, 'uncanceled', 'Cancellation withdrawn via billing management', subId);
       return 'uncanceled';
     });
     post('switch', async (f, ctx, subId) => {
-      const pr = productOf(f.p.l, subId);
+      const pr = (await productOf(f.p.l, subId));
       const targetId = clip(ctx.body?.product, 40);
       if (!pr || !pr.settings.switch_to.includes(targetId)) return 'denied';
-      const target = db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1 AND recurring IS NOT NULL', targetId, f.p.l);
+      const target = (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ? AND active = 1 AND recurring IS NOT NULL', targetId, f.p.l));
       const sb = app.services.stripeBuy;
       if (!target || !sb) return 'denied';
       const sub = await stripeCall<any>(app, f.p.l, 'GET', `/v1/subscriptions/${encodeURIComponent(subId)}`);
       const item = sub.items?.data?.[0];
       if (!item?.id) return 'failed';
       const { tax, gross } = sb.grossOf(target);
-      const tag = purchaseTag(app, f.p.l, target.id);
+      const tag = (await purchaseTag(app, f.p.l, target.id));
       await stripeCall(
         app,
         f.p.l,
@@ -399,26 +399,26 @@ ${location.email ? `<p class="muted small">Questions? <a href="mailto:${escapeHt
         { idempotencyKey: `switch-${subId}-${target.id}-${Math.floor(Date.now() / 60_000)}` },
       );
       // The access follows the product: the old purchase tag goes, the new one comes.
-      const oldTag = purchaseTag(app, f.p.l, pr.id);
-      if (oldTag && oldTag !== tag) setPurchaseAccess(app, f.p.l, f.contact.id, pr.id, oldTag, false, 'Tarif gewechselt');
-      setPurchaseAccess(app, f.p.l, f.contact.id, target.id, tag, true, 'Tarif gewechselt');
-      db.run(`UPDATE stripe_checkouts SET product_id = ? WHERE location_id = ? AND subscription = ? AND kind = 'product'`, target.id, f.p.l, subId);
-      note(f, 'switched', `Plan switched via billing management to “${target.name}”`, subId);
+      const oldTag = (await purchaseTag(app, f.p.l, pr.id));
+      if (oldTag && oldTag !== tag) await setPurchaseAccess(app, f.p.l, f.contact.id, pr.id, oldTag, false, 'Tarif gewechselt');
+      await setPurchaseAccess(app, f.p.l, f.contact.id, target.id, tag, true, 'Tarif gewechselt');
+      await db.run(`UPDATE stripe_checkouts SET product_id = ? WHERE location_id = ? AND subscription = ? AND kind = 'product'`, target.id, f.p.l, subId);
+      await note(f, 'switched', `Plan switched via billing management to “${target.name}”`, subId);
       app.events.emit(f.p.l, 'billing.plan_switched', { contactId: f.contact.id, subscription: subId, fromProductId: pr.id, productId: target.id, product: { id: target.id, name: target.name } });
       return 'switched';
     });
 
     // --- link from the member area ---------------------------------------------------------------------------------------------
-    const hasBilling = (l: string, contactId: string) => !!db.get('SELECT 1 FROM plan_subscriptions WHERE location_id = ? AND contact_id = ? UNION SELECT 1 FROM stripe_checkouts WHERE location_id = ? AND contact_id = ? AND kind = \'product\' AND subscription IS NOT NULL AND subscription != \'\' LIMIT 1', l, contactId, l, contactId);
+    const hasBilling = async (l: string, contactId: string) => !!(await db.get('SELECT 1 FROM plan_subscriptions WHERE location_id = ? AND contact_id = ? UNION SELECT 1 FROM stripe_checkouts WHERE location_id = ? AND contact_id = ? AND kind = \'product\' AND subscription IS NOT NULL AND subscription != \'\' LIMIT 1', l, contactId, l, contactId));
     app.services.portalHeader = [
       ...(app.services.portalHeader ?? []),
-      (p: any, m: any) => (hasBilling(p.locationId, m.contact.id) ? `<a href="${p.base}/abo" style="font-size:14px">Subscription &amp; invoices</a>` : ''),
+      async (p: any, m: any) => ((await hasBilling(p.locationId, m.contact.id)) ? `<a href="${p.base}/abo" style="font-size:14px">Subscription &amp; invoices</a>` : ''),
     ];
-    router.get('/portal/:p/abo', 'public', (ctx) => {
+    router.get('/portal/:p/abo', 'public', async (ctx) => {
       const kit = app.services.portalKit;
-      const p = kit?.resolve(ctx.params.p);
+      const p = await kit?.resolve(ctx.params.p);
       if (!p) return kit?.unknownPortal() ?? notFound();
-      const m = kit.memberOf(ctx, p);
+      const m = await kit.memberOf(ctx, p);
       if (!m) return redirect(p.base, 303);
       return redirect(`/abo/${signToken(app, BILLING, { l: p.locationId, c: m.contact.id }, 60 * 60_000)}`, 303);
     });

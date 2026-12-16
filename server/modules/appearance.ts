@@ -75,8 +75,8 @@ function storedPrefs(v: unknown, defaultsOnly = false): PartialPrefs {
   return out as PartialPrefs;
 }
 
-function readLook(app: App, key: string): Look {
-  const row = app.db.get('SELECT value FROM agency_settings WHERE key = ?', key);
+async function readLook(app: App, key: string): Promise<Look> {
+  const row = (await app.db.get('SELECT value FROM agency_settings WHERE key = ?', key));
   let parsed: any = {};
   try {
     parsed = row ? JSON.parse(row.value) : {};
@@ -86,19 +86,19 @@ function readLook(app: App, key: string): Look {
   return { defaults: storedPrefs(parsed.defaults, true), locks: cleanLocks(parsed.locks) };
 }
 
-const writeLook = (app: App, key: string, look: Look) =>
-  app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(look));
+const writeLook = async (app: App, key: string, look: Look) =>
+  (await app.db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', key, JSON.stringify(look)));
 
 /** A client's overrides on top of the agency's (explicit `false` locks of a client open what the agency closed). */
 const merge = (agency: Look, client: Look): Look => ({ defaults: { ...agency.defaults, ...client.defaults }, locks: { ...agency.locks, ...client.locks } });
 
-function look(app: App, locationId?: string): Look {
-  const agency = readLook(app, SETTINGS_KEY);
-  return locationId ? merge(agency, readLook(app, clientKey(locationId))) : agency;
+async function look(app: App, locationId?: string): Promise<Look> {
+  const agency = (await readLook(app, SETTINGS_KEY));
+  return locationId ? merge(agency, (await readLook(app, clientKey(locationId)))) : agency;
 }
 
-function ownPrefs(app: App, userId: string): PartialPrefs {
-  const row = app.db.get('SELECT data FROM user_prefs WHERE user_id = ?', userId);
+async function ownPrefs(app: App, userId: string): Promise<PartialPrefs> {
+  const row = (await app.db.get('SELECT data FROM user_prefs WHERE user_id = ?', userId));
   if (!row) return {};
   try {
     return storedPrefs(JSON.parse(row.data));
@@ -107,32 +107,32 @@ function ownPrefs(app: App, userId: string): PartialPrefs {
   }
 }
 /** The client whose domain the request came in on (crm.kunde.de), same lookup as the branding. */
-function locationByHost(app: App, host: string): string | undefined {
+async function locationByHost(app: App, host: string): Promise<string | undefined> {
   let d = '';
   try {
     d = normalizeDomain(host);
   } catch {
     return undefined;
   }
-  return d ? app.db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, d)?.id : undefined;
+  return d ? (await app.db.get(`SELECT id FROM locations WHERE json_extract(settings, '$.branding.app_domain') = ?`, d))?.id : undefined;
 }
 
 /** Which client's overrides apply to this request: members → their sub-account, admins → only on a client's own domain. */
-function scopeOf(app: App, ctx: Ctx): string | undefined {
+async function scopeOf(app: App, ctx: Ctx): Promise<string | undefined> {
   const u = ctx.user!;
   const host = String(ctx.req.headers.host ?? '');
-  if (u.role === 'admin') return locationByHost(app, host);
+  if (u.role === 'admin') return (await locationByHost(app, host));
   const want = String(ctx.req.headers['x-location-id'] ?? '');
   return u.locations.includes(want) ? want : u.locations[0];
 }
 
-function state(app: App, ctx: Ctx) {
+async function state(app: App, ctx: Ctx) {
   const u = ctx.user!;
   const admin = u.role === 'admin';
-  const { defaults, locks } = look(app, scopeOf(app, ctx));
-  const own = ownPrefs(app, u.id);
+  const { defaults, locks } = (await look(app, (await scopeOf(app, ctx))));
+  const own = (await ownPrefs(app, u.id));
   const effective = effectivePrefs(defaults, own, locks, admin);
-  const created = app.db.get('SELECT created_at FROM users WHERE id = ?', u.id)?.created_at;
+  const created = (await app.db.get('SELECT created_at FROM users WHERE id = ?', u.id))?.created_at;
   const fresh = created && Date.now() - new Date(created).getTime() < OFFER_DAYS * 864e5;
   // The goal setup is offered once, to new accounts that did not decide yet and may still decide; an agency that preset
   // goals for its clients decided for them.
@@ -179,9 +179,9 @@ export const appearanceModule: Module = {
     const uploadDir = join(app.config.dataDir, 'uploads');
 
     // --- own preferences ---------------------------------------------------------------------------
-    router.get('/api/appearance', 'user', (ctx) => state(app, ctx));
+    router.get('/api/appearance', 'user', async (ctx) => (await state(app, ctx)));
 
-    router.patch('/api/appearance', 'user', (ctx) => {
+    router.patch('/api/appearance', 'user', async (ctx) => {
       let changes;
       try {
         changes = checkPrefs(ctx.body);
@@ -190,8 +190,8 @@ export const appearanceModule: Module = {
       }
       const keys = Object.keys(changes);
       if (!keys.length) throw bad('Nichts zu speichern');
-      const before = state(app, ctx);
-      const locks = look(app, scopeOf(app, ctx)).locks;
+      const before = (await state(app, ctx));
+      const locks = (await look(app, (await scopeOf(app, ctx)))).locks;
       if (ctx.user!.role !== 'admin') {
         // A locked group may be sent back unchanged (a whole form saved at once), never changed.
         const refused = keys.filter((k) => {
@@ -208,12 +208,12 @@ export const appearanceModule: Module = {
       }
       const own: Record<string, unknown> = { ...before.prefs };
       applyChanges(own, changes);
-      db.run('INSERT INTO user_prefs (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.user!.id, JSON.stringify(own), now());
-      return state(app, ctx);
+      await db.run('INSERT INTO user_prefs (user_id, data, updated_at) VALUES (?, ?, ?) ON CONFLICT(user_id) DO UPDATE SET data = excluded.data, updated_at = excluded.updated_at', ctx.user!.id, JSON.stringify(own), now());
+      return (await state(app, ctx));
     });
 
-    router.get('/api/appearance/public', 'public', (ctx) => {
-      const { defaults, locks } = look(app, locationByHost(app, String(ctx.req.headers.host ?? '')));
+    router.get('/api/appearance/public', 'public', async (ctx) => {
+      const { defaults, locks } = (await look(app, (await locationByHost(app, String(ctx.req.headers.host ?? '')))));
       return { effective: effectivePrefs(defaults, {}, locks, false) };
     });
 
@@ -241,26 +241,26 @@ export const appearanceModule: Module = {
       return next;
     };
 
-    router.get('/api/agency/branding/look', 'admin', () => readLook(app, SETTINGS_KEY));
-    router.patch('/api/agency/branding/look', 'admin', (ctx) => {
-      const next = lookIn(ctx.body, readLook(app, SETTINGS_KEY), false);
+    router.get('/api/agency/branding/look', 'admin', async () => (await readLook(app, SETTINGS_KEY)));
+    router.patch('/api/agency/branding/look', 'admin', async (ctx) => {
+      const next = lookIn(ctx.body, (await readLook(app, SETTINGS_KEY)), false);
       writeLook(app, SETTINGS_KEY, next);
       return next;
     });
-    router.get('/api/agency/locations/:id/branding/look', 'admin', (ctx) => {
-      if (!app.location(ctx.params.id)) throw notFound();
-      return { ...readLook(app, clientKey(ctx.params.id)), agency: readLook(app, SETTINGS_KEY) };
+    router.get('/api/agency/locations/:id/branding/look', 'admin', async (ctx) => {
+      if (!(await app.location(ctx.params.id))) throw notFound();
+      return { ...(await readLook(app, clientKey(ctx.params.id))), agency: (await readLook(app, SETTINGS_KEY)) };
     });
-    router.patch('/api/agency/locations/:id/branding/look', 'admin', (ctx) => {
-      if (!app.location(ctx.params.id)) throw notFound();
+    router.patch('/api/agency/locations/:id/branding/look', 'admin', async (ctx) => {
+      if (!(await app.location(ctx.params.id))) throw notFound();
       const key = clientKey(ctx.params.id);
-      const next = lookIn(ctx.body, readLook(app, key), true);
+      const next = lookIn(ctx.body, (await readLook(app, key)), true);
       writeLook(app, key, next);
-      return { ...next, agency: readLook(app, SETTINGS_KEY) };
+      return { ...next, agency: (await readLook(app, SETTINGS_KEY)) };
     });
 
     // --- logo / mark / favicon upload --------------------------------------------------------------
-    router.post('/api/agency/branding/logo', 'admin', (ctx) => {
+    router.post('/api/agency/branding/logo', 'admin', async (ctx) => {
       const name = str(ctx.body?.name, 'Dateiname', { required: true, max: 200 });
       const check = checkLogoDataUrl(ctx.body?.data);
       if (!check.ok) throw bad(check.error);
@@ -269,14 +269,14 @@ export const appearanceModule: Module = {
       const file = `${id(20)}${check.ext}`;
       writeFileSync(join(uploadDir, file), check.buf);
       const row = { id: id(), location_id: String(ctx.req.headers['x-location-id'] ?? '') || 'agency', name, file, mime: check.mime, size: check.buf.length, created_at: now() };
-      db.insert('uploads', row);
+      await db.insert('uploads', row);
       return { ...row, url: `${app.baseUrl()}/uploads/${file}` };
     });
 
     // --- own background picture (Stil & Fenster → Hintergrund → Bild) ----------------------------------------
     // Any login may upload one for itself (agency admins also for their defaults). The answer is the path the
     // preference `backdrop_image` takes – relative, so it works on every domain of the instance.
-    router.post('/api/appearance/backdrop', 'user', (ctx) => {
+    router.post('/api/appearance/backdrop', 'user', async (ctx) => {
       const name = str(ctx.body?.name ?? 'hintergrund.jpg', 'Dateiname', { max: 200 }) || 'hintergrund.jpg';
       const check = checkBackdropDataUrl(ctx.body?.data);
       if (!check.ok) throw bad(check.error);
@@ -284,7 +284,7 @@ export const appearanceModule: Module = {
       const file = `${id(20)}${check.ext}`;
       writeFileSync(join(uploadDir, file), check.buf);
       // location 'look': not one of a sub-account's files (it never shows in its media list)
-      db.insert('uploads', { id: id(), location_id: 'look', name, file, mime: check.mime, size: check.buf.length, created_at: now() });
+      await db.insert('uploads', { id: id(), location_id: 'look', name, file, mime: check.mime, size: check.buf.length, created_at: now() });
       return { url: `/uploads/${file}` };
     });
   },

@@ -47,18 +47,13 @@ export function belegKey(e: EntryLike): { key: string; type?: 1 | 2 } | null {
 }
 
 /** The Beleglink for the EXTF rows: only for entries whose document exists in this sub-account (the documents ZIP carries it). */
-export function datevBeleglinks(app: App, locationId: string): (e: EntryLike) => string | null {
-  const seen = new Map<string, boolean>();
+export async function datevBeleglinks(app: App, locationId: string): Promise<(e: EntryLike) => string | null> {
+  const docIds = new Set((await app.db.all<{ id: string }>('SELECT id FROM acc_documents WHERE location_id = ?', locationId)).map((r) => r.id));
+  const invIds = new Set((await app.db.all<{ id: string }>(`SELECT id FROM invoices WHERE location_id = ? AND kind IN ('invoice', 'credit_note')`, locationId)).map((r) => r.id));
   return (e) => {
     const b = belegKey(e);
     if (!b) return null;
-    let ok = seen.get(b.key);
-    if (ok === undefined) {
-      ok = e.document_id
-        ? !!app.db.get('SELECT 1 AS x FROM acc_documents WHERE id = ? AND location_id = ?', e.document_id, locationId)
-        : !!app.db.get(`SELECT 1 AS x FROM invoices WHERE id = ? AND location_id = ? AND kind IN ('invoice', 'credit_note')`, e.source_id, locationId);
-      seen.set(b.key, ok);
-    }
+    const ok = e.document_id ? docIds.has(e.document_id) : invIds.has(e.source_id!);
     return ok ? beleglinkOf(belegGuid(locationId, b.key)) : null;
   };
 }
@@ -139,25 +134,25 @@ function archived(app: App, d: { id: string; mime: string; name: string; sha256:
   return { data, name: d.name, sha256: d.sha256, check: !data ? 'fehlt' : sha(data) === d.sha256 ? 'Hash stimmt' : 'HASH ABWEICHEND' };
 }
 
-function fileFor(app: App, loc: string, x: Row): Found {
+async function fileFor(app: App, loc: string, x: Row): Promise<Found> {
   if (x.document_id) {
-    const d = app.db.get<any>('SELECT id, name, mime, sha256 FROM acc_documents WHERE id = ? AND location_id = ?', x.document_id, loc);
+    const d = (await app.db.get<any>('SELECT id, name, mime, sha256 FROM acc_documents WHERE id = ? AND location_id = ?', x.document_id, loc));
     return d ? archived(app, d) : { data: null, name: '', sha256: '', check: 'fehlt' };
   }
   // an invoice: its first archived PDF (what was sent), otherwise rendered now
-  const a = app.db.get<any>(
+  const a = (await app.db.get<any>(
     `SELECT a.id, a.name, a.mime, a.sha256 FROM invoice_documents d JOIN acc_documents a ON a.id = d.document_id AND a.location_id = d.location_id
      WHERE d.invoice_id = ? AND d.location_id = ? AND d.kind IN ('pdf', 'zugferd') ORDER BY d.created_at, d.rowid LIMIT 1`,
     x.source_id,
     loc,
-  );
+  ));
   if (a) {
     const f = archived(app, a);
     if (f.data) return f;
   }
-  const inv = x.source_id ? loadInvoice(app, loc, x.source_id) : undefined;
+  const inv = x.source_id ? (await loadInvoice(app, loc, x.source_id)) : undefined;
   if (!inv) return { data: null, name: '', sha256: '', check: 'fehlt' };
-  const out = invoicePdfOf(app, inv);
+  const out = (await invoicePdfOf(app, inv));
   return { data: out.pdf, name: out.filename, sha256: sha(out.pdf), check: 'neu erzeugt (nicht archiviert)' };
 }
 
@@ -183,7 +178,7 @@ export async function datevDocumentsArchive(app: App, loc: string, from: string,
     if (!b) continue;
     let d = byKey.get(b.key);
     if (!d) {
-      const f = fileFor(app, loc, x);
+      const f = (await fileFor(app, loc, x));
       const guid = belegGuid(loc, b.key);
       let file = '';
       if (f.data) {
@@ -210,10 +205,10 @@ export async function datevDocumentsArchive(app: App, loc: string, from: string,
   }
   if (index.length === 1) throw bad('Im Zeitraum gibt es keine Belege zu Buchungen');
   if (docs.length > DATEV_MAX_DOCUMENTS) throw bad(`DATEV nimmt höchstens ${DATEV_MAX_DOCUMENTS} Belege je Archiv – bitte einen kürzeren Zeitraum wählen`);
-  const s = getSettings(app, loc);
+  const s = (await getSettings(app, loc));
   const out: { name: string; data: Buffer }[] = [];
   if (docs.length) {
-    const xml = documentXml({ docs, date: o.now ?? new Date(), description: `Belege ${from} bis ${to}`, consultant: s.datev.berater, client: s.datev.mandant, clientName: app.location(loc)?.name, process: o.process });
+    const xml = documentXml({ docs, date: o.now ?? new Date(), description: `Belege ${from} bis ${to}`, consultant: s.datev.berater, client: s.datev.mandant, clientName: (await app.location(loc))?.name, process: o.process });
     out.push({ name: 'document.xml', data: Buffer.from(xml, 'utf8') });
   }
   if (o.index !== false) out.push({ name: 'index.csv', data: Buffer.from(semicolonCsv(index), 'utf8') });

@@ -1,210 +1,384 @@
-import { DatabaseSync, type SQLInputValue, type StatementSync } from 'node:sqlite';
-import { mkdirSync } from 'node:fs';
-import { dirname } from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import postgres from 'postgres';
 import { HttpError } from './http.js';
+import { translateSqlToPostgres } from './pg-sql.js';
+import { PostgresOperationError } from './postgres.js';
 
 export type Row = Record<string, any>;
-export type Param = SQLInputValue | boolean | undefined;
+export type Param = string | number | bigint | Uint8Array | boolean | null | undefined;
 
-/** Prepared statements kept per SQL text (the same few hundred queries run all day). */
-const STATEMENT_CACHE = 1000;
-
-const envInt = (v: string | undefined, fallback: number) => {
-  const n = Number(v);
-  return v !== undefined && v !== '' && Number.isFinite(n) && n >= 0 ? Math.floor(n) : fallback;
-};
+export interface DbConnectOptions {
+  connectionString: string;
+  schema?: string;
+  maxConnections?: number;
+  ssl?: string | boolean;
+  skipMigrations?: boolean;
+  migrationsDir?: string;
+}
 
 /** PGHL_RESULT_CACHE=0 turns the result cache (db.memo) off – the benchmarks use it to show the uncached cost. */
 const MEMO_ON = process.env.PGHL_RESULT_CACHE !== '0';
+const VALID_IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
-/** Thin synchronous wrapper over node:sqlite with JSON-column helpers. */
+type SqlHandle = postgres.Sql<any>;
+type TxHandle = postgres.TransactionSql<any>;
+
+function quoteIdent(name: string): string {
+  if (!VALID_IDENT.test(name)) throw new Error(`Invalid SQL identifier: ${name}`);
+  return `"${name}"`;
+}
+
+function parseSslOption(ssl: string | boolean | undefined): postgres.Options<any>['ssl'] {
+  if (ssl === true || ssl === 'require' || ssl === '1' || ssl === 'true') return 'require';
+  if (ssl === false || ssl === 'disable' || ssl === '0' || ssl === 'false') return false;
+  if (ssl === 'prefer' || ssl === 'allow' || ssl === 'verify-full') return ssl;
+  return undefined;
+}
+
+function splitStatements(sqlText: string): string[] {
+  return sqlText
+    .split('--> statement-breakpoint')
+    .map((s) => s.trim())
+    .filter(Boolean);
+}
+
+/** Asynchronous PostgreSQL wrapper preserving GoHyperLevel's Db query, JSON, memo, and transaction contracts. */
 export class Db {
-  readonly raw: DatabaseSync;
+  readonly schema: string;
+  private readonly sql: SqlHandle;
+  private readonly txStore = new AsyncLocalStorage<TxHandle>();
+  private writeEpoch = 0;
+  private memos = new Map<string, { at: number; epoch: number; value: unknown }>();
+  private closed = false;
+
   /** Queries slower than this (ms) go to `onSlow`; 0 = no timing (PGHL_SLOW_QUERY_MS, see core/perf.ts). */
   slowMs = 0;
   onSlow?: (sql: string, ms: number) => void;
-  private statements = new Map<string, StatementSync>();
 
-  constructor(file: string) {
-    if (file !== ':memory:') mkdirSync(dirname(file), { recursive: true });
-    this.raw = new DatabaseSync(file);
-    // WAL + busy timeout for concurrent readers; secure_delete so erased personal data doesn't linger in free
-    // pages of the file (GDPR erasure); trusted_schema off – no SQL functions run from schema definitions.
-    this.raw.exec('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON; PRAGMA busy_timeout = 5000; PRAGMA secure_delete = FAST; PRAGMA trusted_schema = OFF;');
-    // Speed: with WAL, synchronous=NORMAL is crash-safe (a power cut may lose the last commits, never the file);
-    // temp tables/sorts in memory, a 32 MB page cache, and the file memory-mapped (PGHL_SQLITE_MMAP_MB, default
-    // 256, 0 = off; PGHL_SQLITE_CACHE_MB, default 32).
-    const cacheKb = envInt(process.env.PGHL_SQLITE_CACHE_MB, 32) * 1000;
-    const mmap = envInt(process.env.PGHL_SQLITE_MMAP_MB, 256) * 1024 * 1024;
-    this.raw.exec(`PRAGMA synchronous = NORMAL; PRAGMA temp_store = MEMORY; PRAGMA cache_size = -${cacheKb}; PRAGMA mmap_size = ${mmap};`);
-    this.raw.exec('CREATE TABLE IF NOT EXISTS _migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)');
+  private constructor(sql: SqlHandle, schema: string) {
+    this.sql = sql;
+    this.schema = schema;
   }
 
-  /** A cached prepared statement (SQLite re-prepares it by itself after schema changes). */
-  prepare(sql: string): StatementSync {
-    let st = this.statements.get(sql);
-    if (st) {
-      // Most recently used last, so the oldest is evicted first.
-      this.statements.delete(sql);
-      this.statements.set(sql, st);
-      return st;
+  /** Connects to PostgreSQL (explicitly failing if unavailable) and ensures schema + baseline migrations. */
+  static async connect(options: DbConnectOptions): Promise<Db> {
+    const connectionString = (options.connectionString ?? '').trim();
+    if (!connectionString) {
+      throw new Error('PostgreSQL connection string is required (set DATABASE_URL or PGHL_POSTGRES_URL). SQLite fallback is disabled.');
     }
-    st = this.raw.prepare(sql);
-    this.statements.set(sql, st);
-    if (this.statements.size > STATEMENT_CACHE) this.statements.delete(this.statements.keys().next().value!);
-    return st;
+    const schema = (options.schema ?? 'public').trim() || 'public';
+    if (!VALID_IDENT.test(schema)) {
+      throw new Error(`Invalid PostgreSQL schema name: ${schema}`);
+    }
+    const max = options.maxConnections ?? 10;
+    if (!Number.isInteger(max) || max < 1) {
+      throw new Error('maxConnections must be a positive integer');
+    }
+
+    const sql = postgres(connectionString, {
+      prepare: false,
+      max,
+      ssl: parseSslOption(options.ssl),
+      connection: {
+        search_path: `${quoteIdent(schema)}, public`,
+      },
+      onnotice: () => {},
+      types: {
+        bigint: {
+          from: [20],
+          parse: (raw: string) => Number(raw),
+        },
+        numeric: {
+          from: [1700],
+          parse: (raw: string) => Number(raw),
+        },
+      },
+    });
+
+    const db = new Db(sql, schema);
+    try {
+      await sql.unsafe('SELECT 1');
+      if (!options.skipMigrations) {
+        await db.runBaselineMigrations(options.migrationsDir ?? resolve('./drizzle'));
+      }
+      return db;
+    } catch (error) {
+      await sql.end({ timeout: 2 }).catch(() => {});
+      throw error;
+    }
   }
 
-  /**
-   * Forgets the prepared statements. Needed after a schema change made outside `migrate` (which does it
-   * itself): a cached `SELECT *` keeps the column list it was prepared with.
-   */
-  invalidate(): void {
-    this.statements.clear();
+  private current(): SqlHandle | TxHandle {
+    return this.txStore.getStore() ?? this.sql;
   }
 
-  private timed<T>(sql: string, fn: () => T): T {
+  get inTransaction(): boolean {
+    return this.txStore.getStore() !== undefined;
+  }
+
+  private async timed<T>(sql: string, fn: () => Promise<T>): Promise<T> {
     if (!this.slowMs) return fn();
     const t = performance.now();
     try {
-      return fn();
+      return await fn();
     } finally {
       const ms = performance.now() - t;
       if (ms > this.slowMs) this.onSlow?.(sql, ms);
     }
   }
 
-  all<T = Row>(sql: string, ...params: Param[]): T[] {
-    return this.timed(sql, () => this.prepare(sql).all(...norm(params)) as T[]);
-  }
+  private async runBaselineMigrations(dir: string): Promise<void> {
+    if (!existsSync(dir)) return;
+    const files = readdirSync(dir)
+      .filter((f) => /^\d+_.+\.sql$/.test(f))
+      .sort();
+    if (!files.length) return;
 
-  get<T = Row>(sql: string, ...params: Param[]): T | undefined {
-    return this.timed(sql, () => this.prepare(sql).get(...norm(params)) as T | undefined);
-  }
+    const schemaExists = await this.sql<{ exists: boolean }[]>`
+      SELECT EXISTS (SELECT 1 FROM information_schema.schemata WHERE schema_name = ${this.schema}) AS exists
+    `;
+    if (!schemaExists[0]?.exists) {
+      await this.sql.unsafe(`CREATE SCHEMA IF NOT EXISTS ${quoteIdent(this.schema)}`);
+    }
 
-  run(sql: string, ...params: Param[]): { changes: number } {
-    return this.timed(sql, () => {
-      const r = this.prepare(sql).run(...norm(params));
-      return { changes: Number(r.changes) };
+    const qSchema = quoteIdent(this.schema);
+    await this.sql.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL search_path TO ${qSchema}, public`);
+      await tx.unsafe(`SELECT pg_advisory_xact_lock(hashtext('gohyperlevel:pg-migrations:' || '${this.schema}'))`);
+      await tx.unsafe(`CREATE TABLE IF NOT EXISTS ${qSchema}._pghl_pg_migrations (name TEXT PRIMARY KEY, applied_at TEXT NOT NULL)`);
+      const appliedRows = await tx.unsafe<{ name: string }[]>(`SELECT name FROM ${qSchema}._pghl_pg_migrations`);
+      const applied = new Set(appliedRows.map((r) => r.name));
+
+      // Existing imported schemas (e.g. migration_full_01) already contain the 688 baseline tables/triggers.
+      if (!applied.has('0000_magical_kid_colt.sql')) {
+        const reg = await tx.unsafe<{ tbl: string | null }[]>(`SELECT to_regclass('${qSchema}.locations')::text AS tbl`);
+        if (reg[0]?.tbl) {
+          const nowIso = new Date().toISOString();
+          for (const baseline of [
+            '0000_magical_kid_colt.sql',
+            '0001_literal_defaults.sql',
+            '0002_converted_indexes.sql',
+            '0003_guard_triggers.sql',
+            '0004_cleanup_triggers.sql',
+          ]) {
+            if (files.includes(baseline)) {
+              await tx.unsafe(`INSERT INTO ${qSchema}._pghl_pg_migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [baseline, nowIso]);
+              applied.add(baseline);
+            }
+          }
+        }
+      }
+
+      for (const file of files) {
+        if (applied.has(file)) continue;
+        const raw = readFileSync(resolve(dir, file), 'utf8')
+          .replace(/CREATE\s+SCHEMA\s+"migration_full_01"/gi, `CREATE SCHEMA IF NOT EXISTS ${qSchema}`)
+          .replaceAll('"migration_full_01"', qSchema);
+        for (const stmt of splitStatements(raw)) {
+          await tx.unsafe(stmt);
+        }
+        await tx.unsafe(`INSERT INTO ${qSchema}._pghl_pg_migrations (name, applied_at) VALUES ($1, $2) ON CONFLICT DO NOTHING`, [
+          file,
+          new Date().toISOString(),
+        ]);
+      }
     });
   }
 
-  private tokenStmt?: StatementSync;
-  private versionStmt?: StatementSync;
-  private memos = new Map<string, { at: number; token: string; value: unknown }>();
+  private async executeRaw(sql: string, params: Param[]) {
+    const translated = translateSqlToPostgres(sql);
+    const bound = norm(params);
+    if (bound.length !== translated.paramCount) {
+      throw new Error(`SQL parameter count mismatch: expected ${translated.paramCount}, got ${bound.length} for query: ${sql.slice(0, 160)}`);
+    }
+    try {
+      return await this.current().unsafe(translated.text, bound as any[]);
+    } catch (error) {
+      throw new PostgresOperationError(error);
+    }
+  }
 
-  /**
-   * Changes whenever data changed: rows written through this connection (total_changes) or committed by
-   * another process (data_version). Equal tokens mean "no write since" – the key for result caches.
-   */
-  changeToken(): string {
-    this.tokenStmt ??= this.raw.prepare('SELECT total_changes() AS n');
-    this.versionStmt ??= this.raw.prepare('PRAGMA data_version');
-    return `${(this.tokenStmt.get() as { n: number }).n}:${Object.values(this.versionStmt.get() ?? {})[0]}`;
+  async all<T = Row>(sql: string, ...params: Param[]): Promise<T[]> {
+    return this.timed(sql, async () => Array.from(await this.executeRaw(sql, params)) as T[]);
+  }
+
+  async get<T = Row>(sql: string, ...params: Param[]): Promise<T | undefined> {
+    return this.timed(sql, async () => {
+      const rows = await this.executeRaw(sql, params);
+      return rows[0] as T | undefined;
+    });
+  }
+
+  async run(sql: string, ...params: Param[]): Promise<{ changes: number }> {
+    return this.timed(sql, async () => {
+      const res = await this.executeRaw(sql, params);
+      this.writeEpoch++;
+      return { changes: Number(res.count ?? 0) };
+    });
+  }
+
+  async exec(sql: string): Promise<void> {
+    await this.timed(sql, async () => {
+      try {
+        await this.current().unsafe(sql);
+        this.writeEpoch++;
+      } catch (error) {
+        throw new PostgresOperationError(error);
+      }
+    });
+  }
+
+  async changeToken(): Promise<string> {
+    return String(this.writeEpoch);
   }
 
   /**
    * Result cache for read-only aggregates (dashboards, overviews): `fn()` runs again after any write
-   * to the database or after `ttlMs` (time-dependent numbers such as "overdue"). The value is shared –
-   * treat it as read-only. Not for answers that depend on who asks unless the key says so.
+   * or after `ttlMs`.
    */
-  memo<T>(key: string, ttlMs: number, fn: () => T): T {
-    if (!MEMO_ON) return fn();
-    const token = this.changeToken();
+  async memo<T>(key: string, ttlMs: number, fn: () => Promise<T> | T): Promise<T> {
+    if (!MEMO_ON) return await fn();
+    const epoch = this.writeEpoch;
     const hit = this.memos.get(key);
-    if (hit && hit.token === token && Date.now() - hit.at < ttlMs) return hit.value as T;
-    const value = fn();
-    // A write inside fn (rare) must not leave a result that claims to be current.
-    this.memos.set(key, { at: Date.now(), token: this.changeToken() === token ? token : '', value });
+    if (hit && hit.epoch === epoch && Date.now() - hit.at < ttlMs) return hit.value as T;
+    const value = await fn();
+    this.memos.set(key, { at: Date.now(), epoch: this.writeEpoch === epoch ? epoch : -1, value });
     if (this.memos.size > 500) this.memos.delete(this.memos.keys().next().value!);
     return value;
   }
 
-  /**
-   * Refreshes the query planner's statistics where they are missing or stale (bounded work: at most 1000
-   * rows are sampled per index). `all` also looks at tables nothing has queried yet – used once after the
-   * migrations, so new indexes are chosen correctly from the first request on (without statistics SQLite
-   * guesses, and a wrong guess can cost 10x).
-   */
-  optimize(all = false): void {
-    try {
-      this.raw.exec(`PRAGMA analysis_limit = 1000; PRAGMA optimize${all ? '(0x10002)' : ''}`);
-    } catch {
-      /* busy or read-only: next time */
-    }
+  async optimize(_all = false): Promise<void> {
+    /* PostgreSQL autovacuum/autoanalyze manages planner statistics. */
   }
 
-  /** Current values of the tuning PRAGMAs (admin metrics, tests). */
-  pragmas(): Record<string, unknown> {
-    const one = (name: string) => Object.values(this.raw.prepare(`PRAGMA ${name}`).get() ?? {})[0];
-    return Object.fromEntries(['journal_mode', 'synchronous', 'cache_size', 'temp_store', 'mmap_size', 'busy_timeout', 'foreign_keys', 'page_size', 'page_count', 'freelist_count'].map((n) => [n, one(n)]));
+  async pragmas(): Promise<Record<string, unknown>> {
+    const row = await this.get<{ version: string }>('SELECT version() AS version');
+    return {
+      engine: 'postgresql',
+      schema: this.schema,
+      version: row?.version ?? 'unknown',
+    };
   }
 
-  private txDepth = 0;
-
-  /** One transaction; called inside another (an undo that runs a module's own restore) it becomes a savepoint of it. */
-  tx<T>(fn: () => T): T {
-    if (this.txDepth > 0) {
-      const sp = `tx${this.txDepth}`;
-      this.raw.exec(`SAVEPOINT ${sp}`);
-      this.txDepth++;
-      try {
-        const out = fn();
-        this.raw.exec(`RELEASE ${sp}`);
-        return out;
-      } catch (e) {
-        this.raw.exec(`ROLLBACK TO ${sp}`);
-        this.raw.exec(`RELEASE ${sp}`);
-        throw e;
-      } finally {
-        this.txDepth--;
-      }
+  /** One transaction; called inside another, it becomes a PostgreSQL savepoint on that transaction. */
+  async tx<T>(fn: (txDb: Db) => Promise<T> | T): Promise<T> {
+    const parent = this.txStore.getStore();
+    if (parent) {
+      return parent.savepoint(async (sp) => this.txStore.run(sp, () => fn(this)));
     }
-    this.raw.exec('BEGIN');
-    this.txDepth = 1;
-    try {
-      const out = fn();
-      this.raw.exec('COMMIT');
-      return out;
-    } catch (e) {
-      this.raw.exec('ROLLBACK');
-      throw e;
-    } finally {
-      this.txDepth = 0;
-    }
+    return this.sql.begin(async (tx) => {
+      await tx.unsafe(`SET LOCAL search_path TO ${quoteIdent(this.schema)}, public`);
+      return this.txStore.run(tx, () => fn(this));
+    }) as Promise<T>;
   }
 
-  migrate(name: string, sql: string): void {
-    if (this.get('SELECT name FROM _migrations WHERE name = ?', name)) return;
-    this.tx(() => {
-      this.raw.exec(sql);
-      this.run('INSERT INTO _migrations (name, applied_at) VALUES (?, ?)', name, new Date().toISOString());
-    });
-    this.invalidate();
+  /** Read-only transaction with statement timeout for user-supplied report queries. */
+  async readOnlyTx<T>(fn: (txDb: Db) => Promise<T> | T, timeoutMs = 5000): Promise<T> {
+    const ms = Math.max(100, Math.floor(timeoutMs));
+    const parent = this.txStore.getStore();
+    if (parent) {
+      return parent.savepoint(async (sp) => {
+        await sp.unsafe(`SET LOCAL statement_timeout = ${ms}`);
+        return this.txStore.run(sp, () => fn(this));
+      });
+    }
+    return this.sql.begin('READ ONLY', async (tx) => {
+      await tx.unsafe(`SET LOCAL search_path TO ${quoteIdent(this.schema)}, public`);
+      await tx.unsafe(`SET LOCAL statement_timeout = ${ms}`);
+      return this.txStore.run(tx, () => fn(this));
+    }) as Promise<T>;
+  }
+
+  async tableColumns(table: string): Promise<string[]> {
+    const rows = await this.all<{ column_name: string }>(
+      'SELECT column_name FROM information_schema.columns WHERE table_schema = ? AND table_name = ? ORDER BY ordinal_position',
+      this.schema,
+      table,
+    );
+    return rows.map((r) => r.column_name);
+  }
+
+  async tableExists(table: string): Promise<boolean> {
+    const row = await this.get<{ ok: number }>(
+      'SELECT 1 AS ok FROM information_schema.tables WHERE table_schema = ? AND table_name = ? LIMIT 1',
+      this.schema,
+      table,
+    );
+    return !!row;
+  }
+
+  async tableInfo(table: string): Promise<{ name: string; type: string; pk: number }[]> {
+    const cols = await this.all<{ name: string; type: string; pos: number }>(
+      `SELECT column_name AS name, data_type AS type, ordinal_position AS pos
+       FROM information_schema.columns
+       WHERE table_schema = ? AND table_name = ?
+       ORDER BY ordinal_position`,
+      this.schema,
+      table,
+    );
+    const pks = await this.all<{ name: string; seq: number }>(
+      `SELECT kcu.column_name AS name, kcu.ordinal_position AS seq
+       FROM information_schema.table_constraints tc
+       JOIN information_schema.key_column_usage kcu
+         ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+       WHERE tc.constraint_type = 'PRIMARY KEY' AND tc.table_schema = ? AND tc.table_name = ?
+       ORDER BY kcu.ordinal_position`,
+      this.schema,
+      table,
+    );
+    const pkMap = new Map(pks.map((p, idx) => [p.name, idx + 1]));
+    return cols.map((c) => ({ name: c.name, type: c.type, pk: pkMap.get(c.name) ?? 0 }));
+  }
+
+  async foreignKeyList(table: string): Promise<{ table: string; from: string; to: string | null; on_delete: string }[]> {
+    return this.all<{ table: string; from: string; to: string | null; on_delete: string }>(
+      `SELECT
+         ccu.table_name AS "table",
+         kcu.column_name AS "from",
+         ccu.column_name AS "to",
+         COALESCE(rc.delete_rule, 'NO ACTION') AS on_delete
+       FROM information_schema.table_constraints tc
+       JOIN information_schema.key_column_usage kcu
+         ON tc.constraint_name = kcu.constraint_name AND tc.table_schema = kcu.table_schema
+       JOIN information_schema.constraint_column_usage ccu
+         ON tc.constraint_name = ccu.constraint_name AND tc.table_schema = ccu.table_schema
+       LEFT JOIN information_schema.referential_constraints rc
+         ON tc.constraint_name = rc.constraint_name AND tc.table_schema = rc.constraint_schema
+       WHERE tc.constraint_type = 'FOREIGN KEY' AND tc.table_schema = ? AND tc.table_name = ?
+       ORDER BY kcu.ordinal_position`,
+      this.schema,
+      table,
+    );
   }
 
   /** Insert a plain object; objects/arrays are stored as JSON text. */
-  insert(table: string, row: Row): void {
+  async insert(table: string, row: Row): Promise<{ changes: number }> {
     const keys = Object.keys(row).filter((k) => row[k] !== undefined);
-    const sql = `INSERT INTO ${table} (${keys.join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
-    this.run(sql, ...keys.map((k) => toSql(row[k])));
+    if (!keys.length) throw new Error('Insert requires at least one column');
+    const sql = `INSERT INTO ${quoteIdent(table)} (${keys.map(quoteIdent).join(', ')}) VALUES (${keys.map(() => '?').join(', ')})`;
+    return this.run(sql, ...keys.map((k) => toSql(row[k])));
   }
 
   /** Updates one row by id; with `locationId` only when it belongs to that sub-account. */
-  update(table: string, id: string, patch: Row, locationId?: string): number {
+  async update(table: string, id: string, patch: Row, locationId?: string): Promise<number> {
     const keys = Object.keys(patch).filter((k) => patch[k] !== undefined);
-    if (!keys.length) return this.get(`SELECT id FROM ${table} WHERE id = ?${locationId ? ' AND location_id = ?' : ''}`, id, ...(locationId ? [locationId] : [])) ? 1 : 0;
+    const tbl = quoteIdent(table);
+    if (!keys.length) {
+      return (await this.get(`SELECT id FROM ${tbl} WHERE id = ?${locationId ? ' AND location_id = ?' : ''}`, id, ...(locationId ? [locationId] : []))) ? 1 : 0;
+    }
     const scope = locationId ? ' AND location_id = ?' : '';
-    const sql = `UPDATE ${table} SET ${keys.map((k) => `${k} = ?`).join(', ')} WHERE id = ?${scope}`;
-    return this.run(sql, ...keys.map((k) => toSql(patch[k])), id, ...(locationId ? [locationId] : [])).changes;
+    const sql = `UPDATE ${tbl} SET ${keys.map((k) => `${quoteIdent(k)} = ?`).join(', ')} WHERE id = ?${scope}`;
+    return (await this.run(sql, ...keys.map((k) => toSql(patch[k])), id, ...(locationId ? [locationId] : []))).changes;
   }
 
-  close(): void {
-    this.statements.clear();
+  async close(): Promise<void> {
+    if (this.closed) return;
+    this.closed = true;
     this.memos.clear();
-    this.optimize();
-    this.raw.close();
+    await this.sql.end({ timeout: 5 });
   }
 }
 
@@ -215,13 +389,13 @@ export function toSql(v: unknown): Param {
   return v as Param;
 }
 
-function norm(params: Param[]): SQLInputValue[] {
+function norm(params: Param[]): (string | number | Uint8Array | null)[] {
   return params.map((p) => {
-    if (p === undefined) return null;
+    if (p === undefined || p === null) return null;
     if (typeof p === 'boolean') return p ? 1 : 0;
-    // A plain object or array is never a column value. node:sqlite would take it for a bag of *named* parameters and fail
-    // with "Unknown named parameter 'a'" – a request that sent `{"name": {"a": 1}}` would end in a 500 instead of a 400.
-    if (p !== null && typeof p === 'object' && !ArrayBuffer.isView(p)) throw new HttpError(400, 'Ungültiger Wert: erwartet wird Text oder eine Zahl');
+    if (typeof p === 'bigint') return Number(p);
+    // A plain object or array is never a column value.
+    if (typeof p === 'object' && !ArrayBuffer.isView(p)) throw new HttpError(400, 'Ungültiger Wert: erwartet wird Text oder eine Zahl');
     return p;
   });
 }

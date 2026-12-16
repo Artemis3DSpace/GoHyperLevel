@@ -47,24 +47,24 @@ function companyInput(values: Record<string, unknown>) {
 
 export const objectsAutomationModule: Module = {
   name: 'objects-automation',
-  register(app) {
+  async register(app) {
     const { db } = app;
     const A = assoc(app);
 
     // --- helpdesk tickets as an association type (when the helpdesk module is installed) ----------
-    if (db.get(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tickets'`) && !A.type('', 'ticket')) {
+    if ((await db.get(`SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'tickets'`)) && !A.type('', 'ticket')) {
       A.registerType({
         type: 'ticket',
         label: 'Ticket',
         plural: 'Tickets',
         icon: 'ticket',
         table: 'tickets',
-        get: (loc, rid) => {
-          const t = db.get('SELECT id, number, subject, status_kind FROM tickets WHERE id = ? AND location_id = ?', rid, loc);
+        get: async (loc, rid) => {
+          const t = (await db.get('SELECT id, number, subject, status_kind FROM tickets WHERE id = ? AND location_id = ?', rid, loc));
           return t ? { id: t.id, name: `#${t.number} ${t.subject}`, sub: t.status_kind, link: `tickets/${t.id}` } : undefined;
         },
-        search: (loc, q, limit) =>
-          db.all(`SELECT id, number, subject, status_kind FROM tickets WHERE location_id = ? AND (subject LIKE ? OR CAST(number AS TEXT) = ?) ORDER BY created_at DESC LIMIT ?`, loc, `%${q}%`, q.replace(/^#/, ''), limit).map((t) => ({ id: t.id, name: `#${t.number} ${t.subject}`, sub: t.status_kind })),
+        search: async (loc, q, limit) =>
+          (await db.all(`SELECT id, number, subject, status_kind FROM tickets WHERE location_id = ? AND (subject LIKE ? OR CAST(number AS TEXT) = ?) ORDER BY created_at DESC LIMIT ?`, loc, `%${q}%`, q.replace(/^#/, ''), limit)).map((t) => ({ id: t.id, name: `#${t.number} ${t.subject}`, sub: t.status_kind })),
       });
     }
 
@@ -72,7 +72,7 @@ export const objectsAutomationModule: Module = {
     app.services.workflowTriggers = [...(app.services.workflowTriggers ?? []), ...OBJECT_TRIGGERS];
     for (const type of OBJECT_TRIGGERS) {
       app.events.on(type, async (e) => {
-        const flows = parseRows(db.all(`SELECT * FROM workflows WHERE location_id = ? AND status = 'active'`, e.locationId), ['steps', 'trigger', 'settings']).filter((w) => w.trigger?.type === e.type);
+        const flows = parseRows((await db.all(`SELECT * FROM workflows WHERE location_id = ? AND status = 'active'`, e.locationId)), ['steps', 'trigger', 'settings']).filter((w) => w.trigger?.type === e.type);
         if (!flows.length) return;
         const ref: Ref | undefined = e.data.companyId ? { type: 'company', id: e.data.companyId } : e.data.recordId ? { type: e.data.objectKey, id: e.data.recordId } : undefined;
         if (!ref) return;
@@ -80,10 +80,10 @@ export const objectsAutomationModule: Module = {
           const c = wf.trigger.config ?? {};
           if (!objectTriggerMatches(c, e)) continue;
           // Workflows run per contact: the contacts associated with the record (optionally only with a label / the primary ones).
-          let linked = A.list(e.locationId, ref, { type: 'contact', label: c.label || undefined });
+          let linked = (await A.list(e.locationId, ref, { type: 'contact', label: c.label || undefined }));
           if (c.enroll === 'primary') linked = linked.filter((l) => l.primary_for === l.record_id);
           for (const l of linked) {
-            const rid = startWorkflow(app, wf, l.record_id, { ...e.data, trigger: e.type });
+            const rid = (await startWorkflow(app, wf, l.record_id, { ...e.data, trigger: e.type }));
             if (rid) await processRun(app, rid);
           }
         }
@@ -100,21 +100,21 @@ export const objectsAutomationModule: Module = {
       if (ev.recordId && ev.objectKey === object) return { type: object, id: ev.recordId };
       return undefined;
     };
-    const needType = (loc: string, object: string) => {
-      const t = objectType(app, loc, object);
+    const needType = async (loc: string, object: string) => {
+      const t = (await objectType(app, loc, object));
       if (!t) throw new Error(object ? `Objekt ${object} nicht gefunden` : 'Kein Objekt gewählt');
       return t;
     };
-    const findByProperty = (loc: string, object: string, property: string, value: string): string[] => {
+    const findByProperty = async (loc: string, object: string, property: string, value: string): Promise<string[]> => {
       if (!value) return [];
       if (object === 'company') {
-        if (property === 'domain') return [findCompanyByDomain(app, loc, companyDomain(value))?.id].filter(Boolean) as string[];
-        if ((COMPANY_FIELDS as readonly string[]).includes(property)) return db.all(`SELECT id FROM companies WHERE location_id = ? AND lower(${property}) = lower(?) LIMIT 20`, loc, value).map((r) => r.id);
-        return db.all(`SELECT id FROM companies WHERE location_id = ? AND lower(CAST(${jsonPath('custom', property)} AS TEXT)) = lower(?) LIMIT 20`, loc, value).map((r) => r.id);
+        if (property === 'domain') return [(await findCompanyByDomain(app, loc, companyDomain(value)))?.id].filter(Boolean) as string[];
+        if ((COMPANY_FIELDS as readonly string[]).includes(property)) return (await db.all(`SELECT id FROM companies WHERE location_id = ? AND lower(${property}) = lower(?) LIMIT 20`, loc, value)).map((r) => r.id);
+        return (await db.all(`SELECT id FROM companies WHERE location_id = ? AND lower(CAST(${jsonPath('custom', property)} AS TEXT)) = lower(?) LIMIT 20`, loc, value)).map((r) => r.id);
       }
-      const t = needType(loc, object);
-      if (property === 'display') return db.all('SELECT id FROM object_records WHERE type_id = ? AND lower(display) = lower(?) LIMIT 20', t.id, value).map((r) => r.id);
-      return db.all(`SELECT id FROM object_records WHERE type_id = ? AND lower(CAST(${jsonPath('properties', property)} AS TEXT)) = lower(?) LIMIT 20`, t.id, value).map((r) => r.id);
+      const t = (await needType(loc, object));
+      if (property === 'display') return (await db.all('SELECT id FROM object_records WHERE type_id = ? AND lower(display) = lower(?) LIMIT 20', t.id, value)).map((r) => r.id);
+      return (await db.all(`SELECT id FROM object_records WHERE type_id = ? AND lower(CAST(${jsonPath('properties', property)} AS TEXT)) = lower(?) LIMIT 20`, t.id, value)).map((r) => r.id);
     };
     const linkContact = (run: any, step: any, target: Ref) =>
       A.link(run.location_id, contactRef(run), target, { labels: step.label ? [String(step.label)] : undefined, addLabels: true, primary: target.type === 'company' && !!step.primary });
@@ -128,18 +128,18 @@ export const objectsAutomationModule: Module = {
         let created: boolean;
         let label: string;
         if (object === 'company') {
-          const r = upsertCompany(app, run.location_id, companyInput(values), { source: 'Workflow' });
+          const r = (await upsertCompany(app, run.location_id, companyInput(values), { source: 'Workflow' }));
           target = { type: 'company', id: r.company.id };
           created = r.created;
           label = `Company ‘${r.company.name}’`;
         } else {
-          const t = needType(run.location_id, object);
-          const r = upsertRecord(app, run.location_id, t, { properties: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')) });
+          const t = (await needType(run.location_id, object));
+          const r = (await upsertRecord(app, run.location_id, t, { properties: Object.fromEntries(Object.entries(values).filter(([, v]) => v !== '')) }));
           target = { type: t.key, id: r.record.id };
           created = r.created;
           label = `${t.singular} „${r.record.display}“`;
         }
-        if (step.associate !== false) linkContact(run, step, target);
+        if (step.associate !== false) await linkContact(run, step, target);
         return `${label} ${created ? 'angelegt' : 'aktualisiert'}`;
       },
       update_record: async (run: any, step: any, vars: any) => {
@@ -149,12 +149,12 @@ export const objectsAutomationModule: Module = {
         let ids: string[] = [];
         const target = step.target ?? 'trigger';
         if (target === 'trigger') ids = [triggerRecord(run, object)?.id].filter(Boolean) as string[];
-        else if (target === 'primary' && object === 'company') ids = [A.primary(loc, contactRef(run), 'company')].filter(Boolean) as string[];
-        else ids = A.list(loc, contactRef(run), { type: object, label: step.label || undefined }).map((l) => l.record_id);
+        else if (target === 'primary' && object === 'company') ids = [(await A.primary(loc, contactRef(run), 'company'))].filter(Boolean) as string[];
+        else ids = (await A.list(loc, contactRef(run), { type: object, label: step.label || undefined })).map((l) => l.record_id);
         if (!ids.length) return 'No records found';
         for (const rid of ids.slice(0, 50)) {
-          if (object === 'company') updateCompany(app, loc, rid, companyInput(values), {});
-          else updateRecord(app, loc, needType(loc, object), rid, { properties: values }, {});
+          if (object === 'company') await updateCompany(app, loc, rid, companyInput(values), {});
+          else await updateRecord(app, loc, (await needType(loc, object)), rid, { properties: values }, {});
         }
         return `${ids.length} aktualisiert`;
       },
@@ -165,15 +165,15 @@ export const objectsAutomationModule: Module = {
         if ((step.target ?? 'match') === 'trigger') ids = [triggerRecord(run, object)?.id].filter(Boolean) as string[];
         else {
           const value = render(String(step.value ?? ''), vars).trim();
-          ids = findByProperty(loc, object, String(step.property ?? (object === 'company' ? 'domain' : 'display')), value);
+          ids = (await findByProperty(loc, object, String(step.property ?? (object === 'company' ? 'domain' : 'display')), value));
           if (!ids.length && step.create_if_missing && value) {
             const prop = String(step.property ?? (object === 'company' ? 'domain' : 'name'));
-            if (object === 'company') ids = [upsertCompany(app, loc, companyInput({ [prop]: value }), { source: 'Workflow' }).company.id];
-            else ids = [upsertRecord(app, loc, needType(loc, object), { properties: { [prop === 'display' ? 'name' : prop]: value } }).record.id];
+            if (object === 'company') ids = [(await upsertCompany(app, loc, companyInput({ [prop]: value }), { source: 'Workflow' })).company.id];
+            else ids = [(await upsertRecord(app, loc, (await needType(loc, object)), { properties: { [prop === 'display' ? 'name' : prop]: value } })).record.id];
           }
         }
         if (!ids.length) return 'Nothing found';
-        for (const rid of ids.slice(0, 20)) linkContact(run, step, { type: object, id: rid });
+        for (const rid of ids.slice(0, 20)) await linkContact(run, step, { type: object, id: rid });
         return `${ids.length} linked`;
       },
     };
@@ -181,12 +181,12 @@ export const objectsAutomationModule: Module = {
     // --- snapshots: object definitions and property schemas (never records) -----------------------
     const part: SnapshotPart = {
       key: 'object_schema',
-      export: (_app, loc, only) => {
+      export: async (_app, loc, only) => {
         if (only) return [];
         return [
-          ...db.all('SELECT * FROM object_types WHERE location_id = ? ORDER BY position', loc).map((t) => ({ kind: 'type', key: t.key, singular: t.singular, plural: t.plural, icon: t.icon, primary_property: t.primary_property, description: t.description, position: t.position })),
-          ...db.all('SELECT * FROM property_groups WHERE location_id = ? ORDER BY object_key, position', loc).map((g) => ({ kind: 'group', object_key: g.object_key, key: g.key, label: g.label, position: g.position })),
-          ...parseRows(db.all('SELECT * FROM object_properties WHERE location_id = ? ORDER BY object_key, position', loc), ['options']).map((p) => ({
+          ...(await db.all('SELECT * FROM object_types WHERE location_id = ? ORDER BY position', loc)).map((t) => ({ kind: 'type', key: t.key, singular: t.singular, plural: t.plural, icon: t.icon, primary_property: t.primary_property, description: t.description, position: t.position })),
+          ...(await db.all('SELECT * FROM property_groups WHERE location_id = ? ORDER BY object_key, position', loc)).map((g) => ({ kind: 'group', object_key: g.object_key, key: g.key, label: g.label, position: g.position })),
+          ...parseRows((await db.all('SELECT * FROM object_properties WHERE location_id = ? ORDER BY object_key, position', loc)), ['options']).map((p) => ({
             kind: 'property',
             object_key: p.object_key,
             key: p.key,
@@ -199,17 +199,17 @@ export const objectsAutomationModule: Module = {
             unique: !!p.is_unique,
             position: p.position,
           })),
-          ...db.all(`SELECT key, group_key, description FROM custom_fields WHERE location_id = ? AND (group_key != '' OR description != '')`, loc).map((f) => ({ kind: 'contact_field', key: f.key, group_key: f.group_key, description: f.description })),
-          ...db.all('SELECT a_type, b_type, name FROM association_labels WHERE location_id = ? ORDER BY a_type, b_type, name', loc).map((l) => ({ kind: 'label', ...l })),
+          ...(await db.all(`SELECT key, group_key, description FROM custom_fields WHERE location_id = ? AND (group_key != '' OR description != '')`, loc)).map((f) => ({ kind: 'contact_field', key: f.key, group_key: f.group_key, description: f.description })),
+          ...(await db.all('SELECT a_type, b_type, name FROM association_labels WHERE location_id = ? ORDER BY a_type, b_type, name', loc)).map((l) => ({ kind: 'label', ...l })),
         ];
       },
-      apply: (_app, loc, items, ctx) => {
+      apply: async (_app, loc, items, ctx) => {
         const ok = (s: unknown, re = /^[a-z][a-z0-9_]{0,59}$/) => typeof s === 'string' && re.test(s);
         const objKey = (k: unknown) => ['contact', 'company', 'opportunity'].includes(String(k)) || CUSTOM_OBJECT_RE.test(String(k));
         let types = 0;
         let props = 0;
         for (const t of items.filter((i) => i.kind === 'type' && CUSTOM_OBJECT_RE.test(String(i.key)))) {
-          types += db.run(
+          types += (await db.run(
             `INSERT OR IGNORE INTO object_types (id, location_id, key, singular, plural, icon, primary_property, description, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             id(),
             loc,
@@ -222,13 +222,13 @@ export const objectsAutomationModule: Module = {
             Number(t.position) || 0,
             now(),
             now(),
-          ).changes;
+          )).changes;
         }
         for (const g of items.filter((i) => i.kind === 'group' && objKey(i.object_key) && ok(i.key))) {
-          db.run('INSERT OR IGNORE INTO property_groups (id, location_id, object_key, key, label, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id(), loc, g.object_key, g.key, String(g.label ?? g.key).slice(0, 80), Number(g.position) || 0, now());
+          await db.run('INSERT OR IGNORE INTO property_groups (id, location_id, object_key, key, label, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)', id(), loc, g.object_key, g.key, String(g.label ?? g.key).slice(0, 80), Number(g.position) || 0, now());
         }
         for (const p of items.filter((i) => i.kind === 'property' && objKey(i.object_key) && i.object_key !== 'contact' && ok(i.key))) {
-          props += db.run(
+          props += (await db.run(
             `INSERT OR IGNORE INTO object_properties (id, location_id, object_key, key, label, type, options, group_key, description, is_required, is_unique, position, created_at, updated_at)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
             id(),
@@ -245,14 +245,14 @@ export const objectsAutomationModule: Module = {
             Number(p.position) || 0,
             now(),
             now(),
-          ).changes;
+          )).changes;
         }
         for (const f of items.filter((i) => i.kind === 'contact_field' && ok(i.key))) {
-          db.run('UPDATE custom_fields SET group_key = ?, description = ? WHERE location_id = ? AND key = ?', String(f.group_key ?? ''), String(f.description ?? '').slice(0, 500), loc, f.key);
+          await db.run('UPDATE custom_fields SET group_key = ?, description = ? WHERE location_id = ? AND key = ?', String(f.group_key ?? ''), String(f.description ?? '').slice(0, 500), loc, f.key);
         }
         for (const l of items.filter((i) => i.kind === 'label' && objKey(i.a_type) && (objKey(i.b_type) || /^[a-z]+$/.test(String(i.b_type))))) {
           const [x, y] = [String(l.a_type), String(l.b_type)].sort();
-          db.run('INSERT OR IGNORE INTO association_labels (id, location_id, a_type, b_type, name, created_at) VALUES (?, ?, ?, ?, ?, ?)', id(), loc, x, y, String(l.name ?? '').slice(0, 60), now());
+          await db.run('INSERT OR IGNORE INTO association_labels (id, location_id, a_type, b_type, name, created_at) VALUES (?, ?, ?, ?, ?, ?)', id(), loc, x, y, String(l.name ?? '').slice(0, 60), now());
         }
         ctx.created.object_types = types;
         ctx.created.object_properties = props;
@@ -268,26 +268,26 @@ export const objectsAutomationModule: Module = {
         table: 'ghl_companies',
         sql: `create table if not exists public.ghl_companies (id text primary key, location_id text, project text, name text, domain text, industry text, size text, phone text, website text, address text, postal_code text, city text, country text, owner_id text, lifecycle_stage text, description text, custom jsonb, created_at timestamptz, updated_at timestamptz, synced_at timestamptz);
 alter table public.ghl_companies enable row level security;`,
-        rows: (a: App, since?: string) =>
-          a.db
+        rows: async (a: App, since?: string) =>
+          (await a.db
             .all(
               `SELECT c.id, c.location_id, l.name AS project, c.name, c.domain, c.industry, c.size, c.phone, c.website, c.address, c.postal_code, c.city, c.country, c.owner_id, c.lifecycle_stage, c.description, c.custom, c.created_at, c.updated_at
                FROM companies c JOIN locations l ON l.id = c.location_id ${since ? 'WHERE c.updated_at > ?' : ''}`,
               ...(since ? [since] : []),
-            )
+            ))
             .map((c) => ({ ...c, custom: json(c.custom) ?? {} })),
       },
       {
         table: 'ghl_object_records',
         sql: `create table if not exists public.ghl_object_records (id text primary key, location_id text, project text, object_type text, object_label text, display text, properties jsonb, owner_id text, created_at timestamptz, updated_at timestamptz, synced_at timestamptz);
 alter table public.ghl_object_records enable row level security;`,
-        rows: (a: App, since?: string) =>
-          a.db
+        rows: async (a: App, since?: string) =>
+          (await a.db
             .all(
               `SELECT r.id, r.location_id, l.name AS project, t.key AS object_type, t.singular AS object_label, r.display, r.properties, r.owner_id, r.created_at, r.updated_at
                FROM object_records r JOIN object_types t ON t.id = r.type_id JOIN locations l ON l.id = r.location_id ${since ? 'WHERE r.updated_at > ?' : ''}`,
               ...(since ? [since] : []),
-            )
+            ))
             .map((r) => ({ ...r, properties: json(r.properties) ?? {} })),
       },
       {
@@ -295,14 +295,14 @@ alter table public.ghl_object_records enable row level security;`,
         table: 'ghl_associations',
         sql: `create table if not exists public.ghl_associations (id text primary key, location_id text, a_type text, a_id text, b_type text, b_id text, labels jsonb, primary_of text, created_at timestamptz, synced_at timestamptz);
 alter table public.ghl_associations enable row level security;`,
-        rows: (a: App, since?: string) =>
-          a.db
+        rows: async (a: App, since?: string) =>
+          (await a.db
             .all(
               `SELECT x.id, x.location_id, x.a_type, x.a_id, x.b_type, x.b_id, x.labels, x.primary_of, x.created_at,
                  (SELECT json_group_array(l.name) FROM association_labels l, json_each(x.labels) j WHERE l.id = j.value) AS label_names
                FROM associations x ${since ? 'WHERE x.created_at > ?' : ''}`,
               ...(since ? [since] : []),
-            )
+            ))
             .map(({ label_names, ...r }) => ({ ...r, labels: json(label_names) ?? [] })),
       },
     ];

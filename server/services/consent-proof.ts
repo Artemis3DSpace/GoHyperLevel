@@ -59,14 +59,14 @@ export interface Proof {
   note: string;
 }
 
-export function buildProof(app: App, locationId: string, contactId: string): Proof {
-  const contact = getContact(app, locationId, contactId);
-  const loc = app.location(locationId);
+export async function buildProof(app: App, locationId: string, contactId: string): Promise<Proof> {
+  const contact = (await getContact(app, locationId, contactId));
+  const loc = (await app.location(locationId));
   if (!contact || !loc) throw notFound('Kontakt nicht gefunden');
   const tz = loc.timezone || 'Europe/Berlin';
-  const rows = eventsOf(app, contactId);
+  const rows = (await eventsOf(app, contactId));
   const texts = new Map<string, string>();
-  for (const r of rows) if (r.text_id && !texts.has(r.text_id)) texts.set(r.text_id, app.db.get<{ text: string }>('SELECT text FROM consent_texts WHERE id = ?', r.text_id)?.text ?? '');
+  for (const r of rows) if (r.text_id && !texts.has(r.text_id)) texts.set(r.text_id, (await app.db.get<{ text: string }>('SELECT text FROM consent_texts WHERE id = ?', r.text_id))?.text ?? '');
   const state = deriveAll(rows, { dnd: !!contact.dnd });
   const status: Proof['status'] = {};
   for (const c of CHANNELS) {
@@ -102,17 +102,17 @@ export function buildProof(app: App, locationId: string, contactId: string): Pro
     actor: e.actor,
     doi_id: e.doi_id ?? '',
   }));
-  const messages = app.db
-    .all<{ purpose: string; consent_basis: string; n: number }>(`SELECT purpose, consent_basis, COUNT(*) n FROM messages WHERE contact_id = ? AND location_id = ? AND direction = 'out' AND purpose != '' GROUP BY purpose, consent_basis ORDER BY purpose, consent_basis`, contactId, locationId)
+  const messages = (await app.db
+    .all<{ purpose: string; consent_basis: string; n: number }>(`SELECT purpose, consent_basis, COUNT(*) n FROM messages WHERE contact_id = ? AND location_id = ? AND direction = 'out' AND purpose != '' GROUP BY purpose, consent_basis ORDER BY purpose, consent_basis`, contactId, locationId))
     .map((m) => ({ purpose: m.purpose, basis: m.consent_basis, count: Number(m.n) }));
   return {
     generated_at: new Date().toISOString(),
     location: { id: loc.id, name: loc.name, address: loc.address ?? '', email: loc.email ?? '' },
     contact: { id: contact.id, name: contactName(contact), email: contact.email, phone: contact.phone, source: contact.source, created_at: contact.created_at, dnd: !!contact.dnd },
-    policy: settingsOf(app, locationId).policy === 'confirmed' ? 'Confirmed consents only' : 'Confirmed consents and existing lists without proof',
+    policy: (await settingsOf(app, locationId)).policy === 'confirmed' ? 'Confirmed consents only' : 'Confirmed consents and existing lists without proof',
     status,
     events,
-    doi: doiOf(app, contactId).map((d) => ({ id: d.id, status: d.status, channel: d.channel, purposes: d.purposes, email: d.email, requested_at: d.requested_at, confirmed_at: d.confirmed_at, expires_at: d.expires_at, reminded_at: d.reminded_at })),
+    doi: (await doiOf(app, contactId)).map((d) => ({ id: d.id, status: d.status, channel: d.channel, purposes: d.purposes, email: d.email, requested_at: d.requested_at, confirmed_at: d.confirmed_at, expires_at: d.expires_at, reminded_at: d.reminded_at })),
     messages,
     note: 'Nachweis der Einwilligung nach Art. 7 Abs. 1 DSGVO. Gespeichert werden Zeitpunkt, Quelle, Einwilligungstext (mit Version), das IP-Netz (/24 bzw. /48, nicht die volle Adresse) und ein Fingerabdruck des Browsers.',
   };

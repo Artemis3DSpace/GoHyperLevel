@@ -1,3 +1,4 @@
+import { asyncFind, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { bad, clampLimit, notFound, type Ctx } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -137,9 +138,9 @@ export const igCommentsModule: Module = {
       | { accountFor(hook: string, secret: string, ch: MetaChannel, accountId: string): string | undefined; ids(loc: string): any; graph(loc: string, ch: MetaChannel, method: string, path: string, body?: unknown): Promise<any>; windowState(loc: string, contactId: string, ch: MetaChannel): { open: boolean } }
       | undefined;
 
-    const rulesOf = (loc: string): Rule[] =>
-      db.all<any>('SELECT * FROM igc_rules WHERE location_id = ? ORDER BY priority DESC, created_at', loc).map((r) => ({ ...r, keywords: json(r.keywords, []), public_replies: json(r.public_replies, []), buttons: json(r.buttons, []), tags: json(r.tags, []), enabled: !!r.enabled }));
-    const ruleOf = (loc: string, rid: string): Rule | undefined => rulesOf(loc).find((r) => r.id === rid);
+    const rulesOf = async (loc: string): Promise<Rule[]> =>
+      (await db.all<any>('SELECT * FROM igc_rules WHERE location_id = ? ORDER BY priority DESC, created_at', loc)).map((r) => ({ ...r, keywords: json(r.keywords, []), public_replies: json(r.public_replies, []), buttons: json(r.buttons, []), tags: json(r.tags, []), enabled: !!r.enabled }));
+    const ruleOf = async (loc: string, rid: string): Promise<Rule | undefined> => (await rulesOf(loc)).find((r) => r.id === rid);
 
     registerTriggers(app, [
       {
@@ -159,58 +160,58 @@ export const igCommentsModule: Module = {
     };
 
     // --- contacts ---------------------------------------------------------------------------------------------------
-    const identityOf = (loc: string, ch: MetaChannel, ext: string) => db.get<any>('SELECT * FROM meta_identities WHERE location_id = ? AND channel = ? AND external_id = ?', loc, ch, ext);
-    function contactFor(loc: string, ev: Pick<EventRow, 'platform' | 'from_id' | 'from_name' | 'from_username'>, alt?: string): { id: string; created: boolean } {
+    const identityOf = async (loc: string, ch: MetaChannel, ext: string) => (await db.get<any>('SELECT * FROM meta_identities WHERE location_id = ? AND channel = ? AND external_id = ?', loc, ch, ext));
+    async function contactFor(loc: string, ev: Pick<EventRow, 'platform' | 'from_id' | 'from_name' | 'from_username'>, alt?: string): Promise<{ id: string; created: boolean }> {
       const ch = channelOf(ev.platform);
-      const known = [ev.from_id, alt].filter(Boolean).map((x) => identityOf(loc, ch, x!)).find((x) => x && getContact(app, loc, x.contact_id));
+      const known = (await asyncFind((await asyncMap([ev.from_id, alt].filter(Boolean), (x) => identityOf(loc, ch, x!))), async (x) => x && (await getContact(app, loc, x.contact_id))));
       if (known) return { id: known.contact_id, created: false };
       const name = ev.from_username ? `@${ev.from_username}` : ev.from_name || `${CHANNEL_LABEL[ch]} contact`;
-      const c = upsertContact(app, loc, { name, ...(ev.from_username ? { custom: { instagram: `@${ev.from_username}` } } : {}) }, { source: 'Comment to DM', tags: [ch] }).contact;
-      for (const ext of new Set([ev.from_id, alt].filter(Boolean) as string[])) db.run('INSERT OR IGNORE INTO meta_identities (location_id, channel, external_id, contact_id, name, created_at) VALUES (?, ?, ?, ?, ?, ?)', loc, ch, ext, c.id, name.slice(0, 120), now());
+      const c = (await upsertContact(app, loc, { name, ...(ev.from_username ? { custom: { instagram: `@${ev.from_username}` } } : {}) }, { source: 'Comment to DM', tags: [ch] })).contact;
+      for (const ext of new Set([ev.from_id, alt].filter(Boolean) as string[])) await db.run('INSERT OR IGNORE INTO meta_identities (location_id, channel, external_id, contact_id, name, created_at) VALUES (?, ?, ?, ?, ?, ?)', loc, ch, ext, c.id, name.slice(0, 120), now());
       return { id: c.id, created: true };
     }
 
     /** The private reply shows up in the conversation like any other message. */
-    function recordOutbound(loc: string, contactId: string, ch: MetaChannel, body: string, providerId: string | null, source: string) {
-      const conversationId = getOrCreateConversation(app, loc, contactId);
+    async function recordOutbound(loc: string, contactId: string, ch: MetaChannel, body: string, providerId: string | null, source: string) {
+      const conversationId = (await getOrCreateConversation(app, loc, contactId));
       const msg = { id: id(), location_id: loc, conversation_id: conversationId, contact_id: contactId, channel: ch, direction: 'out', subject: '', body, status: 'sent', error: '', source, created_at: now(), provider_id: providerId, external_id: providerId ? externalId(ch, providerId) : null };
-      db.insert('messages', msg);
-      db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, body.replace(/\s+/g, ' ').slice(0, 140), conversationId);
+      await db.insert('messages', msg);
+      await db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', msg.created_at, body.replace(/\s+/g, ' ').slice(0, 140), conversationId);
     }
 
     // --- one matched comment ---------------------------------------------------------------------------------------------
-    const overLimit = (rule: Rule, exceptEvent: string) => {
+    const overLimit = async (rule: Rule, exceptEvent: string) => {
       const since = new Date(Date.now() - HOUR).toISOString();
-      const perRule = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM igc_events WHERE rule_id = ? AND created_at > ? AND id != ? AND status IN ('processing', 'done', 'failed')`, rule.id, since, exceptEvent)!.n;
+      const perRule = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM igc_events WHERE rule_id = ? AND created_at > ? AND id != ? AND status IN ('processing', 'done', 'failed')`, rule.id, since, exceptEvent))!.n;
       if (perRule >= rule.max_per_hour) return `Rule limit reached (${rule.max_per_hour} per hour)`;
-      const perAccount = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM igc_events WHERE location_id = ? AND created_at > ? AND dm_status = 'sent'`, rule.location_id, since)!.n;
+      const perAccount = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM igc_events WHERE location_id = ? AND created_at > ? AND dm_status = 'sent'`, rule.location_id, since))!.n;
       if (perAccount >= ACCOUNT_DMS_PER_HOUR) return `Account limit reached (${ACCOUNT_DMS_PER_HOUR} private replies per hour)`;
       return '';
     };
 
     async function startFlow(rule: Rule, contactId: string, data: Record<string, unknown>) {
       if (!rule.workflow_id) return;
-      const wf = db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', rule.workflow_id, rule.location_id);
+      const wf = (await db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', rule.workflow_id, rule.location_id));
       if (!wf || wf.status !== 'active') return;
       wf.steps = json(wf.steps, []);
       wf.trigger = json(wf.trigger, {});
       wf.settings = json(wf.settings, {});
-      const rid = startWorkflow(app, wf, contactId, { ...data, igcomment: data });
+      const rid = (await startWorkflow(app, wf, contactId, { ...data, igcomment: data }));
       if (rid) await processRun(app, rid);
     }
 
     /** Public reply (rotating text), private reply with link and buttons, contact, tags, workflow – each step on its own, so one failing never blocks the rest. */
     async function handle(eventId: string): Promise<void> {
-      if (!db.run(`UPDATE igc_events SET status = 'processing', attempts = attempts + 1 WHERE id = ? AND status = 'queued'`, eventId).changes) return;
-      const ev = db.get<EventRow>('SELECT * FROM igc_events WHERE id = ?', eventId)!;
+      if (!(await db.run(`UPDATE igc_events SET status = 'processing', attempts = attempts + 1 WHERE id = ? AND status = 'queued'`, eventId)).changes) return;
+      const ev = (await db.get<EventRow>('SELECT * FROM igc_events WHERE id = ?', eventId))!;
       const loc = ev.location_id;
-      const rule = ev.rule_id ? ruleOf(loc, ev.rule_id) : undefined;
-      const finish = (patch: Partial<EventRow>): void => void db.update('igc_events', ev.id, { ...patch, done_at: now() });
+      const rule = ev.rule_id ? (await ruleOf(loc, ev.rule_id)) : undefined;
+      const finish = async (patch: Partial<EventRow>): Promise<void> => void (await db.update('igc_events', ev.id, { ...patch, done_at: now() }));
       if (!rule) return finish({ status: 'skipped', error: 'Rule no longer exists' });
-      const limited = overLimit(rule, ev.id);
+      const limited = (await overLimit(rule, ev.id));
       if (limited) {
-        db.run('UPDATE igc_events SET status = ? WHERE id = ?', 'rate_limited', ev.id);
-        return finish({ status: 'rate_limited', error: limited });
+        await db.run('UPDATE igc_events SET status = ? WHERE id = ?', 'rate_limited', ev.id);
+        return (await finish({ status: 'rate_limited', error: limited }));
       }
       const ch = channelOf(ev.platform);
       const errors: string[] = [];
@@ -218,7 +219,7 @@ export const igCommentsModule: Module = {
       let recipient = '';
       let providerId: string | null = null;
       const content = dmContent(rule);
-      const repeat = rule.once_per_person && db.get(`SELECT 1 FROM igc_events WHERE location_id = ? AND rule_id = ? AND from_id = ? AND dm_status = 'sent' AND id != ?`, loc, rule.id, ev.from_id, ev.id);
+      const repeat = rule.once_per_person && (await db.get(`SELECT 1 FROM igc_events WHERE location_id = ? AND rule_id = ? AND from_id = ? AND dm_status = 'sent' AND id != ?`, loc, rule.id, ev.from_id, ev.id));
       if (repeat) dm = 'skipped';
       else {
         try {
@@ -234,7 +235,7 @@ export const igCommentsModule: Module = {
       let publicStatus = '';
       if (rule.public_replies.length) {
         const text = replyAt(rule.public_replies, rule.reply_index);
-        db.run('UPDATE igc_rules SET reply_index = reply_index + 1 WHERE id = ?', rule.id);
+        await db.run('UPDATE igc_rules SET reply_index = reply_index + 1 WHERE id = ?', rule.id);
         try {
           await kit()!.graph(loc, ch, 'POST', ev.platform === 'instagram' ? `${ev.comment_id}/replies` : `${ev.comment_id}/comments`, { message: text });
           publicStatus = 'sent';
@@ -244,7 +245,7 @@ export const igCommentsModule: Module = {
         }
       }
       // the person becomes a contact whatever happened to the messages
-      const c = contactFor(loc, ev, recipient);
+      const c = (await contactFor(loc, ev, recipient));
       if (rule.tags.length) addTags(app, loc, c.id, rule.tags);
       if (dm === 'sent') recordOutbound(loc, c.id, ch, describeButtons(content.text, content.buttons), providerId, 'Comment to DM');
       logActivity(app, loc, c.id, 'igcomment.matched', `${CHANNEL_LABEL[ch]} comment “${ev.text.slice(0, 80)}” matched ${rule.name}${dm === 'sent' ? ' – direct message sent' : dm === 'failed' ? ' – direct message failed' : ''}`);
@@ -255,8 +256,8 @@ export const igCommentsModule: Module = {
     }
 
     // --- the webhook ---------------------------------------------------------------------------------------------------
-    function pickRule(loc: string, ev: { platform: 'instagram' | 'facebook'; mediaId: string; text: string }): { rule: Rule; keyword: string } | undefined {
-      const list = rulesOf(loc).filter((r) => r.enabled && r.kind === 'comment' && appliesTo(r, ev));
+    async function pickRule(loc: string, ev: { platform: 'instagram' | 'facebook'; mediaId: string; text: string }): Promise<{ rule: Rule; keyword: string } | undefined> {
+      const list = (await rulesOf(loc)).filter((r) => r.enabled && r.kind === 'comment' && appliesTo(r, ev));
       // a rule for one post beats a rule for all posts, then priority and age
       list.sort((a, b) => Number(b.scope === 'post') - Number(a.scope === 'post') || b.priority - a.priority);
       for (const rule of list) {
@@ -266,20 +267,20 @@ export const igCommentsModule: Module = {
       return undefined;
     }
 
-    function intake(hookLoc: string, secret: string, c: CommentEvent): string | undefined {
+    async function intake(hookLoc: string, secret: string, c: CommentEvent): Promise<string | undefined> {
       const k = kit();
       if (!k) return undefined;
       const loc = k.accountFor(hookLoc, secret, channelOf(c.platform), c.accountId);
       if (!loc) return undefined;
       // our own answers come back as comments of the account itself
       if (c.fromId === c.accountId) return undefined;
-      const hit = pickRule(loc, { platform: c.platform, mediaId: c.mediaId, text: c.text });
+      const hit = (await pickRule(loc, { platform: c.platform, mediaId: c.mediaId, text: c.text }));
       if (!hit) return undefined;
       const eid = id();
-      const fresh = db.run(
+      const fresh = (await db.run(
         `INSERT OR IGNORE INTO igc_events (id, location_id, rule_id, platform, kind, comment_id, media_id, from_id, from_name, from_username, text, keyword, status, created_at) VALUES (?, ?, ?, ?, 'comment', ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
         eid, loc, hit.rule.id, c.platform, c.commentId, c.mediaId, c.fromId, c.fromName, c.fromUsername, c.text, hit.keyword, now(),
-      ).changes;
+      )).changes;
       return fresh ? eid : undefined;
     }
 
@@ -288,13 +289,13 @@ export const igCommentsModule: Module = {
       async ({ payload, secret, locationId }: { payload: any; secret: string; locationId: string }) => {
         const jobs: Promise<void>[] = [];
         for (const c of parseComments(payload)) {
-          const eid = intake(locationId, secret, c);
-          if (eid) jobs.push(handle(eid).catch((e) => void db.run(`UPDATE igc_events SET status = 'failed', error = ? WHERE id = ?`, String((e as Error).message).slice(0, 300), eid)));
+          const eid = (await intake(locationId, secret, c));
+          if (eid) jobs.push(handle(eid).catch(async (e) => void (await db.run(`UPDATE igc_events SET status = 'failed', error = ? WHERE id = ?`, String((e as Error).message).slice(0, 300), eid))));
         }
         // Story replies: the message itself arrives through the normal channel code; remember which of them answer a story.
         for (const s of parseStoryReplies(payload)) {
           const loc = kit()?.accountFor(locationId, secret, 'instagram', s.accountId);
-          if (loc && s.fromId !== s.accountId && !db.get('SELECT 1 FROM messages WHERE location_id = ? AND external_id = ?', loc, externalId('instagram', s.mid))) db.run('INSERT OR IGNORE INTO igc_story_pending (location_id, external_id, story_id, text, from_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', loc, externalId('instagram', s.mid), s.storyId, s.text, s.fromId, now());
+          if (loc && s.fromId !== s.accountId && !(await db.get('SELECT 1 FROM messages WHERE location_id = ? AND external_id = ?', loc, externalId('instagram', s.mid)))) await db.run('INSERT OR IGNORE INTO igc_story_pending (location_id, external_id, story_id, text, from_id, created_at) VALUES (?, ?, ?, ?, ?, ?)', loc, externalId('instagram', s.mid), s.storyId, s.text, s.fromId, now());
         }
         // Meta wants an answer within seconds: what takes longer carries on in the background (and a sweeper picks up what got stuck).
         if (jobs.length) await Promise.race([Promise.all(jobs), new Promise((r) => setTimeout(r, 8000))]);
@@ -305,24 +306,24 @@ export const igCommentsModule: Module = {
     app.events.on('message.inbound', async (e) => {
       const m = e.data.message;
       if (m?.channel !== 'instagram' || !m.external_id || !e.data.contactId) return;
-      const pending = db.get<any>('SELECT * FROM igc_story_pending WHERE location_id = ? AND external_id = ?', e.locationId, m.external_id);
+      const pending = (await db.get<any>('SELECT * FROM igc_story_pending WHERE location_id = ? AND external_id = ?', e.locationId, m.external_id));
       if (!pending) return;
-      db.run('DELETE FROM igc_story_pending WHERE location_id = ? AND external_id = ?', e.locationId, m.external_id);
-      const rules = rulesOf(e.locationId).filter((r) => r.enabled && r.kind === 'story_reply');
+      await db.run('DELETE FROM igc_story_pending WHERE location_id = ? AND external_id = ?', e.locationId, m.external_id);
+      const rules = (await rulesOf(e.locationId)).filter((r) => r.enabled && r.kind === 'story_reply');
       const rule = rules.map((r) => ({ r, k: matchKeyword(r, pending.text) })).find((x) => x.k);
       if (!rule) return;
       const commentId = `story:${String(m.external_id).slice(3)}`;
-      const contact = getContact(app, e.locationId, e.data.contactId);
+      const contact = (await getContact(app, e.locationId, e.data.contactId));
       const eid = id();
-      const fresh = db.run(
+      const fresh = (await db.run(
         `INSERT OR IGNORE INTO igc_events (id, location_id, rule_id, platform, kind, comment_id, media_id, from_id, from_name, from_username, text, keyword, status, contact_id, created_at) VALUES (?, ?, ?, 'instagram', 'story_reply', ?, ?, ?, ?, '', ?, ?, 'processing', ?, ?)`,
         eid, e.locationId, rule.r.id, commentId, pending.story_id, pending.from_id, contact?.first_name ?? '', pending.text, rule.k, contact?.id ?? null, now(),
-      ).changes;
+      )).changes;
       if (!fresh) return;
-      const limited = overLimit(rule.r, eid);
-      const finish = (patch: Record<string, unknown>): void => void db.update('igc_events', eid, { ...patch, done_at: now() });
+      const limited = (await overLimit(rule.r, eid));
+      const finish = async (patch: Record<string, unknown>): Promise<void> => void (await db.update('igc_events', eid, { ...patch, done_at: now() }));
       if (limited) return finish({ status: 'rate_limited', error: limited });
-      if (rule.r.once_per_person && db.get(`SELECT 1 FROM igc_events WHERE location_id = ? AND rule_id = ? AND from_id = ? AND dm_status = 'sent' AND id != ?`, e.locationId, rule.r.id, pending.from_id, eid)) return finish({ status: 'done', dm_status: 'skipped' });
+      if (rule.r.once_per_person && (await db.get(`SELECT 1 FROM igc_events WHERE location_id = ? AND rule_id = ? AND from_id = ? AND dm_status = 'sent' AND id != ?`, e.locationId, rule.r.id, pending.from_id, eid))) return finish({ status: 'done', dm_status: 'skipped' });
       const content = dmContent(rule.r);
       let dm = 'sent';
       let error = '';
@@ -342,29 +343,29 @@ export const igCommentsModule: Module = {
 
     // Comments whose handling was cut off (restart, slow Meta) are tried again a few times; old story hints are dropped.
     app.onTick(async () => {
-      for (const r of db.all<{ id: string; attempts: number }>(`SELECT id, attempts FROM igc_events WHERE status = 'queued' AND created_at < ? AND created_at > ? LIMIT 20`, new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() - 6 * 24 * HOUR).toISOString())) {
-        if (r.attempts >= 3) db.run(`UPDATE igc_events SET status = 'failed', error = 'Nach drei Versuchen aufgegeben' WHERE id = ?`, r.id);
+      for (const r of (await db.all<{ id: string; attempts: number }>(`SELECT id, attempts FROM igc_events WHERE status = 'queued' AND created_at < ? AND created_at > ? LIMIT 20`, new Date(Date.now() - 60_000).toISOString(), new Date(Date.now() - 6 * 24 * HOUR).toISOString()))) {
+        if (r.attempts >= 3) await db.run(`UPDATE igc_events SET status = 'failed', error = 'Nach drei Versuchen aufgegeben' WHERE id = ?`, r.id);
         else await handle(r.id).catch(() => undefined);
       }
-      db.run(`UPDATE igc_events SET status = 'failed', error = 'Abgebrochen (Neustart?)' WHERE status = 'processing' AND created_at < ?`, new Date(Date.now() - 10 * 60_000).toISOString());
-      db.run('DELETE FROM igc_story_pending WHERE created_at < ?', new Date(Date.now() - 864e5).toISOString());
-      db.run('DELETE FROM igc_events WHERE created_at < ?', new Date(Date.now() - 90 * 864e5).toISOString());
+      await db.run(`UPDATE igc_events SET status = 'failed', error = 'Abgebrochen (Neustart?)' WHERE status = 'processing' AND created_at < ?`, new Date(Date.now() - 10 * 60_000).toISOString());
+      await db.run('DELETE FROM igc_story_pending WHERE created_at < ?', new Date(Date.now() - 864e5).toISOString());
+      await db.run('DELETE FROM igc_events WHERE created_at < ?', new Date(Date.now() - 90 * 864e5).toISOString());
     });
 
     // --- admin API -----------------------------------------------------------------------------------------------------------
-    const ruleOut = (r: Rule) => {
-      const s = db.get<any>(`SELECT COUNT(*) AS total, SUM(dm_status = 'sent') AS dms, SUM(public_status = 'sent') AS replies, SUM(status = 'failed') AS failed, MAX(created_at) AS last_at FROM igc_events WHERE rule_id = ?`, r.id)!;
+    const ruleOut = async (r: Rule) => {
+      const s = (await db.get<any>(`SELECT COUNT(*) AS total, SUM(dm_status = 'sent') AS dms, SUM(public_status = 'sent') AS replies, SUM(status = 'failed') AS failed, MAX(created_at) AS last_at FROM igc_events WHERE rule_id = ?`, r.id))!;
       return { ...r, once_per_person: !!r.once_per_person, stats: { matches: Number(s.total) || 0, dms: Number(s.dms) || 0, replies: Number(s.replies) || 0, failed: Number(s.failed) || 0, last_at: s.last_at ?? null } };
     };
-    const checkRefs = (loc: string, f: RuleInput) => {
-      if (f.workflow_id && !db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', f.workflow_id, loc)) throw bad('Workflow not found');
+    const checkRefs = async (loc: string, f: RuleInput) => {
+      if (f.workflow_id && !(await db.get('SELECT 1 FROM workflows WHERE id = ? AND location_id = ?', f.workflow_id, loc))) throw bad('Workflow not found');
     };
     const onceFrom = (b: any, cur?: Rule) => (b?.once_per_person === undefined ? (cur ? cur.once_per_person : 1) : b.once_per_person ? 1 : 0);
 
-    router.get('/api/ig-comments/status', 'location', (ctx) => {
+    router.get('/api/ig-comments/status', 'location', async (ctx) => {
       const ids = kit()?.ids(ctx.locationId);
       const since = new Date(Date.now() - 7 * 24 * HOUR).toISOString();
-      const c = db.get<any>(`SELECT COUNT(*) AS total, SUM(dm_status = 'sent') AS dms, SUM(status = 'failed') AS failed, SUM(status = 'rate_limited') AS limited FROM igc_events WHERE location_id = ? AND created_at > ?`, ctx.locationId, since)!;
+      const c = (await db.get<any>(`SELECT COUNT(*) AS total, SUM(dm_status = 'sent') AS dms, SUM(status = 'failed') AS failed, SUM(status = 'rate_limited') AS limited FROM igc_events WHERE location_id = ? AND created_at > ?`, ctx.locationId, since))!;
       return {
         instagram: { configured: !!ids?.instagram, account_id: ids?.ig_account_id ?? '', username: ids?.ig_username ?? '' },
         facebook: { configured: !!ids?.messenger, page_id: ids?.page_id ?? '', page_name: ids?.page_name ?? '' },
@@ -376,30 +377,30 @@ export const igCommentsModule: Module = {
         limits: { account_dms_per_hour: ACCOUNT_DMS_PER_HOUR },
       };
     });
-    router.get('/api/ig-comments/rules', 'location', (ctx) => rulesOf(ctx.locationId).map(ruleOut));
-    router.post('/api/ig-comments/rules', 'location', (ctx) => {
+    router.get('/api/ig-comments/rules', 'location', async (ctx) => (await asyncMap((await rulesOf(ctx.locationId)), ruleOut)));
+    router.post('/api/ig-comments/rules', 'location', async (ctx) => {
       const f = cleanRule(ctx.body);
       checkRefs(ctx.locationId, f);
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM igc_rules WHERE location_id = ?', ctx.locationId)!.n >= 100) throw bad('At most 100 rules per sub-account');
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM igc_rules WHERE location_id = ?', ctx.locationId))!.n >= 100) throw bad('At most 100 rules per sub-account');
       const row = { id: id(), location_id: ctx.locationId, ...f, once_per_person: onceFrom(ctx.body), reply_index: 0, enabled: f.enabled ? 1 : 0, created_at: now(), updated_at: now() };
-      db.insert('igc_rules', row);
-      return ruleOut(ruleOf(ctx.locationId, row.id)!);
+      await db.insert('igc_rules', row);
+      return ruleOut((await ruleOf(ctx.locationId, row.id))!);
     });
-    router.post('/api/ig-comments/test', 'location', (ctx) => {
+    router.post('/api/ig-comments/test', 'location', async (ctx) => {
       const platform = ctx.body?.platform === 'facebook' ? 'facebook' : 'instagram';
-      const hit = pickRule(ctx.locationId, { platform, mediaId: clip(ctx.body?.media_id, 80), text: String(ctx.body?.text ?? '') });
+      const hit = (await pickRule(ctx.locationId, { platform, mediaId: clip(ctx.body?.media_id, 80), text: String(ctx.body?.text ?? '') }));
       if (!hit) return { match: false };
       const content = dmContent(hit.rule);
       return { match: true, rule: { id: hit.rule.id, name: hit.rule.name }, keyword: hit.keyword, public_reply: replyAt(hit.rule.public_replies, hit.rule.reply_index), dm: { text: content.text, buttons: content.buttons }, tags: hit.rule.tags, workflow_id: hit.rule.workflow_id };
     });
-    router.get('/api/ig-comments/events', 'location', (ctx) => {
+    router.get('/api/ig-comments/events', 'location', async (ctx) => {
       const where = ['e.location_id = ?'];
       const args: any[] = [ctx.locationId];
       for (const [k, col] of [['rule_id', 'e.rule_id'], ['status', 'e.status']] as const) {
         const v = ctx.query.get(k);
         if (v) (where.push(`${col} = ?`), args.push(v));
       }
-      return db.all<any>(`SELECT e.*, r.name AS rule_name FROM igc_events e LEFT JOIN igc_rules r ON r.id = e.rule_id WHERE ${where.join(' AND ')} ORDER BY e.created_at DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 50, 300));
+      return (await db.all<any>(`SELECT e.*, r.name AS rule_name FROM igc_events e LEFT JOIN igc_rules r ON r.id = e.rule_id WHERE ${where.join(' AND ')} ORDER BY e.created_at DESC LIMIT ?`, ...args, clampLimit(ctx.query.get('limit'), 50, 300)));
     });
     /** The account's recent posts, reels and Facebook posts – to pick one for a rule. */
     router.get('/api/ig-comments/media', 'location', async (ctx) => {
@@ -437,24 +438,24 @@ export const igCommentsModule: Module = {
         }
       }
       if (!Object.keys(res).length) throw bad('Neither Facebook page nor Instagram account is set up (Settings → Channels)');
-      auditLog(app, ctx, ctx.locationId, 'igcomments.subscribe', `Webhook subscription for comments set (${Object.entries(res).map(([k, v]) => `${k}: ${v.ok ? 'ok' : 'error'}`).join(', ')})`);
+      await auditLog(app, ctx, ctx.locationId, 'igcomments.subscribe', `Webhook subscription for comments set (${Object.entries(res).map(([k, v]) => `${k}: ${v.ok ? 'ok' : 'error'}`).join(', ')})`);
       return { results: res };
     });
-    const mustRule = (ctx: Ctx) => {
-      const r = ruleOf(ctx.locationId, ctx.params.id);
+    const mustRule = async (ctx: Ctx) => {
+      const r = (await ruleOf(ctx.locationId, ctx.params.id));
       if (!r) throw notFound('Rule not found');
       return r;
     };
-    router.patch('/api/ig-comments/rules/:id', 'location', (ctx) => {
-      const cur = mustRule(ctx);
+    router.patch('/api/ig-comments/rules/:id', 'location', async (ctx) => {
+      const cur = (await mustRule(ctx));
       const f = cleanRule(ctx.body, cur);
       checkRefs(ctx.locationId, f);
-      db.update('igc_rules', cur.id, { ...f, once_per_person: onceFrom(ctx.body, cur), enabled: f.enabled ? 1 : 0, updated_at: now() }, ctx.locationId);
-      return ruleOut(ruleOf(ctx.locationId, cur.id)!);
+      await db.update('igc_rules', cur.id, { ...f, once_per_person: onceFrom(ctx.body, cur), enabled: f.enabled ? 1 : 0, updated_at: now() }, ctx.locationId);
+      return ruleOut((await ruleOf(ctx.locationId, cur.id))!);
     });
-    router.delete('/api/ig-comments/rules/:id', 'location', (ctx) => {
-      const r = mustRule(ctx);
-      db.run('DELETE FROM igc_rules WHERE id = ?', r.id);
+    router.delete('/api/ig-comments/rules/:id', 'location', async (ctx) => {
+      const r = (await mustRule(ctx));
+      await db.run('DELETE FROM igc_rules WHERE id = ?', r.id);
       return { ok: true };
     });
 

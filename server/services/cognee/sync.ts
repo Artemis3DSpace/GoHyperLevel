@@ -1,3 +1,4 @@
+import { asyncReduce } from '../../core/async.js';
 import { createHash } from 'node:crypto';
 import type { App } from '../../core/app.js';
 import { id, now } from '../../core/util.js';
@@ -54,7 +55,7 @@ export interface CycleReport {
   more: boolean;
 }
 
-const audit = (app: App, locationId: string, action: string, summary: string) => app.services.audit?.({ action, locationId, actor: 'Wissensgedächtnis', summary: summary.slice(0, 400) });
+const audit = async (app: App, locationId: string, action: string, summary: string) => (await app.services.audit?.({ action, locationId, actor: 'Wissensgedächtnis', summary: summary.slice(0, 400) }));
 
 const WHY: Record<DeletionReason, string> = {
   erasure: 'DSGVO-Löschung',
@@ -67,20 +68,20 @@ const WHY: Record<DeletionReason, string> = {
 // --- one type ---------------------------------------------------------------------------------------------------------------
 
 /** Rows after the cursor across the kinds of a type, oldest first. */
-function nextRows(app: App, loc: string, type: CogneeType, st: StateRow, limit: number): { kind: string; row: Row }[] {
+async function nextRows(app: App, loc: string, type: CogneeType, st: StateRow, limit: number): Promise<{ kind: string; row: Row }[]> {
   const out: { kind: string; row: Row }[] = [];
   for (const k of kindsOf(type)) {
     const cur = st.cursor[k.key] ?? { at: '', id: '' };
-    for (const row of k.next(app, loc, cur, limit)) out.push({ kind: k.key, row });
+    for (const row of (await k.next(app, loc, cur, limit))) out.push({ kind: k.key, row });
   }
   return out.sort((a, b) => (a.row.at < b.row.at ? -1 : a.row.at > b.row.at ? 1 : a.row.rid < b.row.rid ? -1 : 1)).slice(0, limit);
 }
 
 /** Removes the mapping of a record and queues its data item for deletion (one transaction). */
-export function dropItem(app: App, it: { id: string; location_id: string; type: CogneeType; data_id: string }, datasetId: string, reason: DeletionReason) {
-  app.db.tx(() => {
+export async function dropItem(app: App, it: { id: string; location_id: string; type: CogneeType; data_id: string }, datasetId: string, reason: DeletionReason) {
+  await app.db.tx(async () => {
     if (datasetId) queueDeletion(app, { locationId: it.location_id, type: it.type, datasetId, dataId: it.data_id, reason });
-    app.db.run('DELETE FROM cognee_items WHERE id = ?', it.id);
+    await app.db.run('DELETE FROM cognee_items WHERE id = ?', it.id);
   });
 }
 
@@ -90,14 +91,14 @@ const lastReconcile = new Map<string, number>();
 const yieldLoop = () => new Promise<void>((r) => setImmediate(r));
 
 /** Mapped records that do not exist (or are not shared) any more: queued for deletion. No network – safe to run any time. */
-export function reconcile(app: App, locationId: string, type: CogneeType): number {
+export async function reconcile(app: App, locationId: string, type: CogneeType): Promise<number> {
   lastReconcile.set(`${locationId}:${type}`, clock(app));
-  const datasetId = getState(app, locationId, type).dataset_id;
+  const datasetId = (await getState(app, locationId, type)).dataset_id;
   let n = 0;
   for (const k of kindsOf(type)) {
     for (;;) {
-      const gone = app.db.all<any>(`SELECT i.* FROM cognee_items i WHERE i.location_id = ? AND i.type = ? AND i.kind = ? AND NOT EXISTS (${k.alive}) LIMIT 200`, locationId, type, k.key);
-      for (const it of gone) dropItem(app, it, datasetId, 'record_deleted');
+      const gone = (await app.db.all<any>(`SELECT i.* FROM cognee_items i WHERE i.location_id = ? AND i.type = ? AND i.kind = ? AND NOT EXISTS (${k.alive}) LIMIT 200`, locationId, type, k.key));
+      for (const it of gone) await dropItem(app, it, datasetId, 'record_deleted');
       n += gone.length;
       if (gone.length < 200) break;
     }
@@ -105,7 +106,7 @@ export function reconcile(app: App, locationId: string, type: CogneeType): numbe
   return n;
 }
 
-export const reconcileAll = (app: App, locationId: string) => TYPES.reduce((n, t) => n + reconcile(app, locationId, t), 0);
+export const reconcileAll = async (app: App, locationId: string) => (await asyncReduce(TYPES, async (n, t) => n + (await reconcile(app, locationId, t)), 0));
 
 /** The scheduler's version: throttled, and it lets requests through between the types (large sub-accounts have many mapped records). */
 async function reconcileLater(app: App, locationId: string, type: CogneeType, background: boolean): Promise<number> {
@@ -121,11 +122,11 @@ async function pushRow(app: App, client: LocationClient, st: StateRow, settings:
   const type = st.type;
   const loc = client.locationId;
   const kind = kindOf(type, kindKey)!;
-  const existing = getItem(app, loc, type, kind.key, row.rid);
-  const built = kind.build(app, loc, row);
+  const existing = (await getItem(app, loc, type, kind.key, row.rid));
+  const built = (await kind.build(app, loc, row));
   if (!built) {
     if (existing) {
-      dropItem(app, existing, st.dataset_id, 'record_deleted');
+      await dropItem(app, existing, st.dataset_id, 'record_deleted');
       rep.removed++;
     }
     return;
@@ -139,18 +140,18 @@ async function pushRow(app: App, client: LocationClient, st: StateRow, settings:
   const hash = sha(text);
   if (existing && existing.content_hash === hash) {
     // Same text (a status change, a touched row): remember the new revision, send nothing.
-    app.db.run('UPDATE cognee_items SET source_rev = ?, contact_id = ?, parent_id = ? WHERE id = ?', row.at, built.contactId ?? null, built.parentId ?? null, existing.id);
+    await app.db.run('UPDATE cognee_items SET source_rev = ?, contact_id = ?, parent_id = ? WHERE id = ?', row.at, built.contactId ?? null, built.parentId ?? null, existing.id);
     return;
   }
   const dataId = await client.add(ds, text, `${type}:${kind.key}:${row.rid}`);
-  app.db.tx(() => {
+  await app.db.tx(async () => {
     const at = now();
     if (existing) {
-      app.db.run('UPDATE cognee_items SET data_id = ?, content_hash = ?, source_rev = ?, contact_id = ?, parent_id = ?, chars = ?, synced_at = ? WHERE id = ?', dataId, hash, row.at, built.contactId ?? null, built.parentId ?? null, text.length, at, existing.id);
+      await app.db.run('UPDATE cognee_items SET data_id = ?, content_hash = ?, source_rev = ?, contact_id = ?, parent_id = ?, chars = ?, synced_at = ? WHERE id = ?', dataId, hash, row.at, built.contactId ?? null, built.parentId ?? null, text.length, at, existing.id);
       // The previous version goes after the next graph build (so the record never disappears from search in between).
       if (existing.data_id !== dataId) queueDeletion(app, { locationId: loc, type, datasetId: ds.id, dataId: existing.data_id, reason: 'stale', afterCognify: true });
     } else {
-      app.db.insert('cognee_items', { id: id(), location_id: loc, type, kind: kind.key, record_id: row.rid, parent_id: built.parentId ?? null, contact_id: built.contactId ?? null, data_id: dataId, content_hash: hash, source_rev: row.at, chars: text.length, synced_at: at });
+      await app.db.insert('cognee_items', { id: id(), location_id: loc, type, kind: kind.key, record_id: row.rid, parent_id: built.parentId ?? null, contact_id: built.contactId ?? null, data_id: dataId, content_hash: hash, source_rev: row.at, chars: text.length, synced_at: at });
     }
     // Cognee gave back an item that was waiting for deletion (a text that came back): keep it.
     cancelDeletion(app, loc, type, dataId);
@@ -190,7 +191,7 @@ async function syncType(app: App, acct: Account, settings: CogneeSettings, type:
   const loc = acct.client.locationId;
   const client = acct.client;
   const rep: TypeReport = { type, added: 0, updated: 0, removed: 0, skipped: 0, redacted: { ...NO_REDACTION }, more: false };
-  const st = getState(app, loc, type);
+  const st = (await getState(app, loc, type));
   if (st.next_attempt_at && Date.parse(st.next_attempt_at) > clock(app)) return { ...rep, waiting: true, more: false };
   if (full || !st.last_full_at || clock(app) - Date.parse(st.last_full_at) > FULL_RESCAN_MS) {
     // A full pass: every record is looked at again, unchanged texts are skipped by their hash.
@@ -207,14 +208,14 @@ async function syncType(app: App, acct: Account, settings: CogneeSettings, type:
     if (!ds) {
       // First run, or the dataset was removed on the server: its items are gone with it – start again.
       if (st.dataset_id) {
-        app.db.run('DELETE FROM cognee_items WHERE location_id = ? AND type = ?', loc, type);
+        await app.db.run('DELETE FROM cognee_items WHERE location_id = ? AND type = ?', loc, type);
         st.cursor = {};
       }
       ds = await client.dataset(type, true);
       st.dataset_id = ds!.id;
     }
     for (;;) {
-      const rows = nextRows(app, loc, type, st, BATCH);
+      const rows = (await nextRows(app, loc, type, st, BATCH));
       for (const { kind, row } of rows) {
         try {
           await pushRow(app, client, st, settings, ds!, kind, row, rep);
@@ -264,14 +265,14 @@ async function syncType(app: App, acct: Account, settings: CogneeSettings, type:
 // --- the deletion queue -----------------------------------------------------------------------------------------------------
 
 export async function processDeletions(app: App, locationId: string): Promise<number> {
-  const acct = accountFor(app, locationId);
+  const acct = (await accountFor(app, locationId));
   if (!acct) return 0;
   const t = clock(app);
-  const rows = app.db.all<any>('SELECT * FROM cognee_deletions WHERE location_id = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY created_at LIMIT 100', locationId, iso(t));
+  const rows = (await app.db.all<any>('SELECT * FROM cognee_deletions WHERE location_id = ? AND (next_attempt_at IS NULL OR next_attempt_at <= ?) ORDER BY created_at LIMIT 100', locationId, iso(t)));
   const done = new Map<string, number>();
   for (const row of rows) {
     if (row.after_cognify) {
-      const st = getState(app, locationId, row.type);
+      const st = (await getState(app, locationId, row.type));
       if (st.phase === 'cognify' || st.dirty) continue;
     }
     try {
@@ -281,13 +282,13 @@ export async function processDeletions(app: App, locationId: string): Promise<nu
         if (row.data_id) await acct.client.deleteData(ds, row.data_id);
         else await acct.client.deleteDataset(ds);
       }
-      app.db.run('DELETE FROM cognee_deletions WHERE id = ?', row.id);
+      await app.db.run('DELETE FROM cognee_deletions WHERE id = ?', row.id);
       const key = `${row.reason}|${row.data_id ? 'item' : 'dataset'}|${row.type}`;
       done.set(key, (done.get(key) ?? 0) + 1);
     } catch (e) {
       const attempts = row.attempts + 1;
       const wait = attempts > DELETION_FAST_TRIES ? 864e5 : Math.max(backoffMs(attempts), (e instanceof CogneeError ? e.retryAfterMs : 0) || 0);
-      app.db.run('UPDATE cognee_deletions SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?', attempts, iso(t + wait), (e as Error).message.slice(0, 300), row.id);
+      await app.db.run('UPDATE cognee_deletions SET attempts = ?, next_attempt_at = ?, last_error = ? WHERE id = ?', attempts, iso(t + wait), (e as Error).message.slice(0, 300), row.id);
       if (e instanceof CogneeError && e.upstream === 404) acct.client.forget();
     }
   }
@@ -295,10 +296,10 @@ export async function processDeletions(app: App, locationId: string): Promise<nu
   for (const [key, n] of done) {
     const [reason, what, type] = key.split('|') as [DeletionReason, string, CogneeType];
     total += n;
-    audit(app, locationId, 'cognee.delete', what === 'dataset' ? `Alle Daten „${CATALOG[type].label}“ in Cognee gelöscht (${WHY[reason]})` : `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} „${CATALOG[type].label}“ in Cognee gelöscht (${WHY[reason]})`);
+    await audit(app, locationId, 'cognee.delete', what === 'dataset' ? `Alle Daten „${CATALOG[type].label}“ in Cognee gelöscht (${WHY[reason]})` : `${n} ${n === 1 ? 'Eintrag' : 'Einträge'} „${CATALOG[type].label}“ in Cognee gelöscht (${WHY[reason]})`);
   }
   // A deleted sub-account's own login goes once its data is gone.
-  if (!app.db.get('SELECT 1 FROM locations WHERE id = ?', locationId) && !app.db.get('SELECT 1 FROM cognee_deletions WHERE location_id = ?', locationId)) app.db.run('DELETE FROM cognee_accounts WHERE location_id = ?', locationId);
+  if (!(await app.db.get('SELECT 1 FROM locations WHERE id = ?', locationId)) && !(await app.db.get('SELECT 1 FROM cognee_deletions WHERE location_id = ?', locationId))) await app.db.run('DELETE FROM cognee_accounts WHERE location_id = ?', locationId);
   return total;
 }
 
@@ -306,12 +307,12 @@ export async function processDeletions(app: App, locationId: string): Promise<nu
 
 export async function syncCycle(app: App, locationId: string, opts: { full?: boolean; background?: boolean } = {}): Promise<CycleReport> {
   const out: CycleReport = { locationId, types: [], deleted: 0, more: false };
-  const settings = getSettings(app, locationId);
+  const settings = (await getSettings(app, locationId));
   const active = activeTypes(settings);
   // Records that vanished are noted first – needs no server. (Types that are on do it in their own step.)
   const bg = !!opts.background;
   for (const t of TYPES) if (!active.includes(t)) await reconcileLater(app, locationId, t, bg);
-  const acct = accountFor(app, locationId);
+  const acct = (await accountFor(app, locationId));
   if (!acct) {
     for (const t of active) await reconcileLater(app, locationId, t, bg);
     return { ...out, skipped: 'no_connection' };
@@ -326,7 +327,7 @@ export async function syncCycle(app: App, locationId: string, opts: { full?: boo
       out.more ||= rep.more;
       const parts = [rep.added && `${rep.added} neu`, rep.updated && `${rep.updated} geändert`, rep.removed && `${rep.removed} entfernt`, rep.skipped && `${rep.skipped} abgelehnt`].filter(Boolean);
       const red = rep.redacted.email + rep.redacted.phone + rep.redacted.iban;
-      if (parts.length) audit(app, locationId, 'cognee.push', `${CATALOG[type].label}: ${parts.join(', ')}${red ? ` – ${red} Angaben (E-Mail/Telefon/IBAN) unkenntlich gemacht` : ''}`);
+      if (parts.length) await audit(app, locationId, 'cognee.push', `${CATALOG[type].label}: ${parts.join(', ')}${red ? ` – ${red} Angaben (E-Mail/Telefon/IBAN) unkenntlich gemacht` : ''}`);
     }
   }
   out.deleted = await processDeletions(app, locationId);
@@ -337,34 +338,34 @@ export async function syncCycle(app: App, locationId: string, opts: { full?: boo
 // --- erasure and purge ----------------------------------------------------------------------------------------------------------
 
 /** Queues the removal of everything the memory holds about one contact (called inside the erase transaction; nothing is sent here). */
-export function queueContactErasure(app: App, locationId: string, contactId: string): number {
-  const items = app.db.all<any>('SELECT * FROM cognee_items WHERE location_id = ? AND contact_id = ?', locationId, contactId);
+export async function queueContactErasure(app: App, locationId: string, contactId: string): Promise<number> {
+  const items = (await app.db.all<any>('SELECT * FROM cognee_items WHERE location_id = ? AND contact_id = ?', locationId, contactId));
   for (const it of items) {
-    const datasetId = getState(app, locationId, it.type).dataset_id;
+    const datasetId = (await getState(app, locationId, it.type)).dataset_id;
     if (datasetId) queueDeletion(app, { locationId, type: it.type, datasetId, dataId: it.data_id, reason: 'erasure' });
     // A queued replacement of this contact's data goes with it.
-    app.db.run('DELETE FROM cognee_items WHERE id = ?', it.id);
+    await app.db.run('DELETE FROM cognee_items WHERE id = ?', it.id);
   }
   return items.length;
 }
 
 /** "Daten in Cognee löschen": the dataset of each type goes (with everything in it), the mapping and sync position are reset. */
-export function queuePurge(app: App, locationId: string, types: CogneeType[]): { types: CogneeType[]; items: number } {
+export async function queuePurge(app: App, locationId: string, types: CogneeType[]): Promise<{ types: CogneeType[]; items: number }> {
   let items = 0;
   const done: CogneeType[] = [];
-  app.db.tx(() => {
+  await app.db.tx(async () => {
     for (const type of types) {
-      const st = getState(app, locationId, type);
-      items += app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cognee_items WHERE location_id = ? AND type = ?', locationId, type)!.n;
+      const st = (await getState(app, locationId, type));
+      items += (await app.db.get<{ n: number }>('SELECT COUNT(*) AS n FROM cognee_items WHERE location_id = ? AND type = ?', locationId, type))!.n;
       if (st.dataset_id) {
         // Single deletions of this dataset are covered by the dataset itself.
-        app.db.run('DELETE FROM cognee_deletions WHERE location_id = ? AND type = ? AND dataset_id = ?', locationId, type, st.dataset_id);
+        await app.db.run('DELETE FROM cognee_deletions WHERE location_id = ? AND type = ? AND dataset_id = ?', locationId, type, st.dataset_id);
         queueDeletion(app, { locationId, type, datasetId: st.dataset_id, dataId: '', reason: 'purge' });
       }
-      app.db.run('DELETE FROM cognee_items WHERE location_id = ? AND type = ?', locationId, type);
-      app.db.run('DELETE FROM cognee_state WHERE location_id = ? AND type = ?', locationId, type);
+      await app.db.run('DELETE FROM cognee_items WHERE location_id = ? AND type = ?', locationId, type);
+      await app.db.run('DELETE FROM cognee_state WHERE location_id = ? AND type = ?', locationId, type);
       // The notes people asked to remember exist only for the memory: forgetting means deleting them here too.
-      if (type === 'memory') app.db.run('DELETE FROM cognee_memories WHERE location_id = ?', locationId);
+      if (type === 'memory') await app.db.run('DELETE FROM cognee_memories WHERE location_id = ?', locationId);
       done.push(type);
     }
   });

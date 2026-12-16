@@ -140,19 +140,19 @@ export const officeToolsModule: Module = {
     const { router } = app;
 
     router.get('/api/office/files/:id/read', 'location', async (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
       const mode = ctx.query.get('mode') ?? 'both';
       if (!['both', 'text', 'structure'].includes(mode)) throw bad('mode: both, text or structure');
-      const v = getVersion(app, f, versionOf(ctx.query.get('version')));
+      const v = (await getVersion(app, f, versionOf(ctx.query.get('version'))));
       const range = (ctx.query.get('range') ?? '').trim().slice(0, 40) || undefined;
       if (range && !/^[A-Za-z$]{1,4}\d{0,7}(:[A-Za-z$]{1,4}\d{0,7})?$/.test(range)) throw bad('Invalid cell range');
       const sheet = (ctx.query.get('sheet') ?? '').trim().slice(0, 100) || undefined;
       const content = await readFileContent(f, readVersion(app, v), mode, range, sheet);
-      return { id: f.id, name: f.name, kind: f.kind, version: v.version, current_version: f.version, lock: fileOut(app, f as FileRow & Record<string, unknown>).lock, ...content, link: link(f.id) };
+      return { id: f.id, name: f.name, kind: f.kind, version: v.version, current_version: f.version, lock: (await fileOut(app, f as FileRow & Record<string, unknown>)).lock, ...content, link: link(f.id) };
     });
 
     router.post('/api/office/files/:id/edit', 'location', async (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
       const b = ctx.body ?? {};
       if (b.writes !== undefined && b.writes !== null && f.kind !== 'xlsx') throw bad('writes is only available for spreadsheets (xlsx) – otherwise use commands');
       let commands;
@@ -162,17 +162,17 @@ export const officeToolsModule: Module = {
         throw bad((e as Error).message);
       }
       if (!commands.length) throw bad('No changes specified (commands or writes)');
-      const actor = actorOf(app, ctx);
+      const actor = (await actorOf(app, ctx));
       // refuse early (before minutes of engine work) – and again when storing
       assertWritable(app, f, actor);
       const base = b.base_version === undefined || b.base_version === null ? null : Number(b.base_version);
       if (base !== null && (!Number.isInteger(base) || base < 1)) throw bad('base_version must be a version number');
       const message = str(b.message, 'Note', { max: LIMITS.message }) || (actor.kind === 'agent' ? 'Edited by AI agent' : 'Edited via API');
-      const out = await engineEdit(f.kind, readVersion(app, getVersion(app, f)), commands, { maxBytes: maxFileBytes() });
+      const out = await engineEdit(f.kind, readVersion(app, (await getVersion(app, f))), commands, { maxBytes: maxFileBytes() });
       // the file may have moved on while the engine worked
-      const fresh = getFile(app, ctx.locationId, f.id);
+      const fresh = (await getFile(app, ctx.locationId, f.id));
       if (fresh.version !== f.version && base === null) throw new HttpError(409, `${fresh.updated_by_name || 'Someone'} saved a new version while editing – please try again`, { current_version: fresh.version });
-      const v = saveVersion(app, ctx, fresh, out, { actor, message, baseVersion: base });
+      const v = (await saveVersion(app, ctx, fresh, out, { actor, message, baseVersion: base }));
       return { ...fileOut(app, fresh as FileRow & Record<string, unknown>), saved_version: v.version, commands: commands.length };
     });
 
@@ -181,7 +181,7 @@ export const officeToolsModule: Module = {
      * kind with the engine and stored like any other version (`?from=deckcraft&base_version=&force=1`, raw body).
      */
     router.post('/api/office/files/:id/versions/convert', 'location', async (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
       const from = String(param(ctx, 'from') ?? '');
       if (f.kind !== 'pptx' || from !== 'deckcraft') throw bad('Conversion is only supported for presentations (from=deckcraft)');
       const buf = bytesOf(ctx);
@@ -189,23 +189,23 @@ export const officeToolsModule: Module = {
       if (buf.length > maxFileBytes()) throw new HttpError(413, 'File too large');
       if (buf.readUInt32LE(0) !== 0x04034b50) throw bad('Not a valid editor presentation format');
       if (!enginePath(f.kind)) throw new HttpError(503, 'The editor saves presentations in its own format; the Office engine (PGHL_OFFICE_BIN_DIR) is required to convert them. In the editor, choose “File → Export → PowerPoint Presentation (.pptx)”.');
-      const actor = actorOf(app, ctx);
+      const actor = (await actorOf(app, ctx));
       assertWritable(app, f, actor);
       const pptx = await engineConvertNative(f.kind, buf, 'deckcraft', { maxBytes: maxFileBytes() });
       const base = Number(param(ctx, 'base_version') ?? 0);
       const force = [true, 'true', '1', 1].includes(param(ctx, 'force') as never);
       const message = str(param(ctx, 'message'), 'Note', { max: LIMITS.message }) || 'Saved in editor';
-      const v = saveVersion(app, ctx, getFile(app, ctx.locationId, f.id), pptx, { actor, message, baseVersion: Number.isInteger(base) && base > 0 ? base : null, force });
-      return { ...fileOut(app, getFile(app, ctx.locationId, f.id) as FileRow & Record<string, unknown>), saved_version: v.version };
+      const v = (await saveVersion(app, ctx, (await getFile(app, ctx.locationId, f.id)), pptx, { actor, message, baseVersion: Number.isInteger(base) && base > 0 ? base : null, force }));
+      return { ...fileOut(app, (await getFile(app, ctx.locationId, f.id)) as FileRow & Record<string, unknown>), saved_version: v.version };
     });
 
     router.post('/api/office/files/:id/export-pdf', 'location', async (ctx) => {
-      const f = getFile(app, ctx.locationId, ctx.params.id);
+      const f = (await getFile(app, ctx.locationId, ctx.params.id));
       if (f.kind === 'pdf') throw bad('The file is already a PDF');
       const name = ctx.body?.name;
       if (name !== undefined && (typeof name !== 'string' || name.length > 400)) throw bad('name must be a string');
-      const pdf = await engineExportPdf(f.kind, readVersion(app, getVersion(app, f)), { maxBytes: maxFileBytes() });
-      const created = createFile(app, ctx, { kind: 'pdf', name: name || f.name.replace(/\.[a-z]+$/i, ''), bytes: pdf, links: { contact_id: f.contact_id, deal_id: f.deal_id, project_id: f.project_id }, message: `PDF from “${f.name}” (version ${f.version})` });
+      const pdf = await engineExportPdf(f.kind, readVersion(app, (await getVersion(app, f))), { maxBytes: maxFileBytes() });
+      const created = (await createFile(app, ctx, { kind: 'pdf', name: name || f.name.replace(/\.[a-z]+$/i, ''), bytes: pdf, links: { contact_id: f.contact_id, deal_id: f.deal_id, project_id: f.project_id }, message: `PDF from “${f.name}” (version ${f.version})` }));
       return fileOut(app, created as FileRow & Record<string, unknown>);
     });
 

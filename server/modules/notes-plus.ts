@@ -46,7 +46,7 @@ export const notesPlusModule: Module = {
     };
 
     // Notes of a contact (pinned first) or a search over all notes the person may see (title, text, contact name).
-    router.get('/api/notes', 'location', (ctx) => {
+    router.get('/api/notes', 'location', async (ctx) => {
       const where = ['n.location_id = ?'];
       const params: unknown[] = [ctx.locationId];
       const cid = ctx.query.get('contact_id');
@@ -57,29 +57,29 @@ export const notesPlusModule: Module = {
         params.push(`%${q.replace(/[%_]/g, '')}%`);
       }
       if (ctx.query.get('pinned') === '1') where.push('n.pinned = 1');
-      const scope = contactScopeClause(resolve(app, ctx), 'n.contact_id');
+      const scope = contactScopeClause((await resolve(app, ctx)), 'n.contact_id');
       if (scope) (where.push(scope.sql), params.push(...scope.params));
-      return db
+      return (await db
         .all(
           `SELECT n.*, u.name AS user_name, c.first_name, c.last_name, c.email FROM notes n JOIN contacts c ON c.id = n.contact_id LEFT JOIN users u ON u.id = n.user_id
            WHERE ${where.join(' AND ')} ORDER BY n.pinned DESC, n.created_at DESC LIMIT ${clampLimit(ctx.query.get('limit'), 100, 500)}`,
           ...(params as string[]),
-        )
+        ))
         .map(out);
     });
-    router.post('/api/notes', 'location', (ctx) => {
+    router.post('/api/notes', 'location', async (ctx) => {
       const contactId = str(ctx.body?.contact_id, 'contact_id', { required: true, max: 64 });
-      if (!getContact(app, ctx.locationId, contactId)) throw notFound('Kontakt nicht gefunden');
+      if (!(await getContact(app, ctx.locationId, contactId))) throw notFound('Kontakt nicht gefunden');
       const note = { id: id(), location_id: ctx.locationId, contact_id: contactId, title: '', color: '', pinned: 0, ...fields(ctx.body ?? {}, false), user_id: ctx.user?.id ?? null, created_at: now(), updated_at: now() };
-      db.insert('notes', note);
+      await db.insert('notes', note);
       logActivity(app, ctx.locationId, contactId, 'note.added', 'Notiz hinzugefügt');
       return out(note);
     });
-    router.patch('/api/notes/:id', 'location', (ctx: Ctx) => {
-      const cur = db.get('SELECT * FROM notes WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/notes/:id', 'location', async (ctx: Ctx) => {
+      const cur = (await db.get('SELECT * FROM notes WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cur) throw notFound('Notiz nicht gefunden');
-      db.update('notes', cur.id, { ...fields(ctx.body ?? {}, true), updated_at: now() }, ctx.locationId);
-      return out(db.get('SELECT * FROM notes WHERE id = ?', cur.id));
+      await db.update('notes', cur.id, { ...fields(ctx.body ?? {}, true), updated_at: now() }, ctx.locationId);
+      return out((await db.get('SELECT * FROM notes WHERE id = ?', cur.id)));
     });
 
     // The workflow step add_note: title, colour and pinning (the engine adds these columns to the row it inserts).

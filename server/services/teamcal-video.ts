@@ -33,9 +33,9 @@ interface Conn {
 }
 
 /** The first host who connected a calendar of this provider (and still has working access). */
-function connectionOf(app: App, hosts: string[], provider: 'google' | 'microsoft'): Conn | undefined {
+async function connectionOf(app: App, hosts: string[], provider: 'google' | 'microsoft'): Promise<Conn | undefined> {
   for (const uid of hosts) {
-    const c = parseJson(app.db.get<any>(`SELECT * FROM oauth_connections WHERE purpose = 'calendar' AND provider = ? AND user_id = ? AND status = 'ok'`, provider, uid), ['settings']) as Conn | undefined;
+    const c = parseJson((await app.db.get<any>(`SELECT * FROM oauth_connections WHERE purpose = 'calendar' AND provider = ? AND user_id = ? AND status = 'ok'`, provider, uid)), ['settings']) as Conn | undefined;
     if (c) return c;
   }
   return undefined;
@@ -68,7 +68,7 @@ function eventInput(app: App, conn: Conn, appt: any, cal: CalendarRow, descripti
 }
 
 async function meet(app: App, appt: any, cal: CalendarRow, hosts: string[], description: string): Promise<VideoResult> {
-  const conn = connectionOf(app, hosts, 'google');
+  const conn = (await connectionOf(app, hosts, 'google'));
   if (!conn) return { error: 'Kein Gastgeber hat einen Google-Kalender verbunden (Einstellungen → Mein Konto)' };
   const calendarId = String(conn.settings.target_calendar || 'primary');
   const input = eventInput(app, conn, appt, cal, description);
@@ -90,7 +90,7 @@ async function meet(app: App, appt: any, cal: CalendarRow, hosts: string[], desc
 }
 
 async function teams(app: App, appt: any, cal: CalendarRow, hosts: string[], description: string): Promise<VideoResult> {
-  const conn = connectionOf(app, hosts, 'microsoft');
+  const conn = (await connectionOf(app, hosts, 'microsoft'));
   if (!conn) return { error: 'Kein Gastgeber hat einen Outlook-Kalender verbunden (Einstellungen → Mein Konto)' };
   const calendarId = String(conn.settings.target_calendar || '');
   const input = eventInput(app, conn, appt, cal, description);
@@ -103,7 +103,7 @@ async function teams(app: App, appt: any, cal: CalendarRow, hosts: string[], des
 
 async function zoom(app: App, appt: any, cal: CalendarRow): Promise<VideoResult> {
   const run = app.services.workflowActions?.zoom_create_meeting;
-  if (!run || !app.services.connectorConfig?.(cal.location_id, 'zoom')) return { error: 'Zoom ist nicht eingerichtet (Apps → Direkt-Verbindungen → Zoom)' };
+  if (!run || !(await app.services.connectorConfig?.(cal.location_id, 'zoom'))) return { error: 'Zoom ist nicht eingerichtet (Apps → Direkt-Verbindungen → Zoom)' };
   const out: any = await run({ id: `teamcal-${appt.id}`, location_id: cal.location_id, contact_id: appt.contact_id ?? '' }, { topic: cal.name, when: 'at', date: appt.start_at, time: '', duration: cal.duration, waiting_room: true }, {});
   const url = String(out?.vars?.zoom_join_url ?? out?.output?.join_url ?? '');
   return url ? { url, ref: { provider: 'zoom', event_id: String(out?.vars?.zoom_meeting_id ?? '') } } : { error: 'Zoom hat keinen Beitrittslink geliefert' };

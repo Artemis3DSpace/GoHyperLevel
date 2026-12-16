@@ -43,7 +43,7 @@ export function installExperimentalPgAuthentication(app: App, pg: PostgresContra
     const bearer = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
     if (bearer) {
       const hash = sha256(bearer);
-      const local = app.db.get('SELECT id, location_id, user_id, scope FROM api_keys WHERE key_hash = ?', hash);
+      const local = (await app.db.get('SELECT id, location_id, user_id, scope FROM api_keys WHERE key_hash = ?', hash));
       const key = await pg.get(sql`SELECT id, location_id, user_id, scope FROM ${keys} WHERE key_hash = ${hash}`);
       if (!local || !key || local.id !== key.id || local.location_id !== key.location_id || local.user_id !== key.user_id || local.scope !== key.scope || ctx.locationId !== key.location_id) throw new HttpError(401, 'Experimental API key verification failed');
       if (ctx.user) await matchingUser(pg, schema, ctx.user);

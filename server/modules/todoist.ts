@@ -67,10 +67,10 @@ function schedule(app: App, mode: RunMode, delayMs?: number) {
   const delay = delayMs ?? app.services.todoistPushDelayMs ?? 2000;
   if (delay < 0) return;
   clearTimeout(timers.get(app));
-  const t = setTimeout(() => {
+  const t = setTimeout(async () => {
     timers.delete(app);
     try {
-      const cfg = getConfig(app);
+      const cfg = (await getConfig(app));
       if (cfg.enabled && cfg.token_sealed) runSync(app, mode).catch(() => {});
     } catch {
       /* app closed meanwhile */
@@ -80,11 +80,11 @@ function schedule(app: App, mode: RunMode, delayMs?: number) {
   timers.set(app, t);
 }
 
-function view(app: App) {
-  const cfg = getConfig(app);
-  const st = getState(app);
-  const n = (sql: string, ...p: string[]) => Number(app.db.get(sql, ...p)?.n ?? 0);
-  const linked = new Map(app.db.all(`SELECT location_id, COUNT(*) AS n FROM todoist_links WHERE status = 'active' GROUP BY location_id`).map((r) => [r.location_id, Number(r.n)]));
+async function view(app: App) {
+  const cfg = (await getConfig(app));
+  const st = (await getState(app));
+  const n = async (sql: string, ...p: string[]) => Number((await app.db.get(sql, ...p))?.n ?? 0);
+  const linked = new Map((await app.db.all(`SELECT location_id, COUNT(*) AS n FROM todoist_links WHERE status = 'active' GROUP BY location_id`)).map((r) => [r.location_id, Number(r.n)]));
   return {
     enabled: cfg.enabled,
     token_set: !!cfg.token_sealed,
@@ -107,23 +107,23 @@ function view(app: App) {
       failed: n(`SELECT COUNT(*) AS n FROM todoist_links WHERE fail_count >= 5`),
       conflicts: n(`SELECT COUNT(*) AS n FROM todoist_log WHERE level = 'conflict'`),
     },
-    locations: targets(app, cfg, st).map((t) => ({ id: t.location_id, name: t.name, mode: t.mode, project_id: t.project_id, project_name: t.project_name, section_id: t.section_id, section_name: t.section_name, ready: t.ready, linked: linked.get(t.location_id) ?? 0 })),
-    log: app.db.all('SELECT id, at, level, message, task_id, todoist_id FROM todoist_log ORDER BY id DESC LIMIT 30'),
+    locations: (await targets(app, cfg, st)).map((t) => ({ id: t.location_id, name: t.name, mode: t.mode, project_id: t.project_id, project_name: t.project_name, section_id: t.section_id, section_name: t.section_name, ready: t.ready, linked: linked.get(t.location_id) ?? 0 })),
+    log: (await app.db.all('SELECT id, at, level, message, task_id, todoist_id FROM todoist_log ORDER BY id DESC LIMIT 30')),
   };
 }
 
 /** A token for another Todoist account: links, project ids and the sync token belong to the old one. */
-function resetForNewAccount(app: App, cfg: TodoistConfig) {
-  app.db.run('DELETE FROM todoist_links');
-  app.db.run(`UPDATE todoist_projects SET project_id = NULL, mode = CASE WHEN mode = 'existing' THEN 'auto' ELSE mode END`);
+async function resetForNewAccount(app: App, cfg: TodoistConfig) {
+  await app.db.run('DELETE FROM todoist_links');
+  await app.db.run(`UPDATE todoist_projects SET project_id = NULL, mode = CASE WHEN mode = 'existing' THEN 'auto' ELSE mode END`);
   resetSections(app);
   Object.assign(cfg, { home_project_id: null, home_project_name: '' });
   saveState(app, {});
 }
 
 /** The sections belong to one project: when that project changes, look them up / create them again. */
-function resetSections(app: App) {
-  app.db.run(`UPDATE todoist_projects SET section_id = NULL, section_name = '', section_mode = CASE WHEN section_mode = 'existing' THEN NULL ELSE section_mode END`);
+async function resetSections(app: App) {
+  await app.db.run(`UPDATE todoist_projects SET section_id = NULL, section_name = '', section_mode = CASE WHEN section_mode = 'existing' THEN NULL ELSE section_mode END`);
   saveState(app, { ...getState(app), sync_token: undefined });
 }
 
@@ -168,11 +168,11 @@ export const todoistModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
     app.services.todoistSync = (mode: RunMode = 'sync') => runSync(app, mode);
 
-    router.get('/api/agency/todoist', 'admin', () => view(app));
+    router.get('/api/agency/todoist', 'admin', async () => (await view(app)));
 
     router.patch('/api/agency/todoist', 'admin', async (ctx) => {
       const b = ctx.body ?? {};
-      const cfg: TodoistConfig = { ...getConfig(app) };
+      const cfg: TodoistConfig = { ...(await getConfig(app)) };
       const before = { ...cfg };
       if (b.layout !== undefined) {
         if (!['sections', 'projects'].includes(b.layout)) throw bad('Layout: sections oder projects');
@@ -216,7 +216,7 @@ export const todoistModule: Module = {
       }
       if (b.unsectioned_location_id !== undefined) {
         const loc = b.unsectioned_location_id ? String(b.unsectioned_location_id) : null;
-        if (loc && !app.location(loc)) throw bad('Sub-Account für Aufgaben ohne Abschnitt nicht gefunden');
+        if (loc && !(await app.location(loc))) throw bad('Sub-Account für Aufgaben ohne Abschnitt nicht gefunden');
         cfg.unsectioned_location_id = loc;
       }
       if (b.default_mode !== undefined) {
@@ -236,21 +236,21 @@ export const todoistModule: Module = {
       saveConfig(app, cfg);
       clearLimit(app);
       if (cfg.enabled) schedule(app, 'sync', app.services.todoistPushDelayMs ?? 500);
-      return view(app);
+      return (await view(app));
     });
 
     // Disconnect: forget the token, keep the links (the same account can be reconnected).
-    router.delete('/api/agency/todoist', 'admin', () => {
-      const cfg = getConfig(app);
+    router.delete('/api/agency/todoist', 'admin', async () => {
+      const cfg = (await getConfig(app));
       saveConfig(app, { ...cfg, token_sealed: undefined, token_hint: undefined, enabled: false });
       saveState(app, { ...getState(app), sync_token: undefined, last_error: '' });
       log(app, 'info', 'Todoist getrennt.');
-      return view(app);
+      return (await view(app));
     });
 
     // Todoist projects for the "existing project" picker.
     router.get('/api/agency/todoist/projects', 'admin', async () => {
-      const cfg = getConfig(app);
+      const cfg = (await getConfig(app));
       if (!cfg.token_sealed) throw bad('Bitte zuerst den API-Token eintragen');
       try {
         const list = await todoistClient(app, openSecret(app, cfg.token_sealed)).projects();
@@ -265,9 +265,9 @@ export const todoistModule: Module = {
 
     // Sections of the sections-layout project (or of ?project_id=) for the "existing section" picker.
     router.get('/api/agency/todoist/sections', 'admin', async (ctx) => {
-      const cfg = getConfig(app);
+      const cfg = (await getConfig(app));
       if (!cfg.token_sealed) throw bad('Bitte zuerst den API-Token eintragen');
-      const projectId = ctx.query.get('project_id') || homeId(cfg, getState(app));
+      const projectId = ctx.query.get('project_id') || homeId(cfg, (await getState(app)));
       if (!projectId) throw bad('Das Todoist-Projekt gibt es noch nicht – erst ein vorhandenes wählen oder einmal abgleichen');
       try {
         const list = await todoistClient(app, openSecret(app, cfg.token_sealed)).sections(projectId);
@@ -277,13 +277,13 @@ export const todoistModule: Module = {
       }
     });
 
-    router.put('/api/agency/todoist/mapping/:locationId', 'admin', (ctx) => {
-      const loc = app.location(ctx.params.locationId);
+    router.put('/api/agency/todoist/mapping/:locationId', 'admin', async (ctx) => {
+      const loc = (await app.location(ctx.params.locationId));
       if (!loc) throw notFound('Sub-Account nicht gefunden');
       const mode = String(ctx.body?.mode ?? '') as Mode;
       if (!['auto', 'existing', 'off'].includes(mode)) throw bad('Zuordnung: auto, existing oder off');
-      const cfg = getConfig(app);
-      const cur = targets(app, cfg).find((t) => t.location_id === loc.id)!;
+      const cfg = (await getConfig(app));
+      const cur = (await targets(app, cfg)).find((t) => t.location_id === loc.id)!;
       clearLimit(app);
       if (cfg.layout === 'sections') {
         if (mode === 'existing') {
@@ -296,7 +296,7 @@ export const todoistModule: Module = {
           setMapping(app, loc.id, { section_mode: mode });
         }
         if (cfg.enabled) schedule(app, 'sync');
-        return view(app);
+        return (await view(app));
       }
       if (mode === 'existing') {
         const projectId = str(ctx.body.project_id, 'Todoist-Projekt', { required: true, max: 64 });
@@ -310,7 +310,7 @@ export const todoistModule: Module = {
         setMapping(app, loc.id, { mode });
       }
       if (cfg.enabled) schedule(app, 'sync');
-      return view(app);
+      return (await view(app));
     });
 
     router.post('/api/agency/todoist/sync', 'admin', async (ctx) => {
@@ -321,12 +321,12 @@ export const todoistModule: Module = {
         if (e instanceof HttpError) throw e;
         throw new HttpError(502, (e as Error).message);
       }
-      return view(app);
+      return (await view(app));
     });
 
     // Optional webhook (Todoist App Console): only a hint to read early – polling stays the source of truth.
-    router.post('/hooks/todoist', 'public', (ctx) => {
-      const cfg = getConfig(app);
+    router.post('/hooks/todoist', 'public', async (ctx) => {
+      const cfg = (await getConfig(app));
       if (!cfg.webhook_secret_sealed) throw notFound();
       if (!verifyTodoistHmac(ctx.rawBody, openSecret(app, cfg.webhook_secret_sealed), ctx.req.headers['x-todoist-hmac-sha256'] as string | undefined)) throw new HttpError(401, 'Signatur ungültig');
       const event = String(ctx.body?.event_name ?? '');
@@ -336,11 +336,11 @@ export const todoistModule: Module = {
     });
 
     // Changes made here through the app, API or MCP: push a few seconds later.
-    app.afterWrite.push((ctx: Ctx, route) => {
+    app.afterWrite.push(async (ctx: Ctx, route) => {
       if (!route.pattern.startsWith('/api/tasks')) return;
-      const cfg = getConfig(app);
+      const cfg = (await getConfig(app));
       if (!cfg.enabled || !cfg.token_sealed) return;
-      if (ctx.params.id) db.run('UPDATE todoist_links SET local_changed_at = ? WHERE task_id = ?', new Date().toISOString(), ctx.params.id);
+      if (ctx.params.id) await db.run('UPDATE todoist_links SET local_changed_at = ? WHERE task_id = ?', new Date().toISOString(), ctx.params.id);
       schedule(app, 'push');
     });
 
@@ -348,10 +348,10 @@ export const todoistModule: Module = {
     // pushes changes made without a request (workflows, AI assistant, imports).
     let lastIncremental = 0;
     app.onTick(async () => {
-      const cfg = getConfig(app);
+      const cfg = (await getConfig(app));
       if (!cfg.enabled || !cfg.token_sealed) return;
       const t = Date.now();
-      const st = getState(app);
+      const st = (await getState(app));
       if (t - lastIncremental >= INCREMENTAL_MS) {
         lastIncremental = t;
         const full = !st.last_full || t - Date.parse(st.last_full) > FULL_MS;
@@ -359,7 +359,7 @@ export const todoistModule: Module = {
         return;
       }
       if (st.last_error && st.last_run && t - Date.parse(st.last_run) < INCREMENTAL_MS) return; // back off after an error
-      if (needsPush(app)) await runSync(app, 'push').catch(() => {});
+      if ((await needsPush(app))) await runSync(app, 'push').catch(() => {});
     });
   },
 };

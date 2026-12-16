@@ -45,10 +45,10 @@ export const workflowErrorsModule: Module = {
     app.events.on(STEP_FAILED_EVENT, async (e) => {
       const f: StepFailure | undefined = e.data.failure;
       if (!f) return;
-      const wf = parseJson(db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', f.workflowId, e.locationId), ['steps', 'trigger', 'settings']);
+      const wf = parseJson((await db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', f.workflowId, e.locationId)), ['steps', 'trigger', 'settings']);
       if (!wf) return;
       const s = wf.settings ?? {};
-      const contact = e.data.contactId ? db.get<any>('SELECT first_name, last_name, email FROM contacts WHERE id = ? AND location_id = ?', e.data.contactId, e.locationId) : undefined;
+      const contact = e.data.contactId ? (await db.get<any>('SELECT first_name, last_name, email FROM contacts WHERE id = ? AND location_id = ?', e.data.contactId, e.locationId)) : undefined;
       const who = contact ? [contact.first_name, contact.last_name].filter(Boolean).join(' ') || contact.email || '' : '';
 
       // Bell and e-mail: one notice with everything needed to find the problem.
@@ -62,14 +62,14 @@ export const workflowErrorsModule: Module = {
       // Another workflow for the same contact. A run that is itself an error handler never starts one (no chains, no loops).
       const target = String(s.on_error_workflow_id ?? '');
       if (target && target !== wf.id && !e.data.errorOf && Number(e.data.wfDepth ?? 0) < 3 && e.data.contactId) {
-        const h = parseJson(db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', target, e.locationId), ['steps', 'trigger', 'settings']);
+        const h = parseJson((await db.get<any>('SELECT * FROM workflows WHERE id = ? AND location_id = ?', target, e.locationId)), ['steps', 'trigger', 'settings']);
         if (h && h.status === 'active') {
           // Every failure may start its own handler run, whatever the handler's "mehrfach durchlaufen" says.
-          const rid = startWorkflow(app, { ...h, settings: { ...h.settings, allow_reentry: true } }, e.data.contactId, {
+          const rid = (await startWorkflow(app, { ...h, settings: { ...h.settings, allow_reentry: true } }, e.data.contactId, {
             error: { workflow_id: wf.id, workflow: wf.name, run_id: f.runId, step_id: f.stepId, step_type: f.stepType, step: f.step, message: f.message, stopped: f.stopped, at: f.at },
             errorOf: f.runId,
             wfDepth: Number(e.data.wfDepth ?? 0) + 1,
-          });
+          }));
           if (rid) await processRun(app, rid);
         }
       }
@@ -80,9 +80,9 @@ export const workflowErrorsModule: Module = {
 
     /** Repeats every stopped run of a workflow (at most 100 at a time, oldest first). */
     router.post('/api/workflows/:id/retry-failed', 'location', async (ctx) => {
-      const w = db.get<any>('SELECT id FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+      const w = (await db.get<any>('SELECT id FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!w) throw notFound();
-      const rows = db.all<{ id: string }>(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND location_id = ? AND status = 'failed' ORDER BY updated_at LIMIT 100`, w.id, ctx.locationId);
+      const rows = (await db.all<{ id: string }>(`SELECT id FROM workflow_runs WHERE workflow_id = ? AND location_id = ? AND status = 'failed' ORDER BY updated_at LIMIT 100`, w.id, ctx.locationId));
       let retried = 0;
       let failedAgain = 0;
       for (const r of rows) {
@@ -91,7 +91,7 @@ export const workflowErrorsModule: Module = {
         retried++;
         if (res.status === 'failed') failedAgain++;
       }
-      return { retried, failed_again: failedAgain, remaining: db.get<{ n: number }>(`SELECT COUNT(*) n FROM workflow_runs WHERE workflow_id = ? AND status = 'failed'`, w.id)!.n };
+      return { retried, failed_again: failedAgain, remaining: (await db.get<{ n: number }>(`SELECT COUNT(*) n FROM workflow_runs WHERE workflow_id = ? AND status = 'failed'`, w.id))!.n };
     });
   },
 };

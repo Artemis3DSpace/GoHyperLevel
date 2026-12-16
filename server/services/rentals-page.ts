@@ -25,8 +25,8 @@ const CSS = `<style>
 .rg-nav { padding:6px 12px; }
 </style>`;
 
-export function rentalBookingPage(app: App, cal: CalendarRow, r: RentalRow, embed: boolean) {
-  const loc = app.location(cal.location_id)!;
+export async function rentalBookingPage(app: App, cal: CalendarRow, r: RentalRow, embed: boolean) {
+  const loc = (await app.location(cal.location_id))!;
   const per = r.unit === 'night' ? 'pro Nacht' : 'pro Tag';
   const cfg = { slug: cal.slug, unit: r.unit, quantity: r.quantity, currency: r.currency, price: r.price_cents, deposit: r.deposit_cents, min: r.min_units, max: r.max_units, redirect: cal.settings.redirect_url || '' };
   const body = `${CSS}<div class="wrap"><div class="card">
@@ -105,8 +105,8 @@ export function rentalBookingPage(app: App, cal: CalendarRow, r: RentalRow, embe
 const statusText: Record<BookingRow['status'], string> = { pending: 'wartet auf die Zahlung', confirmed: 'bestätigt', expired: 'Reservierung abgelaufen', refunded: 'erstattet', cancelled: 'abgesagt' };
 
 /** After the pay page: paid → booked; still open → the reservation's time; lapsed → book again. */
-export function rentalPaidPage(app: App, cal: CalendarRow, r: RentalRow, b: BookingRow, cancelled: boolean) {
-  const appt = b.appointment_id ? app.db.get<any>('SELECT manage_token FROM appointments WHERE id = ?', b.appointment_id) : undefined;
+export async function rentalPaidPage(app: App, cal: CalendarRow, r: RentalRow, b: BookingRow, cancelled: boolean) {
+  const appt = b.appointment_id ? (await app.db.get<any>('SELECT manage_token FROM appointments WHERE id = ?', b.appointment_id)) : undefined;
   const what = `${escapeHtml(cal.name)}${b.qty > 1 ? ` ×${b.qty}` : ''} · ${escapeHtml(rangeText(r.unit, { from: b.from_date, to: b.to_date, units: b.units }))}`;
   const inner =
     b.status === 'confirmed'

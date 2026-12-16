@@ -13,11 +13,11 @@ export const DEFAULT_REVIEW_MESSAGE =
  * link, and a request that may not go out is an error (the stored request is dropped again).
  */
 export async function sendReviewRequest(app: App, locationId: string, contactId: string, channel: Channel = 'email') {
-  const contact = getContact(app, locationId, contactId);
+  const contact = (await getContact(app, locationId, contactId));
   if (!contact) throw new Error('Contact not found');
-  const loc = app.location(locationId)!;
+  const loc = (await app.location(locationId))!;
   const row = { id: id(), location_id: locationId, contact_id: contactId, token: token(16), channel, rating: null, comment: '', created_at: now() };
-  app.db.insert('review_requests', row);
+  await app.db.insert('review_requests', row);
   const vars = { contact: contactVars(contact), location: loc, review: { url: `${app.baseUrl()}/r/${row.token}` } };
   const r = loc.settings.reviews ?? {};
   const m = await sendToContact(app, locationId, {
@@ -30,7 +30,7 @@ export async function sendReviewRequest(app: App, locationId: string, contactId:
     bulk: true,
   });
   if (m.status === 'failed') {
-    app.db.run('DELETE FROM review_requests WHERE id = ?', row.id);
+    await app.db.run('DELETE FROM review_requests WHERE id = ?', row.id);
     throw new Error(m.error || 'Review request not sent');
   }
   return row;

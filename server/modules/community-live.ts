@@ -1,3 +1,4 @@
+import { asyncForEach, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { bad, notFound, redirect } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -49,54 +50,54 @@ export const communityLiveModule: Module = {
     const { db, router } = app;
     const ui = communityUi(app);
     ui.head.push(() => CSS);
-    const mustGroup = (loc: string, gid: string) => {
-      const g = getGroup(app, loc, gid);
+    const mustGroup = async (loc: string, gid: string) => {
+      const g = (await getGroup(app, loc, gid));
       if (!g) throw notFound('Gruppe nicht gefunden');
       return g as unknown as { id: string; location_id: string; name: string; slug: string; [k: string]: any };
     };
 
     // --- admin API ----------------------------------------------------------------------------------------------------------------
-    const liveOut = (g: any, e: any) => {
-      const x = extOfEvent(app, e.id);
+    const liveOut = async (g: any, e: any) => {
+      const x = (await extOfEvent(app, e.id));
       return {
         event_id: e.id,
         live: !!x?.live,
         join_url: x?.live ? livePath(app, g, e.id) : null,
-        jitsi_server: jitsiBase(app, g),
-        attendees: db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_event_attendance WHERE event_id = ?', e.id)!.n,
+        jitsi_server: (await jitsiBase(app, g)),
+        attendees: (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM community_event_attendance WHERE event_id = ?', e.id))!.n,
         recording_post_id: x?.recording_post_id || null,
       };
     };
-    router.get('/api/community/groups/:id/live', 'location', (ctx) => {
-      const g = mustGroup(ctx.locationId, ctx.params.id);
-      return db.all<any>('SELECT * FROM community_events WHERE group_id = ? ORDER BY starts_at DESC LIMIT 200', g.id).map((e) => ({ ...liveOut(g, e), title: e.title, starts_at: e.starts_at, ends_at: e.ends_at }));
+    router.get('/api/community/groups/:id/live', 'location', async (ctx) => {
+      const g = (await mustGroup(ctx.locationId, ctx.params.id));
+      return (await asyncMap((await db.all<any>('SELECT * FROM community_events WHERE group_id = ? ORDER BY starts_at DESC LIMIT 200', g.id)), async (e) => ({ ...(await liveOut(g, e)), title: e.title, starts_at: e.starts_at, ends_at: e.ends_at })));
     });
-    router.put('/api/community/events/:id/live', 'location', (ctx) => {
-      const e = mustEvent(app, ctx.locationId, ctx.params.id);
-      const g = mustGroup(ctx.locationId, e.group_id);
+    router.put('/api/community/events/:id/live', 'location', async (ctx) => {
+      const e = (await mustEvent(app, ctx.locationId, ctx.params.id));
+      const g = (await mustGroup(ctx.locationId, e.group_id));
       if (ctx.body?.enabled === false) disableLive(app, g, e);
       else enableLive(app, g, e);
-      return liveOut(g, mustEvent(app, ctx.locationId, e.id));
+      return (await liveOut(g, mustEvent(app, ctx.locationId, e.id)));
     });
-    router.get('/api/community/events/:id/attendance', 'location', (ctx) => {
-      const e = mustEvent(app, ctx.locationId, ctx.params.id);
-      return db
-        .all<any>('SELECT a.contact_id, a.joined_at, c.email FROM community_event_attendance a JOIN contacts c ON c.id = a.contact_id WHERE a.event_id = ? ORDER BY a.joined_at', e.id)
+    router.get('/api/community/events/:id/attendance', 'location', async (ctx) => {
+      const e = (await mustEvent(app, ctx.locationId, ctx.params.id));
+      return (await db
+        .all<any>('SELECT a.contact_id, a.joined_at, c.email FROM community_event_attendance a JOIN contacts c ON c.id = a.contact_id WHERE a.event_id = ? ORDER BY a.joined_at', e.id))
         .map((r) => ({ contact_id: r.contact_id, name: nameOf(app, ctx.locationId, r.contact_id), email: r.email, joined_at: r.joined_at }));
     });
     /** The recording as a post: a title, a video link (YouTube, Vimeo, Loom, MP4) or an uploaded file, and a channel. */
-    router.post('/api/community/events/:id/recording', 'location', (ctx) => {
-      const e = mustEvent(app, ctx.locationId, ctx.params.id);
-      const g = mustGroup(ctx.locationId, e.group_id);
+    router.post('/api/community/events/:id/recording', 'location', async (ctx) => {
+      const e = (await mustEvent(app, ctx.locationId, ctx.params.id));
+      const g = (await mustGroup(ctx.locationId, e.group_id));
       const b = ctx.body ?? {};
       if (!b.video_url && !b.video_upload) throw bad('Bitte einen Video-Link (YouTube, Vimeo, Loom oder MP4) oder einen hochgeladenen Upload angeben');
-      const ch = b.channel_id ? db.get<any>('SELECT * FROM community_channels WHERE id = ? AND group_id = ?', String(b.channel_id), g.id) : db.get<any>('SELECT * FROM community_channels WHERE group_id = ? AND admin_only = 0 ORDER BY position, created_at', g.id);
+      const ch = b.channel_id ? (await db.get<any>('SELECT * FROM community_channels WHERE id = ? AND group_id = ?', String(b.channel_id), g.id)) : (await db.get<any>('SELECT * FROM community_channels WHERE group_id = ? AND admin_only = 0 ORDER BY position, created_at', g.id));
       if (!ch) throw bad('Kanal nicht gefunden');
       const author: Author = { kind: 'team', userId: ctx.user?.id ?? (ctx.via ?? 'api'), name: ctx.user?.name || 'Team' };
       const prepared = ui.postExtras.map((h) => h.fromApi?.({ video_url: b.video_url, video_upload: b.video_upload }, g));
-      const post = createPost(app, g, ch, author, { title: b.title || `Aufzeichnung: ${e.title}`, body: b.body ?? `Hier ist die Aufzeichnung von „${e.title}“ zum Nachschauen.` }, { notifyAll: b.notify !== false });
-      ui.postExtras.forEach((h, i) => h.attach?.(post, g, prepared[i], 'team'));
-      db.run(
+      const post = (await createPost(app, g, ch, author, { title: b.title || `Aufzeichnung: ${e.title}`, body: b.body ?? `Hier ist die Aufzeichnung von „${e.title}“ zum Nachschauen.` }, { notifyAll: b.notify !== false }));
+      (await asyncForEach(ui.postExtras, (h, i) => h.attach?.(post, g, prepared[i], 'team')));
+      await db.run(
         `INSERT INTO community_event_ext (event_id, group_id, location_id, live, room, recording_post_id) VALUES (?, ?, ?, 0, '', ?)
          ON CONFLICT(event_id) DO UPDATE SET recording_post_id = excluded.recording_post_id`,
         e.id,
@@ -108,14 +109,14 @@ export const communityLiveModule: Module = {
     });
 
     // --- reminder shortly before the start -----------------------------------------------------------------------------------------
-    app.onTick(() => {
+    app.onTick(async () => {
       const soon = new Date(Date.now() + OPEN_BEFORE_MIN * 60_000).toISOString();
-      for (const x of db.all<any>(`SELECT x.event_id, x.group_id FROM community_event_ext x JOIN community_events e ON e.id = x.event_id WHERE x.live = 1 AND x.reminded_at IS NULL AND e.starts_at <= ? AND e.starts_at > ?`, soon, now())) {
-        db.run('UPDATE community_event_ext SET reminded_at = ? WHERE event_id = ?', now(), x.event_id);
-        const e = db.get<any>('SELECT * FROM community_events WHERE id = ?', x.event_id);
-        const g = db.get<any>('SELECT * FROM community_groups WHERE id = ? AND status = ?', x.group_id, 'active');
+      for (const x of (await db.all<any>(`SELECT x.event_id, x.group_id FROM community_event_ext x JOIN community_events e ON e.id = x.event_id WHERE x.live = 1 AND x.reminded_at IS NULL AND e.starts_at <= ? AND e.starts_at > ?`, soon, now()))) {
+        await db.run('UPDATE community_event_ext SET reminded_at = ? WHERE event_id = ?', now(), x.event_id);
+        const e = (await db.get<any>('SELECT * FROM community_events WHERE id = ?', x.event_id));
+        const g = (await db.get<any>('SELECT * FROM community_groups WHERE id = ? AND status = ?', x.group_id, 'active'));
         if (!e || !g) continue;
-        const members = db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id).map((r) => r.contact_id);
+        const members = (await db.all<{ contact_id: string }>('SELECT contact_id FROM community_members WHERE group_id = ? AND banned_at IS NULL', g.id)).map((r) => r.contact_id);
         notify(app, g, members, { kind: 'event', text: `Gleich geht’s los: ${e.title}`, actor: 'Live-Call' });
       }
     });
@@ -123,19 +124,19 @@ export const communityLiveModule: Module = {
     // --- member pages ---------------------------------------------------------------------------------------------------------------
     const whenText = (p: any, iso: string) => formatInTz(iso, kitOf(app).tz(p), { year: undefined });
     const livePage = (ctx: any) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
-        const e = db.get<any>('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.eid, g.id);
-        const x = e && extOfEvent(app, e.id);
+        const e = (await db.get<any>('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.eid, g.id));
+        const x = e && (await extOfEvent(app, e.id));
         if (!e || !x?.live) return kit.errorPage(p, m, 'Diesen Live-Call gibt es nicht.', 404);
         const ph = phaseOf(e);
         const base = `${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}`;
-        const joined = !!db.get('SELECT 1 FROM community_event_attendance WHERE event_id = ? AND contact_id = ?', e.id, m.contact.id);
+        const joined = !!(await db.get('SELECT 1 FROM community_event_attendance WHERE event_id = ? AND contact_id = ?', e.id, m.contact.id));
         const head = `${kit.groupHead(p, g)}${kit.groupTabs(p, m, g, 'events')}<div class="crumb"><a href="${kit.gHref(p, g)}/events">Kalender</a></div>`;
         const ics = `<a class="cm-btn" href="${kit.gHref(p, g)}/events/${encodeURIComponent(e.id)}/ics">In meinen Kalender</a>`;
         if (ph === 'on' && ctx.query.get('in') === '1' && joined) {
-          const origin = jitsiBase(app, g);
-          const name = nameOf(app, p.locationId, m.contact.id);
+          const origin = (await jitsiBase(app, g));
+          const name = (await nameOf(app, p.locationId, m.contact.id));
           const url = jitsiUrl(origin, x.room, e.title, name);
           const o = `"${origin}"`;
           const policy = ['camera', 'microphone', 'display-capture', 'fullscreen', 'autoplay', 'clipboard-write'].map((f) => `${f}=(self ${o})`).join(', ');
@@ -148,10 +149,10 @@ export const communityLiveModule: Module = {
             { frameSrc: [origin], permissions: policy },
           );
         }
-        const rec = x.recording_post_id ? db.get<any>(`SELECT id, title FROM community_posts WHERE id = ? AND status = 'visible'`, x.recording_post_id) : undefined;
+        const rec = x.recording_post_id ? (await db.get<any>(`SELECT id, title FROM community_posts WHERE id = ? AND status = 'visible'`, x.recording_post_id)) : undefined;
         let body: string;
         if (ph === 'on') {
-          body = `<p><span class="cm-pulse"></span><strong>Der Call läuft.</strong></p><form method="post" action="${base}/join">${kit.tokenInput(m)}<button class="btn" style="font-size:17px;padding:14px 28px">Jetzt beitreten</button></form><p class="muted small" style="margin:12px 0 0">Beim Beitreten wird der Raum auf ${escapeHtml(new URL(jitsiBase(app, g)).host)} geladen. Kamera und Mikrofon fragt dein Browser erst dort ab.</p>`;
+          body = `<p><span class="cm-pulse"></span><strong>Der Call läuft.</strong></p><form method="post" action="${base}/join">${kit.tokenInput(m)}<button class="btn" style="font-size:17px;padding:14px 28px">Jetzt beitreten</button></form><p class="muted small" style="margin:12px 0 0">Beim Beitreten wird der Raum auf ${escapeHtml(new URL((await jitsiBase(app, g))).host)} geladen. Kamera und Mikrofon fragt dein Browser erst dort ab.</p>`;
         } else if (ph === 'before') {
           body = `<p>Der Raum öffnet ${OPEN_BEFORE_MIN} Minuten vor dem Start.</p><p>${ics}</p>`;
         } else {
@@ -166,10 +167,10 @@ export const communityLiveModule: Module = {
       });
     router.get('/portal/:p/community/g/:group/live/:eid', 'public', livePage);
     router.post('/portal/:p/community/g/:group/live/:eid/join', 'public', (ctx) =>
-      kitOf(app).withGroup(ctx, (p, m, g) => {
+      kitOf(app).withGroup(ctx, async (p, m, g) => {
         const kit = kitOf(app);
-        const e = db.get<any>('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.eid, g.id);
-        const x = e && extOfEvent(app, e.id);
+        const e = (await db.get<any>('SELECT * FROM community_events WHERE id = ? AND group_id = ?', ctx.params.eid, g.id));
+        const x = e && (await extOfEvent(app, e.id));
         if (!e || !x?.live) return kit.errorPage(p, m, 'Diesen Live-Call gibt es nicht.', 404);
         if (phaseOf(e) !== 'on') return redirect(`${kit.gHref(p, g)}/live/${encodeURIComponent(e.id)}`, 303);
         recordAttendance(app, g, e, m.contact.id);
@@ -178,10 +179,10 @@ export const communityLiveModule: Module = {
     );
 
     // A banner on the feed while a call is on (or about to start).
-    ui.feedTop.push((p, _m, g) => {
+    ui.feedTop.push(async (p, _m, g) => {
       const kit = kitOf(app);
-      const e = db
-        .all<any>(`SELECT e.* FROM community_events e JOIN community_event_ext x ON x.event_id = e.id AND x.live = 1 WHERE e.group_id = ? AND e.ends_at >= ? AND e.starts_at <= ? ORDER BY e.starts_at LIMIT 1`, g.id, now(), new Date(Date.now() + OPEN_BEFORE_MIN * 60_000).toISOString())
+      const e = (await db
+        .all<any>(`SELECT e.* FROM community_events e JOIN community_event_ext x ON x.event_id = e.id AND x.live = 1 WHERE e.group_id = ? AND e.ends_at >= ? AND e.starts_at <= ? ORDER BY e.starts_at LIMIT 1`, g.id, now(), new Date(Date.now() + OPEN_BEFORE_MIN * 60_000).toISOString()))
         .find((x) => phaseOf(x) === 'on');
       if (!e) return '';
       const live = e.starts_at <= now();

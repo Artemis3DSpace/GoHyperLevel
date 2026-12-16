@@ -107,25 +107,25 @@ export function totalsHtml(q: QuoteRow, sel: Selection): string {
   return `<div class="q-tot">${rows.join('')}</div>${due}`;
 }
 
-function seller(app: App, q: QuoteRow) {
-  const loc = app.location(q.location_id)!;
+async function seller(app: App, q: QuoteRow) {
+  const loc = (await app.location(q.location_id))!;
   const logo = loc.logo_url ? `<img src="${e(loc.logo_url)}" alt="${e(loc.name)}">` : `<strong style="font-size:20px">${e(loc.name)}</strong>`;
   return { loc, logo };
 }
 
-function frame(app: App, q: QuoteRow, inner: string, head = ''): string {
-  const { loc, logo } = seller(app, q);
+async function frame(app: App, q: QuoteRow, inner: string, head = ''): Promise<string> {
+  const { loc, logo } = (await seller(app, q));
   const body = `<div class="q"><div class="q-head"><div>${logo}</div><div class="q-meta"><strong>Quote ${e(q.number)}</strong>${q.sent_at ? `dated ${e(deYmd(q.sent_at))}<br>` : ''}${q.valid_until ? `valid until ${e(deYmd(q.valid_until))}` : ''}</div></div>${inner}<div class="q-foot">${e(loc.name)}${loc.address ? ` · ${e(loc.address)}` : ''}${loc.email ? ` · <a href="mailto:${e(loc.email)}">${e(loc.email)}</a>` : ''}</div></div>`;
   return publicPage({ title: `Quote ${q.number} – ${loc.name}`, body, head: `<style>${CSS}</style><meta name="robots" content="noindex">`, color: loc.settings?.branding?.color || undefined });
 }
 
 const notice = (title: string, text: string, kind = '') => `<div class="q-card"><h1>${e(title)}</h1><p class="q-badge ${kind}">${e(kind === 'bad' ? 'No longer available' : 'Status')}</p><p class="q-text">${e(text)}</p></div>`;
 
-function acceptedPage(app: App, q: QuoteRow): string {
+async function acceptedPage(app: App, q: QuoteRow): Promise<string> {
   const money = (c: number) => centsToMoney(c, q.currency);
-  const contract = q.contract_id ? app.db.get<{ public_token: string }>('SELECT public_token FROM contracts WHERE id = ?', q.contract_id) : undefined;
-  const inv = q.invoice_id ? loadInvoice(app, q.location_id, q.invoice_id) : undefined;
-  const est = q.estimate_id ? loadInvoice(app, q.location_id, q.estimate_id) : undefined;
+  const contract = q.contract_id ? (await app.db.get<{ public_token: string }>('SELECT public_token FROM contracts WHERE id = ?', q.contract_id)) : undefined;
+  const inv = q.invoice_id ? (await loadInvoice(app, q.location_id, q.invoice_id)) : undefined;
+  const est = q.estimate_id ? (await loadInvoice(app, q.location_id, q.estimate_id)) : undefined;
   const parts: string[] = [];
   if (inv && inv.status !== 'draft') {
     const label = inv.inv_type === 'partial' ? 'Deposit invoice' : 'Invoice';
@@ -134,31 +134,31 @@ function acceptedPage(app: App, q: QuoteRow): string {
     const open = inv.status === 'void' ? 0 : openCents(inv);
     const due = !paid && open > 0;
     parts.push(
-      `<div class="q-card"><h2>${paid ? `${label} paid` : `${label} ${e(inv.number)}`}</h2><p class="q-text">${paid ? 'Thank you – we have received your payment.' : due ? `Outstanding amount: <b>${money(open)}</b>. You can pay online now:` : 'Nothing left to pay on this invoice.'}</p>${due ? String(app.services.invoicePayHtml?.(inv) ?? '') : ''}<p><a class="btn q-btn2" href="/i/${e(inv.public_token)}">${due ? 'View invoice / other payment methods' : 'View invoice'}</a></p></div>`,
+      `<div class="q-card"><h2>${paid ? `${label} paid` : `${label} ${e(inv.number)}`}</h2><p class="q-text">${paid ? 'Thank you – we have received your payment.' : due ? `Outstanding amount: <b>${money(open)}</b>. You can pay online now:` : 'Nothing left to pay on this invoice.'}</p>${due ? String((await app.services.invoicePayHtml?.(inv)) ?? '') : ''}<p><a class="btn q-btn2" href="/i/${e(inv.public_token)}">${due ? 'View invoice / other payment methods' : 'View invoice'}</a></p></div>`,
     );
   }
   const links = [
     contract ? `<a class="btn q-btn2" href="/s/${e(contract.public_token)}">Signed copy</a>` : '',
     est ? `<a class="btn q-btn2" href="/i/${e(est.public_token)}/pdf">Quote as PDF</a>` : '',
   ].filter(Boolean);
-  return frame(
+  return (await frame(
     app,
     q,
     `<div class="q-card q-ok"><h2>Thank you – the quote has been accepted</h2><p class="q-text">You signed "${e(q.title)}" on ${e(deYmd(q.accepted_at))} (${e(q.signer_name)}). We will be in touch with you.${q.accepted_total_cents ? ` Order value: <b>${money(q.accepted_total_cents)}</b>.` : ''}</p>${links.length ? `<div class="q-actions">${links.join('')}</div>` : ''}</div>${parts.join('')}`,
-  );
+  ));
 }
 
 /** The page for the quote's token, whatever state it is in. */
-export function quoteHtml(app: App, q: QuoteRow): string {
-  const { loc } = seller(app, q);
-  if (q.status === 'accepted') return acceptedPage(app, q);
-  if (q.status === 'declined') return frame(app, q, notice('Quote declined', 'You have declined this quote. If you change your mind, feel free to get in touch.'));
-  if (q.status === 'void') return frame(app, q, notice('Quote withdrawn', `This quote has been withdrawn${q.note ? ` (${q.note})` : ''}. Please get in touch and we will gladly send you an updated quote.`, 'bad'));
+export async function quoteHtml(app: App, q: QuoteRow): Promise<string> {
+  const { loc } = (await seller(app, q));
+  if (q.status === 'accepted') return (await acceptedPage(app, q));
+  if (q.status === 'declined') return (await frame(app, q, notice('Quote declined', 'You have declined this quote. If you change your mind, feel free to get in touch.')));
+  if (q.status === 'void') return (await frame(app, q, notice('Quote withdrawn', `This quote has been withdrawn${q.note ? ` (${q.note})` : ''}. Please get in touch and we will gladly send you an updated quote.`, 'bad')));
   const today = ymdInTz(new Date(), loc.timezone || 'Europe/Berlin');
-  if (q.status === 'expired' || isExpired(q.valid_until, today)) return frame(app, q, notice('Quote expired', `This quote was valid until ${deYmd(q.valid_until)}. Get in touch and we will gladly extend it or prepare a new one.`, 'bad'));
+  if (q.status === 'expired' || isExpired(q.valid_until, today)) return (await frame(app, q, notice('Quote expired', `This quote was valid until ${deYmd(q.valid_until)}. Get in touch and we will gladly extend it or prepare a new one.`, 'bad')));
 
   const sel = resolveSelection(q.doc);
-  const contact = getContact(app, q.location_id, q.contact_id);
+  const contact = (await getContact(app, q.location_id, q.contact_id));
   const money = (c: number) => centsToMoney(c, q.currency);
   const many = q.doc.options.length > 1;
   const options = many
@@ -234,5 +234,5 @@ ${q.terms.trim() ? `<div class="q-card"><h2>Terms &amp; conditions</h2><div clas
   document.getElementById('q-no').onclick=async function(){var why=prompt('Decline quote – would you like to give us a reason? (optional)');if(why===null)return;try{await post('decline',{reason:why});location.reload()}catch(x){err.textContent=x.message}};
 })();
 </script>`;
-  return frame(app, q, body);
+  return (await frame(app, q, body));
 }

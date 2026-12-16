@@ -63,8 +63,8 @@ export const composioTriggersModule: Module = {
       [APP_EVENT]: (c: Record<string, any>, d: Record<string, any>) => (!c.subscription_id || c.subscription_id === d.subscriptionId) && (!c.app || c.app === d.app),
     };
     app.services.composioTriggers = {
-      onDisconnect: (loc: string, ca: string) =>
-        db.run(`UPDATE composio_triggers SET status = 'error', last_error = 'App wurde getrennt', updated_at = ? WHERE location_id = ? AND connected_account_id = ?`, now(), loc, ca),
+      onDisconnect: async (loc: string, ca: string) =>
+        (await db.run(`UPDATE composio_triggers SET status = 'error', last_error = 'App wurde getrennt', updated_at = ? WHERE location_id = ? AND connected_account_id = ?`, now(), loc, ca)),
     };
 
     const composio = (): ComposioApi => {
@@ -87,16 +87,16 @@ export const composioTriggersModule: Module = {
       last_event_at: r.last_event_at,
       created_at: r.created_at,
     });
-    const getRow = (loc: string, tid: string) => {
-      const r = db.get('SELECT * FROM composio_triggers WHERE id = ? AND location_id = ?', tid, loc);
+    const getRow = async (loc: string, tid: string) => {
+      const r = (await db.get('SELECT * FROM composio_triggers WHERE id = ? AND location_id = ?', tid, loc));
       if (!r) throw notFound('Auslöser nicht gefunden');
       return r;
     };
-    const customKeys = (loc: string) => db.all('SELECT key FROM custom_fields WHERE location_id = ?', loc).map((r) => String(r.key));
+    const customKeys = async (loc: string) => (await db.all('SELECT key FROM custom_fields WHERE location_id = ?', loc)).map((r) => String(r.key));
     const cleanTags = (v: unknown) => (Array.isArray(v) ? v.map((t) => String(t).trim().slice(0, 60)).filter(Boolean).slice(0, 20) : []);
-    const mappingOf = (loc: string, v: unknown) => {
+    const mappingOf = async (loc: string, v: unknown) => {
       try {
-        return cleanMapping(v, customKeys(loc));
+        return cleanMapping(v, (await customKeys(loc)));
       } catch (e) {
         throw bad((e as Error).message);
       }
@@ -110,16 +110,16 @@ export const composioTriggersModule: Module = {
       const toolkit = str(ctx.query.get('toolkit'), 'App', { required: true, max: 80 }).toLowerCase();
       if (!TOOLKIT_RE.test(toolkit)) throw bad('Unbekannte App');
       const c = composio();
-      const info = c.requireKey(ctx.locationId);
+      const info = (await c.requireKey(ctx.locationId));
       const types = await c.call(() => c.client(info).listTriggerTypes(toolkit));
       return types.map((t) => ({ ...t, payload_paths: schemaPaths(t.payload) }));
     });
-    router.get('/api/composio/triggers', 'location', (ctx) => {
+    router.get('/api/composio/triggers', 'location', async (ctx) => {
       const c = app.services.composio as ComposioApi | undefined;
-      const info = c?.keyInfo(ctx.locationId);
+      const info = (await c?.keyInfo(ctx.locationId));
       return {
-        webhook_url: info && c ? `${app.baseUrl()}/hooks/composio/${c.scopeKey(ctx.locationId, info)}` : null,
-        items: db.all('SELECT * FROM composio_triggers WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId).map(out),
+        webhook_url: info && c ? `${app.baseUrl()}/hooks/composio/${(await c.scopeKey(ctx.locationId, info))}` : null,
+        items: (await db.all('SELECT * FROM composio_triggers WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)).map(out),
       };
     });
     router.post('/api/composio/triggers', 'location', async (ctx) => {
@@ -128,8 +128,8 @@ export const composioTriggersModule: Module = {
       const slug = str(ctx.body.trigger_slug, 'Ereignis', { required: true, max: 150 }).toUpperCase();
       if (!TOOLKIT_RE.test(toolkit) || !SLUG_RE.test(slug)) throw bad('Unbekanntes App-Ereignis');
       const c = composio();
-      const info = c.requireKey(loc);
-      const conn = c.activeConnection(loc, toolkit, info.scope);
+      const info = (await c.requireKey(loc));
+      const conn = (await c.activeConnection(loc, toolkit, info.scope));
       if (!conn) throw new HttpError(409, 'Diese App ist in diesem Sub-Account nicht verbunden (Apps → Composio → Verbinden).');
       const type = await c.call(() => c.client(info).getTriggerType(slug));
       if (type.toolkit && type.toolkit.toLowerCase() !== toolkit) throw bad('Das Ereignis gehört zu einer anderen App.');
@@ -157,11 +157,11 @@ export const composioTriggersModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('composio_triggers', row);
-      return out(db.get('SELECT * FROM composio_triggers WHERE id = ?', row.id));
+      await db.insert('composio_triggers', row);
+      return out((await db.get('SELECT * FROM composio_triggers WHERE id = ?', row.id)));
     });
     router.patch('/api/composio/triggers/:id', 'location', async (ctx) => {
-      const r = getRow(ctx.locationId, ctx.params.id);
+      const r = (await getRow(ctx.locationId, ctx.params.id));
       const patch: Record<string, unknown> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { max: 120 });
       if (ctx.body.mapping !== undefined) patch.mapping = JSON.stringify(mappingOf(ctx.locationId, ctx.body.mapping));
@@ -169,18 +169,18 @@ export const composioTriggersModule: Module = {
       if (ctx.body.status !== undefined) {
         if (!['active', 'paused'].includes(ctx.body.status)) throw bad('Unbekannter Status');
         const c = composio();
-        const info = c.requireKey(ctx.locationId);
+        const info = (await c.requireKey(ctx.locationId));
         if (r.composio_id) await c.client(info).setTriggerStatus(r.composio_id, ctx.body.status === 'active').catch(fail);
         patch.status = ctx.body.status;
         patch.last_error = '';
       }
-      db.update('composio_triggers', r.id, patch);
-      return out(db.get('SELECT * FROM composio_triggers WHERE id = ?', r.id));
+      await db.update('composio_triggers', r.id, patch);
+      return out((await db.get('SELECT * FROM composio_triggers WHERE id = ?', r.id)));
     });
     router.delete('/api/composio/triggers/:id', 'location', async (ctx) => {
-      const r = getRow(ctx.locationId, ctx.params.id);
+      const r = (await getRow(ctx.locationId, ctx.params.id));
       const c = app.services.composio as ComposioApi | undefined;
-      const info = c?.keyInfo(ctx.locationId);
+      const info = (await c?.keyInfo(ctx.locationId));
       if (c && info && r.composio_id && info.scope === r.scope) {
         try {
           await c.client(info).deleteTrigger(r.composio_id);
@@ -188,19 +188,19 @@ export const composioTriggersModule: Module = {
           if (!(e instanceof ComposioError && e.status === 404)) fail(e);
         }
       }
-      db.run('DELETE FROM composio_triggers WHERE id = ?', r.id);
-      db.run('DELETE FROM composio_events WHERE trigger_id = ?', r.id);
+      await db.run('DELETE FROM composio_triggers WHERE id = ?', r.id);
+      await db.run('DELETE FROM composio_events WHERE trigger_id = ?', r.id);
       return { ok: true };
     });
-    router.get('/api/composio/triggers/:id/events', 'location', (ctx) => {
-      const r = getRow(ctx.locationId, ctx.params.id);
-      return db.all('SELECT id, type, contact_id, status, detail, payload, created_at FROM composio_events WHERE trigger_id = ? ORDER BY created_at DESC LIMIT 50', r.id).map((e) => ({ ...e, payload: JSON.parse(e.payload || '{}') }));
+    router.get('/api/composio/triggers/:id/events', 'location', async (ctx) => {
+      const r = (await getRow(ctx.locationId, ctx.params.id));
+      return (await db.all('SELECT id, type, contact_id, status, detail, payload, created_at FROM composio_events WHERE trigger_id = ? ORDER BY created_at DESC LIMIT 50', r.id)).map((e) => ({ ...e, payload: JSON.parse(e.payload || '{}') }));
     });
     /** Shows which contact an event would create – with a pasted payload or the last one received. */
-    router.post('/api/composio/triggers/:id/preview', 'location', (ctx) => {
-      const r = getRow(ctx.locationId, ctx.params.id);
+    router.post('/api/composio/triggers/:id/preview', 'location', async (ctx) => {
+      const r = (await getRow(ctx.locationId, ctx.params.id));
       let payload = ctx.body.payload;
-      if (payload === undefined) payload = JSON.parse(db.get('SELECT payload FROM composio_events WHERE trigger_id = ? ORDER BY created_at DESC LIMIT 1', r.id)?.payload ?? 'null');
+      if (payload === undefined) payload = JSON.parse((await db.get('SELECT payload FROM composio_events WHERE trigger_id = ? ORDER BY created_at DESC LIMIT 1', r.id))?.payload ?? 'null');
       if (!payload || typeof payload !== 'object') return { contact: null, tags: [], ok: false, paths: [] };
       const mapping = ctx.body.mapping !== undefined ? mappingOf(ctx.locationId, ctx.body.mapping) : JSON.parse(r.mapping);
       const c = contactFrom(payload, mapping, JSON.parse(r.tags));
@@ -219,8 +219,8 @@ export const composioTriggersModule: Module = {
       delete input.name;
       return { input, tags: r.tags };
     };
-    const record = (msgId: string, e: { location_id?: string | null; trigger_id?: string | null; type: string; status: string; detail?: string; contact_id?: string | null; payload?: unknown }) => {
-      db.run(
+    const record = async (msgId: string, e: { location_id?: string | null; trigger_id?: string | null; type: string; status: string; detail?: string; contact_id?: string | null; payload?: unknown }) => {
+      await db.run(
         'UPDATE composio_events SET location_id = ?, trigger_id = ?, type = ?, status = ?, detail = ?, contact_id = ?, payload = ? WHERE msg_id = ?',
         e.location_id ?? null,
         e.trigger_id ?? null,
@@ -234,15 +234,15 @@ export const composioTriggersModule: Module = {
     };
 
     /** Contact + workflow start for one event of a subscribed trigger. */
-    const handle = (row: any, ev: IncomingEvent, msgId: string) => {
+    const handle = async (row: any, ev: IncomingEvent, msgId: string) => {
       const data = ev.data ?? {};
       const { input, tags } = contactFrom(data, JSON.parse(row.mapping || '[]'), JSON.parse(row.tags || '[]'));
-      db.run('UPDATE composio_triggers SET events = events + 1, last_event_at = ?, last_error = ? WHERE id = ?', now(), '', row.id);
+      await db.run('UPDATE composio_triggers SET events = events + 1, last_event_at = ?, last_error = ? WHERE id = ?', now(), '', row.id);
       if (!input.email && !input.phone) {
         record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'no_contact', detail: 'Keine E-Mail oder Telefonnummer im Ereignis – Feldzuordnung prüfen', payload: data });
         return null;
       }
-      const { contact } = upsertContact(app, row.location_id, input, { source: `App: ${row.toolkit_name || row.toolkit}`, tags });
+      const { contact } = (await upsertContact(app, row.location_id, input, { source: `App: ${row.toolkit_name || row.toolkit}`, tags }));
       app.events.emit(row.location_id, APP_EVENT, { ...slimPayload(data), contactId: contact.id, subscriptionId: row.id, app: row.toolkit, trigger: row.trigger_slug });
       record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug || ev.type, status: 'ok', contact_id: contact.id, payload: data });
       return contact.id;
@@ -251,19 +251,19 @@ export const composioTriggersModule: Module = {
     router.post('/hooks/composio/:scope', 'public', async (ctx: Ctx) => {
       const sk = ctx.params.scope;
       const c = app.services.composio as ComposioApi | undefined;
-      if (!c || (sk !== 'agency' && !app.location(sk))) throw notFound();
-      let secret = c.webhookSecret(sk);
-      if (!secret && (await c.refreshWebhookSecret(sk))) secret = c.webhookSecret(sk);
+      if (!c || (sk !== 'agency' && !(await app.location(sk)))) throw notFound();
+      let secret = (await c.webhookSecret(sk));
+      if (!secret && (await c.refreshWebhookSecret(sk))) secret = (await c.webhookSecret(sk));
       if (!secret) throw notFound();
       const h = { id: String(ctx.req.headers['webhook-id'] ?? ''), timestamp: String(ctx.req.headers['webhook-timestamp'] ?? ''), signature: String(ctx.req.headers['webhook-signature'] ?? '') };
       let ok = verifyWebhook(secret, h, ctx.rawBody);
-      if (!ok && h.signature && (await c.refreshWebhookSecret(sk))) ok = verifyWebhook(c.webhookSecret(sk) ?? '', h, ctx.rawBody);
+      if (!ok && h.signature && (await c.refreshWebhookSecret(sk))) ok = verifyWebhook((await c.webhookSecret(sk)) ?? '', h, ctx.rawBody);
       if (!ok) throw new HttpError(401, 'Signatur ungültig');
 
       const msgId = `${sk}:${h.id}`.slice(0, 300);
       // Composio retries deliveries: the webhook-id is processed once.
       try {
-        db.insert('composio_events', { id: id(), msg_id: msgId, type: 'pending', status: 'processing', created_at: now() });
+        await db.insert('composio_events', { id: id(), msg_id: msgId, type: 'pending', status: 'processing', created_at: now() });
       } catch {
         return { ok: true, duplicate: true };
       }
@@ -276,39 +276,39 @@ export const composioTriggersModule: Module = {
         }
         const ev = normalizeEvent(payload);
         if (!ev) {
-          record(msgId, { type: 'unknown', status: 'ignored', detail: 'Unbekanntes Format' });
+          await record(msgId, { type: 'unknown', status: 'ignored', detail: 'Unbekanntes Format' });
           return { ok: true, ignored: true };
         }
         const inScope = (scope: string, loc: string) => (sk === 'agency' ? scope === 'agency' : scope === 'location' && loc === sk);
         if (ev.type.startsWith('composio.connected_account.')) {
-          const conn = ev.connectedAccountId ? c.connectionByAccount(ev.connectedAccountId) : undefined;
-          if (conn && inScope(conn.scope, conn.location_id)) c.setStatus(conn.connected_account_id, ev.type.endsWith('.expired') ? 'expired' : mapStatus(String(ev.data.status ?? '')), String(ev.data.status_reason ?? ''));
-          record(msgId, { location_id: conn?.location_id, type: ev.type, status: conn ? 'ok' : 'ignored', payload: ev.data });
+          const conn = ev.connectedAccountId ? (await c.connectionByAccount(ev.connectedAccountId)) : undefined;
+          if (conn && inScope(conn.scope, conn.location_id)) await c.setStatus(conn.connected_account_id, ev.type.endsWith('.expired') ? 'expired' : mapStatus(String(ev.data.status ?? '')), String(ev.data.status_reason ?? ''));
+          await record(msgId, { location_id: conn?.location_id, type: ev.type, status: conn ? 'ok' : 'ignored', payload: ev.data });
           return { ok: true };
         }
-        const row = ev.triggerId ? db.get('SELECT * FROM composio_triggers WHERE composio_id = ?', ev.triggerId) : undefined;
+        const row = ev.triggerId ? (await db.get('SELECT * FROM composio_triggers WHERE composio_id = ?', ev.triggerId)) : undefined;
         if (!row || !inScope(row.scope, row.location_id)) {
-          record(msgId, { type: ev.triggerSlug || ev.type, status: 'ignored', detail: 'Unbekannter Auslöser' });
+          await record(msgId, { type: ev.triggerSlug || ev.type, status: 'ignored', detail: 'Unbekannter Auslöser' });
           return { ok: true, ignored: true };
         }
-        if (ev.userId && ev.userId !== userIdFor(row.location_id)) {
-          record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Ereignis gehört zu einem anderen Sub-Account' });
+        if (ev.userId && ev.userId !== (await userIdFor(row.location_id))) {
+          await record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Ereignis gehört zu einem anderen Sub-Account' });
           return { ok: true, ignored: true };
         }
         if (row.status !== 'active') {
           record(msgId, { location_id: row.location_id, trigger_id: row.id, type: ev.triggerSlug, status: 'ignored', detail: 'Auslöser pausiert', payload: ev.data });
           return { ok: true, ignored: true };
         }
-        const contactId = handle(row, ev, msgId);
+        const contactId = (await handle(row, ev, msgId));
         return { ok: true, contactId };
       } catch (e) {
         // Let Composio deliver again.
-        db.run('DELETE FROM composio_events WHERE msg_id = ?', msgId);
+        await db.run('DELETE FROM composio_events WHERE msg_id = ?', msgId);
         throw e;
       }
     });
 
-    app.onTick(() => void db.run('DELETE FROM composio_events WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString()));
+    app.onTick(async () => void (await db.run('DELETE FROM composio_events WHERE created_at < ?', new Date(Date.now() - 30 * 864e5).toISOString())));
     workflowRecipes(app);
   },
 };

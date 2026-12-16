@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { mailRequest, type HttpInit, type Json, type TokenFn } from './mailbox-http.js';
 import {
   MailError,
@@ -83,7 +84,7 @@ export function graphApi(fetcher: typeof fetch, token: TokenFn, shared = ''): Ma
   async function wellKnown(state?: Json): Promise<Record<string, string>> {
     if (state?.wk && Object.keys(state.wk).length) return (wkMemo = state.wk as Record<string, string>);
     if (wkMemo) return wkMemo;
-    const found = await Promise.all(WELL_KNOWN.map(async (name) => [name, (await req(`${u}/mailFolders/${name}?$select=id`, { allow: [404] })).json.id] as const));
+    const found = await Promise.all((await asyncMap(WELL_KNOWN, async (name) => [name, (await req(`${u}/mailFolders/${name}?$select=id`, { allow: [404] })).json.id] as const)));
     wkMemo = Object.fromEntries(found.filter(([, id]) => !!id).map(([n, id]) => [n, String(id)]));
     return wkMemo;
   }

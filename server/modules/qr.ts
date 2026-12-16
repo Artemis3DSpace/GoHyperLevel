@@ -82,7 +82,7 @@ export const qrModule: Module = {
   name: 'qr',
   register(app) {
     app.router.get('/api/qr', 'user', async (ctx): Promise<RawResult> => {
-      const text = qrTarget(ctx.query.get('url'), app.baseUrl());
+      const text = qrTarget(ctx.query.get('url'), (await app.baseUrl()));
       const o = qrOptions(ctx.query);
       let body: Buffer | string;
       try {

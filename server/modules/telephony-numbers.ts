@@ -68,7 +68,7 @@ export interface NumberRow {
 }
 
 /** What a number route does with a call: the module that owns the kind registers a handler in `app.services.callRouteKinds`. */
-export type RouteHandler = (input: CallRouteInput & { number: NumberRow }) => string | undefined;
+export type RouteHandler = (input: CallRouteInput & { number: NumberRow }) => Promise<string | undefined> | string | undefined;
 
 const COUNTRY_BY_PREFIX: [string, string][] = [['+49', 'DE'], ['+43', 'AT'], ['+41', 'CH']];
 const countryOf = (n: string) => COUNTRY_BY_PREFIX.find(([p]) => n.startsWith(p))?.[1] ?? '';
@@ -101,23 +101,23 @@ export const telephonyNumbersModule: Module = {
 
     // --- registry --------------------------------------------------------------------------------------------------
     /** Numbers set up in the telephony settings (or by the SMS settings) become rows, so they can get a route and a label. */
-    const syncRegistry = (locationId: string) => {
-      const cfg = telephonyConfig(app, locationId);
+    const syncRegistry = async (locationId: string) => {
+      const cfg = (await telephonyConfig(app, locationId));
       for (const n of cfg.numbers) {
-        if (db.get('SELECT 1 FROM phone_numbers WHERE location_id = ? AND number = ?', locationId, n)) continue;
-        db.insert('phone_numbers', { id: id(), location_id: locationId, number: n, country: countryOf(n), created_at: now(), updated_at: now() });
+        if ((await db.get('SELECT 1 FROM phone_numbers WHERE location_id = ? AND number = ?', locationId, n))) continue;
+        await db.insert('phone_numbers', { id: id(), location_id: locationId, number: n, country: countryOf(n), created_at: now(), updated_at: now() });
       }
     };
-    const rowOf = (locationId: string, key: string) => db.get<NumberRow>('SELECT * FROM phone_numbers WHERE location_id = ? AND id = ?', locationId, key);
+    const rowOf = async (locationId: string, key: string) => (await db.get<NumberRow>('SELECT * FROM phone_numbers WHERE location_id = ? AND id = ?', locationId, key));
 
-    const routeLabel = (locationId: string, kind: string, rid: string): string => {
+    const routeLabel = async (locationId: string, kind: string, rid: string): Promise<string> => {
       switch (kind) {
         case 'ivr':
-          return db.get<{ name: string }>('SELECT name FROM ivr_flows WHERE id = ? AND location_id = ?', rid, locationId)?.name ?? '(deleted)';
+          return (await db.get<{ name: string }>('SELECT name FROM ivr_flows WHERE id = ? AND location_id = ?', rid, locationId))?.name ?? '(deleted)';
         case 'group':
-          return db.get<{ name: string }>('SELECT name FROM call_groups WHERE id = ? AND location_id = ?', rid, locationId)?.name ?? '(deleted)';
+          return (await db.get<{ name: string }>('SELECT name FROM call_groups WHERE id = ? AND location_id = ?', rid, locationId))?.name ?? '(deleted)';
         case 'user':
-          return db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', rid)?.name ?? '(deleted)';
+          return (await db.get<{ name: string }>('SELECT name FROM users WHERE id = ?', rid))?.name ?? '(deleted)';
         case 'forward':
         case 'voicemail':
           return rid;
@@ -148,25 +148,25 @@ export const telephonyNumbersModule: Module = {
       calls_30d: calls.get(r.number) ?? 0,
     });
 
-    router.get('/api/telephony/registry', 'location', (ctx) => {
-      syncRegistry(ctx.locationId);
+    router.get('/api/telephony/registry', 'location', async (ctx) => {
+      await syncRegistry(ctx.locationId);
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
-      const calls = new Map(db.all<{ to_number: string; n: number }>(`SELECT to_number, COUNT(*) n FROM calls WHERE location_id = ? AND direction = 'in' AND started_at >= ? GROUP BY to_number`, ctx.locationId, since).map((r) => [r.to_number, r.n]));
-      const rows = db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND status = 'active' ORDER BY kind, created_at`, ctx.locationId);
-      const released = db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND status = 'released' ORDER BY released_at DESC LIMIT 20`, ctx.locationId);
+      const calls = new Map((await db.all<{ to_number: string; n: number }>(`SELECT to_number, COUNT(*) n FROM calls WHERE location_id = ? AND direction = 'in' AND started_at >= ? GROUP BY to_number`, ctx.locationId, since)).map((r) => [r.to_number, r.n]));
+      const rows = (await db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND status = 'active' ORDER BY kind, created_at`, ctx.locationId));
+      const released = (await db.all<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND status = 'released' ORDER BY released_at DESC LIMIT 20`, ctx.locationId));
       return {
         numbers: rows.map((r) => out(ctx.locationId, r, calls)),
         released: released.map((r) => out(ctx.locationId, r, calls)),
         route_kinds: ROUTE_KINDS.map((k) => ({ key: k, label: ROUTE_LABEL[k] })),
-        flows: db.all('SELECT id, name FROM ivr_flows WHERE location_id = ? ORDER BY name', ctx.locationId),
-        groups: db.all('SELECT id, name, kind FROM call_groups WHERE location_id = ? ORDER BY name', ctx.locationId),
-        pools: db.all('SELECT id, name FROM dni_pools WHERE location_id = ? ORDER BY name', ctx.locationId),
-        ready: telephonyConfig(app, ctx.locationId).ready,
+        flows: (await db.all('SELECT id, name FROM ivr_flows WHERE location_id = ? ORDER BY name', ctx.locationId)),
+        groups: (await db.all('SELECT id, name, kind FROM call_groups WHERE location_id = ? ORDER BY name', ctx.locationId)),
+        pools: (await db.all('SELECT id, name FROM dni_pools WHERE location_id = ? ORDER BY name', ctx.locationId)),
+        ready: (await telephonyConfig(app, ctx.locationId)).ready,
       };
     });
 
-    router.patch('/api/telephony/registry/:id', 'location', (ctx) => {
-      const r = rowOf(ctx.locationId, ctx.params.id);
+    router.patch('/api/telephony/registry/:id', 'location', async (ctx) => {
+      const r = (await rowOf(ctx.locationId, ctx.params.id));
       if (!r || r.status !== 'active') throw notFound('Number not found');
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = {};
@@ -178,7 +178,7 @@ export const telephonyNumbersModule: Module = {
       }
       if (b.pool_id !== undefined && (patch.kind ?? r.kind) === 'pool') {
         const pid = str(b.pool_id, 'Pool', { max: 40 });
-        if (!pid || !db.get('SELECT 1 FROM dni_pools WHERE id = ? AND location_id = ?', pid, ctx.locationId)) throw bad('Pool not found');
+        if (!pid || !(await db.get('SELECT 1 FROM dni_pools WHERE id = ? AND location_id = ?', pid, ctx.locationId))) throw bad('Pool not found');
         patch.pool_id = pid;
       }
       if ((patch.kind ?? r.kind) === 'pool' && !(patch.pool_id ?? r.pool_id)) throw bad('Please choose a pool');
@@ -187,15 +187,15 @@ export const telephonyNumbersModule: Module = {
         const kind = (b.route_kind ?? r.route_kind) as RouteKind;
         if (!ROUTE_KINDS.includes(kind)) throw bad('Unknown destination');
         let rid = str(b.route_id ?? (kind === r.route_kind ? r.route_id : ''), 'Ziel', { max: 80 });
-        if (kind === 'ivr' && !db.get('SELECT 1 FROM ivr_flows WHERE id = ? AND location_id = ?', rid, ctx.locationId)) throw bad('Phone menu not found');
-        if (kind === 'group' && !db.get('SELECT 1 FROM call_groups WHERE id = ? AND location_id = ?', rid, ctx.locationId)) throw bad('Ring group not found');
+        if (kind === 'ivr' && !(await db.get('SELECT 1 FROM ivr_flows WHERE id = ? AND location_id = ?', rid, ctx.locationId))) throw bad('Phone menu not found');
+        if (kind === 'group' && !(await db.get('SELECT 1 FROM call_groups WHERE id = ? AND location_id = ?', rid, ctx.locationId))) throw bad('Ring group not found');
         if (kind === 'forward') {
           rid = normalizePhone(rid);
           if (!E164.test(rid)) throw bad('Forwarding: not a valid number (format +44…)');
-          if (db.get('SELECT 1 FROM phone_numbers WHERE location_id = ? AND number = ? AND status = ?', ctx.locationId, rid, 'active')) throw bad('Forwarding must not point to one of your own numbers');
+          if ((await db.get('SELECT 1 FROM phone_numbers WHERE location_id = ? AND number = ? AND status = ?', ctx.locationId, rid, 'active'))) throw bad('Forwarding must not point to one of your own numbers');
         }
         if (kind === 'user') {
-          const u = db.get<{ locations: string; role: string }>('SELECT locations, role FROM users WHERE id = ?', rid);
+          const u = (await db.get<{ locations: string; role: string }>('SELECT locations, role FROM users WHERE id = ?', rid));
           if (!u || (u.role !== 'admin' && !JSON.parse(u.locations || '[]').includes(ctx.locationId))) throw bad('Person not found');
         }
         if (kind === 'default') rid = '';
@@ -204,14 +204,14 @@ export const telephonyNumbersModule: Module = {
       }
       if (Object.keys(patch).length) {
         patch.updated_at = now();
-        db.update('phone_numbers', r.id, patch, ctx.locationId);
+        await db.update('phone_numbers', r.id, patch, ctx.locationId);
       }
-      return out(ctx.locationId, rowOf(ctx.locationId, r.id)!, new Map());
+      return out(ctx.locationId, (await rowOf(ctx.locationId, r.id))!, new Map());
     });
 
     // --- buy, search, release (Twilio) -----------------------------------------------------------------------------
-    const needTwilio = (locationId: string) => {
-      const cfg = telephonyConfig(app, locationId);
+    const needTwilio = async (locationId: string) => {
+      const cfg = (await telephonyConfig(app, locationId));
       if (!cfg.accountSid || !cfg.token) throw bad('Erst Account SID und Auth Token der Telefonie eintragen (Einstellungen → Telefonie)');
       return cfg;
     };
@@ -229,7 +229,7 @@ export const telephonyNumbersModule: Module = {
 
     /** Numbers Twilio has in stock for a country, type and area code. */
     router.get('/api/telephony/numbers/search', 'location', async (ctx) => {
-      const cfg = needTwilio(ctx.locationId);
+      const cfg = (await needTwilio(ctx.locationId));
       const country = asCountry(ctx.query.get('country'));
       const type = asType(ctx.query.get('type'));
       const params = searchParams({ area_code: ctx.query.get('area_code') ?? '', contains: ctx.query.get('contains') ?? '', limit: Number(ctx.query.get('limit') ?? 20) });
@@ -246,7 +246,7 @@ export const telephonyNumbersModule: Module = {
 
     /** Monthly prices of a country (best effort: the pricing API may be closed to the account). */
     router.get('/api/telephony/numbers/pricing', 'location', async (ctx) => {
-      const cfg = needTwilio(ctx.locationId);
+      const cfg = (await needTwilio(ctx.locationId));
       const country = asCountry(ctx.query.get('country'));
       try {
         return { country, pricing: mapPricing(await twilioHostRequest(app, cfg, 'pricing', 'GET', `/v1/PhoneNumbers/Countries/${country}`)) };
@@ -257,7 +257,7 @@ export const telephonyNumbersModule: Module = {
 
     /** Addresses and regulatory bundles of the Twilio account – what a number in a regulated country needs. */
     router.get('/api/telephony/regulatory', 'location', async (ctx) => {
-      const cfg = needTwilio(ctx.locationId);
+      const cfg = (await needTwilio(ctx.locationId));
       const country = asCountry(ctx.query.get('country'));
       const type = asType(ctx.query.get('type'));
       const rule = regulatoryRule(country);
@@ -285,21 +285,21 @@ export const telephonyNumbersModule: Module = {
       if (b.confirm !== true) throw bad('Please confirm the purchase – the number costs a monthly fee on Twilio.');
       const number = String(b.phone_number ?? '').trim();
       if (!E164.test(number)) throw bad('Number invalid (format +44…)');
-      const cfg = needTwilio(ctx.locationId);
+      const cfg = (await needTwilio(ctx.locationId));
       const kind = (b.kind ?? 'main') as (typeof KINDS)[number];
       if (!KINDS.includes(kind)) throw bad('Type: main number, tracking number or pool');
       let poolId: string | null = null;
       if (kind === 'pool') {
         poolId = str(b.pool_id, 'Pool', { required: true, max: 40 });
-        if (!db.get('SELECT 1 FROM dni_pools WHERE id = ? AND location_id = ?', poolId, ctx.locationId)) throw bad('Pool not found');
+        if (!(await db.get('SELECT 1 FROM dni_pools WHERE id = ? AND location_id = ?', poolId, ctx.locationId))) throw bad('Pool not found');
       }
       const addressSid = str(b.address_sid, 'Adresse', { max: 40 });
       const bundleSid = str(b.bundle_sid, 'Bundle', { max: 40 });
       if (addressSid && !ADDRESS_SID.test(addressSid)) throw bad('Address SID invalid (starts with AD)');
       if (bundleSid && !BUNDLE_SID.test(bundleSid)) throw bad('Bundle SID invalid (starts with BU)');
-      const existing = rowOf2(ctx.locationId, number);
+      const existing = (await rowOf2(ctx.locationId, number));
       if (existing?.status === 'active') throw new HttpError(409, 'This number already belongs to this sub-account');
-      const loc = app.location(ctx.locationId)!;
+      const loc = (await app.location(ctx.locationId))!;
       const label = str(b.label, 'Bezeichnung', { max: 80 }) || `${loc.name} ${number}`.slice(0, 80);
       const params: [string, string][] = [
         ['PhoneNumber', number],
@@ -346,28 +346,28 @@ export const telephonyNumbersModule: Module = {
         route_id: '',
         updated_at: now(),
       };
-      if (existing) db.update('phone_numbers', existing.id, row, ctx.locationId);
-      else db.insert('phone_numbers', { ...row, created_at: now() });
+      if (existing) await db.update('phone_numbers', existing.id, row, ctx.locationId);
+      else await db.insert('phone_numbers', { ...row, created_at: now() });
       if (kind === 'main') updateConfiguredNumbers(app, ctx.locationId, (list) => [...list, bought]);
       app.events.emit(ctx.locationId, 'phone_number.bought', { number: bought, kind });
-      return out(ctx.locationId, rowOf(ctx.locationId, row.id)!, new Map());
+      return out(ctx.locationId, (await rowOf(ctx.locationId, row.id))!, new Map());
     });
-    const rowOf2 = (locationId: string, number: string) => db.get<NumberRow>('SELECT * FROM phone_numbers WHERE location_id = ? AND number = ?', locationId, number);
+    const rowOf2 = async (locationId: string, number: string) => (await db.get<NumberRow>('SELECT * FROM phone_numbers WHERE location_id = ? AND number = ?', locationId, number));
 
     /** Gives the number back to Twilio (it stops costing money and can ring nowhere). */
     router.post('/api/telephony/numbers/:id/release', 'location', async (ctx) => {
       if (ctx.body?.confirm !== true) throw bad('Please confirm – the number goes back to Twilio and cannot be recovered.');
-      const r = rowOf(ctx.locationId, ctx.params.id);
+      const r = (await rowOf(ctx.locationId, ctx.params.id));
       if (!r || r.status !== 'active') throw notFound('Number not found');
       if (!NUMBER_SID.test(r.sid)) throw bad('This number was not bought here – please release it in the Twilio console');
-      const cfg = needTwilio(ctx.locationId);
+      const cfg = (await needTwilio(ctx.locationId));
       try {
         await twilioRequest(app, cfg, 'DELETE', `/IncomingPhoneNumbers/${r.sid}.json`);
       } catch (e) {
         // Already gone at Twilio: the registry follows.
         if (!twilioNotFound(e)) throw e;
       }
-      db.run(`UPDATE phone_numbers SET status = 'released', released_at = ?, pool_id = NULL, route_kind = 'default', route_id = '', updated_at = ? WHERE id = ?`, now(), now(), r.id);
+      await db.run(`UPDATE phone_numbers SET status = 'released', released_at = ?, pool_id = NULL, route_kind = 'default', route_id = '', updated_at = ? WHERE id = ?`, now(), now(), r.id);
       updateConfiguredNumbers(app, ctx.locationId, (list) => list.filter((n) => n !== r.number));
       app.events.emit(ctx.locationId, 'phone_number.released', { number: r.number });
       return { ok: true };
@@ -376,22 +376,22 @@ export const telephonyNumbersModule: Module = {
     // --- routing by the number that was dialled -----------------------------------------------------------------------
     app.services.callRouters = [
       ...(app.services.callRouters ?? []),
-      (input: CallRouteInput): string | undefined => {
+      async (input: CallRouteInput): Promise<string | undefined> => {
         const to = String(input.call.to_number ?? '');
-        const n = to ? db.get<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND number = ? AND status = 'active'`, input.loc.id, to) : undefined;
+        const n = to ? (await db.get<NumberRow>(`SELECT * FROM phone_numbers WHERE location_id = ? AND number = ? AND status = 'active'`, input.loc.id, to)) : undefined;
         if (!n) return undefined;
         // The campaign's name stays on the call even when its route is the default one.
         if (n.route_kind === 'default' || !kinds[n.route_kind]) return undefined;
-        db.run('UPDATE calls SET route_kind = ?, route_id = ? WHERE id = ?', n.route_kind, n.route_id, input.call.id);
-        return kinds[n.route_kind]({ ...input, call: db.get('SELECT * FROM calls WHERE id = ?', input.call.id) ?? input.call, number: n });
+        await db.run('UPDATE calls SET route_kind = ?, route_id = ? WHERE id = ?', n.route_kind, n.route_id, input.call.id);
+        return kinds[n.route_kind]({ ...input, call: (await db.get('SELECT * FROM calls WHERE id = ?', input.call.id)) ?? input.call, number: n });
       },
     ];
 
     const kit = () => app.services.telephonyKit;
     /** Rings numbers and/or browsers like the default flow does (recording notice included). */
-    const ring = (i: CallRouteInput, numbers: string[], clients: { identity: string; params?: Record<string, string> }[]) => {
+    const ring = async (i: CallRouteInput, numbers: string[], clients: { identity: string; params?: Record<string, string> }[]) => {
       const announce = i.cfg.s.record_inbound && i.cfg.s.record_announce;
-      if (announce) db.run('UPDATE calls SET consent_announced = 1 WHERE id = ?', i.call.id);
+      if (announce) await db.run('UPDATE calls SET consent_announced = 1 WHERE id = ?', i.call.id);
       return dialTwiml({
         numbers,
         clients,
@@ -403,11 +403,11 @@ export const telephonyNumbersModule: Module = {
       });
     };
     /** Straight to the KI-Telefonagent (even when its mode would not answer right now); without it the normal flow goes on. */
-    kinds.ai = (i) => app.services.voiceAgent?.({ stage: 'inbound', loc: i.loc, call: i.call, open: i.open, force: true });
+    kinds.ai = async (i) => (await app.services.voiceAgent?.({ stage: 'inbound', loc: i.loc, call: i.call, open: i.open, force: true }));
     kinds.voicemail = (i) => kit().voicemail(i.loc, i.cfg, i.call, { box: i.number.route_id, record: true });
-    kinds.forward = (i) => (E164.test(i.number.route_id) ? ring(i, [i.number.route_id], []) : undefined);
-    kinds.user = (i) => {
-      const client = app.services.voiceUserClient?.(i.loc.id, i.number.route_id, i.call);
+    kinds.forward = async (i) => (E164.test(i.number.route_id) ? (await ring(i, [i.number.route_id], [])) : undefined);
+    kinds.user = async (i) => {
+      const client = (await app.services.voiceUserClient?.(i.loc.id, i.number.route_id, i.call));
       // The person's browser is not open: the normal flow (voicemail, KI) takes over.
       return client ? ring(i, [], [client]) : undefined;
     };

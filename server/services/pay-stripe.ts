@@ -9,20 +9,20 @@ import { StripeError, lineItemParams, stripeRequest } from './stripe.js';
  * their own Stripe code – this adapter is for everything that asks the registry (store, pay page, bookings with a choice).
  */
 
-const keyOf = (app: App, locationId: string): string => app.services.stripeKey?.(locationId) ?? '';
+const keyOf = async (app: App, locationId: string): Promise<string> => (await app.services.stripeKey?.(locationId)) ?? '';
 const wrap = (e: unknown) => (e instanceof StripeError ? new PayError(e.status, `Stripe: ${e.message}`) : e);
 
 export const stripeProvider: PayProvider = {
   id: 'stripe',
   label: 'Stripe',
   methods: () => ['Karte', 'SEPA-Lastschrift', 'Apple Pay', 'Google Pay'],
-  ready: (app, locationId) => !!keyOf(app, locationId),
+  ready: async (app, locationId) => !!(await keyOf(app, locationId)),
   async create(app: App, s: PaySession) {
     const base = app.baseUrl();
     const meta = { location_id: s.location_id, pay_session: s.id };
     try {
       const session = await stripeRequest(
-        keyOf(app, s.location_id),
+        (await keyOf(app, s.location_id)),
         'POST',
         '/v1/checkout/sessions',
         {
@@ -44,7 +44,7 @@ export const stripeProvider: PayProvider = {
   },
   async fetch(app: App, s: PaySession): Promise<ProviderState> {
     try {
-      const cs = await stripeRequest(keyOf(app, s.location_id), 'GET', `/v1/checkout/sessions/${encodeURIComponent(s.provider_ref)}`);
+      const cs = await stripeRequest((await keyOf(app, s.location_id)), 'GET', `/v1/checkout/sessions/${encodeURIComponent(s.provider_ref)}`);
       return sessionState(cs);
     } catch (e) {
       throw wrap(e);
@@ -53,7 +53,7 @@ export const stripeProvider: PayProvider = {
   async refund(app: App, s: PaySession, amountCents: number) {
     if (!s.capture_ref) throw new PayError(409, 'Zu dieser Stripe-Zahlung fehlt die Zahlungsreferenz – bitte im Stripe-Dashboard erstatten');
     try {
-      const r = await stripeRequest(keyOf(app, s.location_id), 'POST', '/v1/refunds', { payment_intent: s.capture_ref, amount: amountCents, metadata: { location_id: s.location_id, pay_session: s.id } }, { idempotencyKey: `pay-refund-${s.id}-${s.refunded_cents}-${amountCents}` });
+      const r = await stripeRequest((await keyOf(app, s.location_id)), 'POST', '/v1/refunds', { payment_intent: s.capture_ref, amount: amountCents, metadata: { location_id: s.location_id, pay_session: s.id } }, { idempotencyKey: `pay-refund-${s.id}-${s.refunded_cents}-${amountCents}` });
       return { id: String(r?.id ?? '') };
     } catch (e) {
       throw wrap(e);

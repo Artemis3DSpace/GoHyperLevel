@@ -277,8 +277,8 @@ export const werkstattToolsModule: Module = {
     // The HyperLevel Agent offers a build when a request is not covered – only to people who may build.
     app.services.agentPromptExtras = [
       ...(app.services.agentPromptExtras ?? []),
-      (i: { user: any; locationId: string; automatic: boolean }) => {
-        if (i.automatic || !mayBuild(loadPolicy(app), i.user, i.locationId).ok) return '';
+      async (i: { user: any; locationId: string; automatic: boolean }) => {
+        if (i.automatic || !mayBuild((await loadPolicy(app)), i.user, i.locationId).ok) return '';
         const admin = i.user?.role === 'admin';
         return [
           `# ${NAMES.plugins} (${NAMES.werkstatt})`,

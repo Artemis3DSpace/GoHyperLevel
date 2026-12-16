@@ -81,31 +81,31 @@ export interface Won {
 }
 
 /** Won deals of the period per owner (`''` = no owner), in one currency. */
-export function wonByOwner(app: App, loc: string, range: Pick<PeriodRange, 'startUtc' | 'endUtc'>, currency: string): Map<string, Won> {
-  const rows = app.db.all<{ owner: string | null; value: number; n: number }>(
+export async function wonByOwner(app: App, loc: string, range: Pick<PeriodRange, 'startUtc' | 'endUtc'>, currency: string): Promise<Map<string, Won>> {
+  const rows = (await app.db.all<{ owner: string | null; value: number; n: number }>(
     `SELECT assigned_to AS owner, COALESCE(SUM(value), 0) AS value, COUNT(*) AS n FROM opportunities
      WHERE location_id = ? AND status = 'won' AND currency = ? AND COALESCE(closed_at, updated_at) >= ? AND COALESCE(closed_at, updated_at) < ? GROUP BY assigned_to`,
     loc,
     currency,
     range.startUtc,
     range.endUtc,
-  );
+  ));
   return new Map(rows.map((r) => [r.owner ?? '', { value: Number(r.value), count: Number(r.n) }]));
 }
 
 /** Open deals that are expected to close in the period: their value and their value weighted by the stage's probability. */
-export function pipelineByOwner(app: App, loc: string, range: Pick<PeriodRange, 'start' | 'end'>, currency: string): Map<string, { value: number; weighted: number }> {
+export async function pipelineByOwner(app: App, loc: string, range: Pick<PeriodRange, 'start' | 'end'>, currency: string): Promise<Map<string, { value: number; weighted: number }>> {
   const pipelines = new Map<string, { id: string; probability?: number }[]>();
-  for (const p of app.db.all<{ id: string; stages: string }>('SELECT id, stages FROM pipelines WHERE location_id = ?', loc)) pipelines.set(p.id, JSON.parse(p.stages || '[]'));
+  for (const p of (await app.db.all<{ id: string; stages: string }>('SELECT id, stages FROM pipelines WHERE location_id = ?', loc))) pipelines.set(p.id, JSON.parse(p.stages || '[]'));
   const out = new Map<string, { value: number; weighted: number }>();
   const lastDay = addDaysYmd(range.end, -1);
-  for (const d of app.db.all<{ owner: string | null; value: number; pipeline_id: string; stage_id: string }>(
+  for (const d of (await app.db.all<{ owner: string | null; value: number; pipeline_id: string; stage_id: string }>(
     `SELECT assigned_to AS owner, value, pipeline_id, stage_id FROM opportunities WHERE location_id = ? AND status = 'open' AND currency = ? AND expected_close_date >= ? AND expected_close_date <= ?`,
     loc,
     currency,
     range.start,
     lastDay,
-  )) {
+  ))) {
     const stages = pipelines.get(d.pipeline_id) ?? [];
     const i = stages.findIndex((s) => s.id === d.stage_id);
     const p = i < 0 ? 0 : (stages[i].probability ?? defaultStageProbability(i, stages.length));
@@ -129,8 +129,8 @@ export interface QuotaRow {
   currency: string;
 }
 
-export const quotasOf = (app: App, loc: string, kind: PeriodKind, start: string, metric?: Metric): QuotaRow[] =>
-  app.db.all<QuotaRow>(`SELECT * FROM sales_quotas WHERE location_id = ? AND period = ? AND period_start = ?${metric ? ' AND metric = ?' : ''}`, loc, kind, start, ...(metric ? [metric] : []));
+export const quotasOf = async (app: App, loc: string, kind: PeriodKind, start: string, metric?: Metric): Promise<QuotaRow[]> =>
+  (await app.db.all<QuotaRow>(`SELECT * FROM sales_quotas WHERE location_id = ? AND period = ? AND period_start = ?${metric ? ' AND metric = ?' : ''}`, loc, kind, start, ...(metric ? [metric] : [])));
 
 export interface Standing {
   scope: 'user' | 'team';
@@ -158,17 +158,17 @@ export interface Standing {
  * Everybody's standing in a period: one row per person and team that has a quota or won something, with the figures that tell how
  * it is going. Teams add up their members' deals (a person in two teams counts for both).
  */
-export function standings(
+export async function standings(
   app: App,
   loc: string,
   o: { kind: PeriodKind; start: string; metric: Metric; currency: string; tz: string; at?: Date; people: { id: string; name: string }[]; teams: { id: string; name: string; members: string[] }[] },
-): { range: PeriodRange; elapsed_pct: number; days_left: number; rows: Standing[] } {
+): Promise<{ range: PeriodRange; elapsed_pct: number; days_left: number; rows: Standing[] }> {
   const at = o.at ?? new Date();
   const range = periodRange(o.kind, o.start, o.tz);
   const prog = progress(range, at);
-  const won = wonByOwner(app, loc, range, o.currency);
-  const pipe = pipelineByOwner(app, loc, range, o.currency);
-  const quotas = quotasOf(app, loc, o.kind, o.start, o.metric).filter((q) => q.currency === o.currency);
+  const won = (await wonByOwner(app, loc, range, o.currency));
+  const pipe = (await pipelineByOwner(app, loc, range, o.currency));
+  const quotas = (await quotasOf(app, loc, o.kind, o.start, o.metric)).filter((q) => q.currency === o.currency);
   const quotaOf = (scope: 'user' | 'team', id: string) => quotas.find((q) => q.scope === scope && q.subject_id === id);
   const sum = (ids: string[]) => {
     const w = { value: 0, count: 0 };

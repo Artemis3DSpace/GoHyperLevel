@@ -30,7 +30,13 @@ export interface Config {
   port: number;
   host: string;
   dataDir: string;
-  dbFile: string;
+  databaseUrl: string;
+  postgresSchema?: string;
+  postgresMaxConnections?: number;
+  postgresSsl?: string | boolean;
+  skipMigrations?: boolean;
+  /** Legacy unused path kept optional for compatibility with existing test configs. */
+  dbFile?: string;
   /** Public address used in links (booking confirmations, invoices, review requests). */
   baseUrl: string;
   webDir: string;
@@ -71,13 +77,13 @@ export interface App {
   onTick(fn: () => void | Promise<void>): void;
   tick(): Promise<void>;
   baseUrl(): string;
-  location(id: string): LocationRow | undefined;
+  location(id: string): Promise<LocationRow | undefined>;
   /** Host-based rewrites (custom funnel domains): return a new path, or undefined to pass. */
-  rewrites: ((host: string, path: string) => string | undefined)[];
+  rewrites: ((host: string, path: string) => string | undefined | Promise<string | undefined>)[];
   /** Run after authentication on every non-public route; throw an HttpError to refuse. */
   guards: ((ctx: Ctx, auth: Auth) => void | Promise<void>)[];
   /** Other bearer tokens (agency API keys): return true when the token was recognised and ctx filled in. */
-  bearerAuth: ((ctx: Ctx, token: string, auth: Auth) => boolean)[];
+  bearerAuth: ((ctx: Ctx, token: string, auth: Auth) => boolean | Promise<boolean>)[];
   /** Called after every successful authenticated write (audit log). */
   afterWrite: ((ctx: Ctx, route: Route, result: unknown) => void | Promise<void>)[];
   /** Called after every successful authenticated read (the audit log records exports and downloads). */
@@ -100,14 +106,20 @@ export interface LocationRow {
 
 export interface Module {
   name: string;
-  /** Ordered, named SQL migrations. Names must never change once shipped. */
+  /** Ordered, named SQL migrations (legacy reference; PostgreSQL uses Drizzle migrations). */
   migrations?: [name: string, sql: string][];
-  register(app: App): void;
+  register(app: App): void | Promise<void>;
 }
 
 
-export function createApp(config: Config, modules: Module[]) {
-  const db = new Db(config.dbFile);
+export async function createApp(config: Config, modules: Module[]) {
+  const db = await Db.connect({
+    connectionString: config.databaseUrl,
+    schema: config.postgresSchema,
+    maxConnections: config.postgresMaxConnections,
+    ssl: config.postgresSsl,
+    skipMigrations: config.skipMigrations,
+  });
   const perf = new PerfMonitor();
   if (perf.slowQueryMs > 0) {
     db.slowMs = perf.slowQueryMs;
@@ -174,13 +186,13 @@ export function createApp(config: Config, modules: Module[]) {
     afterRead: [],
     resultFilters: [],
     selfUrl: '',
-    location(id) {
-      const row = db.get('SELECT * FROM locations WHERE id = ?', id);
+    async location(id) {
+      const row = await db.get('SELECT * FROM locations WHERE id = ?', id);
       if (!row) return undefined;
       // Credentials in the settings (SMTP password, SMS tokens…) are stored sealed; a value some code wrote
       // in plain text is sealed on the next read. Callers get them opened – responses go through maskSettings.
       const sealed = sealSettings(app, row.settings ? JSON.parse(row.settings) : {});
-      if (sealed.changed) db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealed.value), id);
+      if (sealed.changed) await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify(sealed.value), id);
       row.settings = openSettings(app, sealed.value);
       // Senders other modules register (app.services.emailTransports/smsTransports) reach the app through
       // the row; not enumerable, so it never ends up in JSON.
@@ -189,13 +201,10 @@ export function createApp(config: Config, modules: Module[]) {
     },
   };
 
-  for (const m of modules) for (const [name, sql] of m.migrations ?? []) db.migrate(`${m.name}:${name}`, sql);
-  // Planner statistics for tables and indexes that have none yet (new indexes from the migrations above).
-  db.optimize(true);
   for (const m of modules) {
     registering = m.name;
     app.router.owner = m.name;
-    m.register(app);
+    await m.register(app);
     // MCP tools remember the module that brought them (agents' coverage matrix, services/agent-coverage.ts)
     for (const t of (app.services.mcpTools ?? []) as { module?: string }[]) t.module ??= m.name;
   }
@@ -262,7 +271,7 @@ export function createApp(config: Config, modules: Module[]) {
       await events.flush();
       await new Promise<void>((r) => server.close(() => r()));
       server.closeAllConnections?.();
-      db.close();
+      await db.close();
     },
   };
 }
@@ -386,7 +395,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   const host = String(req.headers.host ?? '').split(':')[0].toLowerCase();
   if (host && host !== new URL(app.config.baseUrl).hostname && host !== 'localhost' && host !== '127.0.0.1') {
     for (const rw of app.rewrites) {
-      const next = rw(host, path);
+      const next = await rw(host, path);
       if (next) {
         path = next;
         break;
@@ -461,29 +470,29 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   };
 
   // Local Fusion evaluation: plant demo admin session before auth when guest flag + loopback hold.
-  if (app.services.experimentalPgAuth && !(method === 'GET' && path === '/api/contacts')) {
-    return send(res, 501, { error: 'This API is unavailable in the PostgreSQL authentication experiment' });
-  }
-  ensureLocalGuestSession(app, ctx);
+  await ensureLocalGuestSession(app, ctx);
 
   // Who is asking is known from the headers alone: a request without a valid login is refused before
   // its body is read (nobody can make the server buffer 12 MB without credentials).
   try {
     const store = createAuthenticationStore(app.db);
-    if (app.services.experimentalPgAuth) store.keyUsed = async () => {};
     await authenticateRequest(ctx, found.route.auth, {
       store,
-      bearer: (context, token, auth) => !app.services.experimentalPgAuth && app.bearerAuth.some(fn => fn(context, token, auth)),
+      bearer: async (context, token, auth) => {
+        for (const fn of app.bearerAuth) {
+          if (await fn(context, token, auth)) return true;
+        }
+        return false;
+      },
       relay: isRelay,
     });
-    if (app.services.experimentalPgAuth) await app.services.experimentalPgAuth(ctx, found.route.auth);
   } catch (e) {
     if (e instanceof HttpError) return send(res, e.status, { error: e.message }, bodyless ? {} : { connection: 'close' });
     throw e;
   }
 
   // A module may take a binary upload on a route (app.services.rawBodyLimit → max bytes, e.g. the Android app).
-  const rawLimit: number | undefined = bodyless ? undefined : app.services.rawBodyLimit?.(method, path, req, cookies);
+  const rawLimit: number | undefined = bodyless ? undefined : await app.services.rawBodyLimit?.(method, path, req, cookies);
   try {
     if (rawLimit) ctx.rawBuffer = await readBodyBuffer(req, rawLimit);
     else if (!bodyless) ctx.rawBody = await readBody(req, bodyLimit(app, method, path, found.route.auth, req));
@@ -504,9 +513,9 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     if (found.route.auth === 'public' && method === 'GET' && result && typeof result === 'object' && (result as RawResult).__raw) {
       const r = result as RawResult;
       if (r.status === 200 && typeof r.body === 'string' && String(r.headers['content-type'] ?? '').startsWith('text/html')) {
-        for (const fn of (app.services.htmlTransforms ?? []) as ((ctx: Ctx, r: RawResult) => void)[]) {
+        for (const fn of (app.services.htmlTransforms ?? []) as ((ctx: Ctx, r: RawResult) => void | Promise<void>)[]) {
           try {
-            fn(ctx, r);
+            await fn(ctx, r);
           } catch (e) {
             console.error('[htmlTransforms]', e);
           }
@@ -566,7 +575,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
     // Unexpected error: a module may record it (app.services.serverError → request id for the answer).
     let requestId: string | undefined;
     try {
-      requestId = app.services.serverError?.(e, ctx, found.route);
+      requestId = await app.services.serverError?.(e, ctx, found.route);
     } catch {
       requestId = undefined;
     }

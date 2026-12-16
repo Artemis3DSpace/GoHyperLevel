@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { bad, type RawResult } from '../core/http.js';
 import { now } from '../core/util.js';
@@ -377,9 +378,9 @@ export const referralsModule: Module = {
     const { db, router } = app;
 
     let cached: ReferralConfig | null = null;
-    const config = (): ReferralConfig => {
+    const config = async (): Promise<ReferralConfig> => {
       if (!cached) {
-        const row = db.get('SELECT value FROM agency_settings WHERE key = ?', SETTINGS_KEY);
+        const row = (await db.get('SELECT value FROM agency_settings WHERE key = ?', SETTINGS_KEY));
         let raw: unknown = null;
         try {
           raw = row ? JSON.parse(row.value) : null;
@@ -390,30 +391,30 @@ export const referralsModule: Module = {
       }
       return cached;
     };
-    const save = (c: ReferralConfig) => {
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', SETTINGS_KEY, JSON.stringify(c));
+    const save = async (c: ReferralConfig) => {
+      await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', SETTINGS_KEY, JSON.stringify(c));
       cached = null;
     };
     const env = () => parseEnvLinks(process.env.PGHL_REFERRALS);
     // Test hook: app.services.referralDefaults replaces REFERRAL_DEFAULTS.
     const defaults = (): Readonly<Record<string, string>> => app.services.referralDefaults ?? REFERRAL_DEFAULTS;
-    const resolve = (p: ReferralProvider) => resolveLink(p, { agency: config(), env: env().links, defaults: defaults(), disabled: referralsDisabledByEnv() });
+    const resolve = async (p: ReferralProvider) => resolveLink(p, { agency: (await config()), env: env().links, defaults: defaults(), disabled: referralsDisabledByEnv() });
 
     /** For other modules (e.g. BYOK presets server-side): the /go/ link of a provider, or null. */
-    app.services.signupLink = (id: string) => {
+    app.services.signupLink = async (id: string) => {
       const p = referralProvider(id);
       if (!p) return null;
-      const r = resolve(p);
+      const r = (await resolve(p));
       return r.url ? { id: p.id, name: p.name, url: `${app.baseUrl()}/go/${p.id}`, is_referral: r.is_referral } : null;
     };
 
     // --- redirect + click counter ---------------------------------------------------------------
     // Only catalogue ids, only to their resolved URL; query strings are ignored (no open redirect).
-    router.get('/go/:provider', 'public', (ctx): RawResult => {
+    router.get('/go/:provider', 'public', async (ctx): Promise<RawResult> => {
       const p = referralProvider(ctx.params.provider);
-      const r = p ? resolve(p) : null;
+      const r = p ? (await resolve(p)) : null;
       if (!p || !r?.url) return { __raw: true, status: 404, headers: { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' }, body: 'Unknown provider' };
-      db.run(
+      await db.run(
         `INSERT INTO referral_clicks (provider, clicks, partner_clicks, last_click_on) VALUES (?, 1, ?, ?)
          ON CONFLICT(provider) DO UPDATE SET clicks = clicks + 1, partner_clicks = partner_clicks + excluded.partner_clicks, last_click_on = excluded.last_click_on`,
         p.id,
@@ -424,23 +425,23 @@ export const referralsModule: Module = {
     });
 
     // --- for every logged-in user: what the "Konto anlegen" links show ------------------------
-    router.get('/api/referrals', 'user', () => {
+    router.get('/api/referrals', 'user', async () => {
       // `sponsor` says whose partner link it is: the maintainer's default or one the operator set.
       const out: Record<string, { name: string; url: string; is_referral: boolean; sponsor?: 'gohigh' | 'operator' }> = {};
       for (const p of REFERRAL_PROVIDERS) {
-        const r = resolve(p);
+        const r = (await resolve(p));
         if (r.url) out[p.id] = { name: p.name, url: `/go/${p.id}`, is_referral: r.is_referral, ...(r.is_referral ? { sponsor: r.source === 'default' ? 'gohigh' : 'operator' } : {}) };
       }
       return out;
     });
 
     // --- agency: catalogue, defaults, overrides, clicks ------------------------------------------
-    const overview = () => {
-      const c = config();
+    const overview = async () => {
+      const c = (await config());
       const e = env();
-      const clicks = new Map(db.all('SELECT * FROM referral_clicks').map((r) => [r.provider as string, r]));
-      const providers = REFERRAL_PROVIDERS.map((p) => {
-        const r = resolve(p);
+      const clicks = new Map((await db.all('SELECT * FROM referral_clicks')).map((r) => [r.provider as string, r]));
+      const providers = (await asyncMap(REFERRAL_PROVIDERS, async (p) => {
+        const r = (await resolve(p));
         const k = clicks.get(p.id);
         return {
           id: p.id,
@@ -458,7 +459,7 @@ export const referralsModule: Module = {
           partner_clicks: Number(k?.partner_clicks ?? 0),
           last_click_on: k?.last_click_on ?? null,
         };
-      });
+      }));
       return {
         enabled: c.enabled,
         disabled_by_env: referralsDisabledByEnv(),
@@ -470,12 +471,12 @@ export const referralsModule: Module = {
       };
     };
     router.get('/api/agency/referrals', 'admin', overview);
-    router.put('/api/agency/referrals', 'admin', (ctx) => {
-      save(patchConfig(config(), ctx.body));
+    router.put('/api/agency/referrals', 'admin', async (ctx) => {
+      save(patchConfig((await config()), ctx.body));
       return overview();
     });
-    router.delete('/api/agency/referrals/clicks', 'admin', () => {
-      db.run('DELETE FROM referral_clicks');
+    router.delete('/api/agency/referrals/clicks', 'admin', async () => {
+      await db.run('DELETE FROM referral_clicks');
       return overview();
     });
 
@@ -492,7 +493,7 @@ export const referralsModule: Module = {
           const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, '');
           const p = referralProvider(q) ?? REFERRAL_PROVIDERS.find((x) => norm(x.name) === norm(q) || (norm(q).length >= 3 && norm(x.name).startsWith(norm(q))));
           if (!p) throw bad(`Unknown provider “${q.slice(0, 40)}” – known: ${REFERRAL_PROVIDERS.map((x) => x.id).join(', ')}`);
-          const r = resolve(p);
+          const r = (await resolve(p));
           if (!r.url) throw bad(`No sign-up link is set for ${p.name}`);
           return {
             provider: p.id,

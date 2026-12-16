@@ -45,7 +45,7 @@ function principal(row: Row): User {
 
 type Options = {
   store: AuthenticationStore;
-  bearer: (ctx: Ctx, value: string, auth: Auth) => boolean;
+  bearer: (ctx: Ctx, value: string, auth: Auth) => boolean | Promise<boolean>;
   relay: (ctx: Ctx) => boolean;
 };
 
@@ -54,7 +54,7 @@ export async function authenticateRequest(ctx: Ctx, auth: Auth, { store, bearer,
   if (auth === 'public') return;
   const supplied = String(ctx.req.headers.authorization ?? '').match(/^Bearer\s+(.+)$/i)?.[1];
   if (supplied) {
-    if (bearer(ctx, supplied, auth)) return;
+    if (await bearer(ctx, supplied, auth)) return;
     if (auth !== 'location') throw new HttpError(403, 'API-Schlüssel gelten nur für Sub-Account-Endpunkte');
     const key = await store.key(sha256(supplied));
     if (!key) throw new HttpError(401, 'Ungültiger API-Schlüssel');

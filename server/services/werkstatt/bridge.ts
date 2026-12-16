@@ -95,17 +95,17 @@ export class Bridge {
     const name = String(op ?? '').slice(0, 60);
     const def = OPS[name];
     const input: Record<string, any> = args && typeof args === 'object' && !Array.isArray(args) ? (args as Record<string, any>) : {};
-    const record = (kind: Parameters<typeof recordEvent>[3], detail: string) => {
-      if (!this.o.quiet) recordEvent(app, plugin.id, locationId, kind, detail, Date.now() - started);
+    const record = async (kind: Parameters<typeof recordEvent>[3], detail: string) => {
+      if (!this.o.quiet) await recordEvent(app, plugin.id, locationId, kind, detail, Date.now() - started);
     };
-    const fault = (kind: 'denied' | 'error', status: number, message: string, detail = message) => {
+    const fault = async (kind: 'denied' | 'error', status: number, message: string, detail = message) => {
       if (kind === 'denied') this.denials.push(`${name}: ${detail}`);
-      record(kind, `${name}: ${detail}`);
+      await record(kind, `${name}: ${detail}`);
       return new HttpError(status, message);
     };
-    if (!def) throw fault('denied', 400, `Unrecognised function “${name}”.`);
-    if (def.scope && !manifest.scopes.includes(def.scope)) throw fault('denied', 403, `“${plugin.name}” has not requested the permission “${def.scope}” (manifest).`, `scope ${def.scope} is missing from the manifest`);
-    if (++this.calls > this.maxCalls) throw fault('error', 429, `Too many calls in a single run (maximum ${this.maxCalls}).`);
+    if (!def) throw (await fault('denied', 400, `Unrecognised function “${name}”.`));
+    if (def.scope && !manifest.scopes.includes(def.scope)) throw (await fault('denied', 403, `“${plugin.name}” has not requested the permission “${def.scope}” (manifest).`, `scope ${def.scope} is missing from the manifest`));
+    if (++this.calls > this.maxCalls) throw (await fault('error', 429, `Too many calls in a single run (maximum ${this.maxCalls}).`));
     let size = 0;
     try {
       size = JSON.stringify(input).length;
@@ -116,8 +116,8 @@ export class Bridge {
     // The user's own rights: a client login without "Kontakte" cannot read contacts through a plugin either.
     if (def.scope && !userMayScope(user, def.scope)) throw new HttpError(403, `You do not have the ‘${SCOPES[def.scope]?.area}’ permission for this function.`);
     if (this.o.dry) {
-      record('call', `${name} (Preview)`);
-      return sampleFor(name, app.location(locationId)?.timezone || 'Europe/Berlin');
+      await record('call', `${name} (Preview)`);
+      return sampleFor(name, (await app.location(locationId))?.timezone || 'Europe/Berlin');
     }
     try {
       let result: unknown;
@@ -129,23 +129,23 @@ export class Bridge {
         result = await callRoute(app, ctx, call.method, call.path, { locationId, body: call.body });
         if (result && typeof result === 'object' && (result as any).__raw) throw new HttpError(400, 'This function does not return any data for plugins.');
         const ref = def.created?.ref(result, input);
-        if (ref) app.db.insert('plugin_created', { id: newId(), plugin_id: plugin.id, location_id: locationId, kind: def.created!.kind, ref: `${name}|${ref}`, created_at: now() });
+        if (ref) await app.db.insert('plugin_created', { id: newId(), plugin_id: plugin.id, location_id: locationId, kind: def.created!.kind, ref: `${name}|${ref}`, created_at: now() });
       }
       const text = JSON.stringify(result ?? null);
       if (text.length > MAX_RESULT) throw new HttpError(413, 'The response is too large – please filter it using limit/offset.');
-      record('call', name);
+      await record('call', name);
       return JSON.parse(text);
     } catch (e) {
       const status = e instanceof HttpError ? e.status : 500;
       // A refusal for the user (validation, missing right, not found) is not the plugin's fault; crashes are.
-      if (status >= 500) throw fault('error', status, e instanceof HttpError ? e.message : 'Internal error', (e as Error).message);
-      record('call', `${name}: ${status}`);
+      if (status >= 500) throw (await fault('error', status, e instanceof HttpError ? e.message : 'Internal error', (e as Error).message));
+      await record('call', `${name}: ${status}`);
       throw e;
     }
   }
 
   // --- plugin storage: small JSON values per plugin and sub-account (or per user) -------------------
-  private storage(op: string, a: Record<string, any>): unknown {
+  private async storage(op: string, a: Record<string, any>): Promise<unknown> {
     const { app, plugin, locationId, user } = this.o;
     const raw = String(a.key ?? '');
     if (op !== 'storage.list' && !KEY_RE.test(raw)) throw bad('“key”: a–z, 0–9, and . _ : -, up to 80 characters.');
@@ -153,26 +153,26 @@ export class Bridge {
     const key = scoped(raw);
     const db = app.db;
     if (op === 'storage.get') {
-      const r = db.get<{ value: string }>('SELECT value FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key = ?', plugin.id, locationId, key);
+      const r = (await db.get<{ value: string }>('SELECT value FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key = ?', plugin.id, locationId, key));
       return r ? JSON.parse(r.value) : null;
     }
     if (op === 'storage.list') {
       const prefix = scoped(String(a.prefix ?? '').slice(0, 80));
-      const rows = db.all<{ key: string; value: string }>(`SELECT key, value FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key LIKE ? ESCAPE '\\' ORDER BY key LIMIT 100`, plugin.id, locationId, `${prefix.replace(/[\\%_]/g, '\\$&')}%`);
+      const rows = (await db.all<{ key: string; value: string }>(`SELECT key, value FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key LIKE ? ESCAPE '\\' ORDER BY key LIMIT 100`, plugin.id, locationId, `${prefix.replace(/[\\%_]/g, '\\$&')}%`));
       const cut = a.user ? `u:${user.id}:`.length : 0;
       return rows.map((r) => ({ key: r.key.slice(cut), value: JSON.parse(r.value) }));
     }
     if (op === 'storage.remove') {
-      db.run('DELETE FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key = ?', plugin.id, locationId, key);
+      await db.run('DELETE FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key = ?', plugin.id, locationId, key);
       return { ok: true };
     }
     const value = JSON.stringify(a.value ?? null);
     if (value.length > STORAGE_LIMITS.value) throw bad(`The value is too large (maximum ${STORAGE_LIMITS.value / 1000} KB).`);
-    const stats = db.get<{ n: number; bytes: number }>('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(value)), 0) AS bytes FROM plugin_storage WHERE plugin_id = ? AND location_id = ?', plugin.id, locationId)!;
-    const has = db.get('SELECT 1 FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key = ?', plugin.id, locationId, key);
+    const stats = (await db.get<{ n: number; bytes: number }>('SELECT COUNT(*) AS n, COALESCE(SUM(LENGTH(value)), 0) AS bytes FROM plugin_storage WHERE plugin_id = ? AND location_id = ?', plugin.id, locationId))!;
+    const has = (await db.get('SELECT 1 FROM plugin_storage WHERE plugin_id = ? AND location_id = ? AND key = ?', plugin.id, locationId, key));
     if (!has && stats.n >= STORAGE_LIMITS.keys) throw bad(`The plugin’s memory is full (maximum ${STORAGE_LIMITS.keys} keys).`);
     if (stats.bytes + value.length > STORAGE_LIMITS.total) throw bad('The plugin’s memory is full.');
-    db.run('INSERT INTO plugin_storage (plugin_id, location_id, key, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(plugin_id, location_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', plugin.id, locationId, key, value, now());
+    await db.run('INSERT INTO plugin_storage (plugin_id, location_id, key, value, updated_at) VALUES (?, ?, ?, ?, ?) ON CONFLICT(plugin_id, location_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at', plugin.id, locationId, key, value, now());
     return { ok: true };
   }
 

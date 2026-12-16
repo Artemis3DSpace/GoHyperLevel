@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { bad, clampLimit, HttpError, notFound, num, str, type Ctx } from '../core/http.js';
@@ -74,7 +75,7 @@ export const smartListsModule: Module = {
   register(app) {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
-    app.services.contactOrder = (locationId: string, key: string, dir: string) => contactOrder(app, locationId, key, dir);
+    app.services.contactOrder = async (locationId: string, key: string, dir: string) => (await contactOrder(app, locationId, key, dir));
 
     /** The person asking ('' for keys and automations – they see the shared lists only). */
     const me = (ctx: Ctx) => ctx.user?.id ?? '';
@@ -83,20 +84,23 @@ export const smartListsModule: Module = {
     const visible = (ctx: Ctx) => smartListScope(ctx.locationId, ctx);
     /** Changing a list: the person who made it; admins and keys only shared ones (lists from before 2.0 have no owner). */
     const canEdit = (ctx: Ctx, l: ListRow) => (!!l.owner_id && l.owner_id === me(ctx)) || (l.visibility === 'shared' && (isAdmin(ctx) || !l.owner_id));
-    const owners = (rows: ListRow[]) => {
+    const owners = async (rows: ListRow[]) => {
       const ids = [...new Set(rows.map((r) => r.owner_id).filter(Boolean))] as string[];
       if (!ids.length) return new Map<string, string>();
-      return new Map(db.all<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids).map((u) => [u.id, u.name]));
+      return new Map((await db.all<{ id: string; name: string }>(`SELECT id, name FROM users WHERE id IN (${ids.map(() => '?').join(',')})`, ...ids)).map((u) => [u.id, u.name]));
     };
-    const out = (ctx: Ctx, l: ListRow, names = owners([l])) => ({
-      ...l,
-      columns: l.columns?.length ? l.columns : DEFAULT_COLUMNS,
-      owner_name: l.owner_id ? (names.get(l.owner_id) ?? '') : '',
-      mine: !!l.owner_id && l.owner_id === me(ctx),
-      can_edit: canEdit(ctx, l),
-    });
-    const load = (ctx: Ctx, listId: string): ListRow => {
-      const l = smartListById(app, ctx.locationId, listId, ctx);
+    const out = async (ctx: Ctx, l: ListRow, names?: Map<string, string>) => {
+      const map = names ?? (await owners([l]));
+      return {
+        ...l,
+        columns: l.columns?.length ? l.columns : DEFAULT_COLUMNS,
+        owner_name: l.owner_id ? (map.get(l.owner_id) ?? '') : '',
+        mine: !!l.owner_id && l.owner_id === me(ctx),
+        can_edit: canEdit(ctx, l),
+      };
+    };
+    const load = async (ctx: Ctx, listId: string): Promise<ListRow> => {
+      const l = (await smartListById(app, ctx.locationId, listId, ctx));
       if (!l) throw notFound('Smart List nicht gefunden');
       return l;
     };
@@ -106,16 +110,16 @@ export const smartListsModule: Module = {
       return 'private';
     };
 
-    router.get('/api/smart-lists', 'location', (ctx) => {
+    router.get('/api/smart-lists', 'location', async (ctx) => {
       const v = visible(ctx);
-      const rows = parseRows(db.all<ListRow>(`SELECT * FROM smart_lists WHERE ${v.sql} ORDER BY lower(name)`, ...v.params), ['filter', 'columns']) as ListRow[];
-      const names = owners(rows);
-      return rows.map((l) => out(ctx, l, names));
+      const rows = parseRows((await db.all<ListRow>(`SELECT * FROM smart_lists WHERE ${v.sql} ORDER BY lower(name)`, ...v.params)), ['filter', 'columns']) as ListRow[];
+      const names = (await owners(rows));
+      return (await asyncMap(rows, async (l) => (await out(ctx, l, names))));
     });
 
-    router.post('/api/smart-lists', 'location', (ctx) => {
+    router.post('/api/smart-lists', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      if ((db.get<{ n: number }>('SELECT COUNT(*) AS n FROM smart_lists WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= MAX_LISTS) throw bad(`Höchstens ${MAX_LISTS} Smart Lists je Sub-Account`);
+      if (((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM smart_lists WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= MAX_LISTS) throw bad(`Höchstens ${MAX_LISTS} Smart Lists je Sub-Account`);
       const row = {
         id: id(),
         location_id: ctx.locationId,
@@ -129,14 +133,14 @@ export const smartListsModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('smart_lists', row);
-      return out(ctx, load(ctx, row.id));
+      await db.insert('smart_lists', row);
+      return (await out(ctx, (await load(ctx, row.id))));
     });
 
-    router.get('/api/smart-lists/:id', 'location', (ctx) => out(ctx, load(ctx, ctx.params.id)));
+    router.get('/api/smart-lists/:id', 'location', async (ctx) => (await out(ctx, (await load(ctx, ctx.params.id)))));
 
-    router.patch('/api/smart-lists/:id', 'location', (ctx) => {
-      const l = load(ctx, ctx.params.id);
+    router.patch('/api/smart-lists/:id', 'location', async (ctx) => {
+      const l = (await load(ctx, ctx.params.id));
       if (!canEdit(ctx, l)) throw new HttpError(403, 'Diese Smart List kann nur ändern, wer sie angelegt hat (oder ein Admin, wenn sie geteilt ist)');
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = { updated_at: now() };
@@ -150,27 +154,27 @@ export const smartListsModule: Module = {
         if (next !== l.visibility && l.owner_id !== me(ctx)) throw new HttpError(403, 'Nur wer die Liste angelegt hat, kann sie teilen oder privat machen');
         patch.visibility = next;
       }
-      db.update('smart_lists', l.id, patch, ctx.locationId);
-      return out(ctx, load(ctx, l.id));
+      await db.update('smart_lists', l.id, patch, ctx.locationId);
+      return (await out(ctx, (await load(ctx, l.id))));
     });
 
-    router.delete('/api/smart-lists/:id', 'location', (ctx) => {
-      const l = smartListById(app, ctx.locationId, ctx.params.id, ctx);
+    router.delete('/api/smart-lists/:id', 'location', async (ctx) => {
+      const l = (await smartListById(app, ctx.locationId, ctx.params.id, ctx));
       if (!l) return { ok: true };
       if (!canEdit(ctx, l)) throw new HttpError(403, 'Diese Smart List kann nur löschen, wer sie angelegt hat (oder ein Admin, wenn sie geteilt ist)');
-      db.run('DELETE FROM smart_lists WHERE id = ? AND location_id = ?', l.id, ctx.locationId);
+      await db.run('DELETE FROM smart_lists WHERE id = ? AND location_id = ?', l.id, ctx.locationId);
       return { ok: true };
     });
 
     /** The list's contacts with its filter and sort (or `?sort=&dir=` for another order) – narrowed by the record-access rules. */
-    router.get('/api/smart-lists/:id/contacts', 'location', (ctx) => {
-      const l = load(ctx, ctx.params.id);
+    router.get('/api/smart-lists/:id/contacts', 'location', async (ctx) => {
+      const l = (await load(ctx, ctx.params.id));
       const f = l.filter ?? {};
       const asked = ctx.query.get('sort');
-      const sort = asked ? cleanSort(app, ctx.locationId, asked) : l.sort;
+      const sort = asked ? (await cleanSort(app, ctx.locationId, asked)) : l.sort;
       const dir = asked ? cleanDir(ctx.query.get('dir')) : (cleanDir(ctx.query.get('dir')) || cleanDir(l.sort_dir));
       const list = (v: unknown) => (Array.isArray(v) ? v.map(String) : []);
-      const { total, contacts } = findContacts(app, ctx.locationId, {
+      const { total, contacts } = (await findContacts(app, ctx.locationId, {
         tags: list(f.tags),
         anyTags: list(f.anyTags),
         excludeTags: list(f.excludeTags),
@@ -181,7 +185,7 @@ export const smartListsModule: Module = {
         limit: clampLimit(ctx.query.get('limit'), 50, 200),
         offset: Math.max(0, num(ctx.query.get('offset'), 0)),
         who: ctx,
-      });
+      }));
       const columns = l.columns?.length ? l.columns : DEFAULT_COLUMNS;
       const customKeys = columns.filter((c) => c.startsWith('custom.')).map((c) => c.slice(7));
       return {

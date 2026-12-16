@@ -138,7 +138,7 @@ export const workflowsModule: Module = {
   register(app) {
     const { db, router } = app;
     installWorkflowEngine(app);
-    const getWf = (loc: string, wid: string) => parseJson(db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', wid, loc), ['trigger', 'steps', 'settings']);
+    const getWf = async (loc: string, wid: string) => parseJson((await db.get('SELECT * FROM workflows WHERE id = ? AND location_id = ?', wid, loc)), ['trigger', 'steps', 'settings']);
     const out = (w: any) => ({ ...w, webhook_url: w.trigger?.type === 'webhook' && w.webhook_key ? `${app.baseUrl()}/hooks/workflow/${w.id}?key=${w.webhook_key}` : undefined });
 
     extraSteps = () => Object.keys(app.services.workflowActions ?? {});
@@ -148,25 +148,25 @@ export const workflowsModule: Module = {
     const recipes = (): Record<string, Recipe> => ({ ...RECIPES, ...(app.services.workflowRecipes ?? {}) });
     router.get('/api/workflows/meta', 'location', () => ({ triggers: triggers(), steps: [...STEP_TYPES, ...extraSteps()], recipes: Object.entries(recipes()).map(([k, r]) => ({ key: k, name: r.name })) }));
 
-    router.get('/api/workflows', 'location', (ctx) =>
+    router.get('/api/workflows', 'location', async (ctx) =>
       parseRows(
-        db.all(
+        (await db.all(
           `SELECT w.*,
              (SELECT COUNT(*) FROM workflow_runs r WHERE r.workflow_id = w.id) AS enrolled,
              (SELECT COUNT(*) FROM workflow_runs r WHERE r.workflow_id = w.id AND r.status IN ('active','waiting','running')) AS active_runs,
              (SELECT COUNT(*) FROM workflow_runs r WHERE r.workflow_id = w.id AND r.status = 'completed') AS completed
            FROM workflows w WHERE w.location_id = ? ORDER BY w.updated_at DESC`,
           ctx.locationId,
-        ),
+        )),
         ['trigger', 'steps', 'settings'],
       ).map(out),
     );
-    router.get('/api/workflows/:id', 'location', (ctx) => {
-      const w = getWf(ctx.locationId, ctx.params.id);
+    router.get('/api/workflows/:id', 'location', async (ctx) => {
+      const w = (await getWf(ctx.locationId, ctx.params.id));
       if (!w) throw notFound();
       return out(w);
     });
-    router.post('/api/workflows', 'location', (ctx) => {
+    router.post('/api/workflows', 'location', async (ctx) => {
       const recipe = recipes()[ctx.body.recipe];
       const trigger = recipe?.trigger ?? ctx.body.trigger ?? { type: 'contact.tag_added', config: {} };
       if (!triggers().includes(trigger.type)) throw bad('Unknown trigger');
@@ -177,16 +177,16 @@ export const workflowsModule: Module = {
         status: 'draft',
         trigger,
         steps: cleanSteps(recipe?.steps ?? ctx.body.steps ?? []),
-        settings: cleanErrorSettings(app, ctx.locationId, { allow_reentry: false, stop_on_error: false, ...(recipe?.settings ?? {}), ...(ctx.body.settings ?? {}) }),
+        settings: (await cleanErrorSettings(app, ctx.locationId, { allow_reentry: false, stop_on_error: false, ...(recipe?.settings ?? {}), ...(ctx.body.settings ?? {}) })),
         webhook_key: token(16),
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('workflows', row);
+      await db.insert('workflows', row);
       return out(row);
     });
-    router.patch('/api/workflows/:id', 'location', (ctx) => {
-      const w = getWf(ctx.locationId, ctx.params.id);
+    router.patch('/api/workflows/:id', 'location', async (ctx) => {
+      const w = (await getWf(ctx.locationId, ctx.params.id));
       if (!w) throw notFound();
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true });
@@ -199,24 +199,24 @@ export const workflowsModule: Module = {
         patch.trigger = { type: ctx.body.trigger.type, config: ctx.body.trigger.config ?? {} };
       }
       if (ctx.body.steps !== undefined) patch.steps = cleanSteps(ctx.body.steps);
-      if (ctx.body.settings) patch.settings = cleanErrorSettings(app, ctx.locationId, { ...w.settings, ...ctx.body.settings }, w.settings, w.id);
-      db.update('workflows', w.id, patch);
-      return out(getWf(ctx.locationId, w.id));
+      if (ctx.body.settings) patch.settings = (await cleanErrorSettings(app, ctx.locationId, { ...w.settings, ...ctx.body.settings }, w.settings, w.id));
+      await db.update('workflows', w.id, patch);
+      return out((await getWf(ctx.locationId, w.id)));
     });
-    router.delete('/api/workflows/:id', 'location', (ctx) => {
-      db.run('DELETE FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/workflows/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
-    router.get('/api/workflows/:id/runs', 'location', (ctx) => {
-      const w = getWf(ctx.locationId, ctx.params.id);
+    router.get('/api/workflows/:id/runs', 'location', async (ctx) => {
+      const w = (await getWf(ctx.locationId, ctx.params.id));
       if (!w) throw notFound();
       const runs = parseRows(
-        db.all(
+        (await db.all(
           `SELECT r.*, c.first_name, c.last_name, c.email FROM workflow_runs r LEFT JOIN contacts c ON c.id = r.contact_id
            WHERE r.workflow_id = ? ORDER BY r.created_at DESC LIMIT 300`,
           w.id,
-        ),
+        )),
         ['cursor', 'log', 'event', 'vars'],
       );
       // How many contacts currently sit at each step (for the builder's counters).
@@ -231,20 +231,20 @@ export const workflowsModule: Module = {
       const slim = (log: any[]) => (Array.isArray(log) ? log.map(({ input: _i, output: _o, ...l }) => l) : []);
       return { runs: runs.map(({ event: _e, vars, log, ...r }) => ({ ...r, log: slim(log), vars: Object.fromEntries(Object.entries(vars ?? {}).filter(([k]) => !k.startsWith('_'))) })), at };
     });
-    router.post('/api/workflow-runs/:id/stop', 'location', (ctx) => {
-      db.run(`UPDATE workflow_runs SET status = 'stopped', updated_at = ? WHERE id = ? AND location_id = ?`, now(), ctx.params.id, ctx.locationId);
+    router.post('/api/workflow-runs/:id/stop', 'location', async (ctx) => {
+      await db.run(`UPDATE workflow_runs SET status = 'stopped', updated_at = ? WHERE id = ? AND location_id = ?`, now(), ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
     /** Manually enroll contacts (from the contact page or a bulk action). */
     router.post('/api/workflows/:id/enroll', 'location', async (ctx) => {
-      const w = getWf(ctx.locationId, ctx.params.id);
+      const w = (await getWf(ctx.locationId, ctx.params.id));
       if (!w) throw notFound();
       if (w.status !== 'active') throw bad('Workflow is not active');
       const ids: string[] = Array.isArray(ctx.body.contact_ids) ? ctx.body.contact_ids.map(String) : [];
       let n = 0;
       for (const cid of ids) {
-        const rid = startWorkflow(app, w, cid, { manual: true, userId: ctx.user?.id });
+        const rid = (await startWorkflow(app, w, cid, { manual: true, userId: ctx.user?.id }));
         if (rid) {
           n++;
           await processRun(app, rid);
@@ -255,7 +255,7 @@ export const workflowsModule: Module = {
 
     /** Inbound webhook trigger: any tool (Zapier-like) can push a contact into the workflow. */
     router.post('/hooks/workflow/:id', 'public', async (ctx) => {
-      const w = parseJson(db.get('SELECT * FROM workflows WHERE id = ?', ctx.params.id), ['trigger', 'steps', 'settings']);
+      const w = parseJson((await db.get('SELECT * FROM workflows WHERE id = ?', ctx.params.id)), ['trigger', 'steps', 'settings']);
       if (!w || w.trigger?.type !== 'webhook' || !safeEqual(ctx.query.get('key'), w.webhook_key)) throw new HttpError(404, 'Not found');
       if (w.status !== 'active') throw bad('Workflow is not active');
       const b = ctx.body ?? {};
@@ -263,8 +263,8 @@ export const workflowsModule: Module = {
       // Without e-mail, phone or name there is nobody to start the workflow for (a list or a text would make an empty contact).
       if (!input || typeof input !== 'object' || Array.isArray(input) || !hasIdentity(input)) throw bad('No contact details found (email, phone or name)');
       if (!firstSeen(app, w.location_id, `webhook:${w.id}`, deliveryIdOf(ctx.req.headers))) return { ok: true, duplicate: true };
-      const { contact } = upsertContact(app, w.location_id, input, { source: `Webhook: ${w.name}`, tags: Array.isArray(b.tags) ? b.tags : [] });
-      const rid = startWorkflow(app, w, contact.id, { webhook: b });
+      const { contact } = (await upsertContact(app, w.location_id, input, { source: `Webhook: ${w.name}`, tags: Array.isArray(b.tags) ? b.tags : [] }));
+      const rid = (await startWorkflow(app, w, contact.id, { webhook: b }));
       if (rid) await processRun(app, rid);
       return { ok: true, contactId: contact.id, enrolled: !!rid };
     });

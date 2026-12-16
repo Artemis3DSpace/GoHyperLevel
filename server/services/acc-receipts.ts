@@ -239,8 +239,8 @@ export async function extractWithAi(app: App, locationId: string, file: { mime: 
         timeoutMs: 90_000,
         schema: AI_SCHEMA,
         // Denkstufe of the everyday texts (Einstellungen → KI-Anbieter → Denkstufe); a model that cannot take it is retried without.
-        effort: (app.services.aiEffort?.forPurpose(locationId, 'receipt') as { effort?: Effort } | undefined)?.effort,
-        app: { baseUrl: app.baseUrl(), name: 'HyperLevel' },
+        effort: ((await app.services.aiEffort?.forPurpose(locationId, 'receipt')) as { effort?: Effort } | undefined)?.effort,
+        app: { baseUrl: (await app.baseUrl()), name: 'HyperLevel' },
       },
       svc.fetchFor(conn),
     );

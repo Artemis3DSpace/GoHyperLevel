@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, type Ctx } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -181,11 +182,11 @@ export const creatorPlansModule: Module = {
 
     const sb = () => app.services.stripeBuy as { grossOf(p: any): { tax: number; gross: number }; secretKey(l: string): string } | undefined;
     const taxOf = (p: any) => sb()!.grossOf(p).tax;
-    const planOut = (r: any, currency = 'EUR') => {
-      const stats = db.get<any>(
+    const planOut = async (r: any, currency = 'EUR') => {
+      const stats = (await db.get<any>(
         `SELECT COUNT(*) AS purchases, SUM(status = 'active') AS active, SUM(status = 'completed') AS completed, SUM(status IN ('defaulted','canceled')) AS defaulted FROM plan_subscriptions WHERE plan_id = ?`,
         r.id,
-      )!;
+      ))!;
       return {
         ...r,
         active: !!r.active,
@@ -199,99 +200,99 @@ export const creatorPlansModule: Module = {
         defaulted: Number(stats.defaulted) || 0,
       };
     };
-    const mustProduct = (loc: string, pid: unknown) => {
-      const p = db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', String(pid ?? ''), loc);
+    const mustProduct = async (loc: string, pid: unknown) => {
+      const p = (await db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', String(pid ?? ''), loc));
       if (!p) throw notFound('Produkt nicht gefunden');
       return p;
     };
 
     // --- admin API ------------------------------------------------------------------------------------
-    router.get('/api/payment-plans', 'location', (ctx) => {
+    router.get('/api/payment-plans', 'location', async (ctx) => {
       const pid = ctx.query.get('product_id');
-      const rows = db.all<any>(`SELECT pl.*, p.currency FROM payment_plans pl JOIN products p ON p.id = pl.product_id WHERE pl.location_id = ? ${pid ? 'AND pl.product_id = ?' : ''} ORDER BY pl.product_id, pl.position, pl.created_at`, ctx.locationId, ...(pid ? [pid] : []));
-      return rows.map((r) => planOut(r, r.currency));
+      const rows = (await db.all<any>(`SELECT pl.*, p.currency FROM payment_plans pl JOIN products p ON p.id = pl.product_id WHERE pl.location_id = ? ${pid ? 'AND pl.product_id = ?' : ''} ORDER BY pl.product_id, pl.position, pl.created_at`, ctx.locationId, ...(pid ? [pid] : [])));
+      return (await asyncMap(rows, async (r) => (await planOut(r, r.currency))));
     });
-    router.post('/api/payment-plans', 'location', (ctx) => {
-      const p = mustProduct(ctx.locationId, ctx.body?.product_id);
+    router.post('/api/payment-plans', 'location', async (ctx) => {
+      const p = (await mustProduct(ctx.locationId, ctx.body?.product_id));
       if (p.recurring) throw bad('Ratenzahlung gibt es nur für Einmal-Produkte (kein Abo)');
       const f = cleanPlan(ctx.body);
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM payment_plans WHERE product_id = ?', p.id)!.n >= 6) throw bad('Höchstens 6 Pläne je Produkt');
-      const row = { id: id(), location_id: ctx.locationId, product_id: p.id, ...f, active: ctx.body?.active === false ? 0 : 1, position: db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM payment_plans WHERE product_id = ?', p.id)!.n, created_at: now(), updated_at: now() };
-      db.insert('payment_plans', row);
-      return planOut(row, p.currency);
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM payment_plans WHERE product_id = ?', p.id))!.n >= 6) throw bad('Höchstens 6 Pläne je Produkt');
+      const row = { id: id(), location_id: ctx.locationId, product_id: p.id, ...f, active: ctx.body?.active === false ? 0 : 1, position: (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM payment_plans WHERE product_id = ?', p.id))!.n, created_at: now(), updated_at: now() };
+      await db.insert('payment_plans', row);
+      return (await planOut(row, p.currency));
     });
-    router.patch('/api/payment-plans/:id', 'location', (ctx) => {
-      const cur = db.get<any>('SELECT * FROM payment_plans WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/payment-plans/:id', 'location', async (ctx) => {
+      const cur = (await db.get<any>('SELECT * FROM payment_plans WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cur) throw notFound('Plan nicht gefunden');
       const f = cleanPlan(ctx.body, cur);
-      db.update('payment_plans', cur.id, { ...f, active: ctx.body?.active === undefined ? cur.active : ctx.body.active ? 1 : 0, updated_at: now() }, ctx.locationId);
-      const p = db.get<any>('SELECT currency FROM products WHERE id = ?', cur.product_id);
-      return planOut(db.get('SELECT * FROM payment_plans WHERE id = ?', cur.id)!, p?.currency);
+      await db.update('payment_plans', cur.id, { ...f, active: ctx.body?.active === undefined ? cur.active : ctx.body.active ? 1 : 0, updated_at: now() }, ctx.locationId);
+      const p = (await db.get<any>('SELECT currency FROM products WHERE id = ?', cur.product_id));
+      return (await planOut((await db.get('SELECT * FROM payment_plans WHERE id = ?', cur.id))!, p?.currency));
     });
-    router.delete('/api/payment-plans/:id', 'location', (ctx) => {
+    router.delete('/api/payment-plans/:id', 'location', async (ctx) => {
       // Purchases keep the terms they were bought with (a snapshot in plan_subscriptions).
-      if (!db.run('DELETE FROM payment_plans WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Plan nicht gefunden');
+      if (!(await db.run('DELETE FROM payment_plans WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Plan nicht gefunden');
       return { ok: true };
     });
 
-    const subOut = (s: PlanSub, names?: Map<string, string>) => ({
+    const subOut = async (s: PlanSub, names?: Map<string, string>) => ({
       ...s,
       label: planLabel(s, s.currency),
       total_cents: totalCents(s),
       open_cents: Math.max(0, totalCents(s) - s.paid_cents),
-      product_name: names?.get(s.product_id) ?? db.get<any>('SELECT name FROM products WHERE id = ?', s.product_id)?.name ?? '',
+      product_name: names?.get(s.product_id) ?? (await db.get<any>('SELECT name FROM products WHERE id = ?', s.product_id))?.name ?? '',
     });
-    router.get('/api/payment-plans/subscriptions', 'location', (ctx) => {
+    router.get('/api/payment-plans/subscriptions', 'location', async (ctx) => {
       const where = ['s.location_id = ?'];
       const args: any[] = [ctx.locationId];
       const st = ctx.query.get('status');
       if (st) (where.push('s.status = ?'), args.push(st));
       const cid = ctx.query.get('contact_id');
       if (cid) (where.push('s.contact_id = ?'), args.push(cid));
-      const rows = db.all<any>(
+      const rows = (await db.all<any>(
         `SELECT s.*, c.first_name, c.last_name, c.email, p.name AS product_name FROM plan_subscriptions s LEFT JOIN contacts c ON c.id = s.contact_id LEFT JOIN products p ON p.id = s.product_id
          WHERE ${where.join(' AND ')} ORDER BY s.started_at DESC LIMIT ?`,
         ...args,
         clampLimit(ctx.query.get('limit'), 100, 500),
-      );
+      ));
       return rows.map((r) => ({ ...subOut(r), contact: { id: r.contact_id, name: [r.first_name, r.last_name].filter(Boolean).join(' ') || r.email || '', email: r.email ?? '' } }));
     });
-    const mustSub = (ctx: Ctx) => {
-      const s = db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    const mustSub = async (ctx: Ctx) => {
+      const s = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!s) throw notFound('Kauf nicht gefunden');
       return s;
     };
-    router.get('/api/payment-plans/subscriptions/:id', 'location', (ctx) => {
-      const s = mustSub(ctx);
-      const c = s.contact_id ? db.get<any>('SELECT first_name, last_name, email FROM contacts WHERE id = ? AND location_id = ?', s.contact_id, s.location_id) : undefined;
-      return { ...subOut(s), contact: { id: s.contact_id, name: [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || '', email: c?.email ?? '' }, payments: db.all('SELECT id, number, amount_cents, invoice_id, paid_at FROM plan_payments WHERE plan_subscription_id = ? ORDER BY number', s.id), jobs: db.all('SELECT kind, status, attempts, error, next_at FROM plan_jobs WHERE plan_subscription_id = ? ORDER BY created_at', s.id) };
+    router.get('/api/payment-plans/subscriptions/:id', 'location', async (ctx) => {
+      const s = (await mustSub(ctx));
+      const c = s.contact_id ? (await db.get<any>('SELECT first_name, last_name, email FROM contacts WHERE id = ? AND location_id = ?', s.contact_id, s.location_id)) : undefined;
+      return { ...subOut(s), contact: { id: s.contact_id, name: [c?.first_name, c?.last_name].filter(Boolean).join(' ') || c?.email || '', email: c?.email ?? '' }, payments: (await db.all('SELECT id, number, amount_cents, invoice_id, paid_at FROM plan_payments WHERE plan_subscription_id = ? ORDER BY number', s.id)), jobs: (await db.all('SELECT kind, status, attempts, error, next_at FROM plan_jobs WHERE plan_subscription_id = ? ORDER BY created_at', s.id)) };
     });
-    router.post('/api/payment-plans/subscriptions/:id/access', 'location', (ctx) => {
-      const s = mustSub(ctx);
+    router.post('/api/payment-plans/subscriptions/:id/access', 'location', async (ctx) => {
+      const s = (await mustSub(ctx));
       if (!s.contact_id) throw bad('Dem Kauf ist noch kein Kontakt zugeordnet');
       const on = ctx.body?.on !== false;
       setAccess(s, on, on ? 'manuell fortgesetzt' : 'manuell pausiert');
-      auditLog(app, ctx, s.location_id, 'payment_plan.access', `Zugang ${on ? 'fortgesetzt' : 'pausiert'} (${s.plan_name})`, s.id);
-      return subOut(db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id)!);
+      await auditLog(app, ctx, s.location_id, 'payment_plan.access', `Zugang ${on ? 'fortgesetzt' : 'pausiert'} (${s.plan_name})`, s.id);
+      return subOut((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!);
     });
     router.post('/api/payment-plans/subscriptions/:id/cancel', 'location', async (ctx) => {
-      const s = mustSub(ctx);
+      const s = (await mustSub(ctx));
       if (s.status === 'completed' || s.status === 'canceled') throw bad('Dieser Plan ist schon beendet');
-      db.run(`UPDATE plan_subscriptions SET status = 'canceled', default_reason = 'by_admin', defaulted_at = ?, updated_at = ? WHERE id = ?`, now(), now(), s.id);
+      await db.run(`UPDATE plan_subscriptions SET status = 'canceled', default_reason = 'by_admin', defaulted_at = ?, updated_at = ? WHERE id = ?`, now(), now(), s.id);
       await stripeCall(app, s.location_id, 'DELETE', `/v1/subscriptions/${encodeURIComponent(s.stripe_subscription)}`).catch((e) => {
         // Stripe no longer knows it (already ended): the plan is canceled here all the same.
         if (!/No such subscription|resource_missing/i.test((e as Error).message)) throw e;
       });
-      auditLog(app, ctx, s.location_id, 'payment_plan.cancel', `Ratenplan beendet (${s.plan_name}, ${s.paid_count}/${s.installments} bezahlt)`, s.id);
-      return subOut(db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id)!);
+      await auditLog(app, ctx, s.location_id, 'payment_plan.cancel', `Ratenplan beendet (${s.plan_name}, ${s.paid_count}/${s.installments} bezahlt)`, s.id);
+      return subOut((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!);
     });
 
     // --- buy page: the choice between lump sum and plan ---------------------------------------------------------
-    const plansOf = (p: any) => (p.recurring || !sb() ? [] : db.all<any>('SELECT * FROM payment_plans WHERE product_id = ? AND location_id = ? AND active = 1 ORDER BY position, created_at', p.id, p.location_id));
+    const plansOf = async (p: any) => (p.recurring || !sb() ? [] : (await db.all<any>('SELECT * FROM payment_plans WHERE product_id = ? AND location_id = ? AND active = 1 ORDER BY position, created_at', p.id, p.location_id)));
     app.services.buyPageHtml = [
       ...(app.services.buyPageHtml ?? []),
-      (ctx: Ctx, p: any) => {
-        const plans = plansOf(p);
+      async (ctx: Ctx, p: any) => {
+        const plans = (await plansOf(p));
         if (!plans.length) return '';
         const want = clip(ctx.query.get('plan'), 40);
         const gross = sb()!.grossOf(p).gross;
@@ -311,7 +312,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       async (ctx: Ctx, { product: p, params, meta }: { product: any; params: Record<string, any>; meta: Record<string, any> }) => {
         const planId = clip(ctx.body?.plan, 40);
         if (!planId) return;
-        const plan = db.get<any>('SELECT * FROM payment_plans WHERE id = ? AND product_id = ? AND location_id = ? AND active = 1', planId, p.id, p.location_id);
+        const plan = (await db.get<any>('SELECT * FROM payment_plans WHERE id = ? AND product_id = ? AND location_id = ? AND active = 1', planId, p.id, p.location_id));
         if (!plan || !sb()) throw bad('Diesen Zahlungsplan gibt es nicht (mehr)');
         if (p.recurring) throw bad('Ratenzahlung gibt es nur für Einmal-Produkte');
         if (meta.coupon_code) throw bad('Rabattcodes gelten nicht bei Ratenzahlung – bitte „einmalig“ wählen oder den Code weglassen');
@@ -376,29 +377,29 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
     ];
 
     // --- purchases ------------------------------------------------------------------------------------------------------
-    const subOf = (loc: string, subId: string) => db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE location_id = ? AND stripe_subscription = ?', loc, subId);
-    const enqueue = (s: PlanSub, kind: 'set_cancel_at' | 'end_after_period') => {
-      if (db.get('SELECT 1 FROM plan_jobs WHERE plan_subscription_id = ? AND kind = ? AND status = ?', s.id, kind, 'open')) return;
-      db.insert('plan_jobs', { id: id(), location_id: s.location_id, plan_subscription_id: s.id, kind, attempts: 0, next_at: now(), status: 'open', error: '', created_at: now() });
+    const subOf = async (loc: string, subId: string) => (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE location_id = ? AND stripe_subscription = ?', loc, subId));
+    const enqueue = async (s: PlanSub, kind: 'set_cancel_at' | 'end_after_period') => {
+      if ((await db.get('SELECT 1 FROM plan_jobs WHERE plan_subscription_id = ? AND kind = ? AND status = ?', s.id, kind, 'open'))) return;
+      await db.insert('plan_jobs', { id: id(), location_id: s.location_id, plan_subscription_id: s.id, kind, attempts: 0, next_at: now(), status: 'open', error: '', created_at: now() });
     };
 
     /** The plan purchase behind a Stripe subscription – created by whichever event arrives first (checkout, invoice). */
-    function ensureSub(locationId: string, subId: string, md: Record<string, any>, extra: { checkoutId?: string; customer?: string; currency?: string } = {}): PlanSub | undefined {
+    async function ensureSub(locationId: string, subId: string, md: Record<string, any>, extra: { checkoutId?: string; customer?: string; currency?: string } = {}): Promise<PlanSub | undefined> {
       if (!subId || !md.plan_id || md.location_id !== locationId) return undefined;
-      let s = subOf(locationId, subId);
+      let s = (await subOf(locationId, subId));
       if (!s) {
-        const plan = db.get<any>('SELECT * FROM payment_plans WHERE id = ? AND location_id = ?', md.plan_id, locationId);
-        const product = db.get<any>('SELECT currency FROM products WHERE id = ? AND location_id = ?', md.product_id, locationId);
+        const plan = (await db.get<any>('SELECT * FROM payment_plans WHERE id = ? AND location_id = ?', md.plan_id, locationId));
+        const product = (await db.get<any>('SELECT currency FROM products WHERE id = ? AND location_id = ?', md.product_id, locationId));
         const n = Math.round(Number(md.plan_n) || plan?.installments || 0);
         if (!n || n < 2) return undefined;
-        db.run(
+        await db.run(
           `INSERT OR IGNORE INTO plan_subscriptions (id, location_id, plan_id, product_id, checkout_id, stripe_subscription, stripe_customer, plan_name, installments, amount_cents, first_amount_cents, currency, interval, interval_count, on_default, tag, tax_rate, status, access, started_at, created_at, updated_at)
            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', 'active', ?, ?, ?)`,
           id(), locationId, plan?.id ?? String(md.plan_id), String(md.product_id), extra.checkoutId ?? '', subId, extra.customer ?? '', String(md.plan_name ?? plan?.name ?? ''), n,
           Math.round(Number(md.plan_amount) || plan?.amount_cents || 0), md.plan_first ? Math.round(Number(md.plan_first)) : null, String(extra.currency ?? product?.currency ?? 'EUR').toUpperCase(),
           md.plan_interval === 'week' ? 'week' : 'month', Math.round(Number(md.plan_interval_count) || 1), plan?.on_default ?? 'pause', String(md.tag ?? ''), Number(md.tax_rate) || 0, now(), now(), now(),
         );
-        s = subOf(locationId, subId);
+        s = (await subOf(locationId, subId));
         if (s) enqueue(s, 'set_cancel_at');
       }
       if (s) {
@@ -407,30 +408,30 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
         if (extra.customer && !s.stripe_customer) patch.stripe_customer = extra.customer;
         if (!s.tag && md.tag) patch.tag = String(md.tag);
         if (Object.keys(patch).length) {
-          db.update('plan_subscriptions', s.id, { ...patch, updated_at: now() });
-          s = subOf(locationId, subId)!;
+          await db.update('plan_subscriptions', s.id, { ...patch, updated_at: now() });
+          s = (await subOf(locationId, subId))!;
         }
       }
       return s;
     }
 
     /** The buyer exists once the purchase is processed: link the contact, then create invoices that were waiting. */
-    app.events.on('product.purchased', (e) => {
+    app.events.on('product.purchased', async (e) => {
       const md = e.data.metadata ?? {};
       if (!md.plan_id || e.data.via) return;
-      const checkout = db.get<any>('SELECT subscription, contact_id FROM stripe_checkouts WHERE id = ? AND location_id = ?', e.data.sessionId, e.locationId);
+      const checkout = (await db.get<any>('SELECT subscription, contact_id FROM stripe_checkouts WHERE id = ? AND location_id = ?', e.data.sessionId, e.locationId));
       if (!checkout?.subscription) return;
-      const s = ensureSub(e.locationId, checkout.subscription, { ...md, location_id: e.locationId, product_id: e.data.productId, tag: md.tag ?? e.data.tag }, { checkoutId: e.data.sessionId });
+      const s = (await ensureSub(e.locationId, checkout.subscription, { ...md, location_id: e.locationId, product_id: e.data.productId, tag: md.tag ?? e.data.tag }, { checkoutId: e.data.sessionId }));
       if (!s) return;
       const contactId = e.data.contactId ?? checkout.contact_id;
-      if (contactId && !s.contact_id) db.update('plan_subscriptions', s.id, { contact_id: contactId, updated_at: now() });
+      if (contactId && !s.contact_id) await db.update('plan_subscriptions', s.id, { contact_id: contactId, updated_at: now() });
       void reconcile(s.id);
     });
 
     // --- Stripe events ------------------------------------------------------------------------------------------------------
     app.services.stripeTaps = [
       ...(app.services.stripeTaps ?? []),
-      (locationId: string, event: any) => {
+      async (locationId: string, event: any) => {
         const o = event.data?.object ?? {};
         switch (event.type) {
           case 'checkout.session.completed': {
@@ -442,8 +443,8 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
           case 'invoice.payment_succeeded':
             return onInvoicePaid(locationId, o);
           case 'invoice.payment_failed': {
-            const s = planOfInvoice(locationId, o);
-            if (s && s.status === 'active') db.run('UPDATE plan_subscriptions SET failed_count = failed_count + 1, last_failed_at = ?, updated_at = ? WHERE id = ?', now(), now(), s.id);
+            const s = (await planOfInvoice(locationId, o));
+            if (s && s.status === 'active') await db.run('UPDATE plan_subscriptions SET failed_count = failed_count + 1, last_failed_at = ?, updated_at = ? WHERE id = ?', now(), now(), s.id);
             return undefined; // payment.failed and the dunning module carry on
           }
           case 'customer.subscription.deleted':
@@ -456,15 +457,15 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       },
     ];
 
-    const planOfInvoice = (locationId: string, inv: any): PlanSub | undefined => {
+    const planOfInvoice = async (locationId: string, inv: any): Promise<PlanSub | undefined> => {
       const details = inv?.parent?.subscription_details ?? inv?.subscription_details ?? {};
       const subId = subscriptionOfInvoice(inv);
       if (!subId) return undefined;
-      return subOf(locationId, subId) ?? ensureSub(locationId, subId, details.metadata ?? {}, { customer: String(inv.customer ?? ''), currency: String(inv.currency ?? '').toUpperCase() || undefined });
+      return (await subOf(locationId, subId)) ?? ensureSub(locationId, subId, details.metadata ?? {}, { customer: String(inv.customer ?? ''), currency: String(inv.currency ?? '').toUpperCase() || undefined });
     };
 
-    function onInvoicePaid(locationId: string, inv: any) {
-      const s = planOfInvoice(locationId, inv);
+    async function onInvoicePaid(locationId: string, inv: any) {
+      const s = (await planOfInvoice(locationId, inv));
       if (!s) return undefined;
       const amount = Number(inv.amount_paid ?? 0);
       const first = inv.billing_reason === 'subscription_create';
@@ -475,46 +476,46 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       const beyond = !first && s.paid_count >= s.installments;
       const counted = first ? amount : beyond ? 0 : Math.min(amount, s.amount_cents);
       const surplus = amount - counted;
-      const fresh = db.run('INSERT OR IGNORE INTO plan_payments (id, plan_subscription_id, location_id, number, amount_cents, needs_invoice, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?)', String(inv.id), s.id, locationId, s.paid_count + 1, counted, first || !counted ? 0 : 1, now()).changes;
+      const fresh = (await db.run('INSERT OR IGNORE INTO plan_payments (id, plan_subscription_id, location_id, number, amount_cents, needs_invoice, paid_at) VALUES (?, ?, ?, ?, ?, ?, ?)', String(inv.id), s.id, locationId, s.paid_count + 1, counted, first || !counted ? 0 : 1, now())).changes;
       if (!fresh) return { handled: 'duplicate' };
       if (surplus > 0) {
         const name = s.plan_name || planLabel(s, s.currency);
         const text = `Ratenzahlung ${name}: Stripe hat ${money(amount, s.currency)} eingezogen, ${beyond ? `obwohl alle ${s.installments} Raten bezahlt sind` : `die Rate beträgt ${money(s.amount_cents, s.currency)}`} – ${money(surplus, s.currency)} nicht als Rate gebucht, bitte erstatten`;
         if (s.contact_id) logActivity(app, locationId, s.contact_id, 'payment_plan.overpaid', text);
-        auditLog(app, undefined, locationId, 'payment_plan.overpaid', text, s.id);
+        await auditLog(app, undefined, locationId, 'payment_plan.overpaid', text, s.id);
         if (beyond) {
           enqueue(s, 'end_after_period');
           void runJobs(5);
           return { handled: 'plan_overpaid', planSubscriptionId: s.id, surplus_cents: surplus };
         }
       }
-      db.run('UPDATE plan_subscriptions SET paid_count = paid_count + 1, paid_cents = paid_cents + ?, updated_at = ? WHERE id = ?', counted, now(), s.id);
-      const cur = db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id)!;
+      await db.run('UPDATE plan_subscriptions SET paid_count = paid_count + 1, paid_cents = paid_cents + ?, updated_at = ? WHERE id = ?', counted, now(), s.id);
+      const cur = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!;
       void reconcile(s.id);
       // A payment after a default brings the access back (and the plan with it).
       if (cur.status === 'defaulted' && cur.access !== 'revoked') {
-        db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
+        await db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
         if (cur.contact_id) setAccess(cur, true, 'Rate bezahlt');
       }
       if (cur.paid_count >= cur.installments && cur.status !== 'completed' && cur.status !== 'canceled') complete(cur);
       return { handled: 'plan_payment', planSubscriptionId: s.id, paid: cur.paid_count, of: cur.installments };
     }
 
-    function complete(s: PlanSub) {
-      if (!db.run(`UPDATE plan_subscriptions SET status = 'completed', completed_at = ?, access = 'active', updated_at = ? WHERE id = ? AND status NOT IN ('completed', 'canceled')`, now(), now(), s.id).changes) return;
+    async function complete(s: PlanSub) {
+      if (!(await db.run(`UPDATE plan_subscriptions SET status = 'completed', completed_at = ?, access = 'active', updated_at = ? WHERE id = ? AND status NOT IN ('completed', 'canceled')`, now(), now(), s.id)).changes) return;
       if (s.access !== 'active' && s.contact_id) setAccess(s, true, 'Plan abgeschlossen');
       enqueue(s, 'end_after_period');
       if (s.contact_id) logActivity(app, s.location_id, s.contact_id, 'payment_plan.completed', `Ratenzahlung abgeschlossen: ${s.plan_name || planLabel(s, s.currency)} (${money(totalCents(s), s.currency)})`);
-      auditLog(app, undefined, s.location_id, 'payment_plan.completed', `Ratenplan abgeschlossen (${s.paid_count}/${s.installments})`, s.id);
-      app.events.emit(s.location_id, 'payment_plan.completed', eventData(db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id)!));
+      await auditLog(app, undefined, s.location_id, 'payment_plan.completed', `Ratenplan abgeschlossen (${s.paid_count}/${s.installments})`, s.id);
+      app.events.emit(s.location_id, 'payment_plan.completed', eventData((await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!));
       void runJobs(5);
     }
 
-    const eventData = (s: PlanSub, extra: Record<string, unknown> = {}) => ({
+    const eventData = async (s: PlanSub, extra: Record<string, unknown> = {}) => ({
       contactId: s.contact_id,
       planSubscriptionId: s.id,
       productId: s.product_id,
-      product: { id: s.product_id, name: db.get<any>('SELECT name FROM products WHERE id = ?', s.product_id)?.name ?? '' },
+      product: { id: s.product_id, name: (await db.get<any>('SELECT name FROM products WHERE id = ?', s.product_id))?.name ?? '' },
       plan: { id: s.plan_id, name: s.plan_name || planLabel(s, s.currency), installments: s.installments, amount_cents: s.amount_cents, first_amount_cents: s.first_amount_cents, interval: s.interval, interval_count: s.interval_count },
       paid_count: s.paid_count,
       installments: s.installments,
@@ -527,31 +528,31 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
     });
 
     /** Access on/off for a purchase, remembered on the row. */
-    function setAccess(s: PlanSub, on: boolean, why: string) {
+    async function setAccess(s: PlanSub, on: boolean, why: string) {
       if (!s.contact_id) return;
-      const tag = s.tag || purchaseTag(app, s.location_id, s.product_id);
-      const done = setPurchaseAccess(app, s.location_id, s.contact_id, s.product_id, tag, on, why);
+      const tag = s.tag || (await purchaseTag(app, s.location_id, s.product_id));
+      const done = (await setPurchaseAccess(app, s.location_id, s.contact_id, s.product_id, tag, on, why));
       const state = on ? 'active' : s.on_default === 'revoke' ? 'revoked' : 'paused';
-      db.run('UPDATE plan_subscriptions SET access = ?, updated_at = ? WHERE id = ?', state, now(), s.id);
+      await db.run('UPDATE plan_subscriptions SET access = ?, updated_at = ? WHERE id = ?', state, now(), s.id);
       logActivity(app, s.location_id, s.contact_id, on ? 'payment_plan.access_on' : 'payment_plan.access_off', `Zugang ${on ? 'fortgesetzt' : state === 'revoked' ? 'entzogen' : 'pausiert'} (${why})${done.length ? `: ${done.join(', ')}` : ''}`);
     }
 
     /** A plan that Stripe gave up on (or the buyer ended): the setting decides what happens to the access. */
-    function declareDefault(s: PlanSub, reason: string) {
+    async function declareDefault(s: PlanSub, reason: string) {
       if (['completed', 'defaulted', 'canceled'].includes(s.status)) return false;
       const status = reason === 'canceled' ? 'canceled' : 'defaulted';
-      db.run('UPDATE plan_subscriptions SET status = ?, defaulted_at = ?, default_reason = ?, updated_at = ? WHERE id = ?', status, now(), reason, now(), s.id);
-      const cur = db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id)!;
+      await db.run('UPDATE plan_subscriptions SET status = ?, defaulted_at = ?, default_reason = ?, updated_at = ? WHERE id = ?', status, now(), reason, now(), s.id);
+      const cur = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!;
       if (cur.on_default !== 'keep' && cur.contact_id) setAccess(cur, false, `Ratenplan ${reason === 'canceled' ? 'beendet' : 'ausgefallen'}`);
-      const after = db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id)!;
+      const after = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', s.id))!;
       if (after.contact_id) logActivity(app, s.location_id, after.contact_id, 'payment_plan.defaulted', `Ratenzahlung ${reason === 'canceled' ? 'beendet' : 'ausgefallen'}: ${after.paid_count}/${after.installments} Raten bezahlt, ${money(Math.max(0, totalCents(after) - after.paid_cents), after.currency)} offen`);
-      auditLog(app, undefined, s.location_id, 'payment_plan.defaulted', `Ratenplan ${status} (${reason}, ${after.paid_count}/${after.installments}, Zugang ${after.access})`, s.id);
+      await auditLog(app, undefined, s.location_id, 'payment_plan.defaulted', `Ratenplan ${status} (${reason}, ${after.paid_count}/${after.installments}, Zugang ${after.access})`, s.id);
       app.events.emit(s.location_id, 'payment_plan.defaulted', eventData(after, { reason }));
       return true;
     }
 
-    function onSubscriptionEnded(locationId: string, sub: any) {
-      const s = subOf(locationId, String(sub.id ?? ''));
+    async function onSubscriptionEnded(locationId: string, sub: any) {
+      const s = (await subOf(locationId, String(sub.id ?? '')));
       if (!s) return undefined;
       if (s.status === 'completed' || s.status === 'canceled' || s.status === 'defaulted') return { handled: 'plan_subscription_ended' };
       if (s.paid_count >= s.installments) {
@@ -563,15 +564,15 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       return { handled: 'plan_defaulted' };
     }
 
-    function onSubscriptionUpdated(locationId: string, sub: any) {
-      const s = subOf(locationId, String(sub.id ?? ''));
+    async function onSubscriptionUpdated(locationId: string, sub: any) {
+      const s = (await subOf(locationId, String(sub.id ?? '')));
       if (!s) return undefined;
       const patch: Record<string, any> = {};
       if (sub.cancel_at && !s.cancel_at) patch.cancel_at = new Date(Number(sub.cancel_at) * 1000).toISOString();
-      if (Object.keys(patch).length) db.update('plan_subscriptions', s.id, patch);
+      if (Object.keys(patch).length) await db.update('plan_subscriptions', s.id, patch);
       if (sub.status === 'unpaid' && s.status === 'active') declareDefault(s, 'unpaid');
       else if (sub.status === 'active' && s.status === 'defaulted' && s.access !== 'revoked' && s.contact_id) {
-        db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
+        await db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
         setAccess(s, true, 'Abo wieder aktiv');
       }
       return undefined;
@@ -579,21 +580,21 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
 
     // --- invoices for the instalments after the first (the first one comes with the purchase) ----------------------------------
     async function reconcile(subscriptionRowId: string) {
-      const s = db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', subscriptionRowId);
+      const s = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', subscriptionRowId));
       if (!s?.contact_id) return;
-      for (const p of db.all<any>('SELECT * FROM plan_payments WHERE plan_subscription_id = ? AND needs_invoice = 1 AND invoice_id IS NULL ORDER BY number', s.id)) {
+      for (const p of (await db.all<any>('SELECT * FROM plan_payments WHERE plan_subscription_id = ? AND needs_invoice = 1 AND invoice_id IS NULL ORDER BY number', s.id))) {
         try {
           const tax = s.tax_rate;
-          const created = createInvoice(app, s.location_id, {
+          const created = (await createInvoice(app, s.location_id, {
             kind: 'invoice',
             contact_id: s.contact_id,
-            title: `${db.get<any>('SELECT name FROM products WHERE id = ?', s.product_id)?.name ?? s.plan_name} – Rate ${p.number}/${s.installments}`,
+            title: `${(await db.get<any>('SELECT name FROM products WHERE id = ?', s.product_id))?.name ?? s.plan_name} – Rate ${p.number}/${s.installments}`,
             items: [{ name: `Rate ${p.number} von ${s.installments}`, description: `Ratenzahlung: ${s.plan_name || planLabel(s, s.currency)}`, qty: 1, price_cents: netForGross(p.amount_cents, tax), tax_rate: tax }],
             currency: s.currency,
             notes: 'Ratenzahlung, online bezahlt über Stripe.',
-          });
-          db.run('UPDATE plan_payments SET invoice_id = ?, needs_invoice = 0 WHERE id = ?', created.id, p.id);
-          db.run(
+          }));
+          await db.run('UPDATE plan_payments SET invoice_id = ?, needs_invoice = 0 WHERE id = ?', created.id, p.id);
+          await db.run(
             `INSERT OR IGNORE INTO stripe_checkouts (id, location_id, kind, product_id, contact_id, invoice_id, mode, amount_cents, currency, status, subscription, created_at, paid_at) VALUES (?, ?, 'renewal', ?, ?, ?, 'subscription', ?, ?, 'paid', ?, ?, ?)`,
             p.id, s.location_id, s.product_id, s.contact_id, created.id, p.amount_cents, s.currency, s.stripe_subscription, now(), now(),
           );
@@ -606,7 +607,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
 
     // --- Stripe jobs with retries ---------------------------------------------------------------------------------------------------
     async function doJob(job: any) {
-      const s = db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', job.plan_subscription_id);
+      const s = (await db.get<PlanSub>('SELECT * FROM plan_subscriptions WHERE id = ?', job.plan_subscription_id));
       if (!s) return;
       const path = `/v1/subscriptions/${encodeURIComponent(s.stripe_subscription)}`;
       if (job.kind === 'set_cancel_at') {
@@ -615,7 +616,7 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
         const start = Number(sub.start_date ?? sub.created ?? Math.floor(Date.now() / 1000));
         const at = cancelAtFor(s, start);
         await stripeCall(app, s.location_id, 'POST', path, { cancel_at: at, proration_behavior: 'none' }, { idempotencyKey: `plan-cancel-at-${s.id}` });
-        db.run('UPDATE plan_subscriptions SET cancel_at = ?, stripe_customer = COALESCE(NULLIF(stripe_customer, \'\'), ?), updated_at = ? WHERE id = ?', new Date(at * 1000).toISOString(), String(sub.customer ?? ''), now(), s.id);
+        await db.run('UPDATE plan_subscriptions SET cancel_at = ?, stripe_customer = COALESCE(NULLIF(stripe_customer, \'\'), ?), updated_at = ? WHERE id = ?', new Date(at * 1000).toISOString(), String(sub.customer ?? ''), now(), s.id);
       } else if (job.kind === 'end_after_period') {
         const sub = await stripeCall<any>(app, s.location_id, 'GET', path).catch((e) => {
           if (/No such subscription/i.test((e as Error).message)) return { status: 'canceled' };
@@ -626,18 +627,18 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       }
     }
     async function runJobs(limit = 20) {
-      for (const job of db.all<any>(`SELECT * FROM plan_jobs WHERE status = 'open' AND next_at <= ? ORDER BY next_at LIMIT ?`, now(), limit)) {
-        if (!db.run(`UPDATE plan_jobs SET next_at = ? WHERE id = ? AND status = 'open' AND next_at = ?`, new Date(Date.now() + 60_000).toISOString(), job.id, job.next_at).changes) continue;
+      for (const job of (await db.all<any>(`SELECT * FROM plan_jobs WHERE status = 'open' AND next_at <= ? ORDER BY next_at LIMIT ?`, now(), limit))) {
+        if (!(await db.run(`UPDATE plan_jobs SET next_at = ? WHERE id = ? AND status = 'open' AND next_at = ?`, new Date(Date.now() + 60_000).toISOString(), job.id, job.next_at)).changes) continue;
         try {
           await doJob(job);
-          db.run(`UPDATE plan_jobs SET status = 'done', done_at = ?, error = '' WHERE id = ?`, now(), job.id);
+          await db.run(`UPDATE plan_jobs SET status = 'done', done_at = ?, error = '' WHERE id = ?`, now(), job.id);
         } catch (e) {
           const attempts = job.attempts + 1;
           const msg = (e as Error).message.slice(0, 300);
           if (attempts >= 8) {
-            db.run(`UPDATE plan_jobs SET status = 'failed', attempts = ?, error = ?, done_at = ? WHERE id = ?`, attempts, msg, now(), job.id);
-            auditLog(app, undefined, job.location_id, 'payment_plan.job_failed', `${job.kind} fehlgeschlagen: ${msg}`, job.plan_subscription_id);
-          } else db.run('UPDATE plan_jobs SET attempts = ?, error = ?, next_at = ? WHERE id = ?', attempts, msg, new Date(Date.now() + 2 ** attempts * 60_000).toISOString(), job.id);
+            await db.run(`UPDATE plan_jobs SET status = 'failed', attempts = ?, error = ?, done_at = ? WHERE id = ?`, attempts, msg, now(), job.id);
+            await auditLog(app, undefined, job.location_id, 'payment_plan.job_failed', `${job.kind} fehlgeschlagen: ${msg}`, job.plan_subscription_id);
+          } else await db.run('UPDATE plan_jobs SET attempts = ?, error = ?, next_at = ? WHERE id = ?', attempts, msg, new Date(Date.now() + 2 ** attempts * 60_000).toISOString(), job.id);
         }
       }
     }
@@ -645,10 +646,10 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
     app.onTick(async () => {
       await runJobs();
       // Invoices that waited for the contact, and old finished jobs.
-      for (const r of db.all<{ plan_subscription_id: string }>(`SELECT DISTINCT plan_subscription_id FROM plan_payments WHERE needs_invoice = 1 AND invoice_id IS NULL LIMIT 20`)) await reconcile(r.plan_subscription_id);
+      for (const r of (await db.all<{ plan_subscription_id: string }>(`SELECT DISTINCT plan_subscription_id FROM plan_payments WHERE needs_invoice = 1 AND invoice_id IS NULL LIMIT 20`))) await reconcile(r.plan_subscription_id);
       if (Date.now() - lastCleanup > 6 * 3600_000) {
         lastCleanup = Date.now();
-        db.run(`DELETE FROM plan_jobs WHERE status != 'open' AND done_at < ?`, new Date(Date.now() - 30 * 864e5).toISOString());
+        await db.run(`DELETE FROM plan_jobs WHERE status != 'open' AND done_at < ?`, new Date(Date.now() - 30 * 864e5).toISOString());
       }
     });
 
@@ -657,16 +658,16 @@ ${plans.map((x) => radio(x.id, x.name || planLabel(x, p.currency), `${x.name ? `
       runJobs,
       subscriptionOf: (loc: string, subId: string) => subOf(loc, subId),
       /** Stripe gave up on the subscription (dunning's last step): the plan's own setting decides about the access. */
-      markDefaulted: (loc: string, subId: string, reason = 'payment_failed') => {
-        const s = subOf(loc, subId);
+      markDefaulted: async (loc: string, subId: string, reason = 'payment_failed') => {
+        const s = (await subOf(loc, subId));
         return s ? declareDefault(s, reason) : false;
       },
       /** The buyer paid again: access and status come back. */
-      recovered: (loc: string, subId: string) => {
-        const s = subOf(loc, subId);
+      recovered: async (loc: string, subId: string) => {
+        const s = (await subOf(loc, subId));
         if (!s || s.status !== 'defaulted' || s.access === 'revoked') return false;
-        db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
-        if (s.contact_id) setAccess(s, true, 'Zahlung eingegangen');
+        await db.run(`UPDATE plan_subscriptions SET status = 'active', defaulted_at = NULL, default_reason = '' WHERE id = ?`, s.id);
+        if (s.contact_id) await setAccess(s, true, 'Zahlung eingegangen');
         return true;
       },
       reconcile,

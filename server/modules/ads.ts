@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, num, str } from '../core/http.js';
@@ -52,8 +53,8 @@ export const adsModule: Module = {
     /** Test hook: tests replace the network for Meta and Google. */
     const fetcher = (): typeof fetch => app.services.adsFetch ?? fetch;
 
-    const account = (locationId: string, platform: Platform): any => {
-      const row: any = parseJson(db.get('SELECT * FROM ads_accounts WHERE location_id = ? AND platform = ?', locationId, platform), ['config']);
+    const account = async (locationId: string, platform: Platform): Promise<any> => {
+      const row: any = parseJson((await db.get('SELECT * FROM ads_accounts WHERE location_id = ? AND platform = ?', locationId, platform)), ['config']);
       if (!row) return undefined;
       let secrets: Record<string, string> = {};
       try {
@@ -64,15 +65,15 @@ export const adsModule: Module = {
       return { ...row, secrets };
     };
     // Google: per-connection values (manual setup) or the agency's Google app + developer token (OAuth connection of the ads manager).
-    const gcreds = (locationId: string) => googleCreds(app, loadConnection(app, locationId, 'google'));
-    const connected = (platform: Platform, a: any) => {
+    const gcreds = async (locationId: string) => (await googleCreds(app, (await loadConnection(app, locationId, 'google'))));
+    const connected = async (platform: Platform, a: any) => {
       if (platform === 'meta') return !!(a?.secrets.token && a?.config.ad_account_id);
       if (!a) return false;
-      const g = gcreds(a.location_id);
+      const g = (await gcreds(a.location_id));
       return !!(g.developerToken && g.refreshToken && g.clientId && g.clientSecret && a.config.customer_id);
     };
-    const out = (locationId: string, platform: Platform) => {
-      const a = account(locationId, platform);
+    const out = async (locationId: string, platform: Platform) => {
+      const a = (await account(locationId, platform));
       return {
         platform,
         connected: connected(platform, a),
@@ -81,7 +82,7 @@ export const adsModule: Module = {
         secrets: Object.fromEntries(SECRET_FIELDS[platform].map((k) => [k, a?.secrets[k] ? MASK : ''])),
         last_sync_at: a?.last_sync_at ?? null,
         last_error: a?.last_error ?? null,
-        campaigns: db.get<{ n: number }>('SELECT COUNT(DISTINCT campaign_id) AS n FROM ads_daily WHERE location_id = ? AND platform = ?', locationId, platform)!.n,
+        campaigns: (await db.get<{ n: number }>('SELECT COUNT(DISTINCT campaign_id) AS n FROM ads_daily WHERE location_id = ? AND platform = ?', locationId, platform))!.n,
       };
     };
 
@@ -111,11 +112,11 @@ export const adsModule: Module = {
       return c;
     };
 
-    router.get('/api/ads/accounts', 'location', (ctx) => PLATFORMS.map((p) => out(ctx.locationId, p)));
-    router.put('/api/ads/accounts/:platform', 'location', (ctx) => {
+    router.get('/api/ads/accounts', 'location', async (ctx) => (await asyncMap(PLATFORMS, (p) => out(ctx.locationId, p))));
+    router.put('/api/ads/accounts/:platform', 'location', async (ctx) => {
       const platform = ctx.params.platform as Platform;
       if (!PLATFORMS.includes(platform)) throw bad('Unknown platform');
-      const cur = account(ctx.locationId, platform);
+      const cur = (await account(ctx.locationId, platform));
       const b = ctx.body ?? {};
       const config = cleanConfig(platform, b, cur?.config ?? {});
       const secrets = { ...(cur?.secrets ?? {}) };
@@ -124,51 +125,51 @@ export const adsModule: Module = {
         if (v && v !== MASK) secrets[k] = v;
       }
       if (config.capi_enabled && !config.pixel_id) throw bad('Conversions API needs the Pixel/Dataset ID');
-      db.run(
+      await db.run(
         `INSERT INTO ads_accounts (location_id, platform, config, secrets, enabled, updated_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(location_id, platform) DO UPDATE SET config = excluded.config, secrets = excluded.secrets, enabled = excluded.enabled, updated_at = excluded.updated_at`,
         ctx.locationId, platform, JSON.stringify(config), sealSecret(app, JSON.stringify(secrets)), b.enabled === false ? 0 : 1, now(),
       );
       return out(ctx.locationId, platform);
     });
-    router.delete('/api/ads/accounts/:platform', 'location', (ctx) => {
-      db.run('DELETE FROM ads_accounts WHERE location_id = ? AND platform = ?', ctx.locationId, ctx.params.platform);
-      db.run('DELETE FROM ads_daily WHERE location_id = ? AND platform = ?', ctx.locationId, ctx.params.platform);
+    router.delete('/api/ads/accounts/:platform', 'location', async (ctx) => {
+      await db.run('DELETE FROM ads_accounts WHERE location_id = ? AND platform = ?', ctx.locationId, ctx.params.platform);
+      await db.run('DELETE FROM ads_daily WHERE location_id = ? AND platform = ?', ctx.locationId, ctx.params.platform);
       return { ok: true };
     });
 
     // --- sync ----------------------------------------------------------------------------------------
-    const ymd = (locationId: string, daysAgo: number) => ymdInTz(new Date(Date.now() - daysAgo * 864e5), app.location(locationId)?.timezone || 'Europe/Berlin');
+    const ymd = async (locationId: string, daysAgo: number) => ymdInTz(new Date(Date.now() - daysAgo * 864e5), (await app.location(locationId))?.timezone || 'Europe/Berlin');
 
     async function pull(locationId: string, platform: Platform, since: string, until: string): Promise<AdsDay[]> {
-      const a = account(locationId, platform);
+      const a = (await account(locationId, platform));
       if (!connected(platform, a)) throw new AdsError('Not fully connected yet');
       if (platform === 'meta') return fetchMetaInsights(fetcher(), { token: a!.secrets.token, adAccountId: a!.config.ad_account_id, since, until, version: a!.config.api_version });
-      const g = gcreds(locationId);
+      const g = (await gcreds(locationId));
       const accessToken = await googleAccessToken(fetcher(), { client_id: g.clientId, client_secret: g.clientSecret, refresh_token: g.refreshToken });
       return fetchGoogleAds(fetcher(), { developerToken: g.developerToken, accessToken, customerId: a!.config.customer_id, loginCustomerId: g.loginCustomerId || undefined, since, until, version: a!.config.api_version });
     }
 
     /** Fetches the last `days` days (numbers get corrected later, so they are always re-read) and upserts them. */
     async function sync(locationId: string, platform: Platform, days?: number) {
-      const a = account(locationId, platform);
+      const a = (await account(locationId, platform));
       const span = Math.min(Math.max(days ?? (a?.last_sync_at ? 7 : 30), 1), 90);
       try {
-        const rows = await pull(locationId, platform, ymd(locationId, span - 1), ymd(locationId, 0));
-        db.tx(() => {
+        const rows = await pull(locationId, platform, (await ymd(locationId, span - 1)), (await ymd(locationId, 0)));
+        await db.tx(async () => {
           for (const r of rows)
-            db.run(
+            await db.run(
               `INSERT INTO ads_daily (location_id, platform, campaign_id, campaign_name, date, spend_cents, impressions, clicks, leads, currency, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                ON CONFLICT(location_id, platform, campaign_id, date) DO UPDATE SET campaign_name = excluded.campaign_name, spend_cents = excluded.spend_cents,
                  impressions = excluded.impressions, clicks = excluded.clicks, leads = excluded.leads, currency = excluded.currency, updated_at = excluded.updated_at`,
               locationId, platform, r.campaign_id, r.campaign_name, r.date, r.spend_cents, r.impressions, r.clicks, r.leads, r.currency, now(),
             );
-          db.run('UPDATE ads_accounts SET last_sync_at = ?, last_error = NULL WHERE location_id = ? AND platform = ?', now(), locationId, platform);
+          await db.run('UPDATE ads_accounts SET last_sync_at = ?, last_error = NULL WHERE location_id = ? AND platform = ?', now(), locationId, platform);
         });
         return { rows: rows.length, campaigns: new Set(rows.map((r) => r.campaign_id)).size };
       } catch (e) {
         const msg = e instanceof AdsError ? e.message : `Fetch failed: ${(e as Error).message}`;
-        db.run('UPDATE ads_accounts SET last_sync_at = ?, last_error = ? WHERE location_id = ? AND platform = ?', now(), msg.slice(0, 500), locationId, platform);
+        await db.run('UPDATE ads_accounts SET last_sync_at = ?, last_error = ? WHERE location_id = ? AND platform = ?', now(), msg.slice(0, 500), locationId, platform);
         throw new HttpError(502, msg);
       }
     }
@@ -178,14 +179,14 @@ export const adsModule: Module = {
       const platform = ctx.params.platform as Platform;
       if (!PLATFORMS.includes(platform)) throw bad('Unknown platform');
       try {
-        const rows = await pull(ctx.locationId, platform, ymd(ctx.locationId, 6), ymd(ctx.locationId, 0));
+        const rows = await pull(ctx.locationId, platform, (await ymd(ctx.locationId, 6)), (await ymd(ctx.locationId, 0)));
         return { ok: true, campaigns: new Set(rows.map((r) => r.campaign_id)).size, rows: rows.length };
       } catch (e) {
         throw new HttpError(e instanceof AdsError ? 400 : 502, (e as Error).message);
       }
     });
     router.post('/api/ads/sync', 'location', async (ctx) => {
-      const list = ctx.body?.platform ? [ctx.body.platform as Platform] : PLATFORMS.filter((p) => connected(p, account(ctx.locationId, p)));
+      const list = ctx.body?.platform ? [ctx.body.platform as Platform] : (await asyncFilter(PLATFORMS, async (p) => connected(p, (await account(ctx.locationId, p)))));
       if (!list.length) throw bad('No ad account connected yet');
       const result: Record<string, unknown> = {};
       for (const p of list) result[p] = await sync(ctx.locationId, p, ctx.body?.days ? num(ctx.body.days, 7) : undefined);
@@ -197,9 +198,9 @@ export const adsModule: Module = {
       if (ticking) return;
       ticking = true;
       try {
-        const due = db.all('SELECT location_id, platform FROM ads_accounts WHERE enabled = 1 AND (last_sync_at IS NULL OR last_sync_at < ?)', new Date(Date.now() - SYNC_EVERY_MS).toISOString());
+        const due = (await db.all('SELECT location_id, platform FROM ads_accounts WHERE enabled = 1 AND (last_sync_at IS NULL OR last_sync_at < ?)', new Date(Date.now() - SYNC_EVERY_MS).toISOString()));
         for (const d of due) {
-          if (!connected(d.platform, account(d.location_id, d.platform))) continue;
+          if (!connected(d.platform, (await account(d.location_id, d.platform)))) continue;
           await sync(d.location_id, d.platform).catch((e) => console.warn('[ads] sync', d.location_id, d.platform, (e as Error).message));
         }
       } finally {
@@ -209,16 +210,16 @@ export const adsModule: Module = {
 
     // --- report: spend × attribution ------------------------------------------------------------------
     /** Spend per campaign joined with attribution (CPL, ROAS); also used by the ads manager's campaign list. */
-    const buildReport = (locationId: string, from: string, to: string, model: 'first' | 'last') => {
-      const tz = app.location(locationId)?.timezone || 'Europe/Berlin';
-      const campaigns = db.all(
+    const buildReport = async (locationId: string, from: string, to: string, model: 'first' | 'last') => {
+      const tz = (await app.location(locationId))?.timezone || 'Europe/Berlin';
+      const campaigns = (await db.all(
         `SELECT platform, campaign_id, MAX(campaign_name) AS campaign_name, SUM(spend_cents) AS spend_cents, SUM(impressions) AS impressions, SUM(clicks) AS clicks,
            SUM(leads) AS platform_leads, MAX(currency) AS currency
          FROM ads_daily WHERE location_id = ? AND date >= ? AND date <= ? GROUP BY platform, campaign_id ORDER BY spend_cents DESC`,
         locationId, from, to,
-      );
+      ));
       // CRM side: leads and revenue per utm_campaign from the attribution module (if installed).
-      const attr = app.services.attributionReport?.(locationId, { fromIso: zonedToUtc(from, '00:00', tz).toISOString(), toIso: new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5).toISOString(), group: 'campaign', model });
+      const attr = await app.services.attributionReport?.(locationId, { fromIso: zonedToUtc(from, '00:00', tz).toISOString(), toIso: new Date(zonedToUtc(to, '00:00', tz).getTime() + 864e5).toISOString(), group: 'campaign', model });
       // Key: platform of the utm_source (meta/google, '' = unknown) + campaign name or id in lower case.
       const platformOf = (source: string): string => (/^(facebook|fb|instagram|ig|meta|messenger|audience_network)$/.test(source) ? 'meta' : /^(google|adwords|youtube|gads)$/.test(source) ? 'google' : '');
       const byCampaign = new Map<string, { leads: number; revenue_cents: number; deals_won: number }>();
@@ -257,7 +258,7 @@ export const adsModule: Module = {
         };
       });
       const t = rows.reduce((s, r) => ({ spend_cents: s.spend_cents + r.spend_cents, impressions: s.impressions + r.impressions, clicks: s.clicks + r.clicks, platform_leads: s.platform_leads + r.platform_leads, crm_leads: s.crm_leads + r.crm_leads, revenue_cents: s.revenue_cents + r.revenue_cents }), { spend_cents: 0, impressions: 0, clicks: 0, platform_leads: 0, crm_leads: 0, revenue_cents: 0 });
-      const days = db.all('SELECT date, SUM(spend_cents) AS spend_cents, SUM(clicks) AS clicks FROM ads_daily WHERE location_id = ? AND date >= ? AND date <= ? GROUP BY date ORDER BY date', locationId, from, to);
+      const days = (await db.all('SELECT date, SUM(spend_cents) AS spend_cents, SUM(clicks) AS clicks FROM ads_daily WHERE location_id = ? AND date >= ? AND date <= ? GROUP BY date ORDER BY date', locationId, from, to));
       return {
         from,
         to,
@@ -269,45 +270,45 @@ export const adsModule: Module = {
       };
     };
     app.services.adsReport = buildReport;
-    router.get('/api/ads/report', 'location', (ctx) => {
+    router.get('/api/ads/report', 'location', async (ctx) => {
       const ok = (s: string | null) => (s && /^\d{4}-\d\d-\d\d$/.test(s) ? s : '');
-      const to = ok(ctx.query.get('to')) || ymd(ctx.locationId, 0);
-      const from = ok(ctx.query.get('from')) || ymd(ctx.locationId, 29);
+      const to = ok(ctx.query.get('to')) || (await ymd(ctx.locationId, 0));
+      const from = ok(ctx.query.get('from')) || (await ymd(ctx.locationId, 29));
       if (from > to) throw bad('„Von“ liegt nach „Bis“');
-      return buildReport(ctx.locationId, from, to, ctx.query.get('model') === 'last' ? 'last' : 'first');
+      return (await buildReport(ctx.locationId, from, to, ctx.query.get('model') === 'last' ? 'last' : 'first'));
     });
 
     // --- Meta Conversions API (optional) -------------------------------------------------------------
-    router.get('/api/ads/capi-log', 'location', (ctx) => db.all('SELECT * FROM ads_capi_log WHERE location_id = ? ORDER BY created_at DESC LIMIT 100', ctx.locationId));
+    router.get('/api/ads/capi-log', 'location', async (ctx) => (await db.all('SELECT * FROM ads_capi_log WHERE location_id = ? ORDER BY created_at DESC LIMIT 100', ctx.locationId)));
 
-    const marketingConsent = (loc: string, contactId: string): boolean => {
+    const marketingConsent = async (loc: string, contactId: string): Promise<boolean> => {
       try {
-        return app.services.consent?.status?.(loc, contactId)?.tracking?.purposes?.marketing?.status === 'confirmed';
+        return (await app.services.consent?.status?.(loc, contactId))?.tracking?.purposes?.marketing?.status === 'confirmed';
       } catch {
         return false;
       }
     };
     async function sendConversion(locationId: string, contactId: string, ev: { name: 'Lead' | 'Purchase'; eventId: string; value?: number; currency?: string }) {
-      const a = account(locationId, 'meta');
+      const a = (await account(locationId, 'meta'));
       if (!a?.enabled || !a.config.capi_enabled || !a.config.pixel_id) return;
       const tokenValue = a.secrets.capi_token || a.secrets.token;
       if (!tokenValue) return;
-      const c = getContact(app, locationId, contactId);
+      const c = (await getContact(app, locationId, contactId));
       if (!c || (!c.email && !c.phone)) return;
-      const touches: TouchRow[] = app.services.attribution?.touchesOf(locationId, contactId) ?? [];
+      const touches: TouchRow[] = (await app.services.attribution?.touchesOf(locationId, contactId)) ?? [];
       const click = [...touches].reverse().find((t) => t.fbclid);
       // Default: only people who came from a Meta ad (fbclid or utm_source facebook/instagram/meta) are sent.
       const fromMeta = !!click || touches.some((t) => /^(facebook|fb|instagram|ig|meta)$/.test(t.source));
       if (a.config.capi_only_meta_leads !== false && !fromMeta) return;
-      if (db.get('SELECT 1 FROM ads_capi_log WHERE location_id = ? AND event_id = ?', locationId, ev.eventId)) return;
+      if ((await db.get('SELECT 1 FROM ads_capi_log WHERE location_id = ? AND event_id = ?', locationId, ev.eventId))) return;
       // Hashed e-mail, phone and name go to Meta only with the contact's marketing consent (ledger channel "Tracking", purpose
       // "Marketing" – the cookie banner writes it), like the Google Ads offline conversions; no consent module = no consent.
-      if (!marketingConsent(locationId, contactId)) {
-        db.insert('ads_capi_log', { id: id(), location_id: locationId, event_name: ev.name, event_id: ev.eventId, contact_id: contactId, status: 'blocked', error: 'Keine Einwilligung (Marketing) – nicht gesendet', created_at: now() });
+      if (!(await marketingConsent(locationId, contactId))) {
+        await db.insert('ads_capi_log', { id: id(), location_id: locationId, event_name: ev.name, event_id: ev.eventId, contact_id: contactId, status: 'blocked', error: 'Keine Einwilligung (Marketing) – nicht gesendet', created_at: now() });
         return;
       }
       const logId = id();
-      db.insert('ads_capi_log', { id: logId, location_id: locationId, event_name: ev.name, event_id: ev.eventId, contact_id: contactId, status: 'sending', created_at: now() });
+      await db.insert('ads_capi_log', { id: logId, location_id: locationId, event_name: ev.name, event_id: ev.eventId, contact_id: contactId, status: 'sending', created_at: now() });
       try {
         const event = capiEvent({
           eventName: ev.name,
@@ -325,9 +326,9 @@ export const adsModule: Module = {
           currency: ev.currency,
         });
         await sendCapi(fetcher(), { pixelId: a.config.pixel_id, token: tokenValue, events: [event], testCode: a.config.test_event_code || undefined, version: a.config.api_version });
-        db.run(`UPDATE ads_capi_log SET status = 'sent' WHERE id = ?`, logId);
+        await db.run(`UPDATE ads_capi_log SET status = 'sent' WHERE id = ?`, logId);
       } catch (e) {
-        db.run(`UPDATE ads_capi_log SET status = 'failed', error = ? WHERE id = ?`, (e as Error).message.slice(0, 500), logId);
+        await db.run(`UPDATE ads_capi_log SET status = 'failed', error = ? WHERE id = ?`, (e as Error).message.slice(0, 500), logId);
       }
     }
     app.services.adsSendConversion = sendConversion;

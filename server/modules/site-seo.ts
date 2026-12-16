@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { HttpError, bad, notFound, type Ctx } from '../core/http.js';
@@ -31,41 +32,42 @@ export const siteSeoModule: Module = {
   register(app: App) {
     const { db, router } = app;
 
-    const funnelOr404 = (ctx: Ctx, fid: string) => {
-      const f = parseJson(db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId), ['settings']);
+    const funnelOr404 = async (ctx: Ctx, fid: string) => {
+      const f = parseJson((await db.get('SELECT * FROM funnels WHERE id = ? AND location_id = ?', fid, ctx.locationId)), ['settings']);
       if (!f) throw notFound('Website nicht gefunden');
       return f;
     };
-    const pageOr404 = (ctx: Ctx) => {
-      const p = parseJson(db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId), ['blocks', 'seo', 'layout']);
+    const pageOr404 = async (ctx: Ctx) => {
+      const p = parseJson((await db.get('SELECT * FROM funnel_pages WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)), ['blocks', 'seo', 'layout']);
       if (!p) throw notFound('Seite nicht gefunden');
       return p;
     };
-    const isFirst = (p: any) => db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', p.funnel_id)?.id === p.id;
-    const hostOf = (f: any) => f.domain || new URL(app.baseUrl()).hostname;
-    const schemaRow = (pageId: string) => parseJson(db.get('SELECT * FROM site_schema WHERE page_id = ?', pageId), ['data']) as { type: string; data: Record<string, unknown> } | undefined;
-    const jsonFor = (f: any, p: any, first: boolean, row = schemaRow(p.id)) =>
-      row ? buildSchema(row.type, row.data ?? {}, { url: pageUrl(app, f, p, first), blocks: p.blocks, title: p.seo?.title || p.name, description: p.seo?.description || f.settings?.description }) : null;
+    const isFirst = async (p: any) => (await db.get<{ id: string }>('SELECT id FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 1', p.funnel_id))?.id === p.id;
+    const hostOf = async (f: any) => f.domain || new URL((await app.baseUrl())).hostname;
+    const schemaRow = async (pageId: string) => parseJson((await db.get('SELECT * FROM site_schema WHERE page_id = ?', pageId)), ['data']) as { type: string; data: Record<string, unknown> } | undefined;
+    const jsonFor = async (f: any, p: any, first: boolean, row?: { type: string; data: Record<string, unknown> }) => {
+      const r = row ?? (await schemaRow(p.id));
+      return r ? buildSchema(r.type, r.data ?? {}, { url: pageUrl(app, f, p, first), blocks: p.blocks, title: p.seo?.title || p.name, description: p.seo?.description || f.settings?.description }) : null;
+    };
 
     // --- the check -------------------------------------------------------------------------------------------------------------------
-    function report(f: any, only?: string) {
-      const rows = parseRows(db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 80', f.id), ['blocks', 'seo', 'layout']);
-      const pages = rows
-        .map((p, i) => {
+    async function report(f: any, only?: string) {
+      const rows = parseRows((await db.all('SELECT * FROM funnel_pages WHERE funnel_id = ? ORDER BY position, created_at LIMIT 80', f.id)), ['blocks', 'seo', 'layout']);
+      const pages = (await asyncMap(rows, async (p, i) => {
           if (only && p.id !== only) return null;
           const first = i === 0;
-          const schema = jsonFor(f, p, first);
-          let html = renderPage(app, f, p, first, { preview: true });
+          const schema = await jsonFor(f, p, first);
+          let html = (await renderPage(app, f, p, first, { preview: true }));
           if (schema) html = html.replace('</head>', `${schemaScript(schema)}</head>`);
-          const { facts, issues } = checkSeo(html, { host: hostOf(f), slug: first ? undefined : p.slug });
+          const { facts, issues } = checkSeo(html, { host: (await hostOf(f)), slug: first ? undefined : p.slug });
           return { id: p.id, name: p.name, slug: p.slug, url: pageUrl(app, f, p, first), facts, issues, score: seoScore(issues), schema_type: schema ? (schema['@type'] as string) : null };
-        })
+        }))
         .filter((x): x is NonNullable<typeof x> => !!x);
       const site = only ? [] : siteSeoIssues(pages);
       const score = pages.length ? Math.round(pages.reduce((n, p) => n + p.score, 0) / pages.length) - site.length * 3 : 0;
       return { checked_at: now(), score: Math.max(0, score), site, pages };
     }
-    router.get('/api/funnels/:id/seo', 'location', (ctx) => report(funnelOr404(ctx, ctx.params.id), ctx.query.get('page') || undefined));
+    router.get('/api/funnels/:id/seo', 'location', async (ctx) => report((await funnelOr404(ctx, ctx.params.id)), ctx.query.get('page') || undefined));
 
     /** SEO audit of any page on the web (a prospect's site, an old website): fetched safely, checked like our own pages. */
     router.post('/api/seo-audit', 'location', async (ctx) => {
@@ -96,33 +98,33 @@ export const siteSeoModule: Module = {
 
     // --- structured data -----------------------------------------------------------------------------------------------------------
     /** What the form starts with when nothing is saved: the company data for a business, FAQ when the page has FAQ blocks. */
-    const suggestion = (ctx: Ctx, p: any) => {
-      const prof = (app.services.legalTexts?.profile?.(ctx.locationId) ?? {}) as Record<string, string>;
+    const suggestion = async (ctx: Ctx, p: any) => {
+      const prof = ((await app.services.legalTexts?.profile?.(ctx.locationId)) ?? {}) as Record<string, string>;
       if (faqOf(p.blocks).length) return { type: 'FAQPage', data: {} };
       return { type: 'LocalBusiness', data: { name: prof.company ?? '', telephone: prof.phone ?? '', email: prof.email ?? '', street: prof.street ?? '', zip: prof.zip ?? '', city: prof.city ?? '', country: 'DE' } };
     };
-    router.get('/api/funnel-pages/:id/schema', 'location', (ctx) => {
-      const p = pageOr404(ctx);
-      const f = funnelOr404(ctx, p.funnel_id);
-      const row = schemaRow(p.id);
-      const first = isFirst(p);
-      return { saved: !!row, type: row?.type ?? '', data: row?.data ?? {}, suggestion: row ? undefined : suggestion(ctx, p), json: jsonFor(f, p, first, row), faq: faqOf(p.blocks).length, types: SCHEMA_TYPES };
+    router.get('/api/funnel-pages/:id/schema', 'location', async (ctx) => {
+      const p = (await pageOr404(ctx));
+      const f = (await funnelOr404(ctx, p.funnel_id));
+      const row = (await schemaRow(p.id));
+      const first = (await isFirst(p));
+      return { saved: !!row, type: row?.type ?? '', data: row?.data ?? {}, suggestion: row ? undefined : await suggestion(ctx, p), json: await jsonFor(f, p, first, row), faq: faqOf(p.blocks).length, types: SCHEMA_TYPES };
     });
-    router.put('/api/funnel-pages/:id/schema', 'location', (ctx) => {
+    router.put('/api/funnel-pages/:id/schema', 'location', async (ctx) => {
       if (ctx.scope === 'read') throw new HttpError(403, 'Dieser Schlüssel darf nur lesen');
-      const p = pageOr404(ctx);
-      const f = funnelOr404(ctx, p.funnel_id);
+      const p = (await pageOr404(ctx));
+      const f = (await funnelOr404(ctx, p.funnel_id));
       const type = String(ctx.body?.type ?? '');
       if (!type) {
-        db.run('DELETE FROM site_schema WHERE page_id = ?', p.id);
+        await db.run('DELETE FROM site_schema WHERE page_id = ?', p.id);
         return { saved: false, type: '', data: {}, json: null };
       }
       if (!SCHEMA_TYPES[type]) throw bad('Unbekannter Typ');
       const data: Record<string, string> = {};
       for (const fd of SCHEMA_TYPES[type].fields) if (ctx.body?.data?.[fd.key] !== undefined) data[fd.key] = String(ctx.body.data[fd.key]).slice(0, 1000);
-      const json = buildSchema(type, data, { url: pageUrl(app, f, p, isFirst(p)), blocks: p.blocks, title: p.seo?.title || p.name, description: p.seo?.description });
+      const json = buildSchema(type, data, { url: pageUrl(app, f, p, (await isFirst(p))), blocks: p.blocks, title: p.seo?.title || p.name, description: p.seo?.description });
       if (!json) throw bad(type === 'FAQPage' ? 'Die Seite hat noch keinen FAQ-Block mit Fragen und Antworten' : 'Pflichtfelder fehlen');
-      db.run(
+      await db.run(
         `INSERT INTO site_schema (page_id, location_id, funnel_id, type, data, updated_at) VALUES (?, ?, ?, ?, ?, ?)
          ON CONFLICT(page_id) DO UPDATE SET type = excluded.type, data = excluded.data, updated_at = excluded.updated_at`,
         p.id, ctx.locationId, p.funnel_id, type, JSON.stringify(data), now(),
@@ -133,10 +135,10 @@ export const siteSeoModule: Module = {
     // Printed into the served page (A/B variants keep the original page's markup).
     app.services.pageServe = [
       ...(app.services.pageServe ?? []),
-      (_ctx: Ctx, f: any, page: any) => {
-        const row = schemaRow(page.id);
+      async (_ctx: Ctx, f: any, page: any) => {
+        const row = (await schemaRow(page.id));
         if (!row) return undefined;
-        const json = jsonFor(f, page, isFirst(page), row);
+        const json = await jsonFor(f, page, (await isFirst(page)), row);
         return json ? { transform: (h: string) => h.replace('</head>', `${schemaScript(json)}</head>`) } : undefined;
       },
     ];

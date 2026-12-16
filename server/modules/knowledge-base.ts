@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { parseJson, parseRows } from '../core/db.js';
 import { bad, html, notFound, num, redirect, str, text, type Ctx, type RawResult, clampLimit } from '../core/http.js';
@@ -127,22 +128,22 @@ export const knowledgeBaseModule: Module = {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
     // --- data helpers ------------------------------------------------------------------------------
-    const articleRow = (loc: string, aid: string) => parseJson(db.get('SELECT * FROM kb_articles WHERE id = ? AND location_id = ?', aid, loc), ['tags', 'seo']);
-    const published = (loc: string) => parseRows(db.all(`SELECT * FROM kb_articles WHERE location_id = ? AND status = 'published' ORDER BY position, title`, loc), ['tags', 'seo']);
-    const categories = (loc: string) => db.all('SELECT * FROM kb_categories WHERE location_id = ? ORDER BY position, name', loc);
-    const uniqueSlug = (table: 'kb_articles' | 'kb_categories', loc: string, wanted: string, self = '') => {
+    const articleRow = async (loc: string, aid: string) => parseJson((await db.get('SELECT * FROM kb_articles WHERE id = ? AND location_id = ?', aid, loc)), ['tags', 'seo']);
+    const published = async (loc: string) => parseRows((await db.all(`SELECT * FROM kb_articles WHERE location_id = ? AND status = 'published' ORDER BY position, title`, loc)), ['tags', 'seo']);
+    const categories = async (loc: string) => (await db.all('SELECT * FROM kb_categories WHERE location_id = ? ORDER BY position, name', loc));
+    const uniqueSlug = async (table: 'kb_articles' | 'kb_categories', loc: string, wanted: string, self = '') => {
       const base = slugify(wanted).slice(0, 70) || 'artikel';
       let slug = base;
-      for (let i = 2; db.get(`SELECT id FROM ${table} WHERE location_id = ? AND slug = ? AND id != ?`, loc, slug, self); i++) slug = `${base}-${i}`;
+      for (let i = 2; (await db.get(`SELECT id FROM ${table} WHERE location_id = ? AND slug = ? AND id != ?`, loc, slug, self)); i++) slug = `${base}-${i}`;
       return slug;
     };
     const previewKey = (a: { id: string }) => sign(app.config.secret, `kb-preview:${a.id}`);
 
     // --- help center lookup -------------------------------------------------------------------------
-    const centerFor = (loc: string, base: string, origin = app.baseUrl()): Center | undefined => {
-      const l = app.location(loc);
+    const centerFor = async (loc: string, base: string, origin = app.baseUrl()): Promise<Center | undefined> => {
+      const l = (await app.location(loc));
       if (!l) return undefined;
-      const s = loadHelpdeskSettings(app, loc);
+      const s = (await loadHelpdeskSettings(app, loc));
       const hc = s.help_center;
       const brand = l.settings?.branding ?? {};
       const name = brand.name || l.name;
@@ -160,12 +161,12 @@ export const knowledgeBaseModule: Module = {
         seoDescription: hc.seo_description,
         contactText: hc.contact_text,
         enabled: hc.enabled,
-        ask: s.portal.enabled ? `${portalUrl(app, loc)}/tickets` : '',
+        ask: s.portal.enabled ? `${(await portalUrl(app, loc))}/tickets` : '',
         indexable: hc.enabled,
       };
     };
-    const locBySlug = (slug: string): string | undefined =>
-      db.get(`SELECT location_id FROM helpdesk_settings WHERE json_extract(data, '$.help_center.slug') = ?`, slug)?.location_id ?? (app.location(slug) ? slug : undefined);
+    const locBySlug = async (slug: string): Promise<string | undefined> =>
+      (await db.get(`SELECT location_id FROM helpdesk_settings WHERE json_extract(data, '$.help_center.slug') = ?`, slug))?.location_id ?? ((await app.location(slug)) ? slug : undefined);
     const absolute = (c: Center, path = '') => `${c.origin}${c.base}${path}`;
 
     // --- rendering ----------------------------------------------------------------------------------
@@ -202,9 +203,9 @@ ${o.hero ?? ''}<main>${o.body}</main><footer>${escapeHtml(c.name)}</footer></bod
         ? `<div class="contact"><div><strong>Nothing found?</strong><div style="color:var(--muted)">${escapeHtml(c.contactText || 'Schreib uns – wir helfen gern weiter.')}</div></div>${c.ask ? `<a class="btn" href="${escapeHtml(c.ask)}<img id="10"/>">Make an enquiry</a>` : ''}</div>`
         : '';
 
-    const search = (loc: string, q: string, opts: { all?: boolean; limit?: number } = {}) => {
+    const search = async (loc: string, q: string, opts: { all?: boolean; limit?: number } = {}) => {
       const terms = searchTerms(q);
-      const rows = parseRows(db.all(`SELECT * FROM kb_articles WHERE location_id = ? ${opts.all ? '' : `AND status = 'published'`}`, loc), ['tags', 'seo']);
+      const rows = parseRows((await db.all(`SELECT * FROM kb_articles WHERE location_id = ? ${opts.all ? '' : `AND status = 'published'`}`, loc)), ['tags', 'seo']);
       return rows
         .map((a) => ({ a, score: articleScore(a, terms) }))
         .filter((x) => x.score > 0)
@@ -212,10 +213,10 @@ ${o.hero ?? ''}<main>${o.body}</main><footer>${escapeHtml(c.name)}</footer></bod
         .slice(0, Math.min(Math.max(1, opts.limit ?? 10), 50));
     };
 
-    const indexPage = (c: Center, q: string): RawResult => {
+    const indexPage = async (c: Center, q: string): Promise<RawResult> => {
       const loc = c.locationId;
       if (q.trim()) {
-        const hits = search(loc, q, { limit: 30 });
+        const hits = (await search(loc, q, { limit: 30 }));
         return page(c, {
           title: `Suche: ${q} – ${c.title}`,
           noindex: true,
@@ -223,8 +224,8 @@ ${o.hero ?? ''}<main>${o.body}</main><footer>${escapeHtml(c.name)}</footer></bod
           body: `<h2 class="sec" style="margin-top:0">${hits.length ? `${hits.length} ${hits.length === 1 ? 'Ergebnis' : 'Ergebnisse'} for ‘${escapeHtml(q)}’` : `No results for ‘${escapeHtml(q)}’`}</h2>${hits.length ? listOf(c, hits.map((h) => h.a)) : '<p style="color:var(--muted)">Try using different words or have a look at the categories.</p>'}${contactBox(c)}`,
         });
       }
-      const arts = published(loc);
-      const cats = categories(loc).filter((cat) => arts.some((a) => a.category_id === cat.id));
+      const arts = (await published(loc));
+      const cats = (await categories(loc)).filter((cat) => arts.some((a) => a.category_id === cat.id));
       const popular = [...arts].sort((a, b) => b.views - a.views).slice(0, 8);
       const uncategorized = arts.filter((a) => !a.category_id || !cats.some((cat) => cat.id === a.category_id));
       const desc = c.seoDescription || `${c.intro} Answers and instructions from ${c.name}.`;
@@ -239,10 +240,10 @@ ${cats.length && uncategorized.length ? `<h2 class="sec">Further articles</h2>${
       });
     };
 
-    const categoryPage = (c: Center, slug: string): RawResult => {
-      const cat = db.get('SELECT * FROM kb_categories WHERE location_id = ? AND slug = ?', c.locationId, slug);
+    const categoryPage = async (c: Center, slug: string): Promise<RawResult> => {
+      const cat = (await db.get('SELECT * FROM kb_categories WHERE location_id = ? AND slug = ?', c.locationId, slug));
       if (!cat) return missing(c);
-      const arts = published(c.locationId).filter((a) => a.category_id === cat.id);
+      const arts = (await published(c.locationId)).filter((a) => a.category_id === cat.id);
       return page(c, {
         title: `${cat.name} – ${c.title}`,
         description: cat.description || `${cat.name}: Help article from ${c.name}.`,
@@ -253,16 +254,16 @@ ${cats.length && uncategorized.length ? `<h2 class="sec">Further articles</h2>${
 
     const missing = (c: Center) => page(c, { title: `Not found – ${c.title}`, status: 404, noindex: true, body: `<div class="empty"><h1 style="color:var(--text)">Not found</h1><p><img id="5"/>This article does not exist (anymore).</p><a class="btn" href="${escapeHtml(c.base || '/')}">Go to the Help Centre</a></div>` });
 
-    const articlePage = (c: Center, slug: string, query: URLSearchParams): RawResult => {
-      const a = parseJson(db.get('SELECT * FROM kb_articles WHERE location_id = ? AND slug = ?', c.locationId, slug), ['tags', 'seo']);
+    const articlePage = async (c: Center, slug: string, query: URLSearchParams): Promise<RawResult> => {
+      const a = parseJson((await db.get('SELECT * FROM kb_articles WHERE location_id = ? AND slug = ?', c.locationId, slug)), ['tags', 'seo']);
       const preview = !!a && a.status !== 'published' && verifySig(app.config.secret, `kb-preview:${a.id}`, String(query.get('preview') ?? ''));
       if (!a || (a.status !== 'published' && !preview) || (!c.enabled && !preview)) return missing(c);
-      if (!preview) db.run('UPDATE kb_articles SET views = views + 1 WHERE id = ?', a.id);
-      const cat = a.category_id ? db.get('SELECT * FROM kb_categories WHERE id = ?', a.category_id) : null;
-      const siblings = published(c.locationId).filter((x) => x.id !== a.id && (a.category_id ? x.category_id === a.category_id : true)).slice(0, 8);
+      if (!preview) await db.run('UPDATE kb_articles SET views = views + 1 WHERE id = ?', a.id);
+      const cat = a.category_id ? (await db.get('SELECT * FROM kb_categories WHERE id = ?', a.category_id)) : null;
+      const siblings = (await published(c.locationId)).filter((x) => x.id !== a.id && (a.category_id ? x.category_id === a.category_id : true)).slice(0, 8);
       const desc = a.seo?.description || summary(a);
       const canonical = absolute(c, `/${encodeURIComponent(a.slug)}`);
-      const updated = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: app.location(c.locationId)?.timezone || 'Europe/Berlin' }).format(new Date(a.updated_at));
+      const updated = new Intl.DateTimeFormat('de-DE', { day: '2-digit', month: '2-digit', year: 'numeric', timeZone: (await app.location(c.locationId))?.timezone || 'Europe/Berlin' }).format(new Date(a.updated_at));
       const ld = JSON.stringify({ '@context': 'https://schema.org', '@type': 'Article', headline: a.title, description: desc, dateModified: a.updated_at, datePublished: a.published_at ?? a.created_at, url: canonical, publisher: { '@type': 'Organization', name: c.name } }).replace(/</g, '\\u003c');
       const thanks = query.get('danke');
       const vote = thanks
@@ -282,151 +283,151 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
       });
     };
 
-    const feedback = (c: Center, slug: string, ctx: Ctx): RawResult => {
-      const a = db.get(`SELECT id, slug FROM kb_articles WHERE location_id = ? AND slug = ? AND status = 'published'`, c.locationId, slug);
+    const feedback = async (c: Center, slug: string, ctx: Ctx): Promise<RawResult> => {
+      const a = (await db.get(`SELECT id, slug FROM kb_articles WHERE location_id = ? AND slug = ? AND status = 'published'`, c.locationId, slug));
       if (!a || !c.enabled) return missing(c);
       const helpful = String(ctx.body?.helpful ?? '') === '1' ? 1 : 0;
       // One vote per visitor and article per day (hashed IP + browser, nothing stored in clear).
       const voter = sha256(`${app.config.secret}:${ctx.ip}:${ctx.req.headers['user-agent'] ?? ''}`).slice(0, 32);
       const dayAgo = new Date(Date.now() - 864e5).toISOString();
-      if (!db.get('SELECT 1 FROM kb_feedback WHERE article_id = ? AND voter = ? AND created_at > ?', a.id, voter, dayAgo)) {
-        db.insert('kb_feedback', { id: id(), article_id: a.id, helpful, voter, created_at: now() });
-        db.run(`UPDATE kb_articles SET ${helpful ? 'helpful_yes = helpful_yes + 1' : 'helpful_no = helpful_no + 1'} WHERE id = ?`, a.id);
+      if (!(await db.get('SELECT 1 FROM kb_feedback WHERE article_id = ? AND voter = ? AND created_at > ?', a.id, voter, dayAgo))) {
+        await db.insert('kb_feedback', { id: id(), article_id: a.id, helpful, voter, created_at: now() });
+        await db.run(`UPDATE kb_articles SET ${helpful ? 'helpful_yes = helpful_yes + 1' : 'helpful_no = helpful_no + 1'} WHERE id = ?`, a.id);
       }
       return redirect(`${artHref(c, a)}?thanks=1`, 303);
     };
 
-    const sitemap = (c: Center): RawResult => {
-      const urls = c.enabled ? [{ loc: absolute(c), lastmod: '' }, ...published(c.locationId).filter((a) => !a.seo?.noindex).map((a) => ({ loc: absolute(c, `/${encodeURIComponent(a.slug)}`), lastmod: a.updated_at }))] : [];
+    const sitemap = async (c: Center): Promise<RawResult> => {
+      const urls = c.enabled ? [{ loc: absolute(c), lastmod: '' }, ...(await published(c.locationId)).filter((a) => !a.seo?.noindex).map((a) => ({ loc: absolute(c, `/${encodeURIComponent(a.slug)}`), lastmod: a.updated_at }))] : [];
       const r = text(`<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">${urls.map((u) => `<url><loc>${escapeHtml(u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod.slice(0, 10)}</lastmod>` : ''}</url>`).join('')}</urlset>`, 'application/xml; charset=utf-8');
       r.headers['cache-control'] = 'public, max-age=600';
       return r;
     };
 
     /** Routes one help-center path ("" = start page, "k/<cat>", "<article>", "<article>/feedback"). */
-    const serve = (c: Center | undefined, parts: string[], ctx: Ctx): RawResult => {
+    const serve = async (c: Center | undefined, parts: string[], ctx: Ctx): Promise<RawResult> => {
       if (!c) return html('<!doctype html><meta charset="utf-8"><title>Not found</title><p style="font-family:system-ui;padding:40px;text-align:center">This help centre does not exist.</p>', 404);
       const [a, b, x] = parts;
       // Draft previews work before the help center is switched on; everything else needs it on.
       if (!c.enabled && !(a && ctx.query.get('preview'))) return html('<!doctype html><meta charset="utf-8"><title>Not found</title><p style="font-family:system-ui;padding:40px;text-align:center">This Help Centre is not public.</p>', 404);
       if (!a) return indexPage(c, String(ctx.query.get('q') ?? '').slice(0, 200));
       if (a === 'sitemap.xml' && !b) return sitemap(c);
-      if (a === 'k' && b && !x) return categoryPage(c, b);
-      if (b === 'feedback' && !x) return ctx.method === 'POST' ? feedback(c, a, ctx) : redirect(artHref(c, { slug: a }), 303);
-      if (!b) return articlePage(c, a, ctx.query);
+      if (a === 'k' && b && !x) return (await categoryPage(c, b));
+      if (b === 'feedback' && !x) return ctx.method === 'POST' ? (await feedback(c, a, ctx)) : redirect(artHref(c, { slug: a }), 303);
+      if (!b) return (await articlePage(c, a, ctx.query));
       return missing(c);
     };
 
-    const byPath = (ctx: Ctx) => {
-      const loc = locBySlug(ctx.params.slug);
+    const byPath = async (ctx: Ctx) => {
+      const loc = (await locBySlug(ctx.params.slug));
       if (!loc) return undefined;
       const host = String(ctx.req.headers.host ?? '').split(':')[0].toLowerCase();
-      const hc = loadHelpdeskSettings(app, loc).help_center;
+      const hc = (await loadHelpdeskSettings(app, loc)).help_center;
       // Served on its own domain (help.example.de): links start at the domain root.
       const own = !!hc.domain && (host === hc.domain || host === domainAlias(hc.domain));
-      return centerFor(loc, own ? '' : `/help/${encodeURIComponent(hc.slug || loc)}`, own ? `https://${hc.domain}` : app.baseUrl());
+      return (await centerFor(loc, own ? '' : `/help/${encodeURIComponent(hc.slug || loc)}`, own ? `https://${hc.domain}` : app.baseUrl()));
     };
-    router.get('/help/:slug', 'public', (ctx) => serve(byPath(ctx), [], ctx));
-    router.get('/help/:slug/:a', 'public', (ctx) => serve(byPath(ctx), [ctx.params.a], ctx));
-    router.get('/help/:slug/:a/:b', 'public', (ctx) => serve(byPath(ctx), [ctx.params.a, ctx.params.b], ctx));
-    router.post('/help/:slug/:a/:b', 'public', (ctx) => serve(byPath(ctx), [ctx.params.a, ctx.params.b], ctx));
+    router.get('/help/:slug', 'public', async (ctx) => serve((await byPath(ctx)), [], ctx));
+    router.get('/help/:slug/:a', 'public', async (ctx) => serve((await byPath(ctx)), [ctx.params.a], ctx));
+    router.get('/help/:slug/:a/:b', 'public', async (ctx) => serve((await byPath(ctx)), [ctx.params.a, ctx.params.b], ctx));
+    router.post('/help/:slug/:a/:b', 'public', async (ctx) => serve((await byPath(ctx)), [ctx.params.a, ctx.params.b], ctx));
 
     // On a connected website (funnel) domain the help center lives under /help.
-    const funnelCenter = (slug: string) => {
-      const f = db.get('SELECT * FROM funnels WHERE slug = ?', slug);
+    const funnelCenter = async (slug: string) => {
+      const f = (await db.get('SELECT * FROM funnels WHERE slug = ?', slug));
       if (!f) return undefined;
       const base = f.domain ? `https://${f.domain}/help` : `/p/${encodeURIComponent(f.slug)}/help`;
-      return centerFor(f.location_id, base);
+      return (await centerFor(f.location_id, base));
     };
     app.services.sitePaths = [
       ...(app.services.sitePaths ?? []),
-      (f: any, path: string, query: URLSearchParams) => {
+      async (f: any, path: string, query: URLSearchParams) => {
         if (path !== 'help') return undefined;
-        const c = funnelCenter(f.slug);
+        const c = (await funnelCenter(f.slug));
         if (!c?.enabled) return undefined;
         return indexPage(c, String(query.get('q') ?? '').slice(0, 200));
       },
     ];
     app.services.siteSitemap = [
       ...(app.services.siteSitemap ?? []),
-      (f: any) => {
+      async (f: any) => {
         if (f.settings?.noindex) return [];
-        const c = funnelCenter(f.slug);
+        const c = (await funnelCenter(f.slug));
         if (!c?.enabled) return [];
-        return [{ loc: absolute(c) }, ...published(c.locationId).filter((a) => !a.seo?.noindex).map((a) => ({ loc: absolute(c, `/${encodeURIComponent(a.slug)}`), lastmod: a.updated_at }))];
+        return [{ loc: absolute(c) }, ...(await published(c.locationId)).filter((a) => !a.seo?.noindex).map((a) => ({ loc: absolute(c, `/${encodeURIComponent(a.slug)}`), lastmod: a.updated_at }))];
       },
     ];
-    router.get('/p/:funnel/help/:a', 'public', (ctx) => serve(funnelCenter(ctx.params.funnel), [ctx.params.a], ctx));
-    router.get('/p/:funnel/help/:a/:b', 'public', (ctx) => serve(funnelCenter(ctx.params.funnel), [ctx.params.a, ctx.params.b], ctx));
-    router.post('/p/:funnel/help/:a/:b', 'public', (ctx) => serve(funnelCenter(ctx.params.funnel), [ctx.params.a, ctx.params.b], ctx));
+    router.get('/p/:funnel/help/:a', 'public', async (ctx) => serve((await funnelCenter(ctx.params.funnel)), [ctx.params.a], ctx));
+    router.get('/p/:funnel/help/:a/:b', 'public', async (ctx) => serve((await funnelCenter(ctx.params.funnel)), [ctx.params.a, ctx.params.b], ctx));
+    router.post('/p/:funnel/help/:a/:b', 'public', async (ctx) => serve((await funnelCenter(ctx.params.funnel)), [ctx.params.a, ctx.params.b], ctx));
 
     // Its own domain (help.example.de → the help center at the root).
-    app.rewrites.push((host, path) => {
-      const row = db.get(`SELECT location_id, json_extract(data, '$.help_center.slug') AS slug FROM helpdesk_settings WHERE json_extract(data, '$.help_center.domain') IN (?, ?)`, host, domainAlias(host) ?? host);
+    app.rewrites.push(async (host, path) => {
+      const row = (await db.get(`SELECT location_id, json_extract(data, '$.help_center.slug') AS slug FROM helpdesk_settings WHERE json_extract(data, '$.help_center.domain') IN (?, ?)`, host, domainAlias(host) ?? host));
       if (!row) return undefined;
       if (path.startsWith('/api/') || path.startsWith('/portal/') || path.startsWith('/survey/')) return path;
       return `/help/${encodeURIComponent(row.slug || row.location_id)}${path === '/' ? '' : path}`;
     });
 
     /** Public JSON search (CORS open), e.g. for a search box on another website. */
-    router.get('/api/public/help/:slug/search', 'public', (ctx) => {
-      const loc = locBySlug(ctx.params.slug);
-      const c = loc ? centerFor(loc, `/help/${encodeURIComponent(ctx.params.slug)}`) : undefined;
+    router.get('/api/public/help/:slug/search', 'public', async (ctx) => {
+      const loc = (await locBySlug(ctx.params.slug));
+      const c = loc ? (await centerFor(loc, `/help/${encodeURIComponent(ctx.params.slug)}`)) : undefined;
       if (!c?.enabled) throw notFound('Hilfe-Center nicht gefunden');
-      return search(c.locationId, String(ctx.query.get('q') ?? '').slice(0, 200), { limit: clampLimit(ctx.query.get('limit'), 8, 50) }).map(({ a }) => ({ title: a.title, excerpt: summary(a), url: absolute(c, `/${encodeURIComponent(a.slug)}`) }));
+      return (await search(c.locationId, String(ctx.query.get('q') ?? '').slice(0, 200), { limit: clampLimit(ctx.query.get('limit'), 8, 50) })).map(({ a }) => ({ title: a.title, excerpt: summary(a), url: absolute(c, `/${encodeURIComponent(a.slug)}`) }));
     });
 
     // --- admin API -----------------------------------------------------------------------------------
-    const publicUrl = (loc: string, a: any) => {
-      const hc = loadHelpdeskSettings(app, loc).help_center;
+    const publicUrl = async (loc: string, a: any) => {
+      const hc = (await loadHelpdeskSettings(app, loc)).help_center;
       return `${hc.domain ? `https://${hc.domain}` : `${app.baseUrl()}/help/${encodeURIComponent(hc.slug || loc)}`}/${encodeURIComponent(a.slug)}`;
     };
-    const articleOut = (loc: string, a: any, full = true) => ({
+    const articleOut = async (loc: string, a: any, full = true) => ({
       ...a,
       ...(full ? {} : { body: undefined }),
-      category_name: a.category_id ? (db.get('SELECT name FROM kb_categories WHERE id = ?', a.category_id)?.name ?? '') : '',
+      category_name: a.category_id ? ((await db.get('SELECT name FROM kb_categories WHERE id = ?', a.category_id))?.name ?? '') : '',
       url: publicUrl(loc, a),
-      preview_url: a.status === 'published' ? undefined : `${publicUrl(loc, a)}?preview=${previewKey(a)}`,
+      preview_url: a.status === 'published' ? undefined : `${(await publicUrl(loc, a))}?preview=${previewKey(a)}`,
     });
 
-    router.get('/api/kb/categories', 'location', (ctx) =>
-      db.all(
+    router.get('/api/kb/categories', 'location', async (ctx) =>
+      (await db.all(
         `SELECT k.*, (SELECT COUNT(*) FROM kb_articles a WHERE a.category_id = k.id) AS articles, (SELECT COUNT(*) FROM kb_articles a WHERE a.category_id = k.id AND a.status = 'published') AS published
          FROM kb_categories k WHERE k.location_id = ? ORDER BY k.position, k.name`,
         ctx.locationId,
-      ),
+      )),
     );
-    router.post('/api/kb/categories', 'location', (ctx) => {
+    router.post('/api/kb/categories', 'location', async (ctx) => {
       const name = str(ctx.body.name, 'Name', { required: true, max: 80 });
-      const pos = db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM kb_categories WHERE location_id = ?', ctx.locationId)!.n;
+      const pos = (await db.get<{ n: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS n FROM kb_categories WHERE location_id = ?', ctx.locationId))!.n;
       const row = { id: id(), location_id: ctx.locationId, name, slug: uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || name), description: str(ctx.body.description, 'Beschreibung', { max: 300 }), position: pos, created_at: now(), updated_at: now() };
-      db.insert('kb_categories', row);
+      await db.insert('kb_categories', row);
       return row;
     });
-    router.patch('/api/kb/categories/:id', 'location', (ctx) => {
-      const cur = db.get('SELECT * FROM kb_categories WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/kb/categories/:id', 'location', async (ctx) => {
+      const cur = (await db.get('SELECT * FROM kb_categories WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!cur) throw notFound();
       const patch: Record<string, any> = { updated_at: now() };
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
       if (ctx.body.description !== undefined) patch.description = str(ctx.body.description, 'Beschreibung', { max: 300 });
       if (ctx.body.slug !== undefined) patch.slug = uniqueSlug('kb_categories', ctx.locationId, str(ctx.body.slug, 'Adresse', { max: 80 }) || cur.name, cur.id);
       if (ctx.body.position !== undefined) patch.position = Math.round(num(ctx.body.position));
-      db.update('kb_categories', cur.id, patch, ctx.locationId);
-      return db.get('SELECT * FROM kb_categories WHERE id = ?', cur.id);
+      await db.update('kb_categories', cur.id, patch, ctx.locationId);
+      return (await db.get('SELECT * FROM kb_categories WHERE id = ?', cur.id));
     });
-    router.delete('/api/kb/categories/:id', 'location', (ctx) => {
-      db.run('DELETE FROM kb_categories WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/kb/categories/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM kb_categories WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
-    const articleIn = (b: any, cur: any | null, loc: string) => {
+    const articleIn = async (b: any, cur: any | null, loc: string) => {
       const out: Record<string, any> = {};
       if (b.title !== undefined || !cur) out.title = str(b.title, 'Titel', { required: true, max: 200 });
       if (b.body !== undefined) out.body = str(b.body, 'Text', { max: 200_000 });
       if (b.excerpt !== undefined) out.excerpt = str(b.excerpt, 'Auszug', { max: 400 });
       if (b.category_id !== undefined) {
         const cid = str(b.category_id, 'Kategorie', { max: 40 }) || null;
-        if (cid && !db.get('SELECT 1 FROM kb_categories WHERE id = ? AND location_id = ?', cid, loc)) throw bad('Unbekannte Kategorie');
+        if (cid && !(await db.get('SELECT 1 FROM kb_categories WHERE id = ? AND location_id = ?', cid, loc))) throw bad('Unbekannte Kategorie');
         out.category_id = cid;
       }
       if (b.status !== undefined) {
@@ -443,7 +444,7 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
       if (b.slug !== undefined || !cur) out.slug = uniqueSlug('kb_articles', loc, str(b.slug, 'Adresse', { max: 80 }) || out.title || cur?.title, cur?.id ?? '');
       return out;
     };
-    router.get('/api/kb/articles', 'location', (ctx) => {
+    router.get('/api/kb/articles', 'location', async (ctx) => {
       const where = ['location_id = ?'];
       const params: any[] = [ctx.locationId];
       const status = ctx.query.get('status');
@@ -453,38 +454,38 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
       else if (cat) (where.push('category_id = ?'), params.push(cat));
       const q = ctx.query.get('q');
       if (q) (where.push('(title LIKE ? OR body LIKE ?)'), params.push(`%${q}%`, `%${q}%`));
-      return parseRows(db.all(`SELECT * FROM kb_articles WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT 500`, ...params), ['tags', 'seo']).map((a) => articleOut(ctx.locationId, a, false));
+      return (await asyncMap(parseRows((await db.all(`SELECT * FROM kb_articles WHERE ${where.join(' AND ')} ORDER BY updated_at DESC LIMIT 500`, ...params)), ['tags', 'seo']), (a) => articleOut(ctx.locationId, a, false)));
     });
-    router.post('/api/kb/articles', 'location', (ctx) => {
+    router.post('/api/kb/articles', 'location', async (ctx) => {
       const row = { id: id(), location_id: ctx.locationId, body: '', excerpt: '', status: 'draft', tags: [], seo: {}, author_id: ctx.user?.id ?? null, created_at: now(), updated_at: now(), ...articleIn(ctx.body ?? {}, null, ctx.locationId) };
-      db.insert('kb_articles', row);
-      return articleOut(ctx.locationId, articleRow(ctx.locationId, row.id));
+      await db.insert('kb_articles', row);
+      return articleOut(ctx.locationId, (await articleRow(ctx.locationId, row.id)));
     });
-    router.get('/api/kb/articles/:id', 'location', (ctx) => {
-      const a = articleRow(ctx.locationId, ctx.params.id);
+    router.get('/api/kb/articles/:id', 'location', async (ctx) => {
+      const a = (await articleRow(ctx.locationId, ctx.params.id));
       if (!a) throw notFound();
       return articleOut(ctx.locationId, a);
     });
-    router.patch('/api/kb/articles/:id', 'location', (ctx) => {
-      const a = articleRow(ctx.locationId, ctx.params.id);
+    router.patch('/api/kb/articles/:id', 'location', async (ctx) => {
+      const a = (await articleRow(ctx.locationId, ctx.params.id));
       if (!a) throw notFound();
-      db.update('kb_articles', a.id, { ...articleIn(ctx.body ?? {}, a, ctx.locationId), updated_at: now() }, ctx.locationId);
-      return articleOut(ctx.locationId, articleRow(ctx.locationId, a.id));
+      await db.update('kb_articles', a.id, { ...articleIn(ctx.body ?? {}, a, ctx.locationId), updated_at: now() }, ctx.locationId);
+      return articleOut(ctx.locationId, (await articleRow(ctx.locationId, a.id)));
     });
-    router.delete('/api/kb/articles/:id', 'location', (ctx) => {
-      db.run('DELETE FROM kb_articles WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/kb/articles/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM kb_articles WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
     /** Markdown preview for the editor (the renderer escapes everything, so the HTML is safe to show). */
     router.post('/api/kb/preview', 'location', (ctx) => ({ html: renderMarkdown(str(ctx.body.body, 'Text', { max: 200_000 }), { embeds: true }) }));
     /** Where the help center lives (for the knowledge-base screen; settings stay under Einstellungen). */
-    router.get('/api/kb/info', 'location', (ctx) => {
-      const hc = loadHelpdeskSettings(app, ctx.locationId).help_center;
+    router.get('/api/kb/info', 'location', async (ctx) => {
+      const hc = (await loadHelpdeskSettings(app, ctx.locationId)).help_center;
       return { enabled: hc.enabled, url: hc.domain ? `https://${hc.domain}` : `${app.baseUrl()}/help/${encodeURIComponent(hc.slug || ctx.locationId)}`, slug: hc.slug };
     });
     /** Suggestions while answering a ticket, and ghl_search_kb. */
-    router.get('/api/kb/search', 'location', (ctx) =>
-      search(ctx.locationId, String(ctx.query.get('q') ?? '').slice(0, 500), { all: ctx.query.get('all') === '1', limit: clampLimit(ctx.query.get('limit'), 8, 50) }).map(({ a, score }) => ({
+    router.get('/api/kb/search', 'location', async (ctx) =>
+      (await search(ctx.locationId, String(ctx.query.get('q') ?? '').slice(0, 500), { all: ctx.query.get('all') === '1', limit: clampLimit(ctx.query.get('limit'), 8, 50) })).map(({ a, score }) => ({
         id: a.id,
         title: a.title,
         slug: a.slug,
@@ -499,13 +500,13 @@ ${siblings.length ? `<aside class="side"><h3>${cat ? escapeHtml(cat.name) : 'Fur
     // --- KI-Assistent: published articles as knowledge -------------------------------------------------
     app.services.aiKnowledge = [
       ...(app.services.aiKnowledge ?? []),
-      (loc: string): string => {
-        const arts = published(loc).slice(0, 80);
+      async (loc: string): Promise<string> => {
+        const arts = (await published(loc)).slice(0, 80);
         if (!arts.length) return '';
         let budget = 24_000;
         const parts: string[] = [];
         for (const a of arts) {
-          const chunk = `## ${a.title}\n${excerptOf(stripMarkdown(a.body), 1500)}\nLink: ${publicUrl(loc, a)}`;
+          const chunk = `## ${a.title}\n${excerptOf(stripMarkdown(a.body), 1500)}\nLink: ${(await publicUrl(loc, a))}`;
           if (chunk.length > budget) break;
           budget -= chunk.length;
           parts.push(chunk);

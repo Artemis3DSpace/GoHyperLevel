@@ -35,11 +35,11 @@ export const PROBE = {
 export type Area = keyof typeof PROBE;
 
 /** Sub-accounts the user can open at all: agency admins every one, client logins their own. */
-export function visibleLocations(app: App, ctx: Ctx): Loc[] {
+export async function visibleLocations(app: App, ctx: Ctx): Promise<Loc[]> {
   const u = ctx.user!;
   return u.role === 'admin'
-    ? app.db.all<Loc>('SELECT id, name, timezone FROM locations ORDER BY name')
-    : app.db.all<Loc>('SELECT id, name, timezone FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(u.locations));
+    ? (await app.db.all<Loc>('SELECT id, name, timezone FROM locations ORDER BY name'))
+    : (await app.db.all<Loc>('SELECT id, name, timezone FROM locations WHERE id IN (SELECT value FROM json_each(?)) ORDER BY name', JSON.stringify(u.locations)));
 }
 
 /** A copy of the request as if it went to another route (same user, same "via"). */
@@ -70,13 +70,13 @@ export function mayUse(app: App, ctx: Ctx, locationId: string, area: Area): bool
  * the area are skipped – and if that leaves none, the first refusal is returned (strict). With
  * `strict: false` (summary counters) an area the user lacks simply yields no sub-accounts.
  */
-export function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boolean; param?: string } = {}): Loc[] {
+export async function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boolean; param?: string } = {}): Promise<Loc[]> {
   const want = String(ctx.query.get(opts.param ?? 'location') ?? '').trim() || 'all';
-  const visible = visibleLocations(app, ctx);
+  const visible = (await visibleLocations(app, ctx));
   if (want !== 'all') {
     const loc = visible.find((l) => l.id === want);
     if (!loc) {
-      if (!app.db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-Account nicht gefunden');
+      if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
       throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
     }
     if (opts.strict === false) return mayUse(app, ctx, loc.id, area) ? [loc] : [];
@@ -99,20 +99,20 @@ export function scope(app: App, ctx: Ctx, area: Area, opts: { strict?: boolean; 
 }
 
 /** The sub-account of one record, if the user can open it (otherwise "not found", never a hint that it exists). */
-export function ownLocation(app: App, ctx: Ctx, table: string, recordId: string, what = 'Nicht gefunden'): Loc {
-  const row = app.db.get<{ location_id: string }>(`SELECT location_id FROM ${table} WHERE id = ?`, recordId);
-  const loc = row && visibleLocations(app, ctx).find((l) => l.id === row.location_id);
+export async function ownLocation(app: App, ctx: Ctx, table: string, recordId: string, what = 'Nicht gefunden'): Promise<Loc> {
+  const row = (await app.db.get<{ location_id: string }>(`SELECT location_id FROM ${table} WHERE id = ?`, recordId));
+  const loc = row && (await visibleLocations(app, ctx)).find((l) => l.id === row.location_id);
   if (!loc) throw notFound(what);
   return loc;
 }
 
 /** A location the request names in its body (`location_id`), checked like an id in the query. */
-export function bodyLocation(app: App, ctx: Ctx, value: unknown): Loc {
+export async function bodyLocation(app: App, ctx: Ctx, value: unknown): Promise<Loc> {
   const want = String(value ?? '').trim();
   if (!want) throw bad('Sub-Account fehlt (location_id)');
-  const loc = visibleLocations(app, ctx).find((l) => l.id === want);
+  const loc = (await visibleLocations(app, ctx)).find((l) => l.id === want);
   if (!loc) {
-    if (!app.db.get('SELECT id FROM locations WHERE id = ?', want)) throw notFound('Sub-Account nicht gefunden');
+    if (!(await app.db.get('SELECT id FROM locations WHERE id = ?', want))) throw notFound('Sub-Account nicht gefunden');
     throw new HttpError(403, 'Kein Zugriff auf diesen Sub-Account');
   }
   return loc;

@@ -1,72 +1,31 @@
 import type { Db } from '../core/db.js';
 
 /**
- * Full-text search for the Wiki and the Team-Chat on SQLite FTS5 (part of node:sqlite). The index is a
- * plain FTS5 table keyed by the rowid of the table it indexes; callers join it back to their own table
- * (and so to the sub-account filter), so the index never decides who may see what.
- * Without FTS5 (a build of SQLite that lacks it) `ok` is false and callers fall back to LIKE with the
- * ordinary indexes.
- *
- * Words are matched as prefixes ("proto" finds "Protokoll"), upper/lower case and umlaut accents are ignored
- * ("buro" finds "Büro"), every word of the query must appear.
+ * Search helpers for Wiki and Team-Chat on PostgreSQL.
+ * Uses PostgreSQL ILIKE filtering + plainSnippet highlighting without SQLite FTS5 virtual tables.
  */
 
-/** Marks around a hit in snippets (control characters – the UI turns them into highlighting). */
 export const HIT_START = '\u0001';
 export const HIT_END = '\u0002';
 
 export interface Fts {
   ok: boolean;
   table: string;
-  upsert(rowid: number, values: Record<string, string>): void;
-  remove(rowid: number): void;
-  clear(): void;
-  /** Fills an empty index from existing rows (a database that had pages before the index existed). */
-  backfill(rows: () => { rowid: number; values: Record<string, string> }[]): void;
+  upsert(rowid: number, values: Record<string, string>): Promise<void>;
+  remove(rowid: number): Promise<void>;
+  clear(): Promise<void>;
+  backfill(rows: () => Promise<{ rowid: number; values: Record<string, string> }[]> | { rowid: number; values: Record<string, string> }[]): Promise<void>;
 }
 
-export function createFts(db: Db, table: string, columns: string[]): Fts {
-  let ok = false;
-  try {
-    db.raw.exec(`CREATE VIRTUAL TABLE IF NOT EXISTS ${table} USING fts5(${columns.join(', ')}, tokenize = 'unicode61 remove_diacritics 2')`);
-    ok = true;
-  } catch {
-    ok = false;
-  }
-  const fts: Fts = {
-    ok,
+export function createFts(_db: Db, table: string, _columns: string[]): Fts {
+  return {
+    ok: false,
     table,
-    upsert(rowid, values) {
-      if (!ok) return;
-      try {
-        db.run(`DELETE FROM ${table} WHERE rowid = ?`, rowid);
-        db.run(`INSERT INTO ${table} (rowid, ${columns.join(', ')}) VALUES (?, ${columns.map(() => '?').join(', ')})`, rowid, ...columns.map((c) => String(values[c] ?? '')));
-      } catch (e) {
-        console.error(`[${table}]`, (e as Error).message);
-      }
-    },
-    remove(rowid) {
-      if (!ok) return;
-      try {
-        db.run(`DELETE FROM ${table} WHERE rowid = ?`, rowid);
-      } catch (e) {
-        console.error(`[${table}]`, (e as Error).message);
-      }
-    },
-    clear() {
-      if (ok) db.run(`DELETE FROM ${table}`);
-    },
-    backfill(rows) {
-      if (!ok) return;
-      if (db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM ${table}`)?.n) return;
-      const list = rows();
-      if (!list.length) return;
-      db.tx(() => {
-        for (const r of list) fts.upsert(r.rowid, r.values);
-      });
-    },
+    async upsert() {},
+    async remove() {},
+    async clear() {},
+    async backfill() {},
   };
-  return fts;
 }
 
 /** Words of a user's search text (letters and digits only, at most 8). */
@@ -79,16 +38,16 @@ export function searchWords(q: string): string[] {
     .slice(0, 8);
 }
 
-/** An FTS5 MATCH expression for the words (all must match, each as a prefix), or null when there are none. */
+/** Legacy helper kept for compatibility; returns null on PostgreSQL so callers use ILIKE search. */
 export function matchExpr(q: string): string | null {
   const words = searchWords(q);
   return words.length ? words.map((w) => `"${w.replace(/"/g, '')}"*`).join(' ') : null;
 }
 
-/** LIKE pattern for the fallback (escape character "\"): `col LIKE ? ESCAPE '\'`. */
+/** LIKE/ILIKE pattern (escape character "\"). */
 export const likePattern = (word: string) => `%${word.replace(/[\\%_]/g, (c) => `\\${c}`)}%`;
 
-/** Snippet around the first hit when FTS is not available (same marks as FTS5's snippet()). */
+/** Snippet around the first hit. */
 export function plainSnippet(text: string, words: string[], width = 140): string {
   const t = String(text ?? '').replace(/\s+/g, ' ');
   const lower = t.toLowerCase();

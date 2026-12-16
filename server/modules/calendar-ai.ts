@@ -33,14 +33,14 @@ const REASON: Record<Issue['kind'] | 'notice' | 'horizon' | 'grid' | 'past' | 't
 };
 
 /** Why `start` is (not) bookable on `cal`: the day's free starts and the reasons that apply. Pure reads. */
-export function explainSlot(app: App, cal: CalendarRow, startIso: string, at = new Date()) {
+export async function explainSlot(app: App, cal: CalendarRow, startIso: string, at = new Date()) {
   const start = new Date(startIso);
   if (Number.isNaN(start.getTime())) throw bad('Ungültige Startzeit');
   const end = new Date(start.getTime() + cal.duration * 60_000);
   const ymd = ymdInTz(start, cal.timezone);
-  const cfg = getConfig(app, cal.id);
-  const team = slotsOfDay(app, cal, cfg, ymd, at);
-  const free = team ? team.slots.map((s) => s.start) : computeSlots(cal, ymd, busyFor(app, cal, ymd), at);
+  const cfg = (await getConfig(app, cal.id));
+  const team = (await slotsOfDay(app, cal, cfg, ymd, at));
+  const free = team ? team.slots.map((s) => s.start) : computeSlots(cal, ymd, (await busyFor(app, cal, ymd)), at);
   const iso = start.toISOString();
   const bookable = !!cal.active && free.includes(iso);
   const reasons: { kind: string; text: string; detail?: string; start_at?: string; end_at?: string }[] = [];
@@ -52,8 +52,8 @@ export function explainSlot(app: App, cal: CalendarRow, startIso: string, at = n
     if (start.getTime() < at.getTime()) add('past');
     else if (start.getTime() < at.getTime() + cal.min_notice * 3600_000) add('notice', { detail: `${cal.min_notice} Std. Vorlauf` });
     if (ymd > addDaysYmd(ymdInTz(at, cal.timezone), cal.max_days)) add('horizon', { detail: `${cal.max_days} Tage` });
-    const people = cfg.kind === 'single' ? [] : membersOf(app, cal.id).map((m) => m.user_id);
-    for (const i of checkTime(app, cal, iso, end.toISOString(), { people })) add(i.kind, { detail: i.label || undefined, start_at: i.start_at, end_at: i.end_at });
+    const people = cfg.kind === 'single' ? [] : (await membersOf(app, cal.id)).map((m) => m.user_id);
+    for (const i of (await checkTime(app, cal, iso, end.toISOString(), { people }))) add(i.kind, { detail: i.label || undefined, start_at: i.start_at, end_at: i.end_at });
     if (!reasons.length) {
       if (!computeSlots(cal, ymd, [], at).includes(iso)) add('grid', { detail: `alle ${cal.interval} Min.` });
       else if (team) add('team');
@@ -63,8 +63,8 @@ export function explainSlot(app: App, cal: CalendarRow, startIso: string, at = n
   let next: string | null = free.find((s) => s > iso) ?? null;
   for (let i = 1; !next && i <= 14; i++) {
     const d = addDaysYmd(ymd, i);
-    const day = slotsOfDay(app, cal, cfg, d, at);
-    next = (day ? day.slots.map((s) => s.start) : computeSlots(cal, d, busyFor(app, cal, d), at))[0] ?? null;
+    const day = (await slotsOfDay(app, cal, cfg, d, at));
+    next = (day ? day.slots.map((s) => s.start) : computeSlots(cal, d, (await busyFor(app, cal, d)), at))[0] ?? null;
   }
   return {
     calendar: { id: cal.id, name: cal.name, timezone: cal.timezone, duration: cal.duration, kind: cfg.kind },
@@ -124,10 +124,10 @@ export const calendarAiModule: Module = {
   name: 'calendar-ai',
   register(app) {
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...CALENDAR_AI_TOOLS];
-    app.router.get('/api/calendar-ai/explain', 'location', (ctx) => {
-      const cal = calendarById(app, String(ctx.query.get('calendar_id') ?? ''));
+    app.router.get('/api/calendar-ai/explain', 'location', async (ctx) => {
+      const cal = (await calendarById(app, String(ctx.query.get('calendar_id') ?? '')));
       if (!cal || cal.location_id !== ctx.locationId) throw notFound('Kalender nicht gefunden');
-      return explainSlot(app, cal, String(ctx.query.get('start') ?? ''));
+      return (await explainSlot(app, cal, String(ctx.query.get('start') ?? '')));
     });
   },
 };

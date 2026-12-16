@@ -17,8 +17,8 @@ export const pmAutomationModule: Module = {
   name: 'pm-automation',
   register(app) {
     for (const trigger of Object.keys(TRIGGERS)) {
-      app.events.on(trigger, (e) => {
-        runAutomations(app, e.locationId, trigger, e.data);
+      app.events.on(trigger, async (e) => {
+        await runAutomations(app, e.locationId, trigger, e.data);
       });
     }
 
@@ -46,31 +46,31 @@ export const pmAutomationModule: Module = {
     app.services.workflowTriggerFilters = { ...(app.services.workflowTriggerFilters ?? {}), ...filters };
 
     /** The task a flow acts on: the one in the trigger's event, or one named in the step. */
-    const target = (run: any, step: any, vars: any) => {
+    const target = async (run: any, step: any, vars: any) => {
       const id = String(render(String(step.task_id ?? ''), vars) || run.event?.task?.id || '');
       if (!id) throw new Error('No task in trigger – please use a task trigger');
-      return taskRow(app, run.location_id, id);
+      return (await taskRow(app, run.location_id, id));
     };
     app.services.workflowActions = {
       ...(app.services.workflowActions ?? {}),
       pm_create_task: async (run: any, step: any, vars: any) => {
-        const tz = tzOf(app, run.location_id);
+        const tz = (await tzOf(app, run.location_id));
         const base = taskFromTemplate(app, run.location_id, { title: render(String(step.title ?? ''), vars) || 'Task', description: render(String(step.description ?? ''), vars), priority: step.priority, due_in_days: step.due_in_days === '' || step.due_in_days === undefined ? undefined : Number(step.due_in_days), subtasks: Array.isArray(step.subtasks) ? step.subtasks.map((s: string) => render(String(s), vars)) : undefined }, tz, { project_id: step.project_id || undefined, contact_id: run.contact_id });
-        const assignee = step.assignee && team(app, run.location_id).some((p) => p.id === step.assignee) ? [step.assignee] : undefined;
-        const t = createTask(app, run.location_id, { ...base, assignees: assignee }, WORKFLOW_ACTOR);
+        const assignee = step.assignee && (await team(app, run.location_id)).some((p) => p.id === step.assignee) ? [step.assignee] : undefined;
+        const t = (await createTask(app, run.location_id, { ...base, assignees: assignee }, WORKFLOW_ACTOR));
         return `Task “${t.title}” created in project ${t.project?.name ?? ''}`;
       },
       pm_move_task: async (run: any, step: any, vars: any) => {
-        const t = target(run, step, vars);
-        const to = resolveStatus(statusesOf(app, t.project_id!), step);
+        const t = (await target(run, step, vars));
+        const to = resolveStatus((await statusesOf(app, t.project_id!)), step);
         if (!to) throw new Error('Select status');
         updateTask(app, run.location_id, t.id, { status_id: to.id }, WORKFLOW_ACTOR);
         return `Status “${to.name}”`;
       },
       pm_assign_task: async (run: any, step: any, vars: any) => {
-        const t = target(run, step, vars);
+        const t = (await target(run, step, vars));
         const u = String(step.user_id ?? '');
-        if (!team(app, run.location_id).some((p) => p.id === u)) throw new Error('Person not found');
+        if (!(await team(app, run.location_id)).some((p) => p.id === u)) throw new Error('Person not found');
         updateTask(app, run.location_id, t.id, step.mode === 'set' ? { assignees: [u] } : { add_assignees: [u] }, WORKFLOW_ACTOR);
         return 'Assigned';
       },

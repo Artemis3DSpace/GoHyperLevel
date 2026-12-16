@@ -26,8 +26,8 @@ export const workflowValidateModule: Module = {
       };
     });
 
-    app.router.post('/api/workflows/:id/validate', 'location', (ctx) => {
-      const w = app.db.get<{ steps: string }>('SELECT steps FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    app.router.post('/api/workflows/:id/validate', 'location', async (ctx) => {
+      const w = (await app.db.get<{ steps: string }>('SELECT steps FROM workflows WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!w) throw notFound();
       const issues = issuesOf(Array.isArray(ctx.body?.steps) ? ctx.body.steps : JSON.parse(w.steps || '[]'));
       return { ok: !issues.length, issues };

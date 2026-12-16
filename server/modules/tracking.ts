@@ -1,3 +1,4 @@
+import { asyncReplace } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { bad, notFound, redirect, str, type Ctx } from '../core/http.js';
@@ -83,18 +84,18 @@ export const trackingModule: Module = {
   register(app) {
     const { db, router } = app;
     let lastPrune = 0;
-    const trackingOn = (locationId: string) => app.location(locationId)?.settings.email?.tracking !== false;
+    const trackingOn = async (locationId: string) => (await app.location(locationId))?.settings.email?.tracking !== false;
     /** The pixel is optional (privacy): settings.email.track_opens = false keeps click tracking but inserts no pixel. */
-    const opensOn = (locationId: string) => app.location(locationId)?.settings.email?.track_opens !== false;
+    const opensOn = async (locationId: string) => (await app.location(locationId))?.settings.email?.track_opens !== false;
     /** Business mails (purpose "transactional": invoice, quote, dunning, appointment, SEPA …): settings.email.track_business_opens = false leaves the pixel out of them only. */
-    const businessOpensOn = (locationId: string) => app.location(locationId)?.settings.email?.track_business_opens !== false;
+    const businessOpensOn = async (locationId: string) => (await app.location(locationId))?.settings.email?.track_business_opens !== false;
 
     // `purpose` (services/messaging.ts messagePurpose): what the mail is; mails that must not be measured at all (double opt-in) never get here.
-    app.services.instrumentEmail = ({ locationId, messageId, contactId, html, purpose }: { locationId: string; messageId: string; contactId?: string; html: string; purpose?: string }) => {
-      if (!trackingOn(locationId)) return html;
-      const base = app.baseUrl();
+    app.services.instrumentEmail = async ({ locationId, messageId, contactId, html, purpose }: { locationId: string; messageId: string; contactId?: string; html: string; purpose?: string }) => {
+      if (!(await trackingOn(locationId))) return html;
+      const base = (await app.baseUrl());
       const seen = new Map<string, string>();
-      const out = html.replace(/href="(https?:\/\/[^"]+)"/gi, (m, rawUrl: string) => {
+      const out = await asyncReplace(html, /href="(https?:\/\/[^"]+)"/gi, async (m, rawUrl: string) => {
         const url = rawUrl.replace(/&amp;/g, '&');
         // Unsubscribe, preference-centre and trigger links stay direct; they are tracked on their own.
         if (url.startsWith(`${base}/u/`) || url.startsWith(`${base}/l/`) || url.startsWith(`${base}/consent/`)) return m;
@@ -102,7 +103,7 @@ export const trackingModule: Module = {
         if (!lid) {
           lid = id(12);
           seen.set(url, lid);
-          db.insert('tracked_links', { id: lid, location_id: locationId, message_id: messageId, contact_id: contactId || null, url, created_at: now() });
+          await db.insert('tracked_links', { id: lid, location_id: locationId, message_id: messageId, contact_id: contactId || null, url, created_at: now() });
         }
         return `href="${base}/t/c/${lid}"`;
       });
@@ -121,20 +122,20 @@ export const trackingModule: Module = {
       }
     });
 
-    app.services.personalizeLinks = (locationId: string, contactId: string, body: string) => {
-      const base = escRe(app.baseUrl());
-      return body.replace(new RegExp(`${base}/l/([a-z0-9-]+)(?![\\w/-])`, 'g'), (m, slug: string) => {
-        const link = db.get('SELECT id FROM trigger_links WHERE slug = ? AND location_id = ?', slug, locationId);
-        return link ? `${app.baseUrl()}/l/${slug}/${contactId}.${personalSig(app, contactId, slug)}` : m;
+    app.services.personalizeLinks = async (locationId: string, contactId: string, body: string) => {
+      const base = escRe((await app.baseUrl()));
+      return asyncReplace(body, new RegExp(`${base}/l/([a-z0-9-]+)(?![\\w/-])`, 'g'), async (m, slug: string) => {
+        const link = (await db.get('SELECT id FROM trigger_links WHERE slug = ? AND location_id = ?', slug, locationId));
+        return link ? `${(await app.baseUrl())}/l/${slug}/${contactId}.${personalSig(app, contactId, slug)}` : m;
       });
     };
 
     // --- public endpoints -------------------------------------------------------------
     // A person, a mail provider's proxy and a security scanner all land here. Everything is recorded with a verdict
     // (services/email-events.ts); the pixel and the link answer the same for all of them – a click always redirects.
-    const record = (ctx: Ctx, kind: 'open' | 'click', messageId: string, linkId?: string) => {
+    const record = async (ctx: Ctx, kind: 'open' | 'click', messageId: string, linkId?: string) => {
       try {
-        recordHit(app, { kind, messageId, linkId, method: ctx.method, headers: ctx.req.headers, ip: ctx.ip });
+        await recordHit(app, { kind, messageId, linkId, method: ctx.method, headers: ctx.req.headers, ip: ctx.ip });
       } catch (e) {
         console.error('[tracking]', e);
       }
@@ -143,8 +144,8 @@ export const trackingModule: Module = {
       record(ctx, 'open', ctx.params.id.replace(/\.gif$/, ''));
       return { __raw: true as const, status: 200, headers: { 'content-type': 'image/gif', 'cache-control': 'no-store, max-age=0' }, body: PIXEL };
     };
-    const follow = (ctx: Ctx) => {
-      const l = db.get('SELECT * FROM tracked_links WHERE id = ?', ctx.params.id);
+    const follow = async (ctx: Ctx) => {
+      const l = (await db.get('SELECT * FROM tracked_links WHERE id = ?', ctx.params.id));
       if (!l || !/^https?:\/\//.test(l.url)) throw notFound();
       record(ctx, 'click', l.message_id, l.id);
       return redirect(l.url);
@@ -155,18 +156,18 @@ export const trackingModule: Module = {
     router.get('/t/c/:id', 'public', follow);
     router.add('HEAD', '/t/c/:id', 'public', follow);
 
-    const followTrigger = (slug: string, contactId?: string) => {
-      const link = parseRows(db.all('SELECT * FROM trigger_links WHERE slug = ?', slug), ['tags'])[0];
+    const followTrigger = async (slug: string, contactId?: string) => {
+      const link = parseRows((await db.all('SELECT * FROM trigger_links WHERE slug = ?', slug)), ['tags'])[0];
       if (!link) throw notFound();
-      db.run('UPDATE trigger_links SET clicks = clicks + 1 WHERE id = ?', link.id);
-      if (contactId && getContact(app, link.location_id, contactId)) {
-        const before = db.get('SELECT 1 AS x FROM trigger_link_clicks WHERE link_id = ? AND contact_id = ?', link.id, contactId);
-        db.insert('trigger_link_clicks', { link_id: link.id, contact_id: contactId, at: now() });
-        if (!before) db.run('UPDATE trigger_links SET unique_contacts = unique_contacts + 1 WHERE id = ?', link.id);
+      await db.run('UPDATE trigger_links SET clicks = clicks + 1 WHERE id = ?', link.id);
+      if (contactId && (await getContact(app, link.location_id, contactId))) {
+        const before = (await db.get('SELECT 1 AS x FROM trigger_link_clicks WHERE link_id = ? AND contact_id = ?', link.id, contactId));
+        await db.insert('trigger_link_clicks', { link_id: link.id, contact_id: contactId, at: now() });
+        if (!before) await db.run('UPDATE trigger_links SET unique_contacts = unique_contacts + 1 WHERE id = ?', link.id);
         if (link.tags.length) addTags(app, link.location_id, contactId, link.tags);
         logActivity(app, link.location_id, contactId, 'link.clicked', `Trigger-Link „${link.name}“ geklickt`);
         app.events.emit(link.location_id, 'link.clicked', { contactId, linkId: link.id, slug, url: link.url });
-      } else db.insert('trigger_link_clicks', { link_id: link.id, contact_id: null, at: now() });
+      } else await db.insert('trigger_link_clicks', { link_id: link.id, contact_id: null, at: now() });
       return redirect(link.url);
     };
     router.get('/l/:slug', 'public', (ctx) => followTrigger(ctx.params.slug));
@@ -178,18 +179,18 @@ export const trackingModule: Module = {
 
     // --- trigger links admin -------------------------------------------------------------
     const out = (l: any) => ({ ...l, short_url: `${app.baseUrl()}/l/${l.slug}` });
-    router.get('/api/trigger-links', 'location', (ctx) => parseRows(db.all('SELECT * FROM trigger_links WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId), ['tags']).map(out));
-    router.post('/api/trigger-links', 'location', (ctx) => {
+    router.get('/api/trigger-links', 'location', async (ctx) => parseRows((await db.all('SELECT * FROM trigger_links WHERE location_id = ? ORDER BY created_at DESC', ctx.locationId)), ['tags']).map(out));
+    router.post('/api/trigger-links', 'location', async (ctx) => {
       const url = str(ctx.body.url, 'Ziel-URL', { required: true, max: 2000 });
       if (!/^https?:\/\//.test(url)) throw bad('Ziel-URL muss mit http(s):// beginnen');
       const name = str(ctx.body.name, 'Name', { required: true, max: 120 });
       let slug = slugify(ctx.body.slug || name);
-      for (let i = 2; db.get('SELECT id FROM trigger_links WHERE slug = ?', slug); i++) slug = `${slugify(ctx.body.slug || name)}-${i}`;
+      for (let i = 2; (await db.get('SELECT id FROM trigger_links WHERE slug = ?', slug)); i++) slug = `${slugify(ctx.body.slug || name)}-${i}`;
       const row = { id: id(), location_id: ctx.locationId, name, slug, url, tags: Array.isArray(ctx.body.tags) ? ctx.body.tags.map(String) : [], created_at: now() };
-      db.insert('trigger_links', row);
+      await db.insert('trigger_links', row);
       return out({ ...row, clicks: 0, unique_contacts: 0 });
     });
-    router.patch('/api/trigger-links/:id', 'location', (ctx) => {
+    router.patch('/api/trigger-links/:id', 'location', async (ctx) => {
       const patch: Record<string, any> = {};
       if (ctx.body.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true });
       if (ctx.body.url !== undefined) {
@@ -197,20 +198,20 @@ export const trackingModule: Module = {
         patch.url = String(ctx.body.url);
       }
       if (Array.isArray(ctx.body.tags)) patch.tags = ctx.body.tags.map(String);
-      if (!db.update('trigger_links', ctx.params.id, patch, ctx.locationId)) throw notFound();
-      return out(parseRows(db.all('SELECT * FROM trigger_links WHERE id = ?', ctx.params.id), ['tags'])[0]);
+      if (!(await db.update('trigger_links', ctx.params.id, patch, ctx.locationId))) throw notFound();
+      return out(parseRows((await db.all('SELECT * FROM trigger_links WHERE id = ?', ctx.params.id)), ['tags'])[0]);
     });
-    router.delete('/api/trigger-links/:id', 'location', (ctx) => {
-      db.run('DELETE FROM trigger_links WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/trigger-links/:id', 'location', async (ctx) => {
+      await db.run('DELETE FROM trigger_links WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
       return { ok: true };
     });
 
     // --- engagement stats -----------------------------------------------------------------------
     // opened / clicked are people (messages.opened_at / clicked_at); machine_* is what proxies and scanners did.
-    router.get('/api/campaigns/:id/engagement', 'location', (ctx) => {
-      const c = db.get('SELECT id FROM campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.get('/api/campaigns/:id/engagement', 'location', async (ctx) => {
+      const c = (await db.get('SELECT id FROM campaigns WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!c) throw notFound();
-      const r = db.get(
+      const r = (await db.get(
         `SELECT COUNT(m.id) AS sent, SUM(CASE WHEN m.opened_at IS NOT NULL THEN 1 ELSE 0 END) AS opened,
                 SUM(CASE WHEN m.clicked_at IS NOT NULL THEN 1 ELSE 0 END) AS clicked,
                 SUM(CASE WHEN m.opened_at IS NULL AND m.machine_open_count > 0 THEN 1 ELSE 0 END) AS machine_opened,
@@ -218,12 +219,12 @@ export const trackingModule: Module = {
                 SUM(m.machine_open_count) AS machine_open_events, SUM(m.machine_click_count) AS machine_click_events
          FROM campaign_recipients r JOIN messages m ON m.id = r.message_id WHERE r.campaign_id = ? AND m.status IN ('sent','logged')`,
         c.id,
-      )!;
-      const links = db.all(
+      ))!;
+      const links = (await db.all(
         `SELECT l.url, SUM(l.clicks) AS clicks, SUM(l.machine_clicks) AS machine_clicks, COUNT(DISTINCT CASE WHEN l.clicks > 0 THEN m.contact_id END) AS people
          FROM tracked_links l JOIN campaign_recipients r ON r.message_id = l.message_id JOIN messages m ON m.id = l.message_id WHERE r.campaign_id = ? GROUP BY l.url ORDER BY clicks DESC, machine_clicks DESC`,
         c.id,
-      );
+      ));
       const machine = machineBreakdown(app, `e.message_id IN (SELECT message_id FROM campaign_recipients WHERE campaign_id = ?)`, c.id);
       const sent = Number(r.sent) || 0;
       const pct = (n: number) => (sent ? Math.round((n / sent) * 1000) / 10 : 0);

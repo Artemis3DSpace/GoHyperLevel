@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import { randomBytes } from 'node:crypto';
 import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -92,11 +93,11 @@ export const umzugModule: Module = {
       `,
     ],
   ],
-  register(app) {
+  async register(app) {
     const { db, router } = app;
     const dir = join(app.config.dataDir, 'umzug');
     // A restart stops running jobs – they continue with "Fortsetzen" (undo: call it again).
-    db.run(`UPDATE umzug_jobs SET status = 'interrupted', updated_at = ? WHERE status IN ('running', 'undoing')`, now());
+    await db.run(`UPDATE umzug_jobs SET status = 'interrupted', updated_at = ? WHERE status IN ('running', 'undoing')`, now());
 
     const deps = () => ({ fetch: app.services.umzugFetch, sleep: app.services.umzugSleep, pauseMs: app.services.umzugPauseMs });
     const uiOnly = (ctx: Ctx) => {
@@ -105,7 +106,7 @@ export const umzugModule: Module = {
     const actor = (ctx: Ctx) => (ctx.user && ctx.via !== 'agency_key' && ctx.via !== 'mcp' && ctx.via !== 'api_key' ? ctx.user.id : null);
 
     // --- the vendor connections (credentials sealed as one blob) ------------------------------------------------------
-    const connRow = (loc: string, source: string) => db.get<any>('SELECT * FROM umzug_connections WHERE location_id = ? AND source = ?', loc, source);
+    const connRow = async (loc: string, source: string) => (await db.get<any>('SELECT * FROM umzug_connections WHERE location_id = ? AND source = ?', loc, source));
     const connOut = (c: any) => (c ? { connected: true, source: c.source, label: c.label, hint: c.hint, account: c.account, updated_at: c.updated_at } : { connected: false });
     const credsOf = (c: any): Record<string, string> => {
       try {
@@ -145,15 +146,15 @@ export const umzugModule: Module = {
       // The hint shows the last characters of the key – never of a password.
       const secretKey = def.credentials.find((c) => c.secret && !c.password)?.key ?? (def.credentials.some((c) => c.password) ? '' : def.credentials[0].key);
       const row = { label: acc.label.slice(0, 120), account: acc.account.slice(0, 120), secret_sealed: sealSecret(app, JSON.stringify(acc.secrets ?? creds)), hint: secretKey ? `…${String(creds[secretKey] ?? '').replace(/-[a-z]{2,4}\d{1,3}$/, '').slice(-4)}` : '', meta: acc.meta ?? {}, updated_at: now() };
-      if (connRow(ctx.locationId, def.key)) db.update('umzug_connections', connRow(ctx.locationId, def.key).id, row);
-      else db.insert('umzug_connections', { id: id(), location_id: ctx.locationId, source: def.key, created_at: now(), ...row });
+      if ((await connRow(ctx.locationId, def.key))) await db.update('umzug_connections', (await connRow(ctx.locationId, def.key)).id, row);
+      else await db.insert('umzug_connections', { id: id(), location_id: ctx.locationId, source: def.key, created_at: now(), ...row });
       return connOut(connRow(ctx.locationId, def.key));
     });
-    router.delete('/api/umzug/connections/:source', 'location', (ctx) => {
+    router.delete('/api/umzug/connections/:source', 'location', async (ctx) => {
       uiOnly(ctx);
       const def = sourceOf(ctx.params.source);
       if (running.has(ctx.locationId)) throw bad('We’re in the middle of a house move at the moment');
-      db.run('DELETE FROM umzug_connections WHERE location_id = ? AND source = ?', ctx.locationId, def.key);
+      await db.run('DELETE FROM umzug_connections WHERE location_id = ? AND source = ?', ctx.locationId, def.key);
       return connOut(undefined);
     });
 
@@ -163,11 +164,11 @@ export const umzugModule: Module = {
       method === 'POST' && path === '/api/umzug/files' && (cookies.pghl_session || req.headers.authorization) ? maxMb() * 1024 * 1024 + 4096 : prev?.(method, path, req, cookies);
 
     const fileOut = (r: any) => ({ id: r.id, source: r.source, kind: r.kind, name: r.name, size: r.size, created_at: r.created_at, ...(typeof r.meta === 'string' ? JSON.parse(r.meta) : r.meta) });
-    const filesOf = (loc: string) => db.all<any>('SELECT * FROM umzug_files WHERE location_id = ? ORDER BY created_at DESC LIMIT 50', loc).map(fileOut);
+    const filesOf = async (loc: string) => (await db.all<any>('SELECT * FROM umzug_files WHERE location_id = ? ORDER BY created_at DESC LIMIT 50', loc)).map(fileOut);
     const filePath = (f: { location_id: string; file: string }) => join(dir, f.location_id, f.file);
-    const removeFile = (f: any) => {
+    const removeFile = async (f: any) => {
       rmSync(filePath(f), { force: true });
-      db.run('DELETE FROM umzug_files WHERE id = ?', f.id);
+      await db.run('DELETE FROM umzug_files WHERE id = ?', f.id);
     };
     /** Parsed tables of a few recent files stay in memory (preview → dry run → import read the same file). */
     const cache = new Map<string, { at: number; tables: Table[] }>();
@@ -181,23 +182,23 @@ export const umzugModule: Module = {
       while (cache.size > 3) cache.delete([...cache.entries()].sort((a, b) => a[1].at - b[1].at)[0][0]);
       return tables;
     };
-    const loadFiles = (loc: string, ids: unknown): LoadedFile[] => {
+    const loadFiles = async (loc: string, ids: unknown): Promise<LoadedFile[]> => {
       const list = (Array.isArray(ids) ? ids : []).map(String).slice(0, 20);
-      return list.map((fid) => {
-        const f = db.get<any>('SELECT * FROM umzug_files WHERE id = ? AND location_id = ?', fid, loc);
+      return (await asyncMap(list, async (fid) => {
+        const f = (await db.get<any>('SELECT * FROM umzug_files WHERE id = ? AND location_id = ?', fid, loc));
         if (!f) throw notFound('File not found');
         return { id: f.id, name: f.name, kind: f.kind as FileKind, tables: tablesOf(f) };
-      });
+      }));
     };
 
-    router.post('/api/umzug/files', 'location', (ctx) => {
+    router.post('/api/umzug/files', 'location', async (ctx) => {
       const source = ctx.query.get('source') ?? '';
       if (!isSourceKey(source)) throw bad('Source missing or unknown');
       const name = str(ctx.query.get('name'), 'Dateiname', { required: true, max: 200 }).replace(/[\\/\u0000-\u001f]/g, '_');
       const buf = ctx.rawBuffer;
       if (!buf?.length) throw bad('The file is missing (content as raw data in the body)');
       if (buf.length > maxMb() * 1024 * 1024) throw bad(`File larger than ${maxMb()} MB (configurable via PGHL_UMZUG_MAX_MB)`);
-      if (Number(db.get<{ n: number }>('SELECT COUNT(*) n FROM umzug_files WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= 30) throw bad('There are already 30 files available – please delete the old ones');
+      if (Number((await db.get<{ n: number }>('SELECT COUNT(*) n FROM umzug_files WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 30) throw bad('There are already 30 files available – please delete the old ones');
       let tables: Table[];
       try {
         tables = parseUpload(name, buf);
@@ -211,19 +212,19 @@ export const umzugModule: Module = {
       mkdirSync(join(dir, ctx.locationId), { recursive: true });
       writeFileSync(join(dir, ctx.locationId, file), buf, { mode: 0o600 });
       const meta = { detected: detectLabel(source, tables, kind), tables: tables.slice(0, 20).map(tableInfo), rows: tables.reduce((n, t) => n + t.rows.length, 0) };
-      db.insert('umzug_files', { id: fid, location_id: ctx.locationId, source, kind, name, size: buf.length, file, meta, created_at: now() });
+      await db.insert('umzug_files', { id: fid, location_id: ctx.locationId, source, kind, name, size: buf.length, file, meta, created_at: now() });
       cache.set(fid, { at: Date.now(), tables });
-      return fileOut(db.get('SELECT * FROM umzug_files WHERE id = ?', fid));
+      return fileOut((await db.get('SELECT * FROM umzug_files WHERE id = ?', fid)));
     });
-    router.patch('/api/umzug/files/:id', 'location', (ctx) => {
-      const f = db.get<any>('SELECT * FROM umzug_files WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/umzug/files/:id', 'location', async (ctx) => {
+      const f = (await db.get<any>('SELECT * FROM umzug_files WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!f) throw notFound();
       if (!isFileKind(ctx.body?.kind)) throw bad('Unknown file type');
-      db.update('umzug_files', f.id, { kind: ctx.body.kind }, ctx.locationId);
-      return fileOut(db.get('SELECT * FROM umzug_files WHERE id = ?', f.id));
+      await db.update('umzug_files', f.id, { kind: ctx.body.kind }, ctx.locationId);
+      return fileOut((await db.get('SELECT * FROM umzug_files WHERE id = ?', f.id)));
     });
-    router.delete('/api/umzug/files/:id', 'location', (ctx) => {
-      const f = db.get<any>('SELECT * FROM umzug_files WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.delete('/api/umzug/files/:id', 'location', async (ctx) => {
+      const f = (await db.get<any>('SELECT * FROM umzug_files WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!f) throw notFound();
       cache.delete(f.id);
       removeFile(f);
@@ -246,39 +247,39 @@ export const umzugModule: Module = {
     };
 
     /** The input of a run: connection → vendor account, or the uploaded files. */
-    const inputFor = (loc: string, job: { source: SourceKey; origin: 'api' | 'file'; connection_id: string | null; file_ids: string[] }): JobInput => {
+    const inputFor = async (loc: string, job: { source: SourceKey; origin: 'api' | 'file'; connection_id: string | null; file_ids: string[] }): Promise<JobInput> => {
       const def = SOURCES[job.source];
       if (job.origin === 'file') {
-        const files = loadFiles(loc, job.file_ids);
+        const files = (await loadFiles(loc, job.file_ids));
         return { def: null, ns: `${job.source}:file`, creds: {}, meta: {}, deps: deps(), fileSteps: (parts) => fileSteps(job.source, files, parts) };
       }
-      const c = job.connection_id ? db.get<any>('SELECT * FROM umzug_connections WHERE id = ? AND location_id = ?', job.connection_id, loc) : connRow(loc, job.source);
+      const c = job.connection_id ? (await db.get<any>('SELECT * FROM umzug_connections WHERE id = ? AND location_id = ?', job.connection_id, loc)) : connRow(loc, job.source);
       if (!c) throw bad(`Connect ${def.label} first`);
       return { def, ns: `${job.source}:${c.account}`, creds: credsOf(c), meta: JSON.parse(c.meta || '{}'), deps: deps() };
     };
 
     /** Which source, where from (connection or files) and which parts – no call to the vendor yet. */
-    const resolve = (loc: string, body: any) => {
+    const resolve = async (loc: string, body: any) => {
       const source = sourceOf(body?.source).key;
       const def = SOURCES[source];
       const fileIds: string[] = Array.isArray(body?.file_ids) ? body.file_ids.map(String) : [];
       if (fileIds.length || body?.origin === 'file') {
-        const files = loadFiles(loc, fileIds);
+        const files = (await loadFiles(loc, fileIds));
         if (!files.length) throw bad('Please upload at least one file');
         const parts = cleanParts(undefined, body?.parts, fileParts(files));
         return { source, def, origin: 'file' as const, connection: null as any, files, parts, ns: `${source}:file` };
       }
-      const c = connRow(loc, source);
+      const c = (await connRow(loc, source));
       if (!c) throw bad(`First, connect ${def.label} or upload an export file`);
       return { source, def, origin: 'api' as const, connection: c, files: [] as LoadedFile[], parts: cleanParts(def, body?.parts, def.parts.map((p) => p.key)), ns: `${source}:${c.account}` };
     };
 
     const previewOf = async (loc: string, body: any): Promise<{ preview: PreviewResult; origin: 'api' | 'file'; connection_id: string | null; file_ids: string[]; parts: PartKey[] }> => {
-      const r = resolve(loc, body);
+      const r = (await resolve(loc, body));
       if (r.origin === 'file') {
         const counts = fileCounts(r.files).filter((c) => r.parts.includes(c.part));
         const fields = fileContactFields(r.files.filter((f) => f.kind === 'contacts').flatMap((f) => f.tables));
-        const preview = buildPreview(app, loc, r.source, 'file', { counts, fields: r.parts.includes('contacts') ? fields : [], warnings: fileWarnings(r.files, r.def) }, r.ns, body?.mapping);
+        const preview = await buildPreview(app, loc, r.source, 'file', { counts, fields: r.parts.includes('contacts') ? fields : [], warnings: fileWarnings(r.files, r.def) }, r.ns, body?.mapping);
         return { preview, origin: 'file', connection_id: null, file_ids: r.files.map((f) => f.id), parts: r.parts };
       }
       const creds = credsOf(r.connection);
@@ -289,7 +290,7 @@ export const umzugModule: Module = {
       } catch (e) {
         throw bad(e instanceof UmzugError ? e.message : `${r.def.label}: ${(e as Error).message}`);
       }
-      const preview = buildPreview(app, loc, r.source, 'api', described, r.ns, body?.mapping);
+      const preview = (await buildPreview(app, loc, r.source, 'api', described, r.ns, body?.mapping));
       if (r.parts.includes('students') && !r.parts.includes('contacts') && !preview.existing.contact) preview.warnings.push('New entries are only created for people who have already been added – make sure to include ‘Contacts’ as well.');
       return { preview, origin: 'api', connection_id: r.connection.id, file_ids: [], parts: r.parts };
     };
@@ -308,9 +309,9 @@ export const umzugModule: Module = {
     });
 
     // --- jobs -----------------------------------------------------------------------------------------------------------------------
-    const parseJobs = (loc: string, limit = 20) =>
-      db
-        .all<any>(`SELECT id, source, kind, status, origin, parts, progress, result, error, created_at, updated_at, finished_at, undone_at FROM umzug_jobs WHERE location_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, loc, limit)
+    const parseJobs = async (loc: string, limit = 20) =>
+      (await db
+        .all<any>(`SELECT id, source, kind, status, origin, parts, progress, result, error, created_at, updated_at, finished_at, undone_at FROM umzug_jobs WHERE location_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?`, loc, limit))
         .map((j) => jobSummary(parseJson({ ...j }, ['parts', 'progress', 'result'])));
     const jobSummary = (j: any) => ({ id: j.id, source: j.source, source_label: SOURCES[j.source as SourceKey]?.label ?? j.source, kind: j.kind, status: j.status, origin: j.origin, parts: j.parts, error: j.error, created_at: j.created_at, updated_at: j.updated_at, finished_at: j.finished_at, undone_at: j.undone_at, ...progressOut(j.progress), report: j.result?.report ?? (j.progress?.stats ? reportLines(j.progress.stats) : []), undo: j.result?.undo ?? null });
     const progressOut = (p: Progress) => {
@@ -319,15 +320,15 @@ export const umzugModule: Module = {
       const real = steps.filter((s) => s.id !== 'fields');
       return { step: p?.step ?? '', step_label: steps.find((s) => s.id === p?.step)?.label ?? p?.step ?? '', processed: p?.processed ?? 0, total: p?.total ?? null, percent: real.length ? Math.round((real.filter((s) => done.includes(s.id)).length / real.length) * 100) : 0, steps: real.map((s) => ({ ...s, done: done.includes(s.id) })), notes: p?.notes ?? [] };
     };
-    const jobOut = (loc: string, jobId: string) => {
-      const j = jobRow(app, jobId, loc);
+    const jobOut = async (loc: string, jobId: string) => {
+      const j = (await jobRow(app, jobId, loc));
       if (!j) throw notFound();
       return { ...jobSummary(j), warnings: j.warnings ?? [], log: (j.log ?? []).slice(-200), options: j.options, mapping_size: Object.keys(j.mapping ?? {}).length };
     };
 
-    const save = (jobId: string, p: Progress, warnings: string[], log?: string[]) =>
-      db.run(`UPDATE umzug_jobs SET progress = ?, warnings = ?${log ? ', log = ?' : ''}, updated_at = ? WHERE id = ?`, JSON.stringify(p), JSON.stringify(warnings.slice(0, 300)), ...(log ? [JSON.stringify(log.slice(-200))] : []), now(), jobId);
-    const audit = (job: JobRow, action: string, summary: string, userId?: string | null) => app.services.audit?.({ action, locationId: job.location_id, entityId: job.id, summary: summary.slice(0, 400), userId: userId ?? job.created_by, actor: userId || job.created_by ? undefined : 'Umzug' });
+    const save = async (jobId: string, p: Progress, warnings: string[], log?: string[]) =>
+      (await db.run(`UPDATE umzug_jobs SET progress = ?, warnings = ?${log ? ', log = ?' : ''}, updated_at = ? WHERE id = ?`, JSON.stringify(p), JSON.stringify(warnings.slice(0, 300)), ...(log ? [JSON.stringify(log.slice(-200))] : []), now(), jobId));
+    const audit = async (job: JobRow, action: string, summary: string, userId?: string | null) => (await app.services.audit?.({ action, locationId: job.location_id, entityId: job.id, summary: summary.slice(0, 400), userId: userId ?? job.created_by, actor: userId || job.created_by ? undefined : 'Umzug' }));
     const summaryLine = (p: Progress) =>
       reportLines(p.stats)
         .filter((l) => l.created + l.updated > 0 || l.failed)
@@ -341,60 +342,60 @@ export const umzugModule: Module = {
       return p;
     };
 
-    function start(jobId: string) {
-      let job = jobRow(app, jobId)!;
+    async function start(jobId: string) {
+      let job = (await jobRow(app, jobId))!;
       const loc = job.location_id;
       const flag = { jobId, cancel: false };
       running.set(loc, flag);
       const log: string[] = [...(job.log ?? [])];
-      const say = (s: string) => {
+      const say = async (s: string) => {
         log.push(`${new Date().toLocaleTimeString('de-DE', { timeZone: 'Europe/Berlin' })} ${s}`);
-        db.run('UPDATE umzug_jobs SET log = ?, updated_at = ? WHERE id = ?', JSON.stringify(log.slice(-200)), now(), jobId);
+        await db.run('UPDATE umzug_jobs SET log = ?, updated_at = ? WHERE id = ?', JSON.stringify(log.slice(-200)), now(), jobId);
       };
-      db.run(`UPDATE umzug_jobs SET status = 'running', error = NULL, updated_at = ? WHERE id = ?`, now(), jobId);
+      await db.run(`UPDATE umzug_jobs SET status = 'running', error = NULL, updated_at = ? WHERE id = ?`, now(), jobId);
       const run = (async () => {
         try {
-          job = jobRow(app, jobId)!;
-          const input = inputFor(loc, job);
-          say(job.progress?.done_steps?.length ? `Continued at “${job.progress.step}”` : job.kind === 'dry_run' ? 'Trial run started' : 'Import started');
+          job = (await jobRow(app, jobId))!;
+          const input = (await inputFor(loc, job));
+          await say(job.progress?.done_steps?.length ? `Continued at “${job.progress.step}”` : job.kind === 'dry_run' ? 'Trial run started' : 'Import started');
           const p = await runJob(app, job, input, { cancelled: () => flag.cancel, log: say, save: (pr, w) => save(jobId, pr, w) });
           const report = reportLines(p.stats);
-          db.run(`UPDATE umzug_jobs SET status = 'done', finished_at = ?, updated_at = ?, result = ? WHERE id = ?`, now(), now(), JSON.stringify({ report }), jobId);
-          say(job.kind === 'dry_run' ? 'Test run complete – nothing was written' : 'Done');
-          audit(job, job.kind === 'dry_run' ? 'umzug.dryrun.done' : 'umzug.import.done', `${SOURCES[job.source].label}: ${summaryLine(p) || 'nichts zu tun'}`);
+          await db.run(`UPDATE umzug_jobs SET status = 'done', finished_at = ?, updated_at = ?, result = ? WHERE id = ?`, now(), now(), JSON.stringify({ report }), jobId);
+          await say(job.kind === 'dry_run' ? 'Test run complete – nothing was written' : 'Done');
+          await audit(job, job.kind === 'dry_run' ? 'umzug.dryrun.done' : 'umzug.import.done', `${SOURCES[job.source].label}: ${summaryLine(p) || 'nichts zu tun'}`);
           // Uploaded exports hold personal data: they go once the import is through (a dry run keeps them).
           if (job.kind === 'import' && job.origin === 'file' && !job.options?.keep_files) for (const fid of job.file_ids) {
-            const f = db.get<any>('SELECT * FROM umzug_files WHERE id = ?', fid);
+            const f = (await db.get<any>('SELECT * FROM umzug_files WHERE id = ?', fid));
             if (f) (cache.delete(f.id), removeFile(f));
           }
         } catch (e) {
           const paused = e instanceof Cancelled;
           const msg = (e as Error).message;
           say(paused ? 'Paused – click ‘Continue’ to carry on from where you left off' : `Aborted: ${msg}`);
-          db.run(`UPDATE umzug_jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?`, paused ? 'interrupted' : 'failed', paused ? null : msg.slice(0, 500), now(), jobId);
-          if (!paused) audit(job, job.kind === 'dry_run' ? 'umzug.dryrun.failed' : 'umzug.import.failed', msg);
+          await db.run(`UPDATE umzug_jobs SET status = ?, error = ?, updated_at = ? WHERE id = ?`, paused ? 'interrupted' : 'failed', paused ? null : msg.slice(0, 500), now(), jobId);
+          if (!paused) await audit(job, job.kind === 'dry_run' ? 'umzug.dryrun.failed' : 'umzug.import.failed', msg);
         } finally {
           running.delete(loc);
         }
       })();
-      return track(run);
+      return (await track(run));
     }
 
     const create = async (ctx: Ctx, kind: 'dry_run' | 'import') => {
       if (running.has(ctx.locationId)) throw bad('A move is already underway in this sub-account');
-      const r = resolve(ctx.locationId, ctx.body);
+      const r = (await resolve(ctx.locationId, ctx.body));
       // Without a mapping from the wizard (MCP, API) the automatic one is used – that needs the source's field list.
       const mapping = ctx.body?.mapping ? looseMapping(ctx.body.mapping) : looseMapping((await previewOf(ctx.locationId, ctx.body)).preview.mapping);
       if (running.has(ctx.locationId)) throw bad('A move is already underway in this sub-account');
       const options = cleanOptions(ctx.body?.options);
       const jobId = id();
-      db.insert('umzug_jobs', { id: jobId, location_id: ctx.locationId, source: r.source, kind, status: 'running', origin: r.origin, connection_id: r.connection?.id ?? null, file_ids: r.files.map((f) => f.id), parts: r.parts, options, mapping, progress: emptyProgress(), log: [], warnings: [], created_by: actor(ctx), created_at: now(), updated_at: now() });
-      audit(jobRow(app, jobId)!, kind === 'dry_run' ? 'umzug.dryrun.start' : 'umzug.import.start', `${r.def.label}: ${r.parts.join(', ')}`, actor(ctx));
-      void start(jobId);
+      await db.insert('umzug_jobs', { id: jobId, location_id: ctx.locationId, source: r.source, kind, status: 'running', origin: r.origin, connection_id: r.connection?.id ?? null, file_ids: r.files.map((f) => f.id), parts: r.parts, options, mapping, progress: emptyProgress(), log: [], warnings: [], created_by: actor(ctx), created_at: now(), updated_at: now() });
+      await audit((await jobRow(app, jobId))!, kind === 'dry_run' ? 'umzug.dryrun.start' : 'umzug.import.start', `${r.def.label}: ${r.parts.join(', ')}`, actor(ctx));
+      void (await start(jobId));
       return jobOut(ctx.locationId, jobId);
     };
-    router.post('/api/umzug/dry-run', 'location', (ctx) => create(ctx, 'dry_run'));
-    router.post('/api/umzug/jobs', 'location', (ctx) => create(ctx, 'import'));
+    router.post('/api/umzug/dry-run', 'location', async (ctx) => (await create(ctx, 'dry_run')));
+    router.post('/api/umzug/jobs', 'location', async (ctx) => (await create(ctx, 'import')));
     router.get('/api/umzug/jobs', 'location', (ctx) => parseJobs(ctx.locationId, clampLimit(ctx.query.get('limit'), 20, 50)));
     router.get('/api/umzug/jobs/:id', 'location', (ctx) => jobOut(ctx.locationId, ctx.params.id));
 
@@ -404,17 +405,17 @@ export const umzugModule: Module = {
       r.cancel = true;
       return { ok: true };
     });
-    router.post('/api/umzug/jobs/:id/resume', 'location', (ctx) => {
-      const j = jobRow(app, ctx.params.id, ctx.locationId);
+    router.post('/api/umzug/jobs/:id/resume', 'location', async (ctx) => {
+      const j = (await jobRow(app, ctx.params.id, ctx.locationId));
       if (!j) throw notFound();
       if (running.has(ctx.locationId)) throw bad('A move is already underway in this sub-account');
       if (!['failed', 'interrupted'].includes(j.status) || j.result?.phase === 'undo') throw bad('Only moves that have been cancelled or paused can be resumed');
-      void start(j.id);
+      void (await start(j.id));
       return jobOut(ctx.locationId, j.id);
     });
 
-    router.post('/api/umzug/jobs/:id/undo', 'location', (ctx) => {
-      const j = jobRow(app, ctx.params.id, ctx.locationId);
+    router.post('/api/umzug/jobs/:id/undo', 'location', async (ctx) => {
+      const j = (await jobRow(app, ctx.params.id, ctx.locationId));
       if (!j) throw notFound();
       if (j.kind !== 'import') throw bad('A test run didn’t do anything');
       if (running.has(ctx.locationId)) throw bad('A migration is currently taking place in this sub-account');
@@ -422,17 +423,17 @@ export const umzugModule: Module = {
       if (!['done', 'failed', 'interrupted'].includes(j.status)) throw bad('This move is still underway');
       const flag = { jobId: j.id, cancel: false };
       running.set(ctx.locationId, flag);
-      db.run(`UPDATE umzug_jobs SET status = 'undoing', result = ?, updated_at = ? WHERE id = ?`, JSON.stringify({ ...(j.result ?? {}), phase: 'undo' }), now(), j.id);
-      audit(j, 'umzug.undo.start', `${SOURCES[j.source].label}: The move from ${j.created_at.slice(0, 10)} is undone`, actor(ctx));
+      await db.run(`UPDATE umzug_jobs SET status = 'undoing', result = ?, updated_at = ? WHERE id = ?`, JSON.stringify({ ...(j.result ?? {}), phase: 'undo' }), now(), j.id);
+      await audit(j, 'umzug.undo.start', `${SOURCES[j.source].label}: The move from ${j.created_at.slice(0, 10)} is undone`, actor(ctx));
       track(
-        undoJob(app, j, (done, total) => db.run('UPDATE umzug_jobs SET updated_at = ?, progress = ? WHERE id = ?', now(), JSON.stringify({ ...j.progress, undo: { done, total } }), j.id))
-          .then((res) => {
-            db.run(`UPDATE umzug_jobs SET status = 'undone', undone_at = ?, updated_at = ?, result = ? WHERE id = ?`, now(), now(), JSON.stringify({ ...(j.result ?? {}), undo: res }), j.id);
-            audit(j, 'umzug.undo.done', `${Object.entries(res.deleted).map(([k, n]) => `${n} ${k}`).join(', ') || 'nichts'} deleted, ${res.restored} contacts reset`, actor(ctx));
+        undoJob(app, j, async (done, total) => (await db.run('UPDATE umzug_jobs SET updated_at = ?, progress = ? WHERE id = ?', now(), JSON.stringify({ ...j.progress, undo: { done, total } }), j.id)))
+          .then(async (res) => {
+            await db.run(`UPDATE umzug_jobs SET status = 'undone', undone_at = ?, updated_at = ?, result = ? WHERE id = ?`, now(), now(), JSON.stringify({ ...(j.result ?? {}), undo: res }), j.id);
+            await audit(j, 'umzug.undo.done', `${Object.entries(res.deleted).map(([k, n]) => `${n} ${k}`).join(', ') || 'nichts'} deleted, ${res.restored} contacts reset`, actor(ctx));
           })
-          .catch((e) => {
-            db.run(`UPDATE umzug_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, `Undo: ${(e as Error).message}`.slice(0, 500), now(), j.id);
-            audit(j, 'umzug.undo.failed', (e as Error).message, actor(ctx));
+          .catch(async (e) => {
+            await db.run(`UPDATE umzug_jobs SET status = 'failed', error = ?, updated_at = ? WHERE id = ?`, `Undo: ${(e as Error).message}`.slice(0, 500), now(), j.id);
+            await audit(j, 'umzug.undo.failed', (e as Error).message, actor(ctx));
           })
           .finally(() => running.delete(ctx.locationId)),
       );
@@ -441,16 +442,16 @@ export const umzugModule: Module = {
 
     // --- housekeeping: uploaded files do not stay forever ---------------------------------------------------------------------------
     let swept = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - swept < 6 * 3_600_000) return;
       swept = Date.now();
       const cutoff = new Date(Date.now() - FILE_TTL_DAYS * 864e5).toISOString();
-      for (const f of db.all<any>('SELECT * FROM umzug_files WHERE created_at < ?', cutoff)) removeFile(f);
+      for (const f of (await db.all<any>('SELECT * FROM umzug_files WHERE created_at < ?', cutoff))) removeFile(f);
       // The "before" copies of merged contacts (they make the undo exact) are kept for 30 days.
-      db.run('UPDATE umzug_items SET before = NULL WHERE before IS NOT NULL AND job_id IN (SELECT id FROM umzug_jobs WHERE created_at < ?)', new Date(Date.now() - UNDO_DAYS * 864e5).toISOString());
+      await db.run('UPDATE umzug_items SET before = NULL WHERE before IS NOT NULL AND job_id IN (SELECT id FROM umzug_jobs WHERE created_at < ?)', new Date(Date.now() - UNDO_DAYS * 864e5).toISOString());
       // Files of deleted sub-accounts (the rows cascaded away) and half-written uploads.
       if (!existsSync(dir)) return;
-      const known = new Set(db.all<{ file: string }>('SELECT file FROM umzug_files').map((r) => r.file));
+      const known = new Set((await db.all<{ file: string }>('SELECT file FROM umzug_files')).map((r) => r.file));
       for (const loc of readdirSync(dir)) {
         const d = join(dir, loc);
         if (!statSync(d).isDirectory()) continue;
@@ -461,9 +462,9 @@ export const umzugModule: Module = {
     // GDPR: erasing a contact forgets what the id map and the undo list remember about it.
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: App, loc: string, contact: { id: string }) => {
-        db.run('DELETE FROM umzug_ids WHERE location_id = ? AND local_id = ?', loc, contact.id);
-        db.run(`DELETE FROM umzug_items WHERE local_id = ? AND job_id IN (SELECT id FROM umzug_jobs WHERE location_id = ?)`, contact.id, loc);
+      async (_a: App, loc: string, contact: { id: string }) => {
+        await db.run('DELETE FROM umzug_ids WHERE location_id = ? AND local_id = ?', loc, contact.id);
+        await db.run(`DELETE FROM umzug_items WHERE local_id = ? AND job_id IN (SELECT id FROM umzug_jobs WHERE location_id = ?)`, contact.id, loc);
       },
     ];
 

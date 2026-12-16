@@ -1,3 +1,4 @@
+import { asyncFilter } from '../../core/async.js';
 import type { App } from '../../core/app.js';
 import { escapeHtml, textToHtml } from '../../core/template.js';
 import { id as newId, now, uniq } from '../../core/util.js';
@@ -38,7 +39,7 @@ const q = (path: string, locationId?: string, action?: string) => {
 
 export async function tell(app: App, t: Tell): Promise<void> {
   const { db } = app;
-  const ids = uniq(t.userIds.filter((x): x is string => !!x)).filter((u) => db.get('SELECT 1 FROM users WHERE id = ?', u));
+  const ids = (await asyncFilter(uniq(t.userIds.filter((x): x is string => !!x)), async (u) => (await db.get('SELECT 1 FROM users WHERE id = ?', u))));
   if (!ids.length) return;
   const body = String(t.body ?? '').slice(0, 400);
   const url = q(t.path, t.locationId);
@@ -46,10 +47,10 @@ export async function tell(app: App, t: Tell): Promise<void> {
   try {
     for (const u of ids) {
       const nid = newId();
-      db.insert('werkstatt_notices', { id: nid, user_id: u, build_id: t.buildId ?? null, kind: t.kind, title: t.title.slice(0, 200), body, url, read_at: null, created_at: now() });
+      await db.insert('werkstatt_notices', { id: nid, user_id: u, build_id: t.buildId ?? null, kind: t.kind, title: t.title.slice(0, 200), body, url, read_at: null, created_at: now() });
       // The phone app's local notifications read the same note from its feed (type "werkstatt"; apps that do not know it skip it).
       if (t.locationId) app.services.mobileFeed?.({ locationId: t.locationId, type: 'werkstatt', area: '', userId: u, title: t.title, body, link: url, ref: `werkstatt:${nid}` });
-      db.run(`DELETE FROM werkstatt_notices WHERE user_id = ? AND id NOT IN (SELECT id FROM werkstatt_notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 100)`, u, u);
+      await db.run(`DELETE FROM werkstatt_notices WHERE user_id = ? AND id NOT IN (SELECT id FROM werkstatt_notices WHERE user_id = ? ORDER BY created_at DESC LIMIT 100)`, u, u);
     }
   } catch (e) {
     console.error('[werkstatt] notice', (e as Error).message);
@@ -74,16 +75,16 @@ export async function tell(app: App, t: Tell): Promise<void> {
   }
   // 3. email
   if (!t.email) return;
-  const supportLoc = loadFeedbackSettings(app).support_location_id;
-  const loc = app.location(supportLoc && app.location(supportLoc) ? supportLoc : (t.locationId ?? ''));
+  const supportLoc = (await loadFeedbackSettings(app)).support_location_id;
+  const loc = (await app.location(supportLoc && (await app.location(supportLoc)) ? supportLoc : (t.locationId ?? '')));
   if (!loc) return;
   const send = (app.services.feedbackMailer as typeof deliverEmail | undefined) ?? deliverEmail;
-  const brand = getBranding(app).name || 'HyperLevel';
-  const base = app.baseUrl();
+  const brand = (await getBranding(app)).name || 'HyperLevel';
+  const base = (await app.baseUrl());
   for (const u of ids) {
-    const user = db.get<{ name: string; email: string }>('SELECT name, email FROM users WHERE id = ?', u);
+    const user = (await db.get<{ name: string; email: string }>('SELECT name, email FROM users WHERE id = ?', u));
     if (!user?.email) continue;
-    const prefs = db.get<{ email: number }>('SELECT email FROM feedback_prefs WHERE user_id = ?', u);
+    const prefs = (await db.get<{ email: number }>('SELECT email FROM feedback_prefs WHERE user_id = ?', u));
     if (prefs && prefs.email === 0) continue;
     const lines = [`Hallo ${String(user.name || '').split(' ')[0] || ''},`, '', t.title, ...(body ? ['', body] : []), '', `Open order: ${base}${url}`];
     for (const a of t.actions ?? []) lines.push(`${a.title}: ${base}${q(t.path, t.locationId, a.action)}`);

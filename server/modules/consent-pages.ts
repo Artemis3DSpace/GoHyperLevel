@@ -42,23 +42,23 @@ export const consentPagesModule: Module = {
     const { db, router } = app;
 
     // --- Double-Opt-in --------------------------------------------------------------------------------------------------
-    const doiOf = (token: string) => {
+    const doiOf = async (token: string) => {
       const v = verifyDoi(app.config.secret, token);
-      const d = v ? getDoi(app, v.id) : undefined;
+      const d = v ? await getDoi(app, v.id) : undefined;
       return v && d ? { v, d } : undefined;
     };
-    const pageVars = (d: NonNullable<ReturnType<typeof getDoi>>) => {
-      const c = getContact(app, d.location_id, d.contact_id);
-      return c ? mailVars(app, d, c) : undefined;
+    const pageVars = async (d: NonNullable<Awaited<ReturnType<typeof getDoi>>>) => {
+      const c = (await getContact(app, d.location_id, d.contact_id));
+      return c ? (await mailVars(app, d, c)) : undefined;
     };
 
-    router.get('/consent/confirm/:token', 'public', (ctx) => {
-      const f = doiOf(ctx.params.token);
+    router.get('/consent/confirm/:token', 'public', async (ctx) => {
+      const f = await doiOf(ctx.params.token);
       if (!f) return plain('Link ungültig', 'Dieser Bestätigungslink ist nicht gültig.', 404);
       const { d, v } = f;
-      const loc = app.location(d.location_id)!;
-      const s = settingsOf(app, d.location_id).doi.page;
-      const vars = pageVars(d) ?? { location: { name: loc.name }, purpose_text: 'Nachrichten' };
+      const loc = (await app.location(d.location_id))!;
+      const s = (await settingsOf(app, d.location_id)).doi.page;
+      const vars = (await pageVars(d)) ?? { location: { name: loc.name }, purpose_text: 'Nachrichten' };
       if (d.status === 'confirmed') return shell(loc, s.success_title, `<h1>${escapeHtml(render(s.success_title, vars))}</h1><p>${escapeHtml(render(s.success_text, vars))}</p>`);
       if (d.status === 'cancelled') return shell(loc, 'Nicht mehr gültig', '<h1>Nicht mehr gültig</h1><p class="muted">Diese Anfrage wurde zurückgezogen. Es ist keine Bestätigung nötig.</p>', 410);
       if (v.expired || d.status === 'expired' || Date.parse(d.expires_at) <= Date.now()) return shell(loc, s.expired_title, `<h1>${escapeHtml(render(s.expired_title, vars))}</h1><p class="muted">${escapeHtml(render(s.expired_text, vars))}</p>`, 410);
@@ -67,14 +67,14 @@ export const consentPagesModule: Module = {
 <p class="muted" style="font-size:12px;margin-bottom:0">Du hast dich nicht angemeldet? Dann schließe dieses Fenster – ohne deine Bestätigung passiert nichts.</p>`);
     });
 
-    router.post('/consent/confirm/:token', 'public', (ctx) => {
-      const f = doiOf(ctx.params.token);
+    router.post('/consent/confirm/:token', 'public', async (ctx) => {
+      const f = await doiOf(ctx.params.token);
       if (!f) return plain('Link ungültig', 'Dieser Bestätigungslink ist nicht gültig.', 404);
-      const loc = app.location(f.d.location_id)!;
-      const s = settingsOf(app, f.d.location_id).doi.page;
-      const vars = pageVars(f.d) ?? { location: { name: loc.name }, purpose_text: 'Nachrichten' };
+      const loc = (await app.location(f.d.location_id))!;
+      const s = (await settingsOf(app, f.d.location_id)).doi.page;
+      const vars = (await pageVars(f.d)) ?? { location: { name: loc.name }, purpose_text: 'Nachrichten' };
       if (f.v.expired) return shell(loc, s.expired_title, `<h1>${escapeHtml(render(s.expired_title, vars))}</h1><p class="muted">${escapeHtml(render(s.expired_text, vars))}</p>`, 410);
-      const r = confirmDoi(app, f.d.id, metaOf(ctx));
+      const r = (await confirmDoi(app, f.d.id, metaOf(ctx)));
       if (!r.ok) {
         return r.reason === 'expired'
           ? shell(loc, s.expired_title, `<h1>${escapeHtml(render(s.expired_title, vars))}</h1><p class="muted">${escapeHtml(render(s.expired_text, vars))}</p>`, 410)
@@ -85,18 +85,18 @@ export const consentPagesModule: Module = {
     });
 
     // --- preference centre ----------------------------------------------------------------------------------------------
-    const lookup = (ctx: Ctx): { c: Contact; loc: LocationRow } | undefined => {
-      const row = db.get<{ id: string; location_id: string }>('SELECT id, location_id FROM contacts WHERE id = ?', ctx.params.id);
+    const lookup = async (ctx: Ctx): Promise<{ c: Contact; loc: LocationRow } | undefined> => {
+      const row = (await db.get<{ id: string; location_id: string }>('SELECT id, location_id FROM contacts WHERE id = ?', ctx.params.id));
       if (!row || !safeEqual(prefToken(app.config.secret, row.id), ctx.params.token)) return undefined;
-      const c = getContact(app, row.location_id, row.id);
-      const loc = app.location(row.location_id);
+      const c = (await getContact(app, row.location_id, row.id));
+      const loc = (await app.location(row.location_id));
       return c && loc ? { c, loc } : undefined;
     };
 
     /** The rows the page offers: advertising purposes of e-mail (always), SMS and WhatsApp (when there is a number), plus whatever the person already has. */
-    const rows = (c: Contact): [ConsentChannel, ConsentPurpose][] => {
+    const rows = async (c: Contact): Promise<[ConsentChannel, ConsentPurpose][]> => {
       const out: [ConsentChannel, ConsentPurpose][] = [];
-      const events = eventsOf(app, c.id);
+      const events = (await eventsOf(app, c.id));
       const has = (ch: string, p: string) => events.some((e) => e.channel === ch && (e.purpose === p || e.purpose === '*') && e.action !== 'legacy');
       if (c.email) for (const p of ['newsletter', 'marketing', 'webinar', 'community'] as const) if (p === 'newsletter' || p === 'marketing' || has('email', p)) out.push(['email', p]);
       if (c.phone) for (const ch of ['sms', 'whatsapp'] as const) out.push([ch, 'marketing']);
@@ -104,9 +104,9 @@ export const consentPagesModule: Module = {
     };
     const maskMail = (e: string) => e.replace(/^(.).*?(@.)(.*?)(\.[^.]+)$/, (_m, a, b, _mid, tld) => `${a}•••${b}•••${tld}`);
 
-    const prefPage = (ctx: Ctx, c: Contact, loc: LocationRow, note = ''): RawResult => {
-      const events = eventsOf(app, c.id);
-      const list = rows(c);
+    const prefPage = async (ctx: Ctx, c: Contact, loc: LocationRow, note = ''): Promise<RawResult> => {
+      const events = (await eventsOf(app, c.id));
+      const list = (await rows(c));
       const base = `/consent/p/${encodeURIComponent(c.id)}/${encodeURIComponent(ctx.params.token)}`;
       const body = list
         .map(([ch, p]) => {
@@ -128,28 +128,28 @@ ${body || '<p class="muted">Es gibt nichts einzustellen – zu deinem Kontakt si
       return shell(loc, 'Deine Einstellungen', inner);
     };
 
-    router.get('/consent/p/:id/:token', 'public', (ctx) => {
-      const f = lookup(ctx);
+    router.get('/consent/p/:id/:token', 'public', async (ctx) => {
+      const f = (await lookup(ctx));
       if (!f) return plain('Link ungültig', 'Dieser Link ist nicht gültig.', 404);
       return prefPage(ctx, f.c, f.loc, ctx.query.get('saved') === '1' ? 'Gespeichert.' : ctx.query.get('none') === '1' ? 'Du bekommst keine Werbung mehr von uns.' : '');
     });
 
-    router.post('/consent/p/:id/:token', 'public', (ctx) => {
-      const f = lookup(ctx);
+    router.post('/consent/p/:id/:token', 'public', async (ctx) => {
+      const f = (await lookup(ctx));
       if (!f) return plain('Link ungültig', 'Dieser Link ist nicht gültig.', 404);
       const { c, loc } = f;
       const back = `/consent/p/${encodeURIComponent(c.id)}/${encodeURIComponent(ctx.params.token)}`;
       const meta = metaOf(ctx);
       const source = { kind: 'preferences', label: 'Einstellungsseite in einer E-Mail' };
       if (ctx.body?.do === 'none') {
-        db.run('UPDATE contacts SET dnd = 1, updated_at = ? WHERE id = ?', now(), c.id);
+        await db.run('UPDATE contacts SET dnd = 1, updated_at = ? WHERE id = ?', now(), c.id);
         revokeConsent(app, { locationId: loc.id, contactId: c.id, channel: 'all', source, meta, actor: 'contact' });
         logActivity(app, loc.id, c.id, 'contact.unsubscribed', 'Über die Einstellungsseite von allem abgemeldet');
         app.events.emit(loc.id, 'contact.unsubscribed', { contactId: c.id });
         return redirect(`${back}?none=1`, 303);
       }
-      const events = eventsOf(app, c.id);
-      const offered = rows(c);
+      const events = (await eventsOf(app, c.id));
+      const offered = (await rows(c));
       if (!offered.length) throw bad('Nichts zu speichern');
       for (const [ch, p] of offered) {
         const want = ctx.body?.[`p__${ch}__${p}`] === '1';
@@ -166,15 +166,15 @@ ${body || '<p class="muted">Es gibt nichts einzustellen – zu deinem Kontakt si
     });
 
     // The page after the unsubscribe link, with the way back (contacts module asks for it).
-    app.services.consent.unsubscribedPage = (contactId: string): RawResult | undefined => {
-      const row = db.get<{ id: string; location_id: string }>('SELECT id, location_id FROM contacts WHERE id = ?', contactId);
-      const loc = row ? app.location(row.location_id) : undefined;
+    app.services.consent.unsubscribedPage = async (contactId: string): Promise<RawResult | undefined> => {
+      const row = (await db.get<{ id: string; location_id: string }>('SELECT id, location_id FROM contacts WHERE id = ?', contactId));
+      const loc = row ? (await app.location(row.location_id)) : undefined;
       if (!row || !loc) return undefined;
       return shell(loc, 'Abgemeldet', `<h1>Abgemeldet</h1><p class="muted">Du bekommst von uns keine Nachrichten mehr.</p><p><a class="btn secondary" href="/consent/p/${escapeHtml(encodeURIComponent(row.id))}/${prefToken(app.config.secret, row.id)}">Doch etwas behalten oder wieder anmelden</a></p>`);
     };
 
     /** Link for the footer of marketing mails ('' when the sub-account turned it off). */
-    app.services.consent.footerPrefsUrl = (locationId: string, contactId: string): string => (settingsOf(app, locationId).footer_link ? prefsUrl(app, contactId) : '');
+    app.services.consent.footerPrefsUrl = async (locationId: string, contactId: string): Promise<string> => ((await settingsOf(app, locationId)).footer_link ? prefsUrl(app, contactId) : '');
     void STATUS_LABEL;
   },
 };

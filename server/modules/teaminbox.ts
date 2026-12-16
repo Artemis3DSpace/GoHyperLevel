@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, type Ctx } from '../core/http.js';
 import { contactName } from '../services/contacts.js';
@@ -178,15 +179,15 @@ export const teamInboxModule: Module = {
       (ctx: Ctx, rows: any[]) => decorate(ctx.locationId, rows),
     ];
     /** Who should hear about a new message of this conversation: its assignee (push and Android feed); undefined = the team as before. */
-    app.services.inboxAudience = (locationId: string, convId: string): string[] | undefined => {
-      const r = db.get<{ assignee_id: string | null }>('SELECT assignee_id FROM conversations WHERE id = ? AND location_id = ?', convId, locationId);
+    app.services.inboxAudience = async (locationId: string, convId: string): Promise<string[] | undefined> => {
+      const r = (await db.get<{ assignee_id: string | null }>('SELECT assignee_id FROM conversations WHERE id = ? AND location_id = ?', convId, locationId));
       return r?.assignee_id ? [r.assignee_id] : undefined;
     };
 
-    const names = (locationId: string) => new Map(agentsOf(app, locationId).map((a) => [a.id, a.name]));
-    function decorate(locationId: string, rows: any[]): any[] {
-      const who = names(locationId);
-      const teams = new Map(db.all<{ id: string; name: string }>('SELECT id, name FROM helpdesk_teams WHERE location_id = ?', locationId).map((t) => [t.id, t.name]));
+    const names = async (locationId: string) => new Map((await agentsOf(app, locationId)).map((a) => [a.id, a.name]));
+    async function decorate(locationId: string, rows: any[]): Promise<any[]> {
+      const who = (await names(locationId));
+      const teams = new Map((await db.all<{ id: string; name: string }>('SELECT id, name FROM helpdesk_teams WHERE location_id = ?', locationId)).map((t) => [t.id, t.name]));
       const at = new Date();
       return rows.map((r) => ({
         ...r,
@@ -199,13 +200,13 @@ export const teamInboxModule: Module = {
     }
 
     // --- lookups --------------------------------------------------------------------------------------------------
-    router.get('/api/inbox/meta', 'location', (ctx) => {
-      const s = settingsOf(app, ctx.locationId);
-      const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
-      const people = agentsOf(app, ctx.locationId).map((a) => {
-        const av = availabilityOf(app, ctx.locationId, a.id);
+    router.get('/api/inbox/meta', 'location', async (ctx) => {
+      const s = (await settingsOf(app, ctx.locationId));
+      const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
+      const people = (await asyncMap((await agentsOf(app, ctx.locationId)), async (a) => {
+        const av = (await availabilityOf(app, ctx.locationId, a.id));
         return { ...a, away: isAway(app, ctx.locationId, a.id, new Date(), true), paused: av.paused, back_on: awayUntil(av), me: a.id === ctx.user?.id };
-      });
+      }));
       return {
         me: ctx.user?.id ?? null,
         timezone: tz,
@@ -213,31 +214,31 @@ export const teamInboxModule: Module = {
         statuses: STATUSES.map((k) => [k, STATUS_LABEL[k]]),
         priorities: PRIORITIES.map((k) => [k, PRIORITY_LABEL[k]]),
         people,
-        teams: db.all('SELECT id, name, members FROM helpdesk_teams WHERE location_id = ? ORDER BY name', ctx.locationId).map((t: any) => ({ id: t.id, name: t.name, members: JSON.parse(t.members || '[]') })),
+        teams: (await db.all('SELECT id, name, members FROM helpdesk_teams WHERE location_id = ? ORDER BY name', ctx.locationId)).map((t: any) => ({ id: t.id, name: t.name, members: JSON.parse(t.members || '[]') })),
         settings: { assignment_mode: s.assignment.mode, sla_enabled: s.sla.enabled, first_response_min: s.sla.first_response_min, next_response_min: s.sla.next_response_min, auto_close_days: s.auto_close_days, reply_sets_waiting: s.reply_sets_waiting },
       };
     });
 
     /** Numbers for the view list: how many conversations wait in each. */
-    router.get('/api/inbox/counts', 'location', (ctx) => {
+    router.get('/api/inbox/counts', 'location', async (ctx) => {
       const at = new Date().toISOString();
       const out: Record<string, number> = {};
-      const scope = scopeClause(resolve(app, ctx), 'conversations', 'v');
+      const scope = scopeClause((await resolve(app, ctx)), 'conversations', 'v');
       const sc = scope ? ` AND ${scope.sql}` : '';
       for (const view of VIEWS) {
         if (view === 'all') {
-          out.all = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM conversations v WHERE v.location_id = ?${sc}`, ctx.locationId, ...(scope?.params ?? []))!.n;
+          out.all = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM conversations v WHERE v.location_id = ?${sc}`, ctx.locationId, ...(scope?.params ?? [])))!.n;
           continue;
         }
         const v = viewSql(view, ctx.user?.id, at)!;
-        out[view] = db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM conversations v WHERE v.location_id = ? AND (${v.sql})${sc}`, ctx.locationId, ...v.params, ...(scope?.params ?? []))!.n;
+        out[view] = (await db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM conversations v WHERE v.location_id = ? AND (${v.sql})${sc}`, ctx.locationId, ...v.params, ...(scope?.params ?? [])))!.n;
       }
       return out;
     });
 
     /** A compact, sorted list for the app and MCP (the web list uses GET /api/conversations with the same filters). */
     router.get('/api/inbox/queue', 'location', (ctx) => queue(ctx));
-    function queue(ctx: Ctx) {
+    async function queue(ctx: Ctx) {
       const at = new Date().toISOString();
       const viewParam = ctx.query.get('view') ?? 'open';
       if (!isView(viewParam)) throw bad(`Unknown view; possible: ${VIEWS.join(', ')}`);
@@ -258,20 +259,20 @@ export const teamInboxModule: Module = {
       const q = ctx.query.get('q');
       if (q) (where.push(`(c.first_name || ' ' || c.last_name || ' ' || c.email || ' ' || c.phone || ' ' || v.last_message) LIKE ?`), params.push(`%${q.slice(0, 100)}%`));
       // Record-access rules (modules/record-access.ts): a person with a limited view queues their own / their team's conversations.
-      const access = resolve(app, ctx);
+      const access = (await resolve(app, ctx));
       const scope = scopeClause(access, 'conversations', 'v');
       if (scope) (where.push(scope.sql), params.push(...scope.params));
-      const rows = db.all(
+      const rows = (await db.all(
         `SELECT v.*, c.first_name, c.last_name, c.email, c.phone,
            (SELECT m.channel FROM messages m WHERE m.conversation_id = v.id ORDER BY m.created_at DESC LIMIT 1) AS last_channel
          FROM conversations v JOIN contacts c ON c.id = v.contact_id WHERE ${where.join(' AND ')}
          ORDER BY ${viewOrder(viewParam, ctx.query.get('sort') === 'priority')} LIMIT ?`,
         ...params,
         clampLimit(ctx.query.get('limit'), 25, 200),
-      );
+      ));
       return {
         view: viewParam,
-        conversations: decorate(ctx.locationId, rows).map((r) => ({
+        conversations: (await decorate(ctx.locationId, rows)).map((r) => ({
           id: r.id,
           contact_id: r.contact_id,
           contact_name: contactName(r),
@@ -294,9 +295,9 @@ export const teamInboxModule: Module = {
     }
 
     // --- one conversation -------------------------------------------------------------------------------------
-    const convOf = (ctx: Ctx): ConvRow => getConv(app, ctx.locationId, ctx.params.id);
-    const state = (ctx: Ctx, c: ConvRow) => {
-      const [row] = decorate(ctx.locationId, [c]);
+    const convOf = async (ctx: Ctx): Promise<ConvRow> => (await getConv(app, ctx.locationId, ctx.params.id));
+    const state = async (ctx: Ctx, c: ConvRow) => {
+      const [row] = (await decorate(ctx.locationId, [c]));
       const viewers = hubOf(app) ? ((app.services.inboxPresence?.(c.id) as { user_id: string; name: string; typing: boolean }[]) ?? []) : [];
       return {
         conversation_id: c.id,
@@ -315,8 +316,8 @@ export const teamInboxModule: Module = {
       };
     };
 
-    router.get('/api/inbox/conversations/:id', 'location', (ctx) => {
-      const c = convOf(ctx);
+    router.get('/api/inbox/conversations/:id', 'location', async (ctx) => {
+      const c = (await convOf(ctx));
       if (ctx.user) markMentionsSeen(app, c, ctx.user.id);
       return state(ctx, c);
     });
@@ -331,48 +332,48 @@ export const teamInboxModule: Module = {
       return String(v);
     };
 
-    router.post('/api/inbox/conversations/:id/assign', 'location', (ctx) => {
-      const c = convOf(ctx);
+    router.post('/api/inbox/conversations/:id/assign', 'location', async (ctx) => {
+      const c = (await convOf(ctx));
       const b = ctx.body ?? {};
       if (b.user_id === undefined && b.team_id === undefined) throw bad('Give user_id or team_id');
-      const next = setAssignee(app, whoOf(ctx), c, { userId: resolveUser(ctx, b.user_id), teamId: b.team_id === undefined ? undefined : b.team_id ? String(b.team_id) : null });
+      const next = (await setAssignee(app, whoOf(ctx), c, { userId: resolveUser(ctx, b.user_id), teamId: b.team_id === undefined ? undefined : b.team_id ? String(b.team_id) : null }));
       return state(ctx, next);
     });
 
-    router.post('/api/inbox/conversations/:id/status', 'location', (ctx) => {
-      const c = convOf(ctx);
+    router.post('/api/inbox/conversations/:id/status', 'location', async (ctx) => {
+      const c = (await convOf(ctx));
       const b = ctx.body ?? {};
-      const next = setStatus(app, whoOf(ctx), c, { status: b.status === undefined ? undefined : b.status, snoozeUntil: b.snooze_until === undefined ? undefined : b.snooze_until || null });
+      const next = (await setStatus(app, whoOf(ctx), c, { status: b.status === undefined ? undefined : b.status, snoozeUntil: b.snooze_until === undefined ? undefined : b.snooze_until || null }));
       return state(ctx, next);
     });
 
-    router.post('/api/inbox/conversations/:id/snooze', 'location', (ctx) => {
-      const c = convOf(ctx);
+    router.post('/api/inbox/conversations/:id/snooze', 'location', async (ctx) => {
+      const c = (await convOf(ctx));
       const until = ctx.body?.until ?? null;
-      const next = setStatus(app, whoOf(ctx), c, { snoozeUntil: until || null });
+      const next = (await setStatus(app, whoOf(ctx), c, { snoozeUntil: until || null }));
       return state(ctx, next);
     });
 
-    router.post('/api/inbox/conversations/:id/priority', 'location', (ctx) => {
-      const c = convOf(ctx);
-      return state(ctx, setPriority(app, whoOf(ctx), c, ctx.body?.priority));
+    router.post('/api/inbox/conversations/:id/priority', 'location', async (ctx) => {
+      const c = (await convOf(ctx));
+      return state(ctx, (await setPriority(app, whoOf(ctx), c, ctx.body?.priority)));
     });
 
-    router.get('/api/inbox/conversations/:id/notes', 'location', (ctx) => timeline(app, convOf(ctx)).filter((t) => t.type === 'note'));
-    router.post('/api/inbox/conversations/:id/notes', 'location', (ctx) => {
-      const c = convOf(ctx);
-      const r = addNote(app, whoOf(ctx), c, ctx.body?.body);
+    router.get('/api/inbox/conversations/:id/notes', 'location', async (ctx) => (await timeline(app, (await convOf(ctx)))).filter((t) => t.type === 'note'));
+    router.post('/api/inbox/conversations/:id/notes', 'location', async (ctx) => {
+      const c = (await convOf(ctx));
+      const r = (await addNote(app, whoOf(ctx), c, ctx.body?.body));
       return { ...r.note, mentioned: r.mentioned };
     });
-    router.delete('/api/inbox/conversations/:id/notes/:noteId', 'location', (ctx) => {
-      const c = convOf(ctx);
+    router.delete('/api/inbox/conversations/:id/notes/:noteId', 'location', async (ctx) => {
+      const c = (await convOf(ctx));
       const admin = ctx.user?.role === 'admin' || ctx.user?.permissions === null || !!ctx.user?.permissions?.includes('settings');
       deleteNote(app, whoOf(ctx), c, ctx.params.noteId, admin);
       return { ok: true };
     });
 
     // --- bulk ------------------------------------------------------------------------------------------------
-    router.post('/api/inbox/bulk', 'location', (ctx) => {
+    router.post('/api/inbox/bulk', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const ids: string[] = Array.isArray(b.ids) ? [...new Set<string>(b.ids.map(String))] : [];
       if (!ids.length) throw bad('No conversations chosen');
@@ -384,8 +385,8 @@ export const teamInboxModule: Module = {
       const skipped: { id: string; error: string }[] = [];
       for (const cid of ids) {
         try {
-          const c = getConv(app, ctx.locationId, cid);
-          if (action === 'assign') setAssignee(app, who, c, { userId: resolveUser(ctx, b.user_id) ?? null, teamId: b.team_id === undefined ? undefined : b.team_id ? String(b.team_id) : null });
+          const c = (await getConv(app, ctx.locationId, cid));
+          if (action === 'assign') await setAssignee(app, who, c, { userId: resolveUser(ctx, b.user_id) ?? null, teamId: b.team_id === undefined ? undefined : b.team_id ? String(b.team_id) : null });
           else if (action === 'status') setStatus(app, who, c, { status: b.status });
           else if (action === 'close') setStatus(app, who, c, { status: 'closed' });
           else if (action === 'priority') setPriority(app, who, c, b.priority);
@@ -400,15 +401,15 @@ export const teamInboxModule: Module = {
     });
 
     // --- settings ---------------------------------------------------------------------------------------------
-    router.get('/api/inbox/settings', 'location', (ctx) => {
-      const s = settingsOf(app, ctx.locationId);
-      return { ...s, pool_preview: poolOf(app, ctx.locationId, s).ids, teams: db.all('SELECT id, name FROM helpdesk_teams WHERE location_id = ? ORDER BY name', ctx.locationId), people: agentsOf(app, ctx.locationId) };
+    router.get('/api/inbox/settings', 'location', async (ctx) => {
+      const s = (await settingsOf(app, ctx.locationId));
+      return { ...s, pool_preview: (await poolOf(app, ctx.locationId, s)).ids, teams: (await db.all('SELECT id, name FROM helpdesk_teams WHERE location_id = ? ORDER BY name', ctx.locationId)), people: agentsOf(app, ctx.locationId) };
     });
-    router.put('/api/inbox/settings', 'location', (ctx) => {
-      const next = cleanSettings(ctx.body, settingsOf(app, ctx.locationId));
+    router.put('/api/inbox/settings', 'location', async (ctx) => {
+      const next = cleanSettings(ctx.body, (await settingsOf(app, ctx.locationId)));
       // Rules and the pool may only name people and teams of this sub-account.
-      const people = new Set(agentsOf(app, ctx.locationId).map((a) => a.id));
-      const teams = new Set(db.all<{ id: string }>('SELECT id FROM helpdesk_teams WHERE location_id = ?', ctx.locationId).map((t) => t.id));
+      const people = new Set((await agentsOf(app, ctx.locationId)).map((a) => a.id));
+      const teams = new Set((await db.all<{ id: string }>('SELECT id FROM helpdesk_teams WHERE location_id = ?', ctx.locationId)).map((t) => t.id));
       if (next.assignment.team_id && !teams.has(next.assignment.team_id)) throw bad('Unbekanntes Team');
       for (const u of next.assignment.user_ids) if (!people.has(u)) throw bad('A chosen person has no access to the conversations');
       for (const r of next.assignment.rules) {
@@ -416,7 +417,7 @@ export const teamInboxModule: Module = {
         if (r.target.type === 'team' && !teams.has(r.target.id)) throw bad(`Regel „${r.name}“: unbekanntes Team`);
       }
       saveSettings(app, ctx.locationId, next);
-      return settingsOf(app, ctx.locationId);
+      return (await settingsOf(app, ctx.locationId));
     });
 
   },

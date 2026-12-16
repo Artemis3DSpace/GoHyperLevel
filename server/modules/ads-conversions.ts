@@ -1,3 +1,4 @@
+import { asyncForEach } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, clampLimit, notFound, type Ctx } from '../core/http.js';
 import { id, now } from '../core/util.js';
@@ -59,8 +60,8 @@ export const adsConversionsModule: Module = {
   register(app) {
     const { db, router } = app;
 
-    const settingsOf = (loc: string): { enabled: boolean; config: GConvConfig; row: any } | undefined => {
-      const row = db.get('SELECT * FROM ads_gconv_settings WHERE location_id = ?', loc);
+    const settingsOf = async (loc: string): Promise<{ enabled: boolean; config: GConvConfig; row: any } | undefined> => {
+      const row = (await db.get('SELECT * FROM ads_gconv_settings WHERE location_id = ?', loc));
       if (!row) return undefined;
       let cfg: Partial<GConvConfig> = {};
       try {
@@ -70,13 +71,13 @@ export const adsConversionsModule: Module = {
       }
       return { enabled: !!row.enabled, config: cleanConfig({}, cfg), row };
     };
-    const conn = (loc: string) => loadConnection(app, loc, 'google');
-    const tzOf = (loc: string) => app.location(loc)?.timezone || 'Europe/Berlin';
+    const conn = async (loc: string) => (await loadConnection(app, loc, 'google'));
+    const tzOf = async (loc: string) => (await app.location(loc))?.timezone || 'Europe/Berlin';
 
     /** Marketing consent of the contact in the ledger (channel "Tracking", purpose "Marketing"); no consent module = no consent. */
-    const consentOk = (loc: string, contactId: string): boolean => {
+    const consentOk = async (loc: string, contactId: string): Promise<boolean> => {
       try {
-        const st = app.services.consent?.status?.(loc, contactId);
+        const st = await app.services.consent?.status?.(loc, contactId);
         return st?.tracking?.purposes?.marketing?.status === 'confirmed';
       } catch {
         return false;
@@ -85,11 +86,11 @@ export const adsConversionsModule: Module = {
 
     /** Queues the conversion (or records it as blocked) and uploads right away; the event waits for it, the tick retries. */
     async function enqueue(loc: string, ev: GEvent, o: { orderId: string; contactId: string; value?: number; currency?: string; at?: string }): Promise<void> {
-      const s = settingsOf(loc);
+      const s = (await settingsOf(loc));
       const cfg = s?.config.events[ev];
       if (!s?.enabled || !cfg?.enabled || !cfg.action) return;
       const t = now();
-      const allowed = consentOk(loc, o.contactId);
+      const allowed = await consentOk(loc, o.contactId);
       (await db.run(
         "INSERT INTO ads_gconv_queue (id, location_id, event, order_id, contact_id, conversion_action, value, currency, occurred_at, status, next_at, error, created_at) VALUES (/*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?) ON CONFLICT(location_id, order_id, conversion_action) DO NOTHING",
         id(), loc, ev, o.orderId.slice(0, 64), o.contactId, cfg.action, o.value ?? null, (o.currency || s.config.currency || 'EUR').toUpperCase(), o.at ?? t,
@@ -102,20 +103,20 @@ export const adsConversionsModule: Module = {
     type Prepared = { row: Row; conv: Record<string, any>; click: string };
 
     /** Builds the upload for the rows; rows that may not or cannot go are settled here (blocked / skipped). */
-    function prepare(loc: string, rows: Row[], cfg: GConvConfig, settle: boolean): Prepared[] {
+    async function prepare(loc: string, rows: Row[], cfg: GConvConfig, settle: boolean): Promise<Prepared[]> {
       const out: Prepared[] = [];
-      const mark = (r: Row, status: string, error: string) => settle && db.run('UPDATE ads_gconv_queue SET status = ?, error = ?, next_at = ? WHERE id = ?', status, error, now(), r.id);
+      const mark = async (r: Row, status: string, error: string) => settle && (await db.run('UPDATE ads_gconv_queue SET status = ?, error = ?, next_at = ? WHERE id = ?', status, error, now(), r.id));
       for (const r of rows) {
-        const c = r.contact_id ? getContact(app, loc, r.contact_id) : undefined;
+        const c = r.contact_id ? (await getContact(app, loc, r.contact_id)) : undefined;
         if (!c) {
           mark(r, 'skipped', 'Kontakt gibt es nicht mehr');
           continue;
         }
-        if (!consentOk(loc, c.id)) {
+        if (!(await consentOk(loc, c.id))) {
           mark(r, 'blocked', 'No consent (marketing) – not uploaded');
           continue;
         }
-        const touches: TouchRow[] = app.services.attribution?.touchesOf?.(loc, c.id) ?? [];
+        const touches: TouchRow[] = (await app.services.attribution?.touchesOf?.(loc, c.id)) ?? [];
         const click = googleClick(touches);
         const identifiers = cfg.enhanced_leads ? userIdentifiers(c) : [];
         if (!click && !identifiers.length) {
@@ -127,7 +128,7 @@ export const adsConversionsModule: Module = {
           mark(r, 'skipped', 'The conversion is before the click');
           continue;
         }
-        out.push({ row: r, click: click?.kind ?? '', conv: clickConversion({ action: r.conversion_action, orderId: r.order_id, at, timeZone: tzOf(loc), value: r.value ?? undefined, currency: r.currency, click, identifiers }) });
+        out.push({ row: r, click: click?.kind ?? '', conv: clickConversion({ action: r.conversion_action, orderId: r.order_id, at, timeZone: (await tzOf(loc)), value: r.value ?? undefined, currency: r.currency, click, identifiers }) });
       }
       return out;
     }
@@ -136,7 +137,7 @@ export const adsConversionsModule: Module = {
     /** Uploads the due rows of a sub-account, batch by batch (rows queued meanwhile go along); one run per sub-account at a time. */
     async function run(loc: string): Promise<{ sent: number; failed: number; retry: number; skipped: number }> {
       const res = { sent: 0, failed: 0, retry: 0, skipped: 0 };
-      const s = settingsOf(loc);
+      const s = (await settingsOf(loc));
       if (!s?.enabled || busy.has(loc)) return res;
       busy.add(loc);
       try {
@@ -154,14 +155,14 @@ export const adsConversionsModule: Module = {
     /** One batch: the due rows, settled per row from the partial-failure answer; undefined when there was nothing (more) to do. */
     async function batch(loc: string, cfg: GConvConfig): Promise<{ sent: number; failed: number; retry: number; skipped: number; down?: boolean } | undefined> {
       const res = { sent: 0, failed: 0, retry: 0, skipped: 0, down: false };
-      const rows = db.all<Row>(`SELECT * FROM ads_gconv_queue WHERE location_id = ? AND status IN ('pending', 'retry') AND next_at <= ? ORDER BY created_at, rowid LIMIT ?`, loc, now(), BATCH);
+      const rows = (await db.all<Row>(`SELECT * FROM ads_gconv_queue WHERE location_id = ? AND status IN ('pending', 'retry') AND next_at <= ? ORDER BY created_at, rowid LIMIT ?`, loc, now(), BATCH));
       if (!rows.length) return undefined;
-      const c = conn(loc);
-      if (!googleReady(app, c)) {
-        db.run('UPDATE ads_gconv_settings SET last_error = ?, last_run_at = ? WHERE location_id = ?', 'Google Ads is not connected (Ads → Connections)', now(), loc);
+      const c = (await conn(loc));
+      if (!(await googleReady(app, c))) {
+        await db.run('UPDATE ads_gconv_settings SET last_error = ?, last_run_at = ? WHERE location_id = ?', 'Google Ads is not connected (Ads → Connections)', now(), loc);
         return undefined;
       }
-      const prepared = prepare(loc, rows, cfg, true);
+      const prepared = (await prepare(loc, rows, cfg, true));
       res.skipped = rows.length - prepared.length;
       if (!prepared.length) return res;
       const t = now();
@@ -174,27 +175,27 @@ export const adsConversionsModule: Module = {
         for (const p of prepared) {
           const attempts = p.row.attempts + 1;
           const wait = attempts >= MAX_ATTEMPTS ? null : BACKOFF_MS[attempts - 1];
-          db.run('UPDATE ads_gconv_queue SET status = ?, attempts = ?, next_at = ?, error = ?, click_kind = ? WHERE id = ?', wait === null ? 'failed' : 'retry', attempts, wait === null ? t : new Date(Date.now() + wait).toISOString(), msg, p.click, p.row.id);
+          await db.run('UPDATE ads_gconv_queue SET status = ?, attempts = ?, next_at = ?, error = ?, click_kind = ? WHERE id = ?', wait === null ? 'failed' : 'retry', attempts, wait === null ? t : new Date(Date.now() + wait).toISOString(), msg, p.click, p.row.id);
           if (wait === null) res.failed++;
           else res.retry++;
         }
-        db.run('UPDATE ads_gconv_settings SET last_error = ?, last_run_at = ? WHERE location_id = ?', msg, t, loc);
+        await db.run('UPDATE ads_gconv_settings SET last_error = ?, last_run_at = ? WHERE location_id = ?', msg, t, loc);
         return { ...res, down: true };
       }
-      splitResults(resp, prepared.length).forEach((r, i) => {
+      (await asyncForEach(splitResults(resp, prepared.length), async (r, i) => {
         const p = prepared[i];
         const attempts = p.row.attempts + 1;
         if (r.ok) {
-          db.run('UPDATE ads_gconv_queue SET status = ?, attempts = ?, error = ?, sent_at = ?, click_kind = ? WHERE id = ?', r.duplicate ? 'duplicate' : 'sent', attempts, r.duplicate ? r.message : '', t, p.click, p.row.id);
+          await db.run('UPDATE ads_gconv_queue SET status = ?, attempts = ?, error = ?, sent_at = ?, click_kind = ? WHERE id = ?', r.duplicate ? 'duplicate' : 'sent', attempts, r.duplicate ? r.message : '', t, p.click, p.row.id);
           res.sent++;
           return;
         }
         const wait = r.retry && attempts < MAX_ATTEMPTS ? BACKOFF_MS[attempts - 1] : null;
-        db.run('UPDATE ads_gconv_queue SET status = ?, attempts = ?, next_at = ?, error = ?, click_kind = ? WHERE id = ?', wait === null ? 'failed' : 'retry', attempts, wait === null ? t : new Date(Date.now() + wait).toISOString(), `${r.code ? `${r.code}: ` : ''}${r.message}`.slice(0, 500), p.click, p.row.id);
+        await db.run('UPDATE ads_gconv_queue SET status = ?, attempts = ?, next_at = ?, error = ?, click_kind = ? WHERE id = ?', wait === null ? 'failed' : 'retry', attempts, wait === null ? t : new Date(Date.now() + wait).toISOString(), `${r.code ? `${r.code}: ` : ''}${r.message}`.slice(0, 500), p.click, p.row.id);
         if (wait === null) res.failed++;
         else res.retry++;
-      });
-      db.run(`UPDATE ads_gconv_settings SET last_error = '', last_run_at = ? WHERE location_id = ?`, t, loc);
+      }));
+      await db.run(`UPDATE ads_gconv_settings SET last_error = '', last_run_at = ? WHERE location_id = ?`, t, loc);
       return res;
     }
     app.services.adsGoogleConversions = { enqueue, run };
@@ -208,14 +209,14 @@ export const adsConversionsModule: Module = {
     app.events.on('form.submitted', async (e) => {
       const d = e.data ?? {};
       if (!d.contactId) return;
-      const cfg = settingsOf(e.locationId)?.config.events.form_submitted;
+      const cfg = (await settingsOf(e.locationId))?.config.events.form_submitted;
       if (cfg?.form_ids.length && !cfg.form_ids.includes(String(d.formId ?? ''))) return;
       await enqueue(e.locationId, 'form_submitted', { orderId: `form_${d.submission?.id ?? `${d.formId}_${d.contactId}`}`, contactId: d.contactId, value: cfg?.value || undefined, at: e.at });
     });
     app.events.on('appointment.booked', async (e) => {
       const a = e.data?.appointment;
       if (!a?.id || !e.data?.contactId) return;
-      await enqueue(e.locationId, 'booking', { orderId: `booking_${a.id}`, contactId: e.data.contactId, value: settingsOf(e.locationId)?.config.events.booking.value || undefined, at: e.at });
+      await enqueue(e.locationId, 'booking', { orderId: `booking_${a.id}`, contactId: e.data.contactId, value: (await settingsOf(e.locationId))?.config.events.booking.value || undefined, at: e.at });
     });
     app.events.on('invoice.paid', async (e) => {
       const inv = e.data?.invoice;
@@ -228,26 +229,26 @@ export const adsConversionsModule: Module = {
       if (ticking) return;
       ticking = true;
       try {
-        for (const d of db.all<{ location_id: string }>(`SELECT DISTINCT location_id FROM ads_gconv_queue WHERE status IN ('pending', 'retry') AND next_at <= ? LIMIT 50`, now())) {
+        for (const d of (await db.all<{ location_id: string }>(`SELECT DISTINCT location_id FROM ads_gconv_queue WHERE status IN ('pending', 'retry') AND next_at <= ? LIMIT 50`, now()))) {
           await run(d.location_id).catch((e) => console.warn('[ads-conversions]', d.location_id, (e as Error).message));
         }
-        db.run(`DELETE FROM ads_gconv_queue WHERE created_at < ? AND status NOT IN ('pending', 'retry')`, new Date(Date.now() - KEEP_DAYS * 864e5).toISOString());
+        await db.run(`DELETE FROM ads_gconv_queue WHERE created_at < ? AND status NOT IN ('pending', 'retry')`, new Date(Date.now() - KEEP_DAYS * 864e5).toISOString());
       } finally {
         ticking = false;
       }
     });
 
     // --- routes ---------------------------------------------------------------------------------------------------------------
-    const view = (loc: string) => {
-      const s = settingsOf(loc);
-      const c = conn(loc);
-      const g = googleCreds(app, c);
-      const counts = Object.fromEntries(db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM ads_gconv_queue WHERE location_id = ? GROUP BY status', loc).map((r) => [r.status, r.n]));
+    const view = async (loc: string) => {
+      const s = (await settingsOf(loc));
+      const c = (await conn(loc));
+      const g = (await googleCreds(app, c));
+      const counts = Object.fromEntries((await db.all<{ status: string; n: number }>('SELECT status, COUNT(*) AS n FROM ads_gconv_queue WHERE location_id = ? GROUP BY status', loc)).map((r) => [r.status, r.n]));
       return {
         enabled: s?.enabled ?? false,
         config: s?.config ?? DEFAULT_GCONV,
         events: G_EVENTS.map((k) => ({ key: k, label: G_EVENT_LABEL[k] })),
-        google: { connected: googleReady(app, c), customer_id: g.customerId, login_customer_id: g.loginCustomerId, last_error: c?.last_error ?? null },
+        google: { connected: (await googleReady(app, c)), customer_id: g.customerId, login_customer_id: g.loginCustomerId, last_error: c?.last_error ?? null },
         consent_module: !!app.services.consent?.status,
         last_run_at: s?.row.last_run_at ?? null,
         last_error: s?.row.last_error ?? '',
@@ -255,64 +256,64 @@ export const adsConversionsModule: Module = {
       };
     };
 
-    router.get('/api/ads/conversions', 'location', (ctx) => view(ctx.locationId));
-    router.put('/api/ads/conversions', 'location', (ctx) => {
+    router.get('/api/ads/conversions', 'location', async (ctx) => (await view(ctx.locationId)));
+    router.put('/api/ads/conversions', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const cur = settingsOf(ctx.locationId);
+      const cur = (await settingsOf(ctx.locationId));
       let config: GConvConfig;
       try {
-        config = cleanConfig(b.config ?? b, cur?.config ?? {}, googleCreds(app, conn(ctx.locationId)).customerId);
+        config = cleanConfig(b.config ?? b, cur?.config ?? {}, (await googleCreds(app, (await conn(ctx.locationId)))).customerId);
       } catch (e) {
         throw bad((e as Error).message);
       }
       const enabled = b.enabled === undefined ? (cur?.enabled ?? false) : !!b.enabled;
       if (enabled && !G_EVENTS.some((k) => config.events[k].enabled)) throw bad('Enable at least one event with a conversion action');
-      db.run(
+      await db.run(
         `INSERT INTO ads_gconv_settings (location_id, enabled, config, updated_at) VALUES (?, ?, ?, ?)
          ON CONFLICT(location_id) DO UPDATE SET enabled = excluded.enabled, config = excluded.config, updated_at = excluded.updated_at`,
         ctx.locationId, enabled ? 1 : 0, JSON.stringify(config), now(),
       );
-      return view(ctx.locationId);
+      return (await view(ctx.locationId));
     });
 
-    router.get('/api/ads/conversions/log', 'location', (ctx) =>
-      db.all(
+    router.get('/api/ads/conversions/log', 'location', async (ctx) =>
+      (await db.all(
         `SELECT q.id, q.event, q.order_id, q.contact_id, q.status, q.error, q.attempts, q.value, q.currency, q.click_kind, q.occurred_at, q.created_at, q.sent_at, q.next_at,
                 TRIM(COALESCE(c.first_name, '') || ' ' || COALESCE(c.last_name, '')) AS contact_name
          FROM ads_gconv_queue q LEFT JOIN contacts c ON c.id = q.contact_id AND c.location_id = q.location_id
          WHERE q.location_id = ? ORDER BY q.created_at DESC, q.rowid DESC LIMIT ?`,
         ctx.locationId, clampLimit(ctx.query.get('limit'), 100, 500),
-      ),
+      )),
     );
 
     router.post('/api/ads/conversions/run', 'location', async (ctx) => {
-      if (!settingsOf(ctx.locationId)?.enabled) throw new HttpError(409, 'Offline conversions are off');
+      if (!(await settingsOf(ctx.locationId))?.enabled) throw new HttpError(409, 'Offline conversions are off');
       return run(ctx.locationId);
     });
 
-    router.post('/api/ads/conversions/:id/retry', 'location', (ctx) => {
-      const r = db.get('SELECT * FROM ads_gconv_queue WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.post('/api/ads/conversions/:id/retry', 'location', async (ctx) => {
+      const r = (await db.get('SELECT * FROM ads_gconv_queue WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Eintrag nicht gefunden');
       if (['sent', 'duplicate'].includes(r.status)) throw new HttpError(409, 'Already uploaded');
-      db.run(`UPDATE ads_gconv_queue SET status = 'pending', attempts = 0, next_at = ?, error = '' WHERE id = ?`, now(), r.id);
+      await db.run(`UPDATE ads_gconv_queue SET status = 'pending', attempts = 0, next_at = ?, error = '' WHERE id = ?`, now(), r.id);
       void run(ctx.locationId).catch(() => undefined);
       return { ok: true };
     });
 
     /** Dry run: the next queued conversions (or a sample) go to Google with validate_only – nothing is stored, nothing changes here. */
     router.post('/api/ads/conversions/validate', 'location', async (ctx: Ctx) => {
-      const s = settingsOf(ctx.locationId);
-      const c = conn(ctx.locationId);
-      if (!googleReady(app, c)) throw new HttpError(409, 'Google Ads is not connected (Ads → Connections)');
+      const s = (await settingsOf(ctx.locationId));
+      const c = (await conn(ctx.locationId));
+      if (!(await googleReady(app, c))) throw new HttpError(409, 'Google Ads is not connected (Ads → Connections)');
       const cfg = s?.config ?? DEFAULT_GCONV;
-      const rows = db.all<Row>(`SELECT * FROM ads_gconv_queue WHERE location_id = ? AND status IN ('pending', 'retry', 'failed') ORDER BY created_at DESC LIMIT 20`, ctx.locationId);
-      let prepared = prepare(ctx.locationId, rows, cfg, false).map((p) => ({ order_id: p.row.order_id, event: p.row.event, conv: p.conv }));
+      const rows = (await db.all<Row>(`SELECT * FROM ads_gconv_queue WHERE location_id = ? AND status IN ('pending', 'retry', 'failed') ORDER BY created_at DESC LIMIT 20`, ctx.locationId));
+      let prepared = (await prepare(ctx.locationId, rows, cfg, false)).map((p) => ({ order_id: p.row.order_id, event: p.row.event, conv: p.conv }));
       let sample = false;
       if (!prepared.length) {
         const ev = G_EVENTS.find((k) => cfg.events[k].action);
         if (!ev) throw bad('Enter a conversion action first');
         sample = true;
-        prepared = [{ order_id: 'gohigh_test', event: ev, conv: clickConversion({ action: cfg.events[ev].action, orderId: `gohigh_test_${Date.now()}`, at: new Date(), timeZone: tzOf(ctx.locationId), value: cfg.events[ev].value || 1, currency: cfg.currency, click: null, identifiers: userIdentifiers({ email: 'test@example.com' }) }) }];
+        prepared = [{ order_id: 'gohigh_test', event: ev, conv: clickConversion({ action: cfg.events[ev].action, orderId: `gohigh_test_${Date.now()}`, at: new Date(), timeZone: (await tzOf(ctx.locationId)), value: cfg.events[ev].value || 1, currency: cfg.currency, click: null, identifiers: userIdentifiers({ email: 'test@example.com' }) }) }];
       }
       try {
         const api = googleApi(fetcherOf(app), await googleAuth(app, c));

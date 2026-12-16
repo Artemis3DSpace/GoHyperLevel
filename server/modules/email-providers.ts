@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, LocationRow, Module } from '../core/app.js';
 import { HttpError, bad, notFound, str, type Ctx } from '../core/http.js';
 import { applyDelivery, channelFetch, deleteAccount, firstSeen, forgetSeen, getAccount, header, noteError, noteWebhook, safeEqual, saveAccount, secretsSet, type ChannelAccount } from '../services/channel-kit.js';
@@ -55,23 +56,23 @@ export const emailProvidersModule: Module = {
         last_error: a?.last_error ?? null,
       };
     };
-    const settingsOf = (loc: string) => app.location(loc)?.settings ?? {};
-    const writeEmailSettings = (loc: string, patch: Record<string, any>) => {
-      const s = settingsOf(loc);
-      db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...s, email: { ...(s.email ?? {}), ...patch } }), loc);
+    const settingsOf = async (loc: string) => (await app.location(loc))?.settings ?? {};
+    const writeEmailSettings = async (loc: string, patch: Record<string, any>) => {
+      const s = (await settingsOf(loc));
+      await db.run('UPDATE locations SET settings = ? WHERE id = ?', JSON.stringify({ ...s, email: { ...(s.email ?? {}), ...patch } }), loc);
     };
 
     // --- settings ----------------------------------------------------------------------------
-    router.get('/api/settings/channels/mail', 'location', (ctx) => {
-      const e = settingsOf(ctx.locationId).email ?? {};
+    router.get('/api/settings/channels/mail', 'location', async (ctx) => {
+      const e = (await settingsOf(ctx.locationId)).email ?? {};
       return {
         active: String(e.provider ?? 'log'),
         from: { fromName: e.fromName ?? '', fromEmail: e.fromEmail ?? '', replyTo: e.replyTo ?? '' },
-        providers: Object.fromEntries((Object.keys(MAIL_PROVIDERS) as MailProvider[]).map((p) => [p, out(p, ctx.locationId, getAccount(app, ctx.locationId, chan(p)))])),
+        providers: Object.fromEntries((await asyncMap((Object.keys(MAIL_PROVIDERS) as MailProvider[]), async (p) => [p, out(p, ctx.locationId, (await getAccount(app, ctx.locationId, chan(p))))]))),
       };
     });
 
-    router.put('/api/settings/channels/mail/:provider', 'location', (ctx) => {
+    router.put('/api/settings/channels/mail/:provider', 'location', async (ctx) => {
       const p = providerOf(ctx);
       const spec = MAIL_PROVIDERS[p];
       const b = ctx.body ?? {};
@@ -99,26 +100,26 @@ export const emailProvidersModule: Module = {
         if (v && k !== 'fromName' && !EMAIL.test(v)) throw bad(`${k === 'fromEmail' ? 'Absender-E-Mail' : 'Antwort an'}: keine gültige E-Mail-Adresse`);
         from[k] = v;
       }
-      const a = saveAccount(app, ctx.locationId, chan(p), { config, secrets, regenerateKey: !!b.regenerate_webhook });
+      const a = (await saveAccount(app, ctx.locationId, chan(p), { config, secrets, regenerateKey: !!b.regenerate_webhook }));
       if (b.activate) {
         if (!mailConfigured(p, a)) throw bad(`${spec.label}: bitte alle Pflichtfelder ausfüllen`);
-        const fromEmail = from.fromEmail ?? settingsOf(ctx.locationId).email?.fromEmail;
+        const fromEmail = from.fromEmail ?? (await settingsOf(ctx.locationId)).email?.fromEmail;
         if (!fromEmail) throw bad('Absender-E-Mail fehlt – sie muss beim Anbieter bestätigt sein');
-        writeEmailSettings(ctx.locationId, { ...from, provider: p });
-      } else if (Object.keys(from).length) writeEmailSettings(ctx.locationId, from);
+        await writeEmailSettings(ctx.locationId, { ...from, provider: p });
+      } else if (Object.keys(from).length) await writeEmailSettings(ctx.locationId, from);
       return out(p, ctx.locationId, a);
     });
 
-    router.delete('/api/settings/channels/mail/:provider', 'location', (ctx) => {
+    router.delete('/api/settings/channels/mail/:provider', 'location', async (ctx) => {
       const p = providerOf(ctx);
       deleteAccount(app, ctx.locationId, chan(p));
-      if (settingsOf(ctx.locationId).email?.provider === p) writeEmailSettings(ctx.locationId, { provider: 'log' });
+      if ((await settingsOf(ctx.locationId)).email?.provider === p) await writeEmailSettings(ctx.locationId, { provider: 'log' });
       return { ok: true };
     });
 
     router.post('/api/settings/channels/mail/:provider/test', 'location', async (ctx) => {
       const p = providerOf(ctx);
-      const a = getAccount(app, ctx.locationId, chan(p));
+      const a = (await getAccount(app, ctx.locationId, chan(p)));
       if (!mailConfigured(p, a)) throw bad(`${MAIL_PROVIDERS[p].label} ist noch nicht vollständig eingerichtet`);
       try {
         const info = await testMail(p, mailCreds(a), fetcher());
@@ -131,7 +132,7 @@ export const emailProvidersModule: Module = {
 
     // --- sending: plugs into deliverEmail ---------------------------------------------------------
     const transport = (p: MailProvider) => async (loc: LocationRow, mail: OutMail) => {
-      const a = getAccount(app, loc.id, chan(p));
+      const a = (await getAccount(app, loc.id, chan(p)));
       if (!mailConfigured(p, a)) throw new Error(`${MAIL_PROVIDERS[p].label} ist nicht eingerichtet (${SETTINGS})`);
       const cfg = loc.settings.email ?? {};
       const fromEmail = String(cfg.fromEmail ?? '').trim();
@@ -144,18 +145,18 @@ export const emailProvidersModule: Module = {
     // --- webhooks: delivery reports + inbound mail --------------------------------------------------
     // Each report is marked as seen together with what it changes (one transaction): when applying it fails, the mark goes too, so
     // the provider's retry is not taken for a duplicate.
-    const apply = (loc: string, p: MailProvider, w: MailWebhook) => {
+    const apply = async (loc: string, p: MailProvider, w: MailWebhook) => {
       let events = 0;
       let inbound = 0;
       for (const e of w.events) {
-        events += db.tx(() => (e.eventId && !firstSeen(app, loc, chan(p), `ev:${e.eventId}`) ? 0 : applyDelivery(app, loc, 'email', e)));
+        events += (await db.tx(() => (e.eventId && !firstSeen(app, loc, chan(p), `ev:${e.eventId}`) ? 0 : applyDelivery(app, loc, 'email', e))));
       }
       for (const m of w.inbound) {
-        inbound += db.tx(() => {
+        inbound += (await db.tx(() => {
           if (m.messageId && !firstSeen(app, loc, chan(p), `in:${m.messageId}`)) return 0;
           receiveMessage(app, loc, { channel: 'email', from: m.from, name: m.name, subject: m.subject, body: m.text || '(ohne Text)', to: m.to });
           return 1;
-        });
+        }));
       }
       return { events, inbound };
     };
@@ -163,7 +164,7 @@ export const emailProvidersModule: Module = {
     router.post('/hooks/mail/:provider/:loc/:key', 'public', async (ctx) => {
       if (!isMailProvider(ctx.params.provider)) throw notFound();
       const p: MailProvider = ctx.params.provider;
-      const a = getAccount(app, ctx.params.loc, chan(p));
+      const a = (await getAccount(app, ctx.params.loc, chan(p)));
       if (!a || !safeEqual(ctx.params.key, a.hook_key)) throw notFound();
       const loc = a.location_id;
       const type = header(ctx.req.headers, 'content-type');
@@ -253,10 +254,10 @@ export const emailProvidersModule: Module = {
   },
 };
 
-function providerProbe(app: App, loc: string) {
-  const p = app.location(loc)?.settings.email?.provider;
+async function providerProbe(app: App, loc: string) {
+  const p = (await app.location(loc))?.settings.email?.provider;
   if (!isMailProvider(p)) return { status: 'info' as const, detail: p === 'smtp' ? 'SMTP active' : 'No API provider selected' };
-  const a = getAccount(app, loc, chan(p));
+  const a = (await getAccount(app, loc, chan(p)));
   if (!mailConfigured(p, a)) return { status: 'partial' as const, detail: `${MAIL_PROVIDERS[p].label} incomplete` };
   if (a.last_error) return { status: 'partial' as const, detail: `${MAIL_PROVIDERS[p].label}: ${a.last_error.slice(0, 80)}` };
   return { status: 'ok' as const, detail: `${MAIL_PROVIDERS[p].label}${a.last_webhook_at ? ' · events arriving' : ' · no delivery event yet'}` };

@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, LocationRow, Module } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad, notFound, num, str, text, type Ctx } from '../core/http.js';
@@ -104,11 +105,11 @@ export interface Config {
 }
 
 /** Settings plus credentials; account SID, token and number fall back to the Twilio SMS settings. */
-export function telephonyConfig(app: App, locationId: string): Config {
-  const row = parseJson(app.db.get('SELECT * FROM telephony_settings WHERE location_id = ?', locationId), ['data']);
+export async function telephonyConfig(app: App, locationId: string): Promise<Config> {
+  const row = parseJson((await app.db.get('SELECT * FROM telephony_settings WHERE location_id = ?', locationId)), ['data']);
   const s: TelephonySettings = { ...DEFAULTS, ...(row?.data ?? {}) };
   s.hours = { ...DEFAULT_HOURS, ...(s.hours ?? {}) };
-  const sms = app.location(locationId)?.settings.sms ?? {};
+  const sms = (await app.location(locationId))?.settings.sms ?? {};
   const smsTwilio = sms.provider === 'twilio' && !!sms.accountSid;
   let token = '';
   if (row?.auth_token) {
@@ -208,18 +209,18 @@ function describe(c: CallRow, who: string): { subject: string; body: string } {
   }
 }
 
-const getCall = (app: App, callId: string) => app.db.get<CallRow>('SELECT * FROM calls WHERE id = ?', callId)!;
+const getCall = async (app: App, callId: string) => (await app.db.get<CallRow>('SELECT * FROM calls WHERE id = ?', callId))!;
 
 /** Keeps the call's entry (channel "call") in Konversationen in step with the call. */
-export function syncMessage(app: App, c: CallRow, opts: { unread?: boolean } = {}) {
+export async function syncMessage(app: App, c: CallRow, opts: { unread?: boolean } = {}) {
   if (!c.contact_id) return;
-  const contact = getContact(app, c.location_id, c.contact_id);
+  const contact = (await getContact(app, c.location_id, c.contact_id));
   if (!contact) return;
   const { subject, body } = describe(c, contactName(contact));
-  const conv = getOrCreateConversation(app, c.location_id, c.contact_id);
+  const conv = (await getOrCreateConversation(app, c.location_id, c.contact_id));
   if (!c.message_id) {
     const mid = id();
-    app.db.insert('messages', {
+    await app.db.insert('messages', {
       id: mid,
       location_id: c.location_id,
       conversation_id: conv,
@@ -235,14 +236,14 @@ export function syncMessage(app: App, c: CallRow, opts: { unread?: boolean } = {
       user_id: c.user_id ?? null,
       created_at: c.started_at,
     });
-    app.db.run('UPDATE calls SET message_id = ? WHERE id = ?', mid, c.id);
+    await app.db.run('UPDATE calls SET message_id = ? WHERE id = ?', mid, c.id);
     c.message_id = mid;
-    app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', c.started_at, subject, conv);
+    await app.db.run('UPDATE conversations SET last_message_at = ?, last_message = ? WHERE id = ?', c.started_at, subject, conv);
   } else {
-    app.db.run('UPDATE messages SET subject = ?, body = ?, status = ?, error = ?, provider_id = ? WHERE id = ?', subject, body, c.status, c.error ?? '', c.sid ?? c.id, c.message_id);
-    app.db.run('UPDATE conversations SET last_message = ? WHERE id = ? AND last_message_at = ?', subject, conv, c.started_at);
+    await app.db.run('UPDATE messages SET subject = ?, body = ?, status = ?, error = ?, provider_id = ? WHERE id = ?', subject, body, c.status, c.error ?? '', c.sid ?? c.id, c.message_id);
+    await app.db.run('UPDATE conversations SET last_message = ? WHERE id = ? AND last_message_at = ?', subject, conv, c.started_at);
   }
-  if (opts.unread) app.db.run('UPDATE conversations SET unread = unread + 1, last_message_at = ?, last_message = ? WHERE id = ?', now(), subject, conv);
+  if (opts.unread) await app.db.run('UPDATE conversations SET unread = unread + 1, last_message_at = ?, last_message = ? WHERE id = ?', now(), subject, conv);
 }
 
 function eventData(c: CallRow) {
@@ -260,9 +261,9 @@ function eventData(c: CallRow) {
 }
 
 /** Ends a call once (later callbacks are no-ops), records it on the contact and fires the triggers. */
-export function finalizeCall(app: App, call: CallRow, status: string, patch: { duration?: number; reason?: string } = {}): boolean {
+export async function finalizeCall(app: App, call: CallRow, status: string, patch: { duration?: number; reason?: string } = {}): Promise<boolean> {
   const at = now();
-  const changed = app.db.run(
+  const changed = (await app.db.run(
     'UPDATE calls SET status = ?, ended_at = ?, updated_at = ?, duration = ?, reason = ? WHERE id = ? AND ended_at IS NULL',
     status,
     at,
@@ -270,17 +271,17 @@ export function finalizeCall(app: App, call: CallRow, status: string, patch: { d
     Math.max(0, Math.round(patch.duration ?? call.duration ?? 0)),
     patch.reason ?? call.reason ?? '',
     call.id,
-  ).changes;
+  )).changes;
   if (!changed) return false;
-  const c = getCall(app, call.id);
+  const c = (await getCall(app, call.id));
   const missed = c.direction === 'in' && !c.answered;
-  syncMessage(app, c, { unread: missed });
-  const contact = c.contact_id ? getContact(app, c.location_id, c.contact_id) : undefined;
+  await syncMessage(app, c, { unread: missed });
+  const contact = c.contact_id ? (await getContact(app, c.location_id, c.contact_id)) : undefined;
   const who = contact ? contactName(contact) : c.from_number || 'Unknown';
   if (missed) {
     if (c.contact_id) logActivity(app, c.location_id, c.contact_id, 'call.missed', `Missed call${c.reason === 'closed' ? ' (outside business hours)' : ''}`);
     app.events.emit(c.location_id, 'call.missed', eventData(c));
-    const cfg = telephonyConfig(app, c.location_id);
+    const cfg = (await telephonyConfig(app, c.location_id));
     if (cfg.s.notify_missed && c.status === 'missed') void notifyTeam(app, c.location_id, `Missed call: ${who}`, `${who} (${c.from_number || 'Number withheld'}) called.
 
 ${app.baseUrl()}/app/calls`);
@@ -294,14 +295,14 @@ ${app.baseUrl()}/app/calls`);
 }
 
 /** Stores a recording once. For an unanswered inbound call that is a voicemail. */
-function storeRecording(app: App, cfg: Config, call: CallRow, p: Record<string, string>, fromDial = false) {
+async function storeRecording(app: App, cfg: Config, call: CallRow, p: Record<string, string>, fromDial = false) {
   const rsid = p.RecordingSid ?? '';
   if (!RECORDING_SID.test(rsid) || !ACCOUNT_SID.test(cfg.accountSid)) return;
   if (p.RecordingStatus && p.RecordingStatus !== 'completed') return;
   const duration = Math.round(num(p.RecordingDuration, 0));
   if (p.RecordingDuration !== undefined && duration < 1) return;
   const url = `https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Recordings/${rsid}`;
-  const stored = app.db.run(
+  const stored = (await app.db.run(
     'UPDATE calls SET recording_sid = ?, recording_url = ?, recording_duration = ?, recording_channels = ?, updated_at = ? WHERE id = ? AND recording_sid IS NULL',
     rsid,
     url,
@@ -309,26 +310,26 @@ function storeRecording(app: App, cfg: Config, call: CallRow, p: Record<string, 
     num(p.RecordingChannels, 1) >= 2 ? 2 : 1,
     now(),
     call.id,
-  ).changes;
+  )).changes;
   if (!stored) {
-    if (duration) app.db.run('UPDATE calls SET recording_duration = ? WHERE id = ? AND COALESCE(recording_duration, 0) = 0', duration, call.id);
+    if (duration) await app.db.run('UPDATE calls SET recording_duration = ? WHERE id = ? AND COALESCE(recording_duration, 0) = 0', duration, call.id);
     return;
   }
-  const c = getCall(app, call.id);
+  const c = (await getCall(app, call.id));
   // A recorded conversation (<Dial record>) is never a voicemail, even if its callback beats the Dial action.
   if (fromDial || p.RecordingSource === 'DialVerb' || c.direction !== 'in' || c.answered) {
-    syncMessage(app, c);
+    await syncMessage(app, c);
     // Call intelligence (transcript, summary, scorecard) picks the finished recording up.
     app.events.emit(c.location_id, 'call.recorded', { contactId: c.contact_id ?? undefined, callId: c.id, voicemail: false, direction: c.direction, duration, channels: c.recording_channels });
     return;
   }
   // Voicemail: ends the call as "voicemail" (or upgrades an already missed one).
-  if (!finalizeCall(app, c, 'voicemail')) {
-    app.db.run(`UPDATE calls SET status = 'voicemail' WHERE id = ?`, c.id);
-    syncMessage(app, getCall(app, c.id));
+  if (!(await finalizeCall(app, c, 'voicemail'))) {
+    await app.db.run(`UPDATE calls SET status = 'voicemail' WHERE id = ?`, c.id);
+    await syncMessage(app, getCall(app, c.id));
   }
-  const v = getCall(app, c.id);
-  const contact = v.contact_id ? getContact(app, v.location_id, v.contact_id) : undefined;
+  const v = (await getCall(app, c.id));
+  const contact = v.contact_id ? (await getContact(app, v.location_id, v.contact_id)) : undefined;
   const who = contact ? contactName(contact) : v.from_number || 'Unknown';
   if (v.contact_id) logActivity(app, v.location_id, v.contact_id, 'call.voicemail', `Voicemail erhalten (${mmss(v.recording_duration)})`);
   app.events.emit(v.location_id, 'call.voicemail', eventData(v));
@@ -371,21 +372,21 @@ export async function twilioRequest(app: App, cfg: Pick<Config, 'accountSid' | '
 }
 
 /** Changes the list of the sub-account's own numbers in the telephony settings (a number bought or released here). */
-export function updateConfiguredNumbers(app: App, locationId: string, fn: (numbers: string[]) => string[]): void {
-  const row = parseJson(app.db.get('SELECT * FROM telephony_settings WHERE location_id = ?', locationId), ['data']);
+export async function updateConfiguredNumbers(app: App, locationId: string, fn: (numbers: string[]) => string[]): Promise<void> {
+  const row = parseJson((await app.db.get('SELECT * FROM telephony_settings WHERE location_id = ?', locationId)), ['data']);
   const data = { ...(row?.data ?? {}) } as Partial<TelephonySettings>;
   const next = uniq(fn(Array.isArray(data.numbers) ? data.numbers : []));
   data.numbers = next;
-  if (!row) app.db.insert('telephony_settings', { location_id: locationId, data, updated_at: now() });
-  else app.db.run('UPDATE telephony_settings SET data = ?, updated_at = ? WHERE location_id = ?', JSON.stringify(data), now(), locationId);
+  if (!row) await app.db.insert('telephony_settings', { location_id: locationId, data, updated_at: now() });
+  else await app.db.run('UPDATE telephony_settings SET data = ?, updated_at = ? WHERE location_id = ?', JSON.stringify(data), now(), locationId);
 }
 
 /** Whether `n` is one of the sub-account's own numbers: the configured ones, the forwarding targets and every number bought or tracked here. */
-export function isOwnNumber(app: App, locationId: string, n: string): boolean {
-  const cfg = telephonyConfig(app, locationId);
+export async function isOwnNumber(app: App, locationId: string, n: string): Promise<boolean> {
+  const cfg = (await telephonyConfig(app, locationId));
   if (cfg.numbers.includes(n) || cfg.forward.includes(n)) return true;
   try {
-    return !!app.db.get(`SELECT 1 FROM phone_numbers WHERE location_id = ? AND number = ? AND status = 'active'`, locationId, n);
+    return !!(await app.db.get(`SELECT 1 FROM phone_numbers WHERE location_id = ? AND number = ? AND status = 'active'`, locationId, n));
   } catch {
     return false; // the numbers module (and its table) is not loaded
   }
@@ -554,8 +555,8 @@ export const telephonyModule: Module = {
     const twilioApi = (cfg: Config, method: string, path: string, params?: [string, string][]) => twilioRequest(app, cfg, method, path, params);
 
     // --- settings -----------------------------------------------------------------
-    const settingsOut = (locationId: string) => {
-      const cfg = telephonyConfig(app, locationId);
+    const settingsOut = async (locationId: string) => {
+      const cfg = (await telephonyConfig(app, locationId));
       return {
         ...cfg.s,
         auth_token: cfg.ownToken ? MASK : '',
@@ -569,17 +570,17 @@ export const telephonyModule: Module = {
         webhooks: { voice: hook('voice', locationId), status: hook('voice-status', locationId) },
       };
     };
-    const saveSettings = (locationId: string, s: TelephonySettings, token?: string | null) => {
-      const cur = db.get('SELECT location_id FROM telephony_settings WHERE location_id = ?', locationId);
-      if (!cur) db.insert('telephony_settings', { location_id: locationId, data: s, updated_at: now() });
-      else db.run('UPDATE telephony_settings SET data = ?, updated_at = ? WHERE location_id = ?', JSON.stringify(s), now(), locationId);
-      if (token !== undefined) db.run('UPDATE telephony_settings SET auth_token = ? WHERE location_id = ?', token ? sealSecret(app, token) : null, locationId);
+    const saveSettings = async (locationId: string, s: TelephonySettings, token?: string | null) => {
+      const cur = (await db.get('SELECT location_id FROM telephony_settings WHERE location_id = ?', locationId));
+      if (!cur) await db.insert('telephony_settings', { location_id: locationId, data: s, updated_at: now() });
+      else await db.run('UPDATE telephony_settings SET data = ?, updated_at = ? WHERE location_id = ?', JSON.stringify(s), now(), locationId);
+      if (token !== undefined) await db.run('UPDATE telephony_settings SET auth_token = ? WHERE location_id = ?', token ? sealSecret(app, token) : null, locationId);
     };
 
     router.get('/api/telephony/settings', 'location', (ctx) => settingsOut(ctx.locationId));
-    router.put('/api/telephony/settings', 'location', (ctx) => {
+    router.put('/api/telephony/settings', 'location', async (ctx) => {
       const b = ctx.body ?? {};
-      const cur = telephonyConfig(app, ctx.locationId);
+      const cur = (await telephonyConfig(app, ctx.locationId));
       const s = cleanSettings(b, cur.s);
       const numbers = s.numbers.length ? s.numbers : cur.numbers;
       if (s.forward_to.some((n) => numbers.includes(n))) throw bad('Forwarding must not point to the Twilio number itself');
@@ -595,7 +596,7 @@ export const telephonyModule: Module = {
     });
     /** Twilio numbers of the account, to pick one and point its webhooks here. */
     router.get('/api/telephony/numbers', 'location', async (ctx) => {
-      const cfg = telephonyConfig(app, ctx.locationId);
+      const cfg = (await telephonyConfig(app, ctx.locationId));
       const j = await twilioApi(cfg, 'GET', '/IncomingPhoneNumbers.json?PageSize=100');
       return (j.incoming_phone_numbers ?? []).map((n: any) => ({
         sid: n.sid,
@@ -608,7 +609,7 @@ export const telephonyModule: Module = {
     });
     router.post('/api/telephony/numbers/:sid/connect', 'location', async (ctx) => {
       if (!NUMBER_SID.test(ctx.params.sid)) throw bad('Number unknown');
-      const cfg = telephonyConfig(app, ctx.locationId);
+      const cfg = (await telephonyConfig(app, ctx.locationId));
       const j = await twilioApi(cfg, 'POST', `/IncomingPhoneNumbers/${ctx.params.sid}.json`, [
         ['VoiceUrl', hook('voice', ctx.locationId)],
         ['VoiceMethod', 'POST'],
@@ -622,9 +623,9 @@ export const telephonyModule: Module = {
       return { ok: true, phone_number: j.phone_number, settings: settingsOut(ctx.locationId) };
     });
     router.post('/api/telephony/test-call', 'location', async (ctx) => {
-      const cfg = telephonyConfig(app, ctx.locationId);
+      const cfg = (await telephonyConfig(app, ctx.locationId));
       if (!cfg.ready) throw bad(`Still missing: ${cfg.missing.join(', ')}`);
-      const loc = app.location(ctx.locationId)!;
+      const loc = (await app.location(ctx.locationId))!;
       const j = await twilioApi(cfg, 'POST', '/Calls.json', [
         ['To', cfg.forward[0]],
         ['From', cfg.numbers[0]],
@@ -635,13 +636,13 @@ export const telephonyModule: Module = {
 
     // --- calls (click-to-call, log, recordings) --------------------------------------
     const SELECT = `SELECT c.*, k.first_name, k.last_name, k.phone AS contact_phone FROM calls c LEFT JOIN contacts k ON k.id = c.contact_id`;
-    const findCall = (locationId: string, key: string) => db.get<CallRow>(`${SELECT} WHERE c.location_id = ? AND (c.id = ? OR c.sid = ?)`, locationId, key, key);
+    const findCall = async (locationId: string, key: string) => (await db.get<CallRow>(`${SELECT} WHERE c.location_id = ? AND (c.id = ? OR c.sid = ?)`, locationId, key, key));
 
-    router.get('/api/calls/status', 'location', (ctx) => {
-      const cfg = telephonyConfig(app, ctx.locationId);
+    router.get('/api/calls/status', 'location', async (ctx) => {
+      const cfg = (await telephonyConfig(app, ctx.locationId));
       return { ready: cfg.ready, missing: cfg.missing, numbers: cfg.numbers, record_outbound: cfg.s.record_outbound };
     });
-    router.get('/api/calls', 'location', (ctx) => {
+    router.get('/api/calls', 'location', async (ctx) => {
       const where = ['c.location_id = ?'];
       const params: any[] = [ctx.locationId];
       const contact = ctx.query.get('contact_id');
@@ -653,44 +654,44 @@ export const telephonyModule: Module = {
       const q = (ctx.query.get('q') ?? '').trim();
       if (q) (where.push(`(c.from_number || ' ' || c.to_number || ' ' || COALESCE(k.first_name, '') || ' ' || COALESCE(k.last_name, '') || ' ' || c.transcription) LIKE ?`), params.push(`%${q}%`));
       const limit = Math.min(Math.max(1, num(ctx.query.get('limit'), 100)), 500);
-      const calls: Record<string, any>[] = db.all<CallRow>(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY c.started_at DESC LIMIT ?`, ...params, limit).map(callOut);
+      const calls: Record<string, any>[] = (await db.all<CallRow>(`${SELECT} WHERE ${where.join(' AND ')} ORDER BY c.started_at DESC LIMIT ?`, ...params, limit)).map(callOut);
       // Notes written during the call and the analysis (call intelligence) belong to other modules' tables – best effort.
       if (calls.length) {
         const marks = calls.map(() => '?').join(',');
         const ids = calls.map((c) => c.id);
         try {
-          const notes = new Map(db.all<{ call_id: string; n: number }>(`SELECT call_id, COUNT(*) n FROM call_notes WHERE call_id IN (${marks}) GROUP BY call_id`, ...ids).map((r) => [r.call_id, r.n]));
-          const intel = new Map(db.all<{ call_id: string; id: string; status: string }>(`SELECT call_id, id, status FROM call_intel WHERE call_id IN (${marks})`, ...ids).map((r) => [r.call_id, r]));
+          const notes = new Map((await db.all<{ call_id: string; n: number }>(`SELECT call_id, COUNT(*) n FROM call_notes WHERE call_id IN (${marks}) GROUP BY call_id`, ...ids)).map((r) => [r.call_id, r.n]));
+          const intel = new Map((await db.all<{ call_id: string; id: string; status: string }>(`SELECT call_id, id, status FROM call_intel WHERE call_id IN (${marks})`, ...ids)).map((r) => [r.call_id, r]));
           for (const c of calls) Object.assign(c, { notes_count: notes.get(c.id) ?? 0, intel_id: intel.get(c.id)?.id ?? null, intel_status: intel.get(c.id)?.status ?? null });
         } catch {
           /* the modules that own these tables are not loaded */
         }
       }
       const since = new Date(Date.now() - 30 * 864e5).toISOString();
-      const s = db.get<any>(
+      const s = (await db.get<any>(
         `SELECT COUNT(*) total, SUM(direction = 'in') inbound, SUM(direction = 'out') outbound, SUM(status = 'missed') missed, SUM(status = 'voicemail') voicemail,
            SUM(answered) answered, COALESCE(SUM(CASE WHEN answered = 1 THEN duration END), 0) talk_seconds FROM calls WHERE location_id = ? AND started_at >= ?`,
         ctx.locationId,
         since,
-      )!;
-      const stats = Object.fromEntries(Object.entries(s).map(([k, v]) => [k, Number(v ?? 0)]));
+      ))!;
+      const stats = Object.fromEntries((await asyncMap(Object.entries(s), ([k, v]) => [k, Number(v ?? 0)])));
       return { calls, stats: { ...stats, days: 30 } };
     });
-    router.get('/api/calls/:id', 'location', (ctx) => {
-      const c = findCall(ctx.locationId, ctx.params.id);
+    router.get('/api/calls/:id', 'location', async (ctx) => {
+      const c = (await findCall(ctx.locationId, ctx.params.id));
       if (!c) throw notFound();
       return callOut(c);
     });
 
     /** Click-to-call: Twilio rings your own phone first, announces the contact, then bridges the call. */
     router.post('/api/calls', 'location', async (ctx) => {
-      const cfg = telephonyConfig(app, ctx.locationId);
+      const cfg = (await telephonyConfig(app, ctx.locationId));
       if (!cfg.ready) throw bad(`Telephony has not yet been set up – the following is missing: ${cfg.missing.join(', ')} (Settings → Telephony)`);
-      const contact = getContact(app, ctx.locationId, str(ctx.body.contact_id, 'Contact', { required: true }));
+      const contact = (await getContact(app, ctx.locationId, str(ctx.body.contact_id, 'Contact', { required: true })));
       if (!contact) throw notFound('Contact not found');
       const to = normalizePhone(contact.phone);
       if (!E164.test(to)) throw bad('The contact details do not include a valid telephone number');
-      if (isOwnNumber(app, ctx.locationId, to)) throw bad('That’s a different kettle of fish');
+      if ((await isOwnNumber(app, ctx.locationId, to))) throw bad('That’s a different kettle of fish');
       const record = ctx.body.record !== undefined ? !!ctx.body.record : cfg.s.record_outbound;
       // A call the power dialer places: its rules (Nicht stören, consent, calling hours) are checked again here, on the server.
       let dialerItem: string | null = null;
@@ -720,8 +721,8 @@ export const telephonyModule: Module = {
         started_at: t,
         updated_at: t,
       };
-      db.insert('calls', row);
-      syncMessage(app, getCall(app, row.id));
+      await db.insert('calls', row);
+      await syncMessage(app, getCall(app, row.id));
       const params: [string, string][] = [
         ['To', cfg.forward[0]],
         ['From', from],
@@ -733,22 +734,22 @@ export const telephonyModule: Module = {
       ];
       try {
         const j = await twilioApi(cfg, 'POST', '/Calls.json', params);
-        db.run('UPDATE calls SET sid = ?, updated_at = ? WHERE id = ?', String(j.sid ?? '') || null, now(), row.id);
-        syncMessage(app, getCall(app, row.id));
+        await db.run('UPDATE calls SET sid = ?, updated_at = ? WHERE id = ?', String(j.sid ?? '') || null, now(), row.id);
+        await syncMessage(app, getCall(app, row.id));
       } catch (e) {
-        db.run('UPDATE calls SET error = ? WHERE id = ?', (e as Error).message.slice(0, 500), row.id);
-        finalizeCall(app, getCall(app, row.id), 'failed', { reason: 'api' });
+        await db.run('UPDATE calls SET error = ? WHERE id = ?', (e as Error).message.slice(0, 500), row.id);
+        await finalizeCall(app, getCall(app, row.id), 'failed', { reason: 'api' });
         throw e;
       }
       logActivity(app, ctx.locationId, contact.id, 'call.started', `Call initiated${ctx.user ? ` by ${ctx.user.name}` : ''}${record ? ' (with recording)' : ''}`);
-      return callOut(findCall(ctx.locationId, row.id)!);
+      return callOut((await findCall(ctx.locationId, row.id))!);
     });
 
     /** Twilio recording URLs need the account's credentials, so audio is streamed through here. */
     router.get('/api/calls/:id/recording', 'location', async (ctx) => {
-      const c = findCall(ctx.locationId, ctx.params.id);
+      const c = (await findCall(ctx.locationId, ctx.params.id));
       if (!c?.recording_sid) throw notFound('No recording');
-      const cfg = telephonyConfig(app, ctx.locationId);
+      const cfg = (await telephonyConfig(app, ctx.locationId));
       if (!RECORDING_SID.test(c.recording_sid) || !ACCOUNT_SID.test(cfg.accountSid) || !cfg.token) throw notFound('No recording');
       const range = String(ctx.req.headers.range ?? '');
       const r = await fetcher()(`https://api.twilio.com/2010-04-01/Accounts/${cfg.accountSid}/Recordings/${c.recording_sid}.mp3`, {
@@ -770,51 +771,51 @@ export const telephonyModule: Module = {
     });
     /** Deletes the recording at Twilio as well (privacy). */
     router.delete('/api/calls/:id/recording', 'location', async (ctx) => {
-      const c = findCall(ctx.locationId, ctx.params.id);
+      const c = (await findCall(ctx.locationId, ctx.params.id));
       if (!c?.recording_sid) throw notFound('No recording');
-      const cfg = telephonyConfig(app, ctx.locationId);
+      const cfg = (await telephonyConfig(app, ctx.locationId));
       try {
         await twilioApi(cfg, 'DELETE', `/Recordings/${c.recording_sid}.json`);
       } catch (e) {
         if (!String((e as Error).message).includes('404')) throw e;
       }
-      db.run(`UPDATE calls SET recording_sid = NULL, recording_url = NULL, transcription = '', updated_at = ? WHERE id = ?`, now(), c.id);
-      syncMessage(app, getCall(app, c.id));
+      await db.run(`UPDATE calls SET recording_sid = NULL, recording_url = NULL, transcription = '', updated_at = ? WHERE id = ?`, now(), c.id);
+      await syncMessage(app, getCall(app, c.id));
       return { ok: true };
     });
 
     // --- Twilio webhooks (signed) ------------------------------------------------------
-    const hookRoute = (name: string, fn: (loc: LocationRow, p: Record<string, string>, cfg: Config, query: URLSearchParams) => string) =>
-      router.post(`/hooks/twilio/${name}/:loc`, 'public', (ctx) => {
-        const loc = app.location(ctx.params.loc);
+    const hookRoute = (name: string, fn: (loc: LocationRow, p: Record<string, string>, cfg: Config, query: URLSearchParams) => Promise<string> | string) =>
+      router.post(`/hooks/twilio/${name}/:loc`, 'public', async (ctx) => {
+        const loc = (await app.location(ctx.params.loc));
         if (!loc) throw notFound();
-        const cfg = telephonyConfig(app, loc.id);
+        const cfg = (await telephonyConfig(app, loc.id));
         verifyTwilio(app, ctx, cfg.token);
         const p: Record<string, string> = {};
         for (const [k, v] of Object.entries(ctx.body ?? {})) if (typeof v === 'string') p[k] = v;
-        return text(fn(loc, p, cfg, ctx.query), 'text/xml; charset=utf-8');
+        return text(await fn(loc, p, cfg, ctx.query), 'text/xml; charset=utf-8');
       });
-    const callBySid = (loc: string, sid: string | undefined) => (sid ? db.get<CallRow>('SELECT * FROM calls WHERE location_id = ? AND sid = ?', loc, sid) : undefined);
+    const callBySid = async (loc: string, sid: string | undefined) => (sid ? (await db.get<CallRow>('SELECT * FROM calls WHERE location_id = ? AND sid = ?', loc, sid)) : undefined);
     /** Greeting + voicemail recording. An IVR branch brings its own greeting, mailbox name and `record` (a branch always records). */
-    const voicemail = (loc: LocationRow, cfg: Config, call: CallRow, o: { greeting?: string; box?: string; record?: boolean } = {}) => {
+    const voicemail = async (loc: LocationRow, cfg: Config, call: CallRow, o: { greeting?: string; box?: string; record?: boolean } = {}) => {
       const greeting = render(o.greeting || cfg.s.greeting || DEFAULT_GREETING, { location: loc });
       const record = o.record ?? cfg.s.voicemail;
       // Without voicemail the caller only hears the greeting – the call counts as missed right away.
-      if (!record) finalizeCall(app, call, 'missed');
+      if (!record) await finalizeCall(app, call, 'missed');
       const action = `${hook('voice-recording', loc.id)}${o.box ? `?box=${encodeURIComponent(o.box.slice(0, 80))}` : ''}`;
       return voicemailTwiml({ greeting, record, maxLength: cfg.s.max_length, action, transcribe: cfg.s.transcribe });
     };
     const isOpenNow = (loc: LocationRow, cfg: Config) => isOpen(cfg.s.hours_mode, cfg.s.hours, loc.timezone);
     /** Nobody took the call: the KI-Telefonagent (if it wants it), otherwise greeting + voicemail. */
-    const unanswered = (loc: LocationRow, cfg: Config, call: CallRow): string =>
-      (app.services.voiceAgent?.({ stage: 'unanswered', loc, call, open: isOpenNow(loc, cfg) } satisfies VoiceAgentInput) as string | undefined) ?? voicemail(loc, cfg, call);
+    const unanswered = async (loc: LocationRow, cfg: Config, call: CallRow): Promise<string> =>
+      ((await app.services.voiceAgent?.({ stage: 'unanswered', loc, call, open: isOpenNow(loc, cfg) } satisfies VoiceAgentInput)) as string | undefined) ?? voicemail(loc, cfg, call);
 
     /** After a <Dial> to the team: somebody picked up → the call is over and counts as answered (with the talk time). */
-    const settleDial = (call: CallRow, p: Record<string, string>): boolean => {
+    const settleDial = async (call: CallRow, p: Record<string, string>): Promise<boolean> => {
       const st = String(p.DialCallStatus ?? '');
       if (st !== 'completed' && st !== 'answered') return false;
-      db.run('UPDATE calls SET answered = 1, answered_at = COALESCE(answered_at, ?), duration = ?, updated_at = ? WHERE id = ?', now(), Math.round(num(p.DialCallDuration, 0)), now(), call.id);
-      finalizeCall(app, getCall(app, call.id), 'completed');
+      await db.run('UPDATE calls SET answered = 1, answered_at = COALESCE(answered_at, ?), duration = ?, updated_at = ? WHERE id = ?', now(), Math.round(num(p.DialCallDuration, 0)), now(), call.id);
+      await finalizeCall(app, getCall(app, call.id), 'completed');
       return true;
     };
     // What the other telephony modules (IVR, ring groups, number routing, dialer) share – see docs/telephony.md#for-developers.
@@ -824,22 +825,22 @@ export const telephonyModule: Module = {
     hookRoute('voice-announce', (_loc, _p, cfg) => twiml(say(recordNotice(cfg.s))));
 
     /** Inbound call: forward to your mobile during business hours, otherwise greeting + voicemail. */
-    hookRoute('voice', (loc, p, cfg) => {
+    hookRoute('voice', async (loc, p, cfg) => {
       const sid = p.CallSid;
       if (!sid) throw bad('CallSid is missing');
-      let call = callBySid(loc.id, sid);
+      let call = (await callBySid(loc.id, sid));
       if (!call) {
         const from = usableNumber(p.From);
         let contactId: string | null = null;
         if (from) {
           const phone = normalizePhone(from);
-          contactId = db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', loc.id, phone)?.id ?? upsertContact(app, loc.id, { phone }, { source: 'Call' }).contact.id;
+          contactId = (await db.get('SELECT id FROM contacts WHERE location_id = ? AND phone = ?', loc.id, phone))?.id ?? (await upsertContact(app, loc.id, { phone }, { source: 'Call' })).contact.id;
         }
         const t = now();
         const row: CallRow = { id: id(), location_id: loc.id, contact_id: contactId, sid, direction: 'in', from_number: from, to_number: String(p.To ?? ''), status: 'ringing', started_at: t, updated_at: t };
-        db.insert('calls', row);
-        call = getCall(app, row.id);
-        syncMessage(app, call);
+        await db.insert('calls', row);
+        call = (await getCall(app, row.id));
+        await syncMessage(app, call);
         // Campaign attribution (tracking numbers, dynamic number insertion) – a failure never stops the call.
         for (const fn of app.services.callInbound ?? []) {
           try {
@@ -848,7 +849,7 @@ export const telephonyModule: Module = {
             console.error('[telephony] callInbound:', (e as Error).message);
           }
         }
-        call = getCall(app, row.id);
+        call = (await getCall(app, row.id));
       }
       const open = isOpenNow(loc, cfg);
       // Routing by dialled number (IVR, ring group, queue …): the first hook with an answer takes the call.
@@ -856,80 +857,80 @@ export const telephonyModule: Module = {
         const out: string | undefined = route({ loc, call, cfg, open, params: p } satisfies CallRouteInput);
         if (out) return out;
       }
-      const agent: string | undefined = app.services.voiceAgent?.({ stage: 'inbound', loc, call, open } satisfies VoiceAgentInput);
+      const agent: string | undefined = (await app.services.voiceAgent?.({ stage: 'inbound', loc, call, open } satisfies VoiceAgentInput));
       if (agent) return agent;
-      const targets: DialTargets = app.services.voiceDialTargets?.({ locationId: loc.id, call, forward: cfg.forward }) ?? { numbers: cfg.forward, clients: [] };
+      const targets: DialTargets = (await app.services.voiceDialTargets?.({ locationId: loc.id, call, forward: cfg.forward })) ?? { numbers: cfg.forward, clients: [] };
       if (open && (targets.numbers.length || targets.clients.length)) {
         const announce = cfg.s.record_inbound && cfg.s.record_announce;
-        if (announce) db.run('UPDATE calls SET consent_announced = 1 WHERE id = ?', call.id);
+        if (announce) await db.run('UPDATE calls SET consent_announced = 1 WHERE id = ?', call.id);
         return dialTwiml({ ...targets, timeout: cfg.s.ring_timeout, action: hook('voice-dial', loc.id), record: cfg.s.record_inbound, recordingCallback: `${hook('voice-recording', loc.id)}?kind=dial`, announce: announce ? recordNotice(cfg.s) : undefined });
       }
-      db.run('UPDATE calls SET reason = ? WHERE id = ?', open ? 'no_forward' : 'closed', call.id);
-      return unanswered(loc, cfg, getCall(app, call.id));
+      await db.run('UPDATE calls SET reason = ? WHERE id = ?', open ? 'no_forward' : 'closed', call.id);
+      return (await unanswered(loc, cfg, (await getCall(app, call.id))));
     });
 
     /** After the <Dial>: answered → done; nobody picked up → voicemail (inbound) or end (click-to-call). */
-    hookRoute('voice-dial', (loc, p, cfg) => {
-      const call = callBySid(loc.id, p.CallSid);
+    hookRoute('voice-dial', async (loc, p, cfg) => {
+      const call = (await callBySid(loc.id, p.CallSid));
       if (!call) return hangup();
       // Parked on hold from the browser phone: the ring group ended on purpose, the call goes on.
-      if (app.services.voiceDialHeld?.(call)) return twiml('');
+      if ((await app.services.voiceDialHeld?.(call))) return twiml('');
       const st = String(p.DialCallStatus ?? '');
-      if (settleDial(call, p)) return hangup();
+      if ((await settleDial(call, p))) return hangup();
       if (call.direction === 'out') {
-        finalizeCall(app, call, ['busy', 'no-answer', 'failed', 'canceled'].includes(st) ? st : 'no-answer', { reason: 'contact' });
+        await finalizeCall(app, call, ['busy', 'no-answer', 'failed', 'canceled'].includes(st) ? st : 'no-answer', { reason: 'contact' });
         return hangup();
       }
-      db.run(`UPDATE calls SET reason = 'no_answer' WHERE id = ?`, call.id);
-      return unanswered(loc, cfg, getCall(app, call.id));
+      await db.run(`UPDATE calls SET reason = 'no_answer' WHERE id = ?`, call.id);
+      return (await unanswered(loc, cfg, (await getCall(app, call.id))));
     });
 
     /** <Record> action, recording status and transcription callbacks. */
-    hookRoute('voice-recording', (loc, p, cfg, query) => {
-      const call = callBySid(loc.id, p.CallSid);
+    hookRoute('voice-recording', async (loc, p, cfg, query) => {
+      const call = (await callBySid(loc.id, p.CallSid));
       if (!call) return hangup();
       // Voicemail of an IVR branch: which box the caller chose.
       const box = (query.get('box') ?? '').slice(0, 80);
-      if (box) db.run('UPDATE calls SET voicemail_box = ? WHERE id = ?', box, call.id);
-      storeRecording(app, cfg, getCall(app, call.id), p, query.get('kind') === 'dial');
+      if (box) await db.run('UPDATE calls SET voicemail_box = ? WHERE id = ?', box, call.id);
+      await storeRecording(app, cfg, (await getCall(app, call.id)), p, query.get('kind') === 'dial');
       if (p.TranscriptionText !== undefined && (p.TranscriptionStatus ?? 'completed') === 'completed') {
-        db.run('UPDATE calls SET transcription = ?, updated_at = ? WHERE id = ?', String(p.TranscriptionText).slice(0, 5000), now(), call.id);
-        syncMessage(app, getCall(app, call.id));
+        await db.run('UPDATE calls SET transcription = ?, updated_at = ? WHERE id = ?', String(p.TranscriptionText).slice(0, 5000), now(), call.id);
+        await syncMessage(app, (await getCall(app, call.id)));
       }
       return hangup('Thank you very much for your message. Goodbye.');
     });
 
     /** Call progress; the final status settles anything the other callbacks didn't. */
-    hookRoute('voice-status', (loc, p) => {
-      const call = callBySid(loc.id, p.CallSid);
+    hookRoute('voice-status', async (loc, p) => {
+      const call = (await callBySid(loc.id, p.CallSid));
       if (!call) return twiml('');
       const st = String(p.CallStatus ?? '');
       if (['queued', 'initiated', 'ringing', 'in-progress'].includes(st)) {
         if (!call.ended_at) {
-          db.run('UPDATE calls SET status = ?, updated_at = ? WHERE id = ?', st === 'queued' ? 'initiated' : st, now(), call.id);
-          syncMessage(app, getCall(app, call.id));
+          await db.run('UPDATE calls SET status = ?, updated_at = ? WHERE id = ?', st === 'queued' ? 'initiated' : st, now(), call.id);
+          await syncMessage(app, (await getCall(app, call.id)));
         }
         return twiml('');
       }
       if (call.ended_at) return twiml('');
       if (call.direction === 'in') {
-        finalizeCall(app, call, call.answered ? 'completed' : call.recording_sid ? 'voicemail' : 'missed', { duration: call.answered ? call.duration || num(p.CallDuration, 0) : 0 });
+        await finalizeCall(app, call, call.answered ? 'completed' : call.recording_sid ? 'voicemail' : 'missed', { duration: call.answered ? call.duration || num(p.CallDuration, 0) : 0 });
       } else if (call.answered) {
-        finalizeCall(app, call, 'completed');
+        await finalizeCall(app, call, 'completed');
       } else {
         // The Dial never ran: you didn't pick up your own phone (or hung up during the announcement).
-        finalizeCall(app, call, st === 'completed' ? 'canceled' : ['busy', 'no-answer', 'failed', 'canceled'].includes(st) ? st : 'failed', { reason: 'agent' });
+        await finalizeCall(app, call, st === 'completed' ? 'canceled' : ['busy', 'no-answer', 'failed', 'canceled'].includes(st) ? st : 'failed', { reason: 'agent' });
       }
       return twiml('');
     });
 
     // Calls whose final callback never came (e.g. no status URL on the number) are settled after Twilio's 4-hour limit.
     let lastSweep = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastSweep < 60_000) return;
       lastSweep = Date.now();
-      const stale = db.all<CallRow>('SELECT * FROM calls WHERE ended_at IS NULL AND started_at < ? LIMIT 100', new Date(Date.now() - 4 * 3600_000 - 5 * 60_000).toISOString());
-      for (const c of stale) finalizeCall(app, c, c.answered ? 'completed' : c.recording_sid ? 'voicemail' : c.direction === 'in' ? 'missed' : 'failed');
+      const stale = (await db.all<CallRow>('SELECT * FROM calls WHERE ended_at IS NULL AND started_at < ? LIMIT 100', new Date(Date.now() - 4 * 3600_000 - 5 * 60_000).toISOString()));
+      for (const c of stale) await finalizeCall(app, c, c.answered ? 'completed' : c.recording_sid ? 'voicemail' : c.direction === 'in' ? 'missed' : 'failed');
     });
   },
 };

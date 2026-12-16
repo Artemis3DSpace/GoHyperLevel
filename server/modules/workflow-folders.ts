@@ -91,11 +91,11 @@ export const workflowFoldersModule: Module = {
     const { db, router } = app;
     app.services.mcpTools = [...(app.services.mcpTools ?? []), ...TOOLS];
 
-    const foldersOf = (loc: string) => new Map(db.all<Folder>('SELECT id, name, parent_id, position FROM workflow_folders WHERE location_id = ? ORDER BY position, name', loc).map((f) => [f.id, f]));
-    const folder = (loc: string, fid: string) => db.get<Folder>('SELECT id, name, parent_id, position FROM workflow_folders WHERE id = ? AND location_id = ?', fid, loc);
-    const parentOk = (loc: string, self: string | null, parent: string | null) => {
+    const foldersOf = async (loc: string) => new Map((await db.all<Folder>('SELECT id, name, parent_id, position FROM workflow_folders WHERE location_id = ? ORDER BY position, name', loc)).map((f) => [f.id, f]));
+    const folder = async (loc: string, fid: string) => (await db.get<Folder>('SELECT id, name, parent_id, position FROM workflow_folders WHERE id = ? AND location_id = ?', fid, loc));
+    const parentOk = async (loc: string, self: string | null, parent: string | null) => {
       if (!parent) return null;
-      const all = foldersOf(loc);
+      const all = (await foldersOf(loc));
       if (!all.has(parent)) throw bad('Parent folder not found');
       const chain = ancestors(all, parent);
       if (self && chain.includes(self)) throw bad('A folder cannot be inside itself');
@@ -103,40 +103,40 @@ export const workflowFoldersModule: Module = {
       return parent;
     };
 
-    router.get('/api/workflow-folders', 'location', (ctx) =>
-      db.all(
+    router.get('/api/workflow-folders', 'location', async (ctx) =>
+      (await db.all(
         `SELECT f.id, f.name, f.parent_id, f.position, (SELECT COUNT(*) FROM workflows w WHERE w.folder_id = f.id) AS workflows
          FROM workflow_folders f WHERE f.location_id = ? ORDER BY f.position, f.name`,
         ctx.locationId,
-      ),
+      )),
     );
-    router.post('/api/workflow-folders', 'location', (ctx) => {
+    router.post('/api/workflow-folders', 'location', async (ctx) => {
       const name = str(ctx.body?.name, 'Name', { required: true, max: 80 });
-      const parent = parentOk(ctx.locationId, null, ctx.body?.parent_id ? String(ctx.body.parent_id) : null);
-      if (db.get<{ n: number }>('SELECT COUNT(*) AS n FROM workflow_folders WHERE location_id = ?', ctx.locationId)!.n >= 300) throw bad('At most 300 folders');
-      const pos = db.get<{ p: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workflow_folders WHERE location_id = ?', ctx.locationId)!.p;
+      const parent = (await parentOk(ctx.locationId, null, ctx.body?.parent_id ? String(ctx.body.parent_id) : null));
+      if ((await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM workflow_folders WHERE location_id = ?', ctx.locationId))!.n >= 300) throw bad('At most 300 folders');
+      const pos = (await db.get<{ p: number }>('SELECT COALESCE(MAX(position), -1) + 1 AS p FROM workflow_folders WHERE location_id = ?', ctx.locationId))!.p;
       const row = { id: id(), location_id: ctx.locationId, name, parent_id: parent, position: pos, created_at: now() };
-      db.insert('workflow_folders', row);
+      await db.insert('workflow_folders', row);
       return { ...row, workflows: 0 };
     });
-    router.patch('/api/workflow-folders/:id', 'location', (ctx) => {
-      const f = folder(ctx.locationId, ctx.params.id);
+    router.patch('/api/workflow-folders/:id', 'location', async (ctx) => {
+      const f = (await folder(ctx.locationId, ctx.params.id));
       if (!f) throw notFound('Folder not found');
       const patch: Record<string, unknown> = {};
       if (ctx.body?.name !== undefined) patch.name = str(ctx.body.name, 'Name', { required: true, max: 80 });
-      if (ctx.body?.parent_id !== undefined) patch.parent_id = parentOk(ctx.locationId, f.id, ctx.body.parent_id ? String(ctx.body.parent_id) : null);
+      if (ctx.body?.parent_id !== undefined) patch.parent_id = (await parentOk(ctx.locationId, f.id, ctx.body.parent_id ? String(ctx.body.parent_id) : null));
       if (ctx.body?.position !== undefined) patch.position = Math.max(0, Math.min(10_000, Math.round(Number(ctx.body.position) || 0)));
-      if (Object.keys(patch).length) db.update('workflow_folders', f.id, patch, ctx.locationId);
+      if (Object.keys(patch).length) await db.update('workflow_folders', f.id, patch, ctx.locationId);
       return folder(ctx.locationId, f.id);
     });
     // Deleting a folder keeps its workflows and sub-folders: they move up to the folder's parent.
-    router.delete('/api/workflow-folders/:id', 'location', (ctx) => {
-      const f = folder(ctx.locationId, ctx.params.id);
+    router.delete('/api/workflow-folders/:id', 'location', async (ctx) => {
+      const f = (await folder(ctx.locationId, ctx.params.id));
       if (!f) throw notFound('Folder not found');
-      db.tx(() => {
-        db.run('UPDATE workflows SET folder_id = ? WHERE folder_id = ? AND location_id = ?', f.parent_id, f.id, ctx.locationId);
-        db.run('UPDATE workflow_folders SET parent_id = ? WHERE parent_id = ? AND location_id = ?', f.parent_id, f.id, ctx.locationId);
-        db.run('DELETE FROM workflow_folders WHERE id = ?', f.id);
+      await db.tx(async () => {
+        await db.run('UPDATE workflows SET folder_id = ? WHERE folder_id = ? AND location_id = ?', f.parent_id, f.id, ctx.locationId);
+        await db.run('UPDATE workflow_folders SET parent_id = ? WHERE parent_id = ? AND location_id = ?', f.parent_id, f.id, ctx.locationId);
+        await db.run('DELETE FROM workflow_folders WHERE id = ?', f.id);
       });
       return { ok: true };
     });
@@ -146,12 +146,12 @@ export const workflowFoldersModule: Module = {
       if (!ACTIONS.includes(action)) throw bad(`Unknown action (${ACTIONS.join(', ')})`);
       const ids = bodyIds(ctx.body);
       if (!ids.length) throw bad('ids: specify the selected workflows');
-      const own = db.all<{ id: string; name: string }>(`SELECT id, name FROM workflows WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, ctx.locationId, ...ids);
+      const own = (await db.all<{ id: string; name: string }>(`SELECT id, name FROM workflows WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, ctx.locationId, ...ids));
       if (own.length !== ids.length) throw bad('Unknown workflow');
       if (action === 'move') {
         const fid = ctx.body?.folder_id ? String(ctx.body.folder_id) : null;
         if (fid && !folder(ctx.locationId, fid)) throw bad('Folder not found');
-        const n = db.run(`UPDATE workflows SET folder_id = ? WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, fid, ctx.locationId, ...ids).changes;
+        const n = (await db.run(`UPDATE workflows SET folder_id = ? WHERE location_id = ? AND id IN (${ids.map(() => '?').join(',')})`, fid, ctx.locationId, ...ids)).changes;
         return { count: n, failed: [] };
       }
       // Status and delete: through the normal routes, one by one (check, versions, undo, audit).
@@ -172,28 +172,28 @@ export const workflowFoldersModule: Module = {
     // --- snapshots: folders by name, and which workflow sits where (matched by workflow name on apply) -------------------------
     const part: SnapshotPart = {
       key: 'workflow_folders',
-      export: (_a: App, loc: string, only?: unknown) => {
+      export: async (_a: App, loc: string, only?: unknown) => {
         if (only) return [];
-        const all = foldersOf(loc);
+        const all = (await foldersOf(loc));
         const path = (fid: string | null) => ancestors(all, fid).reverse().map((x) => all.get(x)!.name);
         return [
           ...[...all.values()].map((f) => ({ type: 'folder', path: path(f.id) })),
-          ...db.all<{ name: string; folder_id: string }>('SELECT name, folder_id FROM workflows WHERE location_id = ? AND folder_id IS NOT NULL', loc).map((w) => ({ type: 'workflow', name: w.name, path: path(w.folder_id) })),
+          ...(await db.all<{ name: string; folder_id: string }>('SELECT name, folder_id FROM workflows WHERE location_id = ? AND folder_id IS NOT NULL', loc)).map((w) => ({ type: 'workflow', name: w.name, path: path(w.folder_id) })),
         ];
       },
-      apply: (_a: App, loc: string, items: Record<string, unknown>[], c: any) => {
+      apply: async (_a: App, loc: string, items: Record<string, unknown>[], c: any) => {
         const byPath = new Map<string, string>();
-        const ensure = (path: string[]): string | null => {
+        const ensure = async (path: string[]): Promise<string | null> => {
           let parent: string | null = null;
           for (let i = 0; i < Math.min(path.length, MAX_DEPTH); i++) {
             const key = JSON.stringify(path.slice(0, i + 1));
             let fid = byPath.get(key);
             if (!fid) {
               const name = String(path[i]).slice(0, 80);
-              fid = db.get<{ id: string }>(`SELECT id FROM workflow_folders WHERE location_id = ? AND name = ? AND parent_id IS ?`, loc, name, parent)?.id;
+              fid = (await db.get<{ id: string }>(`SELECT id FROM workflow_folders WHERE location_id = ? AND name = ? AND parent_id IS ?`, loc, name, parent))?.id;
               if (!fid) {
                 fid = id();
-                db.insert('workflow_folders', { id: fid, location_id: loc, name, parent_id: parent, position: 0, created_at: now() });
+                await db.insert('workflow_folders', { id: fid, location_id: loc, name, parent_id: parent, position: 0, created_at: now() });
               }
               byPath.set(key, fid);
             }
@@ -205,10 +205,10 @@ export const workflowFoldersModule: Module = {
         for (const it of items ?? []) {
           const path = Array.isArray(it.path) ? (it.path as unknown[]).map(String).filter(Boolean) : [];
           if (!path.length) continue;
-          const fid = ensure(path);
+          const fid = (await ensure(path));
           if (it.type === 'workflow' && fid) {
-            const w = db.get<{ id: string }>('SELECT id FROM workflows WHERE location_id = ? AND name = ? AND folder_id IS NULL ORDER BY created_at DESC LIMIT 1', loc, String(it.name ?? ''));
-            if (w) db.run('UPDATE workflows SET folder_id = ? WHERE id = ?', fid, w.id);
+            const w = (await db.get<{ id: string }>('SELECT id FROM workflows WHERE location_id = ? AND name = ? AND folder_id IS NULL ORDER BY created_at DESC LIMIT 1', loc, String(it.name ?? '')));
+            if (w) await db.run('UPDATE workflows SET folder_id = ? WHERE id = ?', fid, w.id);
           }
           n++;
         }

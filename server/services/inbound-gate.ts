@@ -13,14 +13,14 @@ export interface InboundInput {
   channel: string;
 }
 export interface InboundClaim {
-  archive(conversationId: string, messageId: string): void;
+  archive(conversationId: string, messageId: string): Promise<void> | void;
 }
-export type InboundGate = (input: InboundInput) => InboundClaim | null | undefined | false;
+export type InboundGate = (input: InboundInput) => Promise<InboundClaim | null | undefined | false> | InboundClaim | null | undefined | false;
 
-export function inboundGate(app: App, input: InboundInput): InboundClaim | null {
+export async function inboundGate(app: App, input: InboundInput): Promise<InboundClaim | null> {
   for (const gate of (app.services.inboundGates ?? []) as InboundGate[]) {
     try {
-      const claim = gate(input);
+      const claim = await gate(input);
       if (claim) return claim;
     } catch (e) {
       console.error('[inbound-gate]', (e as Error).message);

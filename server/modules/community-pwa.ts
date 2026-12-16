@@ -1,3 +1,4 @@
+import { asyncMap, asyncSome } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, html, text, type RawResult } from '../core/http.js';
 import { portalUrl } from '../services/courses.js';
@@ -111,48 +112,48 @@ export const communityPwaModule: Module = {
     const absPortal = (loc: string) => portalUrl(app, loc);
 
     /** Where a push leads: the hooks of the modules (DM thread, challenge …), else the post, else the group. */
-    const urlOf = (g: any, cid: string, n: { kind: string; postId?: string; commentId?: string }) => {
-      const base = absPortal(g.location_id);
+    const urlOf = async (g: any, cid: string, n: { kind: string; postId?: string; commentId?: string }) => {
+      const base = (await absPortal(g.location_id));
       const row = { id: '', kind: n.kind, post_id: n.postId ?? null, comment_id: n.commentId ?? null, group_id: g.id, contact_id: cid, location_id: g.location_id };
-      const hooked = ui.notificationTarget.map((fn) => fn({ locationId: g.location_id, base, loc: {} } as PortalCtx, row)).find(Boolean);
+      const hooked = (await asyncMap(ui.notificationTarget, (fn) => fn({ locationId: g.location_id, base, loc: {} } as PortalCtx, row))).find(Boolean);
       if (hooked) return hooked;
       const gHref = `${base}/community/g/${encodeURIComponent(g.slug)}`;
       return n.postId ? `${gHref}/p/${encodeURIComponent(n.postId)}${n.commentId ? `#c-${encodeURIComponent(n.commentId)}` : ''}` : gHref;
     };
 
-    ui.notified.push((g, ids, n) => {
+    ui.notified.push(async (g, ids, n) => {
       const pref = PUSH_KIND[n.kind];
       if (!pref || n.quiet) return; // likes, levels, badges and DMs (own path) do not push
       for (const cid of ids) {
-        if (!pushPrefs(app, g.location_id, cid)[pref]) continue;
-        fire(g.location_id, cid, n.actor ? `${n.actor} · ${g.name}` : g.name, n.text, urlOf(g, cid, n), `n-${g.id}-${n.kind}`);
+        if (!(await pushPrefs(app, g.location_id, cid))[pref]) continue;
+        fire(g.location_id, cid, n.actor ? `${n.actor} · ${g.name}` : g.name, n.text, (await urlOf(g, cid, n)), `n-${g.id}-${n.kind}`);
       }
     });
 
     // Direct messages: every message pushes (a thread's bell entry only exists once), at most one push per thread every 20 seconds.
     const lastDm = new Map<string, number>();
-    app.events.on('community.dm_received', (e) => {
+    app.events.on('community.dm_received', async (e) => {
       const d = e.data;
       if (d.toTeam || !d.contactId) return;
       const key = `${d.contactId}:${d.threadId}`;
       if (Date.now() - (lastDm.get(key) ?? 0) < 20_000) return;
       lastDm.set(key, Date.now());
       if (lastDm.size > 5000) lastDm.clear();
-      if (!pushPrefs(app, e.locationId, d.contactId).dms) return;
-      const g = db.get<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active' ORDER BY g.position LIMIT 1`, d.contactId, e.locationId);
+      if (!(await pushPrefs(app, e.locationId, d.contactId)).dms) return;
+      const g = (await db.get<any>(`SELECT g.* FROM community_groups g JOIN community_members m ON m.group_id = g.id AND m.contact_id = ? AND m.banned_at IS NULL WHERE g.location_id = ? AND g.status = 'active' ORDER BY g.position LIMIT 1`, d.contactId, e.locationId));
       if (!g) return;
-      fire(e.locationId, d.contactId, String(d.from?.name ?? 'Neue Nachricht'), String(d.message?.text ?? ''), urlOf(g, d.contactId, { kind: 'dm', postId: d.threadId }), `dm-${d.threadId}`);
+      fire(e.locationId, d.contactId, String(d.from?.name ?? 'Neue Nachricht'), String(d.message?.text ?? ''), (await urlOf(g, d.contactId, { kind: 'dm', postId: d.threadId })), `dm-${d.threadId}`);
     });
 
     // New posts for members who asked for all of them (off by default).
-    app.events.on('community.post_created', (e) => {
-      const g = e.data.groupId ? getGroup(app, e.locationId, String(e.data.groupId)) : undefined;
+    app.events.on('community.post_created', async (e) => {
+      const g = e.data.groupId ? (await getGroup(app, e.locationId, String(e.data.groupId))) : undefined;
       if (!g || !raw()) return;
-      const closed = (cid: string) => ui.closedChannels.some((fn) => fn(g as any, cid, null).has(String(e.data.channelId)));
-      const by = e.data.contactId ? db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', e.locationId, String(e.data.contactId))?.display_name : undefined;
-      for (const m of db.all<{ contact_id: string }>('SELECT m.contact_id FROM community_members m JOIN community_push_prefs p ON p.location_id = m.location_id AND p.contact_id = m.contact_id AND p.posts = 1 WHERE m.group_id = ? AND m.banned_at IS NULL', g.id)) {
-        if (m.contact_id === e.data.contactId || closed(m.contact_id)) continue;
-        fire(e.locationId, m.contact_id, g.name, `${by ?? 'Team'}: ${String(e.data.post?.title ?? 'Neuer Beitrag')}`.slice(0, 200), urlOf(g, m.contact_id, { kind: 'post', postId: String(e.data.postId) }), `post-${e.data.postId}`);
+      const closed = async (cid: string) => asyncSome(ui.closedChannels, async (fn) => (await fn(g as any, cid, null)).has(String(e.data.channelId)));
+      const by = e.data.contactId ? (await db.get<{ display_name: string }>('SELECT display_name FROM community_profiles WHERE location_id = ? AND contact_id = ?', e.locationId, String(e.data.contactId)))?.display_name : undefined;
+      for (const m of (await db.all<{ contact_id: string }>('SELECT m.contact_id FROM community_members m JOIN community_push_prefs p ON p.location_id = m.location_id AND p.contact_id = m.contact_id AND p.posts = 1 WHERE m.group_id = ? AND m.banned_at IS NULL', g.id))) {
+        if (m.contact_id === e.data.contactId || (await closed(m.contact_id))) continue;
+        await fire(e.locationId, m.contact_id, g.name, `${by ?? 'Team'}: ${String(e.data.post?.title ?? 'Neuer Beitrag')}`.slice(0, 200), (await urlOf(g, m.contact_id, { kind: 'post', postId: String(e.data.postId) })), `post-${e.data.postId}`);
       }
     });
   },

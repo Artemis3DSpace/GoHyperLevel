@@ -20,12 +20,12 @@ const CSS = `<style>
 export const coursePwaModule: Module = {
   name: 'course-pwa',
   register(app) {
-    const hasCourses = (locationId: string) => !!app.db.get(`SELECT 1 FROM courses WHERE location_id = ? AND status = 'published' LIMIT 1`, locationId);
+    const hasCourses = async (locationId: string) => !!(await app.db.get(`SELECT 1 FROM courses WHERE location_id = ? AND status = 'published' LIMIT 1`, locationId));
 
     app.services.memberAppManifest = [
       ...((app.services.memberAppManifest as unknown[] | undefined) ?? []),
-      (m: any, p: { locationId: string; base: string; name?: string; title?: string }) => {
-        if (!hasCourses(p.locationId)) return;
+      async (m: any, p: { locationId: string; base: string; name?: string; title?: string }) => {
+        if (!(await hasCourses(p.locationId))) return;
         const name = String(p.name ?? p.title ?? '').trim() || 'Members’ area';
         m.start_url = `${p.base}/?source=app`;
         m.description = `Courses and community from ${name}`;

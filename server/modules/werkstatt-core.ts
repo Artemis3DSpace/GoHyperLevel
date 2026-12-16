@@ -1,3 +1,4 @@
+import { asyncFilter, asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, type Ctx, type User } from '../core/http.js';
 import { id as newId, now } from '../core/util.js';
@@ -53,43 +54,43 @@ export const werkstattCoreModule: Module = {
       if (ctx.user?.role !== 'admin') throw new HttpError(403, 'For admins only');
     };
     const issues = () => app.services.githubIssues as { create: Function; status: Function; hasToken: (l: string) => boolean; defaultRepo: (l: string) => string } | undefined;
-    const get = (id: string): Row => {
-      const r = db.get('SELECT * FROM plugin_core WHERE id = ?', id);
+    const get = async (id: string): Promise<Row> => {
+      const r = (await db.get('SELECT * FROM plugin_core WHERE id = ?', id));
       if (!r) throw notFound('Suggestion not found');
       return r;
     };
-    const set = (id: string, patch: Row) => {
+    const set = async (id: string, patch: Row) => {
       const keys = Object.keys(patch);
-      db.run(`UPDATE plugin_core SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map((k) => (patch[k] !== null && typeof patch[k] === 'object' ? JSON.stringify(patch[k]) : patch[k])), now(), id);
+      await db.run(`UPDATE plugin_core SET ${keys.map((k) => `${k} = ?`).join(', ')}, updated_at = ? WHERE id = ?`, ...keys.map((k) => (patch[k] !== null && typeof patch[k] === 'object' ? JSON.stringify(patch[k]) : patch[k])), now(), id);
     };
-    const out = (r: Row) => {
-      const p = getPlugin(app, r.plugin_id);
+    const out = async (r: Row) => {
+      const p = (await getPlugin(app, r.plugin_id));
       return { id: r.id, plugin_id: r.plugin_id, plugin: p?.name ?? '', status: r.status, repo: r.repo, agent: r.agent, title: r.title, spec: r.spec, issue_number: r.issue_number, issue_url: r.issue_url, flag: r.flag, prs: jsonOr(r.prs, []), target_version: r.target_version, shipped_version: r.shipped_version, core_action: r.core_action, error: r.error, last_checked_at: r.last_checked_at, created_at: r.created_at, updated_at: r.updated_at, health: p ? healthOf(app, p.id) : null };
     };
 
     /** Which sub-account's GitHub token and AI budget serve the proposal: the policy's, else the support sub-account, else the current one. */
-    const githubLocation = (current: string): string => {
-      const policy = loadPolicy(app);
-      const candidates = [policy.core.location_id, loadFeedbackSettings(app).support_location_id, current].filter((x) => x && app.location(x));
+    const githubLocation = async (current: string): Promise<string> => {
+      const policy = (await loadPolicy(app));
+      const candidates = (await asyncFilter([policy.core.location_id, (await loadFeedbackSettings(app)).support_location_id, current], async (x) => x && (await app.location(x))));
       return candidates.find((l) => issues()?.hasToken(l)) ?? candidates[0] ?? current;
     };
 
     /** Whether an issue could be opened right now, and a readable hint when not (no token, no repository). */
-    const githubStatus = (current: string, repoWanted = ''): { ready: boolean; hint: string; location: string } => {
+    const githubStatus = async (current: string, repoWanted = ''): Promise<{ ready: boolean; hint: string; location: string }> => {
       const gh = issues();
-      const policy = loadPolicy(app);
-      const locId = githubLocation(current);
+      const policy = (await loadPolicy(app));
+      const locId = (await githubLocation(current));
       if (!gh) return { ready: false, location: locId, hint: 'GitHub is not available in this installation.' };
-      if (!gh.hasToken(locId)) return { ready: false, location: locId, hint: `No GitHub token has been saved yet${app.location(locId) ? ` (Sub-account “${app.location(locId)!.name}”)` : ''}: Settings → AI Tools → ‘GitHub for Codex’ → Enter token. The specification will still be generated; you can then create the issue under Workshop → Core Features.` };
+      if (!gh.hasToken(locId)) return { ready: false, location: locId, hint: `No GitHub token has been saved yet${(await app.location(locId)) ? ` (Sub-account “${(await app.location(locId))!.name}”)` : ''}: Settings → AI Tools → ‘GitHub for Codex’ → Enter token. The specification will still be generated; you can then create the issue under Workshop → Core Features.` };
       const repo = repoWanted || policy.core.repo || gh.defaultRepo?.(locId) || '';
       if (!repo) return { ready: false, location: locId, hint: 'No repository has been specified yet: Workshop → Policies → Core features → Enter ‘GitHub repository’ (owner/name). The specification will still be created.' };
       return { ready: true, location: locId, hint: '' };
     };
 
-    const issueBody = (p: PluginRow, spec: string, flag: string): { body: string; prompt: string } => {
-      const v = getVersion(app, p.market_version_id ?? p.active_version_id);
-      const wish = p.wish_id ? db.get<{ title: string }>('SELECT title FROM feedback_items WHERE id = ?', p.wish_id) : undefined;
-      const h = healthOf(app, p.id);
+    const issueBody = async (p: PluginRow, spec: string, flag: string): Promise<{ body: string; prompt: string }> => {
+      const v = (await getVersion(app, p.market_version_id ?? p.active_version_id));
+      const wish = p.wish_id ? (await db.get<{ title: string }>('SELECT title FROM feedback_items WHERE id = ?', p.wish_id)) : undefined;
+      const h = (await healthOf(app, p.id));
       const body = [
         spec,
         '---',
@@ -106,18 +107,18 @@ export const werkstattCoreModule: Module = {
 
     const createIssue = async (r: Row, current: string): Promise<{ ok: boolean; error?: string }> => {
       const gh = issues();
-      const p = getPlugin(app, r.plugin_id);
-      const ready = githubStatus(current, r.repo);
+      const p = (await getPlugin(app, r.plugin_id));
+      const ready = (await githubStatus(current, r.repo));
       if (!gh || !p || !ready.ready) {
         set(r.id, { error: '' });
         return { ok: false, error: ready.hint || 'GitHub has not been set up.' };
       }
       const locId = r.github_location_id || githubLocation(current);
-      const { body, prompt } = issueBody(p, r.spec, r.flag);
+      const { body, prompt } = (await issueBody(p, r.spec, r.flag));
       try {
-        const i = await gh.create(locId, { repo: r.repo || loadPolicy(app).core.repo || undefined, title: `[Kernfeature] ${r.title}`.slice(0, 240), body, prompt, labels: ['kernfeature', 'plugin'], agent: r.agent });
+        const i = await gh.create(locId, { repo: r.repo || (await loadPolicy(app)).core.repo || undefined, title: `[Kernfeature] ${r.title}`.slice(0, 240), body, prompt, labels: ['kernfeature', 'plugin'], agent: r.agent });
         set(r.id, { status: 'issue_open', issue_number: Number(i.number) || null, issue_url: i.url, repo: i.repo, github_location_id: locId, error: '' });
-        db.run(`UPDATE plugins SET core_status = 'proposed', updated_at = ? WHERE id = ?`, now(), p.id);
+        await db.run(`UPDATE plugins SET core_status = 'proposed', updated_at = ? WHERE id = ?`, now(), p.id);
         return { ok: true };
       } catch (e) {
         set(r.id, { error: (e as Error).message });
@@ -126,9 +127,9 @@ export const werkstattCoreModule: Module = {
     };
 
     // 'location' + adminOnly (not 'admin'): the GitHub token lives in a sub-account, so the admin's current one counts.
-    router.get('/api/werkstatt/core', 'location', (ctx) => {
+    router.get('/api/werkstatt/core', 'location', async (ctx) => {
       adminOnly(ctx);
-      return { proposals: db.all('SELECT * FROM plugin_core ORDER BY created_at DESC LIMIT 100').map(out), core: loadPolicy(app).core, github: !!issues(), github_status: githubStatus(ctx.locationId) };
+      return { proposals: (await asyncMap((await db.all('SELECT * FROM plugin_core ORDER BY created_at DESC LIMIT 100')), out)), core: (await loadPolicy(app)).core, github: !!issues(), github_status: githubStatus(ctx.locationId) };
     });
     /** For the proposal dialog: can an issue be opened with the repository typed in? */
     router.get('/api/werkstatt/core/github', 'location', (ctx) => {
@@ -138,48 +139,48 @@ export const werkstattCoreModule: Module = {
 
     router.post('/api/werkstatt/plugins/:id/core-proposal', 'location', async (ctx) => {
       adminOnly(ctx);
-      const p = getPlugin(app, ctx.params.id);
+      const p = (await getPlugin(app, ctx.params.id));
       if (!p) throw notFound('Plugin not found');
       if (p.status === 'in_core') throw bad('The plugin is already included in the core.');
-      const v = getVersion(app, p.market_version_id ?? p.active_version_id);
+      const v = (await getVersion(app, p.market_version_id ?? p.active_version_id));
       if (!v) throw bad('The plugin does not have a version number.');
-      if (db.get(`SELECT 1 FROM plugin_core WHERE plugin_id = ? AND status IN ('spec', 'issue_open', 'in_progress', 'merged')`, p.id)) throw bad('There is already a suggestion for this plugin.');
-      const policy = loadPolicy(app);
+      if ((await db.get(`SELECT 1 FROM plugin_core WHERE plugin_id = ? AND status IN ('spec', 'issue_open', 'in_progress', 'merged')`, p.id))) throw bad('There is already a suggestion for this plugin.');
+      const policy = (await loadPolicy(app));
       const agent = ctx.body?.agent === 'claude' || ctx.body?.agent === 'codex' ? ctx.body.agent : policy.core.agent;
       const repo = String(ctx.body?.repo ?? policy.core.repo ?? '').trim().replace(/^https:\/\/github\.com\//i, '').replace(/\.git$/, '');
       const targetVersion = String(ctx.body?.target_version ?? '').trim();
       if (targetVersion && !VERSION_RE.test(targetVersion)) throw bad('Please specify the target version as 0.0.25.');
       const coreAction = ctx.body?.core_action === 'retire' ? 'retire' : 'migrate';
       const run = app.services.aiRun as ((i: Record<string, unknown>) => Promise<{ text: string; usage?: any; costMicros?: number }>) | undefined;
-      const problem = (app.services.aiReady?.(ctx.locationId) as string | null | undefined) ?? (run ? null : 'The AI has not been set up.');
+      const problem = ((await app.services.aiReady?.(ctx.locationId)) as string | null | undefined) ?? (run ? null : 'The AI has not been set up.');
       if (problem) throw new HttpError(409, `The specification requires AI: ${problem}`);
-      const over = budgetProblem(app, policy, ctx.locationId, 0);
+      const over = (await budgetProblem(app, policy, ctx.locationId, 0));
       if (over) throw new HttpError(409, over);
-      const refused = gateProblem(app, ctx.locationId, 'werkstatt_spec', ctx.user ?? undefined);
+      const refused = (await gateProblem(app, ctx.locationId, 'werkstatt_spec', ctx.user ?? undefined));
       if (refused) throw new HttpError(409, refused);
-      const wish = p.wish_id ? db.get<{ title: string; body: string }>('SELECT title, body FROM feedback_items WHERE id = ?', p.wish_id) : undefined;
-      const h = healthOf(app, p.id);
+      const wish = p.wish_id ? (await db.get<{ title: string; body: string }>('SELECT title, body FROM feedback_items WHERE id = ?', p.wish_id)) : undefined;
+      const h = (await healthOf(app, p.id));
       const usage = `${h.installs} Installation(s), ${h.usage_30d} uses in 30 days, ${h.errors_7d} errors in 7 days, ${h.votes} votes, rating ${h.rating ?? 'none'} (${h.reviews}).`;
       const r = await run!({ locationId: ctx.locationId, purpose: 'werkstatt_spec', system: [{ text: SPEC_SYSTEM, cache: true }], user: specUser({ wish: wish ? `${wish.title}\n${wish.body}` : `(no wish linked) ${p.description}`, manifest: v.manifest, ui_html: v.ui_html, server_js: v.server_js, steps: v.steps, usage }), schema: SPEC_SCHEMA, maxTokens: 6000, timeoutMs: 240_000, userId: ctx.user!.id });
-      callCost(app, ctx.locationId, r);
+      await callCost(app, ctx.locationId, r);
       const parsed = parseSpec(r.text);
       if (!parsed.ok) throw new HttpError(502, `The AI did not provide a usable specification (${parsed.error}).`);
       const flag = `core.${p.slug}`.slice(0, 59);
       (app.services.flags as { define?: Function } | undefined)?.define?.(flag, { description: `Key feature from the “${p.name}” plugin` });
       const row = { id: newId(), plugin_id: p.id, status: 'spec', repo, agent, github_location_id: '', issue_number: null, issue_url: '', title: parsed.value.title, spec: parsed.value.spec, flag, prs: '[]', target_version: targetVersion, shipped_version: '', core_action: coreAction, error: '', last_checked_at: null, created_by: (ctx.user as User).id, created_at: now(), updated_at: now() };
-      db.insert('plugin_core', row);
+      await db.insert('plugin_core', row);
       const res = ctx.body?.create_issue === false ? { ok: true } : await createIssue(row, ctx.locationId);
-      return { ...out(get(row.id)), issue_error: res.ok ? '' : res.error };
+      return { ...(await out((await get(row.id)))), issue_error: res.ok ? '' : res.error };
     });
     router.post('/api/werkstatt/core/:id/issue', 'location', async (ctx) => {
       adminOnly(ctx);
-      const r = get(ctx.params.id);
+      const r = (await get(ctx.params.id));
       if (r.issue_number) throw bad('This issue already exists.');
       const res = await createIssue(r, ctx.locationId);
-      return { ...out(get(r.id)), issue_error: res.ok ? '' : res.error };
+      return { ...(await out((await get(r.id)))), issue_error: res.ok ? '' : res.error };
     });
-    router.put('/api/werkstatt/core/:id', 'admin', (ctx) => {
-      const r = get(ctx.params.id);
+    router.put('/api/werkstatt/core/:id', 'admin', async (ctx) => {
+      const r = (await get(ctx.params.id));
       const patch: Row = {};
       if (ctx.body?.target_version !== undefined) {
         const t = String(ctx.body.target_version).trim();
@@ -188,12 +189,12 @@ export const werkstattCoreModule: Module = {
       }
       if (ctx.body?.core_action !== undefined) patch.core_action = ctx.body.core_action === 'retire' ? 'retire' : 'migrate';
       if (Object.keys(patch).length) set(r.id, patch);
-      return out(get(r.id));
+      return (await out((await get(r.id))));
     });
-    router.delete('/api/werkstatt/core/:id', 'admin', (ctx) => {
-      const r = get(ctx.params.id);
-      db.run('DELETE FROM plugin_core WHERE id = ?', r.id);
-      if (!db.get('SELECT 1 FROM plugin_core WHERE plugin_id = ? AND status IN (\'spec\', \'issue_open\', \'in_progress\', \'merged\', \'shipped\')', r.plugin_id)) db.run(`UPDATE plugins SET core_status = '' WHERE id = ? AND status <> 'in_core'`, r.plugin_id);
+    router.delete('/api/werkstatt/core/:id', 'admin', async (ctx) => {
+      const r = (await get(ctx.params.id));
+      await db.run('DELETE FROM plugin_core WHERE id = ?', r.id);
+      if (!(await db.get('SELECT 1 FROM plugin_core WHERE plugin_id = ? AND status IN (\'spec\', \'issue_open\', \'in_progress\', \'merged\', \'shipped\')', r.plugin_id))) await db.run(`UPDATE plugins SET core_status = '' WHERE id = ? AND status <> 'in_core'`, r.plugin_id);
       return { ok: true };
     });
 
@@ -209,29 +210,29 @@ export const werkstattCoreModule: Module = {
       } catch (e) {
         set(r.id, { last_checked_at: now(), error: (e as Error).message });
       }
-      return get(r.id);
+      return (await get(r.id));
     };
-    router.post('/api/werkstatt/core/:id/refresh', 'admin', async (ctx) => out(await refresh(get(ctx.params.id))));
+    router.post('/api/werkstatt/core/:id/refresh', 'admin', async (ctx) => (await out(await refresh((await get(ctx.params.id))))));
 
     /** The core version shipped: the plugin is "im Kern enthalten", installs migrate (off, data kept) or retire (removed). */
-    const ship = (r: Row, version: string, action: 'migrate' | 'retire') => {
-      const p = getPlugin(app, r.plugin_id);
+    const ship = async (r: Row, version: string, action: 'migrate' | 'retire') => {
+      const p = (await getPlugin(app, r.plugin_id));
       if (!p) return;
-      const people = db.all<{ installed_by: string }>('SELECT DISTINCT installed_by FROM plugin_installs WHERE plugin_id = ? AND installed_by IS NOT NULL', p.id).map((x) => x.installed_by);
+      const people = (await db.all<{ installed_by: string }>('SELECT DISTINCT installed_by FROM plugin_installs WHERE plugin_id = ? AND installed_by IS NOT NULL', p.id)).map((x) => x.installed_by);
       if (action === 'retire') {
-        db.run('DELETE FROM plugin_installs WHERE plugin_id = ?', p.id);
-        for (const t of ['plugin_storage', 'plugin_job_state', 'plugin_created']) db.run(`DELETE FROM ${t} WHERE plugin_id = ?`, p.id);
-      } else db.run('UPDATE plugin_installs SET enabled = 0, updated_at = ? WHERE plugin_id = ?', now(), p.id);
-      db.run(`UPDATE plugins SET status = 'in_core', core_status = 'shipped', core_version = ?, updated_at = ? WHERE id = ?`, version, now(), p.id);
+        await db.run('DELETE FROM plugin_installs WHERE plugin_id = ?', p.id);
+        for (const t of ['plugin_storage', 'plugin_job_state', 'plugin_created']) await db.run(`DELETE FROM ${t} WHERE plugin_id = ?`, p.id);
+      } else await db.run('UPDATE plugin_installs SET enabled = 0, updated_at = ? WHERE plugin_id = ?', now(), p.id);
+      await db.run(`UPDATE plugins SET status = 'in_core', core_status = 'shipped', core_version = ?, updated_at = ? WHERE id = ?`, version, now(), p.id);
       set(r.id, { status: 'shipped', shipped_version: version, core_action: action });
-      if (people.length) void Promise.resolve(app.services.pushNotify?.({ userIds: people, kind: 'plugin', title: `“${p.name}” is now ${NAMES.inCore}`, body: `From version ${version} onwards, the function is a permanent feature of ${app.services.brandName?.() ?? 'HyperLevel'}.${action === 'migrate' ? ' The plugin has been disabled, but the data will be retained.' : ''}`, url: '/app/marktplatz', tag: `plugin-core-${p.id}` })).catch(() => {});
+      if (people.length) void Promise.resolve(app.services.pushNotify?.({ userIds: people, kind: 'plugin', title: `“${p.name}” is now ${NAMES.inCore}`, body: `From version ${version} onwards, the function is a permanent feature of ${(await app.services.brandName?.()) ?? 'HyperLevel'}.${action === 'migrate' ? ' The plugin has been disabled, but the data will be retained.' : ''}`, url: '/app/marktplatz', tag: `plugin-core-${p.id}` })).catch(() => {});
     };
-    router.post('/api/werkstatt/core/:id/ship', 'admin', (ctx) => {
-      const r = get(ctx.params.id);
+    router.post('/api/werkstatt/core/:id/ship', 'admin', async (ctx) => {
+      const r = (await get(ctx.params.id));
       const version = String(ctx.body?.version ?? '').trim();
       if (!VERSION_RE.test(version)) throw bad('Please specify the version as 0.0.25.');
       ship(r, version, ctx.body?.action === 'retire' ? 'retire' : 'migrate');
-      return out(get(r.id));
+      return (await out((await get(r.id))));
     });
 
     // Every half hour: ask GitHub about open proposals; a merged one with a target version ships when the app reaches it.
@@ -239,12 +240,12 @@ export const werkstattCoreModule: Module = {
     const poll = async (force = false) => {
       if (!force && Date.now() - last < 30 * 60_000) return;
       last = Date.now();
-      for (const r of db.all(`SELECT * FROM plugin_core WHERE status IN ('issue_open', 'in_progress', 'merged') ORDER BY updated_at LIMIT 20`)) {
+      for (const r of (await db.all(`SELECT * FROM plugin_core WHERE status IN ('issue_open', 'in_progress', 'merged') ORDER BY updated_at LIMIT 20`))) {
         const cur = await refresh(r);
         if (cur.status === 'merged' && cur.target_version && compareVersions(APP_VERSION, cur.target_version) >= 0) ship(cur, cur.target_version, cur.core_action === 'retire' ? 'retire' : 'migrate');
       }
     };
     app.onTick(() => poll());
-    app.services.werkstattCore = { poll, ship: (id: string, v: string, a: 'migrate' | 'retire') => ship(get(id), v, a) };
+    app.services.werkstattCore = { poll, ship: async (id: string, v: string, a: 'migrate' | 'retire') => ship((await get(id)), v, a) };
   },
 };

@@ -10,7 +10,7 @@ type TableName = readonly [string, ...string[]];
 export class PostgresOperationError extends Error {
   readonly code?: string;
   constructor(error: unknown) {
-    super('PostgreSQL operation failed');
+    super('PostgreSQL operation failed', { cause: error });
     this.name = 'PostgresOperationError';
     const cause = typeof error === 'object' && error !== null && 'cause' in error ? error.cause : error;
     if (typeof cause === 'object' && cause !== null && 'code' in cause && typeof cause.code === 'string' && /^[A-Z0-9]{5}$/.test(cause.code)) this.code = cause.code;

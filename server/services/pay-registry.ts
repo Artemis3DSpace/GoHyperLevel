@@ -1,3 +1,4 @@
+import { asyncFilter } from '../core/async.js';
 import type { App } from '../core/app.js';
 import { parseJson } from '../core/db.js';
 import { HttpError, bad } from '../core/http.js';
@@ -68,8 +69,8 @@ export interface PayProvider {
   id: string;
   label: string;
   /** What the buyer can pay with (short German labels for buttons and the settings page). */
-  methods(app: App, locationId: string): string[];
-  ready(app: App, locationId: string): boolean;
+  methods(app: App, locationId: string): Promise<string[]> | string[];
+  ready(app: App, locationId: string): Promise<boolean> | boolean;
   create(app: App, s: PaySession): Promise<{ provider_ref: string; url: string }>;
   fetch(app: App, s: PaySession): Promise<ProviderState>;
   refund(app: App, s: PaySession, amountCents: number): Promise<{ id: string }>;
@@ -79,7 +80,7 @@ export interface PayPurpose {
   /** Money arrived: `received` is what the provider booked (plus the gift-card part, which is in `s.gift_cents`). Runs once per session. */
   settle(app: App, s: PaySession, received: number): unknown;
   /** The session will not be paid any more (failed, expired, cancelled). */
-  lapse?(app: App, s: PaySession): void;
+  lapse?(app: App, s: PaySession): Promise<void> | void;
 }
 
 export interface StartInput {
@@ -124,7 +125,7 @@ export function registerPayPurpose(app: App, key: string, p: PayPurpose) {
   app.services.payPurposes = { ...(app.services.payPurposes ?? {}), [key]: p };
 }
 const purposeOf = (app: App, key: string): PayPurpose | undefined => app.services.payPurposes?.[key];
-export const readyProviders = (app: App, locationId: string): PayProvider[] => [...payProviders(app).values()].filter((p) => p.ready(app, locationId));
+export const readyProviders = async (app: App, locationId: string): Promise<PayProvider[]> => (await asyncFilter([...payProviders(app).values()], (p) => p.ready(app, locationId)));
 export const providerLabel = (app: App, id: string) => (id === GIFT_PROVIDER ? 'Gift card' : (payProviders(app).get(id)?.label ?? id));
 
 type FetchLike = (url: string, init: { method: string; headers: Record<string, string>; body?: string; signal?: AbortSignal }) => Promise<Response>;
@@ -167,8 +168,8 @@ export interface Account {
   checked_at: string | null;
 }
 
-export function accountOf(app: App, locationId: string, provider: string): Account | undefined {
-  const row = app.db.get<any>('SELECT * FROM pay_accounts WHERE location_id = ? AND provider = ?', locationId, provider);
+export async function accountOf(app: App, locationId: string, provider: string): Promise<Account | undefined> {
+  const row = (await app.db.get<any>('SELECT * FROM pay_accounts WHERE location_id = ? AND provider = ?', locationId, provider));
   if (!row) return undefined;
   let secrets: Record<string, string> = {};
   try {
@@ -179,8 +180,8 @@ export function accountOf(app: App, locationId: string, provider: string): Accou
   return { secrets, options: parseJson(row, ['options']).options ?? {}, hint: row.hint ?? '', checked_at: row.checked_at ?? null };
 }
 
-export function saveAccount(app: App, locationId: string, provider: string, a: Account) {
-  app.db.run(
+export async function saveAccount(app: App, locationId: string, provider: string, a: Account) {
+  await app.db.run(
     `INSERT INTO pay_accounts (location_id, provider, secrets, options, hint, checked_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(location_id, provider) DO UPDATE SET secrets = excluded.secrets, options = excluded.options, hint = excluded.hint, checked_at = excluded.checked_at, updated_at = excluded.updated_at`,
     locationId, provider, sealSecret(app, JSON.stringify(a.secrets)), JSON.stringify(a.options), a.hint, a.checked_at, now(),
@@ -193,15 +194,15 @@ export const secretHint = (v: string) => (v ? `${v.slice(0, Math.min(5, Math.flo
 // --- sessions ------------------------------------------------------------------------------------------------------------
 
 const JSON_COLS = ['meta'];
-export const getSession = (app: App, id: string): PaySession | undefined => (/^ps_[A-Za-z0-9_-]{10,40}$/.test(id) ? parseJson(app.db.get<PaySession>('SELECT * FROM pay_sessions WHERE id = ?', id), JSON_COLS) : undefined);
+export const getSession = async (app: App, id: string): Promise<PaySession | undefined> => (/^ps_[A-Za-z0-9_-]{10,40}$/.test(id) ? parseJson((await app.db.get<PaySession>('SELECT * FROM pay_sessions WHERE id = ?', id)), JSON_COLS) : undefined);
 /** A provider reference (order, payment, Checkout Session) → its session, also for an earlier attempt with another provider. */
-export function sessionByRef(app: App, locationId: string, provider: string, ref: string): PaySession | undefined {
-  const r = app.db.get<{ session_id: string }>('SELECT session_id FROM pay_refs WHERE provider = ? AND ref = ? AND location_id = ?', provider, ref, locationId);
+export async function sessionByRef(app: App, locationId: string, provider: string, ref: string): Promise<PaySession | undefined> {
+  const r = (await app.db.get<{ session_id: string }>('SELECT session_id FROM pay_refs WHERE provider = ? AND ref = ? AND location_id = ?', provider, ref, locationId));
   return r ? getSession(app, r.session_id) : undefined;
 }
 
 /** A new pay session; a gift card (code) pays its part right away – the rest goes to a provider. */
-export function startSession(app: App, input: StartInput): PaySession {
+export async function startSession(app: App, input: StartInput): Promise<PaySession> {
   const total = Math.round(input.amountCents);
   if (!Number.isInteger(total) || total < 0) throw bad('Ungültiger Betrag');
   if (!/^[A-Z]{3}$/.test(input.currency)) throw bad('Ungültige Währung');
@@ -230,18 +231,18 @@ export function startSession(app: App, input: StartInput): PaySession {
     paid_at: null,
     updated_at: t,
   };
-  app.db.tx(() => {
-    app.db.insert('pay_sessions', s);
+  await app.db.tx(async () => {
+    await app.db.insert('pay_sessions', s);
     if (input.giftCode) applyGift(app, s, input.giftCode);
   });
-  return getSession(app, id)!;
+  return (await getSession(app, id))!;
 }
 
 /**
  * Lets a gift card pay part (or all) of an open session. The amount is held on the card until the session is paid (committed to
  * the card's ledger) or lapses (released). A rest below the providers' minimum is avoided by taking a little less from the card.
  */
-export function applyGift(app: App, s: PaySession, code: string): PaySession {
+export async function applyGift(app: App, s: PaySession, code: string): Promise<PaySession> {
   const gc = app.services.giftCards;
   if (!gc) throw bad('Gift cards are not available');
   if (s.status !== 'open' || s.provider_ref) throw new HttpError(409, 'Payment is already in progress – the gift card can no longer be redeemed');
@@ -249,8 +250,8 @@ export function applyGift(app: App, s: PaySession, code: string): PaySession {
   gc.release(s.id);
   const held: { card_id: string; amount: number } = gc.hold(s.location_id, code, total, s.id, s.currency, MIN_CENTS);
   const rest = total - held.amount;
-  app.db.run('UPDATE pay_sessions SET gift_cents = ?, gift_card_id = ?, amount_cents = ?, updated_at = ? WHERE id = ?', held.amount, held.card_id, rest, now(), s.id);
-  return getSession(app, s.id)!;
+  await app.db.run('UPDATE pay_sessions SET gift_cents = ?, gift_card_id = ?, amount_cents = ?, updated_at = ? WHERE id = ?', held.amount, held.card_id, rest, now(), s.id);
+  return (await getSession(app, s.id))!;
 }
 
 /** Makes (or reuses) the provider's checkout page for the session and returns its address. A session paid fully by gift card settles here. */
@@ -258,7 +259,7 @@ export async function checkoutSession(app: App, s: PaySession, providerId: strin
   if (s.status === 'paid') return { url: String(s.meta.return_url ?? '/'), settled: true };
   if (s.status !== 'open' && s.status !== 'pending') throw new HttpError(409, 'Diese Zahlung ist abgeschlossen');
   if (s.amount_cents === 0) {
-    const r = settleSession(app, s, { status: 'paid', amount_cents: 0, currency: s.currency }, GIFT_PROVIDER);
+    const r = (await settleSession(app, s, { status: 'paid', amount_cents: 0, currency: s.currency }, GIFT_PROVIDER));
     await r.pending;
     return { url: String(s.meta.return_url ?? '/'), settled: true };
   }
@@ -270,9 +271,9 @@ export async function checkoutSession(app: App, s: PaySession, providerId: strin
     throw failHttp(e);
   });
   if (!made.url) throw new HttpError(502, `${p.label} hat keine Bezahlseite geliefert`);
-  app.db.tx(() => {
-    app.db.run('UPDATE pay_sessions SET provider = ?, provider_ref = ?, url = ?, updated_at = ? WHERE id = ?', providerId, made.provider_ref, made.url, now(), s.id);
-    app.db.run('INSERT OR IGNORE INTO pay_refs (provider, ref, session_id, location_id, created_at) VALUES (?, ?, ?, ?, ?)', providerId, made.provider_ref, s.id, s.location_id, now());
+  await app.db.tx(async () => {
+    await app.db.run('UPDATE pay_sessions SET provider = ?, provider_ref = ?, url = ?, updated_at = ? WHERE id = ?', providerId, made.provider_ref, made.url, now(), s.id);
+    await app.db.run('INSERT OR IGNORE INTO pay_refs (provider, ref, session_id, location_id, created_at) VALUES (?, ?, ?, ?, ?)', providerId, made.provider_ref, s.id, s.location_id, now());
   });
   return { url: made.url };
 }
@@ -281,21 +282,21 @@ export async function checkoutSession(app: App, s: PaySession, providerId: strin
  * The money arrived. Claims the session once (a retried webhook, the buyer's return and the provider's second event all end up
  * here), commits the gift-card part and runs the purpose. `pending` is the purpose's own async work (a booking), if any.
  */
-export function settleSession(app: App, s: PaySession, state: ProviderState, providerId = s.provider): { handled: string; pending?: Promise<unknown> } {
+export async function settleSession(app: App, s: PaySession, state: ProviderState, providerId = s.provider): Promise<{ handled: string; pending?: Promise<unknown> }> {
   const received = state.amount_cents ?? s.amount_cents;
   if (state.currency && state.currency.toUpperCase() !== s.currency) {
-    app.db.run(`UPDATE pay_sessions SET meta = json_set(meta, '$.mismatch', ?) WHERE id = ?`, `${centsToMoney(received, state.currency.toUpperCase())} statt ${centsToMoney(s.amount_cents, s.currency)}`, s.id);
+    await app.db.run(`UPDATE pay_sessions SET meta = json_set(meta, '$.mismatch', ?) WHERE id = ?`, `${centsToMoney(received, state.currency.toUpperCase())} statt ${centsToMoney(s.amount_cents, s.currency)}`, s.id);
   }
-  const claimed = app.db.tx(() => {
-    const n = app.db.run(
+  const claimed = (await app.db.tx(async () => {
+    const n = (await app.db.run(
       `UPDATE pay_sessions SET status = 'paid', paid_at = ?, provider = ?, capture_ref = COALESCE(NULLIF(?, ''), capture_ref), received_cents = ?, updated_at = ? WHERE id = ? AND status IN ('open', 'pending', 'failed', 'expired', 'cancelled')`,
       now(), providerId, state.capture_ref ?? '', received, now(), s.id,
-    ).changes;
+    )).changes;
     if (n && s.gift_cents > 0) app.services.giftCards?.commit(s.id, s.purpose, s.ref_id);
     return n > 0;
-  });
+  }));
   if (!claimed) return { handled: 'duplicate' };
-  const fresh = getSession(app, s.id)!;
+  const fresh = (await getSession(app, s.id))!;
   const purpose = purposeOf(app, s.purpose);
   if (!purpose) return { handled: 'no_purpose' };
   try {
@@ -303,15 +304,15 @@ export function settleSession(app: App, s: PaySession, state: ProviderState, pro
     if (r && typeof (r as Promise<unknown>).then === 'function') return { handled: 'paid', pending: (r as Promise<unknown>).catch((e) => console.error('[pay] settle', s.purpose, (e as Error).message)) };
   } catch (e) {
     // Not settled: the provider's next try (or the buyer's return) gets another go; the gift card stays committed (it is paid).
-    app.db.run(`UPDATE pay_sessions SET status = 'pending' WHERE id = ?`, s.id);
+    await app.db.run(`UPDATE pay_sessions SET status = 'pending' WHERE id = ?`, s.id);
     throw e;
   }
   return { handled: 'paid' };
 }
 
 /** The session will not be paid: the held gift card is released, the purpose is told. */
-export function lapseSession(app: App, s: PaySession, status: 'failed' | 'expired' | 'cancelled') {
-  const n = app.db.run(`UPDATE pay_sessions SET status = ?, updated_at = ? WHERE id = ? AND status IN ('open', 'pending')`, status, now(), s.id).changes;
+export async function lapseSession(app: App, s: PaySession, status: 'failed' | 'expired' | 'cancelled') {
+  const n = (await app.db.run(`UPDATE pay_sessions SET status = ?, updated_at = ? WHERE id = ? AND status IN ('open', 'pending')`, status, now(), s.id)).changes;
   if (!n) return;
   app.services.giftCards?.release(s.id);
   purposeOf(app, s.purpose)?.lapse?.(app, { ...s, status });
@@ -324,13 +325,13 @@ export async function refreshSession(app: App, s: PaySession): Promise<PaySessio
   if (!p) return s;
   const state = await p.fetch(app, s);
   await applyState(app, s, state);
-  return getSession(app, s.id)!;
+  return (await getSession(app, s.id))!;
 }
 
 /** What a provider reported, applied to the session (`providerId`: the provider of that report – an earlier attempt may be another one). */
 export async function applyState(app: App, s: PaySession, state: ProviderState, providerId = s.provider) {
-  if (state.status === 'paid') await settleSession(app, s, state, providerId).pending;
-  else if (state.status === 'pending') app.db.run(`UPDATE pay_sessions SET status = 'pending', capture_ref = COALESCE(NULLIF(?, ''), capture_ref), updated_at = ? WHERE id = ? AND status = 'open'`, state.capture_ref ?? '', now(), s.id);
+  if (state.status === 'paid') await (await settleSession(app, s, state, providerId)).pending;
+  else if (state.status === 'pending') await app.db.run(`UPDATE pay_sessions SET status = 'pending', capture_ref = COALESCE(NULLIF(?, ''), capture_ref), updated_at = ? WHERE id = ? AND status = 'open'`, state.capture_ref ?? '', now(), s.id);
   else if (state.status === 'failed' || state.status === 'expired' || state.status === 'cancelled') lapseSession(app, s, state.status);
 }
 
@@ -346,7 +347,7 @@ export async function refundSession(app: App, s: PaySession, amountCents?: numbe
   const r = await p.refund(app, s, amount).catch((e) => {
     throw failHttp(e);
   });
-  app.db.run(`UPDATE pay_sessions SET refunded_cents = refunded_cents + ?, status = CASE WHEN refunded_cents + ? >= received_cents THEN 'refunded' ELSE status END, updated_at = ? WHERE id = ?`, amount, amount, now(), s.id);
+  await app.db.run(`UPDATE pay_sessions SET refunded_cents = refunded_cents + ?, status = CASE WHEN refunded_cents + ? >= received_cents THEN 'refunded' ELSE status END, updated_at = ? WHERE id = ?`, amount, amount, now(), s.id);
   return { id: r.id, amount_cents: amount };
 }
 
@@ -377,8 +378,8 @@ export const sessionOut = (app: App, s: PaySession) => ({
  * the way) – the rules of the Stripe payments (docs/stripe.md): never more than is open, less is a part payment, every difference
  * goes to the invoice's trail and the contact's activity so a refund is not forgotten.
  */
-export function bookInvoicePayment(app: App, locationId: string, invoiceId: string, o: { amount: number; currency: string; via: string; note?: string }): string {
-  const inv = loadInvoice(app, locationId, invoiceId);
+export async function bookInvoicePayment(app: App, locationId: string, invoiceId: string, o: { amount: number; currency: string; via: string; note?: string }): Promise<string> {
+  const inv = (await loadInvoice(app, locationId, invoiceId));
   if (!inv || inv.kind !== 'invoice') return 'unknown_invoice';
   const actor: Actor = { id: null, name: `Automatik (${o.via})` };
   const money = (c: number, cur = inv.currency) => centsToMoney(c, String(cur).toUpperCase());

@@ -9,14 +9,14 @@ import { getBranding } from './agency.js';
 export const openApiModule: Module = {
   name: 'openapi',
   register(app) {
-    const brand = () => getBranding(app).name || 'HyperLevel';
-    app.router.get('/api/openapi.json', 'public', () => ({
+    const brand = async () => (await getBranding(app)).name || 'HyperLevel';
+    app.router.get('/api/openapi.json', 'public', async () => ({
       __raw: true,
       status: 200,
       headers: { 'content-type': 'application/json; charset=utf-8', 'access-control-allow-origin': '*', 'cache-control': 'public, max-age=300' },
-      body: JSON.stringify(buildOpenApi(app.baseUrl()), null, 2),
+      body: JSON.stringify(buildOpenApi((await app.baseUrl())), null, 2),
     }));
-    app.router.get('/api/docs.html', 'public', () => ({
+    app.router.get('/api/docs.html', 'public', async () => ({
       __raw: true,
       status: 200,
       headers: {
@@ -25,7 +25,7 @@ export const openApiModule: Module = {
         'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         'x-frame-options': 'DENY',
       },
-      body: renderDocsHtml(buildOpenApi(app.baseUrl()), brand()),
+      body: renderDocsHtml(buildOpenApi((await app.baseUrl())), (await brand())),
     }));
   },
 };

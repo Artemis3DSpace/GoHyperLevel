@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { parseRows } from '../core/db.js';
 import { HttpError, bad, html, notFound, str, type Ctx } from '../core/http.js';
@@ -40,28 +41,28 @@ export const socialApprovalModule: Module = {
   ],
   register(app: App) {
     const { db, router } = app;
-    const rows = (where: string, ...args: any[]): any[] => parseRows(db.all(`SELECT a.*, l.title AS link_title, l.expires_at FROM social_approvals a JOIN social_approval_links l ON l.id = a.link_id WHERE ${where} ORDER BY a.created_at`, ...args), ['integration_ids', 'upload_ids']);
+    const rows = async (where: string, ...args: any[]): Promise<any[]> => parseRows((await db.all(`SELECT a.*, l.title AS link_title, l.expires_at FROM social_approvals a JOIN social_approval_links l ON l.id = a.link_id WHERE ${where} ORDER BY a.created_at`, ...args)), ['integration_ids', 'upload_ids']);
     const out = (a: any) => ({ ...a, status_label: LABEL[a.status as Status] ?? a.status });
 
     /** Hands an approved post to the social planner; on failure the reason is kept and the post stays approved. */
     const schedule = async (a: any): Promise<void> => {
       if (!app.services.socialPost) {
-        db.run("UPDATE social_approvals SET error = ?, updated_at = ? WHERE id = ?", 'Social Planner unavailable', now(), a.id);
+        await db.run("UPDATE social_approvals SET error = ?, updated_at = ? WHERE id = ?", 'Social Planner unavailable', now(), a.id);
         return;
       }
       try {
         const future = a.publish_at && new Date(a.publish_at).getTime() > Date.now() + 120_000;
         const post = await app.services.socialPost(a.location_id, { integrationIds: a.integration_ids, content: a.content, type: future ? 'schedule' : 'draft', date: a.publish_at ?? undefined, uploadIds: a.upload_ids, source: 'Client approval' });
-        db.run("UPDATE social_approvals SET status = 'scheduled', post_id = ?, error = '', updated_at = ? WHERE id = ?", post?.id ?? null, now(), a.id);
+        await db.run("UPDATE social_approvals SET status = 'scheduled', post_id = ?, error = '', updated_at = ? WHERE id = ?", post?.id ?? null, now(), a.id);
       } catch (e) {
-        db.run('UPDATE social_approvals SET error = ?, updated_at = ? WHERE id = ?', String((e as Error).message).slice(0, 300), now(), a.id);
+        await db.run('UPDATE social_approvals SET error = ?, updated_at = ? WHERE id = ?', String((e as Error).message).slice(0, 300), now(), a.id);
       }
     };
 
     // --- team side -----------------------------------------------------------------------------------------------------------
-    router.get('/api/social-approvals', 'location', (ctx) => rows('a.location_id = ?', ctx.locationId).reverse().slice(0, 200).map(out));
+    router.get('/api/social-approvals', 'location', async (ctx) => (await rows('a.location_id = ?', ctx.locationId)).reverse().slice(0, 200).map(out));
     /** `{ title?, posts: [{ content, integration_ids, date?, upload_ids? }] }` (or one post's fields directly) → one link for all. */
-    router.post('/api/social-approvals', 'location', (ctx) => {
+    router.post('/api/social-approvals', 'location', async (ctx) => {
       if (ctx.scope === 'read') throw new HttpError(403, 'This key is read-only');
       const list: any[] = Array.isArray(ctx.body?.posts) ? ctx.body.posts : [ctx.body ?? {}];
       if (!list.length || list.length > 30) throw bad('1 to 30 posts per approval link');
@@ -74,40 +75,38 @@ export const socialApprovalModule: Module = {
       });
       const raw = token(24);
       const link = { id: id(), location_id: ctx.locationId, token_hash: sha256(raw), title: String(ctx.body?.title ?? '').trim().slice(0, 120), created_by: ctx.user?.id ?? null, created_at: now(), expires_at: new Date(Date.now() + DAYS * 864e5).toISOString() };
-      db.tx(() => {
-        db.insert('social_approval_links', link);
-        for (const p of posts) db.insert('social_approvals', { id: id(), location_id: ctx.locationId, link_id: link.id, ...p, status: 'pending', created_at: now(), updated_at: now() });
+      await db.tx(async () => {
+        await db.insert('social_approval_links', link);
+        for (const p of posts) await db.insert('social_approvals', { id: id(), location_id: ctx.locationId, link_id: link.id, ...p, status: 'pending', created_at: now(), updated_at: now() });
       });
-      return { url: `${app.baseUrl()}/social-review/${raw}`, expires_at: link.expires_at, approvals: rows('a.link_id = ?', link.id).map(out) };
+      return { url: `${app.baseUrl()}/social-review/${raw}`, expires_at: link.expires_at, approvals: (await rows('a.link_id = ?', link.id)).map(out) };
     });
     router.post('/api/social-approvals/:id/schedule', 'location', async (ctx) => {
-      const a = rows('a.id = ? AND a.location_id = ?', ctx.params.id, ctx.locationId)[0];
+      const a = (await rows('a.id = ? AND a.location_id = ?', ctx.params.id, ctx.locationId))[0];
       if (!a) throw notFound('Approval not found');
       if (a.status !== 'approved') throw bad('Only approved posts can be scheduled');
       await schedule(a);
-      return out(rows('a.id = ?', a.id)[0]);
+      return out((await rows('a.id = ?', a.id))[0]);
     });
-    router.delete('/api/social-approvals/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM social_approvals WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Approval not found');
-      db.run('DELETE FROM social_approval_links WHERE location_id = ? AND id NOT IN (SELECT link_id FROM social_approvals)', ctx.locationId);
+    router.delete('/api/social-approvals/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM social_approvals WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Approval not found');
+      await db.run('DELETE FROM social_approval_links WHERE location_id = ? AND id NOT IN (SELECT link_id FROM social_approvals)', ctx.locationId);
       return { ok: true };
     });
 
     // --- client side (no login) -------------------------------------------------------------------------------------------------
-    const linkOf = (raw: string) => {
-      const l = db.get<any>('SELECT * FROM social_approval_links WHERE token_hash = ?', sha256(String(raw ?? '')));
+    const linkOf = async (raw: string) => {
+      const l = (await db.get<any>('SELECT * FROM social_approval_links WHERE token_hash = ?', sha256(String(raw ?? ''))));
       return l && l.expires_at > now() ? l : undefined;
     };
     const fmt = (iso: string | null, tz: string) => (iso ? new Intl.DateTimeFormat('en-GB', { dateStyle: 'medium', timeStyle: 'short', timeZone: tz }).format(new Date(iso)) : 'Date TBC');
-    const reviewPage = (raw: string, l: any, notice = '') => {
-      const loc = app.location(l.location_id);
+    const reviewPage = async (raw: string, l: any, notice = '') => {
+      const loc = (await app.location(l.location_id));
       const tz = loc?.timezone || 'Europe/Berlin';
-      const items = rows('a.link_id = ?', l.id);
-      const cards = items
-        .map((a, i) => {
+      const items = (await rows('a.link_id = ?', l.id));
+      const cards = (await asyncMap(items, async (a, i) => {
           const done = a.status !== 'pending' && a.status !== 'changes';
-          const imgs = (a.upload_ids as string[])
-            .map((u) => db.get<any>("SELECT file FROM uploads WHERE id = ? AND location_id = ? AND mime LIKE 'image/%'", u, l.location_id))
+          const imgs = (await asyncMap((a.upload_ids as string[]), async (u) => (await db.get<any>("SELECT file FROM uploads WHERE id = ? AND location_id = ? AND mime LIKE 'image/%'", u, l.location_id))))
             .filter(Boolean)
             .map((u: any) => `<img src="/uploads/${escapeHtml(u.file)}" alt="Image for post ${i + 1}" style="max-width:100%;border-radius:8px;margin-top:8px">`)
             .join('');
@@ -117,7 +116,7 @@ ${a.note ? `<p class="muted">Note: ${escapeHtml(a.note)}</p>` : ''}
 ${done ? '' : `<form method="post" action="/social-review/${escapeHtml(raw)}/${escapeHtml(a.id)}">
 <label for="n-${escapeHtml(a.id)}">Note (optional)</label><textarea id="n-${escapeHtml(a.id)}" name="note" rows="2"></textarea>
 <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px"><button name="decision" value="approved">✓ Approve</button><button name="decision" value="changes" class="secondary">Request changes</button><button name="decision" value="rejected" class="secondary">Reject</button></div></form>`}</div>`;
-        })
+        }))
         .join('');
       const body = `<div class="wrap" style="max-width:640px"><h1>${escapeHtml(l.title || 'Social posts for approval')}</h1><p class="muted">${escapeHtml(loc?.name ?? '')} asks you to review these posts.</p>${notice ? `<p role="status"><strong>${escapeHtml(notice)}</strong></p>` : ''}${cards || '<p>No posts remaining open.</p>'}</div>`;
       const r = html(publicPage({ title: 'Approval', body, head: '<meta name="robots" content="noindex, nofollow">' }));
@@ -126,23 +125,23 @@ ${done ? '' : `<form method="post" action="/social-review/${escapeHtml(raw)}/${e
       return r;
     };
     const gone = () => html(publicPage({ title: 'Link expired', body: '<div class="wrap"><div class="card"><h1>Link expired</h1><p class="muted">Please ask for a new approval link.</p></div></div>' }), 404);
-    router.get('/social-review/:token', 'public', (ctx) => {
+    router.get('/social-review/:token', 'public', async (ctx) => {
       const l = linkOf(ctx.params.token);
-      return l ? reviewPage(ctx.params.token, l) : gone();
+      return l ? (await reviewPage(ctx.params.token, l)) : gone();
     });
     router.post('/social-review/:token/:id', 'public', async (ctx: Ctx) => {
-      const l = linkOf(ctx.params.token);
+      const l = (await linkOf(ctx.params.token));
       if (!l) return gone();
-      const a = rows('a.id = ? AND a.link_id = ?', ctx.params.id, l.id)[0];
-      if (!a) return reviewPage(ctx.params.token, l, 'Post not found.');
+      const a = (await rows('a.id = ? AND a.link_id = ?', ctx.params.id, l.id))[0];
+      if (!a) return (await reviewPage(ctx.params.token, l, 'Post not found.'));
       const decision = String(ctx.body?.decision ?? '') as Status;
-      if (!['approved', 'changes', 'rejected'].includes(decision)) return reviewPage(ctx.params.token, l, 'Please choose a decision.');
-      if (a.status !== 'pending' && a.status !== 'changes') return reviewPage(ctx.params.token, l, 'This post has already been decided.');
+      if (!['approved', 'changes', 'rejected'].includes(decision)) return (await reviewPage(ctx.params.token, l, 'Please choose a decision.'));
+      if (a.status !== 'pending' && a.status !== 'changes') return (await reviewPage(ctx.params.token, l, 'This post has already been decided.'));
       const note = String(ctx.body?.note ?? '').trim().slice(0, 1000);
-      db.run('UPDATE social_approvals SET status = ?, note = ?, decided_at = ?, updated_at = ? WHERE id = ?', decision, note, now(), now(), a.id);
+      await db.run('UPDATE social_approvals SET status = ?, note = ?, decided_at = ?, updated_at = ? WHERE id = ?', decision, note, now(), now(), a.id);
       app.events.emit(l.location_id, 'social.approval', { approvalId: a.id, decision, note });
       if (decision === 'approved') await schedule({ ...a, status: 'approved' });
-      return reviewPage(ctx.params.token, l, decision === 'approved' ? 'Thank you – approved.' : decision === 'changes' ? 'Thank you – we will update the post.' : 'Thank you – the post will not be published.');
+      return (await reviewPage(ctx.params.token, l, decision === 'approved' ? 'Thank you – approved.' : decision === 'changes' ? 'Thank you – we will update the post.' : 'Thank you – the post will not be published.'));
     });
 
     // --- MCP ---------------------------------------------------------------------------------------------------------------------

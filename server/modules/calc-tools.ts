@@ -158,13 +158,13 @@ export const calcToolsModule: Module = {
     // --- native app (bearer ghm_…): the same answers, read-only ------------------------------------------------------
     const loc = (ctx: any) => bodyLocation(app, ctx, ctx.query.get('location') ?? ctx.body?.location_id);
 
-    router.get('/api/mobile/calc/scenarios', 'user', (ctx) => {
-      const l = loc(ctx);
+    router.get('/api/mobile/calc/scenarios', 'user', async (ctx) => {
+      const l = (await loc(ctx));
       // Same rights as the web app: the area "Rechnungen & Produkte" and the SaaS plan.
       checkArea(app, ctx, l.id, 'payments');
       return {
         location_id: l.id,
-        scenarios: (app.services.calc.scenarios(l.id) as any[]).map((s) => ({
+        scenarios: ((await app.services.calc.scenarios(l.id)) as any[]).map((s) => ({
           id: s.id,
           name: s.name,
           note: s.note,
@@ -178,12 +178,12 @@ export const calcToolsModule: Module = {
         })),
       };
     });
-    router.post('/api/mobile/calc/scenarios/:id/run', 'user', (ctx) => {
+    router.post('/api/mobile/calc/scenarios/:id/run', 'user', async (ctx) => {
       // A calculation changes nothing: no audit entry.
       ctx.skipAfterWrite = true;
-      const l = loc(ctx);
+      const l = (await loc(ctx));
       checkArea(app, ctx, l.id, 'payments');
-      return app.services.calc.run(l.id, ctx.params.id, { customers: ctx.body?.customers, input: ctx.body?.input, sensitivity: ctx.body?.sensitivity !== false });
+      return (await app.services.calc.run(l.id, ctx.params.id, { customers: ctx.body?.customers, input: ctx.body?.input, sensitivity: ctx.body?.sensitivity !== false }));
     });
   },
 };

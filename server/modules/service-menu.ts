@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { App, Module } from '../core/app.js';
 import { HttpError, bad, html, notFound, num, str } from '../core/http.js';
 import { jsonForScript, messagePage, noscriptNotice, publicPage } from '../core/page.js';
@@ -100,23 +101,23 @@ export const serviceMenuModule: Module = {
     };
     const url = (m: any) => `${app.baseUrl()}/book/s/${m.slug}`;
     const out = (m: any) => ({ ...m, categories: parseCats(m.categories), staff_choice: !!m.staff_choice, active: !!m.active, url: url(m) });
-    const load = (locationId: string, mid: string) => db.get<any>('SELECT * FROM service_menus WHERE id = ? AND location_id = ?', mid, locationId);
+    const load = async (locationId: string, mid: string) => (await db.get<any>('SELECT * FROM service_menus WHERE id = ? AND location_id = ?', mid, locationId));
 
-    function cleanCats(locationId: string, raw: unknown): Category[] {
+    async function cleanCats(locationId: string, raw: unknown): Promise<Category[]> {
       if (!Array.isArray(raw)) throw bad('Kategorien fehlen');
       if (raw.length > MAX_CATS) throw bad(`Höchstens ${MAX_CATS} Kategorien`);
-      return raw.map((c: any, i) => {
+      return (await asyncMap(raw, async (c: any, i) => {
         if (!c || typeof c !== 'object') throw bad(`Kategorie ${i + 1}: ungültig`);
         const ids: string[] = Array.isArray(c.calendar_ids) ? [...new Set<string>(c.calendar_ids.map(String))] : [];
         if (ids.length > MAX_ITEMS) throw bad(`Kategorie ${i + 1}: höchstens ${MAX_ITEMS} Leistungen`);
-        for (const cid of ids) if (!db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', cid, locationId)) throw bad(`Kategorie ${i + 1}: Kalender „${cid}“ gibt es nicht`);
+        for (const cid of ids) if (!(await db.get('SELECT 1 FROM calendars WHERE id = ? AND location_id = ?', cid, locationId))) throw bad(`Kategorie ${i + 1}: Kalender „${cid}“ gibt es nicht`);
         return { name: str(c.name, `Kategorie ${i + 1}: Name`, { required: true, max: 80 }), calendar_ids: ids as string[] };
-      });
+      }));
     }
-    function cleanSlug(raw: unknown, except?: string): string {
+    async function cleanSlug(raw: unknown, except?: string): Promise<string> {
       const slug = String(raw ?? '').trim().toLowerCase();
       if (!SLUG.test(slug)) throw bad('Kurzname: nur a–z, 0–9 und Bindestrich (bis 60 Zeichen)');
-      if (db.get('SELECT 1 FROM service_menus WHERE slug = ? AND id != ?', slug, except ?? '')) throw new HttpError(409, 'Dieser Kurzname ist schon vergeben');
+      if ((await db.get('SELECT 1 FROM service_menus WHERE slug = ? AND id != ?', slug, except ?? ''))) throw new HttpError(409, 'Dieser Kurzname ist schon vergeben');
       return slug;
     }
     const slugify = (s: string) =>
@@ -130,20 +131,20 @@ export const serviceMenuModule: Module = {
         .replace(/^-+|-+$/g, '')
         .slice(0, 50) || 'leistungen';
 
-    router.get('/api/service-menus', 'location', (ctx) => db.all<any>('SELECT * FROM service_menus WHERE location_id = ? ORDER BY name', ctx.locationId).map(out));
-    router.get('/api/service-menus/:id', 'location', (ctx) => {
-      const m = load(ctx.locationId, ctx.params.id);
+    router.get('/api/service-menus', 'location', async (ctx) => (await db.all<any>('SELECT * FROM service_menus WHERE location_id = ? ORDER BY name', ctx.locationId)).map(out));
+    router.get('/api/service-menus/:id', 'location', async (ctx) => {
+      const m = (await load(ctx.locationId, ctx.params.id));
       if (!m) throw notFound();
       return out(m);
     });
-    router.post('/api/service-menus', 'location', (ctx) => {
+    router.post('/api/service-menus', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const name = str(b.name, 'Name', { required: true, max: 120 });
-      let slug = b.slug ? cleanSlug(b.slug) : '';
+      let slug = b.slug ? (await cleanSlug(b.slug)) : '';
       if (!slug) {
         const base = slugify(name);
         slug = base;
-        for (let i = 2; db.get('SELECT 1 FROM service_menus WHERE slug = ?', slug); i++) slug = `${base}-${i}`;
+        for (let i = 2; (await db.get('SELECT 1 FROM service_menus WHERE slug = ?', slug)); i++) slug = `${base}-${i}`;
       }
       const row = {
         id: id(),
@@ -157,11 +158,11 @@ export const serviceMenuModule: Module = {
         created_at: now(),
         updated_at: now(),
       };
-      db.insert('service_menus', row);
+      await db.insert('service_menus', row);
       return out(row);
     });
-    router.patch('/api/service-menus/:id', 'location', (ctx) => {
-      const m = load(ctx.locationId, ctx.params.id);
+    router.patch('/api/service-menus/:id', 'location', async (ctx) => {
+      const m = (await load(ctx.locationId, ctx.params.id));
       if (!m) throw notFound();
       const b = ctx.body ?? {};
       const patch: Record<string, unknown> = { updated_at: now() };
@@ -171,34 +172,31 @@ export const serviceMenuModule: Module = {
       if (b.categories !== undefined) patch.categories = JSON.stringify(cleanCats(ctx.locationId, b.categories));
       if (b.staff_choice !== undefined) patch.staff_choice = b.staff_choice ? 1 : 0;
       if (b.active !== undefined) patch.active = b.active ? 1 : 0;
-      db.update('service_menus', m.id, patch);
-      return out(load(ctx.locationId, m.id));
+      await db.update('service_menus', m.id, patch);
+      return out((await load(ctx.locationId, m.id)));
     });
-    router.delete('/api/service-menus/:id', 'location', (ctx) => {
-      const m = load(ctx.locationId, ctx.params.id);
+    router.delete('/api/service-menus/:id', 'location', async (ctx) => {
+      const m = (await load(ctx.locationId, ctx.params.id));
       if (!m) throw notFound();
-      db.run('DELETE FROM service_menus WHERE id = ?', m.id);
+      await db.run('DELETE FROM service_menus WHERE id = ?', m.id);
       return { ok: true };
     });
 
     // --- public -------------------------------------------------------------------------------------------------------------
-    const activeMenu = (slug: string) => {
-      const m = db.get<any>('SELECT * FROM service_menus WHERE slug = ? AND active = 1', slug);
+    const activeMenu = async (slug: string) => {
+      const m = (await db.get<any>('SELECT * FROM service_menus WHERE slug = ? AND active = 1', slug));
       if (!m) throw notFound('Dieses Leistungsmenü gibt es nicht (mehr)');
       return m;
     };
     /** The services of a menu: active calendars of its sub-account, with what the visitor needs to choose. */
-    function services(m: any) {
+    async function services(m: any) {
       const cats = parseCats(m.categories);
-      return cats
-        .map((c) => ({
+      return (await asyncMap(cats, async (c) => ({
           name: c.name,
-          services: c.calendar_ids
-            .map((cid) => calendarById(app, cid))
-            .filter((cal): cal is CalendarRow => !!cal && cal.location_id === m.location_id && !!cal.active)
-            .map((cal) => {
-              const cfg = getConfig(app, cal.id);
-              const team = cfg.kind === 'round_robin' && m.staff_choice && cfg.show_hosts ? membersOf(app, cal.id).map((x) => ({ id: x.user_id, name: x.name })) : [];
+          services: (await asyncMap((await asyncMap(c.calendar_ids, (cid) => calendarById(app, cid)))
+            .filter((cal): cal is CalendarRow => !!cal && cal.location_id === m.location_id && !!cal.active), async (cal) => {
+              const cfg = (await getConfig(app, cal.id));
+              const team = cfg.kind === 'round_robin' && m.staff_choice && cfg.show_hosts ? (await membersOf(app, cal.id)).map((x) => ({ id: x.user_id, name: x.name })) : [];
               return {
                 id: cal.id,
                 name: cal.name,
@@ -213,34 +211,34 @@ export const serviceMenuModule: Module = {
                 consent_text: cfg.consent_text,
                 policy_text: cfg.policy_text,
               };
-            }),
-        }))
+            })),
+        })))
         .filter((c) => c.services.length);
     }
-    const serviceOf = (m: any, cid: string) => {
+    const serviceOf = async (m: any, cid: string) => {
       const inMenu = parseCats(m.categories).some((c) => c.calendar_ids.includes(cid));
-      const cal = inMenu ? calendarById(app, cid) : undefined;
+      const cal = inMenu ? (await calendarById(app, cid)) : undefined;
       if (!cal || cal.location_id !== m.location_id || !cal.active) throw notFound('Diese Leistung gibt es hier nicht');
       return cal;
     };
-    const hostOf = (m: any, cal: CalendarRow, hostId: unknown) => {
+    const hostOf = async (m: any, cal: CalendarRow, hostId: unknown) => {
       const h = String(hostId ?? '');
       if (!h) return undefined;
-      const cfg = getConfig(app, cal.id);
-      if (!m.staff_choice || cfg.kind !== 'round_robin' || !membersOf(app, cal.id).some((x) => x.user_id === h)) throw bad('Diese Person bietet die Leistung nicht an');
+      const cfg = (await getConfig(app, cal.id));
+      if (!m.staff_choice || cfg.kind !== 'round_robin' || !(await membersOf(app, cal.id)).some((x) => x.user_id === h)) throw bad('Diese Person bietet die Leistung nicht an');
       return h;
     };
 
-    router.get('/api/public/service-menus/:slug', 'public', (ctx) => {
-      const m = activeMenu(ctx.params.slug);
-      const loc = app.location(m.location_id)!;
-      return { name: m.name, intro: m.intro, company: loc.name, categories: services(m) };
+    router.get('/api/public/service-menus/:slug', 'public', async (ctx) => {
+      const m = (await activeMenu(ctx.params.slug));
+      const loc = (await app.location(m.location_id))!;
+      return { name: m.name, intro: m.intro, company: loc.name, categories: (await services(m)) };
     });
-    router.get('/api/public/service-menus/:slug/slots', 'public', (ctx) => {
+    router.get('/api/public/service-menus/:slug/slots', 'public', async (ctx) => {
       const m = activeMenu(ctx.params.slug);
-      const cal = serviceOf(m, String(ctx.query.get('calendar_id') ?? ''));
-      const hostId = hostOf(m, cal, ctx.query.get('host_id'));
-      const cfg = getConfig(app, cal.id);
+      const cal = (await serviceOf(m, String(ctx.query.get('calendar_id') ?? '')));
+      const hostId = (await hostOf(m, cal, ctx.query.get('host_id')));
+      const cfg = (await getConfig(app, cal.id));
       const today = ymdInTz(new Date(), cal.timezone);
       const fromParam = ctx.query.get('from') ?? '';
       const from = /^\d{4}-\d\d-\d\d$/.test(fromParam) && fromParam > today ? fromParam : today;
@@ -248,19 +246,19 @@ export const serviceMenuModule: Module = {
       const out = [];
       for (let i = 0; i < days; i++) {
         const d = addDaysYmd(from, i);
-        const day = slotsOfDay(app, cal, cfg, d);
-        const slots = day ? day.slots.filter((s) => !hostId || s.hosts.includes(hostId)).map((s) => s.start) : computeSlots(cal, d, busyFor(app, cal, d));
+        const day = (await slotsOfDay(app, cal, cfg, d));
+        const slots = day ? day.slots.filter((s) => !hostId || s.hosts.includes(hostId)).map((s) => s.start) : computeSlots(cal, d, (await busyFor(app, cal, d)));
         out.push({ date: d, slots });
       }
       return { timezone: cal.timezone, duration: cal.duration, days: out };
     });
     router.post('/api/public/service-menus/:slug/book', 'public', async (ctx) => {
-      const m = activeMenu(ctx.params.slug);
+      const m = (await activeMenu(ctx.params.slug));
       const b = ctx.body ?? {};
       if (String(b.website ?? '').trim()) throw bad('Das hat nicht geklappt – bitte noch einmal versuchen');
       if (throttled(ctx.ip)) throw new HttpError(429, 'Zu viele Buchungsversuche – bitte in ein paar Minuten noch einmal');
-      const cal = serviceOf(m, String(b.calendar_id ?? ''));
-      const hostId = hostOf(m, cal, b.host_id);
+      const cal = (await serviceOf(m, String(b.calendar_id ?? '')));
+      const hostId = (await hostOf(m, cal, b.host_id));
       const r = await bookTeam(
         app,
         cal,
@@ -272,10 +270,10 @@ export const serviceMenuModule: Module = {
       throw bad('Diese Leistung ist ausgebucht');
     });
 
-    router.get('/book/s/:slug', 'public', (ctx) => {
-      const m = db.get<any>('SELECT * FROM service_menus WHERE slug = ? AND active = 1', ctx.params.slug);
+    router.get('/book/s/:slug', 'public', async (ctx) => {
+      const m = (await db.get<any>('SELECT * FROM service_menus WHERE slug = ? AND active = 1', ctx.params.slug));
       if (!m) return html(messagePage('Nicht gefunden', 'Dieses Leistungsmenü gibt es nicht (mehr).'), 404);
-      const loc = app.location(m.location_id)!;
+      const loc = (await app.location(m.location_id))!;
       return html(menuPage(m, loc, ctx.query.get('embed') === '1'));
     });
 

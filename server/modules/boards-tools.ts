@@ -147,15 +147,15 @@ export const boardsToolsModule: Module = {
     // --- native app (bearer ghm_…): read only --------------------------------------------------------------------------------
     const B = () => app.services.boards as any;
     /** Loads a board the way the web app would for this person, in the sub-account the app names. */
-    const open = (ctx: Ctx) => {
-      const l = bodyLocation(app, ctx, ctx.query.get('location'));
+    const open = async (ctx: Ctx) => {
+      const l = (await bodyLocation(app, ctx, ctx.query.get('location')));
       checkArea(app, ctx, l.id, 'dashboard');
       const c: Ctx = { ...ctx, locationId: l.id };
       return { l, c, ...(B().load(c, ctx.params.id, 'view') as { board: BoardRow; access: string }) };
     };
 
-    router.get('/api/mobile/boards', 'user', (ctx) => {
-      const locs = scope(app, ctx, 'dashboard', { strict: false });
+    router.get('/api/mobile/boards', 'user', async (ctx) => {
+      const locs = (await scope(app, ctx, 'dashboard', { strict: false }));
       const out: Record<string, unknown>[] = [];
       for (const l of locs) {
         const c: Ctx = { ...ctx, locationId: l.id };
@@ -166,8 +166,8 @@ export const boardsToolsModule: Module = {
       }
       return { boards: out };
     });
-    router.get('/api/mobile/boards/:id', 'user', (ctx) => {
-      const { l, c, board, access } = open(ctx);
+    router.get('/api/mobile/boards/:id', 'user', async (ctx) => {
+      const { l, c, board, access } = (await open(ctx));
       const spec = parseSpec(board.spec);
       return {
         id: board.id,
@@ -187,7 +187,7 @@ export const boardsToolsModule: Module = {
       };
     });
     router.get('/api/mobile/boards/:id/data', 'user', async (ctx) => {
-      const { c, board } = open(ctx);
+      const { c, board } = (await open(ctx));
       ctx.skipAfterWrite = true;
       const ids = String(ctx.query.get('ids') ?? '').split(',').filter(Boolean).slice(0, LIMITS.widgets);
       const data = await B().data(c, board, ids.length ? ids : undefined);

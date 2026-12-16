@@ -60,14 +60,14 @@ export function connectionOut(c: any) {
   return { ...rest, needs_reconnect: c.status === 'error' && /neu verbinden/.test(c.last_error ?? '') };
 }
 
-function savedClients(app: App): Record<string, any> {
-  const row = app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'oauth_clients');
+async function savedClients(app: App): Promise<Record<string, any>> {
+  const row = (await app.db.get('SELECT value FROM agency_settings WHERE key = ?', 'oauth_clients'));
   return row ? JSON.parse(row.value) : {};
 }
 
 /** The agency's OAuth app for a provider (saved settings first, then environment), or null. */
-export function clientConfig(app: App, provider: Provider): ClientConfig | null {
-  const s = savedClients(app)[provider] ?? {};
+export async function clientConfig(app: App, provider: Provider): Promise<ClientConfig | null> {
+  const s = (await savedClients(app))[provider] ?? {};
   const env = provider === 'google' ? { id: process.env.PGHL_GOOGLE_CLIENT_ID, secret: process.env.PGHL_GOOGLE_CLIENT_SECRET } : { id: process.env.PGHL_MS_CLIENT_ID, secret: process.env.PGHL_MS_CLIENT_SECRET };
   const client_id = s.client_id || env.id || '';
   let client_secret = env.secret || '';
@@ -83,9 +83,9 @@ export function clientConfig(app: App, provider: Provider): ClientConfig | null 
 }
 
 /** Origins the app is reached on (main address + live agency domain): each needs its redirect URI registered. */
-function origins(app: App): string[] {
+async function origins(app: App): Promise<string[]> {
   const list = [app.config.baseUrl.replace(/\/$/, '')];
-  const pub = app.services.publicBaseUrl?.();
+  const pub = (await app.services.publicBaseUrl?.());
   if (pub) list.push(String(pub).replace(/\/$/, ''));
   return [...new Set(list)];
 }
@@ -126,29 +126,29 @@ export const oauthConnectModule: Module = {
   register(app) {
     const { db, router } = app;
     const fetcher = (): typeof fetch => app.services.oauthFetch ?? fetch;
-    const get = (cid: string) => parseJson(db.get('SELECT * FROM oauth_connections WHERE id = ?', cid), ['settings', 'state']) as (OAuthConnection & { access_token: string | null; refresh_token: string | null; expires_at: string | null }) | undefined;
+    const get = async (cid: string) => parseJson((await db.get('SELECT * FROM oauth_connections WHERE id = ?', cid)), ['settings', 'state']) as (OAuthConnection & { access_token: string | null; refresh_token: string | null; expires_at: string | null }) | undefined;
 
     // --- tokens ------------------------------------------------------------------
     const inflight = new Map<string, Promise<string>>();
-    const markError = (cid: string, msg: string) => db.run('UPDATE oauth_connections SET status = ?, last_error = ?, updated_at = ? WHERE id = ?', 'error', msg.slice(0, 500), now(), cid);
+    const markError = async (cid: string, msg: string) => (await db.run('UPDATE oauth_connections SET status = ?, last_error = ?, updated_at = ? WHERE id = ?', 'error', msg.slice(0, 500), now(), cid));
 
     /** A valid access token; refreshes (once at a time) when it is about to expire or `force` is set. */
     async function accessToken(cid: string, force = false): Promise<string> {
-      const c = get(cid);
+      const c = (await get(cid));
       if (!c) throw new OAuthError('Verbindung nicht gefunden', 'invalid_grant');
       if (!force && c.access_token && c.expires_at && Date.parse(c.expires_at) - Date.now() > 60_000) return openSecret(app, c.access_token);
-      const running = inflight.get(cid);
+      const running = (await inflight.get(cid));
       if (running) return running;
       const p = (async () => {
         if (!c.refresh_token) {
-          markError(cid, `${PROVIDER_LABEL[c.provider]}: Zugriff abgelaufen – bitte neu verbinden`);
+          await markError(cid, `${PROVIDER_LABEL[c.provider]}: Zugriff abgelaufen – bitte neu verbinden`);
           throw new OAuthError('Zugriff abgelaufen – bitte neu verbinden', 'invalid_grant');
         }
-        const cfg = clientConfig(app, c.provider);
+        const cfg = (await clientConfig(app, c.provider));
         if (!cfg) throw new OAuthError(`Die ${PROVIDER_LABEL[c.provider]}-App der Agentur fehlt (Agentur → Integrationen)`, 'invalid_client');
         try {
           const t = await refreshTokens(fetcher(), c.provider, cfg, { refreshToken: openSecret(app, c.refresh_token), scopes: scopesFor(c.provider, c.purpose) });
-          db.run(
+          await db.run(
             `UPDATE oauth_connections SET access_token = ?, expires_at = ?, refresh_token = COALESCE(?, refresh_token), status = 'ok', last_error = NULL, updated_at = ? WHERE id = ?`,
             sealSecret(app, t.access_token),
             new Date(Date.now() + t.expires_in * 1000).toISOString(),
@@ -158,7 +158,7 @@ export const oauthConnectModule: Module = {
           );
           return t.access_token;
         } catch (e) {
-          if (e instanceof OAuthError && e.needsReconnect) markError(cid, `${PROVIDER_LABEL[c.provider]}: Zugriff abgelaufen oder entzogen – bitte neu verbinden`);
+          if (e instanceof OAuthError && e.needsReconnect) await markError(cid, `${PROVIDER_LABEL[c.provider]}: Zugriff abgelaufen oder entzogen – bitte neu verbinden`);
           throw e;
         }
       })().finally(() => inflight.delete(cid));
@@ -171,17 +171,17 @@ export const oauthConnectModule: Module = {
       get,
       fetcher,
       markError,
-      clearError: (cid: string) => db.run(`UPDATE oauth_connections SET status = 'ok', last_error = NULL WHERE id = ? AND status = 'error' AND last_error NOT LIKE '%neu verbinden%'`, cid),
-      configured: (p: Provider) => !!clientConfig(app, p),
+      clearError: async (cid: string) => (await db.run(`UPDATE oauth_connections SET status = 'ok', last_error = NULL WHERE id = ? AND status = 'error' AND last_error NOT LIKE '%neu verbinden%'`, cid)),
+      configured: async (p: Provider) => !!(await clientConfig(app, p)),
       /** The Business Profile connection of a sub-account (Google), if any. */
-      business: (locationId: string) => parseJson(db.get(`SELECT * FROM oauth_connections WHERE purpose = 'business' AND provider = 'google' AND location_id = ?`, locationId), ['settings', 'state']) as OAuthConnection | undefined,
-      setSettings: (cid: string, settings: Record<string, any>) => db.run('UPDATE oauth_connections SET settings = ?, updated_at = ? WHERE id = ?', JSON.stringify(settings), now(), cid),
-      setState: (cid: string, state: Record<string, any>) => db.run('UPDATE oauth_connections SET state = ? WHERE id = ?', JSON.stringify(state), cid),
+      business: async (locationId: string) => parseJson((await db.get(`SELECT * FROM oauth_connections WHERE purpose = 'business' AND provider = 'google' AND location_id = ?`, locationId)), ['settings', 'state']) as OAuthConnection | undefined,
+      setSettings: async (cid: string, settings: Record<string, any>) => (await db.run('UPDATE oauth_connections SET settings = ?, updated_at = ? WHERE id = ?', JSON.stringify(settings), now(), cid)),
+      setState: async (cid: string, state: Record<string, any>) => (await db.run('UPDATE oauth_connections SET state = ? WHERE id = ?', JSON.stringify(state), cid)),
     };
 
     // --- agency: OAuth apps ---------------------------------------------------------
-    const clientsOut = () => {
-      const s = savedClients(app);
+    const clientsOut = async () => {
+      const s = (await savedClients(app));
       const out: Record<string, any> = {};
       for (const p of PROVIDERS) {
         const saved = s[p] ?? {};
@@ -192,17 +192,17 @@ export const oauthConnectModule: Module = {
           client_secret: saved.client_secret || envSecret ? MASK : '',
           secret_set: !!(saved.client_secret || envSecret),
           from_env: !saved.client_id && !!envId,
-          configured: !!clientConfig(app, p),
-          redirect_uris: origins(app).map((o) => redirectUriFor(o, p)),
+          configured: !!(await clientConfig(app, p)),
+          redirect_uris: (await origins(app)).map((o) => redirectUriFor(o, p)),
           ...(p === 'microsoft' ? { tenant: saved.tenant || process.env.PGHL_MS_TENANT || 'common' } : {}),
         };
       }
-      out.connections = db.all(`SELECT provider, purpose, COUNT(*) AS n FROM oauth_connections GROUP BY provider, purpose`);
+      out.connections = (await db.all(`SELECT provider, purpose, COUNT(*) AS n FROM oauth_connections GROUP BY provider, purpose`));
       return out;
     };
-    router.get('/api/agency/oauth', 'admin', () => clientsOut());
-    router.put('/api/agency/oauth', 'admin', (ctx) => {
-      const cur = savedClients(app);
+    router.get('/api/agency/oauth', 'admin', async () => (await clientsOut()));
+    router.put('/api/agency/oauth', 'admin', async (ctx) => {
+      const cur = (await savedClients(app));
       const next: Record<string, any> = { ...cur };
       for (const p of PROVIDERS) {
         const b = ctx.body?.[p];
@@ -223,14 +223,14 @@ export const oauthConnectModule: Module = {
         }
         next[p] = row;
       }
-      db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'oauth_clients', JSON.stringify(next));
-      return clientsOut();
+      await db.run('INSERT INTO agency_settings (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value', 'oauth_clients', JSON.stringify(next));
+      return (await clientsOut());
     });
 
-    router.get('/api/oauth/providers', 'user', () => ({ google: !!clientConfig(app, 'google'), microsoft: !!clientConfig(app, 'microsoft') }));
+    router.get('/api/oauth/providers', 'user', async () => ({ google: !!(await clientConfig(app, 'google')), microsoft: !!(await clientConfig(app, 'microsoft')) }));
 
     // --- connect -----------------------------------------------------------------------
-    router.post('/api/oauth/start', 'user', (ctx) => {
+    router.post('/api/oauth/start', 'user', async (ctx) => {
       const provider = String(ctx.body.provider ?? '') as Provider;
       const purpose = String(ctx.body.purpose ?? 'calendar') as Purpose;
       if (!PROVIDERS.includes(provider)) throw bad('Unbekannter Anbieter');
@@ -241,19 +241,19 @@ export const oauthConnectModule: Module = {
       let locationId: string | null = null;
       if (purpose === 'business') {
         locationId = str(ctx.body.location_id ?? ctx.req.headers['x-location-id'], 'Sub-Account', { required: true });
-        if (!app.location(locationId)) throw notFound('Sub-Account nicht gefunden');
+        if (!(await app.location(locationId))) throw notFound('Sub-Account nicht gefunden');
         if (!canManageLocation(ctx.user, locationId)) throw new HttpError(403, 'Kein Zugriff auf die Einstellungen dieses Sub-Accounts');
       }
-      const cfg = clientConfig(app, provider);
+      const cfg = (await clientConfig(app, provider));
       if (!cfg) throw new HttpError(409, `Die Agentur hat noch keine ${PROVIDER_LABEL[provider]}-App hinterlegt (Agentur → Integrationen)`);
       // Come back on the address the user is signed in on (main address or agency domain).
       const host = String(ctx.req.headers.host ?? '').toLowerCase();
-      const origin = origins(app).find((o) => new URL(o).host === host) ?? app.baseUrl();
+      const origin = (await origins(app)).find((o) => new URL(o).host === host) ?? (await app.baseUrl());
       const redirectUri = redirectUriFor(origin, provider);
       const nonce = token(18);
       const { verifier, challenge } = pkcePair();
-      db.run('DELETE FROM oauth_pending WHERE expires_at < ?', now());
-      db.insert('oauth_pending', {
+      await db.run('DELETE FROM oauth_pending WHERE expires_at < ?', now());
+      await db.insert('oauth_pending', {
         nonce,
         provider,
         purpose,
@@ -274,7 +274,7 @@ export const oauthConnectModule: Module = {
       const provider = ctx.params.provider as Provider;
       if (!PROVIDERS.includes(provider)) throw notFound();
       const sid = ctx.cookies[SESSION_COOKIE];
-      const user = sid ? db.get(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now()) : undefined;
+      const user = sid ? (await db.get(`SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?`, sha256(sid), now())) : undefined;
       if (!user) return html(messagePage('Nicht angemeldet', 'Bitte zuerst anmelden und dann noch einmal verbinden.'), 401);
       let payload;
       try {
@@ -283,8 +283,8 @@ export const oauthConnectModule: Module = {
       } catch (e) {
         return html(messagePage('Verbinden fehlgeschlagen', (e as Error).message), 400);
       }
-      const pending = db.get('SELECT * FROM oauth_pending WHERE nonce = ?', payload.n);
-      db.run('DELETE FROM oauth_pending WHERE nonce = ?', payload.n);
+      const pending = (await db.get('SELECT * FROM oauth_pending WHERE nonce = ?', payload.n));
+      await db.run('DELETE FROM oauth_pending WHERE nonce = ?', payload.n);
       const purpose = payload.k;
       const returnTo = RETURN_TO[purpose] ?? '/app';
       if (!pending || pending.user_id !== user.id || pending.provider !== provider || Date.parse(pending.expires_at) < Date.now()) {
@@ -299,7 +299,7 @@ export const oauthConnectModule: Module = {
       }
       const code = String(ctx.query.get('code') ?? '');
       if (!code) return back(returnTo, { oauth: 'error', msg: 'Kein Code erhalten' });
-      const cfg = clientConfig(app, provider);
+      const cfg = (await clientConfig(app, provider));
       if (!cfg) return back(returnTo, { oauth: 'error', msg: `Die ${PROVIDER_LABEL[provider]}-App der Agentur fehlt` });
       try {
         const t = await exchangeCode(fetcher(), provider, cfg, { code, verifier: pending.verifier, redirectUri: pending.redirect_uri, scopes: scopesFor(provider, purpose) });
@@ -319,8 +319,8 @@ export const oauthConnectModule: Module = {
         }
         const existing =
           purpose === 'calendar'
-            ? db.get(`SELECT * FROM oauth_connections WHERE purpose = 'calendar' AND user_id = ? AND provider = ?`, user.id, provider)
-            : db.get(`SELECT * FROM oauth_connections WHERE purpose = 'business' AND location_id = ? AND provider = ?`, locationId, provider);
+            ? (await db.get(`SELECT * FROM oauth_connections WHERE purpose = 'calendar' AND user_id = ? AND provider = ?`, user.id, provider))
+            : (await db.get(`SELECT * FROM oauth_connections WHERE purpose = 'business' AND location_id = ? AND provider = ?`, locationId, provider));
         const tokens = {
           access_token: sealSecret(app, t.access_token),
           refresh_token: sealSecret(app, t.refresh_token),
@@ -334,11 +334,11 @@ export const oauthConnectModule: Module = {
         // Same account again: keep the choices and the sync state. Another account starts fresh.
         if (existing && (!claims.email || existing.account_email === claims.email)) {
           cid = existing.id;
-          db.update('oauth_connections', cid, { ...tokens, account_name: claims.name || existing.account_name });
+          await db.update('oauth_connections', cid, { ...tokens, account_name: claims.name || existing.account_name });
         } else {
-          if (existing) db.run('DELETE FROM oauth_connections WHERE id = ?', existing.id);
+          if (existing) await db.run('DELETE FROM oauth_connections WHERE id = ?', existing.id);
           cid = id();
-          db.insert('oauth_connections', {
+          await db.insert('oauth_connections', {
             id: cid,
             provider,
             purpose,
@@ -352,7 +352,7 @@ export const oauthConnectModule: Module = {
             ...tokens,
           });
         }
-        app.services.audit?.({ ctx, action: 'oauth.connect', summary: `${PROVIDER_LABEL[provider]} (${purpose === 'calendar' ? 'Kalender' : 'Unternehmensprofil'}): ${claims.email}`, userId: user.id, actor: user.name, locationId, entityId: cid });
+        await app.services.audit?.({ ctx, action: 'oauth.connect', summary: `${PROVIDER_LABEL[provider]} (${purpose === 'calendar' ? 'Kalender' : 'Unternehmensprofil'}): ${claims.email}`, userId: user.id, actor: user.name, locationId, entityId: cid });
         return back(returnTo, { oauth: 'ok', provider, connection: cid });
       } catch (e) {
         return back(returnTo, { oauth: 'error', msg: (e as Error).message.slice(0, 300) });
@@ -361,22 +361,22 @@ export const oauthConnectModule: Module = {
 
     /** Disconnect: revoke at the provider where possible, then forget the tokens (and everything synced with them). */
     router.delete('/api/oauth/connections/:id', 'user', async (ctx) => {
-      const c = get(ctx.params.id);
+      const c = (await get(ctx.params.id));
       if (!c) throw notFound();
       const u = ctx.user!;
       const allowed = c.purpose === 'calendar' ? c.user_id === u.id || u.role === 'admin' : canManageLocation(u, c.location_id ?? '');
       if (!allowed) throw notFound();
-      const cfg = clientConfig(app, c.provider);
+      const cfg = (await clientConfig(app, c.provider));
       let revoked = false;
       if (cfg) {
         const tok = c.refresh_token ? openSecret(app, c.refresh_token) : c.access_token ? openSecret(app, c.access_token) : '';
         revoked = await revokeToken(fetcher(), c.provider, cfg, tok);
       }
-      db.run('DELETE FROM oauth_connections WHERE id = ?', c.id);
-      app.services.audit?.({ ctx, action: 'oauth.disconnect', summary: `${PROVIDER_LABEL[c.provider]}: ${c.account_email}`, locationId: c.location_id, entityId: c.id });
+      await db.run('DELETE FROM oauth_connections WHERE id = ?', c.id);
+      await app.services.audit?.({ ctx, action: 'oauth.disconnect', summary: `${PROVIDER_LABEL[c.provider]}: ${c.account_email}`, locationId: c.location_id, entityId: c.id });
       return { ok: true, revoked };
     });
 
-    app.onTick(() => void db.run('DELETE FROM oauth_pending WHERE expires_at < ?', now()));
+    app.onTick(async () => void (await db.run('DELETE FROM oauth_pending WHERE expires_at < ?', now())));
   },
 };

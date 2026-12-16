@@ -27,9 +27,9 @@ const dt = (iso: string | null | undefined, tz: string) => (iso ? new Date(iso).
 type Resolver = (app: App, ctx: Ctx, id: string, tz: string) => EmbedCard | Promise<EmbedCard>;
 
 const RESOLVERS: Partial<Record<CardKind, Resolver>> = {
-  canvas: (app, ctx, id, tz) => {
+  canvas: async (app, ctx, id, tz) => {
     if (!areaAllowed(app, ctx, '/api/canvas')) return { ok: false, kind: 'canvas', error: 'No access to Canvas' };
-    const b = app.db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', id, ctx.locationId);
+    const b = (await app.db.get<BoardRow>('SELECT * FROM canvas_boards WHERE id = ? AND location_id = ?', id, ctx.locationId));
     if (!b || !accessOf(app, ctx, b)) return { ok: false, kind: 'canvas', error: 'Board not found (deleted, private or in another sub-account)' };
     return {
       ok: true,
@@ -46,9 +46,9 @@ const RESOLVERS: Partial<Record<CardKind, Resolver>> = {
       thumb: `/api/canvas/${b.id}/svg?thumb=1`,
     };
   },
-  doc: (app, ctx, id, tz) => {
+  doc: async (app, ctx, id, tz) => {
     if (!areaAllowed(app, ctx, '/api/docs')) return { ok: false, kind: 'doc', error: 'No access to Documents' };
-    const d = app.db.get<any>('SELECT * FROM docs WHERE id = ? AND location_id = ?', id, ctx.locationId);
+    const d = (await app.db.get<any>('SELECT * FROM docs WHERE id = ? AND location_id = ?', id, ctx.locationId));
     if (!d) return { ok: false, kind: 'doc', error: 'Document not found (deleted or in another project)' };
     return {
       ok: true,
@@ -74,7 +74,7 @@ export function registerCardKind(app: App, kind: CardKind, fn: Resolver) {
 /** Resolves many references at once: `{ "kind:id": card }` (at most 100, duplicates once). */
 export async function resolveEmbeds(app: App, ctx: Ctx, refs: EmbedRef[]): Promise<Record<string, EmbedCard>> {
   const out: Record<string, EmbedCard> = {};
-  const tz = app.location(ctx.locationId)?.timezone || 'Europe/Berlin';
+  const tz = (await app.location(ctx.locationId))?.timezone || 'Europe/Berlin';
   const crm: { kind: string; id: string }[] = [];
   const seen = new Set<string>();
   for (const r of refs.slice(0, 100)) {

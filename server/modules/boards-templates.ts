@@ -67,8 +67,8 @@ export const boardsTemplatesModule: Module = {
 
     /** May the caller see this template? Own sub-account's, or one published in the Marktplatz. */
     const visible = (ctx: Ctx, r: TemplateRow | undefined): r is TemplateRow => !!r && (r.location_id === ctx.locationId || r.scope === 'marketplace');
-    const mustSee = (ctx: Ctx, id: string): TemplateRow => {
-      const r = db.get<TemplateRow>('SELECT * FROM board_templates WHERE id = ?', id);
+    const mustSee = async (ctx: Ctx, id: string): Promise<TemplateRow> => {
+      const r = (await db.get<TemplateRow>('SELECT * FROM board_templates WHERE id = ?', id));
       if (!visible(ctx, r)) throw notFound('Template not found');
       return r;
     };
@@ -99,12 +99,12 @@ export const boardsTemplatesModule: Module = {
     };
 
     // --- listing ----------------------------------------------------------------------------------------------------------------
-    router.get('/api/board-templates', 'location', (ctx) => {
+    router.get('/api/board-templates', 'location', async (ctx) => {
       const q = String(ctx.query.get('q') ?? '').trim().toLowerCase().slice(0, 80);
       const cat = String(ctx.query.get('category') ?? '');
       const match = (name: string, description: string) => !q || `${name} ${description}`.toLowerCase().includes(q);
-      const mine = db.all<TemplateRow>('SELECT * FROM board_templates WHERE location_id = ? ORDER BY updated_at DESC LIMIT 200', ctx.locationId).filter((r) => match(r.name, r.description) && (!cat || r.category === cat));
-      const market = db.all<TemplateRow>("SELECT * FROM board_templates WHERE scope = 'marketplace' AND location_id <> ? ORDER BY installs DESC, published_at DESC LIMIT 200", ctx.locationId).filter((r) => match(r.name, r.description) && (!cat || r.category === cat));
+      const mine = (await db.all<TemplateRow>('SELECT * FROM board_templates WHERE location_id = ? ORDER BY updated_at DESC LIMIT 200', ctx.locationId)).filter((r) => match(r.name, r.description) && (!cat || r.category === cat));
+      const market = (await db.all<TemplateRow>("SELECT * FROM board_templates WHERE scope = 'marketplace' AND location_id <> ? ORDER BY installs DESC, published_at DESC LIMIT 200", ctx.locationId)).filter((r) => match(r.name, r.description) && (!cat || r.category === cat));
       return {
         starters: STARTERS.filter((s) => match(s.name, s.description)).map((s) => ({ key: s.key, name: s.name, description: s.description, icon: s.icon, accent: cleanAccent(s.accent) ?? '', widgets: s.widgets.length, preview: preview(s.widgets) })),
         mine: mine.map((r) => out(ctx, r)),
@@ -123,7 +123,7 @@ export const boardsTemplatesModule: Module = {
     });
 
     // --- save a board as a template, publish ------------------------------------------------------------------------------------------------
-    router.post('/api/board-templates', 'location', (ctx) => {
+    router.post('/api/board-templates', 'location', async (ctx) => {
       const b = ctx.body ?? {};
       const { board } = B().load(ctx, String(b.board_id ?? ''), 'edit') as { board: BoardRow };
       const name = cleanLine(str(b.name, 'Name', { max: 200 }), LIMITS.name) || board.name;
@@ -142,20 +142,20 @@ export const boardsTemplatesModule: Module = {
       const accent = cleanAccent(board.accent) ?? '';
       const row0 = { name, description, category: category(b.category), icon: cleanIcon(board.icon), accent, widgets: JSON.stringify(widgets), integrity: integrityOf({ name, icon: cleanIcon(board.icon), accent, widgets }) };
       // Publishing the same board again updates its template (a new version) instead of adding a second one.
-      const prior = db.get<TemplateRow>('SELECT * FROM board_templates WHERE location_id = ? AND source_board_id = ?', ctx.locationId, board.id);
+      const prior = (await db.get<TemplateRow>('SELECT * FROM board_templates WHERE location_id = ? AND source_board_id = ?', ctx.locationId, board.id));
       const t0 = now();
       let row: TemplateRow;
       if (prior) {
         row = { ...prior, ...row0, scope, version: prior.version + 1, updated_at: t0, published_at: scope === 'marketplace' ? (prior.published_at ?? t0) : null, published_by: scope === 'marketplace' ? (ctx.user?.id ?? null) : null };
-        db.run('UPDATE board_templates SET name = ?, description = ?, category = ?, icon = ?, accent = ?, widgets = ?, integrity = ?, scope = ?, version = ?, updated_at = ?, published_at = ?, published_by = ? WHERE id = ?', row.name, row.description, row.category, row.icon, row.accent, row.widgets, row.integrity, row.scope, row.version, row.updated_at, row.published_at, row.published_by, row.id);
+        await db.run('UPDATE board_templates SET name = ?, description = ?, category = ?, icon = ?, accent = ?, widgets = ?, integrity = ?, scope = ?, version = ?, updated_at = ?, published_at = ?, published_by = ? WHERE id = ?', row.name, row.description, row.category, row.icon, row.accent, row.widgets, row.integrity, row.scope, row.version, row.updated_at, row.published_at, row.published_by, row.id);
       } else {
         row = { id: newId(), location_id: ctx.locationId, owner_id: ctx.user?.id ?? null, owner_name: ctx.user?.name ?? 'API key', ...row0, scope, version: 1, installs: 0, source_board_id: board.id, created_at: t0, updated_at: t0, published_at: scope === 'marketplace' ? t0 : null, published_by: scope === 'marketplace' ? (ctx.user?.id ?? null) : null };
-        db.insert('board_templates', row);
+        await db.insert('board_templates', row);
       }
       return { ...out(ctx, row, true), stripped: t.stripped };
     });
 
-    router.post('/api/board-templates/import', 'location', (ctx) => {
+    router.post('/api/board-templates/import', 'location', async (ctx) => {
       const bundle = ctx.body?.bundle;
       if (!bundle || typeof bundle !== 'object' || bundle.format !== FORMAT || !bundle.template) throw bad(`This is not a board template (format “${FORMAT}” expected).`);
       const src = bundle.template as Record<string, any>;
@@ -168,18 +168,18 @@ export const boardsTemplatesModule: Module = {
       const review = reviewOf(ctx.locationId, cleaned.widgets);
       if (review.verdict === 'fail') throw bad(`The template cannot be used here: ${review.checks.find((c) => c.level === 'fail')?.text}`);
       const integrityOk = bundle.integrity === integrityOf({ name, icon, accent, widgets: cleaned.widgets });
-      const total = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM board_templates WHERE location_id = ?', ctx.locationId)!.n;
+      const total = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM board_templates WHERE location_id = ?', ctx.locationId))!.n;
       if (total >= 100) throw bad('A sub-account can have at most 100 templates.');
       const t0 = now();
       const row: TemplateRow = { id: newId(), location_id: ctx.locationId, owner_id: ctx.user?.id ?? null, owner_name: ctx.user?.name ?? 'API key', name, description: cleanText(src.description, 600), category: category(src.category), icon, accent, scope: 'location', widgets: JSON.stringify(cleaned.widgets), integrity: integrityOf({ name, icon, accent, widgets: cleaned.widgets }), version: 1, installs: 0, source_board_id: null, created_at: t0, updated_at: t0, published_at: null, published_by: null };
-      db.insert('board_templates', row);
+      await db.insert('board_templates', row);
       return { ...out(ctx, row, true), integrity_ok: integrityOk };
     });
 
-    router.get('/api/board-templates/:id', 'location', (ctx) => out(ctx, mustSee(ctx, ctx.params.id), true));
+    router.get('/api/board-templates/:id', 'location', async (ctx) => out(ctx, (await mustSee(ctx, ctx.params.id)), true));
 
-    router.get('/api/board-templates/:id/export', 'location', (ctx) => {
-      const r = mustSee(ctx, ctx.params.id);
+    router.get('/api/board-templates/:id/export', 'location', async (ctx) => {
+      const r = (await mustSee(ctx, ctx.params.id));
       const widgets = widgetsOf(r);
       return {
         format: FORMAT,
@@ -191,8 +191,8 @@ export const boardsTemplatesModule: Module = {
     });
 
     // --- install: a new board from a template -----------------------------------------------------------------------------------------------
-    router.post('/api/board-templates/:id/install', 'location', (ctx) => {
-      const r = mustSee(ctx, ctx.params.id);
+    router.post('/api/board-templates/:id/install', 'location', async (ctx) => {
+      const r = (await mustSee(ctx, ctx.params.id));
       const widgets = widgetsOf(r);
       if (r.integrity !== integrityOf({ name: r.name, icon: r.icon, accent: r.accent, widgets })) throw new HttpError(409, 'The template was changed and cannot be installed.');
       const foreign = r.location_id !== ctx.locationId;
@@ -205,30 +205,30 @@ export const boardsTemplatesModule: Module = {
         if (given !== want) throw bad('Please confirm what the template reads and shows (consent).');
       }
       if (review.verdict === 'fail') throw new HttpError(409, `The template cannot be installed here: ${review.checks.find((c) => c.level === 'fail')?.text}`);
-      const total = db.get<{ n: number }>('SELECT COUNT(*) AS n FROM boards WHERE location_id = ?', ctx.locationId)!.n;
+      const total = (await db.get<{ n: number }>('SELECT COUNT(*) AS n FROM boards WHERE location_id = ?', ctx.locationId))!.n;
       if (total >= LIMITS.boardsPerLocation) throw bad(`A sub-account has at most ${LIMITS.boardsPerLocation} boards`);
       const name = cleanLine(str(ctx.body?.name, 'Name', { max: 200 }), LIMITS.name) || r.name;
       const scope = ctx.body?.scope === 'shared' ? 'shared' : 'personal';
       if (!ctx.user && scope === 'personal') throw bad('With a key you can only create shared boards (scope: shared)');
       const built = stateFromTemplate({ name, icon: r.icon, accent: r.accent, widgets }, { ...env(ctx.locationId), strict: false });
       if (built.errors.length) throw bad(`The template cannot be created here: ${built.errors[0]}`);
-      const { board } = createBoard(app, ctx, { name, scope, team_access: 'view', state: built.state, template_key: r.id, kind: 'template', summary: `Created from template “${r.name}”${foreign ? ` (${NAMES.marktplatz})` : ''}` });
-      db.run('UPDATE board_templates SET installs = installs + 1 WHERE id = ?', r.id);
+      const { board } = (await createBoard(app, ctx, { name, scope, team_access: 'view', state: built.state, template_key: r.id, kind: 'template', summary: `Created from template “${r.name}”${foreign ? ` (${NAMES.marktplatz})` : ''}` }));
+      await db.run('UPDATE board_templates SET installs = installs + 1 WHERE id = ?', r.id);
       return B().full(ctx, board, 'owner');
     });
 
     // --- take back, delete -------------------------------------------------------------------------------------------------------------------
-    router.post('/api/board-templates/:id/unpublish', 'location', (ctx) => {
-      const r = mustSee(ctx, ctx.params.id);
+    router.post('/api/board-templates/:id/unpublish', 'location', async (ctx) => {
+      const r = (await mustSee(ctx, ctx.params.id));
       if (!canManage(ctx, r)) throw new HttpError(403, 'Das darf nur die Autorin bzw. der Autor oder ein Admin.');
       if (r.scope !== 'marketplace') return out(ctx, r);
-      db.run("UPDATE board_templates SET scope = 'location', published_at = NULL, published_by = NULL, updated_at = ? WHERE id = ?", now(), r.id);
+      await db.run("UPDATE board_templates SET scope = 'location', published_at = NULL, published_by = NULL, updated_at = ? WHERE id = ?", now(), r.id);
       return out(ctx, { ...r, scope: 'location', published_at: null });
     });
-    router.delete('/api/board-templates/:id', 'location', (ctx) => {
-      const r = mustSee(ctx, ctx.params.id);
+    router.delete('/api/board-templates/:id', 'location', async (ctx) => {
+      const r = (await mustSee(ctx, ctx.params.id));
       if (!canManage(ctx, r)) throw new HttpError(403, 'Das darf nur die Autorin bzw. der Autor oder ein Admin.');
-      db.run('DELETE FROM board_templates WHERE id = ?', r.id);
+      await db.run('DELETE FROM board_templates WHERE id = ?', r.id);
       return { ok: true };
     });
 

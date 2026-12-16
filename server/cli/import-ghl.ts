@@ -22,8 +22,8 @@ console.log('GHL-Locations:', probe.locations.map((l) => `${l.id} (${l.name})`).
 console.log('Zugriff:', probe.scopes);
 if (!ghlLoc) process.exit(0);
 
-const instance = createApp({ ...loadConfig(), tickMs: 0 }, MODULES);
-const loc = target ?? instance.app.db.get('SELECT id FROM locations ORDER BY created_at LIMIT 1')?.id;
+const instance = (await createApp({ ...loadConfig(), tickMs: 0 }, MODULES));
+const loc = target ?? (await instance.app.db.get('SELECT id FROM locations ORDER BY created_at LIMIT 1'))?.id;
 if (!loc) {
   console.error('Kein Sub-Account in HyperLevel – erst einrichten (npm start, Browser öffnen).');
   process.exit(1);
@@ -31,4 +31,4 @@ if (!loc) {
 const progress = await importFromGhl(instance.app, loc, client, ghlLoc, [...IMPORT_PARTS]);
 console.log(progress.log.join('\n'));
 console.log('Ergebnis:', progress.counts);
-instance.app.db.close();
+await instance.app.db.close();

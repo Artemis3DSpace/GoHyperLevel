@@ -45,8 +45,8 @@ export interface ToolEnv {
   /** In-process API access limited to `allow` for this tool call. */
   caller: Caller;
   emit: (ev: { type: string; [k: string]: unknown }) => void;
-  memory: { list: () => MemoryNote[]; add: (text: string) => MemoryNote; remove: (id: string) => boolean };
-  file: (id: string) => { name: string; mime: string; data: Buffer } | null;
+  memory: { list: () => Promise<MemoryNote[]>; add: (text: string) => Promise<MemoryNote>; remove: (id: string) => Promise<boolean> };
+  file: (id: string) => Promise<{ name: string; mime: string; data: Buffer } | null>;
   knowledge: { sources: string[]; text: string };
 }
 
@@ -271,11 +271,11 @@ async function knowledgeChunks(env: ToolEnv): Promise<{ source: string; title: s
   };
   if (src.has('agent') && env.knowledge.text.trim()) split('Agent-Wissen', 'Wissen des Agenten', redactSecrets(env.knowledge.text));
   if (src.has('ai')) {
-    const row = env.app.db.get('SELECT data FROM ai_settings WHERE location_id = ?', env.locationId);
+    const row = (await env.app.db.get('SELECT data FROM ai_settings WHERE location_id = ?', env.locationId));
     if (row) {
       const s = withDefaults(JSON.parse(row.data || '{}'));
       for (const k of s.knowledge) out.push({ source: 'KI-Assistent', title: k.q, text: `F: ${k.q}\nA: ${k.a}`, link: 'settings/ai' });
-      const loc = env.app.location(env.locationId);
+      const loc = (await env.app.location(env.locationId));
       split('KI-Assistent', 'Wissen des KI-Assistenten', knowledgeBlock({ locationName: loc?.name ?? '', settings: { ...s, knowledge: [] }, extra: [] }), 'settings/ai');
     }
   }
@@ -417,7 +417,7 @@ export function agentTools(app: App, opts: { webFetch: boolean }): AgentTool[] {
       group: 'Kontakte & Firmen',
       source: 'agent',
       run: async (env, a) => {
-        const f = env.file(String(a.file_id ?? ''));
+        const f = (await env.file(String(a.file_id ?? '')));
         if (!f) throw new HttpError(404, 'Datei nicht gefunden (nur Dateien aus diesem Chat).');
         if (!/csv|text|excel/i.test(f.mime) && !/\.csv$/i.test(f.name)) throw new HttpError(400, 'Bitte eine CSV-Datei.');
         const r = await env.caller.api('POST', '/api/contacts/import', { body: { csv: f.data.toString('utf8'), ...(a.mapping ? { mapping: a.mapping } : {}), ...(a.tags ? { tags: String(a.tags) } : {}) } });
@@ -578,10 +578,10 @@ export function linksFor(name: string, args: Json, out: any): { label: string; t
 }
 
 /** Who an action goes to, for the confirmation card ("Max Mustermann <max@…>"). */
-export function describeTarget(app: App, locationId: string, args: Json): string | null {
+export async function describeTarget(app: App, locationId: string, args: Json): Promise<string | null> {
   const id = args.contact_id;
   if (!id) return null;
-  const c = app.db.get('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ? AND location_id = ?', String(id), locationId);
+  const c = (await app.db.get('SELECT first_name, last_name, email, phone FROM contacts WHERE id = ? AND location_id = ?', String(id), locationId));
   if (!c) return 'Unbekannter Kontakt';
   return `${fullName(c)}${c.email ? ` <${c.email}>` : c.phone ? ` (${c.phone})` : ''}`;
 }

@@ -57,35 +57,35 @@ export const videoFile = (app: App, v: Pick<CourseVideo, 'file'>) => join(course
 export const hlsDir = (app: App, v: Pick<CourseVideo, 'id'>) => join(courseVideoDir(app), v.id, 'hls');
 export const posterFile = (app: App, v: Pick<CourseVideo, 'id' | 'poster'>) => join(courseVideoDir(app), v.poster || `${v.id}.jpg`);
 
-export const getVideo = (app: App, locationId: string, videoId: string) => app.db.get<CourseVideo>('SELECT * FROM course_videos WHERE id = ? AND location_id = ?', String(videoId ?? ''), locationId);
+export const getVideo = async (app: App, locationId: string, videoId: string) => (await app.db.get<CourseVideo>('SELECT * FROM course_videos WHERE id = ? AND location_id = ?', String(videoId ?? ''), locationId));
 
 /** A finished upload of this sub-account, or null – lessons may only point at those. */
-export const readyVideo = (app: App, locationId: string, videoId: unknown): CourseVideo | null => {
-  const v = getVideo(app, locationId, String(videoId ?? ''));
+export const readyVideo = async (app: App, locationId: string, videoId: unknown): Promise<CourseVideo | null> => {
+  const v = (await getVideo(app, locationId, String(videoId ?? '')));
   return v && v.status === 'complete' && existsSync(videoFile(app, v)) ? v : null;
 };
 
 // --- upload --------------------------------------------------------------------------------------------------------------
 
-export function startUpload(app: App, locationId: string, name: string, size: number): CourseVideo {
+export async function startUpload(app: App, locationId: string, name: string, size: number): Promise<CourseVideo> {
   const n = String(name ?? '').replace(/[\r\n\\/]/g, '_').trim().slice(0, 200);
   if (!VIDEO_EXT.includes(extOf(n))) throw bad(`Nur Videodateien (${VIDEO_EXT.join(', ')})`);
   if (!(size > 0)) throw bad('File size missing');
   if (size > maxCourseVideoMb() * 1024 * 1024) throw bad(`Video larger than ${maxCourseVideoMb()} MB (limit set with PGHL_COURSE_VIDEO_MB)`);
-  const open = app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM course_videos WHERE location_id = ? AND status = 'open'`, locationId)!.n;
+  const open = (await app.db.get<{ n: number }>(`SELECT COUNT(*) AS n FROM course_videos WHERE location_id = ? AND status = 'open'`, locationId))!.n;
   if (open >= 3) throw new HttpError(429, 'Es laufen schon drei Uploads – bitte warten oder einen abbrechen.');
   // Hosted service: the plan's media storage (fair use) counts videos too.
-  app.services.storageGate?.(locationId, size);
+  await app.services.storageGate?.(locationId, size);
   mkdirSync(courseVideoDir(app), { recursive: true });
   const vid = id(24);
   const row: CourseVideo = { id: vid, location_id: locationId, name: n, file: `${vid}${extOf(n)}`, size, received: 0, status: 'open', mime: 'video/mp4', duration_sec: 0, poster: '', hls: '', hls_note: '', ai_status: '', ai_note: '', created_at: now() };
   writeFileSync(videoFile(app, row), '');
-  app.db.insert('course_videos', row);
+  await app.db.insert('course_videos', row);
   return row;
 }
 
 /** Appends one part at `offset`. A repeated part is answered with the current state; a gap is a 409 with the offset to resume at. */
-export function appendChunk(app: App, v: CourseVideo, offset: number, buf: Buffer): { id: string; received: number; complete: boolean } {
+export async function appendChunk(app: App, v: CourseVideo, offset: number, buf: Buffer): Promise<{ id: string; received: number; complete: boolean }> {
   if (v.status !== 'open') return { id: v.id, received: v.received, complete: true };
   if (!buf?.length) throw bad('Daten fehlen');
   if (buf.length > CHUNK) throw bad(`At most ${CHUNK / 1024 / 1024} MB per part`);
@@ -96,13 +96,13 @@ export function appendChunk(app: App, v: CourseVideo, offset: number, buf: Buffe
   if (offset + buf.length > v.size) throw bad('More data than announced');
   if (offset === 0 && !looksLikeVideo(buf)) {
     removeVideoFiles(app, v);
-    app.db.run('DELETE FROM course_videos WHERE id = ?', v.id);
+    await app.db.run('DELETE FROM course_videos WHERE id = ?', v.id);
     throw bad('That is not a video file (MP4, MOV, WebM, MKV, Ogg)');
   }
   appendFileSync(videoFile(app, v), buf);
   const received = offset + buf.length;
   const complete = received === v.size;
-  app.db.run('UPDATE course_videos SET received = ?, status = ? WHERE id = ?', received, complete ? 'complete' : 'open', v.id);
+  await app.db.run('UPDATE course_videos SET received = ?, status = ? WHERE id = ?', received, complete ? 'complete' : 'open', v.id);
   return { id: v.id, received, complete };
 }
 
@@ -122,12 +122,12 @@ function tidyDir(app: App, videoId: string) {
   }
 }
 
-export function removeVideo(app: App, locationId: string, videoId: string): boolean {
-  const v = getVideo(app, locationId, videoId);
+export async function removeVideo(app: App, locationId: string, videoId: string): Promise<boolean> {
+  const v = (await getVideo(app, locationId, videoId));
   if (!v) return false;
-  app.db.tx(() => {
-    app.db.run(`UPDATE course_lessons SET video_id = NULL WHERE video_id = ? AND location_id = ?`, v.id, locationId);
-    app.db.run('DELETE FROM course_videos WHERE id = ?', v.id);
+  await app.db.tx(async () => {
+    await app.db.run(`UPDATE course_lessons SET video_id = NULL WHERE video_id = ? AND location_id = ?`, v.id, locationId);
+    await app.db.run('DELETE FROM course_videos WHERE id = ?', v.id);
   });
   removeVideoFiles(app, v);
   return true;
@@ -177,11 +177,11 @@ export async function probe(app: App, file: string): Promise<{ duration: number;
 export async function afterUpload(app: App, locationId: string, videoId: string): Promise<void> {
   try {
     if (!(await hasFfmpeg(app))) return;
-    const v = getVideo(app, locationId, videoId);
+    const v = (await getVideo(app, locationId, videoId));
     if (!v || v.status !== 'complete') return;
     const input = videoFile(app, v);
     const info = await probe(app, input);
-    if (info.duration > 0) app.db.run('UPDATE course_videos SET duration_sec = ? WHERE id = ?', Math.round(info.duration * 10) / 10, v.id);
+    if (info.duration > 0) await app.db.run('UPDATE course_videos SET duration_sec = ? WHERE id = ?', Math.round(info.duration * 10) / 10, v.id);
     if (/\.(mp4|m4v|mov)$/i.test(v.file)) {
       const tmp = `${input}.fast.mp4`;
       const r = await toolRun(app, 'ffmpeg', faststartArgs(input, tmp), 3600_000);
@@ -198,7 +198,7 @@ export async function afterUpload(app: App, locationId: string, videoId: string)
 }
 
 export async function makePoster(app: App, locationId: string, videoId: string, at: number): Promise<boolean> {
-  const v = getVideo(app, locationId, videoId);
+  const v = (await getVideo(app, locationId, videoId));
   if (!v || !(await hasFfmpeg(app))) return false;
   const out = join(courseVideoDir(app), `${v.id}.jpg`);
   const r = await toolRun(app, 'ffmpeg', posterArgs(videoFile(app, v), out, at), 120_000);
@@ -206,7 +206,7 @@ export async function makePoster(app: App, locationId: string, videoId: string, 
     rmSync(out, { force: true });
     return false;
   }
-  app.db.run('UPDATE course_videos SET poster = ? WHERE id = ?', `${v.id}.jpg`, v.id);
+  await app.db.run('UPDATE course_videos SET poster = ? WHERE id = ?', `${v.id}.jpg`, v.id);
   return true;
 }
 
@@ -217,12 +217,12 @@ const running = new Set<string>();
  * work (call it in the background) and keeps the state in the row.
  */
 export async function startHls(app: App, locationId: string, videoId: string): Promise<() => Promise<void>> {
-  const v = getVideo(app, locationId, videoId);
+  const v = (await getVideo(app, locationId, videoId));
   if (!v || v.status !== 'complete') throw bad('The video upload is not finished yet');
   if (!(await hasFfmpeg(app))) throw new HttpError(409, 'ffmpeg ist auf diesem Server nicht installiert – ohne ffmpeg wird die MP4-Datei direkt ausgeliefert.');
   if (running.has(v.id)) throw new HttpError(409, 'Conversion is already running');
   running.add(v.id);
-  app.db.run(`UPDATE course_videos SET hls = 'pending', hls_note = '' WHERE id = ?`, v.id);
+  await app.db.run(`UPDATE course_videos SET hls = 'pending', hls_note = '' WHERE id = ?`, v.id);
   return async () => {
     try {
       const dir = hlsDir(app, v);
@@ -231,11 +231,11 @@ export async function startHls(app: App, locationId: string, videoId: string): P
       const info = await probe(app, videoFile(app, v));
       const r = await toolRun(app, 'ffmpeg', hlsArgs(videoFile(app, v), dir, info.height, info.audio), 6 * 3600_000);
       if (r.code !== 0 || !existsSync(join(dir, 'master.m3u8'))) throw new Error(r.stderr.split('\n').filter(Boolean).slice(-2).join(' ').slice(0, 300) || 'ffmpeg ist fehlgeschlagen');
-      app.db.run(`UPDATE course_videos SET hls = 'ready', hls_note = '' WHERE id = ?`, v.id);
+      await app.db.run(`UPDATE course_videos SET hls = 'ready', hls_note = '' WHERE id = ?`, v.id);
     } catch (e) {
       rmSync(hlsDir(app, v), { recursive: true, force: true });
       tidyDir(app, v.id);
-      app.db.run(`UPDATE course_videos SET hls = 'failed', hls_note = ? WHERE id = ?`, String((e as Error).message).slice(0, 300), v.id);
+      await app.db.run(`UPDATE course_videos SET hls = 'failed', hls_note = ? WHERE id = ?`, String((e as Error).message).slice(0, 300), v.id);
       throw e;
     } finally {
       running.delete(v.id);
@@ -266,16 +266,16 @@ export interface Caption {
 }
 
 /** Stores (or replaces) a caption track from an uploaded WebVTT/SRT text. */
-export function saveCaption(app: App, v: CourseVideo, lang: string, label: string, text: string, source: 'upload' | 'ai' = 'upload'): Caption {
+export async function saveCaption(app: App, v: CourseVideo, lang: string, label: string, text: string, source: 'upload' | 'ai' = 'upload'): Promise<Caption> {
   if (Buffer.byteLength(text) > CAPTION_MAX_BYTES) throw bad(`The caption file is larger than ${CAPTION_MAX_BYTES / 1024} KB`);
   const vtt = formatVtt(parseCaptions(text));
-  app.db.run('DELETE FROM course_captions WHERE video_id = ? AND lang = ?', v.id, lang);
+  await app.db.run('DELETE FROM course_captions WHERE video_id = ? AND lang = ?', v.id, lang);
   const row: Caption = { id: id(20), location_id: v.location_id, video_id: v.id, lang, label: label.slice(0, 60) || lang, vtt, source, created_at: now() };
-  app.db.insert('course_captions', row);
+  await app.db.insert('course_captions', row);
   return row;
 }
 
-export const captionsOf = (app: App, videoId: string) => app.db.all<Caption>('SELECT * FROM course_captions WHERE video_id = ? ORDER BY lang', videoId);
+export const captionsOf = async (app: App, videoId: string) => (await app.db.all<Caption>('SELECT * FROM course_captions WHERE video_id = ? ORDER BY lang', videoId));
 
 const LANG_NAME: Record<string, string> = { de: 'Deutsch', en: 'English', fr: 'Français', es: 'Español', it: 'Italiano', nl: 'Nederlands', pl: 'Polski', pt: 'Português', tr: 'Türkçe' };
 export const langLabel = (lang: string) => LANG_NAME[lang.split('-')[0]] ?? lang;
@@ -289,13 +289,13 @@ export const MAX_AI_SEGMENTS = 240;
  * long work (call it in the background) and keeps the state in the row.
  */
 export async function startTranscribe(app: App, locationId: string, videoId: string, language: string): Promise<() => Promise<void>> {
-  const v = getVideo(app, locationId, videoId);
+  const v = (await getVideo(app, locationId, videoId));
   if (!v || v.status !== 'complete') throw bad('The video upload is not finished yet');
   if (!hasVoiceConnection(app, locationId, 'stt')) throw new HttpError(409, 'No AI provider is set up for speech recognition (Settings → AI providers, “Speech recognition” capability).');
   if (!(await hasFfmpeg(app))) throw new HttpError(409, 'AI captions need ffmpeg (it splits the audio) – it is not installed on this server. Upload a WebVTT/SRT file instead.');
   if (aiRunning.has(v.id)) throw new HttpError(409, 'Transcription is already running');
   aiRunning.add(v.id);
-  app.db.run(`UPDATE course_videos SET ai_status = 'running', ai_note = '' WHERE id = ?`, v.id);
+  await app.db.run(`UPDATE course_videos SET ai_status = 'running', ai_note = '' WHERE id = ?`, v.id);
   const dir = join(courseVideoDir(app), v.id, 'stt');
   return async () => {
     try {
@@ -313,10 +313,10 @@ export async function startTranscribe(app: App, locationId: string, videoId: str
       }
       const cues = cuesFromChunks(chunks);
       if (!cues.length) throw new Error('Es wurde keine Sprache erkannt');
-      saveCaption(app, getVideo(app, locationId, v.id) ?? v, language, langLabel(language), formatVtt(cues), 'ai');
-      app.db.run(`UPDATE course_videos SET ai_status = 'done', ai_note = '' WHERE id = ?`, v.id);
+      saveCaption(app, (await getVideo(app, locationId, v.id)) ?? v, language, langLabel(language), formatVtt(cues), 'ai');
+      await app.db.run(`UPDATE course_videos SET ai_status = 'done', ai_note = '' WHERE id = ?`, v.id);
     } catch (e) {
-      app.db.run(`UPDATE course_videos SET ai_status = 'failed', ai_note = ? WHERE id = ?`, String((e as Error).message).slice(0, 300), v.id);
+      await app.db.run(`UPDATE course_videos SET ai_status = 'failed', ai_note = ? WHERE id = ?`, String((e as Error).message).slice(0, 300), v.id);
       throw e;
     } finally {
       aiRunning.delete(v.id);
@@ -328,12 +328,12 @@ export async function startTranscribe(app: App, locationId: string, videoId: str
 
 // --- playback state -------------------------------------------------------------------------------------------------------------
 
-export function getPlayback(app: App, enrollmentId: string, lessonId: string): Playback {
-  return app.db.get<Playback>('SELECT position_sec, duration_sec, furthest_sec, watched_sec, speed, updated_at FROM course_playback WHERE enrollment_id = ? AND lesson_id = ?', enrollmentId, lessonId) ?? { ...EMPTY_PLAYBACK };
+export async function getPlayback(app: App, enrollmentId: string, lessonId: string): Promise<Playback> {
+  return (await app.db.get<Playback>('SELECT position_sec, duration_sec, furthest_sec, watched_sec, speed, updated_at FROM course_playback WHERE enrollment_id = ? AND lesson_id = ?', enrollmentId, lessonId)) ?? { ...EMPTY_PLAYBACK };
 }
 
-export function savePlayback(app: App, enrollmentId: string, lessonId: string, pb: Playback) {
-  app.db.run(
+export async function savePlayback(app: App, enrollmentId: string, lessonId: string, pb: Playback) {
+  await app.db.run(
     `INSERT INTO course_playback (enrollment_id, lesson_id, position_sec, duration_sec, furthest_sec, watched_sec, speed, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT(enrollment_id, lesson_id) DO UPDATE SET position_sec = excluded.position_sec, duration_sec = excluded.duration_sec, furthest_sec = excluded.furthest_sec, watched_sec = excluded.watched_sec, speed = excluded.speed, updated_at = excluded.updated_at`,
     enrollmentId,
@@ -348,10 +348,10 @@ export function savePlayback(app: App, enrollmentId: string, lessonId: string, p
 }
 
 /** Uploads nobody finished within a day are removed. */
-export function sweepUploads(app: App) {
+export async function sweepUploads(app: App) {
   const before = new Date(Date.now() - 864e5).toISOString();
-  for (const v of app.db.all<CourseVideo>(`SELECT * FROM course_videos WHERE status = 'open' AND created_at < ?`, before)) {
+  for (const v of (await app.db.all<CourseVideo>(`SELECT * FROM course_videos WHERE status = 'open' AND created_at < ?`, before))) {
     removeVideoFiles(app, v);
-    app.db.run('DELETE FROM course_videos WHERE id = ?', v.id);
+    await app.db.run('DELETE FROM course_videos WHERE id = ?', v.id);
   }
 }

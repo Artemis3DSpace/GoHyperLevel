@@ -1,3 +1,4 @@
+import { asyncMap } from '../core/async.js';
 import type { Module } from '../core/app.js';
 import { HttpError, bad, notFound, redirect, str, type RawResult } from '../core/http.js';
 import { escapeHtml } from '../core/template.js';
@@ -93,51 +94,51 @@ export const communityDmModule: Module = {
     // reached them. Access: the person's conversations (both sides – they are its correspondence), blocks and reports.
     // Erasure: every conversation the person took part in goes (messages, read marks and reports with it), and so do the
     // bell entries the other side got for it.
-    const threadsOf = (loc: string, cid: string) => db.all<{ id: string; contact_a: string; contact_b: string; created_at: string; last_message_at: string }>('SELECT id, contact_a, contact_b, created_at, last_message_at FROM community_dm_threads WHERE location_id = ? AND (contact_a = ? OR contact_b = ?)', loc, cid, cid);
+    const threadsOf = async (loc: string, cid: string) => (await db.all<{ id: string; contact_a: string; contact_b: string; created_at: string; last_message_at: string }>('SELECT id, contact_a, contact_b, created_at, last_message_at FROM community_dm_threads WHERE location_id = ? AND (contact_a = ? OR contact_b = ?)', loc, cid, cid));
     app.services.privacyExport = [
       ...(app.services.privacyExport ?? []),
-      (_a: unknown, loc: string, c: { id: string }) => {
-        const threads = threadsOf(loc, c.id).map((t) => {
+      async (_a: unknown, loc: string, c: { id: string }) => {
+        const threads = (await asyncMap((await threadsOf(loc, c.id)), async (t) => {
           const other = t.contact_a === c.id ? t.contact_b : t.contact_a;
-          const messages = db.all<Message>('SELECT * FROM community_dm_messages WHERE thread_id = ? ORDER BY created_at, rowid', t.id);
+          const messages = (await db.all<Message>('SELECT * FROM community_dm_messages WHERE thread_id = ? ORDER BY created_at, rowid', t.id));
           return { mit: nameOf(app, loc, other), begonnen: t.created_at, letzte_nachricht: t.last_message_at, nachrichten: messages.map((m) => ({ von: m.sender_id === c.id ? 'ich' : m.sender_name, text: m.body, status: m.status, at: m.created_at })) };
-        });
-        const blocks = db.all<{ blocked_id: string; created_at: string }>('SELECT blocked_id, created_at FROM community_blocks WHERE location_id = ? AND blocker_id = ?', loc, c.id).map((b) => ({ blockiert: nameOf(app, loc, b.blocked_id), at: b.created_at }));
-        const reports = db.all('SELECT reason, status, action, created_at, resolved_at FROM community_dm_reports WHERE location_id = ? AND reporter_id = ?', loc, c.id);
+        }));
+        const blocks = (await db.all<{ blocked_id: string; created_at: string }>('SELECT blocked_id, created_at FROM community_blocks WHERE location_id = ? AND blocker_id = ?', loc, c.id)).map((b) => ({ blockiert: nameOf(app, loc, b.blocked_id), at: b.created_at }));
+        const reports = (await db.all('SELECT reason, status, action, created_at, resolved_at FROM community_dm_reports WHERE location_id = ? AND reporter_id = ?', loc, c.id));
         return { ...(threads.length ? { 'Community-Direktnachrichten': threads } : {}), ...(blocks.length ? { 'Community-Blockierungen': blocks } : {}), ...(reports.length ? { 'Community-Meldungen (Nachrichten)': reports } : {}) };
       },
     ];
     app.services.privacyErase = [
       ...(app.services.privacyErase ?? []),
-      (_a: unknown, loc: string, c: { id: string }) => {
-        for (const t of threadsOf(loc, c.id)) {
-          db.run(`DELETE FROM community_notifications WHERE location_id = ? AND kind = 'dm' AND post_id = ?`, loc, t.id);
-          db.run('DELETE FROM community_dm_threads WHERE id = ?', t.id);
+      async (_a: unknown, loc: string, c: { id: string }) => {
+        for (const t of (await threadsOf(loc, c.id))) {
+          await db.run(`DELETE FROM community_notifications WHERE location_id = ? AND kind = 'dm' AND post_id = ?`, loc, t.id);
+          await db.run('DELETE FROM community_dm_threads WHERE id = ?', t.id);
         }
-        db.run('DELETE FROM community_blocks WHERE location_id = ? AND (blocker_id = ? OR blocked_id = ?)', loc, c.id, c.id);
+        await db.run('DELETE FROM community_blocks WHERE location_id = ? AND (blocker_id = ? OR blocked_id = ?)', loc, c.id, c.id);
       },
     ];
 
     // The envelope in the top bar, next to the bell.
     const headerLinks = (app.services.portalHeader ??= []);
-    headerLinks.push((p: PortalCtx, m: PortalMember) => {
-      if (!dmGroups(app, p.locationId, m.contact.id).length && !inbox(app, p.locationId, m.contact.id).length) return '';
-      const n = unreadCount(app, p.locationId, m.contact.id);
+    headerLinks.push(async (p: PortalCtx, m: PortalMember) => {
+      if (!(await dmGroups(app, p.locationId, m.contact.id)).length && !(await inbox(app, p.locationId, m.contact.id)).length) return '';
+      const n = (await unreadCount(app, p.locationId, m.contact.id));
       return `<a class="pn-msg" href="${p.base}/community/messages" aria-label="Nachrichten${n ? ` (${n} ungelesen)` : ''}">${ICON_CHAT}${n ? `<b>${n > 99 ? '99+' : n}</b>` : ''}</a>`;
     });
     ui.notificationIcon.push((k) => (k === 'dm' ? ICON_CHAT : undefined));
-    ui.notificationTarget.push((p, n) => {
+    ui.notificationTarget.push(async (p, n) => {
       if (n.kind !== 'dm') return undefined;
-      const t = db.get<any>('SELECT * FROM community_dm_threads WHERE id = ? AND location_id = ?', n.post_id, p.locationId);
+      const t = (await db.get<any>('SELECT * FROM community_dm_threads WHERE id = ? AND location_id = ?', n.post_id, p.locationId));
       if (!t) return `${p.base}/community/messages`;
       const other = t.contact_a === n.contact_id ? t.contact_b : t.contact_a;
-      return `${p.base}/community/messages/${other === TEAM ? TEAM : encodeURIComponent(handleOf(p.locationId, other))}`;
+      return `${p.base}/community/messages/${other === TEAM ? TEAM : encodeURIComponent((await handleOf(p.locationId, other)))}`;
     });
 
-    const handleOf = (loc: string, cid: string) => db.get<{ handle: string }>('SELECT handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', loc, cid)?.handle ?? '';
-    const byHandle = (loc: string, handle: string): string | undefined => {
+    const handleOf = async (loc: string, cid: string) => (await db.get<{ handle: string }>('SELECT handle FROM community_profiles WHERE location_id = ? AND contact_id = ?', loc, cid))?.handle ?? '';
+    const byHandle = async (loc: string, handle: string): Promise<string | undefined> => {
       if (handle === TEAM) return TEAM;
-      return db.get<{ contact_id: string }>('SELECT contact_id FROM community_profiles WHERE location_id = ? AND handle = ?', loc, handle.toLowerCase())?.contact_id;
+      return (await db.get<{ contact_id: string }>('SELECT contact_id FROM community_profiles WHERE location_id = ? AND handle = ?', loc, handle.toLowerCase()))?.contact_id;
     };
 
     const bubble = (p: PortalCtx, m: PortalMember, msg: Message) => {
@@ -150,10 +151,10 @@ export const communityDmModule: Module = {
 
     // --- inbox ---------------------------------------------------------------------------------------------------------------------
     router.get('/portal/:p/community/messages', 'public', (ctx) =>
-      kitOf(app).withMember(ctx, (p, m) => {
+      kitOf(app).withMember(ctx, async (p, m) => {
         const kit = kitOf(app);
-        const threads = inbox(app, p.locationId, m.contact.id);
-        const allowed = dmGroups(app, p.locationId, m.contact.id).length > 0;
+        const threads = (await inbox(app, p.locationId, m.contact.id));
+        const allowed = (await dmGroups(app, p.locationId, m.contact.id)).length > 0;
         const rows = threads
           .map((t) => {
             const team = t.other === TEAM;
@@ -175,19 +176,19 @@ export const communityDmModule: Module = {
     );
 
     // --- a conversation ------------------------------------------------------------------------------------------------------------------
-    const thread = (p: PortalCtx, m: PortalMember, other: string, opts: { error?: string; draft?: string; status?: number } = {}): RawResult => {
+    const thread = async (p: PortalCtx, m: PortalMember, other: string, opts: { error?: string; draft?: string; status?: number } = {}): Promise<RawResult> => {
       const kit = kitOf(app);
       const team = other === TEAM;
       const pr = team ? undefined : kit.profile(p, other);
       if (!team && !pr) return kit.errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
       const name = team ? 'Team' : pr!.display_name;
       const handle = team ? TEAM : pr!.handle;
-      const th = threadOf(app, p.locationId, m.contact.id, other);
-      const msgs = th ? messagesOf(app, th.id) : [];
+      const th = (await threadOf(app, p.locationId, m.contact.id, other));
+      const msgs = th ? (await messagesOf(app, th.id)) : [];
       if (th) markRead(app, th.id, m.contact.id);
-      const why = whyNot(app, p.locationId, m.contact.id, other);
+      const why = (await whyNot(app, p.locationId, m.contact.id, other));
       const blocked = !team && isBlocked(app, p.locationId, m.contact.id, other);
-      const online = !team && onlineIds(app, p.locationId, [other]).has(other);
+      const online = !team && (await onlineIds(app, p.locationId, [other])).has(other);
       let day = '';
       const list = msgs
         .map((x) => {
@@ -218,32 +219,32 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
       );
     };
     router.get('/portal/:p/community/messages/:handle', 'public', (ctx) =>
-      kitOf(app).withMember(ctx, (p, m) => {
-        const other = byHandle(p.locationId, ctx.params.handle);
+      kitOf(app).withMember(ctx, async (p, m) => {
+        const other = (await byHandle(p.locationId, ctx.params.handle));
         if (!other) return kitOf(app).errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
         // Somebody I can't see (no shared group) is not a conversation either – except an old one.
-        if (other !== TEAM && !threadOf(app, p.locationId, m.contact.id, other) && !sharedGroups(app, p.locationId, m.contact.id, other).length) return kitOf(app).errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
+        if (other !== TEAM && !threadOf(app, p.locationId, m.contact.id, other) && !(await sharedGroups(app, p.locationId, m.contact.id, other)).length) return kitOf(app).errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
         return thread(p, m, other);
       }),
     );
-    router.get('/portal/:p/community/messages/:handle/poll', 'public', (ctx) => {
+    router.get('/portal/:p/community/messages/:handle/poll', 'public', async (ctx) => {
       const kit = kitOf(app);
       const p = kit.portal.resolve(ctx.params.p);
       const m = p && kit.portal.memberOf(ctx, p);
       const empty = (status: number): RawResult => ({ __raw: true, status, headers: { 'content-type': 'application/json', 'cache-control': 'no-store' }, body: '{}' });
       if (!p || !m) return empty(401);
-      const other = byHandle(p.locationId, ctx.params.handle);
-      const th = other && threadOf(app, p.locationId, m.contact.id, other);
+      const other = (await byHandle(p.locationId, ctx.params.handle));
+      const th = other && (await threadOf(app, p.locationId, m.contact.id, other));
       if (!th) return empty(404);
       const since = String(ctx.query.get('since') ?? '');
-      const fresh = messagesOf(app, th.id, since);
-      if (fresh.length) markRead(app, th.id, m.contact.id);
+      const fresh = (await messagesOf(app, th.id, since));
+      if (fresh.length) await markRead(app, th.id, m.contact.id);
       return { __raw: true, status: 200, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' }, body: JSON.stringify({ html: fresh.map((x) => bubble(p, m, x)).join(''), last: fresh[fresh.length - 1]?.created_at ?? since }) };
     });
     router.post('/portal/:p/community/messages/:handle', 'public', (ctx) =>
-      kitOf(app).withMember(ctx, (p, m) => {
+      kitOf(app).withMember(ctx, async (p, m) => {
         const kit = kitOf(app);
-        const other = byHandle(p.locationId, ctx.params.handle);
+        const other = (await byHandle(p.locationId, ctx.params.handle));
         if (!other) return kit.errorPage(p, m, 'Dieses Mitglied gibt es nicht.', 404);
         try {
           sendDm(app, p.locationId, m.contact.id, other, ctx.body?.body);
@@ -251,13 +252,13 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
           if (e instanceof HttpError) return thread(p, m, other, { error: e.message, draft: String(ctx.body?.body ?? '').slice(0, 4000), status: e.status });
           throw e;
         }
-        return redirect(`${kit.cbase(p)}/messages/${encodeURIComponent(other === TEAM ? TEAM : handleOf(p.locationId, other))}#unten`, 303);
+        return redirect(`${kit.cbase(p)}/messages/${encodeURIComponent(other === TEAM ? TEAM : (await handleOf(p.locationId, other)))}#unten`, 303);
       }),
     );
     for (const action of ['block', 'unblock'] as const) {
       router.post(`/portal/:p/community/messages/:handle/${action}`, 'public', (ctx) =>
-        kitOf(app).withMember(ctx, (p, m) => {
-          const other = byHandle(p.locationId, ctx.params.handle);
+        kitOf(app).withMember(ctx, async (p, m) => {
+          const other = (await byHandle(p.locationId, ctx.params.handle));
           if (!other || other === TEAM || other === m.contact.id) return kitOf(app).errorPage(p, m, 'Das geht hier nicht.', 400);
           setBlocked(app, p.locationId, m.contact.id, other, action === 'block');
           return redirect(`${kitOf(app).cbase(p)}/messages/${encodeURIComponent(ctx.params.handle)}`, 303);
@@ -278,13 +279,13 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
     );
 
     // --- the team's side -------------------------------------------------------------------------------------------------------------------
-    const nameFor = (loc: string, cid: string) => {
-      const c = getContact(app, loc, cid);
+    const nameFor = async (loc: string, cid: string) => {
+      const c = (await getContact(app, loc, cid));
       return { name: nameOf(app, loc, cid), email: c?.email ?? '' };
     };
     /** Conversations between the team and members (members who wrote to the team, and team messages). */
-    router.get('/api/community/messages', 'location', (ctx) => {
-      const rows = db.all<any>(
+    router.get('/api/community/messages', 'location', async (ctx) => {
+      const rows = (await db.all<any>(
         `SELECT t.*, (SELECT COUNT(*) FROM community_dm_messages m WHERE m.thread_id = t.id AND m.sender_id != ? AND m.created_at > COALESCE((SELECT last_read_at FROM community_dm_reads r WHERE r.thread_id = t.id AND r.contact_id = ?), '')) AS unread
          FROM community_dm_threads t WHERE t.location_id = ? AND (t.contact_a = ? OR t.contact_b = ?) ORDER BY t.last_message_at DESC LIMIT 200`,
         TEAM,
@@ -292,37 +293,36 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
         ctx.locationId,
         TEAM,
         TEAM,
-      );
+      ));
       return rows.map((t) => {
         const cid = t.contact_a === TEAM ? t.contact_b : t.contact_a;
         return { thread_id: t.id, contact_id: cid, ...nameFor(ctx.locationId, cid), last_message_at: t.last_message_at, last_preview: t.last_preview, unread: t.unread };
       });
     });
-    router.get('/api/community/messages/:contactId', 'location', (ctx) => {
-      const th = threadOf(app, ctx.locationId, TEAM, ctx.params.contactId);
+    router.get('/api/community/messages/:contactId', 'location', async (ctx) => {
+      const th = (await threadOf(app, ctx.locationId, TEAM, ctx.params.contactId));
       if (!th) return { contact_id: ctx.params.contactId, ...nameFor(ctx.locationId, ctx.params.contactId), messages: [] };
       markRead(app, th.id, TEAM);
-      return { contact_id: ctx.params.contactId, ...nameFor(ctx.locationId, ctx.params.contactId), messages: messagesOf(app, th.id).map((x) => ({ id: x.id, from_team: x.sender_id === TEAM, sender_name: x.sender_name, body: x.body, created_at: x.created_at })) };
+      return { contact_id: ctx.params.contactId, ...nameFor(ctx.locationId, ctx.params.contactId), messages: (await messagesOf(app, th.id)).map((x) => ({ id: x.id, from_team: x.sender_id === TEAM, sender_name: x.sender_name, body: x.body, created_at: x.created_at })) };
     });
     /** The team writes to one member (shown as the sender "Team" or the name given). */
-    router.post('/api/community/messages/:contactId', 'location', (ctx) => {
-      if (!getContact(app, ctx.locationId, ctx.params.contactId)) throw notFound('Kontakt nicht gefunden');
+    router.post('/api/community/messages/:contactId', 'location', async (ctx) => {
+      if (!(await getContact(app, ctx.locationId, ctx.params.contactId))) throw notFound('Kontakt nicht gefunden');
       const name = str(ctx.body?.from_name, 'Absender', { max: 60 }) || 'Team';
-      const sent = sendDm(app, ctx.locationId, TEAM, ctx.params.contactId, ctx.body?.body, { fromName: name, skipLimits: true });
+      const sent = (await sendDm(app, ctx.locationId, TEAM, ctx.params.contactId, ctx.body?.body, { fromName: name, skipLimits: true }));
       return { id: sent.message.id, thread_id: sent.thread.id };
     });
 
     // Messages reported by members: the team looks at them next to the reported posts.
-    router.get('/api/community/dm-reports', 'location', (ctx) => {
+    router.get('/api/community/dm-reports', 'location', async (ctx) => {
       const status = ctx.query.get('status') ?? 'open';
-      return db
+      return (await asyncMap((await db
         .all<any>(
           `SELECT r.*, m.body, m.sender_id, m.sender_name, m.status AS message_status FROM community_dm_reports r JOIN community_dm_messages m ON m.id = r.message_id
            WHERE r.location_id = ?${status === 'all' ? '' : ' AND r.status = ?'} ORDER BY r.created_at DESC LIMIT 200`,
           ctx.locationId,
           ...(status === 'all' ? [] : [status]),
-        )
-        .map((r) => ({
+        )), async (r) => ({
           id: r.id,
           status: r.status,
           reason: r.reason,
@@ -330,22 +330,22 @@ ${why ? `<p class="cm-hint" style="margin-top:14px">${escapeHtml(why)}</p>` : `<
           reporter: nameFor(ctx.locationId, r.reporter_id),
           sender: { id: r.sender_id, ...nameFor(ctx.locationId, r.sender_id) },
           message: { id: r.message_id, text: r.body, status: r.message_status },
-          context: db.all<any>(`SELECT sender_name, body, created_at FROM community_dm_messages WHERE thread_id = ? AND created_at <= (SELECT created_at FROM community_dm_messages WHERE id = ?) ORDER BY created_at DESC LIMIT 4`, r.thread_id, r.message_id).reverse(),
-        }));
+          context: (await db.all<any>(`SELECT sender_name, body, created_at FROM community_dm_messages WHERE thread_id = ? AND created_at <= (SELECT created_at FROM community_dm_messages WHERE id = ?) ORDER BY created_at DESC LIMIT 4`, r.thread_id, r.message_id)).reverse(),
+        })));
     });
-    router.patch('/api/community/dm-reports/:id', 'location', (ctx) => {
-      const r = db.get<any>('SELECT * FROM community_dm_reports WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId);
+    router.patch('/api/community/dm-reports/:id', 'location', async (ctx) => {
+      const r = (await db.get<any>('SELECT * FROM community_dm_reports WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId));
       if (!r) throw notFound('Meldung nicht gefunden');
       const action = String(ctx.body?.action ?? '');
       if (!['dismiss', 'remove', 'ban'].includes(action)) throw bad('Aktion: dismiss, remove oder ban');
-      const msg = db.get<Message>('SELECT * FROM community_dm_messages WHERE id = ?', r.message_id);
-      if (action !== 'dismiss' && msg) db.run(`UPDATE community_dm_messages SET status = 'removed' WHERE id = ?`, msg.id);
+      const msg = (await db.get<Message>('SELECT * FROM community_dm_messages WHERE id = ?', r.message_id));
+      if (action !== 'dismiss' && msg) await db.run(`UPDATE community_dm_messages SET status = 'removed' WHERE id = ?`, msg.id);
       if (action === 'ban' && msg && msg.sender_id !== TEAM) {
-        const g = sharedGroups(app, ctx.locationId, msg.sender_id, r.reporter_id)[0];
+        const g = (await sharedGroups(app, ctx.locationId, msg.sender_id, r.reporter_id))[0];
         if (g) setBan(app, g, msg.sender_id, true, { reason: 'Nachricht gemeldet', by: ctx.user?.name ?? '' });
         logActivity(app, ctx.locationId, msg.sender_id, 'community.dm_banned', 'Wegen einer gemeldeten Nachricht gesperrt');
       }
-      db.run(`UPDATE community_dm_reports SET status = ?, action = ?, resolved_at = ?, resolved_by = ? WHERE message_id = ? AND status = 'open'`, action === 'dismiss' ? 'dismissed' : 'resolved', action, now(), ctx.user?.name ?? '', r.message_id);
+      await db.run(`UPDATE community_dm_reports SET status = ?, action = ?, resolved_at = ?, resolved_by = ? WHERE message_id = ? AND status = 'open'`, action === 'dismiss' ? 'dismissed' : 'resolved', action, now(), ctx.user?.name ?? '', r.message_id);
       return { ok: true };
     });
   },

@@ -59,9 +59,9 @@ export function openToken<T extends Record<string, any> = Record<string, any>>(a
 // --- audit -------------------------------------------------------------------------------------------------
 
 /** One line in the audit log for something done by the system (ticks, webhooks) or by a person's request. */
-export function auditLog(app: App, ctx: Ctx | undefined, locationId: string, action: string, summary: string, entityId?: string | null, actor?: string) {
+export async function auditLog(app: App, ctx: Ctx | undefined, locationId: string, action: string, summary: string, entityId?: string | null, actor?: string) {
   try {
-    app.services.audit?.({ ctx, action, summary: summary.slice(0, 480), locationId, entityId: entityId ?? null, actor: actor ?? (ctx ? undefined : 'System') });
+    await app.services.audit?.({ ctx, action, summary: summary.slice(0, 480), locationId, entityId: entityId ?? null, actor: actor ?? (ctx ? undefined : 'System') });
   } catch (e) {
     console.error('[creator] audit', (e as Error).message);
   }
@@ -70,11 +70,11 @@ export function auditLog(app: App, ctx: Ctx | undefined, locationId: string, act
 // --- Stripe ------------------------------------------------------------------------------------------------
 
 /** The sub-account's Stripe secret key ('' when Stripe is not connected). */
-export const stripeKeyOf = (app: App, locationId: string): string => app.services.stripeKey?.(locationId) ?? '';
+export const stripeKeyOf = async (app: App, locationId: string): Promise<string> => (await app.services.stripeKey?.(locationId)) ?? '';
 
 /** A Stripe call with the sub-account's own key; failures become readable 502s. */
 export async function stripeCall<T = any>(app: App, locationId: string, method: 'GET' | 'POST' | 'DELETE', path: string, params?: Record<string, any>, opts: { idempotencyKey?: string } = {}): Promise<T> {
-  const key = stripeKeyOf(app, locationId);
+  const key = (await stripeKeyOf(app, locationId));
   if (!key) throw new HttpError(409, 'Stripe ist für diesen Sub-Account nicht verbunden (Einstellungen → Stripe)');
   try {
     return await stripeRequest<T>(key, method, path, params, opts);
@@ -103,21 +103,21 @@ export function netForGross(gross: number, tax: number): number {
  * Turns a buyer's access to a product on or off again: the purchase tag (`kauf:<product>`) and the courses linked to the
  * product. Used for pausing after a default and reactivating after payment. Returns what changed (for the log).
  */
-export function setPurchaseAccess(app: App, locationId: string, contactId: string, productId: string, tag: string, on: boolean, why: string): string[] {
+export async function setPurchaseAccess(app: App, locationId: string, contactId: string, productId: string, tag: string, on: boolean, why: string): Promise<string[]> {
   const done: string[] = [];
   if (tag) {
     if (on) addTags(app, locationId, contactId, [tag]);
     else removeTags(app, locationId, contactId, [tag]);
     done.push(`Tag ${tag} ${on ? 'gesetzt' : 'entfernt'}`);
   }
-  const courses = app.db.all<{ id: string; title: string }>(
+  const courses = (await app.db.all<{ id: string; title: string }>(
     `SELECT id, title FROM courses WHERE location_id = ? AND EXISTS (SELECT 1 FROM json_each(courses.access, '$.product_ids') WHERE value = ?)`,
     locationId,
     productId,
-  );
+  ));
   for (const c of courses) {
     try {
-      if (on) grantAccess(app, locationId, c.id, contactId, 'purchase', productId);
+      if (on) await grantAccess(app, locationId, c.id, contactId, 'purchase', productId);
       else revokeAccess(app, locationId, c.id, contactId, why);
       done.push(`Kurs „${c.title}“ ${on ? 'freigeschaltet' : 'pausiert'}`);
     } catch (e) {
@@ -128,9 +128,9 @@ export function setPurchaseAccess(app: App, locationId: string, contactId: strin
 }
 
 /** The tag a product purchase sets (checkout metadata first, then the product's buy-link setting). */
-export function purchaseTag(app: App, locationId: string, productId: string, meta?: Record<string, any>): string {
+export async function purchaseTag(app: App, locationId: string, productId: string, meta?: Record<string, any>): Promise<string> {
   if (meta?.tag) return String(meta.tag);
-  const p = app.db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', productId, locationId);
+  const p = (await app.db.get<any>('SELECT * FROM products WHERE id = ? AND location_id = ?', productId, locationId));
   if (!p) return '';
   const link = app.services.stripeBuy?.linkOf(productId);
   return app.services.stripeBuy?.tagOf(p, link) ?? '';

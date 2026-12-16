@@ -42,16 +42,16 @@ export const portalAppointmentsModule: Module = {
     };
     const base = (p: Portal) => `${p.base}/appointments`;
     const since = () => new Date(Date.now() - 90 * 86_400_000).toISOString();
-    const appointmentsOf = (loc: string, contactId: string) =>
-      db.all<any>(
+    const appointmentsOf = async (loc: string, contactId: string) =>
+      (await db.all<any>(
         `SELECT a.id, a.title, a.start_at, a.end_at, a.status, a.manage_token, a.meeting_url, c.name AS calendar, c.timezone, c.settings AS cal_settings
          FROM appointments a JOIN calendars c ON c.id = a.calendar_id
          WHERE a.location_id = ? AND a.contact_id = ? AND a.start_at >= ? AND a.status != 'blocked' ORDER BY a.start_at LIMIT 200`,
         loc,
         contactId,
         since(),
-      );
-    const hasAny = (loc: string, cid: string) => !!db.get(`SELECT 1 AS x FROM appointments WHERE location_id = ? AND contact_id = ? AND start_at >= ? AND status != 'blocked' LIMIT 1`, loc, cid, since());
+      ));
+    const hasAny = async (loc: string, cid: string) => !!(await db.get(`SELECT 1 AS x FROM appointments WHERE location_id = ? AND contact_id = ? AND start_at >= ? AND status != 'blocked' LIMIT 1`, loc, cid, since()));
     const when = (a: any) => formatInTz(a.start_at, a.timezone || 'Europe/Berlin');
     const place = (a: any) => {
       let s: any = {};
@@ -69,12 +69,12 @@ export const portalAppointmentsModule: Module = {
       return `<div class="ap-card${past ? ' past' : ''}"><div><div class="when">${escapeHtml(when(a))} Uhr</div><div>${escapeHtml(a.calendar)}${a.title && a.title !== a.calendar ? ` · ${escapeHtml(a.title)}` : ''}</div>${where ? `<div class="ap-st">${link}</div>` : ''}<div class="ap-st">${escapeHtml(STATUS[a.status] ?? a.status)}</div></div>${manage}</div>`;
     };
 
-    app.services.portalHeader = [...(app.services.portalHeader ?? []), (p: Portal, m: Member) => (hasAny(p.locationId, m.contact.id) ? `<a class="ap-link" href="${base(p)}" aria-label="Meine Termine">${ICON}<span>Meine Termine</span></a>` : '')];
+    app.services.portalHeader = [...(app.services.portalHeader ?? []), async (p: Portal, m: Member) => ((await hasAny(p.locationId, m.contact.id)) ? `<a class="ap-link" href="${base(p)}" aria-label="Meine Termine">${ICON}<span>Meine Termine</span></a>` : '')];
     app.services.portalHead = [...(app.services.portalHead ?? []), () => HEAD];
     app.services.portalDashboard = [
       ...(app.services.portalDashboard ?? []),
-      (p: Portal, m: Member) => {
-        const next = appointmentsOf(p.locationId, m.contact.id).find((a) => a.status === 'confirmed' && a.end_at >= new Date().toISOString());
+      async (p: Portal, m: Member) => {
+        const next = (await appointmentsOf(p.locationId, m.contact.id)).find((a) => a.status === 'confirmed' && a.end_at >= new Date().toISOString());
         if (!next) return '';
         return `<section class="ap-dash"><h2>${ICON} Nächster Termin</h2>${card(next, false)}<a href="${base(p)}">Alle Termine</a></section>`;
       },
@@ -82,20 +82,20 @@ export const portalAppointmentsModule: Module = {
     app.services.portalMemberCheck = [...(app.services.portalMemberCheck ?? []), (loc: string, cid: string) => hasAny(loc, cid)];
     app.services.portalNextPrefixes = [...(app.services.portalNextPrefixes ?? []), 'appointments'];
 
-    router.get('/portal/:p/appointments', 'public', (ctx) => {
+    router.get('/portal/:p/appointments', 'public', async (ctx) => {
       const k = kit();
-      const p = k.resolve(ctx.params.p);
+      const p = await k.resolve(ctx.params.p);
       if (!p) return k.unknownPortal();
-      const m = k.memberOf(ctx, p);
+      const m = await k.memberOf(ctx, p);
       if (!m) return k.loginPage(p, { status: 401, next: ctx.path });
       const nowIso = new Date().toISOString();
-      const list = appointmentsOf(p.locationId, m.contact.id);
+      const list = (await appointmentsOf(p.locationId, m.contact.id));
       const upcoming = list.filter((a) => a.end_at >= nowIso && a.status !== 'cancelled');
       const past = list.filter((a) => !upcoming.includes(a)).reverse();
-      const calendars = db.all<any>('SELECT name, slug, description, duration FROM calendars WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 30', p.locationId);
+      const calendars = (await db.all<any>('SELECT name, slug, description, duration FROM calendars WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 30', p.locationId));
       let menus: any[] = [];
       try {
-        menus = db.all<any>('SELECT name, slug, intro FROM service_menus WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 10', p.locationId);
+        menus = (await db.all<any>('SELECT name, slug, intro FROM service_menus WHERE location_id = ? AND active = 1 ORDER BY name LIMIT 10', p.locationId));
       } catch {
         /* service menus not installed */
       }

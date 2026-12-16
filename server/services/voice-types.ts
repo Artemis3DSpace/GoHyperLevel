@@ -103,13 +103,13 @@ export interface PhoneReply {
 /** The agent's brain as the transports see it (app.services.voiceBrain, filled by modules/voice-ai.ts). */
 export interface VoiceBrain {
   /** An open agent session for this call, with what the transport needs to start. */
-  open(locationId: string, callSid: string): { greeting: string; maxMs: number; voice: string } | null;
+  open(locationId: string, callSid: string): Promise<{ greeting: string; maxMs: number; voice: string } | null> | { greeting: string; maxMs: number; voice: string } | null;
   /** The caller said something: the next reply (never throws; failures become a voicemail reply). */
-  turn(locationId: string, callSid: string, speech: string): { reply?: PhoneReply; job?: Promise<PhoneReply> };
+  turn(locationId: string, callSid: string, speech: string): Promise<{ reply?: PhoneReply; job?: Promise<PhoneReply> }> | { reply?: PhoneReply; job?: Promise<PhoneReply> };
   /** The caller said nothing for a while. */
-  silence(locationId: string, callSid: string): PhoneReply | null;
+  silence(locationId: string, callSid: string): Promise<PhoneReply | null> | PhoneReply | null;
   /** The own voice failed: carry on with Twilio's voice (`line` is what was meant to be said). */
-  degrade(locationId: string, callSid: string, line: string, reason: string): PhoneReply | null;
+  degrade(locationId: string, callSid: string, line: string, reason: string): Promise<PhoneReply | null> | PhoneReply | null;
   /** Journal entry on the session (shown with the call). */
-  note(locationId: string, callSid: string, type: string, ok: boolean, detail: string): void;
+  note(locationId: string, callSid: string, type: string, ok: boolean, detail: string): Promise<void> | void;
 }

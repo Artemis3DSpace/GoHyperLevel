@@ -100,18 +100,18 @@ export const genmediaModule: Module = {
 
     // Reference/audio inputs are only needed while their jobs run: drop them after 30 days.
     let lastSweep = 0;
-    app.onTick(() => {
+    app.onTick(async () => {
       if (Date.now() - lastSweep < 3600_000) return;
       lastSweep = Date.now();
-      const old = db.all(`SELECT file FROM genmedia_files WHERE kind = 'input' AND created_at < ?`, new Date(Date.now() - 30 * 864e5).toISOString());
+      const old = (await db.all(`SELECT file FROM genmedia_files WHERE kind = 'input' AND created_at < ?`, new Date(Date.now() - 30 * 864e5).toISOString()));
       for (const f of old) {
         rmSync(join(genDir(app), f.file), { force: true });
-        db.run('DELETE FROM genmedia_files WHERE file = ?', f.file);
+        await db.run('DELETE FROM genmedia_files WHERE file = ?', f.file);
       }
     });
 
-    const mine = (ctx: Ctx) => {
-      const job = getJob(app, ctx.params.id);
+    const mine = async (ctx: Ctx) => {
+      const job = (await getJob(app, ctx.params.id));
       if (!job || job.location_id !== ctx.locationId) throw notFound('Auftrag nicht gefunden');
       return job;
     };
@@ -135,8 +135,8 @@ export const genmediaModule: Module = {
         providers: catalogue(),
         capabilities: CAPABILITIES.map((c) => ({ id: c, label: CAPABILITY_LABEL[c] })),
         aspects: ASPECTS,
-        callbacks: publicBase(app.baseUrl()),
-        templates: db.all('SELECT id, name, capability, updated_at FROM genmedia_templates WHERE location_id = ? ORDER BY name', ctx.locationId),
+        callbacks: publicBase((await app.baseUrl())),
+        templates: (await db.all('SELECT id, name, capability, updated_at FROM genmedia_templates WHERE location_id = ? ORDER BY name', ctx.locationId)),
       };
     });
     router.get('/api/genmedia/connections', 'location', async (ctx) => {
@@ -155,13 +155,13 @@ export const genmediaModule: Module = {
       const key = `${ctx.locationId}:${conn.connectionId}`;
       const hit = voiceCache.get(key);
       if (hit && Date.now() - hit.at < 10 * 60_000) return { voices: hit.list, free_text: true };
-      const list = await asBad(() => adapter.voices!(adapterCtx(app, { model: '', capability: 'audio_tts', input: { prompt: '' } }, conn, null)));
+      const list = await asBad(async () => adapter.voices!((await adapterCtx(app, { model: '', capability: 'audio_tts', input: { prompt: '' } }, conn, null))));
       voiceCache.set(key, { at: Date.now(), list });
       return { voices: list, free_text: true };
     });
 
     // --- jobs -----------------------------------------------------------------------------------------
-    router.get('/api/genmedia/jobs', 'location', (ctx) => {
+    router.get('/api/genmedia/jobs', 'location', async (ctx) => {
       const cap = String(ctx.query.get('capability') ?? '');
       const status = String(ctx.query.get('status') ?? '');
       const limit = Math.max(1, Math.min(100, Number(ctx.query.get('limit')) || 40));
@@ -181,7 +181,7 @@ export const genmediaModule: Module = {
         where.push('created_at < ?');
         args.push(before);
       }
-      const rows = db.all(`SELECT * FROM genmedia_jobs WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, ...args, limit);
+      const rows = (await db.all(`SELECT * FROM genmedia_jobs WHERE ${where.join(' AND ')} ORDER BY created_at DESC LIMIT ?`, ...args, limit));
       return rows.map((r) => jobOut(app, getJob(app, r.id)));
     });
     router.post('/api/genmedia/jobs', 'location', async (ctx) => {
@@ -194,7 +194,7 @@ export const genmediaModule: Module = {
       return { ...j, cost_text: costText(j.cost) };
     });
     router.post('/api/genmedia/jobs/:id/rerun', 'location', async (ctx) => {
-      const old = mine(ctx);
+      const old = (await mine(ctx));
       const i = old.input ?? {};
       const body: Record<string, any> = {
         capability: old.capability,
@@ -220,39 +220,39 @@ export const genmediaModule: Module = {
       return jobOut(app, job);
     });
     router.post('/api/genmedia/jobs/:id/cancel', 'location', async (ctx) => {
-      const job = mine(ctx);
+      const job = (await mine(ctx));
       if (TERMINAL.includes(job.status)) return jobOut(app, job);
-      db.run(`UPDATE genmedia_jobs SET status = 'canceled', error = 'Abgebrochen', finished_at = ?, updated_at = ?, next_run_at = NULL WHERE id = ?`, now(), now(), job.id);
+      await db.run(`UPDATE genmedia_jobs SET status = 'canceled', error = 'Abgebrochen', finished_at = ?, updated_at = ?, next_run_at = NULL WHERE id = ?`, now(), now(), job.id);
       try {
         const conn = await resolveConnection(app, job.location_id, job.capability, job.connection_id);
         const adapter = adapterFor(conn.provider);
-        if (adapter.cancel && Object.keys(job.provider_state ?? {}).length) await adapter.cancel(adapterCtx(app, job, conn, null), job.provider_state);
+        if (adapter.cancel && Object.keys(job.provider_state ?? {}).length) await adapter.cancel((await adapterCtx(app, job, conn, null)), job.provider_state);
       } catch {
         /* best effort */
       }
       return jobOut(app, getJob(app, job.id));
     });
-    router.delete('/api/genmedia/jobs/:id', 'location', (ctx) => {
-      const job = mine(ctx);
+    router.delete('/api/genmedia/jobs/:id', 'location', async (ctx) => {
+      const job = (await mine(ctx));
       if (!TERMINAL.includes(job.status)) throw bad('Läuft noch – bitte erst abbrechen');
       deleteJob(app, job);
       return { ok: true };
     });
-    router.post('/api/genmedia/jobs/:id/library', 'location', (ctx) => {
-      const job = mine(ctx);
+    router.post('/api/genmedia/jobs/:id/library', 'location', async (ctx) => {
+      const job = (await mine(ctx));
       if (job.status !== 'succeeded' || !(job.results ?? []).length) throw bad('Kein fertiges Ergebnis');
       const index = ctx.body?.index !== undefined && ctx.body.index !== null ? Number(ctx.body.index) : undefined;
       if (index !== undefined && !(index >= 0 && index < job.results.length)) throw bad('Ergebnis nicht gefunden');
       return { uploads: addToLibrary(app, job, index) };
     });
     router.post('/api/genmedia/jobs/:id/social', 'location', async (ctx) => {
-      const job = mine(ctx);
+      const job = (await mine(ctx));
       if (job.status !== 'succeeded') throw bad('Kein fertiges Ergebnis');
       if (!['image', 'video'].includes(job.capability)) throw bad('Nur Bilder und Videos können in einen Social-Post');
       const content = str(ctx.body?.content, 'Text', { required: true, max: 63_000 });
       const ids = Array.isArray(ctx.body?.integration_ids) ? ctx.body.integration_ids.map(String) : [];
       const type = ['draft', 'now', 'schedule'].includes(ctx.body?.type) ? ctx.body.type : 'draft';
-      const uploads = addToLibrary(app, job, ctx.body?.index !== undefined ? Number(ctx.body.index) : undefined);
+      const uploads = (await addToLibrary(app, job, ctx.body?.index !== undefined ? Number(ctx.body.index) : undefined));
       if (job.capability === 'image') {
         // Images go through the regular route (rights, SaaS plan, audit log of the social planner).
         return relayRoute(app, ctx, 'POST', '/api/social/posts', { integration_ids: ids, content, type, date: ctx.body?.date, upload_ids: uploads.filter((u) => u.mime.startsWith('image/')).slice(0, 4).map((u) => u.id) });
@@ -266,7 +266,7 @@ export const genmediaModule: Module = {
     const prevLimit = app.services.rawBodyLimit;
     app.services.rawBodyLimit = (method: string, path: string, req: any, cookies: Record<string, string>): number | undefined =>
       method === 'POST' && path === '/api/genmedia/inputs' && (cookies.pghl_session || req.headers.authorization) ? MAX_INPUT_BYTES + 1024 : prevLimit?.(method, path, req, cookies);
-    router.post('/api/genmedia/inputs', 'location', (ctx) => {
+    router.post('/api/genmedia/inputs', 'location', async (ctx) => {
       let buf = ctx.rawBuffer;
       let name = String(ctx.query.get('name') ?? '').trim();
       // Small files may come as JSON {name, data: "data:…;base64,…"} (API, app).
@@ -285,7 +285,7 @@ export const genmediaModule: Module = {
       const file = `${id(24)}${EXT[mime] ?? ''}`;
       writeFileSync(join(dir, file), buf);
       const clean = (name || `datei${EXT[mime] ?? ''}`).replace(/[^\w.\- äöüÄÖÜß]+/g, '_').slice(0, 120);
-      db.insert('genmedia_files', { file, location_id: ctx.locationId, job_id: null, kind: 'input', name: clean, mime, size: buf.length, created_at: now() });
+      await db.insert('genmedia_files', { file, location_id: ctx.locationId, job_id: null, kind: 'input', name: clean, mime, size: buf.length, created_at: now() });
       return { file, name: clean, mime, size: buf.length, url: `${app.baseUrl()}/genmedia/f/${file}` };
     });
 
@@ -302,19 +302,19 @@ export const genmediaModule: Module = {
         throw e;
       }
     };
-    router.get('/api/genmedia/templates', 'location', (ctx) => db.all('SELECT * FROM genmedia_templates WHERE location_id = ? ORDER BY name', ctx.locationId).map(tplOut));
-    router.post('/api/genmedia/templates', 'location', (ctx) => {
-      if (Number(db.get('SELECT COUNT(*) n FROM genmedia_templates WHERE location_id = ?', ctx.locationId)?.n ?? 0) >= 50) throw bad('Höchstens 50 Vorlagen');
+    router.get('/api/genmedia/templates', 'location', async (ctx) => (await db.all('SELECT * FROM genmedia_templates WHERE location_id = ? ORDER BY name', ctx.locationId)).map(tplOut));
+    router.post('/api/genmedia/templates', 'location', async (ctx) => {
+      if (Number((await db.get('SELECT COUNT(*) n FROM genmedia_templates WHERE location_id = ?', ctx.locationId))?.n ?? 0) >= 50) throw bad('Höchstens 50 Vorlagen');
       const row = { id: id(), location_id: ctx.locationId, ...tplBody(ctx), created_at: now(), updated_at: now() };
-      db.insert('genmedia_templates', row);
-      return tplOut(db.get('SELECT * FROM genmedia_templates WHERE id = ?', row.id));
+      await db.insert('genmedia_templates', row);
+      return tplOut((await db.get('SELECT * FROM genmedia_templates WHERE id = ?', row.id)));
     });
-    router.put('/api/genmedia/templates/:id', 'location', (ctx) => {
-      if (!db.update('genmedia_templates', ctx.params.id, { ...tplBody(ctx), updated_at: now() }, ctx.locationId)) throw notFound('Vorlage nicht gefunden');
-      return tplOut(db.get('SELECT * FROM genmedia_templates WHERE id = ?', ctx.params.id));
+    router.put('/api/genmedia/templates/:id', 'location', async (ctx) => {
+      if (!(await db.update('genmedia_templates', ctx.params.id, { ...tplBody(ctx), updated_at: now() }, ctx.locationId))) throw notFound('Vorlage nicht gefunden');
+      return tplOut((await db.get('SELECT * FROM genmedia_templates WHERE id = ?', ctx.params.id)));
     });
-    router.delete('/api/genmedia/templates/:id', 'location', (ctx) => {
-      if (!db.run('DELETE FROM genmedia_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId).changes) throw notFound('Vorlage nicht gefunden');
+    router.delete('/api/genmedia/templates/:id', 'location', async (ctx) => {
+      if (!(await db.run('DELETE FROM genmedia_templates WHERE id = ? AND location_id = ?', ctx.params.id, ctx.locationId)).changes) throw notFound('Vorlage nicht gefunden');
       return { ok: true };
     });
 
@@ -328,10 +328,10 @@ export const genmediaModule: Module = {
         return { ok: true };
       }
     });
-    router.get('/genmedia/f/:file', 'public', (ctx) => {
+    router.get('/genmedia/f/:file', 'public', async (ctx) => {
       const f = String(ctx.params.file);
       if (!/^[A-Za-z0-9]{16,40}\.[a-z0-9]{2,5}$/.test(f)) throw notFound();
-      const row = db.get('SELECT * FROM genmedia_files WHERE file = ?', f);
+      const row = (await db.get('SELECT * FROM genmedia_files WHERE file = ?', f));
       const path = row ? join(genDir(app), row.file) : '';
       if (!row || !existsSync(path)) throw notFound();
       const size = statSync(path).size;
@@ -358,12 +358,12 @@ export const genmediaModule: Module = {
     router.post('/api/mobile/genmedia', 'user', async (ctx) => {
       ctx.skipAfterWrite = true;
       const b = ctx.body ?? {};
-      const loc = bodyLocation(app, ctx, b.location_id);
+      const loc = (await bodyLocation(app, ctx, b.location_id));
       const { location_id: _l, ...body } = b;
       return callRoute(app, ctx, 'POST', '/api/genmedia/jobs', { locationId: loc.id, body: { ...body, source: 'mobile' } });
     });
     router.get('/api/mobile/genmedia/:id', 'user', async (ctx) => {
-      const loc = ownLocation(app, ctx, 'genmedia_jobs', ctx.params.id, 'Auftrag nicht gefunden');
+      const loc = (await ownLocation(app, ctx, 'genmedia_jobs', ctx.params.id, 'Auftrag nicht gefunden'));
       return callRoute(app, ctx, 'GET', `/api/genmedia/jobs/${encodeURIComponent(ctx.params.id)}`, { locationId: loc.id });
     });
   },
