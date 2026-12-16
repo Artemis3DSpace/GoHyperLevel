@@ -21,10 +21,14 @@ describe.skipIf(!isolated)('PostgreSQL asynchronous contract', () => {
       expect(await outer.update(table, 'one', { enabled: false }, 'b')).toBe(0);
       expect(await outer.update(table, 'one', { enabled: false }, 'a')).toBe(1);
       expect(await outer.update(table, 'one', {}, 'a')).toBe(1);
+      expect(await outer.remove(table, 'one', 'b')).toBe(0);
+      expect(await outer.remove(table, 'missing', 'a')).toBe(0);
       const row = await outer.get(sql`SELECT body, enabled FROM pg_temp.pghl_contract_probe WHERE id = ${'one'} AND location_id = ${'a'}`);
       expect(JSON.parse(String(row?.body))).toEqual({ payload });
       expect(row?.enabled).toBe(0);
       expect(parsePostgresJson(row, ['body'])?.body).toEqual({ payload });
+      await outer.insert(table, { id: 'remove', location_id: 'a' });
+      expect(await outer.remove(table, 'remove', 'a')).toBe(1);
       await outer.tx(async inner => {
         expect(await inner.insert(table, { id: 'kept', location_id: 'a', body: ['committed'] })).toEqual({ changes: 1 });
       });
@@ -43,4 +47,16 @@ describe.skipIf(!isolated)('PostgreSQL asynchronous contract', () => {
     const after = await db.get(sql`SELECT to_regclass('pg_temp.pghl_contract_probe') AS name`);
     expect(after?.name).toBeNull();
   });
+  it('runs Drizzle migrations once inside the enclosing transaction', async () => {
+    const schema = `pghl_migration_test_${Date.now()}_${Math.floor(Math.random() * 100000)}`;
+    await expect(db.tx(async outer => {
+      const config = { migrationsFolder: 'tests/fixtures/postgres-migrations', migrationsSchema: schema };
+      await outer.migrate(config);
+      await outer.migrate(config);
+      expect(await outer.get(sql`SELECT value FROM pg_temp.pghl_drizzle_migration_probe`)).toEqual({ value: 7 });
+      throw new Error('migration-rollback');
+    })).rejects.toThrow('migration-rollback');
+    expect((await db.get(sql`SELECT to_regnamespace(${schema}) AS schema`))?.schema).toBeNull();
+  });
+
 });

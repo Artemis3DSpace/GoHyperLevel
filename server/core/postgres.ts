@@ -1,6 +1,8 @@
 import postgres from 'postgres';
 import { sql, type SQL } from 'drizzle-orm';
 import { drizzle, type PostgresJsDatabase } from 'drizzle-orm/postgres-js';
+import { migrate as migrateDrizzle } from 'drizzle-orm/postgres-js/migrator';
+import type { MigrationConfig } from 'drizzle-orm/migrator';
 
 type Row = Record<string, unknown>;
 type TableName = readonly [string, ...string[]];
@@ -72,20 +74,31 @@ function createContract(connection: PostgresJsDatabase) {
     const values = sql.join(entries.map(([key, value]) => sql`${sql.identifier(key)} = ${columnValue(value)}`), sql`, `);
     return (await run(sql`UPDATE ${tableName(table)} SET ${values} WHERE ${sql.identifier('id')} = ${id}${scope}`)).changes;
   }
+  async function remove(table: TableName, id: string, locationId?: string): Promise<number> {
+    const scope = locationId === undefined ? sql`` : sql` AND ${sql.identifier('location_id')} = ${locationId}`;
+    return (await run(sql`DELETE FROM ${tableName(table)} WHERE ${sql.identifier('id')} = ${id}${scope}`)).changes;
+  }
+  /** Serialize migrations across app instances and keep all steps in the caller's transaction. */
+  async function migrate(config: MigrationConfig): Promise<void> {
+    await connection.transaction(async transaction => {
+      await transaction.execute(sql`SELECT pg_advisory_xact_lock(hashtext('gohyperlevel:drizzle-migrations'))`);
+      await migrateDrizzle(transaction, config);
+    });
+  }
   async function tx<T>(work: (transaction: PostgresContract) => Promise<T>): Promise<T> {
     return connection.transaction(transaction => work(createContract(transaction)));
   }
-  return { execute, get, all, run, insert, update, tx, transaction: tx };
+  return { execute, get, all, run, insert, update, remove, migrate, tx, transaction: tx };
 }
 
 export type PostgresContract = ReturnType<typeof createContract>;
 
 /** Experimental asynchronous boundary; the existing application still uses SQLite. */
-export function createPostgresDatabase(connectionString: string, options: { maxConnections?: number } = {}) {
+export function createPostgresDatabase(connectionString: string, options: { maxConnections?: number; prepare?: boolean } = {}) {
   if (!connectionString) throw new Error('A PostgreSQL connection string is required');
   const max = options.maxConnections ?? 5;
   if (!Number.isInteger(max) || max < 1) throw new Error('maxConnections must be a positive integer');
-  const client = postgres(connectionString, { prepare: false, max });
+  const client = postgres(connectionString, { prepare: options.prepare ?? false, max });
   const contract = createContract(drizzle(client));
   return { ...contract, close: () => client.end() };
 }

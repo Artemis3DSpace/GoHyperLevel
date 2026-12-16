@@ -1,5 +1,7 @@
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import type { Readable } from 'node:stream';
+import { PostgresOperationError } from './postgres.js';
+import { POSTGRES_GUARD_ERRORS } from './postgres-guard-errors.js';
 
 export class HttpError extends Error {
   constructor(
@@ -16,11 +18,22 @@ export const bad = (msg: string) => new HttpError(400, msg);
 export const notFound = (what = 'Nicht gefunden') => new HttpError(404, what);
 
 /**
- * A SQLite constraint that a request ran into (a required column sent as null, a duplicate, a link to a record that is gone, or a
+ * A database constraint that a request ran into (a required column sent as null, a duplicate, a link to a record that is gone, or a
  * trigger that guards a frozen record) is the caller's conflict, not a crash: 400 / 409 with a plain message instead of "Interner Fehler".
  * Other database errors (a typo in SQL, a locked file) stay 500s.
  */
 export function constraintError(e: unknown): HttpError | undefined {
+  if (e instanceof PostgresOperationError) {
+    if (e.code && Object.hasOwn(POSTGRES_GUARD_ERRORS, e.code)) return new HttpError(409, POSTGRES_GUARD_ERRORS[e.code]);
+    switch (e.code) {
+      case '23505': return new HttpError(409, 'Diesen Eintrag gibt es schon');
+      case '23502': return new HttpError(400, 'Pflichtangabe fehlt oder ist leer');
+      case '23503': return new HttpError(400, 'Der verknüpfte Datensatz existiert nicht (mehr)');
+      case '23514': return new HttpError(400, 'Ungültiger Wert');
+      case '23P01': return new HttpError(409, 'Aktion nicht erlaubt');
+      default: return undefined;
+    }
+  }
   const x = e as { code?: string; errcode?: number; message?: string } | null;
   if (!x || x.code !== 'ERR_SQLITE_ERROR' || typeof x.errcode !== 'number' || (x.errcode & 0xff) !== 19) return undefined;
   const msg = String(x.message ?? '');
