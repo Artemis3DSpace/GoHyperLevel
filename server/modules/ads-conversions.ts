@@ -90,12 +90,11 @@ export const adsConversionsModule: Module = {
       if (!s?.enabled || !cfg?.enabled || !cfg.action) return;
       const t = now();
       const allowed = consentOk(loc, o.contactId);
-      db.run(
-        `INSERT INTO ads_gconv_queue (id, location_id, event, order_id, contact_id, conversion_action, value, currency, occurred_at, status, next_at, error, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(location_id, order_id, conversion_action) DO NOTHING`,
+      (await db.run(
+        "INSERT INTO ads_gconv_queue (id, location_id, event, order_id, contact_id, conversion_action, value, currency, occurred_at, status, next_at, error, created_at) VALUES (/*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?, /*pghl-bind*/?) ON CONFLICT(location_id, order_id, conversion_action) DO NOTHING",
         id(), loc, ev, o.orderId.slice(0, 64), o.contactId, cfg.action, o.value ?? null, (o.currency || s.config.currency || 'EUR').toUpperCase(), o.at ?? t,
         allowed ? 'pending' : 'blocked', t, allowed ? '' : 'No consent (marketing) – not uploaded', t,
-      );
+      ));
       if (allowed) await run(loc).catch((e) => console.warn('[ads-conversions]', loc, (e as Error).message));
     }
 

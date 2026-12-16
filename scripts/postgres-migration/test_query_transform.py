@@ -21,11 +21,26 @@ class QueryTranslationTests(unittest.TestCase):
     def test_sqlite_specific_functions_are_rejected(self):
         self.assertNotEqual(self.translate("SELECT json_extract(data, '$.a') FROM items WHERE id = ?").returncode, 0)
 
+    def test_parameterised_inner_join(self):
+        query = 'SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?'
+        result = self.translate(query)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['parameters'], 2)
+
     def test_nullable_comparisons_and_in_are_translated(self):
         query = "SELECT id FROM jobs WHERE status IN ('queued', 'running') AND (due_at IS NULL OR due_at <= ?) ORDER BY COALESCE(due_at, '') LIMIT ?"
         result = self.translate(query)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['parameters'], 2)
+
+    def test_explicit_conflict_do_nothing_is_supported(self):
+        query = 'INSERT INTO items (id, scope) VALUES (?, ?) ON CONFLICT(scope, id) DO NOTHING'
+        result = self.translate(query)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        translated = json.loads(result.stdout)['sql']
+        self.assertIn('ON CONFLICT(scope, id) DO NOTHING', translated)
+        self.assertNotIn('NULLS FIRST', translated)
+        self.assertNotEqual(self.translate('INSERT INTO items (id) VALUES (?) ON CONFLICT(id) DO UPDATE SET id=excluded.id').returncode, 0)
 
     def test_simple_parameterised_mutations_and_unsafe_conflicts(self):
         for query in ['INSERT INTO items (id, value) VALUES (?, ?)', 'UPDATE items SET value = ? WHERE id = ?', 'DELETE FROM items WHERE id = ?']:

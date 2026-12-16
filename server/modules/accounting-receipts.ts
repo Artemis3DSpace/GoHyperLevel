@@ -165,7 +165,7 @@ export const receiptsModule: Module = {
 
     /** Reads the receipt: e-invoice first (exact), then the AI (background) – or nothing, for manual entry. */
     async function extract(loc: string, receiptId: string, opts: { force?: boolean; ai?: boolean } = {}): Promise<Extraction | { unavailable: string }> {
-      const r = db.get<ReceiptRow>('SELECT * FROM acc_receipts WHERE id = ? AND location_id = ?', receiptId, loc);
+      const r = (await db.get<ReceiptRow>("SELECT * FROM acc_receipts WHERE id = /*pghl-bind*/? AND location_id = /*pghl-bind*/?", receiptId, loc));
       const d = r && docRow(loc, r.document_id);
       if (!r || !d) throw notFound('Beleg nicht gefunden');
       const path = docPath(app, d);
@@ -183,11 +183,11 @@ export const receiptsModule: Module = {
         return ex;
       }
       if (XML_TYPES.has(d.mime)) {
-        db.run('UPDATE acc_receipts SET extraction = ?, updated_at = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'failed', warnings: ['Die XML-Datei ist keine bekannte E-Rechnung (XRechnung/ZUGFeRD).'] }), now(), receiptId);
+        (await db.run("UPDATE acc_receipts SET extraction = /*pghl-bind*/?, updated_at = /*pghl-bind*/? WHERE id = /*pghl-bind*/?", JSON.stringify({ method: 'manual', status: 'failed', warnings: ['Die XML-Datei ist keine bekannte E-Rechnung (XRechnung/ZUGFeRD).'] }), now(), receiptId));
         return { unavailable: 'Die XML-Datei ist keine bekannte E-Rechnung – bitte von Hand eintragen.' };
       }
       if (opts.ai === false) {
-        db.run('UPDATE acc_receipts SET extraction = ?, updated_at = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'manual', note: 'Automatisches Auslesen ist ausgeschaltet.' }), now(), receiptId);
+        (await db.run("UPDATE acc_receipts SET extraction = /*pghl-bind*/?, updated_at = /*pghl-bind*/? WHERE id = /*pghl-bind*/?", JSON.stringify({ method: 'manual', status: 'manual', note: 'Automatisches Auslesen ist ausgeschaltet.' }), now(), receiptId));
         return { unavailable: 'Automatisches Auslesen ist ausgeschaltet (Einstellungen).' };
       }
       const ai = await extractWithAi(app, loc, { mime: d.mime, data, name: d.name }, [...chartMap(app, loc).values()]);
@@ -195,7 +195,7 @@ export const receiptsModule: Module = {
         (await applyExtraction(app, loc, receiptId, ai.extraction, { force: opts.force }));
         return ai.extraction;
       }
-      db.run('UPDATE acc_receipts SET extraction = ?, updated_at = ? WHERE id = ?', JSON.stringify({ method: 'manual', status: 'manual', warnings: [], note: ai.unavailable }), now(), receiptId);
+      (await db.run("UPDATE acc_receipts SET extraction = /*pghl-bind*/?, updated_at = /*pghl-bind*/? WHERE id = /*pghl-bind*/?", JSON.stringify({ method: 'manual', status: 'manual', warnings: [], note: ai.unavailable }), now(), receiptId));
       return { unavailable: ai.unavailable ?? 'Nicht lesbar' };
     }
 

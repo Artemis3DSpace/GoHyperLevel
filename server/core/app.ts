@@ -21,7 +21,7 @@ import {
 import { PerfMonitor } from './perf.js';
 import { openSettings, sealSettings } from './secrets.js';
 import { serveStatic } from './static.js';
-import { authenticateRequest, sqliteAuthenticationStore, SESSION_COOKIE } from './authentication.js';
+import { authenticateRequest, createAuthenticationStore, SESSION_COOKIE } from './authentication.js';
 import { errorText } from '../i18n/errors-en.js';
 import { FUSION_UI_EN } from '../i18n/fusion-en.js';
 import { ensureLocalGuestSession } from '../services/local-guest.js';
@@ -469,7 +469,7 @@ async function handleRequest(app: App, req: IncomingMessage, res: ServerResponse
   // Who is asking is known from the headers alone: a request without a valid login is refused before
   // its body is read (nobody can make the server buffer 12 MB without credentials).
   try {
-    const store = sqliteAuthenticationStore(app.db);
+    const store = createAuthenticationStore(app.db);
     if (app.services.experimentalPgAuth) store.keyUsed = async () => {};
     await authenticateRequest(ctx, found.route.auth, {
       store,

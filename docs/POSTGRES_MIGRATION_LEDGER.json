@@ -2300,17 +2300,18 @@
       "sourceSqlHash": "62c68c9a4198204d78bdb18eaad86c4f5ca1a169014d11e0bda56b6ab4581942",
       "inventoried": true,
       "sqlTranslated": true,
-      "eligible": false,
-      "generated": false,
-      "applied": false,
-      "compiled": false,
-      "postgresVerified": false,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
       "manualException": false,
       "blocked": false,
       "rolledBack": false,
-      "reason": "CALL_GRAPH_AND_SEMANTICS_UNVERIFIED",
+      "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "tests/postgres-transformed-extraction.integration.test.ts (exact queries only; application path unconverted)"
     },
     {
       "id": "be92a11df0e344dc28bd4561932d1ffa1ec1c6ff13c2f18d2563bfafd23b936b",
@@ -2321,17 +2322,18 @@
       "sourceSqlHash": "c02005cfe3330bf09ff9756162a7f72d066b7f7212c1af52576901c94fa6df31",
       "inventoried": true,
       "sqlTranslated": true,
-      "eligible": false,
-      "generated": false,
-      "applied": false,
-      "compiled": false,
-      "postgresVerified": false,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
       "manualException": false,
       "blocked": false,
       "rolledBack": false,
-      "reason": "CALL_GRAPH_AND_SEMANTICS_UNVERIFIED",
+      "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "tests/postgres-transformed-extraction.integration.test.ts (exact queries only; application path unconverted)"
     },
     {
       "id": "dd76ba048e6d023a3a924c6bf2b33dd37473409837a6ef3df70d79c60c6c4108",
@@ -2342,17 +2344,18 @@
       "sourceSqlHash": "c02005cfe3330bf09ff9756162a7f72d066b7f7212c1af52576901c94fa6df31",
       "inventoried": true,
       "sqlTranslated": true,
-      "eligible": false,
-      "generated": false,
-      "applied": false,
-      "compiled": false,
-      "postgresVerified": false,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
       "manualException": false,
       "blocked": false,
       "rolledBack": false,
-      "reason": "CALL_GRAPH_AND_SEMANTICS_UNVERIFIED",
+      "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "tests/postgres-transformed-extraction.integration.test.ts (exact queries only; application path unconverted)"
     },
     {
       "id": "c8f872a34a7a556a780b3219f43c4b8680104f0d221310be8257f76839725c6e",
@@ -2363,17 +2366,18 @@
       "sourceSqlHash": "c02005cfe3330bf09ff9756162a7f72d066b7f7212c1af52576901c94fa6df31",
       "inventoried": true,
       "sqlTranslated": true,
-      "eligible": false,
-      "generated": false,
-      "applied": false,
-      "compiled": false,
-      "postgresVerified": false,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
       "manualException": false,
       "blocked": false,
       "rolledBack": false,
-      "reason": "CALL_GRAPH_AND_SEMANTICS_UNVERIFIED",
+      "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "tests/postgres-transformed-extraction.integration.test.ts (exact queries only; application path unconverted)"
     },
     {
       "id": "864a41bfefe14c1a79a2fbffaba8af18f10ffa7e60266e27350a721036024345",
@@ -4211,17 +4215,18 @@
       "sourceSqlHash": "aeec1b6a01cefc785c9a0a557b19bffb7827dea6d4c4600089a4744e3d92e432",
       "inventoried": true,
       "sqlTranslated": true,
-      "eligible": false,
-      "generated": false,
-      "applied": false,
-      "compiled": false,
-      "postgresVerified": false,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
       "manualException": false,
       "blocked": false,
       "rolledBack": false,
-      "reason": "CALL_GRAPH_AND_SEMANTICS_UNVERIFIED",
+      "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "tests/postgres-transformed-insert.integration.test.ts (exact query only; consent and route dependencies unconverted)"
     },
     {
       "id": "46d2299695b48e1bbf60067c9ead33e95429457a62594d99eb6f92c361909e2f",
@@ -129633,7 +129638,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "accounting SQLite/PostgreSQL parity"
     },
     {
       "id": "635e102f5810ac3d79495d9091983a9153813c4bb2ea674e4c897eb70738d33f",
@@ -132237,7 +132243,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "reminder non-sending branch"
     },
     {
       "id": "a87b1579914103cf050dd0d6509478d6e1b8a82df18438ce82e1b49bbcc46023",
@@ -148554,7 +148561,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "scheduler, no job execution"
     },
     {
       "id": "3f1e26ae55b9f767c7cc8ce748cd588b0042aa28a96129caf7a3c4e1dd633b8d",
@@ -153783,7 +153791,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "scheduler, no job execution"
     },
     {
       "id": "87b0b1e936c16ed36275cd1d6b0e901b4c574dbdb39ebaf9ec589f0ece9d2f9c",
@@ -155505,7 +155514,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "in-process location check"
     },
     {
       "id": "8ec38ce88fec4946b66976b5d99e2eccf324d6ad9a13e18cbb55b97b3971cc93",
@@ -164157,7 +164167,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "in-process location check"
     },
     {
       "id": "8e84d6b4766cf5f39ba24b3fcf51dab594d65215a0ec972aee4616e1734974a3",
@@ -168294,7 +168305,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "inactive connection branch"
     },
     {
       "id": "4c9fc84444cd1cf84c6b597be57bbb02d06bd0da3f06f93cb6bae414e8ad09b9",
@@ -168315,7 +168327,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "inactive connection branch"
     },
     {
       "id": "935c1c8f3612c5526a5924e62f0379f0ab9ed6d0a20a82d975511b7108b1ad8b",
@@ -168336,7 +168349,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "inactive connection branch"
     },
     {
       "id": "2c0867407a4a20d3e2c5825b58fe923c5ef534f347910afbc6cbabebf265d3db",
@@ -178332,7 +178346,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "reminder non-sending branch"
     },
     {
       "id": "0216d6c7ab97dcc7cf3d0a6b546d5cc48af1935cb48a66a7e67b2f2cfe29ca20",
@@ -179172,7 +179187,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "plugin cleanup, unknown-operation branch"
     },
     {
       "id": "00ef41bb61d93f53f0a2d27c786a1127f42e66006780eaf93f21711a798480f0",
@@ -179193,7 +179209,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "plugin cleanup, unknown-operation branch"
     },
     {
       "id": "48af0ac02207ce2283bce129a259052ce45f6a4ff1adffa19e7718bff9db9ca2",
@@ -179214,7 +179231,8 @@
       "rolledBack": false,
       "reason": null,
       "baselineClassification": "A",
-      "category": "B"
+      "category": "B",
+      "runtimeTest": "plugin cleanup, unknown-operation branch"
     },
     {
       "id": "cb7442f895bb40dc005bf53e2e93b5626fa666e255ac359f51ac95659b687f87",
@@ -182386,6 +182404,144 @@
       "reason": "CALL_GRAPH_AND_SEMANTICS_UNVERIFIED",
       "baselineClassification": "A",
       "category": "B"
+    },
+    {
+      "id": "4bee3475127ce4c43f6af691a73f33e647b53adb999679199dbe2eb189510caf",
+      "category": "B",
+      "baselineClassification": null,
+      "discoveredAfterBaseline": true,
+      "file": "server/core/authentication.ts",
+      "function": "sessionUser",
+      "method": "get",
+      "baselineLine": 23,
+      "sourceSqlHash": "5cca46fc6a5322e6d69822dc770ca7b9d031f2e6bd318cee98fc34d4aa2a84e0",
+      "inventoried": true,
+      "sqlTranslated": true,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
+      "manualException": false,
+      "blocked": false,
+      "rolledBack": false,
+      "reason": null,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "id": "94d97ea7a6d33a414b0650ff4a5a4130c30fd6a7dea377680b558f578dab1fe0",
+      "category": "B",
+      "baselineClassification": null,
+      "discoveredAfterBaseline": true,
+      "file": "server/core/authentication.ts",
+      "function": "key",
+      "method": "get",
+      "baselineLine": 24,
+      "sourceSqlHash": "0c95913dccac76ef01c465e48b9c2b51235ca4eb2f27c8ee5edf322bc6317924",
+      "inventoried": true,
+      "sqlTranslated": true,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
+      "manualException": false,
+      "blocked": false,
+      "rolledBack": false,
+      "reason": null,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "id": "d2fbcfa8b5e2705eac5be4b71b1b317c87cc43fe48f5568ee7a360a6339ee493",
+      "category": "B",
+      "baselineClassification": null,
+      "discoveredAfterBaseline": true,
+      "file": "server/core/authentication.ts",
+      "function": "user",
+      "method": "get",
+      "baselineLine": 25,
+      "sourceSqlHash": "6f540be5517aaffe1774bebe9a2c0eba835e11cd8e1b07ea44046ae795008704",
+      "inventoried": true,
+      "sqlTranslated": true,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
+      "manualException": false,
+      "blocked": false,
+      "rolledBack": false,
+      "reason": null,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "id": "3c3f5366086092e892df0e21628d7904edd18e782ec671bf5e6032466c879090",
+      "category": "B",
+      "baselineClassification": null,
+      "discoveredAfterBaseline": true,
+      "file": "server/core/authentication.ts",
+      "function": "locationExists",
+      "method": "get",
+      "baselineLine": 26,
+      "sourceSqlHash": "8fb1b9b12befda5aa11903303d15211e6fe9d24e4dd0bd2c23076d11d227df7c",
+      "inventoried": true,
+      "sqlTranslated": true,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
+      "manualException": false,
+      "blocked": false,
+      "rolledBack": false,
+      "reason": null,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "id": "d7422d739fdcb8f847d36891597c667210a663251257ce9aaf42e1d8f9387df5",
+      "category": "B",
+      "baselineClassification": null,
+      "discoveredAfterBaseline": true,
+      "file": "server/core/authentication.ts",
+      "function": "keyUsed",
+      "method": "run",
+      "baselineLine": 27,
+      "sourceSqlHash": "b059cadc65a2b842875a78b36bf2fd6b16fc6f60ae1526a319894a07595bb2f8",
+      "inventoried": true,
+      "sqlTranslated": true,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
+      "manualException": false,
+      "blocked": false,
+      "rolledBack": false,
+      "reason": null,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "id": "0824c6a9c7f73439d1f90eec94ad3b6e9ba90c6eadb7758dbd185c7905764205",
+      "category": "B",
+      "baselineClassification": null,
+      "discoveredAfterBaseline": true,
+      "file": "server/core/authentication.ts",
+      "function": "revokeSession",
+      "method": "run",
+      "baselineLine": 28,
+      "sourceSqlHash": "0bcf6885372c55c57aa14984919ea382c043fa03010a9cd64c49ea8d20fa426c",
+      "inventoried": true,
+      "sqlTranslated": true,
+      "eligible": true,
+      "generated": true,
+      "applied": true,
+      "compiled": true,
+      "postgresVerified": true,
+      "manualException": false,
+      "blocked": false,
+      "rolledBack": false,
+      "reason": null,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
     }
   ],
   "batches": [
@@ -182600,6 +182756,166 @@
       },
       "runtimeVerified": true,
       "runtimeTest": "tests/postgres-transformed-schedulers.integration.test.ts (no job execution)"
+    },
+    {
+      "entry": "server/core/authentication.ts:sessionUser",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 1,
+      "files": [
+        "server/core/authentication.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 3957,
+      "applyMs": 22,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 12532,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "entry": "server/core/authentication.ts:key",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 1,
+      "files": [
+        "server/core/authentication.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 2886,
+      "applyMs": 1,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 12532,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "entry": "server/core/authentication.ts:user",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 1,
+      "files": [
+        "server/core/authentication.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 2497,
+      "applyMs": 1,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 12532,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "entry": "server/core/authentication.ts:locationExists",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 1,
+      "files": [
+        "server/core/authentication.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 2514,
+      "applyMs": 1,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 12532,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "entry": "server/core/authentication.ts:keyUsed",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 1,
+      "files": [
+        "server/core/authentication.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 2547,
+      "applyMs": 1,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 12532,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "entry": "server/core/authentication.ts:revokeSession",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 1,
+      "files": [
+        "server/core/authentication.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 2747,
+      "applyMs": 1,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 12532,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-authentication-store.integration.test.ts (session/key/location/expiry/revocation)"
+    },
+    {
+      "entry": "server/modules/accounting-receipts.ts:extract",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 4,
+      "files": [
+        "server/modules/accounting-receipts.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 3329,
+      "applyMs": 31,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 14264,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-transformed-extraction.integration.test.ts (exact queries only; application path unconverted)"
+    },
+    {
+      "entry": "server/modules/ads-conversions.ts:enqueue",
+      "checkpoint": "00582a6a86335fbe66ea273f06799f8374143fbe",
+      "operations": 1,
+      "files": [
+        "server/modules/ads-conversions.ts"
+      ],
+      "functionsMadeAsync": 0,
+      "dependentCallersUpdated": 0,
+      "crossFileCallsUpdated": 0,
+      "dryRunMs": 3026,
+      "applyMs": 3,
+      "compilation": {
+        "passed": true,
+        "elapsedMs": 11477,
+        "diagnostics": ""
+      },
+      "runtimeVerified": true,
+      "runtimeTest": "tests/postgres-transformed-insert.integration.test.ts (exact query only; consent and route dependencies unconverted)"
     }
   ]
 }

@@ -33,12 +33,13 @@ if (mode === 'init') {
   if (report.status !== 'compiled') throw new Error('Only compiled batches may be recorded');
   for (const op of report.operations) {
     let matches = ledger.operations.filter(x => x.file === op.file && x.function === op.function && x.method === op.method && x.sourceSqlHash === op.originalSqlHash && (mode === 'verify' ? x.applied : !x.applied));
+    if (!matches.length) matches = ledger.operations.filter(x => x.file === op.file && x.function === '<anonymous>' && x.method === op.method && x.sourceSqlHash === op.originalSqlHash && (mode === 'verify' ? x.applied : !x.applied));
     if (matches.length > 1) matches = matches.filter(x => x.baselineLine === op.line);
     if (matches.length !== 1) throw new Error(`LEDGER_MATCH_NOT_UNIQUE:${op.file}:${op.line}`);
     if (mode === 'verify' && (report.runtimeVerified !== true || !report.runtimeTest)) throw new Error('Runtime verification requires an identified test');
-    Object.assign(matches[0], {eligible:true, generated:true, applied:true, compiled:true, postgresVerified:report.runtimeVerified === true, reason:report.runtimeVerified ? null : 'RUNTIME_VERIFICATION_PENDING'});
+    Object.assign(matches[0], {eligible:true, generated:true, applied:true, compiled:true, postgresVerified:report.runtimeVerified === true, runtimeTest:report.runtimeTest ?? null, reason:report.runtimeVerified ? null : 'RUNTIME_VERIFICATION_PENDING'});
   }
-  if (mode === 'record') ledger.batches.push({entry:report.entry, checkpoint:report.checkpoint, operations:report.operations.length, files:report.files.map(x=>x.path), functionsMadeAsync:report.functionsMadeAsync, dependentCallersUpdated:report.dependentCallersUpdated, crossFileCallsUpdated:report.crossFileCallsUpdated, dryRunMs:report.dryRunMs, applyMs:report.applyMs, compilation:report.compilation, runtimeVerified:report.runtimeVerified === true});
+  if (mode === 'record') ledger.batches.push({entry:report.entry, checkpoint:report.checkpoint, batchId:report.batchId ?? null, metrics:report.metrics ?? null, operations:report.operations.length, files:report.files.map(x=>x.path), functionsMadeAsync:report.functionsMadeAsync, dependentCallersUpdated:report.dependentCallersUpdated, crossFileCallsUpdated:report.crossFileCallsUpdated, dryRunMs:report.dryRunMs, applyMs:report.applyMs, compilation:report.compilation, runtimeVerified:report.runtimeVerified === true});
   writeFileSync(ledgerFile, JSON.stringify(ledger, null, 2) + '\n');
   if (mode === 'verify') for (const batch of ledger.batches.filter(b => b.entry === report.entry)) { batch.runtimeVerified = true; batch.runtimeTest = report.runtimeTest; }
   if (mode === 'verify') writeFileSync(ledgerFile, JSON.stringify(ledger, null, 2) + '\n');

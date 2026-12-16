@@ -1,7 +1,5 @@
-import { sql } from 'drizzle-orm';
-import type { Db } from './db.js';
+import type { Param } from './db.js';
 import { HttpError, type Auth, type Ctx, type User } from './http.js';
-import type { PostgresContract } from './postgres.js';
 import { sha256 } from './util.js';
 
 export const SESSION_COOKIE = 'pghl_session';
@@ -18,28 +16,20 @@ export interface AuthenticationStore {
   revokeSession(hash: string): Promise<void>;
 }
 
-export function sqliteAuthenticationStore(db: Db): AuthenticationStore {
-  return {
-    async sessionUser(hash, at) { return db.get('SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id WHERE s.token_hash = ? AND s.expires_at > ?', hash, at); },
-    async key(hash) { return db.get('SELECT * FROM api_keys WHERE key_hash = ?', hash); },
-    async user(id) { return db.get('SELECT * FROM users WHERE id = ?', id); },
-    async locationExists(id) { return !!db.get('SELECT id FROM locations WHERE id = ?', id); },
-    async keyUsed(id, at) { db.run('UPDATE api_keys SET last_used_at = ? WHERE id = ?', at, id); },
-    async revokeSession(hash) { db.run('DELETE FROM sessions WHERE token_hash = ?', hash); },
-  };
+interface AuthenticationQueries {
+  get(query: string, ...params: Param[]): Row | undefined | Promise<Row | undefined>;
+  run(query: string, ...params: Param[]): { changes: number } | Promise<{ changes: number }>;
 }
 
-/** Uses only the provided PostgreSQL connection, including within a caller's transaction. */
-export function postgresAuthenticationStore(pg: PostgresContract, schema: string): AuthenticationStore {
-  if (!/^migration_[a-z0-9_]+$/.test(schema)) throw new Error('Invalid migration schema');
-  const table = (name: string) => sql`${sql.identifier(schema)}.${sql.identifier(name)}`;
+/** One implementation: the supplied database determines where identity is stored. */
+export function createAuthenticationStore(db: AuthenticationQueries): AuthenticationStore {
   return {
-    sessionUser: (hash, at) => pg.get(sql`SELECT u.* FROM ${table('sessions')} s JOIN ${table('users')} u ON u.id = s.user_id WHERE s.token_hash = ${hash} AND s.expires_at > ${at}`),
-    key: hash => pg.get(sql`SELECT * FROM ${table('api_keys')} WHERE key_hash = ${hash}`),
-    user: id => pg.get(sql`SELECT * FROM ${table('users')} WHERE id = ${id}`),
-    async locationExists(id) { return !!(await pg.get(sql`SELECT id FROM ${table('locations')} WHERE id = ${id}`)); },
-    async keyUsed(id, at) { await pg.run(sql`UPDATE ${table('api_keys')} SET last_used_at = ${at} WHERE id = ${id}`); },
-    async revokeSession(hash) { await pg.run(sql`DELETE FROM ${table('sessions')} WHERE token_hash = ${hash}`); },
+    async sessionUser(hash, at) { return (await db.get("SELECT u.* FROM sessions AS s JOIN users AS u ON u.id = s.user_id WHERE s.token_hash = /*pghl-bind*/? AND s.expires_at > /*pghl-bind*/?", hash, at)); },
+    async key(hash) { return (await db.get("SELECT * FROM api_keys WHERE key_hash = /*pghl-bind*/?", hash)); },
+    async user(id) { return (await db.get("SELECT * FROM users WHERE id = /*pghl-bind*/?", id)); },
+    async locationExists(id) { return !!(await db.get("SELECT id FROM locations WHERE id = /*pghl-bind*/?", id)); },
+    async keyUsed(id, at) { (await db.run("UPDATE api_keys SET last_used_at = /*pghl-bind*/? WHERE id = /*pghl-bind*/?", at, id)); },
+    async revokeSession(hash) { (await db.run("DELETE FROM sessions WHERE token_hash = /*pghl-bind*/?", hash)); },
   };
 }
 

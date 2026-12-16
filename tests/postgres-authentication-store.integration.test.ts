@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, describe, expect, it } from 'vitest';
 import { sql } from 'drizzle-orm';
-import { authenticateRequest, postgresAuthenticationStore } from '../server/core/authentication.js';
+import { authenticateRequest, createAuthenticationStore } from '../server/core/authentication.js';
 import type { Ctx } from '../server/core/http.js';
 import { createPostgresDatabase } from '../server/core/postgres.js';
 import { sha256 } from '../server/core/util.js';
@@ -23,11 +23,12 @@ describe.skipIf(!isolated)('PostgreSQL authentication store', () => {
     const token = `session-${unique}`, key = `key-${unique}`, at = new Date().toISOString();
     await expect(pg.tx(async tx => {
       await tx.execute(sql`SET LOCAL ROLE pghl_migration_20261216`);
+      await tx.execute(sql`SET LOCAL search_path TO migration_full_01, pg_catalog`);
       for (const id of [loc, other]) await tx.insert(['migration_full_01', 'locations'], { id, name: id, timezone: 'Europe/London', settings: {}, created_at: at });
       await tx.insert(['migration_full_01', 'users'], { id: user, email: `${unique}@example.test`, name: 'Postgres only', password_hash: 'unused', role: 'member', locations: [loc], permissions: ['contacts'], totp_enabled: 0, password_set: 1, created_at: at });
       await tx.insert(['migration_full_01', 'sessions'], { token_hash: sha256(token), user_id: user, created_at: at, ip: '', user_agent: '', auth_method: 'password', auth_mfa: 0, expires_at: '2999-01-01T00:00:00.000Z' });
       await tx.insert(['migration_full_01', 'api_keys'], { id: `key-${unique}`, location_id: loc, name: 'test', key_hash: sha256(key), prefix: 'test', created_at: at, user_id: user, scope: 'read' });
-      const store = postgresAuthenticationStore(tx, 'migration_full_01');
+      const store = createAuthenticationStore(tx);
       const options = { store, bearer: () => false, relay: () => false };
       const valid = request({ cookie: token, location: loc });
       await authenticateRequest(valid, 'location', options);

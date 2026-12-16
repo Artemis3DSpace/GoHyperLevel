@@ -20,6 +20,11 @@ describe.skipIf(!isolated)('PostgreSQL asynchronous contract', () => {
       await expect(outer.get('SELECT 1', injection)).rejects.toThrow('Too many SQL parameters');
       expect(server?.name).toMatch(/^pghl_migration_/);
       await outer.execute(sql`CREATE TEMP TABLE pghl_contract_probe (id text PRIMARY KEY, location_id text NOT NULL, body text, enabled integer)`);
+      await outer.execute(sql`CREATE TEMP TABLE pghl_conflict_probe (id text, scope text, UNIQUE (scope, id))`);
+      const upsert = 'INSERT INTO pg_temp.pghl_conflict_probe (id, scope) VALUES (/*pghl-bind*/?, /*pghl-bind*/?) ON CONFLICT(scope, id) DO NOTHING';
+      expect(await outer.run(upsert, 'id', 'a')).toEqual({ changes: 1 });
+      expect(await outer.run(upsert, 'id', 'a')).toEqual({ changes: 0 });
+      expect(await outer.run(upsert, 'id', 'b')).toEqual({ changes: 1 });
       const table = ['pg_temp', 'pghl_contract_probe'] as const;
       expect(await outer.run('INSERT INTO pg_temp.pghl_contract_probe (id, location_id) VALUES (/*pghl-bind*/?, /*pghl-bind*/?)', 'raw', 'a')).toEqual({ changes: 1 });
       expect(await outer.run('UPDATE pg_temp.pghl_contract_probe SET enabled = /*pghl-bind*/? WHERE id = /*pghl-bind*/? AND location_id = /*pghl-bind*/?', 1, 'raw', 'b')).toEqual({ changes: 0 });
