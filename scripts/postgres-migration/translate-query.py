@@ -13,7 +13,7 @@ statements = sqlglot.parse(source, read='sqlite')
 if len(statements) != 1 or statements[0] is None:
     raise ValueError('MULTIPLE_OR_EMPTY_STATEMENTS')
 tree = statements[0]
-allowed = {'Select', 'Column', 'Identifier', 'From', 'Table', 'Where', 'And', 'EQ', 'NEQ', 'Literal', 'Count', 'Star', 'Alias', 'Group', 'Order', 'Ordered', 'Max', 'Limit', 'Placeholder', 'Insert', 'Update', 'Delete', 'Schema', 'Tuple', 'Values', 'Or', 'Paren', 'Is', 'Null', 'LTE', 'LT', 'In', 'Coalesce', 'GT', 'Join', 'TableAlias', 'OnConflict', 'Var'}
+allowed = {'Select', 'Column', 'Identifier', 'From', 'Table', 'Where', 'And', 'EQ', 'NEQ', 'Literal', 'Count', 'Star', 'Alias', 'Group', 'Order', 'Ordered', 'Max', 'Limit', 'Placeholder', 'Insert', 'Update', 'Delete', 'Schema', 'Tuple', 'Values', 'Or', 'Paren', 'Is', 'Null', 'LTE', 'LT', 'GTE', 'In', 'Coalesce', 'GT', 'Not', 'Join', 'TableAlias', 'OnConflict', 'Var'}
 unknown = sorted({type(node).__name__ for node in tree.walk()} - allowed)
 if not isinstance(tree, (exp.Select, exp.Insert, exp.Update, exp.Delete)) or unknown:
     raise ValueError('UNSUPPORTED_SQL_AST:' + ','.join(unknown))

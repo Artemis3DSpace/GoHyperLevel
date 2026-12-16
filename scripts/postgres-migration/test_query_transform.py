@@ -33,6 +33,11 @@ class QueryTranslationTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)['parameters'], 2)
 
+    def test_greater_equal_and_not_are_translated(self):
+        result = self.translate('SELECT id FROM items WHERE amount >= ? AND NOT (status = ?)')
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)['parameters'], 2)
+
     def test_explicit_conflict_do_nothing_is_supported(self):
         query = 'INSERT INTO items (id, scope) VALUES (?, ?) ON CONFLICT(scope, id) DO NOTHING'
         result = self.translate(query)
